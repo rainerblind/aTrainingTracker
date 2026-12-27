@@ -94,7 +94,8 @@ class EditIconConsistencyTest {
             File(uiDir, "knownlocations/EditKnownLocationDialog.kt"),
             File(uiDir, "settings/trackingtabs/ActivityTypeSelectionDialog.kt"),
             File(uiDir, "tracking/trackingtabs/TrackingTabPreviewHeader.kt"),
-            File(uiDir, "map/MapScreenWithTrack.kt")
+            File(uiDir, "map/MapScreenWithTrack.kt"),
+            File(uiDir, "map/MapScreenOverlaysAndSheets.kt")
         )
 
         for (file in filesToCheck) {
@@ -126,8 +127,8 @@ class EditIconConsistencyTest {
             trackingContent.contains("tint = MaterialTheme.colorScheme.primary")
         )
 
-        val mapScreen = File(uiDir, "map/MapScreenWithTrack.kt")
-        val mapContent = mapScreen.readText()
+        val mapContent = File(uiDir, "map/MapScreenWithTrack.kt").readText() +
+            File(uiDir, "map/MapScreenOverlaysAndSheets.kt").readText()
         assertTrue(
             "MapScreenWithTrack edit button must use MaterialTheme.colorScheme.primary",
             mapContent.contains("tint = MaterialTheme.colorScheme.primary")

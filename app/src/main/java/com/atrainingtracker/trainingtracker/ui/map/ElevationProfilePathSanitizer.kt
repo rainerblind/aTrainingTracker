@@ -23,11 +23,6 @@ import com.atrainingtracker.trainingtracker.util.SnapshotChunkedList
 /**
  * Pure monotonic distance sanitizer and rehydration merger for live elevation profile
  * [PathPoint] streams (`REQ-TRK-080.2`, `REQ-UI-355`, `ATT-9816`).
- *
- * Guarantees that `ElevationProfile` and `ElevationSmoothingMath.smoothAltitudes` never receive
- * backward-jumping distance segments, concatenated duplicate runs (e.g. rehydration overlap or
- * simulator replay restarts), or zero-delta distance pileups that produce double overlapping
- * elevation curves and doubled translucent fills.
  */
 object ElevationProfilePathSanitizer {
 
@@ -37,31 +32,24 @@ object ElevationProfilePathSanitizer {
     /** Minimum monotonic points required for a post-reset run to supersede an earlier run. */
     const val MIN_SUBSTANTIAL_RESET_RUN_POINTS: Int = 2
 
+    private const val RESET_FRACTION_THRESHOLD: Double = 0.5
+
     /**
-     * Appends [candidate] onto [existing] strictly when it advances distance monotonically in $O(1)$
-     * time on the hot path (`REQ-TRK-042`, `ATT-9816`). Rejects non-finite, negative, duplicate-distance,
-     * and backward-jumping candidates so transient `null -> 0.0` or sensor-switch regressions never
-     * fold the live elevation profile back onto itself.
+     * Appends [candidate] onto [existing] strictly when it advances distance monotonically in O(1) time.
      */
     fun appendMonotonicLivePathPoint(
         existing: List<PathPoint>,
         candidate: PathPoint,
         appendFn: (List<PathPoint>, PathPoint) -> SnapshotChunkedList<PathPoint>
     ): List<PathPoint> {
-        if (!candidate.distance.isFinite() || candidate.distance < 0.0) return existing
-        if (existing.isEmpty()) return appendFn(existing, candidate)
-        val lastDistance = existing.last().distance
-        return if (candidate.distance > lastDistance) {
-            appendFn(existing, candidate)
-        } else {
-            existing
-        }
+        val validCandidate = candidate.distance.isFinite() && candidate.distance >= 0.0
+        val shouldAppend = validCandidate && (existing.isEmpty() || candidate.distance > existing.last().distance)
+        return if (shouldAppend) appendFn(existing, candidate) else existing
     }
 
     /**
      * Merges asynchronously rehydrated [historical] DB path points with concurrently collected [live]
-     * path points into a single strictly monotonic distance sequence (`REQ-TRK-080.2`, `ATT-9816`),
-     * preventing double-concatenated `[0..D, 0..D]` elevation curves on pause/resume or reconnect.
+     * path points into a single strictly monotonic distance sequence (`REQ-TRK-080.2`, `ATT-9816`).
      */
     fun mergeRehydratedPathPoints(
         historical: List<PathPoint>,
@@ -69,154 +57,131 @@ object ElevationProfilePathSanitizer {
     ): List<PathPoint> {
         val cleanHistorical = sanitizeMonotonicPathPoints(historical)
         val cleanLive = sanitizeMonotonicPathPoints(live)
-        if (cleanHistorical.isEmpty()) return cleanLive
-        if (cleanLive.isEmpty()) return cleanHistorical
-
-        val maxHistoricalDist = cleanHistorical.last().distance
-        val strictlyForwardLive = cleanLive.filter { it.distance > maxHistoricalDist }
-        return if (strictlyForwardLive.isEmpty()) {
-            cleanHistorical
-        } else {
-            cleanHistorical + strictlyForwardLive
+        return when {
+            cleanHistorical.isEmpty() -> cleanLive
+            cleanLive.isEmpty() -> cleanHistorical
+            else -> {
+                val maxHistoricalDist = cleanHistorical.last().distance
+                val strictlyForwardLive = cleanLive.filter { it.distance > maxHistoricalDist }
+                if (strictlyForwardLive.isEmpty()) cleanHistorical else cleanHistorical + strictlyForwardLive
+            }
         }
     }
 
-    /**
-     * Sanitizes an arbitrary [points] list into a single clean, monotonically increasing distance
-     * sequence (`p[i].distance < p[i+1].distance`).
-     *
-     * - Clean, strictly increasing finite inputs return [points] directly with zero allocations.
-     * - Full reset runs (distance drops by >= [RESET_DROP_THRESHOLD_METERS] and <= 50% of prior max,
-     *   followed by a substantial forward-progressing run) supersede stale earlier runs so
-     *   concatenated double tracks render strictly once.
-     * - Transient backward spikes/dropouts (e.g. single `0.0 m` tick) and minor GPS jitter are
-     *   dropped without discarding prior workout history.
-     * - Consecutive duplicate-distance points collapse to a single vertex preserving the latest
-     *   non-null altitude.
-     */
-    fun sanitizeMonotonicPathPoints(points: List<PathPoint>): List<PathPoint> {
-        if (points.isEmpty()) return emptyList()
-        if (points.size == 1) {
-            val only = points[0]
-            return if (only.distance.isFinite() && only.distance >= 0.0) points else emptyList()
+    private fun isCleanMonotonicDistanceList(points: List<PathPoint>): Boolean {
+        var clean = points.isEmpty() || (points[0].distance.isFinite() && points[0].distance >= 0.0)
+        var i = 1
+        while (clean && i < points.size) {
+            val d = points[i].distance
+            clean = d.isFinite() && d > points[i - 1].distance
+            i++
         }
+        return clean
+    }
 
-        // Zero-allocation fast path when already finite and strictly increasing
-        var isAlreadyClean = points[0].distance.isFinite() && points[0].distance >= 0.0
-        if (isAlreadyClean) {
-            for (i in 1 until points.size) {
-                val d = points[i].distance
-                if (!d.isFinite() || d <= points[i - 1].distance) {
-                    isAlreadyClean = false
-                    break
-                }
-            }
-        }
-        if (isAlreadyClean) return points
-
+    private class SanitizerRunState {
         val completedRuns = mutableListOf<MutableList<PathPoint>>()
         var currentRun = mutableListOf<PathPoint>()
         var currentMaxDist = Double.NEGATIVE_INFINITY
 
-        for (pt in points) {
+        fun acceptPoint(pt: PathPoint) {
             val d = pt.distance
-            if (!d.isFinite() || d < 0.0) continue
-
-            if (currentRun.isEmpty()) {
-                currentRun.add(pt)
-                currentMaxDist = d
-                continue
-            }
-
+            if (!d.isFinite() || d < 0.0) return
             when {
-                d > currentMaxDist -> {
-                    // If currentRun was just a transient 1-point dropout glitch and distance jumped
-                    // back within RESET_DROP_THRESHOLD_METERS of the prior completed run's tail
-                    // (including minor backward GPS jitter just below prevRun.last().distance),
-                    // restore prevRun instead of discarding ride history.
-                    val prevRun = completedRuns.lastOrNull()
-                    val recoveryFloor = if (prevRun != null) {
-                        (prevRun.last().distance - RESET_DROP_THRESHOLD_METERS)
-                            .coerceAtLeast(prevRun.last().distance * 0.5)
-                    } else {
-                        Double.POSITIVE_INFINITY
-                    }
-                    if (prevRun != null &&
-                        currentRun.size < MIN_SUBSTANTIAL_RESET_RUN_POINTS &&
-                        d > recoveryFloor
-                    ) {
-                        currentRun = completedRuns.removeAt(completedRuns.lastIndex)
-                        currentMaxDist = currentRun.last().distance
-                        when {
-                            d > currentMaxDist -> {
-                                currentRun.add(pt)
-                                currentMaxDist = d
-                            }
-                            d == currentMaxDist -> replaceDuplicateTail(currentRun, pt)
-                            // else: d < currentMaxDist (minor backward GPS jitter after dropout) -> drop
-                        }
-                    } else {
-                        currentRun.add(pt)
-                        currentMaxDist = d
-                    }
+                currentRun.isEmpty() -> {
+                    currentRun.add(pt)
+                    currentMaxDist = d
                 }
-                d == currentMaxDist -> {
-                    replaceDuplicateTail(currentRun, pt)
-                }
-                else -> {
-                    // Backward distance jump: distinguish full workout/replay reset from minor jitter
-                    val isMajorReset = (currentMaxDist - d) >= RESET_DROP_THRESHOLD_METERS &&
-                        d <= currentMaxDist * 0.5
-                    if (isMajorReset) {
-                        if (currentRun.size >= MIN_SUBSTANTIAL_RESET_RUN_POINTS) {
-                            completedRuns.add(currentRun)
-                        }
-                        currentRun = mutableListOf(pt)
-                        currentMaxDist = d
-                    }
-                    // Minor backward jitter is simply dropped to preserve monotonicity
-                }
+                d > currentMaxDist -> acceptForwardPoint(pt, d)
+                d == currentMaxDist -> replaceDuplicateTail(currentRun, pt)
+                else -> acceptBackwardPoint(pt, d)
             }
         }
 
-        val isCurrentRunSubstantial = currentRun.size >= MIN_SUBSTANTIAL_RESET_RUN_POINTS &&
-            currentRun.last().distance > currentRun.first().distance
-        return when {
-            isCurrentRunSubstantial -> currentRun
-            completedRuns.isNotEmpty() -> completedRuns.last()
-            else -> currentRun
+        private fun acceptForwardPoint(pt: PathPoint, dist: Double) {
+            val prevRun = completedRuns.lastOrNull()
+            val canRestorePrev = prevRun != null &&
+                currentRun.size < MIN_SUBSTANTIAL_RESET_RUN_POINTS &&
+                dist > computeRecoveryFloor(prevRun.last().distance)
+            if (canRestorePrev) {
+                currentRun = completedRuns.removeAt(completedRuns.lastIndex)
+                currentMaxDist = currentRun.last().distance
+                when {
+                    dist > currentMaxDist -> {
+                        currentRun.add(pt)
+                        currentMaxDist = dist
+                    }
+                    dist == currentMaxDist -> replaceDuplicateTail(currentRun, pt)
+                }
+            } else {
+                currentRun.add(pt)
+                currentMaxDist = dist
+            }
+        }
+
+        private fun acceptBackwardPoint(pt: PathPoint, dist: Double) {
+            val isMajorReset = (currentMaxDist - dist) >= RESET_DROP_THRESHOLD_METERS &&
+                dist <= currentMaxDist * RESET_FRACTION_THRESHOLD
+            if (isMajorReset) {
+                if (currentRun.size >= MIN_SUBSTANTIAL_RESET_RUN_POINTS) {
+                    completedRuns.add(currentRun)
+                }
+                currentRun = mutableListOf(pt)
+                currentMaxDist = dist
+            }
+        }
+
+        fun resolveWinningRun(): List<PathPoint> {
+            val isCurrentRunSubstantial = currentRun.size >= MIN_SUBSTANTIAL_RESET_RUN_POINTS &&
+                currentRun.last().distance > currentRun.first().distance
+            return when {
+                isCurrentRunSubstantial -> currentRun
+                completedRuns.isNotEmpty() -> completedRuns.last()
+                else -> currentRun
+            }
         }
     }
 
+    private fun computeRecoveryFloor(prevLastDist: Double): Double =
+        (prevLastDist - RESET_DROP_THRESHOLD_METERS).coerceAtLeast(prevLastDist * RESET_FRACTION_THRESHOLD)
+
     /**
-     * Sanitizes a [points] list rendered in [com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain.TIME]
-     * (including trackless/indoor workouts where `distance == 0.0` across all samples and outdoor
-     * workouts with stationary pauses where `distance` stays constant while `timeSec` advances).
-     *
-     * Preserves all equal-distance samples with non-decreasing `timeSec` (`REQ-UI-261`) while still
-     * dropping non-finite/negative distances or backward-jumping `timeSec` anomalies.
+     * Sanitizes an arbitrary [points] list into a single clean, monotonically increasing distance sequence.
+     */
+    fun sanitizeMonotonicPathPoints(points: List<PathPoint>): List<PathPoint> {
+        if (points.isEmpty() || isCleanMonotonicDistanceList(points)) return points
+
+        val state = SanitizerRunState()
+        for (pt in points) {
+            state.acceptPoint(pt)
+        }
+        return state.resolveWinningRun()
+    }
+
+    private fun isValidTimePoint(pt: PathPoint): Boolean =
+        pt.distance.isFinite() && pt.distance >= 0.0 && pt.timeSec >= 0L
+
+    private fun isCleanMonotonicTimeList(points: List<PathPoint>): Boolean {
+        var clean = isValidTimePoint(points[0])
+        var i = 1
+        while (clean && i < points.size) {
+            val pt = points[i]
+            clean = isValidTimePoint(pt) && pt.timeSec >= points[i - 1].timeSec
+            i++
+        }
+        return clean
+    }
+
+    /**
+     * Sanitizes a [points] list rendered in TIME domain (`REQ-UI-261`).
      */
     fun sanitizeMonotonicTimePathPoints(points: List<PathPoint>): List<PathPoint> {
-        if (points.isEmpty()) return emptyList()
-        var isAlreadyClean = points[0].distance.isFinite() &&
-            points[0].distance >= 0.0 &&
-            points[0].timeSec >= 0L
-        if (isAlreadyClean) {
-            for (i in 1 until points.size) {
-                val pt = points[i]
-                if (!pt.distance.isFinite() || pt.distance < 0.0 || pt.timeSec < points[i - 1].timeSec) {
-                    isAlreadyClean = false
-                    break
-                }
-            }
-        }
-        if (isAlreadyClean) return points
+        if (points.isEmpty() || isCleanMonotonicTimeList(points)) return points
 
         val cleaned = ArrayList<PathPoint>(points.size)
         var maxTimeSec = Long.MIN_VALUE
         for (pt in points) {
-            if (!pt.distance.isFinite() || pt.distance < 0.0 || pt.timeSec < 0L) continue
-            if (pt.timeSec >= maxTimeSec) {
+            if (isValidTimePoint(pt) && pt.timeSec >= maxTimeSec) {
                 cleaned.add(pt)
                 maxTimeSec = pt.timeSec
             }

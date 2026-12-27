@@ -75,8 +75,10 @@ class WorkoutLapsIconContractTest {
     @Test
     fun testPathPreviewMap_declaresCustomMarkerParametersWithDefaults() {
         val pathPreviewFile = getSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/PathPreviewMap.kt")
+        val pathPreviewLiveLayersFile = getSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/PathPreviewLiveLayers.kt")
         assertTrue("PathPreviewMap.kt must exist", pathPreviewFile.exists())
-        val content = pathPreviewFile.readText()
+        assertTrue("PathPreviewLiveLayers.kt must exist", pathPreviewLiveLayersFile.exists())
+        val content = pathPreviewFile.readText() + pathPreviewLiveLayersFile.readText()
 
         assertTrue(
             "PathPreviewMap must declare apexIconRes parameter with default R.drawable.ic_distance",
@@ -126,8 +128,9 @@ class WorkoutLapsIconContractTest {
         assertTrue("LapSplitVisualizer must wire ic_lap_move_boundary", visualizerContent.contains("R.drawable.ic_lap_move_boundary"))
         assertTrue("LapSplitVisualizer must wire ic_lap_split_scissors", visualizerContent.contains("R.drawable.ic_lap_split_scissors"))
 
-        // MapDetailLayout.kt
-        val mapDetailContent = getSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt").readText()
+        // MapDetailLayout.kt + MapDetailLayoutComponents.kt
+        val mapDetailContent = getSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt").readText() +
+            getSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayoutComponents.kt").readText()
         assertTrue("MapDetailLayout must wire ic_lap_split_scissors", mapDetailContent.contains("R.drawable.ic_lap_split_scissors"))
     }
 }

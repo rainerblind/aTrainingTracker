@@ -33,19 +33,84 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.trainingtracker.routes.WaypointType
 import com.atrainingtracker.trainingtracker.geo.GeoMath
+import com.atrainingtracker.trainingtracker.routes.WaypointType
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import java.util.Collections
 
 private const val MAX_SENSOR_MARKER_CACHE_SIZE = 64
+private const val CACHE_INITIAL_CAPACITY = 16
+private const val CACHE_LOAD_FACTOR = 0.75f
 private const val COMPACT_DOT_ANTIALIAS_PADDING_DP = 1f
 private const val MAX_DENSIFIED_SEGMENT_POINTS = 500
 private const val MAX_DENSIFIED_TOTAL_POINTS = 50_000
 private const val MIN_DEGREE_METERS_EPSILON = 1e-6
+
+private const val SENSOR_PIN_SIZE_DP = 36
+private const val SENSOR_PIN_ICON_SIZE_DP = 18
+private const val SENSOR_PIN_TOP_DIVISOR = 3
+private const val HEART_PIN_HEAD_RADIUS_RATIO = 0.30f
+private const val HEART_PIN_HEAD_CENTER_X_RATIO = 0.5f
+private const val HEART_PIN_HEAD_CENTER_Y_RATIO = 0.38f
+
+private const val HEART_CENTER_X = 12f
+private const val HEART_CENTER_Y = 12.175f
+private const val HEART_TIP_Y = 21.35f
+private const val HEART_LEFT_LOWER_X = 10.55f
+private const val HEART_LEFT_LOWER_Y = 20.03f
+private const val HEART_LEFT_CURVE_X = 5.4f
+private const val HEART_LOWER_CURVE_Y = 15.36f
+private const val HEART_OUTER_LEFT_X = 2f
+private const val HEART_SIDE_CURVE_Y = 12.28f
+private const val HEART_MID_Y = 8.5f
+private const val HEART_UPPER_CURVE_Y = 5.42f
+private const val HEART_LEFT_LOBE_CTRL_X = 4.42f
+private const val HEART_TOP_Y = 3f
+private const val HEART_LEFT_LOBE_PEAK_X = 7.5f
+private const val HEART_LEFT_INNER_CTRL_X = 9.24f
+private const val HEART_LEFT_NOTCH_CTRL_X = 10.91f
+private const val HEART_NOTCH_CTRL_Y = 3.81f
+private const val HEART_NOTCH_Y = 5.09f
+private const val HEART_RIGHT_NOTCH_CTRL_X = 13.09f
+private const val HEART_RIGHT_INNER_CTRL_X = 14.76f
+private const val HEART_RIGHT_LOBE_PEAK_X = 16.5f
+private const val HEART_RIGHT_LOBE_CTRL_X = 19.58f
+private const val HEART_OUTER_RIGHT_X = 22f
+private const val HEART_RIGHT_CURVE_X = 18.6f
+private const val HEART_RIGHT_LOWER_X = 13.45f
+private const val HEART_RIGHT_LOWER_Y = 20.04f
+
+private const val HEART_GLYPH_PADDING_DP = 3f
+private const val HEART_VIEWPORT_SCALE = 22f
+private const val HEART_HALO_STROKE_DP = 3f
+private const val HALF_DIVISOR = 2f
+
+private const val WAYPOINT_BASE_REFERENCE_DP = 32f
+private const val WAYPOINT_MIN_DARK_STROKE_DP = 0.75f
+private const val WAYPOINT_DARK_STROKE_COLOR = 0x33000000
+private const val WAYPOINT_MIN_HALO_STROKE_DP = 1.25f
+private const val WAYPOINT_ICON_RATIO = 0.55f
+
+private const val HSV_COMPONENT_COUNT = 3
+private const val DEFAULT_TEXT_MARKER_SIZE = 12f
+private const val TEXT_MARKER_ICON_SCALE = 1.2f
+private const val TEXT_MARKER_ICON_PADDING_DP = 3f
+private const val TEXT_MARKER_EXTRA_WIDTH_PX = 4f
+private const val TEXT_MARKER_HEIGHT_ROUNDING = 0.5f
+
+private const val ORTHO_HALF_LENGTH_METERS = 10
+private const val ORTHO_MIN_LENGTH_EPSILON = 1e-9
+private const val MAP_MAX_LAT_DEG = 90.0
+private const val FULL_CIRCLE_DEGREES = 360.0
+
+private const val HEATMAP_BUDGET_SAFETY_FACTOR = 0.9
+private const val HEATMAP_COLOR_LOW = 0x3300E5FF
+private const val HEATMAP_COLOR_MEDIUM = 0x4D0000FF
+private const val HEATMAP_COLOR_HIGH = 0x66311B92
+private const val HEATMAP_MIN_START_INTENSITY = 0.01f
+private const val HEATMAP_MAX_START_INTENSITY = 0.9f
 
 private fun safePositiveDensity(context: Context): Float {
     val d = context.resources.displayMetrics.density
@@ -69,7 +134,11 @@ private data class CompactDotMarkerCacheKey(
 
 private val sensorMarkerCache: MutableMap<SensorMarkerCacheKey, BitmapDescriptor> =
     Collections.synchronizedMap(
-        object : LinkedHashMap<SensorMarkerCacheKey, BitmapDescriptor>(16, 0.75f, true) {
+        object : LinkedHashMap<SensorMarkerCacheKey, BitmapDescriptor>(
+            CACHE_INITIAL_CAPACITY,
+            CACHE_LOAD_FACTOR,
+            true
+        ) {
             override fun removeEldestEntry(
                 eldest: MutableMap.MutableEntry<SensorMarkerCacheKey, BitmapDescriptor>?
             ): Boolean = size > MAX_SENSOR_MARKER_CACHE_SIZE
@@ -78,7 +147,11 @@ private val sensorMarkerCache: MutableMap<SensorMarkerCacheKey, BitmapDescriptor
 
 private val compactDotMarkerCache: MutableMap<CompactDotMarkerCacheKey, BitmapDescriptor> =
     Collections.synchronizedMap(
-        object : LinkedHashMap<CompactDotMarkerCacheKey, BitmapDescriptor>(16, 0.75f, true) {
+        object : LinkedHashMap<CompactDotMarkerCacheKey, BitmapDescriptor>(
+            CACHE_INITIAL_CAPACITY,
+            CACHE_LOAD_FACTOR,
+            true
+        ) {
             override fun removeEldestEntry(
                 eldest: MutableMap.MutableEntry<CompactDotMarkerCacheKey, BitmapDescriptor>?
             ): Boolean = size > MAX_SENSOR_MARKER_CACHE_SIZE
@@ -99,8 +172,8 @@ fun createSensorMarkerBitmap(
     iconColor: Color = Color.White
 ): Bitmap {
     val density = safePositiveDensity(context)
-    val size = (36 * density).toInt().coerceAtLeast(1).coerceAtLeast(1)
-    val iconSize = (18 * density).toInt().coerceAtLeast(1)
+    val size = (SENSOR_PIN_SIZE_DP * density).toInt().coerceAtLeast(1)
+    val iconSize = (SENSOR_PIN_ICON_SIZE_DP * density).toInt().coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     ContextCompat.getDrawable(context, R.drawable.ic_map_pin_base)?.mutate()?.apply {
@@ -111,7 +184,7 @@ fun createSensorMarkerBitmap(
     ContextCompat.getDrawable(context, iconResId)?.mutate()?.apply {
         setTint(iconColor.toArgb())
         val left = (size - iconSize) / 2
-        val top = (size - iconSize) / 3
+        val top = (size - iconSize) / SENSOR_PIN_TOP_DIVISOR
         setBounds(left, top, left + iconSize, top + iconSize)
         draw(canvas)
     }
@@ -202,15 +275,15 @@ fun createHeartPinMarker(
     heartColor: Color = Color.White
 ): BitmapDescriptor? {
     val density = safePositiveDensity(context)
-    val size = (36 * density).toInt().coerceAtLeast(1)
+    val size = (SENSOR_PIN_SIZE_DP * density).toInt().coerceAtLeast(1)
 
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
     // Draw white circle backing for the heart cutout
-    val headRadius = size * 0.30f
-    val headCenterX = size * 0.5f
-    val headCenterY = size * 0.38f
+    val headRadius = size * HEART_PIN_HEAD_RADIUS_RATIO
+    val headCenterX = size * HEART_PIN_HEAD_CENTER_X_RATIO
+    val headCenterY = size * HEART_PIN_HEAD_CENTER_Y_RATIO
     val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = heartColor.toArgb()
         style = Paint.Style.FILL
@@ -233,7 +306,9 @@ fun createHeartPinMarker(
  * Matches Icons.Default.Favorite / Icons.Filled.Favorite (REQ-UI-470.2).
  */
 const val CANONICAL_MATERIAL_HEART_PATH_DATA =
-    "M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z"
+    "M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3" +
+        "c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5" +
+        "c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z"
 
 /**
  * Builds an android.graphics.Path following the canonical Material Design Favorite heart geometry,
@@ -245,50 +320,45 @@ fun buildCanonicalMaterialHeartPath(
     scale: Float
 ): Path {
     val path = Path()
-    fun x(v: Float) = centerX + (v - 12f) * scale
-    fun y(v: Float) = centerY + (v - 12.175f) * scale
+    fun x(v: Float) = centerX + (v - HEART_CENTER_X) * scale
+    fun y(v: Float) = centerY + (v - HEART_CENTER_Y) * scale
 
-    path.moveTo(x(12f), y(21.35f))
-    path.lineTo(x(10.55f), y(20.03f))
+    path.moveTo(x(HEART_CENTER_X), y(HEART_TIP_Y))
+    path.lineTo(x(HEART_LEFT_LOWER_X), y(HEART_LEFT_LOWER_Y))
     path.cubicTo(
-        x(5.4f), y(15.36f),
-        x(2f), y(12.28f),
-        x(2f), y(8.5f)
+        x(HEART_LEFT_CURVE_X), y(HEART_LOWER_CURVE_Y),
+        x(HEART_OUTER_LEFT_X), y(HEART_SIDE_CURVE_Y),
+        x(HEART_OUTER_LEFT_X), y(HEART_MID_Y)
     )
     path.cubicTo(
-        x(2f), y(5.42f),
-        x(4.42f), y(3f),
-        x(7.5f), y(3f)
+        x(HEART_OUTER_LEFT_X), y(HEART_UPPER_CURVE_Y),
+        x(HEART_LEFT_LOBE_CTRL_X), y(HEART_TOP_Y),
+        x(HEART_LEFT_LOBE_PEAK_X), y(HEART_TOP_Y)
     )
     path.cubicTo(
-        x(9.24f), y(3f),
-        x(10.91f), y(3.81f),
-        x(12f), y(5.09f)
+        x(HEART_LEFT_INNER_CTRL_X), y(HEART_TOP_Y),
+        x(HEART_LEFT_NOTCH_CTRL_X), y(HEART_NOTCH_CTRL_Y),
+        x(HEART_CENTER_X), y(HEART_NOTCH_Y)
     )
     path.cubicTo(
-        x(13.09f), y(3.81f),
-        x(14.76f), y(3f),
-        x(16.5f), y(3f)
+        x(HEART_RIGHT_NOTCH_CTRL_X), y(HEART_NOTCH_CTRL_Y),
+        x(HEART_RIGHT_INNER_CTRL_X), y(HEART_TOP_Y),
+        x(HEART_RIGHT_LOBE_PEAK_X), y(HEART_TOP_Y)
     )
     path.cubicTo(
-        x(19.58f), y(3f),
-        x(22f), y(5.42f),
-        x(22f), y(8.5f)
+        x(HEART_RIGHT_LOBE_CTRL_X), y(HEART_TOP_Y),
+        x(HEART_OUTER_RIGHT_X), y(HEART_UPPER_CURVE_Y),
+        x(HEART_OUTER_RIGHT_X), y(HEART_MID_Y)
     )
     path.cubicTo(
-        x(22f), y(12.28f),
-        x(18.6f), y(15.36f),
-        x(13.45f), y(20.04f)
+        x(HEART_OUTER_RIGHT_X), y(HEART_SIDE_CURVE_Y),
+        x(HEART_RIGHT_CURVE_X), y(HEART_LOWER_CURVE_Y),
+        x(HEART_RIGHT_LOWER_X), y(HEART_RIGHT_LOWER_Y)
     )
-    path.lineTo(x(12f), y(21.35f))
+    path.lineTo(x(HEART_CENTER_X), y(HEART_TIP_Y))
     path.close()
     return path
 }
-
-private const val HEART_GLYPH_PADDING_DP = 3f
-private const val HEART_VIEWPORT_SCALE = 22f
-private const val HEART_HALO_STROKE_DP = 3f
-private const val HALF_DIVISOR = 2f
 
 /**
  * Renders the compact, semi-transparent centered heart glyph with an opaque white halo as an
@@ -335,10 +405,6 @@ fun createCenteredHeartGlyphBitmap(
 
 /**
  * Creates a compact, semi-transparent centered heart glyph marker with an opaque white halo (REQ-UI-470.2).
- * Used for KnownLocation thumbnail maps to center inside the geofence circle without standing pin occlusion.
- *
- * Geometry is constructed from canonical Material Favorite icon coordinates scaled and centered concentrically.
- * The white halo outline is drawn fully opaque (alpha = 1.0f) to isolate the marker from geofence circle strokes.
  */
 fun createCenteredHeartGlyphMarker(
     context: Context,
@@ -361,38 +427,29 @@ fun createCenteredHeartGlyphMarker(
  */
 fun resolveWaypointCategoryColor(type: WaypointType): Int {
     return when (type) {
-        WaypointType.POI_SUMMIT -> 0xFFE65100.toInt()     // Deep Amber / Orange
-        WaypointType.POI_WATER -> 0xFF0288D1.toInt()      // Azure Blue
-        WaypointType.POI_BENCH -> 0xFF2E7D32.toInt()      // Forest Green
-        WaypointType.POI_SHELTER -> 0xFF00695C.toInt()    // Pine Teal
-        WaypointType.POI_FOOD -> 0xFFEF6C00.toInt()       // Coral Orange
-        WaypointType.POI_VIEWPOINT -> 0xFF6A1B9A.toInt()  // Royal Purple
-        WaypointType.POI_DANGER -> 0xFFD32F2F.toInt()     // Warning Red
-        WaypointType.POI_FIRST_AID -> 0xFFC62828.toInt()   // Crimson
+        WaypointType.POI_SUMMIT -> 0xFFE65100.toInt()
+        WaypointType.POI_WATER -> 0xFF0288D1.toInt()
+        WaypointType.POI_BENCH -> 0xFF2E7D32.toInt()
+        WaypointType.POI_SHELTER -> 0xFF00695C.toInt()
+        WaypointType.POI_FOOD -> 0xFFEF6C00.toInt()
+        WaypointType.POI_VIEWPOINT -> 0xFF6A1B9A.toInt()
+        WaypointType.POI_DANGER -> 0xFFD32F2F.toInt()
+        WaypointType.POI_FIRST_AID -> 0xFFC62828.toInt()
         WaypointType.TURN_LEFT,
         WaypointType.TURN_RIGHT,
-        WaypointType.TURN_STRAIGHT -> 0xFF1565C0.toInt()  // Cobalt Blue
-        WaypointType.GENERIC -> 0xFF546E7A.toInt()        // Slate
+        WaypointType.TURN_STRAIGHT -> 0xFF1565C0.toInt()
+        WaypointType.GENERIC -> 0xFF546E7A.toInt()
     }
 }
 
 /**
  * Default diameter for route waypoint badge markers in dp (REQ-MAP-037).
- * Reduced from 32 dp to 22 dp to optimize map glanceability and prevent polyline track occlusion.
  */
 const val DEFAULT_WAYPOINT_MARKER_SIZE_DP = 22
 
 /**
- * Creates a high-contrast circular badge marker with category-specific vibrant tinting,
- * a crisp white halo ring, an outer dark contrast hairline, and a centered white glyph (REQ-MAP-033, REQ-MAP-037).
- *
- * Geometry and strokes scale proportionally with [sizeDp], with hairline clamping to guarantee
- * crisp antialiased rendering across all screen densities.
- */
-/**
  * Renders a circular route waypoint badge directly into an Android [Bitmap] without touching
- * `BitmapDescriptorFactory` (shared by Google Maps `createWaypointBadgeMarker` and zero-OpenGL
- * `OfflineOsmPreviewCanvas`, `REQ-MAP-078.4`).
+ * `BitmapDescriptorFactory` (`REQ-MAP-078.4`).
  */
 fun createWaypointBadgeBitmap(
     context: Context,
@@ -404,39 +461,35 @@ fun createWaypointBadgeBitmap(
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
-    val center = sizePx / 2f
-    val scale = sizeDp / 32f
+    val center = sizePx / HALF_DIVISOR
+    val scale = sizeDp / WAYPOINT_BASE_REFERENCE_DP
 
-    // 1. Outer subtle dark contrast hairline / shadow stroke (scaled, min 0.75 dp)
-    val darkStrokeWidth = (1f * density * scale).coerceAtLeast(0.75f * density)
+    val darkStrokeWidth = (1f * density * scale).coerceAtLeast(WAYPOINT_MIN_DARK_STROKE_DP * density)
     val darkStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = darkStrokeWidth
-        color = 0x33000000
+        color = WAYPOINT_DARK_STROKE_COLOR
     }
-    val outerRadius = center - (darkStrokeWidth / 2f)
+    val outerRadius = center - (darkStrokeWidth / HALF_DIVISOR)
     canvas.drawCircle(center, center, outerRadius, darkStrokePaint)
 
-    // 2. Inner crisp white halo ring (scaled, min 1.25 dp)
-    val haloStrokeWidth = (2f * density * scale).coerceAtLeast(1.25f * density)
+    val haloStrokeWidth = (HALF_DIVISOR * density * scale).coerceAtLeast(WAYPOINT_MIN_HALO_STROKE_DP * density)
     val whiteHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = haloStrokeWidth
         color = android.graphics.Color.WHITE
     }
-    val haloRadius = outerRadius - (darkStrokeWidth / 2f) - (haloStrokeWidth / 2f)
+    val haloRadius = outerRadius - (darkStrokeWidth / HALF_DIVISOR) - (haloStrokeWidth / HALF_DIVISOR)
     canvas.drawCircle(center, center, haloRadius, whiteHaloPaint)
 
-    // 3. Category vibrant filled disc
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = resolveWaypointCategoryColor(type)
     }
-    val fillRadius = (haloRadius - (haloStrokeWidth / 2f)).coerceAtLeast(1f)
+    val fillRadius = (haloRadius - (haloStrokeWidth / HALF_DIVISOR)).coerceAtLeast(1f)
     canvas.drawCircle(center, center, fillRadius, fillPaint)
 
-    // 4. Centered white Maki glyph
-    val iconSizePx = (sizePx * 0.55f).toInt().coerceAtLeast(1)
+    val iconSizePx = (sizePx * WAYPOINT_ICON_RATIO).toInt().coerceAtLeast(1)
     val drawable = ContextCompat.getDrawable(context, type.iconResId)?.mutate()
     drawable?.let {
         it.setTint(android.graphics.Color.WHITE)
@@ -471,31 +524,29 @@ fun vectorToBitmap(
     @DrawableRes resId: Int,
     sizeDp: Int,
     mirror: Boolean = false,
-    tint: Color,
+    tint: Color
 ): BitmapDescriptor? {
     if (resId == -1) {
-        val hsv = FloatArray(3)
+        val hsv = FloatArray(HSV_COMPONENT_COUNT)
         android.graphics.Color.colorToHSV(tint.toArgb(), hsv)
         return runCatching { BitmapDescriptorFactory.defaultMarker(hsv[0]) }.getOrNull()
     }
 
     val drawable = ContextCompat.getDrawable(context, resId)?.mutate()
-        ?: return runCatching { BitmapDescriptorFactory.defaultMarker() }.getOrNull()
-
-    val density = safePositiveDensity(context)
-    val sizePx = (sizeDp * density).toInt().coerceAtLeast(1)
-
-    val bitmap = createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-
-    if (mirror) {
-        canvas.scale(-1f, 1f, sizePx / 2f, sizePx / 2f)
+    return if (drawable == null) {
+        runCatching { BitmapDescriptorFactory.defaultMarker() }.getOrNull()
+    } else {
+        val density = safePositiveDensity(context)
+        val sizePx = (sizeDp * density).toInt().coerceAtLeast(1)
+        val bitmap = createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        if (mirror) {
+            canvas.scale(-1f, 1f, sizePx / HALF_DIVISOR, sizePx / HALF_DIVISOR)
+        }
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        saveBitmapDescriptorFactoryFromBitmap(bitmap)
     }
-
-    drawable.setBounds(0, 0, sizePx, sizePx)
-    drawable.draw(canvas)
-
-    return saveBitmapDescriptorFactoryFromBitmap(bitmap)
 }
 
 fun createTextMarkerBitmap(
@@ -506,7 +557,7 @@ fun createTextMarkerBitmap(
     @DrawableRes iconResId: Int
 ): BitmapDescriptor? {
     val density = safePositiveDensity(context)
-    val safeTextSizeIn = if (textSizeIn.isFinite() && textSizeIn > 0f) textSizeIn else 12f
+    val safeTextSizeIn = if (textSizeIn.isFinite() && textSizeIn > 0f) textSizeIn else DEFAULT_TEXT_MARKER_SIZE
     val scaledTextSize = safeTextSizeIn * density
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -515,7 +566,7 @@ fun createTextMarkerBitmap(
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     }
 
-    val iconSize = (scaledTextSize * 1.2f).toInt().coerceAtLeast(1)
+    val iconSize = (scaledTextSize * TEXT_MARKER_ICON_SCALE).toInt().coerceAtLeast(1)
     val iconBitmap = iconResId.let { res ->
         ContextCompat.getDrawable(context, res)?.let { drawable ->
             val bm = Bitmap.createBitmap(iconSize, iconSize, Bitmap.Config.ARGB_8888)
@@ -528,11 +579,12 @@ fun createTextMarkerBitmap(
 
     val fullText = "$text $emoji"
     val textWidth = paint.measureText(fullText)
-    val iconPadding = if (iconBitmap != null) 3f * density else 0f
-    val totalWidth = (iconSize.toFloat() + iconPadding + textWidth + 4f).toInt().coerceAtLeast(1)
+    val iconPadding = if (iconBitmap != null) TEXT_MARKER_ICON_PADDING_DP * density else 0f
+    val totalWidth = (iconSize.toFloat() + iconPadding + textWidth + TEXT_MARKER_EXTRA_WIDTH_PX)
+        .toInt().coerceAtLeast(1)
 
     val fontMetrics = paint.fontMetrics
-    val height = (fontMetrics.bottom - fontMetrics.top + 0.5f).toInt().coerceAtLeast(1)
+    val height = (fontMetrics.bottom - fontMetrics.top + TEXT_MARKER_HEIGHT_ROUNDING).toInt().coerceAtLeast(1)
     val baseline = -fontMetrics.top
 
     val resultImage = Bitmap.createBitmap(totalWidth, height, Bitmap.Config.ARGB_8888)
@@ -540,7 +592,7 @@ fun createTextMarkerBitmap(
 
     val shadowPaint = Paint(paint).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f * density
+        strokeWidth = HALF_DIVISOR * density
         color = android.graphics.Color.WHITE
     }
 
@@ -552,23 +604,16 @@ fun createTextMarkerBitmap(
             val glowPaint = Paint().apply {
                 colorFilter = PorterDuffColorFilter(android.graphics.Color.WHITE, PorterDuff.Mode.SRC_IN)
             }
-            canvas.drawBitmap(it, 2f, (height - iconSize) / 2f, glowPaint)
-            canvas.drawBitmap(it, 0f, (height - iconSize) / 2f, null)
+            canvas.drawBitmap(it, HALF_DIVISOR, (height - iconSize) / HALF_DIVISOR, glowPaint)
+            canvas.drawBitmap(it, 0f, (height - iconSize) / HALF_DIVISOR, null)
         } finally {
-            // REQ-STB-027.1: Recycle intermediate icon bitmap after compositing onto resultImage
-            // (never recycle resultImage, which is handed asynchronously to BitmapDescriptorFactory).
             it.recycle()
         }
     }
 
     canvas.drawText(fullText, textX, baseline, paint)
-
     return saveBitmapDescriptorFactoryFromBitmap(resultImage)
 }
-
-private const val ORTHO_HALF_LENGTH_METERS = 10
-private const val ORTHO_MIN_LENGTH_EPSILON = 1e-9
-private const val MAP_MAX_LAT_DEG = 90.0
 
 private fun LatLng.hasFiniteCoords(): Boolean = latitude.isFinite() && longitude.isFinite()
 
@@ -604,25 +649,15 @@ fun calculateBearing(start: LatLng, end: LatLng): Double {
     val dLon = lon2 - lon1
     val y = Math.sin(dLon) * Math.cos(lat2)
     val x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon)
-    return (Math.toDegrees(Math.atan2(y, x)) + 360.0) % 360.0
+    return (Math.toDegrees(Math.atan2(y, x)) + FULL_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES
 }
 
-fun saveBitmapDescriptorFactoryFromBitmap(bm: Bitmap): BitmapDescriptor? {
-    try {
-        return BitmapDescriptorFactory.fromBitmap(bm)
-    } catch (e: Exception) {
-        return null
-    }
-}
+fun saveBitmapDescriptorFactoryFromBitmap(bm: Bitmap): BitmapDescriptor? =
+    runCatching { BitmapDescriptorFactory.fromBitmap(bm) }.getOrNull()
 
 /**
  * Adds intermediate points to a path if the distance between consecutive points
- * exceeds [maxDistanceMeters]. This improves heatmap quality for sparse data by
- * ensuring consistent density along a vector.
- *
- * @param path The list of coordinates to densify.
- * @param maxDistanceMeters The maximum gap allowed between points.
- * @return A new list of coordinates with interpolated intermediate points.
+ * exceeds [maxDistanceMeters].
  */
 fun densifyPath(path: List<LatLng>, maxDistanceMeters: Double): List<LatLng> {
     if (path.isEmpty() || !maxDistanceMeters.isFinite() || maxDistanceMeters <= 0.0) {
@@ -647,7 +682,10 @@ fun densifyPath(path: List<LatLng>, maxDistanceMeters: Double): List<LatLng> {
 }
 
 private fun appendDensifiedSegment(
-    result: MutableList<LatLng>, start: LatLng, end: LatLng, maxDistanceMeters: Double
+    result: MutableList<LatLng>,
+    start: LatLng,
+    end: LatLng,
+    maxDistanceMeters: Double
 ) {
     val distance = com.google.maps.android.SphericalUtil.computeDistanceBetween(start, end)
     if (!distance.isFinite() || distance <= maxDistanceMeters) return
@@ -656,7 +694,9 @@ private fun appendDensifiedSegment(
     val numSegments = if (rawSegments.isFinite()) {
         rawSegments.toLong().coerceAtMost(MAX_DENSIFIED_SEGMENT_POINTS.toLong()).toInt()
             .coerceAtMost(remainingBudget)
-    } else 0
+    } else {
+        0
+    }
     for (j in 1..numSegments) {
         val fraction = j.toDouble() / (numSegments + 1)
         result.add(com.google.maps.android.SphericalUtil.interpolate(start, end, fraction))
@@ -665,21 +705,10 @@ private fun appendDensifiedSegment(
 
 /**
  * Creates a configured heatmap provider using the project's standard sequential gradient.
- *
- * Implementation:
- * 1. **Budget Enforcement**: Calculates a thinning factor if the total point count exceeds [maxPoints].
- * 2. **Densification**: If the budget allows, it adds intermediate points to low-frequency paths
- *    to prevent the "dotted line" effect on maps.
- * 3. **Mathematical Safety**: Validates intensity and gradient thresholds to prevent [IllegalArgumentException].
- *
- * @param allPaths The source coordinates for the heatmap.
- * @param radius The blur radius of each point in pixels.
- * @param densifyInterval The distance in meters used for path interpolation.
- * @param maxPoints The technical memory budget for this provider.
- * @param weight The individual weight of each point (affects "thickness").
  */
 @Deprecated(
-    message = "Replaced by PolylineHeatmapTileProvider for true line-density rendering without Gaussian KDE speed bias (ATT-4480 / REQ-MAP-056).",
+    message = "Replaced by PolylineHeatmapTileProvider for true line-density rendering " +
+        "without Gaussian KDE speed bias (ATT-4480 / REQ-MAP-056).",
     replaceWith = ReplaceWith("PolylineHeatmapTileProvider(allPaths, opacity)")
 )
 fun createHeatmapProvider(
@@ -692,60 +721,56 @@ fun createHeatmapProvider(
     startIntensity: Float = 0.55f,
     maxIntensity: Double? = null
 ): com.google.maps.android.heatmaps.HeatmapTileProvider? {
-    if (allPaths.isEmpty()) return null
+    val allPoints = if (allPaths.isEmpty()) {
+        emptyList()
+    } else {
+        collectSampledHeatmapPoints(allPaths, densifyInterval, maxPoints, weight)
+    }
+    if (allPoints.isEmpty()) return null
 
-    // 1. Calculate raw point count to determine global sampling step (ATT-504)
+    val colors = intArrayOf(HEATMAP_COLOR_LOW, HEATMAP_COLOR_MEDIUM, HEATMAP_COLOR_HIGH)
+    val midPoint = (startIntensity + 1.0f) / HALF_DIVISOR
+    val startPoints = floatArrayOf(
+        startIntensity.coerceIn(HEATMAP_MIN_START_INTENSITY, HEATMAP_MAX_START_INTENSITY),
+        midPoint,
+        1.0f
+    )
+    val gradient = com.google.maps.android.heatmaps.Gradient(colors, startPoints)
+    val builder = com.google.maps.android.heatmaps.HeatmapTileProvider.Builder()
+        .weightedData(allPoints)
+        .opacity(opacity)
+        .radius(radius)
+        .gradient(gradient)
+    maxIntensity?.let { builder.maxIntensity(it) }
+    return builder.build()
+}
+
+private fun collectSampledHeatmapPoints(
+    allPaths: List<List<LatLng>>,
+    densifyInterval: Double,
+    maxPoints: Int,
+    weight: Double
+): List<com.google.maps.android.heatmaps.WeightedLatLng> {
     val rawPointCount = allPaths.sumOf { it.size }
-    
-    // ATT-504 Fix: Calculate a global sampling step across all paths so every path in allPaths
-    // is uniformly sampled rather than breaking early and truncating workouts.
     val samplingStep = if (rawPointCount > maxPoints) {
-        Math.ceil(rawPointCount.toDouble() / (maxPoints * 0.9)).toInt().coerceAtLeast(1)
-    } else 1
+        Math.ceil(rawPointCount.toDouble() / (maxPoints * HEATMAP_BUDGET_SAFETY_FACTOR)).toInt().coerceAtLeast(1)
+    } else {
+        1
+    }
 
-    // 2. Collect points with uniform path sampling (ATT-504)
     val allPoints = ArrayList<com.google.maps.android.heatmaps.WeightedLatLng>()
-
     for (path in allPaths) {
         if (path.isEmpty()) continue
-        
         val processedPath = if (samplingStep > 1) {
             path.filterIndexed { index, _ -> index % samplingStep == 0 }
         } else {
             densifyPath(path, densifyInterval)
         }
-
         for (point in processedPath) {
             if (allPoints.size < maxPoints) {
                 allPoints.add(com.google.maps.android.heatmaps.WeightedLatLng(point, weight))
             }
         }
     }
-
-    if (allPoints.isEmpty()) return null
-
-    // Modern sequential Blue gradient with ultra-light translucent alpha channels (ATT-504 & ATT-500 Fix)
-    // Light Cyan -> Light Blue -> Light Deep Indigo
-    // Ensures the heatmap acts as a thin, subtle density indicator that never bloats or dominates terrain.
-    val colors = intArrayOf(
-        0x3300E5FF,          // Low density: Soft Light Cyan (20% opacity)
-        0x4D0000FF,          // Medium: Soft Light Blue (30% opacity)
-        0x66311B92           // High density: Soft Light Indigo (40% opacity)
-    )
-    
-    // Dynamically calculate intermediate points based on the provided startIntensity
-    val midPoint = (startIntensity + 1.0f) / 2f
-    val startPoints = floatArrayOf(startIntensity.coerceIn(0.01f, 0.9f), midPoint, 1.0f)
-    val gradient = com.google.maps.android.heatmaps.Gradient(colors, startPoints)
-
-    val builder = com.google.maps.android.heatmaps.HeatmapTileProvider.Builder()
-        .weightedData(allPoints)
-        .opacity(opacity)
-        .radius(radius)
-        .gradient(gradient)
-    
-    // ATT-342: Support manual max intensity for visual sharpening
-    maxIntensity?.let { builder.maxIntensity(it) }
-
-    return builder.build()
+    return allPoints
 }

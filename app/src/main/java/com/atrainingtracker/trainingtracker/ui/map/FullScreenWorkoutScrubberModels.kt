@@ -65,7 +65,7 @@ enum class FullScreenScrubberMetric {
  * @property timeText Formatted elapsed duration when available (e.g. `"38:15"`), or `null` if zero/absent.
  * @property selectedMetricText Formatted primary value for the actively selected metric (e.g. `"285 W"`).
  * @property selectedZoneNumber Optional zone index (`1..5` for HR, `1..7` for Power) when thresholds apply.
- * @property secondaryContextItems Concise available context readouts for non-selected metrics (e.g. Elevation/Grade, HR, Power, Speed/Pace, Cadence).
+ * @property secondaryContextItems Concise available context readouts for non-selected metrics.
  */
 @Immutable
 data class FullScreenScrubReadout(
@@ -215,6 +215,11 @@ fun interpolateScrubAltitude(
 }
 
 private const val MAX_SECONDARY_CONTEXT_ITEMS = 4
+private const val METERS_PER_KILOMETER = 1000.0
+private const val MIN_RUN_PACE_SPEED_MPS = 0.55
+private const val SECONDS_PER_MINUTE = 60
+private const val MPS_TO_KMH = 3.6
+private const val SECONDS_PER_HOUR = 3600.0
 
 private data class ScrubCoreTexts(
     val altitudeValue: Double?,
@@ -448,10 +453,10 @@ internal fun formatScrubDistance(
     if (!distanceMeters.isFinite()) return "--"
     return when (unit) {
         MyUnits.METRIC -> {
-            if (distanceMeters < 1000.0) {
+            if (distanceMeters < METERS_PER_KILOMETER) {
                 String.format(locale, "%.0f m", distanceMeters)
             } else {
-                String.format(locale, "%.2f km", distanceMeters / 1000.0)
+                String.format(locale, "%.2f km", distanceMeters / METERS_PER_KILOMETER)
             }
         }
         MyUnits.IMPERIAL -> {
@@ -490,20 +495,21 @@ internal fun formatScrubSpeedOrPace(
 ): String {
     if (!speedMps.isFinite() || speedMps <= 0.0) return "--"
     return if (bSportType == BSportType.RUN) {
-        if (speedMps < 0.55) {
+        if (speedMps < MIN_RUN_PACE_SPEED_MPS) {
             "--"
         } else {
-            val unitMeters = if (unit == MyUnits.IMPERIAL) BANALService.METER_PER_MILE else 1000.0
+            val unitMeters = if (unit == MyUnits.IMPERIAL) BANALService.METER_PER_MILE else METERS_PER_KILOMETER
             val totalSeconds = (unitMeters / speedMps).roundToInt()
-            val mins = totalSeconds / 60
-            val secs = totalSeconds % 60
+            val mins = totalSeconds / SECONDS_PER_MINUTE
+            val secs = totalSeconds % SECONDS_PER_MINUTE
             val suffix = if (unit == MyUnits.IMPERIAL) "/mi" else "/km"
             String.format(locale, "%d:%02d %s", mins, secs, suffix)
         }
     } else {
         when (unit) {
-            MyUnits.METRIC -> String.format(locale, "%.1f km/h", speedMps * 3.6)
-            MyUnits.IMPERIAL -> String.format(locale, "%.1f mph", speedMps * 3600.0 / BANALService.METER_PER_MILE)
+            MyUnits.METRIC -> String.format(locale, "%.1f km/h", speedMps * MPS_TO_KMH)
+            MyUnits.IMPERIAL ->
+                String.format(locale, "%.1f mph", speedMps * SECONDS_PER_HOUR / BANALService.METER_PER_MILE)
         }
     }
 }

@@ -129,12 +129,16 @@ class ChartHeaderInlineAlignmentUiTest {
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = buildSamplePath(),
                         header = { Text("Zum Bäcker #61") },
-                        showMap = false,
-                        showZoomControls = true,
-                        showElevationProfile = true,
-                        showTelemetryCharts = true,
-                        externalScrubDistance = 1890.0,
-                        multiSensorOverlays = buildMultiSourceOverlays()
+                        displayOptions = MapDetailDisplayOptions(
+                            showMap = false,
+                            showZoomControls = true,
+                            showElevationProfile = true,
+                            showTelemetryCharts = true
+                        ),
+                        analyticsOptions = MapDetailAnalyticsOptions(
+                            externalScrubDistance = 1890.0,
+                            multiSensorOverlays = buildMultiSourceOverlays()
+                        )
                     )
                 }
             }
@@ -351,12 +355,16 @@ class ChartHeaderInlineAlignmentUiTest {
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = buildSamplePath(),
                         header = { Text("Landscape Ride") },
-                        showHeader = false,
-                        showMap = false,
-                        showZoomControls = true,
-                        showElevationProfile = true,
-                        showTelemetryCharts = true,
-                        multiSensorOverlays = buildMultiSourceOverlays()
+                        displayOptions = MapDetailDisplayOptions(
+                            showHeader = false,
+                            showMap = false,
+                            showZoomControls = true,
+                            showElevationProfile = true,
+                            showTelemetryCharts = true
+                        ),
+                        analyticsOptions = MapDetailAnalyticsOptions(
+                            multiSensorOverlays = buildMultiSourceOverlays()
+                        )
                     )
                 }
             }

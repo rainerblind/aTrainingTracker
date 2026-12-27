@@ -85,6 +85,9 @@ import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
 import com.atrainingtracker.trainingtracker.ui.components.core.MinimumDragHandle
 import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailDisplayOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailInteractionCallbacks
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
@@ -320,21 +323,23 @@ fun WorkoutClusterHeatmapScreen(
             MapDetailLayout(
                 bSportType = sportType,
                 zoomFocus = if (clusterBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
-                initialBounds = clusterBounds,
                 activeScrubPath = null,
-                showElevationProfile = false,
-                onMapClick = { latLng ->
-                    if (isEditingFingerprint && selectedEditMarkerType != null) {
-                        when (selectedEditMarkerType) {
-                            ClusterMarkerType.START -> editStart = latLng
-                            ClusterMarkerType.END -> editEnd = latLng
-                            ClusterMarkerType.DISTANCE -> editApex = latLng
-                            ClusterMarkerType.ALTITUDE_MIN -> editMinAlt = latLng
-                            ClusterMarkerType.ALTITUDE_MAX -> editMaxAlt = latLng
-                            null -> Unit
+                displayOptions = MapDetailDisplayOptions(showElevationProfile = false),
+                analyticsOptions = MapDetailAnalyticsOptions(initialBounds = clusterBounds),
+                callbacks = MapDetailInteractionCallbacks(
+                    onMapClick = { latLng ->
+                        if (isEditingFingerprint && selectedEditMarkerType != null) {
+                            when (selectedEditMarkerType) {
+                                ClusterMarkerType.START -> editStart = latLng
+                                ClusterMarkerType.END -> editEnd = latLng
+                                ClusterMarkerType.DISTANCE -> editApex = latLng
+                                ClusterMarkerType.ALTITUDE_MIN -> editMinAlt = latLng
+                                ClusterMarkerType.ALTITUDE_MAX -> editMaxAlt = latLng
+                                null -> Unit
+                            }
                         }
                     }
-                },
+                ),
                 header = {
                     WorkoutClusterSummaryHeader(
                         cluster = cluster,

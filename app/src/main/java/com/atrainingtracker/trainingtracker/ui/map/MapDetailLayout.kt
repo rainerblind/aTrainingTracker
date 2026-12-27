@@ -18,435 +18,161 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
-import android.app.Application
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.net.Uri
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.channels.Channel
-import kotlin.math.abs
+import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
-import com.atrainingtracker.trainingtracker.climbs.Climb
-import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.helpers.combineWorkoutAndShare
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
-import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
-import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
-import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
-import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
-import com.atrainingtracker.trainingtracker.helpers.combineWorkoutAndShare
-import com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimeline
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
-import com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbar
 import com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbarDefaults
-import com.atrainingtracker.trainingtracker.ui.components.core.MinimumDragHandle
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.zIndex
 import com.atrainingtracker.trainingtracker.ui.components.core.SplitPaneDivider
-import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import com.atrainingtracker.trainingtracker.ui.components.core.SplitPaneMath
+import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private fun Modifier.chartInteractiveTouchDetector(
-    density: Density,
-    isLandscape: Boolean,
-    alignWithHistogram: Boolean = true,
-    onInteractiveCanvasTouch: ((Boolean) -> Unit)?
-): Modifier {
-    if (onInteractiveCanvasTouch == null) return this
-    return this.pointerInput(density, isLandscape, alignWithHistogram) {
-        val startPaddingPx = with(density) { 50.dp.toPx() }
-        val endPaddingPx = if (isLandscape) 0f else with(density) { (if (alignWithHistogram) 52.dp else 25.dp).toPx() }
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val firstChange = event.changes.firstOrNull()
-                if (firstChange != null) {
-                    if (event.changes.none { it.pressed }) {
-                        onInteractiveCanvasTouch(false)
-                    } else {
-                        val x = firstChange.position.x
-                        val plotStart = startPaddingPx
-                        val plotEnd = size.width - endPaddingPx
-                        val isInPlot = x in plotStart..plotEnd
-                        onInteractiveCanvasTouch(isInPlot)
-                    }
-                }
-            }
-        }
-    }
-}
+private const val MAX_HEADER_CAPTURE_FRAMES = 4
 
-/**
- * Scope provided to [MapDetailLayout]'s optional `customLowerContent` slot so callers such as
- * `WorkoutDetailTabbedContent` can interleave the synchronized [ElevationProfileSection] and
- * [TelemetryChartsSection] in user-configured section order while sharing a single scrubbing
- * cursor, zoom/pan viewport, multi-sensor overlay state, gesture isolation, and snapshot capture
- * (`REQ-UI-2795` / `ATT-9508`).
- */
-interface MapDetailLowerContentScope {
-    @Composable
-    fun ActivityCarriageBarSection(modifier: Modifier = Modifier)
-
-    @Composable
-    fun ElevationProfileSection(
-        modifier: Modifier = Modifier,
-        applyLandscapeToolbarTopPadding: Boolean = false
-    )
-
-    @Composable
-    fun TelemetryChartsSection(
-        modifier: Modifier = Modifier,
-        applyLandscapeToolbarTopPadding: Boolean = false
-    )
-}
-
-/**
- * Cohesive layout & visibility options for [MapDetailLayout] (`REQ-UI-2803.2`).
- */
-data class MapDetailDisplayOptions(
-    val useStatusBarsPadding: Boolean = true,
-    val isBottomSheet: Boolean = !useStatusBarsPadding,
-    val showHeader: Boolean = true,
-    val showMap: Boolean = true,
-    val showElevationProfile: Boolean = true,
-    val showZoomControls: Boolean = true,
-    val showTelemetryCharts: Boolean = true,
-    val showElevationHistogram: Boolean = false,
-    val showFloatingShareButton: Boolean = true,
-    val showActivityCarriageBar: Boolean = false,
-    val sportTypeId: Long? = null,
-    val renderThemeOverride: com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme? = null
-)
-
-/**
- * Cohesive telemetry, zone, climb, and overlay inputs for [MapDetailLayout] (`REQ-UI-2803.2`).
- */
-data class MapDetailAnalyticsOptions(
-    val initialBounds: LatLngBounds? = null,
-    val minAltitudeOverride: Double? = null,
-    val maxAltitudeOverride: Double? = null,
-    val hrZoneDistribution: ZoneDistributionData? = null,
-    val powerZoneDistribution: ZoneDistributionData? = null,
-    val hrZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS,
-    val powerZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS,
-    val climbs: List<Climb> = emptyList(),
-    val externalScrubDistance: Double? = null,
-    val hrZoneThresholds: HeartRateZoneThresholds? = null,
-    val powerZoneThresholds: PowerZoneThresholds? = null,
-    val workoutData: WorkoutData? = null,
-    val multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
-    val hiddenCharts: Set<TelemetryChartKind> = emptySet(),
-    val chartOrder: List<TelemetryChartKind> = DEFAULT_TELEMETRY_CHART_ORDER,
-    val activityCarriageTimeline: ActivityCarriageTimeline? = null
-)
-
-/**
- * Cohesive interaction and lifecycle callbacks for [MapDetailLayout] (`REQ-UI-2803.2`).
- */
-data class MapDetailInteractionCallbacks(
-    val onMapClick: ((LatLng) -> Unit)? = null,
-    val onHeaderHeightMeasured: ((Dp) -> Unit)? = null,
-    val onCreateLapClick: ((Double) -> Unit)? = null,
-    val onInteractiveCanvasTouch: ((Boolean) -> Unit)? = null,
-    val onSnapshotComplete: (() -> Unit)? = null,
-    val onToggleChartVisibility: ((TelemetryChartKind) -> Unit)? = null,
-    val onChartOrderChange: ((List<TelemetryChartKind>) -> Unit)? = null,
-    val onResetChartOrder: (() -> Unit)? = null,
-    val onLowerScrollViewportPositioned: ((Float) -> Unit)? = null,
-    val onScrubDistanceChange: ((Double?) -> Unit)? = null
-)
-
-private data class MapDetailZoomState(
-    val zoomScale: Float,
-    val startDist: Double,
+internal data class MapDetailDerivedMetrics(
+    val isTrackless: Boolean,
+    val isElevationTimeDomain: Boolean,
+    val isTelemetryTimeDomain: Boolean,
+    val effectiveElevationDomain: ProfileXAxisDomain,
+    val activeTelemetryDomain: ProfileXAxisDomain,
+    val elevationTotalSpan: Double,
+    val telemetryTotalSpan: Double,
     val totalSpan: Double,
-    val isPanMode: Boolean,
-    val onZoomChanged: (Float, Double) -> Unit,
-    val onPanModeToggle: () -> Unit
+    val hasTelemetryGraphs: Boolean,
+    val hasActivityCarriageBar: Boolean,
+    val carriageBarDomain: ProfileXAxisDomain,
+    val carriageBarTotalSpan: Double,
+    val hasZoomToolbar: Boolean,
+    val hasScrollableContent: Boolean,
+    val hasLowerSection: Boolean
 )
 
-@Composable
-private fun MapDetailZoomToolbar(
-    zoomState: MapDetailZoomState,
-    isLandscape: Boolean,
-    touchModifier: Modifier,
-    modifier: Modifier = Modifier
-) {
-    val layoutModifier = if (isLandscape) {
-        modifier
-            .padding(top = 4.dp, end = 8.dp)
-            .then(touchModifier)
+private fun resolveDomainSpanPair(
+    domain: ProfileXAxisDomain,
+    path: List<PathPoint>?
+): Pair<ProfileXAxisDomain, Double> {
+    val effective = if (ProfileDomainMath.isEffectiveTimeDomain(domain, path)) {
+        ProfileXAxisDomain.TIME
     } else {
-        modifier
-            .fillMaxWidth()
-            .then(touchModifier)
+        ProfileXAxisDomain.DISTANCE
     }
-    GlobalTelemetryZoomToolbar(
-        zoomScale = zoomState.zoomScale,
-        startDist = zoomState.startDist,
-        totalSpan = zoomState.totalSpan,
-        onZoomChanged = zoomState.onZoomChanged,
-        isPanMode = zoomState.isPanMode,
-        onPanModeToggle = zoomState.onPanModeToggle,
-        modifier = layoutModifier
-    )
+    return effective to ProfileDomainMath.calculateTotalSpan(effective, path)
 }
 
-@Composable
-private fun MapDetailLowerViewport(
-    scrollable: Boolean,
-    hasZoomToolbar: Boolean,
-    isLandscape: Boolean,
-    zoomState: MapDetailZoomState,
-    zoomToolbarTouchModifier: Modifier,
-    lowerColumn: @Composable (Modifier) -> Unit,
-    scrubbingOverlay: @Composable BoxScope.() -> Unit,
-    modifier: Modifier = Modifier,
-    lowerScrollState: ScrollState? = null,
-    onLowerScrollViewportPositioned: ((Float) -> Unit)? = null
-) {
-    if (scrollable) {
-        val resolvedScrollState = lowerScrollState ?: rememberScrollState()
-        Box(modifier = modifier) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                if (hasZoomToolbar && !isLandscape) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        MapDetailZoomToolbar(
-                            zoomState = zoomState,
-                            isLandscape = false,
-                            touchModifier = zoomToolbarTouchModifier
-                        )
-                        scrubbingOverlay()
-                    }
-                }
-                lowerColumn(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .then(
-                            if (onLowerScrollViewportPositioned != null) {
-                                Modifier.onGloballyPositioned { coords ->
-                                    onLowerScrollViewportPositioned(coords.positionInRoot().y)
-                                }
-                            } else Modifier
-                        )
-                        .verticalScroll(resolvedScrollState)
-                )
-            }
-            if (hasZoomToolbar && isLandscape) {
-                MapDetailZoomToolbar(
-                    zoomState = zoomState,
-                    isLandscape = true,
-                    touchModifier = zoomToolbarTouchModifier,
-                    modifier = Modifier.align(Alignment.TopEnd)
-                )
-            }
-            if (!hasZoomToolbar || isLandscape) {
-                scrubbingOverlay()
-            }
-        }
-    } else {
-        Column(modifier = modifier.wrapContentHeight()) {
-            if (hasZoomToolbar && !isLandscape) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    MapDetailZoomToolbar(
-                        zoomState = zoomState,
-                        isLandscape = false,
-                        touchModifier = zoomToolbarTouchModifier
-                    )
-                    scrubbingOverlay()
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight()
-            ) {
-                lowerColumn(
-                    Modifier
-                        .fillMaxWidth()
-                        .wrapContentHeight()
-                )
-                if (hasZoomToolbar && isLandscape) {
-                    MapDetailZoomToolbar(
-                        zoomState = zoomState,
-                        isLandscape = true,
-                        touchModifier = zoomToolbarTouchModifier,
-                        modifier = Modifier.align(Alignment.TopEnd)
-                    )
-                }
-                if (!hasZoomToolbar || isLandscape) {
-                    scrubbingOverlay()
-                }
-            }
-        }
-    }
-}
+private fun resolveHasActivityCarriageBar(
+    displayOptions: MapDetailDisplayOptions,
+    analyticsOptions: MapDetailAnalyticsOptions,
+    hasPath: Boolean
+): Boolean = displayOptions.showActivityCarriageBar &&
+    hasPath &&
+    analyticsOptions.activityCarriageTimeline?.segments?.isNotEmpty() == true
 
-/**
- * A unified layout for screen-level map details (Aftermath, Routes, Segments).
- * It manages the standard layout (Header + Map + Profile), shared interaction state,
- * dynamic draggable viewport resizing (REQ-UI-223 / ATT-1890), dynamic peek baseline
- * self-measurement (REQ-UI-221 / ATT-1645), and snapshot generation logic.
- */
-@Composable
-fun MapDetailLayout(
-    bSportType: BSportType,
-    zoomFocus: MapZoomFocus,
+private fun computeMapDetailDerivedMetrics(
     activeScrubPath: List<PathPoint>?,
-    initialBounds: LatLngBounds? = null,
-    minAltitudeOverride: Double? = null,
-    maxAltitudeOverride: Double? = null,
-    header: @Composable () -> Unit,
-    mapContent: MapContentScope.() -> Unit = {},
-    overlay: @Composable BoxScope.() -> Unit = {},
-    modifier: Modifier = Modifier,
-    useStatusBarsPadding: Boolean = true,
-    isBottomSheet: Boolean = !useStatusBarsPadding,
-    showHeader: Boolean = true,
-    showMap: Boolean = true,
-    showElevationProfile: Boolean = true,
-    showZoomControls: Boolean = true,
-    showTelemetryCharts: Boolean = true,
-    onMapClick: ((LatLng) -> Unit)? = null,
-    analyticsContent: (@Composable ColumnScope.() -> Unit)? = null,
-    metadataContent: (@Composable ColumnScope.() -> Unit)? = null,
-    onHeaderHeightMeasured: ((Dp) -> Unit)? = null,
-    hrZoneDistribution: ZoneDistributionData? = null,
-    powerZoneDistribution: ZoneDistributionData? = null,
-    hrZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
-    powerZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
-    climbs: List<Climb> = emptyList(),
-    externalScrubDistance: Double? = null,
-    hrZoneThresholds: HeartRateZoneThresholds? = null,
-    powerZoneThresholds: PowerZoneThresholds? = null,
-    workoutData: WorkoutData? = null,
-    showElevationHistogram: Boolean = workoutData != null,
-    showFloatingShareButton: Boolean = workoutData == null,
-    topEndActions: (@Composable ColumnScope.() -> Unit)? = null,
-    onCreateLapClick: ((Double) -> Unit)? = null,
-    onInteractiveCanvasTouch: ((Boolean) -> Unit)? = null,
-    externalSnapshotTrigger: Boolean = false,
-    onSnapshotComplete: (() -> Unit)? = null,
-    multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
-    hiddenCharts: Set<TelemetryChartKind> = emptySet(),
-    onToggleChartVisibility: ((TelemetryChartKind) -> Unit)? = null,
-    chartOrder: List<TelemetryChartKind> = DEFAULT_TELEMETRY_CHART_ORDER,
-    onChartOrderChange: ((List<TelemetryChartKind>) -> Unit)? = null,
-    onResetChartOrder: (() -> Unit)? = null,
-    customLowerContent: (@Composable MapDetailLowerContentScope.() -> Unit)? = null,
-    activityCarriageTimeline: ActivityCarriageTimeline? = null,
-    showActivityCarriageBar: Boolean = false,
-    lowerScrollState: ScrollState? = null,
-    onLowerScrollViewportPositioned: ((Float) -> Unit)? = null,
-    onScrubDistanceChange: ((Double?) -> Unit)? = null,
-    sportTypeId: Long? = workoutData?.sportId,
-    renderThemeOverride: com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme? = null
-) {
-    MapDetailLayout(
-        bSportType = bSportType,
-        zoomFocus = zoomFocus,
-        activeScrubPath = activeScrubPath,
-        header = header,
-        mapContent = mapContent,
-        overlay = overlay,
-        modifier = modifier,
-        displayOptions = MapDetailDisplayOptions(
-            useStatusBarsPadding = useStatusBarsPadding,
-            isBottomSheet = isBottomSheet,
-            showHeader = showHeader,
-            showMap = showMap,
-            showElevationProfile = showElevationProfile,
-            showZoomControls = showZoomControls,
-            showTelemetryCharts = showTelemetryCharts,
-            showElevationHistogram = showElevationHistogram,
-            showFloatingShareButton = showFloatingShareButton, showActivityCarriageBar = showActivityCarriageBar,
-            sportTypeId = sportTypeId, renderThemeOverride = renderThemeOverride
-        ),
-        analyticsOptions = MapDetailAnalyticsOptions(
-            initialBounds = initialBounds,
-            minAltitudeOverride = minAltitudeOverride, maxAltitudeOverride = maxAltitudeOverride,
-            hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
-            hrZoneDisplayMode = hrZoneDisplayMode, powerZoneDisplayMode = powerZoneDisplayMode,
-            climbs = climbs, externalScrubDistance = externalScrubDistance,
-            hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
-            workoutData = workoutData, multiSensorOverlays = multiSensorOverlays,
-            hiddenCharts = hiddenCharts, chartOrder = chartOrder,
-            activityCarriageTimeline = activityCarriageTimeline
-        ),
-        callbacks = MapDetailInteractionCallbacks(
-            onMapClick = onMapClick,
-            onHeaderHeightMeasured = onHeaderHeightMeasured,
-            onCreateLapClick = onCreateLapClick,
-            onInteractiveCanvasTouch = onInteractiveCanvasTouch,
-            onSnapshotComplete = onSnapshotComplete,
-            onToggleChartVisibility = onToggleChartVisibility,
-            onChartOrderChange = onChartOrderChange,
-            onResetChartOrder = onResetChartOrder,
-            onLowerScrollViewportPositioned = onLowerScrollViewportPositioned,
-            onScrubDistanceChange = onScrubDistanceChange
-        ),
-        analyticsContent = analyticsContent,
-        metadataContent = metadataContent,
-        topEndActions = topEndActions,
-        externalSnapshotTrigger = externalSnapshotTrigger,
-        customLowerContent = customLowerContent,
-        lowerScrollState = lowerScrollState
+    displayOptions: MapDetailDisplayOptions,
+    analyticsOptions: MapDetailAnalyticsOptions,
+    tuningConfig: TuningConfig,
+    hasMetadata: Boolean,
+    hasAnalytics: Boolean,
+    hasCustomLower: Boolean
+): MapDetailDerivedMetrics {
+    val isTrackless = ProfileDomainMath.isTracklessWorkout(activeScrubPath)
+    val (effectiveElevationDomain, elevationTotalSpan) = resolveDomainSpanPair(
+        tuningConfig.elevationXAxisDomain,
+        activeScrubPath
+    )
+    val (activeTelemetryDomain, telemetryTotalSpan) = resolveDomainSpanPair(
+        tuningConfig.telemetryXAxisDomain,
+        activeScrubPath
+    )
+    val useElevDomain = displayOptions.showElevationProfile
+    val hasTelemetryGraphs = displayOptions.showZoomControls &&
+        displayOptions.showTelemetryCharts &&
+        hasAnyTelemetryChartSeries(path = activeScrubPath, tuningConfig = tuningConfig)
+    val hasPath = !activeScrubPath.isNullOrEmpty()
+    val hasActivityCarriageBar = resolveHasActivityCarriageBar(displayOptions, analyticsOptions, hasPath)
+    val hasAnyChartBand = useElevDomain || hasTelemetryGraphs || hasActivityCarriageBar
+    val hasExtraLower = hasMetadata || hasAnalytics || hasCustomLower
+    val primaryDomain = if (useElevDomain) effectiveElevationDomain else activeTelemetryDomain
+    val primarySpan = if (useElevDomain) elevationTotalSpan else telemetryTotalSpan
+
+    return MapDetailDerivedMetrics(
+        isTrackless = isTrackless,
+        isElevationTimeDomain = effectiveElevationDomain == ProfileXAxisDomain.TIME,
+        isTelemetryTimeDomain = activeTelemetryDomain == ProfileXAxisDomain.TIME,
+        effectiveElevationDomain = effectiveElevationDomain,
+        activeTelemetryDomain = activeTelemetryDomain,
+        elevationTotalSpan = elevationTotalSpan,
+        telemetryTotalSpan = telemetryTotalSpan,
+        totalSpan = primarySpan,
+        hasTelemetryGraphs = hasTelemetryGraphs,
+        hasActivityCarriageBar = hasActivityCarriageBar,
+        carriageBarDomain = primaryDomain,
+        carriageBarTotalSpan = primarySpan,
+        hasZoomToolbar = displayOptions.showZoomControls && hasAnyChartBand && hasPath,
+        hasScrollableContent = hasExtraLower || hasTelemetryGraphs,
+        hasLowerSection = (hasAnyChartBand && hasPath) || hasExtraLower
     )
 }
 
 /**
- * Grouped-model overload of [MapDetailLayout] bundling display flags, analytics inputs, and
- * interaction callbacks into cohesive parameter models (`REQ-UI-2803.2`).
+ * Unified layout for screen-level map details (Aftermath, Routes, Segments, Climbs, Clusters).
+ * Manages the standard layout (Header + Map + Profile + Telemetry), shared interaction state,
+ * dynamic draggable viewport resizing (`REQ-UI-223`), dynamic peek baseline self-measurement
+ * (`REQ-UI-221`), and pure-Compose snapshot capture (`REQ-REV-015`, `REQ-UI-2803.2`, `REQ-UI-2822`).
  */
 @Composable
 fun MapDetailLayout(
@@ -467,981 +193,630 @@ fun MapDetailLayout(
     customLowerContent: (@Composable MapDetailLowerContentScope.() -> Unit)? = null,
     lowerScrollState: ScrollState? = null
 ) {
-    val useStatusBarsPadding = displayOptions.useStatusBarsPadding
-    val isBottomSheet = displayOptions.isBottomSheet
-    val showHeader = displayOptions.showHeader
-    val showMap = displayOptions.showMap
-    val showElevationProfile = displayOptions.showElevationProfile
-    val showZoomControls = displayOptions.showZoomControls
-    val showTelemetryCharts = displayOptions.showTelemetryCharts
-    val showElevationHistogram = displayOptions.showElevationHistogram
-    val showFloatingShareButton = displayOptions.showFloatingShareButton
-    val showActivityCarriageBar = displayOptions.showActivityCarriageBar
-
-    val initialBounds = analyticsOptions.initialBounds
-    val minAltitudeOverride = analyticsOptions.minAltitudeOverride
-    val maxAltitudeOverride = analyticsOptions.maxAltitudeOverride
-    val hrZoneDistribution = analyticsOptions.hrZoneDistribution
-    val powerZoneDistribution = analyticsOptions.powerZoneDistribution
-    val hrZoneDisplayMode = analyticsOptions.hrZoneDisplayMode
-    val powerZoneDisplayMode = analyticsOptions.powerZoneDisplayMode
-    val climbs = analyticsOptions.climbs
-    val externalScrubDistance = analyticsOptions.externalScrubDistance
-    val hrZoneThresholds = analyticsOptions.hrZoneThresholds
-    val powerZoneThresholds = analyticsOptions.powerZoneThresholds
-    val workoutData = analyticsOptions.workoutData
-    val multiSensorOverlays = analyticsOptions.multiSensorOverlays
-    val hiddenCharts = analyticsOptions.hiddenCharts
-    val chartOrder = analyticsOptions.chartOrder
-    val activityCarriageTimeline = analyticsOptions.activityCarriageTimeline
-
-    val onMapClick = callbacks.onMapClick
-    val onHeaderHeightMeasured = callbacks.onHeaderHeightMeasured
-    val onCreateLapClick = callbacks.onCreateLapClick
-    val onInteractiveCanvasTouch = callbacks.onInteractiveCanvasTouch
-    val onSnapshotComplete = callbacks.onSnapshotComplete
-    val onToggleChartVisibility = callbacks.onToggleChartVisibility
-    val onChartOrderChange = callbacks.onChartOrderChange
-    val onResetChartOrder = callbacks.onResetChartOrder
-    val onLowerScrollViewportPositioned = callbacks.onLowerScrollViewportPositioned
-    val onScrubDistanceChange = callbacks.onScrubDistanceChange
-
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    val zoomToolbarTouchModifier = remember(onInteractiveCanvasTouch) {
-        if (onInteractiveCanvasTouch != null) {
-            Modifier.pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial)
-                        onInteractiveCanvasTouch(false)
-                    }
-                }
-            }
-        } else {
-            Modifier
-        }
-    }
-
     val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
-    val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(
-        initial = TuningConfig()
+    val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(initial = TuningConfig())
+    val state = rememberMapDetailRuntimeState(
+        context, bSportType, activeScrubPath, displayOptions, analyticsOptions, callbacks, tuningConfig,
+        externalSnapshotTrigger, metadataContent != null, analyticsContent != null, customLowerContent != null
     )
+    val mapBox: @Composable (Modifier, Dp) -> Unit = { boxModifier, controlsTopOffsetDp ->
+        MapDetailMapPaneHost(
+            boxModifier, controlsTopOffsetDp, bSportType, zoomFocus, displayOptions, analyticsOptions, callbacks,
+            activeScrubPath, state, scope, context, mapContent, overlay, topEndActions
+        )
+    }
+    val lowerColumn: @Composable (Modifier) -> Unit = { colModifier ->
+        MapDetailLowerColumn(
+            colModifier, state.chrome.touchResetModifier, bSportType, activeScrubPath, displayOptions,
+            analyticsOptions, callbacks, tuningConfig, state.env.derived, state.env.isLandscape,
+            state.scrub.selectedDistance, state.scrub.updateSelectedDistance, state.scrub.profileZoomScale,
+            state.scrub.viewportStartFraction, state.scrub.isPanMode, state.scrub.onViewportZoomChanged,
+            state.env.hrThresholds, state.env.powerThresholds, state.env.altitudeOverlays.overlays,
+            state.env.altitudeOverlays.enabledIds, state.env.altitudeOverlays.onToggle,
+            state.share.layers.elevationLayer, state.share.layers.analyticsLayer, analyticsContent, customLowerContent
+        )
+    }
+    MapDetailLayoutScaffold(
+        modifier, bSportType, displayOptions, analyticsOptions, callbacks, externalSnapshotTrigger,
+        state, header, metadataContent, mapBox, lowerColumn, lowerScrollState
+    )
+}
 
+@Composable
+private fun MapDetailMapPaneHost(
+    boxModifier: Modifier,
+    controlsTopOffsetDp: Dp,
+    bSportType: BSportType,
+    zoomFocus: MapZoomFocus,
+    displayOptions: MapDetailDisplayOptions,
+    analyticsOptions: MapDetailAnalyticsOptions,
+    callbacks: MapDetailInteractionCallbacks,
+    activeScrubPath: List<PathPoint>?,
+    state: MapDetailRuntimeState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    context: Context,
+    mapContent: MapContentScope.() -> Unit,
+    overlay: @Composable BoxScope.() -> Unit,
+    topEndActions: (@Composable ColumnScope.() -> Unit)?
+) {
+    MapDetailMapPane(
+        modifier = boxModifier, controlsTopOffsetDp = controlsTopOffsetDp,
+        bSportType = bSportType, zoomFocus = zoomFocus, displayOptions = displayOptions,
+        analyticsOptions = analyticsOptions, callbacks = callbacks, noLocation = state.chrome.noLocation,
+        selectedDistance = state.scrub.selectedDistance, activeScrubPath = activeScrubPath,
+        activeScrubPoint = state.scrub.activeScrubPoint,
+        readyToTakeMapSnapshot = state.share.readyToTakeMapSnapshot, isSharing = state.share.isSharing,
+        onShareButtonClick = state.share.onShareButtonClick,
+        onSnapshotReady = { mapBitmap ->
+            scope.launch {
+                dispatchMapDetailSnapshotShare(
+                    context, state.share.layers.headerLayer, state.share.layers.elevationLayer,
+                    state.share.layers.analyticsLayer, mapBitmap,
+                    onFinish = {
+                        state.share.onSharingFinished()
+                        callbacks.onSnapshotComplete?.invoke()
+                    }
+                )
+            }
+        },
+        onSnapshotError = {
+            state.share.onSharingFinished()
+            callbacks.onSnapshotComplete?.invoke()
+            Toast.makeText(context, R.string.error_sharing_failed, Toast.LENGTH_SHORT).show()
+        },
+        mapContent = mapContent, overlay = overlay, topEndActions = topEndActions
+    )
+}
+
+private class MapDetailSnapshotLayers(
+    val headerLayer: GraphicsLayer,
+    val elevationLayer: GraphicsLayer,
+    val analyticsLayer: GraphicsLayer
+)
+
+private class MapDetailShareState(
+    val layers: MapDetailSnapshotLayers,
+    val isSharing: Boolean,
+    val readyToTakeMapSnapshot: Boolean,
+    val showShareModeSheet: Boolean,
+    val onShareButtonClick: () -> Unit,
+    val onDismissShareSheet: () -> Unit,
+    val onSelectMapSnapshot: () -> Unit,
+    val onSharingFinished: () -> Unit
+)
+
+private class MapDetailScrubViewportState(
+    val selectedDistance: Double?,
+    val updateSelectedDistance: (Double?) -> Unit,
+    val profileZoomScale: Float,
+    val viewportStartFraction: Double,
+    val isPanMode: Boolean,
+    val onViewportZoomChanged: (Float, Double) -> Unit,
+    val onTogglePanMode: () -> Unit,
+    val activeScrubPoint: PathPoint?,
+    val activeScrubAltitude: Double?
+)
+
+private class MapDetailAltitudeOverlayState(
+    val overlays: List<TelemetrySourceSeries>,
+    val enabledIds: Set<String>,
+    val activeOverlays: List<TelemetrySourceSeries>,
+    val onToggle: (String) -> Unit
+)
+
+private class MapDetailDisplayEnv(
+    val derived: MapDetailDerivedMetrics,
+    val isLandscape: Boolean,
+    val currentLocale: Locale,
+    val unit: com.atrainingtracker.trainingtracker.MyUnits,
+    val altitudeFormatter: AltitudeFormatter,
+    val altitudeOverlays: MapDetailAltitudeOverlayState,
+    val hrThresholds: HeartRateZoneThresholds?,
+    val powerThresholds: PowerZoneThresholds?
+)
+
+private class MapDetailHeaderChromeState(
+    val splitFraction: Float,
+    val onSplitFractionChange: (Float) -> Unit,
+    val noLocation: MutableStateFlow<LatLng?>,
+    val connection: CollapsingAppBarNestedScrollConnection,
+    val headerHeightPx: Int,
+    val onHeaderHeightPxChange: (Int) -> Unit,
+    val touchResetModifier: Modifier
+)
+
+private class MapDetailRuntimeState(
+    val share: MapDetailShareState,
+    val scrub: MapDetailScrubViewportState,
+    val env: MapDetailDisplayEnv,
+    val chrome: MapDetailHeaderChromeState
+)
+
+@Composable
+private fun rememberMapDetailRuntimeState(
+    context: Context,
+    bSportType: BSportType,
+    activeScrubPath: List<PathPoint>?,
+    displayOptions: MapDetailDisplayOptions,
+    analyticsOptions: MapDetailAnalyticsOptions,
+    callbacks: MapDetailInteractionCallbacks,
+    tuningConfig: TuningConfig,
+    externalSnapshotTrigger: Boolean,
+    hasMetadata: Boolean,
+    hasAnalytics: Boolean,
+    hasCustomLower: Boolean
+): MapDetailRuntimeState {
+    val share = rememberMapDetailShareState(
+        externalSnapshotTrigger, displayOptions.showHeader, analyticsOptions.workoutData != null
+    )
+    val derived = computeMapDetailDerivedMetrics(
+        activeScrubPath, displayOptions, analyticsOptions, tuningConfig, hasMetadata, hasAnalytics, hasCustomLower
+    )
+    val scrub = rememberMapDetailScrubViewportState(
+        activeScrubPath, analyticsOptions.externalScrubDistance, derived.isTrackless, callbacks.onScrubDistanceChange
+    )
+    val env = rememberMapDetailDisplayEnv(context, bSportType, analyticsOptions, derived)
+    val chrome = rememberMapDetailHeaderChromeState(callbacks.onInteractiveCanvasTouch)
+    return MapDetailRuntimeState(share, scrub, env, chrome)
+}
+
+@Composable
+private fun rememberMapDetailShareState(
+    externalSnapshotTrigger: Boolean,
+    showHeader: Boolean,
+    hasWorkoutData: Boolean
+): MapDetailShareState {
     val headerLayer = rememberGraphicsLayer()
     val elevationLayer = rememberGraphicsLayer()
     val analyticsLayer = rememberGraphicsLayer()
-
     var isSharing by remember { mutableStateOf(false) }
-    val headerLayerRecorded = remember { AtomicBoolean(false) }
-    val headerRecordedSignal = remember { Channel<Unit>(Channel.CONFLATED) }
     var readyToTakeMapSnapshot by remember { mutableStateOf(false) }
-
-    LaunchedEffect(externalSnapshotTrigger) {
-        if (externalSnapshotTrigger && !isSharing) {
-            isSharing = true
-        }
-    }
-
-    LaunchedEffect(isSharing, externalSnapshotTrigger, showHeader) {
-        if (!isSharing) {
-            readyToTakeMapSnapshot = false
-            if (!externalSnapshotTrigger) {
-                headerLayerRecorded.set(false)
-                headerRecordedSignal.tryReceive()
-            }
-        } else {
-            if (!showHeader && !headerLayerRecorded.get()) {
-                headerRecordedSignal.receive()
-            }
-            withFrameNanos { }
-            readyToTakeMapSnapshot = true
-        }
-    }
     var showShareModeSheet by remember { mutableStateOf(false) }
-    var selectedDistance by remember { mutableStateOf(externalScrubDistance) }
+    SyncSnapshotCaptureLifecycle(
+        externalSnapshotTrigger, isSharing, showHeader, headerLayer,
+        onStartSharing = { isSharing = true }, onReadyChange = { readyToTakeMapSnapshot = it }
+    )
+    return MapDetailShareState(
+        MapDetailSnapshotLayers(headerLayer, elevationLayer, analyticsLayer),
+        isSharing, readyToTakeMapSnapshot, showShareModeSheet,
+        onShareButtonClick = {
+            if (!isSharing) {
+                if (hasWorkoutData) showShareModeSheet = true else isSharing = true
+            }
+        },
+        onDismissShareSheet = { showShareModeSheet = false },
+        onSelectMapSnapshot = { isSharing = true },
+        onSharingFinished = { isSharing = false }
+    )
+}
 
-    LaunchedEffect(externalScrubDistance) {
-        selectedDistance = externalScrubDistance
-    }
-    val updateSelectedDistance: (Double?) -> Unit = { nextDistance ->
-        selectedDistance = nextDistance
-        onScrubDistanceChange?.invoke(nextDistance)
-    }
+@Composable
+private fun rememberMapDetailScrubViewportState(
+    activeScrubPath: List<PathPoint>?,
+    externalScrubDistance: Double?,
+    isTrackless: Boolean,
+    onScrubDistanceChange: ((Double?) -> Unit)?
+): MapDetailScrubViewportState {
+    var selectedDistance by remember { mutableStateOf(externalScrubDistance) }
+    LaunchedEffect(externalScrubDistance) { selectedDistance = externalScrubDistance }
     var profileZoomScale by remember(activeScrubPath) { mutableFloatStateOf(1.0f) }
     var viewportStartFraction by remember(activeScrubPath) { mutableDoubleStateOf(0.0) }
     var isPanMode by remember(activeScrubPath) { mutableStateOf(false) }
-    var splitFraction by rememberSaveable { mutableFloatStateOf(SplitPaneMath.DEFAULT_SPLIT_FRACTION) }
-    val noLocation = remember { MutableStateFlow<LatLng?>(null) }
-
-    val isTrackless = ProfileDomainMath.isTracklessWorkout(activeScrubPath)
-    val isElevationTimeDomain = ProfileDomainMath.isEffectiveTimeDomain(tuningConfig.elevationXAxisDomain, activeScrubPath)
-    val isTelemetryTimeDomain = ProfileDomainMath.isEffectiveTimeDomain(tuningConfig.telemetryXAxisDomain, activeScrubPath)
-    val effectiveElevationDomain = if (isElevationTimeDomain) ProfileXAxisDomain.TIME else ProfileXAxisDomain.DISTANCE
-    val activeTelemetryDomain = if (isTelemetryTimeDomain) ProfileXAxisDomain.TIME else ProfileXAxisDomain.DISTANCE
-    val elevationTotalSpan = ProfileDomainMath.calculateTotalSpan(effectiveElevationDomain, activeScrubPath)
-    val telemetryTotalSpan = ProfileDomainMath.calculateTotalSpan(activeTelemetryDomain, activeScrubPath)
-    val totalSpan = if (showElevationProfile) elevationTotalSpan else telemetryTotalSpan
-
-    val hasTelemetryGraphs = showZoomControls && showTelemetryCharts && hasAnyTelemetryChartSeries(
-        path = activeScrubPath,
-        tuningConfig = tuningConfig
+    val activeScrubPoint = rememberActiveScrubPoint(selectedDistance, activeScrubPath, isTrackless)
+    val activeScrubAltitude = rememberActiveScrubAltitude(
+        selectedDistance, activeScrubPath, isTrackless, activeScrubPoint
     )
-    val hasActivityCarriageBar = showActivityCarriageBar &&
-        activityCarriageTimeline != null &&
-        activityCarriageTimeline.segments.isNotEmpty() &&
-        !activeScrubPath.isNullOrEmpty()
-    val carriageBarDomain = if (showElevationProfile) effectiveElevationDomain else activeTelemetryDomain
-    val carriageBarTotalSpan = if (showElevationProfile) elevationTotalSpan else telemetryTotalSpan
-    val hasZoomToolbar = showZoomControls && (showElevationProfile || hasTelemetryGraphs || hasActivityCarriageBar) && !activeScrubPath.isNullOrEmpty()
-    val hasScrollableContent = metadataContent != null || analyticsContent != null || customLowerContent != null || hasTelemetryGraphs
-    val hasLowerSection = (showElevationProfile || hasTelemetryGraphs || hasActivityCarriageBar) && !activeScrubPath.isNullOrEmpty() || metadataContent != null || analyticsContent != null || customLowerContent != null
+    return MapDetailScrubViewportState(
+        selectedDistance = selectedDistance,
+        updateSelectedDistance = { next ->
+            selectedDistance = next
+            onScrubDistanceChange?.invoke(next)
+        },
+        profileZoomScale = profileZoomScale, viewportStartFraction = viewportStartFraction, isPanMode = isPanMode,
+        onViewportZoomChanged = { z, frac ->
+            profileZoomScale = z
+            viewportStartFraction = frac
+        },
+        onTogglePanMode = { isPanMode = !isPanMode },
+        activeScrubPoint = activeScrubPoint, activeScrubAltitude = activeScrubAltitude
+    )
+}
 
+@Composable
+private fun rememberMapDetailDisplayEnv(
+    context: Context,
+    bSportType: BSportType,
+    analyticsOptions: MapDetailAnalyticsOptions,
+    derived: MapDetailDerivedMetrics
+): MapDetailDisplayEnv {
     val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val currentLocale = remember(configuration) {
+    val altitudeOverlays = analyticsOptions.multiSensorOverlays[TelemetryMetricType.ALTITUDE].orEmpty()
+    var enabledIds by rememberSaveable(altitudeOverlays.map { it.columnName }) { mutableStateOf(emptySet<String>()) }
+    val activeOverlays = rememberActiveAltitudeOverlays(altitudeOverlays, enabledIds)
+    val unit = remember { TrainingApplication.getUnit() }
+    val locale = remember(configuration) {
         configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
     }
-
-    val unit = remember { TrainingApplication.getUnit() }
-    val altitudeFormatter = remember(unit) { AltitudeFormatter() }
-    val altitudeOverlays = multiSensorOverlays[TelemetryMetricType.ALTITUDE].orEmpty()
-    var enabledAltitudeOverlayIds by rememberSaveable(altitudeOverlays.map { it.columnName }) {
-        mutableStateOf(emptySet<String>())
-    }
-    val activeAltitudeOverlays = remember(altitudeOverlays, enabledAltitudeOverlayIds) {
-        if (altitudeOverlays.size >= 2) {
-            altitudeOverlays.filter { it.columnName in enabledAltitudeOverlayIds }
-        } else {
-            emptyList()
+    return MapDetailDisplayEnv(
+        derived = derived, isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        currentLocale = locale, unit = unit, altitudeFormatter = remember(unit) { AltitudeFormatter() },
+        altitudeOverlays = MapDetailAltitudeOverlayState(
+            overlays = altitudeOverlays, enabledIds = enabledIds, activeOverlays = activeOverlays,
+            onToggle = { col -> enabledIds = toggleSetItem(enabledIds, col) }
+        ),
+        hrThresholds = remember(analyticsOptions.hrZoneThresholds, bSportType, context) {
+            analyticsOptions.hrZoneThresholds ?: TelemetryZoneMath.loadHeartRateThresholds(context, bSportType)
+        },
+        powerThresholds = remember(analyticsOptions.powerZoneThresholds, context) {
+            analyticsOptions.powerZoneThresholds ?: TelemetryZoneMath.loadPowerThresholds(context)
         }
-    }
-    val connection = remember { CollapsingAppBarNestedScrollConnection(0) }
+    )
+}
+
+@Composable
+private fun rememberMapDetailHeaderChromeState(
+    onInteractiveCanvasTouch: ((Boolean) -> Unit)?
+): MapDetailHeaderChromeState {
+    var splitFraction by rememberSaveable { mutableFloatStateOf(SplitPaneMath.DEFAULT_SPLIT_FRACTION) }
     var headerHeightPx by remember { mutableIntStateOf(0) }
+    return MapDetailHeaderChromeState(
+        splitFraction = splitFraction, onSplitFractionChange = { splitFraction = it },
+        noLocation = remember { MutableStateFlow<LatLng?>(null) },
+        connection = remember { CollapsingAppBarNestedScrollConnection(0) },
+        headerHeightPx = headerHeightPx, onHeaderHeightPxChange = { headerHeightPx = it },
+        touchResetModifier = remember(onInteractiveCanvasTouch) {
+            Modifier.resetInteractiveCanvasTouchOnPress(onInteractiveCanvasTouch)
+        }
+    )
+}
 
-    val hrThresholds = remember(hrZoneThresholds, bSportType, context) {
-        hrZoneThresholds ?: TelemetryZoneMath.loadHeartRateThresholds(context, bSportType)
+@Composable
+private fun rememberActiveAltitudeOverlays(
+    altitudeOverlays: List<TelemetrySourceSeries>,
+    enabledIds: Set<String>
+): List<TelemetrySourceSeries> = remember(altitudeOverlays, enabledIds) {
+    if (altitudeOverlays.size >= 2) altitudeOverlays.filter { it.columnName in enabledIds } else emptyList()
+}
+
+@Composable
+private fun rememberActiveScrubAltitude(
+    selectedDistance: Double?,
+    activeScrubPath: List<PathPoint>?,
+    isTrackless: Boolean,
+    activeScrubPoint: PathPoint?
+): Double? = remember(selectedDistance, activeScrubPath, isTrackless, activeScrubPoint) {
+    if (selectedDistance != null && !activeScrubPath.isNullOrEmpty() && activeScrubPoint != null) {
+        interpolateScrubAltitude(selectedDistance, activeScrubPath, isTrackless)
+    } else {
+        null
     }
+}
 
-    val powerThresholds = remember(powerZoneThresholds, context) {
-        powerZoneThresholds ?: TelemetryZoneMath.loadPowerThresholds(context)
+private fun toggleSetItem(current: Set<String>, key: String): Set<String> =
+    if (key in current) current - key else current + key
+
+@Composable
+private fun rememberActiveScrubPoint(
+    selectedDistance: Double?,
+    activeScrubPath: List<PathPoint>?,
+    isTrackless: Boolean
+): PathPoint? = remember(selectedDistance, activeScrubPath, isTrackless) {
+    if (selectedDistance != null && !activeScrubPath.isNullOrEmpty()) {
+        TelemetryMetricUtils.findNearestPoint(activeScrubPath, selectedDistance, isTimeDomain = isTrackless)
+            ?: TelemetryMetricUtils.findNearestPoint(activeScrubPath, selectedDistance, isTimeDomain = true)
+    } else {
+        null
     }
+}
 
-    val activeScrubPoint = remember(selectedDistance, activeScrubPath, isTrackless) {
-        if (selectedDistance != null && !activeScrubPath.isNullOrEmpty()) {
-            TelemetryMetricUtils.findNearestPoint(activeScrubPath, selectedDistance!!, isTimeDomain = isTrackless)
-                ?: TelemetryMetricUtils.findNearestPoint(activeScrubPath, selectedDistance!!, isTimeDomain = true)
-        } else null
-    }
-
-    val activeScrubAltitude = remember(selectedDistance, activeScrubPath, isTrackless, activeScrubPoint) {
-        if (selectedDistance != null && !activeScrubPath.isNullOrEmpty() && activeScrubPoint != null) {
-            val activeIndex = TelemetryChartSearch.findFloorIndex(
-                points = activeScrubPath,
-                targetValue = selectedDistance!!,
-                isTimeDomain = isTrackless
-            ).coerceAtLeast(0)
-            val pLeft = activeScrubPath[activeIndex]
-            val pRight = activeScrubPath.getOrNull(activeIndex + 1)
-            if (isTrackless) {
-                if (pRight != null && pRight.timeSec > pLeft.timeSec && pLeft.altitude != null && pRight.altitude != null) {
-                    val factor = ((selectedDistance!! - pLeft.timeSec) / (pRight.timeSec - pLeft.timeSec).toDouble()).coerceIn(0.0, 1.0)
-                    pLeft.altitude + factor * (pRight.altitude - pLeft.altitude)
-                } else {
-                    pLeft.altitude ?: pRight?.altitude
-                }
-            } else {
-                if (pRight != null && pRight.distance > pLeft.distance && pLeft.altitude != null && pRight.altitude != null) {
-                    val factor = ((selectedDistance!! - pLeft.distance) / (pRight.distance - pLeft.distance)).coerceIn(0.0, 1.0)
-                    pLeft.altitude + factor * (pRight.altitude - pLeft.altitude)
-                } else {
-                    pLeft.altitude ?: pRight?.altitude
-                }
-            }
-        } else null
-    }
-
+@Composable
+private fun MapDetailLayoutScaffold(
+    modifier: Modifier,
+    bSportType: BSportType,
+    displayOptions: MapDetailDisplayOptions,
+    analyticsOptions: MapDetailAnalyticsOptions,
+    callbacks: MapDetailInteractionCallbacks,
+    externalSnapshotTrigger: Boolean,
+    state: MapDetailRuntimeState,
+    header: @Composable () -> Unit,
+    metadataContent: (@Composable ColumnScope.() -> Unit)?,
+    mapBox: @Composable (Modifier, Dp) -> Unit,
+    lowerColumn: @Composable (Modifier) -> Unit,
+    lowerScrollState: ScrollState?
+) {
+    val rootHasFillSize = displayOptions.showMap || state.env.derived.hasScrollableContent
     val scrubbingOverlay: @Composable BoxScope.() -> Unit = {
-        if (showZoomControls && selectedDistance != null && activeScrubPoint != null) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (onCreateLapClick != null) {
-                    FilledTonalIconButton(
-                        onClick = { onCreateLapClick(selectedDistance!!) },
-                        modifier = Modifier.size(32.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = TTAlpha.Overlay),
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_lap_split_scissors),
-                            contentDescription = stringResource(R.string.split_lap_action),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                val elevationOverlayReadout = if (showElevationProfile && activeAltitudeOverlays.isNotEmpty()) {
-                    formatElevationOverlayScrubSummary(
-                        activeOverlaySeries = activeAltitudeOverlays,
-                        targetValue = if (isElevationTimeDomain) activeScrubPoint.timeSec.toDouble() else selectedDistance!!,
-                        isTimeDomain = isElevationTimeDomain,
-                        unit = unit,
-                        altitudeFormatter = altitudeFormatter,
-                        locale = currentLocale
-                    )
-                } else {
-                    null
-                }
-                ScrubbingTelemetryBadge(
-                    point = activeScrubPoint,
-                    bSportType = bSportType,
-                    altitude = activeScrubAltitude,
-                    unit = unit,
-                    xAxisDomain = if (showElevationProfile) {
-                        if (isElevationTimeDomain) ProfileXAxisDomain.TIME else ProfileXAxisDomain.DISTANCE
-                    } else {
-                        if (isTelemetryTimeDomain) ProfileXAxisDomain.TIME else ProfileXAxisDomain.DISTANCE
-                    },
-                    hrZoneThresholds = hrThresholds,
-                    powerZoneThresholds = powerThresholds,
-                    overlayReadoutText = elevationOverlayReadout
-                )
-            }
-        }
+        MapDetailOptionalScrubbingOverlay(bSportType, displayOptions, callbacks, state)
     }
-
-    val mapBox: @Composable (Modifier, Dp) -> Unit = { boxModifier, controlsTopOffsetDp ->
-        Box(modifier = boxModifier) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (onInteractiveCanvasTouch != null) {
-                            Modifier.pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                                        onInteractiveCanvasTouch(event.changes.any { it.pressed })
-                                    }
-                                }
-                            }
-                        } else Modifier
-                    )
-            ) {
-                ATrainingTrackerMap(
-                    zoomFocus = zoomFocus,
-                    initialBounds = initialBounds,
-                    bSportType = bSportType,
-                    sportTypeId = displayOptions.sportTypeId ?: workoutData?.sportId,
-                    currentLocationFlow = noLocation,
-                    selectedDistance = selectedDistance,
-                    activeScrubPath = activeScrubPath,
-                    activeScrubPoint = activeScrubPoint,
-                    renderThemeOverride = displayOptions.renderThemeOverride,
-                    modifier = Modifier.fillMaxSize(),
-                    shouldTakeSnapshot = readyToTakeMapSnapshot,
-                    onMapClick = onMapClick,
-                    onSnapshotReady = { mapBitmap ->
-                        scope.launch {
-                            executeSnapshotCaptureAndShare(
-                                captureHeader = {
-                                    if (headerLayer.size.width > 0 && headerLayer.size.height > 0) {
-                                        headerLayer.toImageBitmap().asAndroidBitmap()
-                                    } else null
-                                },
-                                captureElevation = {
-                                    if (elevationLayer.size.width > 0 && elevationLayer.size.height > 0) {
-                                        elevationLayer.toImageBitmap().asAndroidBitmap()
-                                    } else null
-                                },
-                                captureAnalytics = {
-                                    if (analyticsLayer.size.width > 0 && analyticsLayer.size.height > 0) {
-                                        analyticsLayer.toImageBitmap().asAndroidBitmap()
-                                    } else null
-                                },
-                                mapBitmap = mapBitmap,
-                                shareAction = { hBmp, mBmp, eBmp, aBmp ->
-                                    combineWorkoutAndShare(context, hBmp, mBmp, eBmp, aBmp)
-                                },
-                                onError = { t ->
-                                    if (t !is CancellationException) {
-                                        android.util.Log.e("MapDetailLayout", "Failed to capture or share workout snapshot", t)
-                                        android.widget.Toast.makeText(context, R.string.error_sharing_failed, android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                onFinally = {
-                                    isSharing = false
-                                    onSnapshotComplete?.invoke()
-                                }
-                            )
-                        }
-                    },
-                    onSnapshotError = {
-                        isSharing = false
-                        onSnapshotComplete?.invoke()
-                        android.widget.Toast.makeText(context, R.string.error_sharing_failed, android.widget.Toast.LENGTH_SHORT).show()
-                    },
-                    content = mapContent
-                )
-            }
-
-            // FLOATING CONTROLS (Overlay & Share Button - REQ-UI-491 / ATT-5851 / REQ-REV-016.1: isolated above GoogleMap)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(1f)
-                    .padding(top = controlsTopOffsetDp)
-            ) {
-                overlay()
-
-                // TOP-END ACTIONS (Share FAB & dynamic actions, e.g. Layers button - REQ-UI-500 / ATT-6214)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(16.dp)
-                        .then(
-                            if (onInteractiveCanvasTouch != null) {
-                                Modifier.pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(PointerEventPass.Initial)
-                                            onInteractiveCanvasTouch(false)
-                                        }
-                                    }
-                                }
-                            } else Modifier
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    // SHARE BUTTON (ATT-5809: suppressed when workoutData != null, as WorkoutHeader hosts the uniform share action)
-                    if (showFloatingShareButton) {
-                        Surface(
-                            onClick = {
-                                if (!isSharing) {
-                                    if (workoutData != null) {
-                                        showShareModeSheet = true
-                                    } else {
-                                        isSharing = true
-                                    }
-                                }
-                            },
-                            modifier = Modifier.size(44.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                            shadowElevation = 6.dp,
-                            tonalElevation = 2.dp
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (isSharing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Share,
-                                        contentDescription = stringResource(R.string.share),
-                                        modifier = Modifier.size(22.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    topEndActions?.invoke(this)
-                }
-            }
-        }
+    val surfaceBgModifier = if (!displayOptions.useStatusBarsPadding) {
+        Modifier.background(MaterialTheme.colorScheme.surface)
+    } else {
+        Modifier
     }
-
-    val lowerColumn: @Composable (Modifier) -> Unit = { colModifier ->
-        val density = LocalDensity.current
-        val renderActivityCarriageBarSection: @Composable (Modifier) -> Unit = { sectionModifier ->
-            if (hasActivityCarriageBar) {
-                ActivityCarriageSyncBar(
-                    timeline = activityCarriageTimeline,
-                    pathPoints = activeScrubPath,
-                    currentDistance = selectedDistance,
-                    onDistanceSelected = updateSelectedDistance,
-                    xAxisDomain = carriageBarDomain,
-                    zoomScale = profileZoomScale,
-                    startDist = MapDetailViewportMath.fractionToDomain(viewportStartFraction, carriageBarTotalSpan, profileZoomScale),
-                    onZoomChanged = { z, s ->
-                        profileZoomScale = z
-                        viewportStartFraction = MapDetailViewportMath.domainToFraction(s, carriageBarTotalSpan, z)
-                    },
-                    isPanMode = isPanMode,
-                    alignWithTelemetryCharts = showElevationHistogram || showTelemetryCharts,
-                    modifier = sectionModifier
-                        .fillMaxWidth()
-                        .testTag("workout_detail_section_ACTIVITY_CARRIAGE_BAR")
-                        .chartInteractiveTouchDetector(
-                            density = density,
-                            isLandscape = isLandscape,
-                            alignWithHistogram = showElevationHistogram || showTelemetryCharts,
-                            onInteractiveCanvasTouch = onInteractiveCanvasTouch
-                        )
-                )
-            }
-        }
-
-        val renderElevationProfileSection: @Composable (Modifier, Boolean) -> Unit = { sectionModifier, applyLandscapeToolbarTopPadding ->
-            if (showElevationProfile) {
-                activeScrubPath?.let { path ->
-                    Column(
-                        modifier = sectionModifier
-                            .fillMaxWidth()
-                            .testTag("workout_detail_section_ELEVATION")
-                            .then(
-                                if (hasZoomToolbar && isLandscape && applyLandscapeToolbarTopPadding) {
-                                    Modifier.padding(top = GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    ) {
-                        ElevationProfile(
-                            pathPoints = path,
-                            currentDistance = selectedDistance,
-                            minAltitudeOverride = minAltitudeOverride,
-                            maxAltitudeOverride = maxAltitudeOverride,
-                            onDistanceSelected = updateSelectedDistance,
-                            showZoomControls = showZoomControls,
-                            xAxisDomain = effectiveElevationDomain,
-                            bSportType = bSportType,
-                            zoomScale = profileZoomScale,
-                            startDist = MapDetailViewportMath.fractionToDomain(viewportStartFraction, elevationTotalSpan, profileZoomScale),
-                            onZoomChanged = { z, s ->
-                                profileZoomScale = z
-                                viewportStartFraction = MapDetailViewportMath.domainToFraction(s, elevationTotalSpan, z)
-                            },
-                            isPanMode = isPanMode,
-                            showScrubbingBadge = false,
-                            hrZoneThresholds = hrThresholds,
-                            powerZoneThresholds = powerThresholds,
-                            climbs = climbs,
-                            alignWithTelemetryCharts = showElevationHistogram,
-                            overlaySeries = altitudeOverlays,
-                            enabledOverlayIds = enabledAltitudeOverlayIds,
-                            onToggleOverlay = { col ->
-                                enabledAltitudeOverlayIds = if (col in enabledAltitudeOverlayIds) {
-                                    enabledAltitudeOverlayIds - col
-                                } else {
-                                    enabledAltitudeOverlayIds + col
-                                }
-                            },
-                            headerTitle = if (showZoomControls) stringResource(R.string.graph_heading_elevation) else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = if (showZoomControls) 4.dp else 0.dp)
-                                .chartInteractiveTouchDetector(
-                                    density = density,
-                                    isLandscape = isLandscape,
-                                    alignWithHistogram = showElevationHistogram,
-                                    onInteractiveCanvasTouch = onInteractiveCanvasTouch
-                                )
-                        )
-                    }
-                }
-            }
-        }
-
-        val renderTelemetryChartsSection: @Composable (Modifier, Boolean) -> Unit = { sectionModifier, applyLandscapeToolbarTopPadding ->
-            if (showZoomControls && showTelemetryCharts) {
-                activeScrubPath?.let { path ->
-                    TelemetryChartStack(
-                        path = path,
-                        bSportType = bSportType,
-                        tuningConfig = tuningConfig,
-                        selectedDistance = selectedDistance,
-                        onDistanceSelected = updateSelectedDistance,
-                        activeTelemetryDomain = activeTelemetryDomain,
-                        isTrackless = isTrackless,
-                        zoomScale = profileZoomScale,
-                        startDist = MapDetailViewportMath.fractionToDomain(viewportStartFraction, telemetryTotalSpan, profileZoomScale),
-                        isPanMode = isPanMode,
-                        onZoomChanged = { z, s ->
-                            profileZoomScale = z
-                            viewportStartFraction = MapDetailViewportMath.domainToFraction(s, telemetryTotalSpan, z)
-                        },
-                        modifier = sectionModifier
-                            .testTag("workout_detail_section_CHARTS")
-                            .then(
-                                if (hasZoomToolbar && isLandscape && applyLandscapeToolbarTopPadding) {
-                                    Modifier.padding(top = GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT)
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        chartModifier = Modifier
-                            .fillMaxWidth()
-                            .chartInteractiveTouchDetector(
-                                density = density,
-                                isLandscape = isLandscape,
-                                alignWithHistogram = true,
-                                onInteractiveCanvasTouch = onInteractiveCanvasTouch
-                            ),
-                        hiddenCharts = hiddenCharts,
-                        onToggleChartVisibility = onToggleChartVisibility,
-                        chartOrder = chartOrder,
-                        onChartOrderChange = onChartOrderChange,
-                        onResetChartOrder = onResetChartOrder,
-                        hrThresholds = hrThresholds,
-                        powerThresholds = powerThresholds,
-                        hrZoneDistribution = hrZoneDistribution,
-                        powerZoneDistribution = powerZoneDistribution,
-                        hrZoneDisplayMode = hrZoneDisplayMode,
-                        powerZoneDisplayMode = powerZoneDisplayMode,
-                        cardioPowerDynamics = workoutData?.cardioPowerDynamics,
-                        multiSensorOverlays = multiSensorOverlays
-                    )
-                }
-            }
-        }
-
-        Column(
-            modifier = colModifier.then(
-                if (onInteractiveCanvasTouch != null) {
-                    Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Initial)
-                                onInteractiveCanvasTouch(false)
-                            }
-                        }
-                    }
-                } else Modifier
-            )
-        ) {
-            if (customLowerContent != null) {
-                val lowerContentScope = object : MapDetailLowerContentScope {
-                    @Composable
-                    override fun ActivityCarriageBarSection(modifier: Modifier) {
-                        renderActivityCarriageBarSection(modifier)
-                    }
-
-                    @Composable
-                    override fun ElevationProfileSection(
-                        modifier: Modifier,
-                        applyLandscapeToolbarTopPadding: Boolean
-                    ) {
-                        renderElevationProfileSection(modifier, applyLandscapeToolbarTopPadding)
-                    }
-
-                    @Composable
-                    override fun TelemetryChartsSection(
-                        modifier: Modifier,
-                        applyLandscapeToolbarTopPadding: Boolean
-                    ) {
-                        renderTelemetryChartsSection(modifier, applyLandscapeToolbarTopPadding)
-                    }
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                ) {
-                    Box(modifier = Modifier.drawWithContent {
-                        elevationLayer.record {
-                            this@drawWithContent.drawContent()
-                        }
-                        drawLayer(elevationLayer)
-                    }) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            lowerContentScope.customLowerContent()
-                        }
-                    }
-                }
-            } else {
-                if (showElevationProfile || hasTelemetryGraphs || hasActivityCarriageBar) {
-                    activeScrubPath?.let {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (analyticsContent == null) Modifier.navigationBarsPadding() else Modifier
-                                )
-                        ) {
-                            Box(modifier = Modifier.drawWithContent {
-                                elevationLayer.record {
-                                    this@drawWithContent.drawContent()
-                                }
-                                drawLayer(elevationLayer)
-                            }) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    renderActivityCarriageBarSection(Modifier)
-                                    renderElevationProfileSection(Modifier, !hasActivityCarriageBar)
-                                    renderTelemetryChartsSection(Modifier, !showElevationProfile && !hasActivityCarriageBar)
-                                }
-                            }
-                        }
-                    }
-                } else if (analyticsContent == null && !useStatusBarsPadding) {
-                    Spacer(modifier = Modifier.navigationBarsPadding())
-                }
-
-                // 4. ANALYTICS (Slotted - REQ-UI-205 / ATT-1393)
-                analyticsContent?.let { content ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                    ) {
-                        Box(modifier = Modifier.drawWithContent {
-                            analyticsLayer.record {
-                                this@drawWithContent.drawContent()
-                            }
-                            drawLayer(analyticsLayer)
-                        }) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                content()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     BoxWithConstraints(
         modifier = modifier
-            .then(
-                if (showMap || hasScrollableContent) Modifier.fillMaxSize() else Modifier.wrapContentHeight()
-            )
-            .then(
-                if (!useStatusBarsPadding) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier
-            )
-            .then(
-                if (showMap || hasScrollableContent) Modifier.nestedScroll(connection) else Modifier
-            )
+            .then(if (rootHasFillSize) Modifier.fillMaxSize() else Modifier.wrapContentHeight())
+            .then(surfaceBgModifier)
+            .then(if (rootHasFillSize) Modifier.nestedScroll(state.chrome.connection) else Modifier)
     ) {
         val density = LocalDensity.current
-        val screenHeightPx = constraints.maxHeight
-        val currentTopPaddingPx = (headerHeightPx + connection.appBarOffset).coerceAtLeast(0)
-        val currentTopPaddingDp = with(density) { currentTopPaddingPx.toDp() }
-        val statusBarHeightPx = if (useStatusBarsPadding) WindowInsets.statusBars.getTop(density) else 0
+        val currentTopPaddingPx = (state.chrome.headerHeightPx + state.chrome.connection.appBarOffset).coerceAtLeast(0)
+        val statusBarHeightPx = if (displayOptions.useStatusBarsPadding) WindowInsets.statusBars.getTop(density) else 0
         val floatingControlsTopOffsetPx = MapDetailViewportMath.calculateFloatingControlsTopOffsetPx(
-            useStatusBarsPadding = useStatusBarsPadding,
-            statusBarHeightPx = statusBarHeightPx,
-            currentTopPaddingPx = currentTopPaddingPx
+            displayOptions.useStatusBarsPadding, statusBarHeightPx, currentTopPaddingPx
         )
-        val floatingControlsTopOffsetDp = with(density) { floatingControlsTopOffsetPx.toDp() }
-
-        // REQ-REV-015: On-demand, non-interactive offscreen header recording outside .zIndex(1f)
-        if (!showHeader && (isSharing || externalSnapshotTrigger)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(-1f)
-                    .clearAndSetSemantics {}
-                    .layout { measurable, layoutConstraints ->
-                        val placeable = measurable.measure(layoutConstraints.copy(minHeight = 0))
-                        layout(0, 0) {
-                            placeable.place(0, -placeable.height - 10_000)
-                        }
-                    }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                                }
-                            }
-                        }
-                        .drawWithContent {
-                            headerLayer.record {
-                                this@drawWithContent.drawContent()
-                            }
-                            if (headerLayerRecorded.compareAndSet(false, true)) {
-                                headerRecordedSignal.trySend(Unit)
-                            }
-                        }
-                ) {
-                    header()
-                }
-            }
+        if (!displayOptions.showHeader && (state.share.isSharing || externalSnapshotTrigger)) {
+            MapDetailHeaderSnapshotSlot(headerLayer = state.share.layers.headerLayer, header = header)
         }
-
-        // 1. UPPER METADATA & HEADER (Slotted - REQ-UI-245, REQ-UI-250 / ATT-2112, ATT-2150)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(1f)
-                .offset { IntOffset(0, connection.appBarOffset) }
-                .onGloballyPositioned { coordinates ->
-                    val measured = coordinates.size.height
-                    if (measured != headerHeightPx) {
-                        headerHeightPx = measured
-                        connection.appBarMaxHeight = measured
-                        if (!useStatusBarsPadding && onHeaderHeightMeasured != null) {
-                            val heightDp = with(density) { measured.toDp() }
-                            onHeaderHeightMeasured(heightDp)
-                        }
-                    }
+        MapDetailHeaderAndMetadataChrome(
+            displayOptions = displayOptions, connection = state.chrome.connection,
+            headerHeightPx = state.chrome.headerHeightPx,
+            onHeaderHeightChanged = { measured ->
+                state.chrome.onHeaderHeightPxChange(measured)
+                state.chrome.connection.appBarMaxHeight = measured
+                if (!displayOptions.useStatusBarsPadding) {
+                    callbacks.onHeaderHeightMeasured?.invoke(with(density) { measured.toDp() })
                 }
-        ) {
-            // DRAG HANDLE (For sheets - REQ-UI-148, REQ-UI-189, REQ-UI-196, ATT-1644, REQ-UI-498.2)
-            if (isBottomSheet) {
-                MinimumDragHandle()
-            }
-
-            // 1. HEADER (Slotted)
-            if (showHeader) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = if (isBottomSheet) BottomSheetDesign.SheetShape else RectangleShape,
-                    modifier = if (useStatusBarsPadding) Modifier.statusBarsPadding() else Modifier
-                ) {
-                    Box(modifier = Modifier.drawWithContent {
-                        headerLayer.record {
-                            this@drawWithContent.drawContent()
-                        }
-                        drawLayer(headerLayer)
-                    }) {
-                        header()
-                    }
-                }
-            }
-
-            // 2. UPPER METADATA (Description & Extrema ABOVE the map - REQ-UI-245 / ATT-2112, ATT-2150)
-            metadataContent?.let { mContent ->
-                val minRequiredViewportPx = with(density) {
-                    (SplitPaneMath.MIN_MAP_HEIGHT +
-                     SplitPaneMath.DIVIDER_TOUCH_HEIGHT +
-                     (if (hasZoomToolbar) GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT else 0.dp) +
-                     SplitPaneMath.MIN_LOWER_HEIGHT).roundToPx()
-                }
-                val maxMetadataHeightPx = (screenHeightPx - minRequiredViewportPx - with(density) { 60.dp.roundToPx() }).coerceAtLeast(with(density) { 100.dp.roundToPx() })
-                val maxMetadataHeightDp = with(density) { maxMetadataHeightPx.toDp() }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = maxMetadataHeightDp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        mContent()
-                    }
-                }
-            }
-        }
-
-        val toolbarZoomState = MapDetailZoomState(
-            zoomScale = profileZoomScale,
-            startDist = MapDetailViewportMath.fractionToDomain(viewportStartFraction, totalSpan, profileZoomScale),
-            totalSpan = totalSpan,
-            isPanMode = isPanMode,
-            onZoomChanged = { z, s ->
-                profileZoomScale = z
-                viewportStartFraction = MapDetailViewportMath.domainToFraction(s, totalSpan, z)
             },
-            onPanModeToggle = { isPanMode = !isPanMode }
+            headerLayer = state.share.layers.headerLayer, header = header, metadataContent = metadataContent,
+            screenHeightPx = constraints.maxHeight, hasZoomToolbar = state.env.derived.hasZoomToolbar
         )
+        MapDetailMainViewport(
+            showMap = displayOptions.showMap, hasLowerSection = state.env.derived.hasLowerSection,
+            hasScrollableContent = state.env.derived.hasScrollableContent,
+            hasZoomToolbar = state.env.derived.hasZoomToolbar, isLandscape = state.env.isLandscape,
+            currentTopPaddingDp = with(density) { currentTopPaddingPx.toDp() },
+            floatingControlsTopOffsetDp = with(density) { floatingControlsTopOffsetPx.toDp() },
+            splitFraction = state.chrome.splitFraction, onSplitFractionChange = state.chrome.onSplitFractionChange,
+            toolbarZoomState = buildToolbarZoomState(state), touchResetModifier = state.chrome.touchResetModifier,
+            mapBox = mapBox, lowerColumn = lowerColumn, scrubbingOverlay = scrubbingOverlay,
+            lowerScrollState = lowerScrollState,
+            onLowerScrollViewportPositioned = callbacks.onLowerScrollViewportPositioned
+        )
+    }
+    analyticsOptions.workoutData?.takeIf { state.share.showShareModeSheet }?.let { workoutData ->
+        MapDetailShareBottomSheetHost(workoutData, state.share.onDismissShareSheet, state.share.onSelectMapSnapshot)
+    }
+}
 
-        // 2. RESIZABLE VIEWPORT (Map + SplitPaneDivider + Scrollable Lower Section)
-        val viewportModifier = if (showMap || hasScrollableContent) {
-            Modifier.fillMaxSize()
-        } else {
-            Modifier.fillMaxWidth().wrapContentHeight()
+private fun buildToolbarZoomState(state: MapDetailRuntimeState): MapDetailZoomState = MapDetailZoomState(
+    zoomScale = state.scrub.profileZoomScale,
+    startDist = MapDetailViewportMath.fractionToDomain(
+        state.scrub.viewportStartFraction, state.env.derived.totalSpan, state.scrub.profileZoomScale
+    ),
+    totalSpan = state.env.derived.totalSpan,
+    isPanMode = state.scrub.isPanMode,
+    onZoomChanged = { z, s ->
+        state.scrub.onViewportZoomChanged(z, MapDetailViewportMath.domainToFraction(s, state.env.derived.totalSpan, z))
+    },
+    onPanModeToggle = state.scrub.onTogglePanMode
+)
+
+@Composable
+private fun BoxScope.MapDetailOptionalScrubbingOverlay(
+    bSportType: BSportType,
+    displayOptions: MapDetailDisplayOptions,
+    callbacks: MapDetailInteractionCallbacks,
+    state: MapDetailRuntimeState
+) {
+    val dist = state.scrub.selectedDistance
+    if (displayOptions.showZoomControls && dist != null && state.scrub.activeScrubPoint != null) {
+        MapDetailScrubbingOverlay(
+            selectedDistance = dist, activeScrubPoint = state.scrub.activeScrubPoint,
+            activeScrubAltitude = state.scrub.activeScrubAltitude, bSportType = bSportType,
+            unit = state.env.unit, showElevationProfile = displayOptions.showElevationProfile,
+            isElevationTimeDomain = state.env.derived.isElevationTimeDomain,
+            isTelemetryTimeDomain = state.env.derived.isTelemetryTimeDomain,
+            activeAltitudeOverlays = state.env.altitudeOverlays.activeOverlays,
+            altitudeFormatter = state.env.altitudeFormatter,
+            currentLocale = state.env.currentLocale, hrThresholds = state.env.hrThresholds,
+            powerThresholds = state.env.powerThresholds, onCreateLapClick = callbacks.onCreateLapClick
+        )
+    }
+}
+
+@Composable
+private fun SyncSnapshotCaptureLifecycle(
+    externalSnapshotTrigger: Boolean,
+    isSharing: Boolean,
+    showHeader: Boolean,
+    headerLayer: GraphicsLayer,
+    onStartSharing: () -> Unit,
+    onReadyChange: (Boolean) -> Unit
+) {
+    LaunchedEffect(externalSnapshotTrigger) {
+        if (externalSnapshotTrigger && !isSharing) {
+            onStartSharing()
         }
-        Box(
-            modifier = viewportModifier
-                .padding(top = currentTopPaddingDp)
-        ) {
-            if (showMap && hasLowerSection) {
-                if (hasScrollableContent) {
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        val density = LocalDensity.current
-                        val totalHeightPx = constraints.maxHeight.toFloat()
-                        val dividerHeightPx = with(density) { SplitPaneMath.DIVIDER_TOUCH_HEIGHT.toPx() }
-                        val toolbarHeightPx = if (hasZoomToolbar) with(density) { GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT.toPx() } else 0f
-                        val minMapHeightPx = with(density) { SplitPaneMath.MIN_MAP_HEIGHT.toPx() }
-                        val minLowerHeightPx = with(density) { SplitPaneMath.MIN_LOWER_HEIGHT.toPx() }
-
-                        val availableHeightPx = SplitPaneMath.calculateAvailableHeight(totalHeightPx, dividerHeightPx + toolbarHeightPx)
-                        val minFraction = SplitPaneMath.calculateMinFraction(minMapHeightPx, availableHeightPx)
-                        val maxFraction = SplitPaneMath.calculateMaxFraction(minLowerHeightPx, availableHeightPx, minFraction)
-
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            mapBox(
-                                Modifier
-                                    .weight(splitFraction)
-                                    .heightIn(min = SplitPaneMath.MIN_MAP_HEIGHT)
-                                    .fillMaxWidth(),
-                                floatingControlsTopOffsetDp
-                            )
-
-                            // INTERACTIVE DRAGGABLE SPLITTER (REQ-UI-223 / ATT-1890)
-                            SplitPaneDivider(
-                                onDelta = { delta ->
-                                    splitFraction = SplitPaneMath.updateFraction(
-                                        currentFraction = splitFraction,
-                                        deltaPx = delta,
-                                        availableHeightPx = availableHeightPx,
-                                        minFraction = minFraction,
-                                        maxFraction = maxFraction
-                                    )
-                                },
-                                onReset = {
-                                    splitFraction = SplitPaneMath.DEFAULT_SPLIT_FRACTION
-                                },
-                                modifier = if (onInteractiveCanvasTouch != null) {
-                                    Modifier.pointerInput(Unit) {
-                                        awaitPointerEventScope {
-                                            while (true) {
-                                                awaitPointerEvent(PointerEventPass.Initial)
-                                                onInteractiveCanvasTouch(false)
-                                            }
-                                        }
-                                    }
-                                } else Modifier
-                            )
-
-                            // PERSISTENT STICKY LOWER VIEWPORT CONTAINER (REQ-UI-246 / ATT-2113, REQ-UI-2803.2)
-                            MapDetailLowerViewport(
-                                scrollable = true,
-                                hasZoomToolbar = hasZoomToolbar,
-                                isLandscape = isLandscape,
-                                zoomState = toolbarZoomState,
-                                zoomToolbarTouchModifier = zoomToolbarTouchModifier,
-                                lowerColumn = lowerColumn,
-                                scrubbingOverlay = scrubbingOverlay,
-                                modifier = Modifier
-                                    .weight(1f - splitFraction)
-                                    .fillMaxWidth(),
-                                lowerScrollState = lowerScrollState,
-                                onLowerScrollViewportPositioned = onLowerScrollViewportPositioned
-                            )
-                        }
-                    }
-                } else {
-                    // Route & Segment Details: Dynamically maximized map + bottom-anchored intrinsic elevation profile (REQ-UI-273 / ATT-2386)
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        mapBox(
-                            Modifier
-                                .weight(1f)
-                                .heightIn(min = SplitPaneMath.MIN_MAP_HEIGHT)
-                                .fillMaxWidth(),
-                            floatingControlsTopOffsetDp
-                        )
-
-                        MapDetailLowerViewport(
-                            scrollable = false,
-                            hasZoomToolbar = hasZoomToolbar,
-                            isLandscape = isLandscape,
-                            zoomState = toolbarZoomState,
-                            zoomToolbarTouchModifier = zoomToolbarTouchModifier,
-                            lowerColumn = lowerColumn,
-                            scrubbingOverlay = scrubbingOverlay,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+    }
+    LaunchedEffect(isSharing, showHeader) {
+        if (!isSharing) {
+            onReadyChange(false)
+        } else {
+            if (!showHeader) {
+                var attempts = 0
+                while (headerLayer.size.width <= 0 && attempts < MAX_HEADER_CAPTURE_FRAMES) {
+                    withFrameNanos { }
+                    attempts++
                 }
-            } else if (showMap) {
+            }
+            withFrameNanos { }
+            onReadyChange(true)
+        }
+    }
+}
+
+private suspend fun dispatchMapDetailSnapshotShare(
+    context: Context,
+    headerLayer: GraphicsLayer,
+    elevationLayer: GraphicsLayer,
+    analyticsLayer: GraphicsLayer,
+    mapBitmap: Bitmap,
+    onFinish: () -> Unit
+) {
+    executeSnapshotCaptureAndShare(
+        captureHeader = { headerLayer.captureBitmapOrNull() },
+        captureElevation = { elevationLayer.captureBitmapOrNull() },
+        captureAnalytics = { analyticsLayer.captureBitmapOrNull() },
+        mapBitmap = mapBitmap,
+        shareAction = { hBmp, mBmp, eBmp, aBmp ->
+            combineWorkoutAndShare(context, hBmp, mBmp, eBmp, aBmp)
+        },
+        onError = { t ->
+            if (t !is CancellationException) {
+                Log.e("MapDetailLayout", "Failed to capture or share workout snapshot", t)
+                Toast.makeText(context, R.string.error_sharing_failed, Toast.LENGTH_SHORT).show()
+            }
+        },
+        onFinally = onFinish
+    )
+}
+
+private suspend fun GraphicsLayer.captureBitmapOrNull(): Bitmap? =
+    if (size.width > 0 && size.height > 0) toImageBitmap().asAndroidBitmap() else null
+
+@Composable
+private fun MapDetailMainViewport(
+    showMap: Boolean,
+    hasLowerSection: Boolean,
+    hasScrollableContent: Boolean,
+    hasZoomToolbar: Boolean,
+    isLandscape: Boolean,
+    currentTopPaddingDp: Dp,
+    floatingControlsTopOffsetDp: Dp,
+    splitFraction: Float,
+    onSplitFractionChange: (Float) -> Unit,
+    toolbarZoomState: MapDetailZoomState,
+    touchResetModifier: Modifier,
+    mapBox: @Composable (Modifier, Dp) -> Unit,
+    lowerColumn: @Composable (Modifier) -> Unit,
+    scrubbingOverlay: @Composable BoxScope.() -> Unit,
+    lowerScrollState: ScrollState?,
+    onLowerScrollViewportPositioned: ((Float) -> Unit)?
+) {
+    val viewportModifier = if (showMap || hasScrollableContent) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier.fillMaxWidth().wrapContentHeight()
+    }
+    Box(modifier = viewportModifier.padding(top = currentTopPaddingDp)) {
+        when {
+            showMap && hasLowerSection && hasScrollableContent -> MapDetailResizableSplitPane(
+                hasZoomToolbar = hasZoomToolbar,
+                isLandscape = isLandscape,
+                floatingControlsTopOffsetDp = floatingControlsTopOffsetDp,
+                splitFraction = splitFraction,
+                onSplitFractionChange = onSplitFractionChange,
+                toolbarZoomState = toolbarZoomState,
+                touchResetModifier = touchResetModifier,
+                mapBox = mapBox,
+                lowerColumn = lowerColumn,
+                scrubbingOverlay = scrubbingOverlay,
+                lowerScrollState = lowerScrollState,
+                onLowerScrollViewportPositioned = onLowerScrollViewportPositioned
+            )
+            showMap && hasLowerSection -> Column(modifier = Modifier.fillMaxSize()) {
                 mapBox(
-                    Modifier.fillMaxSize(),
+                    Modifier.weight(1f).heightIn(min = SplitPaneMath.MIN_MAP_HEIGHT).fillMaxWidth(),
                     floatingControlsTopOffsetDp
                 )
-            } else if (hasScrollableContent) {
-                MapDetailLowerViewport(
-                    scrollable = true,
-                    hasZoomToolbar = hasZoomToolbar,
-                    isLandscape = isLandscape,
-                    zoomState = toolbarZoomState,
-                    zoomToolbarTouchModifier = zoomToolbarTouchModifier,
-                    lowerColumn = lowerColumn,
-                    scrubbingOverlay = scrubbingOverlay,
-                    modifier = Modifier.fillMaxSize(),
-                    lowerScrollState = lowerScrollState,
-                    onLowerScrollViewportPositioned = onLowerScrollViewportPositioned
-                )
-            } else if (hasLowerSection) {
                 MapDetailLowerViewport(
                     scrollable = false,
                     hasZoomToolbar = hasZoomToolbar,
                     isLandscape = isLandscape,
                     zoomState = toolbarZoomState,
-                    zoomToolbarTouchModifier = zoomToolbarTouchModifier,
+                    zoomToolbarTouchModifier = touchResetModifier,
                     lowerColumn = lowerColumn,
                     scrubbingOverlay = scrubbingOverlay,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            showMap -> mapBox(Modifier.fillMaxSize(), floatingControlsTopOffsetDp)
+            hasLowerSection || hasScrollableContent -> MapDetailLowerViewport(
+                scrollable = hasScrollableContent,
+                hasZoomToolbar = hasZoomToolbar,
+                isLandscape = isLandscape,
+                zoomState = toolbarZoomState,
+                zoomToolbarTouchModifier = touchResetModifier,
+                lowerColumn = lowerColumn,
+                scrubbingOverlay = scrubbingOverlay,
+                modifier = if (hasScrollableContent) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+                lowerScrollState = if (hasScrollableContent) lowerScrollState else null,
+                onLowerScrollViewportPositioned = if (hasScrollableContent) onLowerScrollViewportPositioned else null
+            )
         }
-    }
-
-    if (showShareModeSheet && workoutData != null) {
-        val attachedPhotos by produceState<List<Uri>>(initialValue = emptyList(), workoutData.id) {
-            value = withContext(Dispatchers.IO) {
-                val app = context.applicationContext as? Application ?: return@withContext emptyList()
-                WorkoutRepository.getInstance(app)
-                    .getWorkoutPhotos(workoutData.id)
-                    .map { it.uri }
-            }
-        }
-        WorkoutShareBottomSheet(
-            workoutData = workoutData,
-            onDismissRequest = { showShareModeSheet = false },
-            onSelectMapSnapshot = { isSharing = true },
-            attachedPhotos = attachedPhotos
-        )
     }
 }
 
-internal suspend fun executeSnapshotCaptureAndShare(
-    captureHeader: suspend () -> android.graphics.Bitmap?,
-    captureElevation: suspend () -> android.graphics.Bitmap?,
-    captureAnalytics: suspend () -> android.graphics.Bitmap?,
-    mapBitmap: android.graphics.Bitmap,
-    shareAction: suspend (
-        headerBmp: android.graphics.Bitmap?,
-        mapBmp: android.graphics.Bitmap,
-        elevationBmp: android.graphics.Bitmap?,
-        analyticsBmp: android.graphics.Bitmap?
-    ) -> Unit,
-    onError: (Throwable) -> Unit,
-    onFinally: () -> Unit
+@Composable
+private fun MapDetailResizableSplitPane(
+    hasZoomToolbar: Boolean,
+    isLandscape: Boolean,
+    floatingControlsTopOffsetDp: Dp,
+    splitFraction: Float,
+    onSplitFractionChange: (Float) -> Unit,
+    toolbarZoomState: MapDetailZoomState,
+    touchResetModifier: Modifier,
+    mapBox: @Composable (Modifier, Dp) -> Unit,
+    lowerColumn: @Composable (Modifier) -> Unit,
+    scrubbingOverlay: @Composable BoxScope.() -> Unit,
+    lowerScrollState: ScrollState?,
+    onLowerScrollViewportPositioned: ((Float) -> Unit)?
 ) {
-    var hBmp: android.graphics.Bitmap? = null
-    var eBmp: android.graphics.Bitmap? = null
-    var aBmp: android.graphics.Bitmap? = null
-    try {
-        hBmp = captureHeader()
-        eBmp = captureElevation()
-        aBmp = captureAnalytics()
-        withContext(NonCancellable) {
-            shareAction(hBmp, mapBitmap, eBmp, aBmp)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val totalHeightPx = constraints.maxHeight.toFloat()
+        val dividerHeightPx = with(density) { SplitPaneMath.DIVIDER_TOUCH_HEIGHT.toPx() }
+        val toolbarHeightPx = if (hasZoomToolbar) {
+            with(density) { GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT.toPx() }
+        } else {
+            0f
         }
-    } catch (_: CancellationException) {
-        // Ignored: coroutine scope left composition (e.g. ChooserActivity was presented).
-        // Prevents false failure toasts when the share operation succeeded (REQ-REV-006.5.d / ATT-7316).
-    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-        onError(e)
-    } finally {
-        listOfNotNull(hBmp, eBmp, aBmp, mapBitmap).forEach { bmp ->
-            if (!bmp.isRecycled) bmp.recycle()
+        val minMapHeightPx = with(density) { SplitPaneMath.MIN_MAP_HEIGHT.toPx() }
+        val minLowerHeightPx = with(density) { SplitPaneMath.MIN_LOWER_HEIGHT.toPx() }
+        val availableHeightPx = SplitPaneMath.calculateAvailableHeight(totalHeightPx, dividerHeightPx + toolbarHeightPx)
+        val minFraction = SplitPaneMath.calculateMinFraction(minMapHeightPx, availableHeightPx)
+        val maxFraction = SplitPaneMath.calculateMaxFraction(minLowerHeightPx, availableHeightPx, minFraction)
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            mapBox(
+                Modifier
+                    .weight(splitFraction)
+                    .heightIn(min = SplitPaneMath.MIN_MAP_HEIGHT)
+                    .fillMaxWidth(),
+                floatingControlsTopOffsetDp
+            )
+            SplitPaneDivider(
+                onDelta = { delta ->
+                    onSplitFractionChange(
+                        SplitPaneMath.updateFraction(
+                            currentFraction = splitFraction,
+                            deltaPx = delta,
+                            availableHeightPx = availableHeightPx,
+                            minFraction = minFraction,
+                            maxFraction = maxFraction
+                        )
+                    )
+                },
+                onReset = { onSplitFractionChange(SplitPaneMath.DEFAULT_SPLIT_FRACTION) },
+                modifier = touchResetModifier
+            )
+            MapDetailLowerViewport(
+                scrollable = true,
+                hasZoomToolbar = hasZoomToolbar,
+                isLandscape = isLandscape,
+                zoomState = toolbarZoomState,
+                zoomToolbarTouchModifier = touchResetModifier,
+                lowerColumn = lowerColumn,
+                scrubbingOverlay = scrubbingOverlay,
+                modifier = Modifier
+                    .weight(1f - splitFraction)
+                    .fillMaxWidth(),
+                lowerScrollState = lowerScrollState,
+                onLowerScrollViewportPositioned = onLowerScrollViewportPositioned
+            )
         }
-        onFinally()
     }
 }

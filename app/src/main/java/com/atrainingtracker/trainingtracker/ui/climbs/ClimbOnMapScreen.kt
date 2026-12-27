@@ -53,6 +53,9 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailDisplayOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailInteractionCallbacks
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
@@ -95,11 +98,13 @@ fun ClimbOnMapScreen(
     MapDetailLayout(
         bSportType = bSportType,
         zoomFocus = if (climbBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
-        initialBounds = climbBounds,
         activeScrubPath = normalizedClimbPath,
-        useStatusBarsPadding = useStatusBarsPadding,
-        showMap = showMap,
-        onHeaderHeightMeasured = onHeaderHeightMeasured,
+        displayOptions = MapDetailDisplayOptions(
+            useStatusBarsPadding = useStatusBarsPadding,
+            showMap = showMap
+        ),
+        analyticsOptions = MapDetailAnalyticsOptions(initialBounds = climbBounds),
+        callbacks = MapDetailInteractionCallbacks(onHeaderHeightMeasured = onHeaderHeightMeasured),
         header = {
             Column {
                 ClimbHeader(

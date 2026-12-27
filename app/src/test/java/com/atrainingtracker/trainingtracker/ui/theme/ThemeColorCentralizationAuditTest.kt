@@ -124,11 +124,16 @@ class ThemeColorCentralizationAuditTest {
             projectRoot,
             "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfile.kt"
         )
+        val elevationProfileMathFile = File(
+            projectRoot,
+            "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfileMath.kt"
+        )
 
         assertTrue("ClimbDetailSheet.kt must exist", climbDetailSheetFile.exists())
         assertTrue("ClimbOnMapScreen.kt must exist", climbOnMapScreenFile.exists())
         assertTrue("LiveClimbSheet.kt must exist", liveClimbSheetFile.exists())
         assertTrue("ElevationProfile.kt must exist", elevationProfileFile.exists())
+        assertTrue("ElevationProfileMath.kt must exist", elevationProfileMathFile.exists())
 
         val detailContent = climbDetailSheetFile.readText()
         assertTrue(
@@ -162,7 +167,7 @@ class ThemeColorCentralizationAuditTest {
                 liveContent.contains("TTColor.ClimbCategoryUncategorized")
         )
 
-        val elevationProfileContent = elevationProfileFile.readText()
+        val elevationProfileContent = elevationProfileFile.readText() + "\n" + elevationProfileMathFile.readText()
         assertTrue(
             "ElevationProfile must delegate climbGradientShading segment colors to getClimbGradeColor / getElevationGradeColor",
             elevationProfileContent.contains("getClimbGradeColor(grade)") &&

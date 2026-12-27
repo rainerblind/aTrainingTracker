@@ -63,6 +63,7 @@ import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
@@ -520,5 +521,83 @@ class MapPeekSelectionSaverAndUiComposeTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
         assertTrue("Rendered Climb peek Light/Dark PNG must be non-empty", outFile.length() > 1_000L)
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Tst("TST-UI-2822.2")
+    @Test
+    fun mapScreenWithTrack_initialNullSelectionThenSelectAndHideSheet_clearsSelection_tstUi2822_2() {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.getUnit() } returns MyUnits.METRIC
+
+        val location = KnownLocationItem(
+            id = 99L,
+            name = "Marienplatz Start",
+            latLng = LatLng(48.1371, 11.5754),
+            altitude = 520.0,
+            radius = 50,
+            hitCount = 3,
+            isLocked = false,
+            source = ElevationSource.AUTO_LEARNED
+        )
+        val vm = mockMapViewModel(
+            uiState = MapFragmentUIState(
+                knownLocations = listOf(location),
+                bSportType = BSportType.BIKE
+            ),
+            enabledLayers = setOf(GeneralMapLayer.KNOWN_LOCATIONS)
+        )
+
+        var activeTargetLocationId by mutableStateOf<Long?>(null)
+        var observedSelection: MapPeekSelection? = null
+        var observedSheetValue: SheetValue? = null
+        lateinit var scaffoldState: BottomSheetScaffoldState
+        lateinit var coroutineScope: CoroutineScope
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                CompositionLocalProvider(LocalInspectionMode provides true) {
+                    scaffoldState = rememberBottomSheetScaffoldState(
+                        bottomSheetState = rememberStandardBottomSheetState(skipHiddenState = false)
+                    )
+                    coroutineScope = rememberCoroutineScope()
+                    MapScreenWithTrackContent(
+                        viewModel = vm,
+                        targetLocationId = activeTargetLocationId,
+                        initialPeekSelection = null,
+                        scaffoldStateOverride = scaffoldState,
+                        onStateObserved = { selection, sheetValue, _ ->
+                            observedSelection = selection
+                            observedSheetValue = sheetValue
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Starts cleanly with null selection (so SyncMapPeekBottomSheetEffects begins at null)
+        assertNull("Initial peekSelection must be null", observedSelection)
+
+        // 2. Selecting a location after initial null composition opens the peek sheet
+        composeRule.runOnIdle {
+            activeTargetLocationId = 99L
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(MapPeekSelection.Location(99L), observedSelection)
+        assertEquals(SheetValue.PartiallyExpanded, observedSheetValue)
+
+        // 3. Hiding the sheet must read live peekSelection (via rememberUpdatedState) and clear it
+        composeRule.runOnIdle {
+            coroutineScope.launch { scaffoldState.bottomSheetState.hide() }
+        }
+        composeRule.waitForIdle()
+
+        assertNull(
+            "Hiding bottom sheet after starting from initialPeekSelection=null must clear live peekSelection",
+            observedSelection
+        )
     }
 }

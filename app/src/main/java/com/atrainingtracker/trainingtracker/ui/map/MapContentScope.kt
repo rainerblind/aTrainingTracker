@@ -15,27 +15,61 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.content.Context
 import androidx.annotation.VisibleForTesting
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
-import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
-import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.compose.Circle
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.rememberUpdatedMarkerState
 import androidx.compose.ui.graphics.Color
-import com.google.maps.android.compose.Polyline
-import androidx.compose.material3.MaterialTheme
-import com.google.android.gms.maps.model.TileProvider
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
+import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.TileProvider
+import com.google.maps.android.compose.Circle
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.Polyline
+import com.google.maps.android.compose.TileOverlay
+import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private const val ZOOM_TIER_LOW = 10
+private const val ZOOM_TIER_MEDIUM = 13
+private const val ZOOM_TIER_HIGH = 15
+private const val LOW_ZOOM_TRACK_ALPHA = 0.4f
+private const val MEDIUM_ZOOM_TRACK_ALPHA = 0.6f
+private const val HIGH_ZOOM_TRACK_ALPHA = 0.8f
+private const val HIGH_ZOOM_MARKER_ALPHA = 0.2f
+private const val LOW_ZOOM_HEATMAP_WEIGHT = 0.15
+private const val MEDIUM_ZOOM_HEATMAP_WEIGHT = 0.3
+private const val HIGH_ZOOM_HEATMAP_WEIGHT = 0.6
+private const val DETAIL_ZOOM_HEATMAP_WEIGHT = 0.8
+private const val DEFAULT_HEATMAP_START_INTENSITY = 0.2f
+
+private const val HEATMAP_BASE_STROKE_PX = 4f
+private const val HEATMAP_ZOOM_BASE = 10f
+private const val HEATMAP_STROKE_SLOPE = 0.5f
+private const val HEATMAP_MIN_STROKE_PX = 3.5f
+private const val HEATMAP_MAX_STROKE_PX = 7.5f
+private const val DEFAULT_HEATMAP_OPACITY = 0.8
+private const val LOADING_TRACK_ALPHA_MULT = 2.5f
+private const val LOADING_TRACK_MAX_ALPHA = 0.9f
+private const val STANDARD_TRACK_ALPHA = 0.8f
+private const val LAP_HIGHLIGHT_WIDTH = 10f
+private const val LAP_HIGHLIGHT_Z_INDEX = 25f
+private const val KNOWN_LOCATION_MARKER_ALPHA = 0.85f
+private const val KNOWN_LOCATION_FILL_ALPHA = 0.15f
+private const val KNOWN_LOCATION_STROKE_ALPHA = 0.5f
+private const val KNOWN_LOCATION_STROKE_WIDTH = 2f
+private const val CENTER_ANCHOR = 0.5f
 
 /**
  * Defines the available operations for adding data layers to the [ATrainingTrackerMap].
@@ -44,65 +78,38 @@ import kotlinx.coroutines.withContext
  * different screens (e.g., Live Tracking vs. Period Summaries) to share the same map engine.
  */
 interface MapContentScope {
-    /**
-     * Renders a generic mappable path (Track, Route, or Segment) with a specific alpha.
-     */
     fun path(
         path: MappablePath,
         alpha: Float = 1.0f,
         onPathClick: (Long) -> Unit = {}
     )
 
-    /**
-     * Renders a list of producción tracks, typically used for workout history.
-     */
     fun tracks(tracks: List<MapTrack>)
 
-    /**
-     * Renders Strava segments with optional highlighting for active live segments.
-     */
-    fun segments(segments: List<MapSegment>, activeLiveSegmentIds: Set<Long> = emptySet(), onSegmentClick: (Long) -> Unit = {})
+    fun segments(
+        segments: List<MapSegment>,
+        activeLiveSegmentIds: Set<Long> = emptySet(),
+        onSegmentClick: (Long) -> Unit = {}
+    )
 
-    /**
-     * Renders planned routes with standardized selected/unselected styling.
-     */
     fun routes(routes: List<MapRoute>, onRouteClick: (Long) -> Unit = {})
 
-    /**
-     * Renders favorite route clusters (Lieblingsstrecken) with distinct styling and optional click callback.
-     */
     fun clusters(clusters: List<MapCluster>, onClusterClick: (Long) -> Unit = {})
-    
-    /**
-     * Renders background context paths (e.g., other routes in the area) using tiered alpha.
-     * @param sameSportAlpha Opacity for paths matching the current activity type (default 0.5).
-     * @param otherSportAlpha Opacity for paths of a different activity type (default 0.2).
-     */
+
     fun contextualPaths(
         paths: List<MappablePath>,
         sameSportAlpha: Float = 0.5f,
         otherSportAlpha: Float = 0.2f
     )
 
-    /**
-     * Renders a collection of technical [LocationMarker] objects (Start, End, Apex).
-     */
     fun markers(markers: List<LocationMarker>)
 
-    /**
-     * Renders compact duration pill markers for completed workout pauses strictly on Workout
-     * Detail maps (`REQ-WKO-042.4`).
-     */
     fun workoutPauses(
         pauses: List<WorkoutPause>,
         selectedPauseId: Long? = null,
         onPauseClick: (WorkoutPause) -> Unit = {}
     ) {}
 
-    /**
-     * Renders framed photo thumbnail markers strictly on the Full-Screen Workout map
-     * (`REQ-MAP-079`, `ATT-9905`).
-     */
     fun workoutPhotos(
         photoGroups: List<WorkoutPhotoMarkerGroup>,
         onPhotoGroupClick: (WorkoutPhotoMarkerGroup) -> Unit = {}
@@ -110,49 +117,26 @@ interface MapContentScope {
         // Default no-op for test doubles that do not inspect photo markers.
     }
 
-    /**
-     * Renders a high-frequency live track, typically used during active recording.
-     */
     fun liveTrack(path: List<LatLng>)
 
-    /**
-     * Renders athlete's favorite start locations (Lieblingsorte) with heart-pin markers and geofence overlays.
-     */
     fun knownLocations(
         locations: List<KnownLocationItem>,
         onLocationClick: (Long) -> Unit = {}
     )
 
-    /**
-     * Renders a prominent highlighted polyline for a selected lap segment. (REQ-UI-204 / ATT-1392)
-     */
     fun lapHighlight(
         path: List<LatLng>,
         color: Color? = null
     )
 
-    /**
-     * Renders climb highlights along a route or track color-coded by climb category (REQ-UI-298 / ATT-2509).
-     * Optionally accepts [onClimbClick] callback to handle user taps on a climb (REQ-MAP-064.4).
-     */
     fun climbs(
         climbs: List<Climb>,
         onClimbClick: ((Long) -> Unit)? = null
     )
 
-    /**
-     * Renders a density-based heatmap using a Cyan -> Indigo sequential gradient.
-     *
-     * Implementation: Uses [HeatmapTileProvider] and offloads point densification/thinning
-     * to a background thread to prevent UI jank.
-     *
-     * @param opacity The overall transparency of the heatmap layer.
-     * @param radius The blur radius of each point in pixels.
-     * @param maxPoints A technical budget to prevent OOM. If exceeded, the data will be thinned.
-     */
     fun heatmap(
-        allPaths: List<List<LatLng>>, 
-        opacity: Double = 0.8, 
+        allPaths: List<List<LatLng>>,
+        opacity: Double = 0.8,
         radius: Int? = null,
         densifyInterval: Double? = null,
         maxPoints: Int? = null,
@@ -163,15 +147,6 @@ interface MapContentScope {
         useClassicStepIntensity: Boolean = false
     )
 
-    /**
-     * Internal implementation of the rendering loop. Called by [ATrainingTrackerMap].
-     *
-     * @param contentRevision Monotonic revision returned by [MapContentScopeImpl.collect] so
-     *   Compose Strong Skipping always recomposes layer updates even at constant [currentZoom]
-     *   and constant scope instance identity (`REQ-UI-2793`).
-     * @param visibleBounds Optional hysteresis-buffered visible viewport bounds used to cull
-     *   high-density radar pass markers when zoomed in (`REQ-RAD-006`, `ATT-8735`).
-     */
     @Composable
     fun Render(
         currentZoom: Float,
@@ -199,37 +174,35 @@ internal data class ZoomAdaptiveStyling(
 internal fun resolveZoomAdaptiveStyling(currentZoom: Float): ZoomAdaptiveStyling {
     val steppedZoom = currentZoom.toInt().toFloat()
     return when {
-        steppedZoom < 10 -> ZoomAdaptiveStyling(
-            trackAlpha = 0.4f,
+        steppedZoom < ZOOM_TIER_LOW -> ZoomAdaptiveStyling(
+            trackAlpha = LOW_ZOOM_TRACK_ALPHA,
             markerAlphaMult = 0.0f,
-            heatmapWeight = 0.15,
-            heatmapStartIntensity = 0.2f
+            heatmapWeight = LOW_ZOOM_HEATMAP_WEIGHT,
+            heatmapStartIntensity = DEFAULT_HEATMAP_START_INTENSITY
         )
-        steppedZoom < 13 -> ZoomAdaptiveStyling(
-            trackAlpha = 0.6f,
+        steppedZoom < ZOOM_TIER_MEDIUM -> ZoomAdaptiveStyling(
+            trackAlpha = MEDIUM_ZOOM_TRACK_ALPHA,
             markerAlphaMult = 0.0f,
-            heatmapWeight = 0.3,
-            heatmapStartIntensity = 0.2f
+            heatmapWeight = MEDIUM_ZOOM_HEATMAP_WEIGHT,
+            heatmapStartIntensity = DEFAULT_HEATMAP_START_INTENSITY
         )
-        steppedZoom <= 15 -> ZoomAdaptiveStyling(
-            trackAlpha = 0.8f,
-            markerAlphaMult = 0.2f,
-            heatmapWeight = 0.6,
-            heatmapStartIntensity = 0.2f
+        steppedZoom <= ZOOM_TIER_HIGH -> ZoomAdaptiveStyling(
+            trackAlpha = HIGH_ZOOM_TRACK_ALPHA,
+            markerAlphaMult = HIGH_ZOOM_MARKER_ALPHA,
+            heatmapWeight = HIGH_ZOOM_HEATMAP_WEIGHT,
+            heatmapStartIntensity = DEFAULT_HEATMAP_START_INTENSITY
         )
         else -> ZoomAdaptiveStyling(
             trackAlpha = 1.0f,
             markerAlphaMult = 1.0f,
-            heatmapWeight = 0.8,
-            heatmapStartIntensity = 0.2f
+            heatmapWeight = DETAIL_ZOOM_HEATMAP_WEIGHT,
+            heatmapStartIntensity = DEFAULT_HEATMAP_START_INTENSITY
         )
     }
 }
 
 /**
  * Returns `true` when [path] should be rendered for the current [visibleBounds] (`REQ-STB-028.2`).
- * Always renders when [visibleBounds] is `null`, when [path] is the actively navigated [MapRoute],
- * or when bounds cannot be resolved (safe fallback).
  */
 @VisibleForTesting
 internal fun shouldRenderPathInViewport(
@@ -256,39 +229,34 @@ internal fun shouldRenderClimbHighlightInViewport(
 
 /**
  * Concrete implementation of the map content orchestration logic.
- *
- * This class handles the complex blending schedule that makes the map "zoom-adaptive":
- * - **Low Zoom**: Heatmaps are broad and tracks are muted. Markers are culled for clarity.
- * - **High Zoom**: Heatmaps recede into a density shadow, and tracks become fully opaque.
  */
 internal class MapContentScopeImpl(
     private val zoomFocus: MapZoomFocus,
-    private val primaryColor: androidx.compose.ui.graphics.Color,
-    private val context: android.content.Context,
-    private val directionIcons: Triple<com.google.android.gms.maps.model.BitmapDescriptor?, com.google.android.gms.maps.model.BitmapDescriptor?, com.google.android.gms.maps.model.BitmapDescriptor?>,
+    private val primaryColor: Color,
+    private val context: Context,
+    private val directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>,
     private val bSportType: BSportType
 ) : MapContentScope {
 
     private data class PathData(val path: MappablePath, val alpha: Float, val onClick: (Long) -> Unit)
-    
-    // Internal containers with rich metadata (plain MutableList per Rule 66: mutated synchronously in collect() during composition)
+
+    // Plain MutableList per Rule 66: mutated synchronously in collect() during composition.
     private val trackData = mutableListOf<PathData>()
     private val segmentData = mutableListOf<PathData>()
     private val routeData = mutableListOf<PathData>()
     private val clusterData = mutableListOf<PathData>()
 
-    // Exposed for Bounds Controller
     val tracks: List<MapTrack> get() = trackData.map { it.path as MapTrack }
     val segments: List<MapSegment> get() = segmentData.map { it.path as MapSegment }
     val routes: List<MapRoute> get() = routeData.map { it.path as MapRoute }
     val clusters: List<MapCluster> get() = clusterData.map { it.path as MapCluster }
-    
+
     val markers = mutableListOf<LocationMarker>()
     val currentTracks = mutableListOf<List<LatLng>>()
 
     internal data class HeatmapData(
-        val allPaths: List<List<LatLng>>, 
-        val opacity: Double, 
+        val allPaths: List<List<LatLng>>,
+        val opacity: Double,
         val radius: Int?,
         val densifyInterval: Double?,
         val maxPoints: Int?,
@@ -364,26 +332,26 @@ internal class MapContentScopeImpl(
         contentRevision: Long,
         visibleBounds: MapViewportBounds?
     ) {
-        // Explicit read of primitive contentRevision guarantees Compose Strong Skipping includes it
-        // in $dirty so layer toggles & live track updates render immediately at constant zoom.
         if (contentRevision < 0L) return
         onRenderPass?.invoke(contentRevision)
         val steppedZoom = remember(currentZoom) { currentZoom.toInt().toFloat() }
-
-        // ATT-500 Refinement: Calibrated zoom-dependent weights and intervals.
-        // At low zoom (zoomed out), low weights (0.15-0.3) prevent the Gaussian blur from bloating sideways,
-        // keeping the heatmap line tight, narrow, and crisp over the routes.
         val zoomStyling = remember(steppedZoom) { resolveZoomAdaptiveStyling(steppedZoom) }
-        val trackAlpha = zoomStyling.trackAlpha
-        val markerAlphaMult = zoomStyling.markerAlphaMult
 
-        var anyHeatmapLoading = false
-        val providers = heatmaps.map { data ->
-            // Async generation of the heatmap provider to keep UI responsive.
+        val providers = rememberHeatmapProviders(steppedZoom)
+        val anyHeatmapLoading = providers.any { it == null }
+
+        RenderPathLayers(currentZoom, visibleBounds, zoomStyling.trackAlpha, anyHeatmapLoading)
+        RenderMarkerLayers(currentZoom, visibleBounds, zoomStyling.markerAlphaMult)
+        RenderOverlayLayers(visibleBounds, providers)
+    }
+
+    @Composable
+    private fun rememberHeatmapProviders(steppedZoom: Float): List<TileProvider?> =
+        heatmaps.map { data ->
             val provider by produceState<TileProvider?>(
-                initialValue = null, 
-                data.allPaths, 
-                data.opacity, 
+                initialValue = null,
+                data.allPaths,
+                data.opacity,
                 steppedZoom,
                 data.maxCorridorPassCount,
                 data.colorLut,
@@ -391,40 +359,61 @@ internal class MapContentScopeImpl(
                 data.normalizeCorridors,
                 data.useClassicStepIntensity
             ) {
-                value = withContext(Dispatchers.Default) {
-                    if (data.allPaths.isEmpty()) null
-                    else {
-                        val strokeWidth = (4f + (steppedZoom - 10f).coerceAtLeast(0f) * 0.5f).coerceIn(3.5f, 7.5f)
-                        val maxPasses = when {
-                            data.maxCorridorPassCount != null -> data.maxCorridorPassCount
-                            data.normalizeCorridors -> PolylineHeatmapTileProvider.estimateMaxCorridorPassCount(data.allPaths)
-                            else -> null
-                        }
-                        val effectiveLut = if (data.colorLut === ThermalColorLut.CLASSIC_BLUE && data.opacity != 0.8) {
-                            ThermalColorLut(opacity = data.opacity, stops = ThermalColorLut.CLASSIC_BLUE_STOPS)
-                        } else {
-                            data.colorLut
-                        }
-                        val useClassic = data.useClassicStepIntensity || (data.colorLut === ThermalColorLut.CLASSIC_BLUE)
-                        PolylineHeatmapTileProvider(
-                            allPaths = data.allPaths,
-                            opacity = data.opacity,
-                            strokeWidthPx = strokeWidth,
-                            colorLut = effectiveLut,
-                            maxCorridorPassCount = maxPasses,
-                            isMiniMap = data.isMiniMap,
-                            useClassicStepIntensity = useClassic
-                        )
-                    }
-                }
+                value = withContext(Dispatchers.Default) { buildHeatmapProvider(data, steppedZoom) }
             }
-            if (provider == null) anyHeatmapLoading = true
             provider
         }
 
-        // 1. Contextual Paths (Background)
+    private fun buildHeatmapProvider(data: HeatmapData, steppedZoom: Float): TileProvider? {
+        if (data.allPaths.isEmpty()) return null
+        val zoomExcess = (steppedZoom - HEATMAP_ZOOM_BASE).coerceAtLeast(0f)
+        val strokeWidth = (HEATMAP_BASE_STROKE_PX + zoomExcess * HEATMAP_STROKE_SLOPE)
+            .coerceIn(HEATMAP_MIN_STROKE_PX, HEATMAP_MAX_STROKE_PX)
+        val maxPasses = when {
+            data.maxCorridorPassCount != null -> data.maxCorridorPassCount
+            data.normalizeCorridors ->
+                PolylineHeatmapTileProvider.estimateMaxCorridorPassCount(data.allPaths)
+            else -> null
+        }
+        val effectiveLut = if (
+            data.colorLut === ThermalColorLut.CLASSIC_BLUE &&
+            data.opacity != DEFAULT_HEATMAP_OPACITY
+        ) {
+            ThermalColorLut(opacity = data.opacity, stops = ThermalColorLut.CLASSIC_BLUE_STOPS)
+        } else {
+            data.colorLut
+        }
+        val useClassic = data.useClassicStepIntensity ||
+            (data.colorLut === ThermalColorLut.CLASSIC_BLUE)
+        return PolylineHeatmapTileProvider(
+            allPaths = data.allPaths,
+            opacity = data.opacity,
+            strokeWidthPx = strokeWidth,
+            colorLut = effectiveLut,
+            maxCorridorPassCount = maxPasses,
+            isMiniMap = data.isMiniMap,
+            useClassicStepIntensity = useClassic
+        )
+    }
+
+    @Composable
+    private fun RenderPathLayers(
+        currentZoom: Float,
+        visibleBounds: MapViewportBounds?,
+        trackAlpha: Float,
+        anyHeatmapLoading: Boolean
+    ) {
+        RenderContextualAndSegmentLayers(currentZoom, visibleBounds)
+        RenderRouteTrackClusterLayers(currentZoom, visibleBounds, trackAlpha, anyHeatmapLoading)
+    }
+
+    @Composable
+    private fun RenderContextualAndSegmentLayers(
+        currentZoom: Float,
+        visibleBounds: MapViewportBounds?
+    ) {
         contextualPaths.forEach { data ->
-            androidx.compose.runtime.key(data.path.id) {
+            key(data.path.id) {
                 MappablePathLayer(
                     path = data.path,
                     alpha = data.alpha,
@@ -434,11 +423,9 @@ internal class MapContentScopeImpl(
                 )
             }
         }
-
-        // 2. Segments (viewport-culled per REQ-STB-028.2)
         segmentData.forEach { data ->
             if (shouldRenderPathInViewport(data.path, visibleBounds)) {
-                androidx.compose.runtime.key(data.path.id) {
+                key(data.path.id) {
                     MappablePathLayer(
                         path = data.path,
                         alpha = data.alpha,
@@ -451,17 +438,23 @@ internal class MapContentScopeImpl(
                 }
             }
         }
+    }
 
-        // 3. Routes (non-active routes viewport-culled; active navigation route always kept per REQ-STB-028.2)
+    @Composable
+    private fun RenderRouteTrackClusterLayers(
+        currentZoom: Float,
+        visibleBounds: MapViewportBounds?,
+        trackAlpha: Float,
+        anyHeatmapLoading: Boolean
+    ) {
         routeData.forEach { data ->
             if (shouldRenderPathInViewport(data.path, visibleBounds)) {
-                androidx.compose.runtime.key(data.path.id) {
+                key(data.path.id) {
                     val style = LocalMapStyle.current
                     val route = data.path as MapRoute
-                    val highlightRoute = route.isActiveNavigation
-                            || zoomFocus != MapZoomFocus.FOLLOW_ME 
-                            || (route.isSelected && route.bSportType == bSportType)
-
+                    val highlightRoute = route.isActiveNavigation ||
+                        zoomFocus != MapZoomFocus.FOLLOW_ME ||
+                        (route.isSelected && route.bSportType == bSportType)
                     MappablePathLayer(
                         path = route,
                         alpha = if (highlightRoute) data.alpha else style.routeUnselectedAlpha,
@@ -474,17 +467,13 @@ internal class MapContentScopeImpl(
                 }
             }
         }
-
-        // 4. Tracks
         trackData.forEach { data ->
-            androidx.compose.runtime.key(data.path.id) {
-                // ATT-342 Refinement: Use dynamic trackAlpha for better blending as we zoom in.
+            key(data.path.id) {
                 val effectiveAlpha = if (anyHeatmapLoading && heatmaps.isNotEmpty()) {
-                    (data.alpha * 2.5f).coerceAtMost(0.9f)
+                    (data.alpha * LOADING_TRACK_ALPHA_MULT).coerceAtMost(LOADING_TRACK_MAX_ALPHA)
                 } else {
                     data.alpha * trackAlpha
                 }
-
                 MappablePathLayer(
                     path = data.path,
                     alpha = effectiveAlpha,
@@ -495,10 +484,8 @@ internal class MapContentScopeImpl(
                 )
             }
         }
-
-        // 4b. Clusters (Lieblingsstrecken)
         clusterData.forEach { data ->
-            androidx.compose.runtime.key(data.path.id) {
+            key(data.path.id) {
                 MappablePathLayer(
                     path = data.path,
                     alpha = data.alpha,
@@ -509,14 +496,21 @@ internal class MapContentScopeImpl(
                 )
             }
         }
+    }
 
-        // 5. Markers (Standard pins + zoom-scaled, viewport-culled radar pass icons per REQ-RAD-006 / ATT-8735)
+    @Composable
+    private fun RenderMarkerLayers(
+        currentZoom: Float,
+        visibleBounds: MapViewportBounds?,
+        markerAlphaMult: Float
+    ) {
         if (markers.isNotEmpty()) {
-            // ATT-342 Refinement: Dynamically adjust member marker visibility (preserving full opacity on radar passes)
             val adjustedMarkers = markers.map { marker ->
                 if (marker.radarPass == null && marker.alpha < 1.0f) {
                     marker.copy(alpha = marker.alpha * markerAlphaMult)
-                } else marker
+                } else {
+                    marker
+                }
             }
             MarkerLayer(
                 markers = adjustedMarkers,
@@ -526,8 +520,6 @@ internal class MapContentScopeImpl(
                 visibleBounds = visibleBounds
             )
         }
-
-        // 5b. Workout Detail Pause Pill Markers (REQ-WKO-042.4 / ATT-9895)
         pauseLayerData?.let { data ->
             if (data.pauses.isNotEmpty()) {
                 WorkoutPauseMarkerLayer(
@@ -538,8 +530,6 @@ internal class MapContentScopeImpl(
                 )
             }
         }
-
-        // 5c. Full-Screen Workout Map Photo Thumbnail Markers (REQ-MAP-079 / ATT-9905)
         photoLayerData?.let { data ->
             if (data.photoGroups.isNotEmpty()) {
                 WorkoutPhotoMarkerLayer(
@@ -549,26 +539,25 @@ internal class MapContentScopeImpl(
                 )
             }
         }
+    }
 
-        // 6. Live Tracks
-        currentTracks.forEach { path ->
-            LiveTrackLayer(path)
-        }
-
-        // 6b. Lap Segment Highlights (REQ-UI-204 / ATT-1392)
+    @Composable
+    private fun RenderOverlayLayers(
+        visibleBounds: MapViewportBounds?,
+        providers: List<TileProvider?>
+    ) {
+        currentTracks.forEach { path -> LiveTrackLayer(path) }
         lapHighlights.forEach { highlight ->
             Polyline(
                 points = highlight.path,
                 color = highlight.color ?: MaterialTheme.colorScheme.primary,
-                width = 10f,
-                zIndex = 25f
+                width = LAP_HIGHLIGHT_WIDTH,
+                zIndex = LAP_HIGHLIGHT_Z_INDEX
             )
         }
-
-        // 6c. Climb Span Highlights (REQ-UI-298 / REQ-UI-319 / ATT-10078, viewport-culled per REQ-STB-028.2)
         climbHighlights.forEach { highlight ->
             if (shouldRenderClimbHighlightInViewport(highlight.path, visibleBounds)) {
-                androidx.compose.runtime.key(highlight.climbId ?: highlight) {
+                key(highlight.climbId ?: highlight) {
                     ClimbHighlightLayer(
                         points = highlight.path,
                         color = highlight.color,
@@ -577,41 +566,29 @@ internal class MapContentScopeImpl(
                         overlayZIndex = highlight.zIndex,
                         isDashed = highlight.isDashed,
                         clickable = highlight.onClick != null,
-                        onClick = {
-                            highlight.climbId?.let { id -> highlight.onClick?.invoke(id) }
-                        }
+                        onClick = { highlight.climbId?.let { id -> highlight.onClick?.invoke(id) } }
                     )
                 }
             }
         }
-
-        // 7. Heatmaps
-        providers.forEach { provider ->
-            provider?.let {
-                com.google.maps.android.compose.TileOverlay(tileProvider = it)
-            }
-        }
-
-        // 8. Known Locations (Lieblingsorte)
+        providers.forEach { provider -> provider?.let { TileOverlay(tileProvider = it) } }
         locationData.forEach { data ->
             val loc = data.location
             val markerBitmap = remember(loc.id, primaryColor) {
-                createCenteredHeartGlyphMarker(context, primaryColor, Color.White, alpha = 0.85f)
+                createCenteredHeartGlyphMarker(context, primaryColor, Color.White, alpha = KNOWN_LOCATION_MARKER_ALPHA)
             }
-
             Circle(
                 center = loc.latLng,
                 radius = loc.radius.toDouble(),
-                fillColor = primaryColor.copy(alpha = 0.15f),
-                strokeColor = primaryColor.copy(alpha = 0.5f),
-                strokeWidth = 2f
+                fillColor = primaryColor.copy(alpha = KNOWN_LOCATION_FILL_ALPHA),
+                strokeColor = primaryColor.copy(alpha = KNOWN_LOCATION_STROKE_ALPHA),
+                strokeWidth = KNOWN_LOCATION_STROKE_WIDTH
             )
-
             Marker(
                 state = rememberUpdatedMarkerState(position = loc.latLng),
                 title = loc.name,
                 icon = markerBitmap,
-                anchor = Offset(0.5f, 0.5f),
+                anchor = Offset(CENTER_ANCHOR, CENTER_ANCHOR),
                 onClick = {
                     data.onClick(loc.id)
                     true
@@ -627,13 +604,13 @@ internal class MapContentScopeImpl(
             is MapSegment -> segmentData.add(data)
             is MapRoute -> routeData.add(data)
             is MapCluster -> clusterData.add(data)
-            else -> {}
+            else -> Unit
         }
     }
 
     override fun tracks(tracks: List<MapTrack>) {
         tracks.filter { it.isVisible }.forEach { track ->
-            val alpha = if (track.type == TrackType.BEST) 1.0f else 0.8f
+            val alpha = if (track.type == TrackType.BEST) 1.0f else STANDARD_TRACK_ALPHA
             this.trackData.add(PathData(track, alpha, track.onClick ?: {}))
         }
     }
@@ -643,21 +620,15 @@ internal class MapContentScopeImpl(
         activeLiveSegmentIds: Set<Long>,
         onSegmentClick: (Long) -> Unit
     ) {
-        segments.forEach { segment ->
-            this.segmentData.add(PathData(segment, 1.0f, onSegmentClick))
-        }
+        segments.forEach { segment -> this.segmentData.add(PathData(segment, 1.0f, onSegmentClick)) }
     }
 
     override fun routes(routes: List<MapRoute>, onRouteClick: (Long) -> Unit) {
-        routes.forEach { route ->
-            this.routeData.add(PathData(route, 1.0f, onRouteClick))
-        }
+        routes.forEach { route -> this.routeData.add(PathData(route, 1.0f, onRouteClick)) }
     }
 
     override fun clusters(clusters: List<MapCluster>, onClusterClick: (Long) -> Unit) {
-        clusters.forEach { cluster ->
-            this.clusterData.add(PathData(cluster, 1.0f, onClusterClick))
-        }
+        clusters.forEach { cluster -> this.clusterData.add(PathData(cluster, 1.0f, onClusterClick)) }
     }
 
     override fun contextualPaths(
@@ -699,10 +670,10 @@ internal class MapContentScopeImpl(
     }
 
     override fun heatmap(
-        allPaths: List<List<LatLng>>, 
-        opacity: Double, 
-        radius: Int?, 
-        densifyInterval: Double?, 
+        allPaths: List<List<LatLng>>,
+        opacity: Double,
+        radius: Int?,
+        densifyInterval: Double?,
         maxPoints: Int?,
         maxCorridorPassCount: Int?,
         colorLut: ThermalColorLut,
@@ -727,9 +698,7 @@ internal class MapContentScopeImpl(
     }
 
     override fun knownLocations(locations: List<KnownLocationItem>, onLocationClick: (Long) -> Unit) {
-        locations.forEach { location ->
-            this.locationData.add(LocationData(location, onLocationClick))
-        }
+        locations.forEach { location -> this.locationData.add(LocationData(location, onLocationClick)) }
     }
 
     override fun lapHighlight(path: List<LatLng>, color: Color?) {

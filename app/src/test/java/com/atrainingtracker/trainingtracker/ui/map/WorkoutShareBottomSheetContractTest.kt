@@ -228,8 +228,8 @@ class WorkoutShareBottomSheetContractTest {
         val hasLegacyWorkoutDataParam = methods.any { m ->
             m.parameterTypes.any { it == workoutDataClass }
         }
-        assertTrue(
-            "Legacy MapDetailLayout overload must accept WorkoutData parameter for share mode selection",
+        assertFalse(
+            "Legacy 51-param MapDetailLayout overload must be removed (REQ-UI-2822.2)",
             hasLegacyWorkoutDataParam
         )
 
@@ -241,7 +241,7 @@ class WorkoutShareBottomSheetContractTest {
             it.name == "getWorkoutData" && it.returnType == workoutDataClass
         }
         assertTrue(
-            "Grouped MapDetailLayout overload must accept MapDetailAnalyticsOptions exposing WorkoutData",
+            "Canonical grouped MapDetailLayout must accept MapDetailAnalyticsOptions exposing WorkoutData",
             hasGroupedAnalyticsParam && analyticsExposesWorkoutData
         )
     }
@@ -291,8 +291,8 @@ class WorkoutShareBottomSheetContractTest {
             val functionTypeCount = paramTypes.count { it.name.startsWith("kotlin.jvm.functions.Function") }
             booleanTypeCount >= 5 && functionTypeCount >= 4
         }
-        assertTrue(
-            "Legacy MapDetailLayout overload must accept externalSnapshotTrigger and onSnapshotComplete parameters (REQ-PER-029.1)",
+        assertFalse(
+            "Legacy 51-param MapDetailLayout overload must be removed (REQ-UI-2822.2)",
             hasLegacySnapshotParams
         )
 
@@ -305,7 +305,7 @@ class WorkoutShareBottomSheetContractTest {
             it.name == "getOnSnapshotComplete" && it.returnType.name.startsWith("kotlin.jvm.functions.Function")
         }
         assertTrue(
-            "Grouped MapDetailLayout overload must accept externalSnapshotTrigger and MapDetailInteractionCallbacks.onSnapshotComplete (REQ-PER-029.1)",
+            "Canonical grouped MapDetailLayout must accept externalSnapshotTrigger and MapDetailInteractionCallbacks.onSnapshotComplete (REQ-PER-029.1)",
             hasGroupedSnapshotParams && callbacksExposeOnSnapshotComplete
         )
     }

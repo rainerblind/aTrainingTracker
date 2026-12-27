@@ -611,37 +611,43 @@ fun WorkoutDetailTabbedContent(
                             bSportType = workoutData.bSportType,
                             zoomFocus = MapZoomFocus.FIT_PRIMARY,
                             activeScrubPath = activeScrubPath,
-                            minAltitudeOverride = workoutData.minAltitude,
-                            maxAltitudeOverride = workoutData.maxAltitude,
-                            useStatusBarsPadding = false,
-                            isBottomSheet = false,
-                            showHeader = false,
-                            showMap = true,
-                            showElevationProfile = false,
-                            showTelemetryCharts = false,
-                            hrZoneDistribution = hrZoneDistribution,
-                            powerZoneDistribution = powerZoneDistribution,
-                            hrZoneDisplayMode = effectiveHrZoneDisplayMode,
-                            powerZoneDisplayMode = effectivePowerZoneDisplayMode,
-                            hrZoneThresholds = hrZoneThresholds,
-                            powerZoneThresholds = powerZoneThresholds,
-                            externalScrubDistance = externalScrubDistance,
-                            onScrubDistanceChange = onScrubDistanceChange,
-                            workoutData = workoutData,
-                            sportTypeId = workoutData.sportId,
-                            renderThemeOverride = renderThemeOverride,
-                            onMapClick = onMapClick,
-                            onCreateLapClick = onCreateLapClick,
-                            onInteractiveCanvasTouch = { isTouchingInteractiveCanvas = it },
                             header = snapshotHeader,
                             mapContent = mapContent,
                             overlay = mapOverlay,
+                            modifier = Modifier.fillMaxSize(),
+                            displayOptions = MapDetailDisplayOptions(
+                                useStatusBarsPadding = false,
+                                isBottomSheet = false,
+                                showHeader = false,
+                                showMap = true,
+                                showElevationProfile = false,
+                                showTelemetryCharts = false,
+                                showElevationHistogram = true,
+                                showFloatingShareButton = false,
+                                sportTypeId = workoutData.sportId,
+                                renderThemeOverride = renderThemeOverride
+                            ),
+                            analyticsOptions = MapDetailAnalyticsOptions(
+                                minAltitudeOverride = workoutData.minAltitude,
+                                maxAltitudeOverride = workoutData.maxAltitude,
+                                hrZoneDistribution = hrZoneDistribution,
+                                powerZoneDistribution = powerZoneDistribution,
+                                hrZoneDisplayMode = effectiveHrZoneDisplayMode,
+                                powerZoneDisplayMode = effectivePowerZoneDisplayMode,
+                                externalScrubDistance = externalScrubDistance,
+                                hrZoneThresholds = hrZoneThresholds,
+                                powerZoneThresholds = powerZoneThresholds,
+                                workoutData = workoutData
+                            ),
+                            callbacks = MapDetailInteractionCallbacks(
+                                onMapClick = onMapClick,
+                                onCreateLapClick = onCreateLapClick,
+                                onInteractiveCanvasTouch = { isTouchingInteractiveCanvas = it },
+                                onSnapshotComplete = { handleSnapshotComplete() },
+                                onScrubDistanceChange = onScrubDistanceChange
+                            ),
                             topEndActions = mapTopEndActions,
-                            metadataContent = null,
-                            analyticsContent = null,
-                            externalSnapshotTrigger = (pageIndex == mapTabIndex) && triggerMapSnapshot,
-                            onSnapshotComplete = { handleSnapshotComplete() },
-                            modifier = Modifier.fillMaxSize()
+                            externalSnapshotTrigger = (pageIndex == mapTabIndex) && triggerMapSnapshot
                         )
                     }
 
@@ -652,56 +658,62 @@ fun WorkoutDetailTabbedContent(
                             bSportType = workoutData.bSportType,
                             zoomFocus = MapZoomFocus.FIT_PRIMARY,
                             activeScrubPath = activeScrubPath,
-                            minAltitudeOverride = workoutData.minAltitude,
-                            maxAltitudeOverride = workoutData.maxAltitude,
-                            useStatusBarsPadding = false,
-                            isBottomSheet = false,
-                            showHeader = false,
-                            showMap = true,
-                            showElevationProfile = tabHasElevation,
-                            showTelemetryCharts = tabHasCharts,
-                            hrZoneDistribution = hrZoneDistribution,
-                            powerZoneDistribution = powerZoneDistribution,
-                            hrZoneDisplayMode = effectiveHrZoneDisplayMode,
-                            powerZoneDisplayMode = effectivePowerZoneDisplayMode,
-                            hrZoneThresholds = hrZoneThresholds,
-                            powerZoneThresholds = powerZoneThresholds,
-                            externalScrubDistance = externalScrubDistance,
-                            onScrubDistanceChange = onScrubDistanceChange,
-                            workoutData = workoutData,
-                            sportTypeId = workoutData.sportId,
-                            renderThemeOverride = renderThemeOverride,
-                            onMapClick = onMapClick,
-                            onCreateLapClick = onCreateLapClick,
-                            onInteractiveCanvasTouch = { isTouchingInteractiveCanvas = it },
                             header = snapshotHeader,
-                            externalSnapshotTrigger = (pageIndex == mapTabIndex) && triggerMapSnapshot,
-                            onSnapshotComplete = { handleSnapshotComplete() },
-                            multiSensorOverlays = multiSensorOverlays,
-                            hiddenCharts = hiddenCharts,
-                            onToggleChartVisibility = onToggleChartVisibility,
-                            chartOrder = chartOrder,
-                            onChartOrderChange = onChartOrderChange,
-                            onResetChartOrder = onResetChartOrder,
                             mapContent = mapContent,
                             overlay = mapOverlay,
+                            modifier = Modifier.fillMaxSize(),
+                            displayOptions = MapDetailDisplayOptions(
+                                useStatusBarsPadding = false,
+                                isBottomSheet = false,
+                                showHeader = false,
+                                showMap = true,
+                                showElevationProfile = tabHasElevation,
+                                showTelemetryCharts = tabHasCharts,
+                                showElevationHistogram = true,
+                                showFloatingShareButton = false,
+                                showActivityCarriageBar = tabHasActivityCarriageBar,
+                                sportTypeId = workoutData.sportId,
+                                renderThemeOverride = renderThemeOverride
+                            ),
+                            analyticsOptions = MapDetailAnalyticsOptions(
+                                minAltitudeOverride = workoutData.minAltitude,
+                                maxAltitudeOverride = workoutData.maxAltitude,
+                                hrZoneDistribution = hrZoneDistribution,
+                                powerZoneDistribution = powerZoneDistribution,
+                                hrZoneDisplayMode = effectiveHrZoneDisplayMode,
+                                powerZoneDisplayMode = effectivePowerZoneDisplayMode,
+                                externalScrubDistance = externalScrubDistance,
+                                hrZoneThresholds = hrZoneThresholds,
+                                powerZoneThresholds = powerZoneThresholds,
+                                workoutData = workoutData,
+                                multiSensorOverlays = multiSensorOverlays,
+                                hiddenCharts = hiddenCharts,
+                                chartOrder = chartOrder,
+                                activityCarriageTimeline = activityCarriageTimeline
+                            ),
+                            callbacks = MapDetailInteractionCallbacks(
+                                onMapClick = onMapClick,
+                                onCreateLapClick = onCreateLapClick,
+                                onInteractiveCanvasTouch = { isTouchingInteractiveCanvas = it },
+                                onSnapshotComplete = { handleSnapshotComplete() },
+                                onToggleChartVisibility = onToggleChartVisibility,
+                                onChartOrderChange = onChartOrderChange,
+                                onResetChartOrder = onResetChartOrder,
+                                onLowerScrollViewportPositioned = { rootY ->
+                                    if (pendingScrollSection != null && scrollViewportRootY != rootY) {
+                                        scrollViewportRootY = rootY
+                                    }
+                                },
+                                onScrubDistanceChange = onScrubDistanceChange
+                            ),
                             topEndActions = mapTopEndActions,
-                            metadataContent = null,
-                            analyticsContent = null,
-                            activityCarriageTimeline = activityCarriageTimeline,
-                            showActivityCarriageBar = tabHasActivityCarriageBar,
+                            externalSnapshotTrigger = (pageIndex == mapTabIndex) && triggerMapSnapshot,
                             customLowerContent = if (usesCustomOrderedLowerPane) {
                                 { renderOrderedSections(this) }
                             } else {
                                 null
                             },
-                            lowerScrollState = pageScrollState,
-                            onLowerScrollViewportPositioned = { rootY ->
-                                if (pendingScrollSection != null && scrollViewportRootY != rootY) {
-                                    scrollViewportRootY = rootY
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
+                            lowerScrollState = pageScrollState
                         )
                     }
 
@@ -713,50 +725,57 @@ fun WorkoutDetailTabbedContent(
                                 bSportType = workoutData.bSportType,
                                 zoomFocus = MapZoomFocus.FIT_PRIMARY,
                                 activeScrubPath = activeScrubPath,
-                                minAltitudeOverride = workoutData.minAltitude,
-                                maxAltitudeOverride = workoutData.maxAltitude,
-                                useStatusBarsPadding = false,
-                                isBottomSheet = false,
-                                showHeader = false,
-                                showMap = false,
-                                showElevationProfile = tabHasElevation,
-                                showTelemetryCharts = tabHasCharts,
-                                hrZoneDistribution = hrZoneDistribution,
-                                powerZoneDistribution = powerZoneDistribution,
-                                hrZoneDisplayMode = effectiveHrZoneDisplayMode,
-                                powerZoneDisplayMode = effectivePowerZoneDisplayMode,
-                                hrZoneThresholds = hrZoneThresholds,
-                                powerZoneThresholds = powerZoneThresholds,
-                                externalScrubDistance = externalScrubDistance,
-                                onScrubDistanceChange = onScrubDistanceChange,
-                                workoutData = workoutData,
-                                onCreateLapClick = onCreateLapClick,
-                                onInteractiveCanvasTouch = { isTouchingInteractiveCanvas = it },
                                 header = snapshotHeader,
+                                modifier = Modifier.fillMaxSize(),
+                                displayOptions = MapDetailDisplayOptions(
+                                    useStatusBarsPadding = false,
+                                    isBottomSheet = false,
+                                    showHeader = false,
+                                    showMap = false,
+                                    showElevationProfile = tabHasElevation,
+                                    showTelemetryCharts = tabHasCharts,
+                                    showElevationHistogram = true,
+                                    showFloatingShareButton = false,
+                                    showActivityCarriageBar = tabHasActivityCarriageBar,
+                                    sportTypeId = workoutData.sportId
+                                ),
+                                analyticsOptions = MapDetailAnalyticsOptions(
+                                    minAltitudeOverride = workoutData.minAltitude,
+                                    maxAltitudeOverride = workoutData.maxAltitude,
+                                    hrZoneDistribution = hrZoneDistribution,
+                                    powerZoneDistribution = powerZoneDistribution,
+                                    hrZoneDisplayMode = effectiveHrZoneDisplayMode,
+                                    powerZoneDisplayMode = effectivePowerZoneDisplayMode,
+                                    externalScrubDistance = externalScrubDistance,
+                                    hrZoneThresholds = hrZoneThresholds,
+                                    powerZoneThresholds = powerZoneThresholds,
+                                    workoutData = workoutData,
+                                    multiSensorOverlays = multiSensorOverlays,
+                                    hiddenCharts = hiddenCharts,
+                                    chartOrder = chartOrder,
+                                    activityCarriageTimeline = activityCarriageTimeline
+                                ),
+                                callbacks = MapDetailInteractionCallbacks(
+                                    onCreateLapClick = onCreateLapClick,
+                                    onInteractiveCanvasTouch = { isTouchingInteractiveCanvas = it },
+                                    onSnapshotComplete = { handleSnapshotComplete() },
+                                    onToggleChartVisibility = onToggleChartVisibility,
+                                    onChartOrderChange = onChartOrderChange,
+                                    onResetChartOrder = onResetChartOrder,
+                                    onLowerScrollViewportPositioned = { rootY ->
+                                        if (pendingScrollSection != null && scrollViewportRootY != rootY) {
+                                            scrollViewportRootY = rootY
+                                        }
+                                    },
+                                    onScrubDistanceChange = onScrubDistanceChange
+                                ),
                                 externalSnapshotTrigger = (pageIndex == mapTabIndex) && triggerMapSnapshot,
-                                onSnapshotComplete = { handleSnapshotComplete() },
-                                multiSensorOverlays = multiSensorOverlays,
-                                hiddenCharts = hiddenCharts,
-                                onToggleChartVisibility = onToggleChartVisibility,
-                                chartOrder = chartOrder,
-                                onChartOrderChange = onChartOrderChange,
-                                onResetChartOrder = onResetChartOrder,
-                                metadataContent = null,
-                                analyticsContent = null,
-                                activityCarriageTimeline = activityCarriageTimeline,
-                                showActivityCarriageBar = tabHasActivityCarriageBar,
                                 customLowerContent = if (usesCustomOrderedLowerPane) {
                                     { renderOrderedSections(this) }
                                 } else {
                                     null
                                 },
-                                lowerScrollState = pageScrollState,
-                                onLowerScrollViewportPositioned = { rootY ->
-                                    if (pendingScrollSection != null && scrollViewportRootY != rootY) {
-                                        scrollViewportRootY = rootY
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
+                                lowerScrollState = pageScrollState
                             )
                         } else {
                             Column(

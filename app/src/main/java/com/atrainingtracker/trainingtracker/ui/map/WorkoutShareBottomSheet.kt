@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -68,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -77,26 +80,42 @@ import com.atrainingtracker.trainingtracker.helpers.PhotoTrackOverlayComposer
 import com.atrainingtracker.trainingtracker.helpers.saveAndShare
 import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummaryFormatter
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+
+private const val TAG_WORKOUT_SHARE_SHEET = "WorkoutShareBottomSheet"
+private const val MIN_PREVIEW_ASPECT = 0.5f
+private const val MAX_PREVIEW_ASPECT = 2.0f
+private const val PREVIEW_WIDTH_FRACTION = 0.92f
+private const val ATTACHED_GRID_COLUMNS = 3
+private const val THUMBNAIL_MAX_DIM_PX = 240
+private const val OPTION_CARD_BG_ALPHA = 0.5f
 
 /**
  * Bottom sheet allowing athletes to select their preferred workout share mode:
  * - Option A: Classic Map & Analytics composite snapshot (Header + Map + Profile + Analytics + Footer)
  * - Option B: Photo with GPS track silhouette, key stats, and branding overlay with a zero-permission
  *   2-tier cascade (1. Attached workout photos -> 2. System Photo Picker) (REQ-UI-447 / ATT-30, ATT-10168)
- *
- * @param workoutData The workout data containing telemetry, stats, and GPS polyline.
- * @param onDismissRequest Invoked when the bottom sheet is dismissed.
- * @param onSelectMapSnapshot Invoked when the athlete chooses Option A (classic snapshot).
- * @param attachedPhotos Optional list of photos attached to the workout (for ATT-43 integration).
- * @param initialPhotoUri Optional photo URI to immediately open in preview mode.
  */
+private class ShareBitmapPool {
+    val inFlight = mutableSetOf<Bitmap>()
+    val pendingRecycle = mutableSetOf<Bitmap>()
+
+    fun recycleOrDefer(bitmap: Bitmap?) {
+        if (bitmap != null && !bitmap.isRecycled) {
+            if (inFlight.contains(bitmap)) pendingRecycle.add(bitmap) else bitmap.recycle()
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkoutShareBottomSheet(
@@ -114,280 +133,337 @@ fun WorkoutShareBottomSheet(
     var isSharing by remember { mutableStateOf(false) }
     var showAttachedPhotosTier by remember { mutableStateOf(false) }
     var composeJob by remember { mutableStateOf<Job?>(null) }
-    val inFlightShareBitmaps = remember { mutableSetOf<Bitmap>() }
-    val pendingRecycleBitmaps = remember { mutableSetOf<Bitmap>() }
+    val bitmapPool = remember { ShareBitmapPool() }
 
     DisposableEffect(composedBitmap) {
         val current = composedBitmap
-        onDispose {
-            if (current != null && !current.isRecycled) {
-                if (inFlightShareBitmaps.contains(current)) pendingRecycleBitmaps.add(current) else current.recycle()
-            }
-        }
+        onDispose { bitmapPool.recycleOrDefer(current) }
     }
 
     val composePhoto: (Uri) -> Unit = { uri ->
         composeJob?.cancel()
         lateinit var launchedJob: Job
-        launchedJob = scope.launch {
-            isComposing = true
-            try {
-                val photo = withContext(Dispatchers.IO) { PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri) }
-                if (photo != null) {
-                    var composed: Bitmap? = null
-                    try {
-                        composed = withContext(Dispatchers.Default) {
-                            PhotoTrackOverlayComposer.composeOverlay(context, photo, workoutData)
-                        }
-                    } finally {
-                        if (composed !== photo && !photo.isRecycled) photo.recycle()
-                    }
-                    try {
-                        ensureActive()
-                        composedBitmap = composed
-                        showAttachedPhotosTier = false
-                    } catch (e: CancellationException) {
-                        if (!composed.isRecycled) composed.recycle()
-                        throw e
-                    }
-                } else {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, R.string.share_error_photo_load, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-                android.util.Log.e("WorkoutShareBottomSheet", "Failed to compose workout photo overlay", e)
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, R.string.share_error_photo_load, Toast.LENGTH_SHORT).show()
-                }
-            } finally {
-                if (composeJob === launchedJob) isComposing = false
-            }
-        }
+        launchedJob = launchComposePhotoJob(
+            scope = scope, context = context, uri = uri, workoutData = workoutData,
+            onStart = { isComposing = true },
+            onComposed = { composed ->
+                composedBitmap = composed
+                showAttachedPhotosTier = false
+            },
+            onFinished = { if (composeJob === launchedJob) isComposing = false }
+        )
         composeJob = launchedJob
     }
 
     LaunchedEffect(initialPhotoUri) {
-        if (initialPhotoUri != null && composedBitmap == null) {
-            composePhoto(initialPhotoUri)
-        }
+        if (initialPhotoUri != null && composedBitmap == null) composePhoto(initialPhotoUri)
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            composePhoto(uri)
-        }
+    val launchPicker = rememberSharePhotoPickerLauncher(composePhoto)
+    val startCascade: () -> Unit = {
+        if (attachedPhotos.isNotEmpty()) showAttachedPhotosTier = true else launchPicker()
     }
-
-    val launchSystemPicker: () -> Unit = {
-        photoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+    val activePreview = composedBitmap?.takeIf { !it.isRecycled }
+    AppModalBottomSheet(
+        title = stringResource(resolveShareSheetTitleRes(activePreview != null, showAttachedPhotosTier)),
+        icon = Icons.Default.Share, scrollable = !showAttachedPhotosTier, onDismissRequest = onDismissRequest
+    ) {
+        WorkoutShareSheetBody(
+            isComposing, isSharing, activePreview, showAttachedPhotosTier, workoutData, attachedPhotos,
+            onSharePreview = { bmp ->
+                launchShareComposedPhoto(
+                    scope, context, bmp, workoutData, bitmapPool, { isSharing = it }, onDismissRequest
+                )
+            },
+            onChooseDifferentPhoto = {
+                composedBitmap = null
+                startCascade()
+            },
+            onSelectAttachedPhoto = composePhoto, onBrowseAllPhotos = launchPicker,
+            onDismissRequest = onDismissRequest, onSelectMapSnapshot = onSelectMapSnapshot,
+            onStartPhotoCascade = startCascade
         )
     }
+}
 
-    val startCascade: () -> Unit = {
-        if (attachedPhotos.isNotEmpty()) {
-            showAttachedPhotosTier = true
-        } else {
-            launchSystemPicker()
+@Composable
+private fun rememberSharePhotoPickerLauncher(onPhotoSelected: (Uri) -> Unit): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) onPhotoSelected(uri) }
+    return {
+        launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+}
+
+@Composable
+private fun WorkoutShareSheetBody(
+    isComposing: Boolean,
+    isSharing: Boolean,
+    activePreview: Bitmap?,
+    showAttachedPhotosTier: Boolean,
+    workoutData: WorkoutData,
+    attachedPhotos: List<Uri>,
+    onSharePreview: (Bitmap) -> Unit,
+    onChooseDifferentPhoto: () -> Unit,
+    onSelectAttachedPhoto: (Uri) -> Unit,
+    onBrowseAllPhotos: () -> Unit,
+    onDismissRequest: () -> Unit,
+    onSelectMapSnapshot: () -> Unit,
+    onStartPhotoCascade: () -> Unit
+) {
+    when {
+        isComposing -> Box(
+            modifier = Modifier.fillMaxWidth().height(200.dp),
+            contentAlignment = Alignment.Center
+        ) { CircularProgressIndicator() }
+        activePreview != null -> WorkoutSharePreviewContent(
+            bitmap = activePreview,
+            isSharing = isSharing,
+            isComposing = isComposing,
+            onShareClick = { onSharePreview(activePreview) },
+            onChooseDifferentPhoto = onChooseDifferentPhoto
+        )
+        showAttachedPhotosTier -> WorkoutShareAttachedPhotosContent(
+            attachedPhotos = attachedPhotos, onSelectPhoto = onSelectAttachedPhoto, onBrowseAll = onBrowseAllPhotos
+        )
+        else -> WorkoutShareModeSelectionContent(
+            workoutData = workoutData, onDismissRequest = onDismissRequest,
+            onSelectMapSnapshot = onSelectMapSnapshot, onStartPhotoCascade = onStartPhotoCascade
+        )
+    }
+}
+
+private fun resolveShareSheetTitleRes(hasPreview: Boolean, showAttachedTier: Boolean): Int = when {
+    hasPreview -> R.string.share_preview_title
+    showAttachedTier -> R.string.workout_photos_title
+    else -> R.string.share_workout_title
+}
+
+private fun launchComposePhotoJob(
+    scope: CoroutineScope,
+    context: Context,
+    uri: Uri,
+    workoutData: WorkoutData,
+    onStart: () -> Unit,
+    onComposed: (Bitmap) -> Unit,
+    onFinished: () -> Unit
+): Job = scope.launch {
+    onStart()
+    try {
+        val outcome = runCatching {
+            decodeAndComposeWorkoutPhoto(context, uri, workoutData, onComposed)
+        }
+        outcome.onFailure { error ->
+            if (error is CancellationException) throw error
+            Log.e(TAG_WORKOUT_SHARE_SHEET, "Failed to compose workout photo overlay", error)
+            showSharePhotoLoadError(context)
+        }
+    } finally {
+        onFinished()
+    }
+}
+
+private suspend fun decodeAndComposeWorkoutPhoto(
+    context: Context,
+    uri: Uri,
+    workoutData: WorkoutData,
+    onComposed: (Bitmap) -> Unit
+) {
+    val photo = withContext(Dispatchers.IO) { PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri) }
+    if (photo == null) {
+        showSharePhotoLoadError(context)
+        return
+    }
+    var composed: Bitmap? = null
+    try {
+        composed = withContext(Dispatchers.Default) {
+            PhotoTrackOverlayComposer.composeOverlay(context, photo, workoutData)
+        }
+    } finally {
+        if (composed !== photo && !photo.isRecycled) photo.recycle()
+    }
+    try {
+        coroutineContext.ensureActive()
+        onComposed(composed)
+    } catch (e: CancellationException) {
+        if (!composed.isRecycled) composed.recycle()
+        throw e
+    }
+}
+
+private suspend fun showSharePhotoLoadError(context: Context) {
+    withContext(Dispatchers.Main) {
+        Toast.makeText(context, R.string.share_error_photo_load, Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun launchShareComposedPhoto(
+    scope: CoroutineScope,
+    context: Context,
+    bitmapToShare: Bitmap,
+    workoutData: WorkoutData,
+    bitmapPool: ShareBitmapPool,
+    onSharingChange: (Boolean) -> Unit,
+    onDismissRequest: () -> Unit
+) {
+    if (bitmapToShare.isRecycled) return
+    scope.launch {
+        onSharingChange(true)
+        bitmapPool.inFlight.add(bitmapToShare)
+        var shouldDismiss = false
+        try {
+            val radarSummary = workoutData.radarTrafficSummary ?: workoutData.fileBaseName?.let { fileBase ->
+                withContext(Dispatchers.IO) {
+                    WorkoutRepository.getInstance(context).getRadarTrafficSummary(fileBase)
+                }
+            }
+            val summaryText = RadarTrafficSummaryFormatter.format(radarSummary, context)
+            saveAndShare(context, bitmapToShare, "workout_photo_${workoutData.id}.png", summaryText)
+            shouldDismiss = true
+        } finally {
+            bitmapPool.inFlight.remove(bitmapToShare)
+            if (bitmapPool.pendingRecycle.remove(bitmapToShare) && !bitmapToShare.isRecycled) {
+                bitmapToShare.recycle()
+            }
+            onSharingChange(false)
+        }
+        if (shouldDismiss) onDismissRequest()
+    }
+}
+
+@Composable
+private fun WorkoutSharePreviewContent(
+    bitmap: Bitmap,
+    isSharing: Boolean,
+    isComposing: Boolean,
+    onShareClick: () -> Unit,
+    onChooseDifferentPhoto: () -> Unit
+) {
+    val aspect = (bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f))
+        .coerceIn(MIN_PREVIEW_ASPECT, MAX_PREVIEW_ASPECT)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = stringResource(R.string.share_preview_title),
+            modifier = Modifier
+                .fillMaxWidth(PREVIEW_WIDTH_FRACTION)
+                .aspectRatio(aspect)
+                .clip(RoundedCornerShape(12.dp))
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Button(
+            onClick = onShareClick,
+            enabled = !isSharing && !isComposing,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (isSharing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.share_cta_button))
+            }
+        }
+        OutlinedButton(onClick = onChooseDifferentPhoto, modifier = Modifier.fillMaxWidth()) {
+            Icon(
+                imageVector = Icons.Default.AddPhotoAlternate,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(text = stringResource(R.string.share_choose_photo))
         }
     }
+}
 
-    AppModalBottomSheet(
-        title = stringResource(
-            if (composedBitmap != null) R.string.share_preview_title
-            else if (showAttachedPhotosTier) R.string.workout_photos_title
-            else R.string.share_workout_title
-        ),
-        icon = Icons.Default.Share,
-        scrollable = !showAttachedPhotosTier, // Prevent nested scroll exception with LazyVerticalGrid (Sec 5.8)
-        onDismissRequest = onDismissRequest
+@Composable
+private fun WorkoutShareAttachedPhotosContent(
+    attachedPhotos: List<Uri>,
+    onSelectPhoto: (Uri) -> Unit,
+    onBrowseAll: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (isComposing) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp),
-                contentAlignment = Alignment.Center
+        Text(
+            text = stringResource(R.string.share_photos_attached_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (attachedPhotos.size <= ATTACHED_GRID_COLUMNS) 120.dp else 240.dp)
+        ) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(ATTACHED_GRID_COLUMNS),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
             ) {
-                CircularProgressIndicator()
-            }
-        } else if (composedBitmap?.isRecycled == false) {
-            val bitmap = composedBitmap!!
-            val aspect = (bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)).coerceIn(0.5f, 2.0f)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = stringResource(R.string.share_preview_title),
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .aspectRatio(aspect)
-                        .clip(RoundedCornerShape(12.dp))
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Primary Action: Share (Stacked full-width per Rule 73 / REQ-UI-447.5)
-                Button(
-                    onClick = {
-                        val bitmapToShare = composedBitmap?.takeIf { !it.isRecycled } ?: return@Button
-                        scope.launch {
-                            isSharing = true
-                            inFlightShareBitmaps.add(bitmapToShare)
-                            var shouldDismiss = false
-                            try {
-                                val radarSummary = workoutData.radarTrafficSummary ?: workoutData.fileBaseName?.let {
-                                    withContext(Dispatchers.IO) {
-                                        val repo = com.atrainingtracker.trainingtracker.ui.aftermath
-                                            .WorkoutRepository.getInstance(context)
-                                        repo.getRadarTrafficSummary(it)
-                                    }
-                                }
-                                val summaryText = RadarTrafficSummaryFormatter.format(radarSummary, context)
-                                saveAndShare(context, bitmapToShare, "workout_photo_${workoutData.id}.png", summaryText)
-                                shouldDismiss = true
-                            } finally {
-                                inFlightShareBitmaps.remove(bitmapToShare)
-                                if (pendingRecycleBitmaps.remove(bitmapToShare) && !bitmapToShare.isRecycled) {
-                                    bitmapToShare.recycle()
-                                }
-                                isSharing = false
-                            }
-                            if (shouldDismiss) onDismissRequest()
-                        }
-                    },
-                    enabled = !isSharing && !isComposing,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (isSharing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = stringResource(R.string.share_cta_button))
-                    }
+                items(attachedPhotos) { uri ->
+                    UriThumbnailGridItem(uri = uri, onClick = { onSelectPhoto(uri) })
                 }
-
-                // Secondary Action: Choose different photo (Stacked full-width per Rule 73 / REQ-UI-447.5)
-                OutlinedButton(
-                    onClick = {
-                        composedBitmap = null
-                        startCascade()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AddPhotoAlternate,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.share_choose_photo))
-                }
-            }
-        } else if (showAttachedPhotosTier) {
-            // Tier 1: Attached Photos (REQ-UI-447.6 / ATT-10168)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.share_photos_attached_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (attachedPhotos.size <= 3) 120.dp else 240.dp)
-                ) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(attachedPhotos) { uri ->
-                            UriThumbnailGridItem(
-                                uri = uri,
-                                onClick = { composePhoto(uri) }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Rule 73 full-width CTA to browse all photos via zero-permission System Photo Picker
-                OutlinedButton(
-                    onClick = { launchSystemPicker() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Collections,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.workout_photos_show_all))
-                }
-            }
-        } else {
-            // Mode Selection: Option A (Classic Snapshot) vs Option B (Photo with Track Overlay)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Option A: Classic Map & Analytics
-                ShareModeOptionCard(
-                    title = stringResource(R.string.share_option_map_snapshot),
-                    description = stringResource(R.string.share_option_map_snapshot_desc),
-                    icon = Icons.Default.Map,
-                    onClick = {
-                        onDismissRequest()
-                        onSelectMapSnapshot()
-                    }
-                )
-
-                // Option B: Photo with Track & Stats Overlay
-                ShareModeOptionCard(
-                    title = stringResource(R.string.share_option_photo_track),
-                    description = stringResource(R.string.share_option_photo_track_desc),
-                    icon = Icons.Default.AddPhotoAlternate,
-                    onClick = {
-                        if (workoutData.mapPolyline.isEmpty()) {
-                            Toast.makeText(context, R.string.share_error_no_gps, Toast.LENGTH_SHORT).show()
-                        } else {
-                            startCascade()
-                        }
-                    }
-                )
             }
         }
+        Spacer(modifier = Modifier.height(4.dp))
+        OutlinedButton(onClick = onBrowseAll, modifier = Modifier.fillMaxWidth()) {
+            Icon(imageVector = Icons.Default.Collections, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(text = stringResource(R.string.workout_photos_show_all))
+        }
+    }
+}
+
+@Composable
+private fun WorkoutShareModeSelectionContent(
+    workoutData: WorkoutData,
+    onDismissRequest: () -> Unit,
+    onSelectMapSnapshot: () -> Unit,
+    onStartPhotoCascade: () -> Unit
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ShareModeOptionCard(
+            title = stringResource(R.string.share_option_map_snapshot),
+            description = stringResource(R.string.share_option_map_snapshot_desc),
+            icon = Icons.Default.Map,
+            onClick = {
+                onDismissRequest()
+                onSelectMapSnapshot()
+            }
+        )
+        ShareModeOptionCard(
+            title = stringResource(R.string.share_option_photo_track),
+            description = stringResource(R.string.share_option_photo_track_desc),
+            icon = Icons.Default.AddPhotoAlternate,
+            onClick = {
+                if (workoutData.mapPolyline.isEmpty()) {
+                    Toast.makeText(context, R.string.share_error_no_gps, Toast.LENGTH_SHORT).show()
+                } else {
+                    onStartPhotoCascade()
+                }
+            }
+        )
     }
 }
 
@@ -409,7 +485,7 @@ private fun UriThumbnailGridItem(
         var decoded: Bitmap? = null
         try {
             decoded = withContext(Dispatchers.IO) {
-                PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri, maxDim = 240)
+                PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri, maxDim = THUMBNAIL_MAX_DIM_PX)
             }
             ensureActive()
             bitmap = decoded
@@ -457,7 +533,7 @@ private fun UriThumbnailGridItem(
 private fun ShareModeOptionCard(
     title: String,
     description: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit
 ) {
     Card(
@@ -466,7 +542,7 @@ private fun ShareModeOptionCard(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = OPTION_CARD_BG_ALPHA)
         )
     ) {
         Row(

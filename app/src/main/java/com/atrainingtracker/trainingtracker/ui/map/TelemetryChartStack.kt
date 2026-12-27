@@ -62,6 +62,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
@@ -214,19 +215,86 @@ fun TelemetryChartStack(
     multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
     showChartHeader: Boolean = true
 ) {
-    val availableKinds = remember(path, tuningConfig) {
-        availableTelemetryChartKinds(path, tuningConfig)
-    }
+    val availableKinds = remember(path, tuningConfig) { availableTelemetryChartKinds(path, tuningConfig) }
     if (availableKinds.isEmpty()) return
 
+    val prefs = rememberTelemetryChartStackPrefs(
+        availableKinds, hiddenCharts, onToggleChartVisibility, chartOrder, onChartOrderChange, onResetChartOrder
+    )
+    val isRunning = bSportType == BSportType.RUN
+    val unit = remember { runCatching { TrainingApplication.getUnit() }.getOrDefault(MyUnits.METRIC) }
+    val effectiveTimeDomain = remember(activeTelemetryDomain, path) {
+        ProfileDomainMath.isEffectiveTimeDomain(activeTelemetryDomain, path)
+    }
+    val viewport = TelemetryChartViewport(
+        path = path, selectedDistance = selectedDistance, onDistanceSelected = onDistanceSelected,
+        activeTelemetryDomain = if (effectiveTimeDomain) ProfileXAxisDomain.TIME else ProfileXAxisDomain.DISTANCE,
+        isTrackless = isTrackless, isEffectiveTimeDomain = effectiveTimeDomain, bSportType = bSportType,
+        zoomScale = zoomScale, startDist = startDist, isPanMode = isPanMode, onZoomChanged = onZoomChanged,
+        enableGestures = enableGestures, chartModifier = chartModifier, showHeader = showChartHeader
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (showVisibilitySelector) {
+            ChartVisibilityHeaderBar(
+                availableKinds = prefs.orderedAvailableKinds, chartOrder = prefs.effectiveChartOrder,
+                hiddenCharts = prefs.effectiveHiddenCharts, isRunning = isRunning,
+                onToggleChartVisibility = prefs.onToggleChart, onChartOrderChange = prefs.onOrderChange,
+                onResetChartOrder = prefs.onResetOrder
+            )
+        }
+        if (prefs.visibleKinds.isEmpty()) {
+            Text(
+                text = stringResource(R.string.charts_visibility_none_selected_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("charts_visibility_empty_hint")
+            )
+            return@Column
+        }
+        TelemetryVisibleChartSections(
+            visibleKinds = prefs.visibleKinds, viewport = viewport, isRunning = isRunning, unit = unit,
+            tuningConfig = tuningConfig, hrThresholds = hrThresholds, powerThresholds = powerThresholds,
+            hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
+            hrZoneDisplayMode = hrZoneDisplayMode, powerZoneDisplayMode = powerZoneDisplayMode,
+            cardioPowerDynamics = cardioPowerDynamics, multiSensorOverlays = multiSensorOverlays
+        )
+    }
+}
+
+private data class TelemetryChartStackPrefs(
+    val orderedAvailableKinds: List<TelemetryChartKind>,
+    val visibleKinds: List<TelemetryChartKind>,
+    val effectiveHiddenCharts: Set<TelemetryChartKind>,
+    val effectiveChartOrder: List<TelemetryChartKind>,
+    val onToggleChart: (TelemetryChartKind) -> Unit,
+    val onOrderChange: (List<TelemetryChartKind>) -> Unit,
+    val onResetOrder: () -> Unit
+)
+
+@Composable
+private fun rememberTelemetryChartStackPrefs(
+    availableKinds: List<TelemetryChartKind>,
+    hiddenCharts: Set<TelemetryChartKind>,
+    onToggleChartVisibility: ((TelemetryChartKind) -> Unit)?,
+    chartOrder: List<TelemetryChartKind>,
+    onChartOrderChange: ((List<TelemetryChartKind>) -> Unit)?,
+    onResetChartOrder: (() -> Unit)?
+): TelemetryChartStackPrefs {
     var localHiddenCharts by rememberSaveable(hiddenCharts) { mutableStateOf(hiddenCharts) }
     val effectiveHiddenCharts = if (onToggleChartVisibility != null) hiddenCharts else localHiddenCharts
     val handleToggleChart: (TelemetryChartKind) -> Unit = onToggleChartVisibility ?: { kind ->
         localHiddenCharts = if (kind in localHiddenCharts) localHiddenCharts - kind else localHiddenCharts + kind
     }
-
     var localChartOrder by remember(chartOrder) { mutableStateOf(normalizeTelemetryChartOrder(chartOrder)) }
-    val effectiveChartOrder = if (onChartOrderChange != null) normalizeTelemetryChartOrder(chartOrder) else localChartOrder
+    val effectiveChartOrder = if (onChartOrderChange != null) {
+        normalizeTelemetryChartOrder(chartOrder)
+    } else {
+        localChartOrder
+    }
     val handleChartOrderChange: (List<TelemetryChartKind>) -> Unit = { updated ->
         val normalized = normalizeTelemetryChartOrder(updated)
         localChartOrder = normalized
@@ -240,273 +308,324 @@ fun TelemetryChartStack(
             onChartOrderChange?.invoke(DEFAULT_TELEMETRY_CHART_ORDER)
         }
     }
-
-    val isRunning = bSportType == BSportType.RUN
-    val unit = remember {
-        try {
-            TrainingApplication.getUnit()
-        } catch (_: Throwable) {
-            MyUnits.METRIC
-        }
-    }
-    val speedFormatter = remember(unit) { SpeedFormatter() }
-    val paceFormatter = remember(unit) { PaceFormatter() }
-    val voFormatter = remember { VerticalOscillationFormatter() }
-    val stepLengthFormatter = remember { StepLengthFormatter() }
-    val verticalRatioFormatter = remember { VerticalRatioFormatter() }
-    val gctBalanceFormatter = remember { GroundContactBalanceFormatter() }
-    val voUnitLabel = stringResource(if (unit == MyUnits.IMPERIAL) R.string.units_inch else R.string.units_cm)
-    val msUnitLabel = stringResource(R.string.units_time_ms)
-    val stepLengthUnitLabel = stringResource(
-        if (unit == MyUnits.IMPERIAL) R.string.units_altitude_short_imperial else R.string.units_altitude_short_metric
-    )
-    val percentUnitLabel = stringResource(R.string.units_percent)
-    val tempUnitLabel = stringResource(
-        if (unit == MyUnits.IMPERIAL) R.string.units_temperature_fahrenheit else R.string.units_temperature
-    )
-    val gctLeftShort = stringResource(R.string.gct_balance_left_short)
-    val gctRightShort = stringResource(R.string.gct_balance_right_short)
-    val configuration = LocalConfiguration.current
-    val currentLocale = remember(configuration) {
-        configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
-    }
     val orderedAvailableKinds = remember(availableKinds, effectiveChartOrder) {
         orderAvailableTelemetryChartKinds(availableKinds, effectiveChartOrder)
     }
     val visibleKinds = remember(orderedAvailableKinds, effectiveHiddenCharts) {
         orderedAvailableKinds.filter { it !in effectiveHiddenCharts }
     }
-    val effectiveTimeDomain = remember(activeTelemetryDomain, path) {
-        ProfileDomainMath.isEffectiveTimeDomain(activeTelemetryDomain, path)
-    }
-    val resolvedDomain = if (effectiveTimeDomain) ProfileXAxisDomain.TIME else ProfileXAxisDomain.DISTANCE
-    val viewport = TelemetryChartViewport(
-        path = path,
-        selectedDistance = selectedDistance,
-        onDistanceSelected = onDistanceSelected,
-        activeTelemetryDomain = resolvedDomain,
-        isTrackless = isTrackless,
-        isEffectiveTimeDomain = effectiveTimeDomain,
-        bSportType = bSportType,
-        zoomScale = zoomScale,
-        startDist = startDist,
-        isPanMode = isPanMode,
-        onZoomChanged = onZoomChanged,
-        enableGestures = enableGestures,
-        chartModifier = chartModifier,
-        showHeader = showChartHeader
+    return TelemetryChartStackPrefs(
+        orderedAvailableKinds = orderedAvailableKinds,
+        visibleKinds = visibleKinds,
+        effectiveHiddenCharts = effectiveHiddenCharts,
+        effectiveChartOrder = effectiveChartOrder,
+        onToggleChart = handleToggleChart,
+        onOrderChange = handleChartOrderChange,
+        onResetOrder = handleResetChartOrder
     )
+}
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        if (showVisibilitySelector) {
-            ChartVisibilityHeaderBar(
-                availableKinds = orderedAvailableKinds,
-                chartOrder = effectiveChartOrder,
-                hiddenCharts = effectiveHiddenCharts,
-                isRunning = isRunning,
-                onToggleChartVisibility = handleToggleChart,
-                onChartOrderChange = handleChartOrderChange,
-                onResetChartOrder = handleResetChartOrder
-            )
-        }
+private data class TelemetryChartFormatters(
+    val speedFormatter: SpeedFormatter,
+    val paceFormatter: PaceFormatter,
+    val voFormatter: VerticalOscillationFormatter,
+    val stepLengthFormatter: StepLengthFormatter,
+    val verticalRatioFormatter: VerticalRatioFormatter,
+    val gctBalanceFormatter: GroundContactBalanceFormatter,
+    val voUnitLabel: String,
+    val msUnitLabel: String,
+    val stepLengthUnitLabel: String,
+    val percentUnitLabel: String,
+    val tempUnitLabel: String,
+    val gctLeftShort: String,
+    val gctRightShort: String,
+    val currentLocale: Locale
+)
 
-        if (visibleKinds.isEmpty()) {
-            Text(
-                text = stringResource(R.string.charts_visibility_none_selected_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .testTag("charts_visibility_empty_hint")
-            )
-            return@Column
-        }
+@Composable
+private fun rememberTelemetryChartFormatters(unit: MyUnits): TelemetryChartFormatters {
+    val configuration = LocalConfiguration.current
+    val currentLocale = remember(configuration) {
+        configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
+    }
+    return TelemetryChartFormatters(
+        speedFormatter = remember(unit) { SpeedFormatter() },
+        paceFormatter = remember(unit) { PaceFormatter() },
+        voFormatter = remember { VerticalOscillationFormatter() },
+        stepLengthFormatter = remember { StepLengthFormatter() },
+        verticalRatioFormatter = remember { VerticalRatioFormatter() },
+        gctBalanceFormatter = remember { GroundContactBalanceFormatter() },
+        voUnitLabel = stringResource(if (unit == MyUnits.IMPERIAL) R.string.units_inch else R.string.units_cm),
+        msUnitLabel = stringResource(R.string.units_time_ms),
+        stepLengthUnitLabel = stringResource(
+            if (unit == MyUnits.IMPERIAL) {
+                R.string.units_altitude_short_imperial
+            } else {
+                R.string.units_altitude_short_metric
+            }
+        ),
+        percentUnitLabel = stringResource(R.string.units_percent),
+        tempUnitLabel = stringResource(
+            if (unit == MyUnits.IMPERIAL) R.string.units_temperature_fahrenheit else R.string.units_temperature
+        ),
+        gctLeftShort = stringResource(R.string.gct_balance_left_short),
+        gctRightShort = stringResource(R.string.gct_balance_right_short),
+        currentLocale = currentLocale
+    )
+}
 
-        visibleKinds.forEachIndexed { index, kind ->
-            key(kind) {
-                val showTopSpacer = index > 0
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("telemetry_chart_section_${kind.name}")
-                ) {
-                    when (kind) {
-                        TelemetryChartKind.SPEED_PACE -> OverlayTelemetryChartSection(
-                            viewport = viewport,
-                            metricType = if (isRunning) TelemetryMetricType.PACE else TelemetryMetricType.SPEED,
-                            headingRes = if (isRunning) R.string.graph_heading_pace else R.string.graph_heading_speed,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.SPEED].orEmpty(),
-                            showTopSpacer = showTopSpacer,
-                            paceCeilingMinKm = tuningConfig.paceCeilingMinKm,
-                            unit = unit,
-                            speedFormatter = speedFormatter,
-                            paceFormatter = paceFormatter
-                        )
-                        TelemetryChartKind.SLOPE -> OverlayTelemetryChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.SLOPE,
-                            headingRes = R.string.graph_heading_slope,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.SLOPE].orEmpty(),
-                            showTopSpacer = showTopSpacer,
-                            paceCeilingMinKm = tuningConfig.paceCeilingMinKm,
-                            unit = unit
-                        )
-                        TelemetryChartKind.CADENCE -> OverlayTelemetryChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.CADENCE,
-                            headingRes = R.string.graph_heading_cadence,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.CADENCE].orEmpty(),
-                            showTopSpacer = showTopSpacer,
-                            unit = unit
-                        )
-                        TelemetryChartKind.POWER -> OverlayTelemetryChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.POWER,
-                            headingRes = R.string.graph_heading_power,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.POWER].orEmpty(),
-                            showTopSpacer = showTopSpacer,
-                            powerZoneThresholds = powerThresholds,
-                            zoneDistribution = powerZoneDistribution,
-                            zoneDisplayMode = powerZoneDisplayMode,
-                            unit = unit
-                        )
-                        TelemetryChartKind.HEART_RATE -> OverlayTelemetryChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.HEART_RATE,
-                            headingRes = R.string.graph_heading_heart_rate,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.HEART_RATE].orEmpty(),
-                            showTopSpacer = showTopSpacer,
-                            hrZoneThresholds = hrThresholds,
-                            zoneDistribution = hrZoneDistribution,
-                            zoneDisplayMode = hrZoneDisplayMode,
-                            cardioPowerDynamics = cardioPowerDynamics,
-                            enableCardioPowerDynamics = tuningConfig.enableCardioPowerDynamics,
-                            unit = unit
-                        )
-                        TelemetryChartKind.W_PRIME_BAL -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.W_PRIME_BAL,
-                            heading = stringResource(R.string.w_prime_bal),
-                            showTopSpacer = showTopSpacer,
-                            valueFormatter = { pt -> pt.wPrimeBalKj?.let { String.format(currentLocale, "%.1f kJ", it) } }
-                        )
-                        TelemetryChartKind.HRV_DFA_A1 -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.HRV_DFA_A1,
-                            heading = stringResource(R.string.hrv_dfa_a1),
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.HRV_DFA_A1].orEmpty(),
-                            valueFormatter = { pt -> pt.hrvDfaA1?.let { String.format(currentLocale, "%.2f", it) } },
-                            dfaA1ThresholdT1 = tuningConfig.dfaA1ThresholdT1,
-                            dfaA1ThresholdT2 = tuningConfig.dfaA1ThresholdT2
-                        )
-                        TelemetryChartKind.HRV_RMSSD -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.HRV_RMSSD,
-                            heading = stringResource(R.string.hrv_rmssd),
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.HRV_RMSSD].orEmpty(),
-                            valueFormatter = { pt -> pt.hrvRmssd?.let { String.format(currentLocale, "%.1f ms", it) } }
-                        )
-                        TelemetryChartKind.VERTICAL_OSCILLATION -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.VERTICAL_OSCILLATION,
-                            heading = stringResource(R.string.vertical_oscillation),
-                            idleUnitSuffix = voUnitLabel,
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.VERTICAL_OSCILLATION].orEmpty(),
-                            valueFormatter = { pt ->
-                                pt.verticalOscillationCm
-                                    ?.takeIf { it.isFinite() && it > 0.0 }
-                                    ?.let { voFormatter.formatWithUnits(it, unit, currentLocale) }
-                            }
-                        )
-                        TelemetryChartKind.GROUND_CONTACT_TIME -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.GROUND_CONTACT_TIME,
-                            heading = stringResource(R.string.ground_contact_time),
-                            idleUnitSuffix = msUnitLabel,
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.GROUND_CONTACT_TIME].orEmpty(),
-                            valueFormatter = { pt ->
-                                pt.groundContactTimeMs
-                                    ?.takeIf { it.isFinite() && it > 0.0 }
-                                    ?.let { "${it.roundToInt()} $msUnitLabel" }
-                            }
-                        )
-                        TelemetryChartKind.STEP_LENGTH -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.STEP_LENGTH,
-                            heading = stringResource(R.string.step_length),
-                            idleUnitSuffix = stepLengthUnitLabel,
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.STEP_LENGTH].orEmpty(),
-                            valueFormatter = { pt ->
-                                pt.stepLengthM
-                                    ?.takeIf { it.isFinite() && it > 0.0 }
-                                    ?.let { stepLengthFormatter.formatWithUnits(it, unit, currentLocale) }
-                            }
-                        )
-                        TelemetryChartKind.VERTICAL_RATIO -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.VERTICAL_RATIO,
-                            heading = stringResource(R.string.vertical_ratio),
-                            idleUnitSuffix = percentUnitLabel,
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.VERTICAL_RATIO].orEmpty(),
-                            valueFormatter = { pt ->
-                                pt.verticalRatioPct
-                                    ?.takeIf { it.isFinite() && it > 0.0 }
-                                    ?.let { verticalRatioFormatter.formatWithUnits(it, currentLocale) }
-                            }
-                        )
-                        TelemetryChartKind.GROUND_CONTACT_BALANCE -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.GROUND_CONTACT_BALANCE,
-                            heading = stringResource(R.string.ground_contact_balance),
-                            idleUnitSuffix = percentUnitLabel,
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.GROUND_CONTACT_BALANCE].orEmpty(),
-                            valueFormatter = { pt ->
-                                pt.groundContactBalancePct
-                                    ?.takeIf {
-                                        it.isFinite() && it > 0.0 &&
-                                            it <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT
-                                    }
-                                    ?.let {
-                                        gctBalanceFormatter.format(it, currentLocale, gctLeftShort, gctRightShort)
-                                    }
-                            }
-                        )
-                        TelemetryChartKind.TEMPERATURE -> StandardScalarChartSection(
-                            viewport = viewport,
-                            metricType = TelemetryMetricType.TEMPERATURE,
-                            heading = stringResource(R.string.graph_heading_temperature),
-                            idleUnitSuffix = tempUnitLabel,
-                            showTopSpacer = showTopSpacer,
-                            unit = unit,
-                            overlaySeries = multiSensorOverlays[TelemetryMetricType.TEMPERATURE].orEmpty(),
-                            valueFormatter = { pt ->
-                                pt.temperatureC
-                                    ?.takeIf { it.isFinite() }
-                                    ?.let {
-                                        RunningDynamicsChartMath.formatTemperatureWithUnits(it, unit, currentLocale)
-                                    }
-                            }
-                        )
-                    }
-                }
+@Composable
+private fun TelemetryVisibleChartSections(
+    visibleKinds: List<TelemetryChartKind>,
+    viewport: TelemetryChartViewport,
+    isRunning: Boolean,
+    unit: MyUnits,
+    tuningConfig: TuningConfig,
+    hrThresholds: HeartRateZoneThresholds?,
+    powerThresholds: PowerZoneThresholds?,
+    hrZoneDistribution: ZoneDistributionData?,
+    powerZoneDistribution: ZoneDistributionData?,
+    hrZoneDisplayMode: ZoneCardDisplayMode,
+    powerZoneDisplayMode: ZoneCardDisplayMode,
+    cardioPowerDynamics: CardioPowerDynamicsRecord?,
+    multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+) {
+    val fmt = rememberTelemetryChartFormatters(unit)
+    visibleKinds.forEachIndexed { index, kind ->
+        key(kind) {
+            Column(modifier = Modifier.fillMaxWidth().testTag("telemetry_chart_section_${kind.name}")) {
+                TelemetryChartKindItem(
+                    kind = kind, showTopSpacer = index > 0, viewport = viewport, isRunning = isRunning,
+                    unit = unit, tuningConfig = tuningConfig, fmt = fmt, hrThresholds = hrThresholds,
+                    powerThresholds = powerThresholds, hrZoneDistribution = hrZoneDistribution,
+                    powerZoneDistribution = powerZoneDistribution, hrZoneDisplayMode = hrZoneDisplayMode,
+                    powerZoneDisplayMode = powerZoneDisplayMode, cardioPowerDynamics = cardioPowerDynamics,
+                    multiSensorOverlays = multiSensorOverlays
+                )
             }
         }
     }
+}
+
+@Composable
+private fun TelemetryChartKindItem(
+    kind: TelemetryChartKind,
+    showTopSpacer: Boolean,
+    viewport: TelemetryChartViewport,
+    isRunning: Boolean,
+    unit: MyUnits,
+    tuningConfig: TuningConfig,
+    fmt: TelemetryChartFormatters,
+    hrThresholds: HeartRateZoneThresholds?,
+    powerThresholds: PowerZoneThresholds?,
+    hrZoneDistribution: ZoneDistributionData?,
+    powerZoneDistribution: ZoneDistributionData?,
+    hrZoneDisplayMode: ZoneCardDisplayMode,
+    powerZoneDisplayMode: ZoneCardDisplayMode,
+    cardioPowerDynamics: CardioPowerDynamicsRecord?,
+    multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+) {
+    when (kind) {
+        TelemetryChartKind.SPEED_PACE,
+        TelemetryChartKind.SLOPE,
+        TelemetryChartKind.CADENCE,
+        TelemetryChartKind.POWER,
+        TelemetryChartKind.HEART_RATE -> PrimaryTelemetryChartItem(
+            kind, showTopSpacer, viewport, isRunning, unit, tuningConfig, fmt,
+            hrThresholds, powerThresholds, hrZoneDistribution, powerZoneDistribution,
+            hrZoneDisplayMode, powerZoneDisplayMode, cardioPowerDynamics, multiSensorOverlays
+        )
+        else -> ScalarTelemetryChartItem(
+            kind, showTopSpacer, viewport, unit, tuningConfig, fmt, multiSensorOverlays
+        )
+    }
+}
+
+@Composable
+private fun PrimaryTelemetryChartItem(
+    kind: TelemetryChartKind,
+    showTopSpacer: Boolean,
+    viewport: TelemetryChartViewport,
+    isRunning: Boolean,
+    unit: MyUnits,
+    tuningConfig: TuningConfig,
+    fmt: TelemetryChartFormatters,
+    hrThresholds: HeartRateZoneThresholds?,
+    powerThresholds: PowerZoneThresholds?,
+    hrZoneDistribution: ZoneDistributionData?,
+    powerZoneDistribution: ZoneDistributionData?,
+    hrZoneDisplayMode: ZoneCardDisplayMode,
+    powerZoneDisplayMode: ZoneCardDisplayMode,
+    cardioPowerDynamics: CardioPowerDynamicsRecord?,
+    multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+) {
+    when (kind) {
+        TelemetryChartKind.SPEED_PACE -> OverlayTelemetryChartSection(
+            viewport = viewport,
+            metricType = if (isRunning) TelemetryMetricType.PACE else TelemetryMetricType.SPEED,
+            headingRes = if (isRunning) R.string.graph_heading_pace else R.string.graph_heading_speed,
+            overlaySeries = multiSensorOverlays[TelemetryMetricType.SPEED].orEmpty(),
+            showTopSpacer = showTopSpacer, paceCeilingMinKm = tuningConfig.paceCeilingMinKm,
+            unit = unit, speedFormatter = fmt.speedFormatter, paceFormatter = fmt.paceFormatter
+        )
+        TelemetryChartKind.SLOPE -> OverlayTelemetryChartSection(
+            viewport = viewport, metricType = TelemetryMetricType.SLOPE, headingRes = R.string.graph_heading_slope,
+            overlaySeries = multiSensorOverlays[TelemetryMetricType.SLOPE].orEmpty(),
+            showTopSpacer = showTopSpacer, paceCeilingMinKm = tuningConfig.paceCeilingMinKm, unit = unit
+        )
+        TelemetryChartKind.CADENCE -> OverlayTelemetryChartSection(
+            viewport = viewport, metricType = TelemetryMetricType.CADENCE, headingRes = R.string.graph_heading_cadence,
+            overlaySeries = multiSensorOverlays[TelemetryMetricType.CADENCE].orEmpty(),
+            showTopSpacer = showTopSpacer, unit = unit
+        )
+        TelemetryChartKind.POWER -> OverlayTelemetryChartSection(
+            viewport = viewport, metricType = TelemetryMetricType.POWER, headingRes = R.string.graph_heading_power,
+            overlaySeries = multiSensorOverlays[TelemetryMetricType.POWER].orEmpty(),
+            showTopSpacer = showTopSpacer, powerZoneThresholds = powerThresholds,
+            zoneDistribution = powerZoneDistribution, zoneDisplayMode = powerZoneDisplayMode, unit = unit
+        )
+        TelemetryChartKind.HEART_RATE -> OverlayTelemetryChartSection(
+            viewport = viewport, metricType = TelemetryMetricType.HEART_RATE,
+            headingRes = R.string.graph_heading_heart_rate,
+            overlaySeries = multiSensorOverlays[TelemetryMetricType.HEART_RATE].orEmpty(),
+            showTopSpacer = showTopSpacer, hrZoneThresholds = hrThresholds,
+            zoneDistribution = hrZoneDistribution, zoneDisplayMode = hrZoneDisplayMode,
+            cardioPowerDynamics = cardioPowerDynamics,
+            enableCardioPowerDynamics = tuningConfig.enableCardioPowerDynamics, unit = unit
+        )
+        else -> Unit
+    }
+}
+
+@Composable
+private fun ScalarTelemetryChartItem(
+    kind: TelemetryChartKind,
+    showTopSpacer: Boolean,
+    viewport: TelemetryChartViewport,
+    unit: MyUnits,
+    tuningConfig: TuningConfig,
+    fmt: TelemetryChartFormatters,
+    multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+) {
+    when (kind) {
+        TelemetryChartKind.W_PRIME_BAL,
+        TelemetryChartKind.HRV_DFA_A1,
+        TelemetryChartKind.HRV_RMSSD -> PhysiologyScalarChartItem(
+            kind, showTopSpacer, viewport, unit, tuningConfig, fmt, multiSensorOverlays
+        )
+        else -> RunningDynamicsAndTempChartItem(
+            kind, showTopSpacer, viewport, unit, fmt, multiSensorOverlays
+        )
+    }
+}
+
+@Composable
+private fun PhysiologyScalarChartItem(
+    kind: TelemetryChartKind,
+    showTopSpacer: Boolean,
+    viewport: TelemetryChartViewport,
+    unit: MyUnits,
+    tuningConfig: TuningConfig,
+    fmt: TelemetryChartFormatters,
+    multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+) {
+    when (kind) {
+        TelemetryChartKind.W_PRIME_BAL -> StandardScalarChartSection(
+            viewport = viewport, metricType = TelemetryMetricType.W_PRIME_BAL,
+            heading = stringResource(R.string.w_prime_bal), showTopSpacer = showTopSpacer,
+            valueFormatter = { pt ->
+                pt.wPrimeBalKj?.let { String.format(fmt.currentLocale, "%.1f kJ", it) }
+            }
+        )
+        TelemetryChartKind.HRV_DFA_A1 -> StandardScalarChartSection(
+            viewport = viewport, metricType = TelemetryMetricType.HRV_DFA_A1,
+            heading = stringResource(R.string.hrv_dfa_a1), showTopSpacer = showTopSpacer, unit = unit,
+            overlaySeries = multiSensorOverlays[TelemetryMetricType.HRV_DFA_A1].orEmpty(),
+            valueFormatter = { pt -> pt.hrvDfaA1?.let { String.format(fmt.currentLocale, "%.2f", it) } },
+            dfaA1ThresholdT1 = tuningConfig.dfaA1ThresholdT1, dfaA1ThresholdT2 = tuningConfig.dfaA1ThresholdT2
+        )
+        TelemetryChartKind.HRV_RMSSD -> StandardScalarChartSection(
+            viewport = viewport, metricType = TelemetryMetricType.HRV_RMSSD,
+            heading = stringResource(R.string.hrv_rmssd), showTopSpacer = showTopSpacer, unit = unit,
+            overlaySeries = multiSensorOverlays[TelemetryMetricType.HRV_RMSSD].orEmpty(),
+            valueFormatter = { pt -> pt.hrvRmssd?.let { String.format(fmt.currentLocale, "%.1f ms", it) } }
+        )
+        else -> Unit
+    }
+}
+
+@Composable
+private fun RunningDynamicsAndTempChartItem(
+    kind: TelemetryChartKind,
+    showTopSpacer: Boolean,
+    viewport: TelemetryChartViewport,
+    unit: MyUnits,
+    fmt: TelemetryChartFormatters,
+    multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+) {
+    val spec = resolveRunningDynamicsOrTempSpec(kind, unit, fmt) ?: return
+    StandardScalarChartSection(
+        viewport = viewport,
+        metricType = spec.metricType,
+        heading = stringResource(spec.titleRes),
+        valueFormatter = spec.valueFormatter,
+        idleUnitSuffix = spec.idleUnitSuffix,
+        showTopSpacer = showTopSpacer,
+        unit = unit,
+        overlaySeries = multiSensorOverlays[spec.metricType].orEmpty()
+    )
+}
+
+private class ScalarChartItemSpec(
+    val metricType: TelemetryMetricType,
+    val titleRes: Int,
+    val idleUnitSuffix: String,
+    val valueFormatter: (PathPoint) -> String?
+)
+
+private fun resolveRunningDynamicsOrTempSpec(
+    kind: TelemetryChartKind,
+    unit: MyUnits,
+    fmt: TelemetryChartFormatters
+): ScalarChartItemSpec? = when (kind) {
+    TelemetryChartKind.VERTICAL_OSCILLATION -> ScalarChartItemSpec(
+        TelemetryMetricType.VERTICAL_OSCILLATION, R.string.vertical_oscillation, fmt.voUnitLabel
+    ) { pt ->
+        pt.verticalOscillationCm?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { fmt.voFormatter.formatWithUnits(it, unit, fmt.currentLocale) }
+    }
+    TelemetryChartKind.GROUND_CONTACT_TIME -> ScalarChartItemSpec(
+        TelemetryMetricType.GROUND_CONTACT_TIME, R.string.ground_contact_time, fmt.msUnitLabel
+    ) { pt ->
+        pt.groundContactTimeMs?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { "${it.roundToInt()} ${fmt.msUnitLabel}" }
+    }
+    TelemetryChartKind.STEP_LENGTH -> ScalarChartItemSpec(
+        TelemetryMetricType.STEP_LENGTH, R.string.step_length, fmt.stepLengthUnitLabel
+    ) { pt ->
+        pt.stepLengthM?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { fmt.stepLengthFormatter.formatWithUnits(it, unit, fmt.currentLocale) }
+    }
+    TelemetryChartKind.VERTICAL_RATIO -> ScalarChartItemSpec(
+        TelemetryMetricType.VERTICAL_RATIO, R.string.vertical_ratio, fmt.percentUnitLabel
+    ) { pt ->
+        pt.verticalRatioPct?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { fmt.verticalRatioFormatter.formatWithUnits(it, fmt.currentLocale) }
+    }
+    TelemetryChartKind.GROUND_CONTACT_BALANCE -> ScalarChartItemSpec(
+        TelemetryMetricType.GROUND_CONTACT_BALANCE, R.string.ground_contact_balance, fmt.percentUnitLabel
+    ) { pt ->
+        pt.groundContactBalancePct
+            ?.takeIf { it.isFinite() && it > 0.0 && it <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT }
+            ?.let { fmt.gctBalanceFormatter.format(it, fmt.currentLocale, fmt.gctLeftShort, fmt.gctRightShort) }
+    }
+    TelemetryChartKind.TEMPERATURE -> ScalarChartItemSpec(
+        TelemetryMetricType.TEMPERATURE, R.string.graph_heading_temperature, fmt.tempUnitLabel
+    ) { pt ->
+        pt.temperatureC?.takeIf { it.isFinite() }
+            ?.let { RunningDynamicsChartMath.formatTemperatureWithUnits(it, unit, fmt.currentLocale) }
+    }
+    else -> null
 }
 
 @Composable
@@ -538,11 +657,16 @@ private fun ChartVisibilityHeaderBar(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier.testTag("charts_visibility_button")
             ) {
+                val buttonTint = if (isCustomized) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Icon(
                     imageVector = Icons.Default.Tune,
                     contentDescription = stringResource(R.string.charts_visibility_cd),
                     modifier = Modifier.size(16.dp),
-                    tint = if (isCustomized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = buttonTint
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -552,7 +676,7 @@ private fun ChartVisibilityHeaderBar(
                         stringResource(R.string.charts_visibility_button)
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isCustomized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = buttonTint,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -582,7 +706,7 @@ private fun OverlayTelemetryChartSection(
     headingRes: Int,
     overlaySeries: List<TelemetrySourceSeries>,
     showTopSpacer: Boolean = true,
-    paceCeilingMinKm: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+    paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
     unit: MyUnits = MyUnits.METRIC,
     speedFormatter: SpeedFormatter? = null,
     paceFormatter: PaceFormatter? = null,
@@ -593,12 +717,52 @@ private fun OverlayTelemetryChartSection(
     cardioPowerDynamics: CardioPowerDynamicsRecord? = null,
     enableCardioPowerDynamics: Boolean = true
 ) {
-    if (showTopSpacer) {
-        Spacer(modifier = Modifier.height(4.dp))
-    }
+    if (showTopSpacer) Spacer(modifier = Modifier.height(4.dp))
     var enabledOverlayIds by rememberSaveable(metricType.name, overlaySeries.map { it.columnName }) {
         mutableStateOf(emptySet<String>())
     }
+    val activeOverlays = if (overlaySeries.size >= 2) {
+        overlaySeries.filter { it.columnName in enabledOverlayIds }
+    } else {
+        emptyList()
+    }
+    val headerText = resolveOverlayTelemetryChartHeader(
+        viewport = viewport, metricType = metricType, headingRes = headingRes,
+        activeOverlays = activeOverlays, paceCeilingMinKm = paceCeilingMinKm, unit = unit,
+        speedFormatter = speedFormatter, paceFormatter = paceFormatter,
+        hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds
+    )
+    TelemetryMetricGraph(
+        pathPoints = viewport.path, metricType = metricType, currentDistance = viewport.selectedDistance,
+        onDistanceSelected = viewport.onDistanceSelected, xAxisDomain = viewport.activeTelemetryDomain,
+        bSportType = viewport.bSportType, zoomScale = viewport.zoomScale, startDist = viewport.startDist,
+        isPanMode = viewport.isPanMode, onZoomChanged = viewport.onZoomChanged,
+        hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
+        paceCeilingMinKm = paceCeilingMinKm, enableGestures = viewport.enableGestures,
+        zoneDistribution = zoneDistribution, zoneDisplayMode = zoneDisplayMode,
+        cardioPowerDynamics = cardioPowerDynamics, enableCardioPowerDynamics = enableCardioPowerDynamics,
+        overlaySeries = overlaySeries, enabledOverlayIds = enabledOverlayIds,
+        onToggleOverlay = { col ->
+            enabledOverlayIds = if (col in enabledOverlayIds) enabledOverlayIds - col else enabledOverlayIds + col
+        },
+        headerTitle = if (viewport.showHeader) headerText else null,
+        modifier = viewport.chartModifier
+    )
+}
+
+@Composable
+private fun resolveOverlayTelemetryChartHeader(
+    viewport: TelemetryChartViewport,
+    metricType: TelemetryMetricType,
+    headingRes: Int,
+    activeOverlays: List<TelemetrySourceSeries>,
+    paceCeilingMinKm: Float,
+    unit: MyUnits,
+    speedFormatter: SpeedFormatter?,
+    paceFormatter: PaceFormatter?,
+    hrZoneThresholds: HeartRateZoneThresholds?,
+    powerZoneThresholds: PowerZoneThresholds?
+): String {
     val activePoint = viewport.selectedDistance?.let {
         TelemetryMetricUtils.findNearestPoint(viewport.path, it, isTimeDomain = viewport.isTrackless)
     }
@@ -607,41 +771,23 @@ private fun OverlayTelemetryChartSection(
         configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
     }
     val activePrimaryText = formatPrimaryActiveValueText(
-        activePoint = activePoint,
-        metricType = metricType,
-        hrZoneThresholds = hrZoneThresholds,
-        powerZoneThresholds = powerZoneThresholds,
-        unit = unit,
-        paceCeilingMinKm = paceCeilingMinKm,
-        speedFormatter = speedFormatter,
-        paceFormatter = paceFormatter,
-        locale = currentLocale
+        activePoint = activePoint, metricType = metricType, hrZoneThresholds = hrZoneThresholds,
+        powerZoneThresholds = powerZoneThresholds, unit = unit, paceCeilingMinKm = paceCeilingMinKm,
+        speedFormatter = speedFormatter, paceFormatter = paceFormatter, locale = currentLocale
     )
-    val activeOverlays = if (overlaySeries.size >= 2) {
-        overlaySeries.filter { it.columnName in enabledOverlayIds }
-    } else {
-        emptyList()
-    }
     val gpsSource = stringResource(R.string.chart_overlay_source_gps)
     val googleFusedSource = stringResource(R.string.chart_overlay_source_google_fused)
     val attFusedSource = stringResource(R.string.chart_overlay_source_att_fused)
     val attAltSlopeSource = stringResource(R.string.chart_overlay_source_att_fused_alt_slope)
-    val headerText = formatTelemetryHeaderWithOverlays(
-        baseHeading = stringResource(headingRes),
-        activePrimaryText = activePrimaryText,
-        metricType = metricType,
-        activeOverlays = activeOverlays,
+    return formatTelemetryHeaderWithOverlays(
+        baseHeading = stringResource(headingRes), activePrimaryText = activePrimaryText,
+        metricType = metricType, activeOverlays = activeOverlays,
         overlayScrubTarget = resolveOverlayScrubTarget(
-            pathPoints = viewport.path,
-            selectedDistance = viewport.selectedDistance,
-            isTimeDomain = viewport.isEffectiveTimeDomain,
-            isTrackless = viewport.isTrackless
+            pathPoints = viewport.path, selectedDistance = viewport.selectedDistance,
+            isTimeDomain = viewport.isEffectiveTimeDomain, isTrackless = viewport.isTrackless
         ),
-        isTimeDomain = viewport.isEffectiveTimeDomain,
-        unit = unit,
-        paceCeilingMinKm = paceCeilingMinKm,
-        locale = currentLocale,
-        speedFormatter = speedFormatter,
+        isTimeDomain = viewport.isEffectiveTimeDomain, unit = unit, paceCeilingMinKm = paceCeilingMinKm,
+        locale = currentLocale, speedFormatter = speedFormatter,
         sourceLabelResolver = { name ->
             when (name) {
                 "GPS" -> gpsSource
@@ -651,33 +797,6 @@ private fun OverlayTelemetryChartSection(
                 else -> name
             }
         }
-    )
-    TelemetryMetricGraph(
-        pathPoints = viewport.path,
-        metricType = metricType,
-        currentDistance = viewport.selectedDistance,
-        onDistanceSelected = viewport.onDistanceSelected,
-        xAxisDomain = viewport.activeTelemetryDomain,
-        bSportType = viewport.bSportType,
-        zoomScale = viewport.zoomScale,
-        startDist = viewport.startDist,
-        isPanMode = viewport.isPanMode,
-        onZoomChanged = viewport.onZoomChanged,
-        hrZoneThresholds = hrZoneThresholds,
-        powerZoneThresholds = powerZoneThresholds,
-        paceCeilingMinKm = paceCeilingMinKm,
-        enableGestures = viewport.enableGestures,
-        zoneDistribution = zoneDistribution,
-        zoneDisplayMode = zoneDisplayMode,
-        cardioPowerDynamics = cardioPowerDynamics,
-        enableCardioPowerDynamics = enableCardioPowerDynamics,
-        overlaySeries = overlaySeries,
-        enabledOverlayIds = enabledOverlayIds,
-        onToggleOverlay = { col ->
-            enabledOverlayIds = if (col in enabledOverlayIds) enabledOverlayIds - col else enabledOverlayIds + col
-        },
-        headerTitle = if (viewport.showHeader) headerText else null,
-        modifier = viewport.chartModifier
     )
 }
 

@@ -142,7 +142,8 @@ class HardcodedStringsAndUnitsContractTest {
         val stravaBtn = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/strava/ConnectWithStravaButton.kt")
         assertTrue("ConnectWithStravaButton must use connect_with_strava", stravaBtn.contains("R.string.connect_with_strava"))
 
-        val elevation = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfile.kt")
+        val elevation = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfile.kt") +
+            loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfileComponents.kt")
         assertTrue("ElevationProfile must use legend string resource", elevation.contains("R.string.legend"))
 
         val sensorGrid = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/SensorGridScreen.kt")

@@ -19,10 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.graphics.Paint
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -30,8 +27,9 @@ import androidx.compose.ui.unit.sp
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
-import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
-import kotlin.math.abs
+
+private val CLIMB_BADGE_TEXT_SIZE = 10.sp
+private val CLIMB_STEM_STROKE = 1.5.dp
 
 internal data class ElevationSegment(
     val dist1: Double,
@@ -45,7 +43,7 @@ internal data class ElevationSegment(
 
 /**
  * Precomputed per-climb summit and span metadata cached via `remember(climbs)` so the
- * `ElevationProfile` Canvas draw pass avoids $O(n)$ summit scans per frame (`REQ-UI-2793`).
+ * `ElevationProfile` Canvas draw pass avoids O(n) summit scans per frame (`REQ-UI-2793`).
  */
 internal data class CachedClimbDrawData(
     val category: ClimbCategory,
@@ -82,8 +80,8 @@ internal fun precomputeClimbDrawData(climbs: List<Climb>): List<CachedClimbDrawD
 }
 
 internal fun buildClimbBadgePaintCache(density: Density): Map<ClimbCategory, CachedClimbBadgePaints> {
-    val badgeTextSizePx = with(density) { 10.sp.toPx() }
-    val stemStrokePx = with(density) { 1.5.dp.toPx() }
+    val badgeTextSizePx = with(density) { CLIMB_BADGE_TEXT_SIZE.toPx() }
+    val stemStrokePx = with(density) { CLIMB_STEM_STROKE.toPx() }
     return ClimbCategory.entries.associateWith { category ->
         val (bgColor, textColor, _) = getClimbCategoryColors(category)
         CachedClimbBadgePaints(
@@ -106,88 +104,4 @@ internal fun buildClimbBadgePaintCache(density: Density): Map<ClimbCategory, Cac
             }
         )
     }
-}
-
-/**
- * Draws visible elevation profile fill polygons coalesced per contiguous color run using a single
- * hoisted [reusableFillPath], followed by crisp top slope strokes (`REQ-UI-2793`).
- *
- * @return Number of coalesced fill draw calls emitted.
- */
-internal fun DrawScope.drawElevationSegmentsCoalesced(
-    segments: List<ElevationSegment>,
-    isTimeDomain: Boolean,
-    currentStartDist: Double,
-    visibleSpan: Double,
-    width: Float,
-    height: Float,
-    strokeWidthPx: Float,
-    reusableFillPath: Path
-): Int {
-    val endDist = currentStartDist + visibleSpan
-    var runColor: Color? = null
-    var runLastX = 0f
-    var runLastY = 0f
-    var hasActiveRun = false
-    var fillRunCount = 0
-
-    fun flushRun() {
-        val activeColor = runColor
-        if (hasActiveRun && activeColor != null) {
-            reusableFillPath.lineTo(runLastX, height)
-            reusableFillPath.close()
-            drawPath(reusableFillPath, activeColor.copy(alpha = TTAlpha.Disabled))
-            fillRunCount++
-            hasActiveRun = false
-            runColor = null
-        }
-    }
-
-    for (i in segments.indices) {
-        val seg = segments[i]
-        val v1 = if (isTimeDomain) seg.timeSec1.toDouble() else seg.dist1
-        val v2 = if (isTimeDomain) seg.timeSec2.toDouble() else seg.dist2
-        if (v2 < currentStartDist || v1 > endDist) continue
-
-        val x1 = ElevationProfileZoomMath.distanceToCanvasX(v1, currentStartDist, visibleSpan, width)
-        val y1 = height - (seg.altNorm1 * height)
-        val x2 = ElevationProfileZoomMath.distanceToCanvasX(v2, currentStartDist, visibleSpan, width)
-        val y2 = height - (seg.altNorm2 * height)
-
-        val isContiguous = hasActiveRun &&
-            runColor == seg.color &&
-            abs(x1 - runLastX) <= 0.01f &&
-            abs(y1 - runLastY) <= 0.01f
-
-        if (!isContiguous) {
-            flushRun()
-            reusableFillPath.reset()
-            reusableFillPath.moveTo(x1, height)
-            reusableFillPath.lineTo(x1, y1)
-            reusableFillPath.lineTo(x2, y2)
-            runColor = seg.color
-            runLastX = x2
-            runLastY = y2
-            hasActiveRun = true
-        } else {
-            reusableFillPath.lineTo(x2, y2)
-            runLastX = x2
-            runLastY = y2
-        }
-    }
-    flushRun()
-
-    for (i in segments.indices) {
-        val seg = segments[i]
-        val v1 = if (isTimeDomain) seg.timeSec1.toDouble() else seg.dist1
-        val v2 = if (isTimeDomain) seg.timeSec2.toDouble() else seg.dist2
-        if (v2 < currentStartDist || v1 > endDist) continue
-
-        val x1 = ElevationProfileZoomMath.distanceToCanvasX(v1, currentStartDist, visibleSpan, width)
-        val y1 = height - (seg.altNorm1 * height)
-        val x2 = ElevationProfileZoomMath.distanceToCanvasX(v2, currentStartDist, visibleSpan, width)
-        val y2 = height - (seg.altNorm2 * height)
-        drawLine(seg.color, Offset(x1, y1), Offset(x2, y2), strokeWidthPx)
-    }
-    return fillRunCount
 }

@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.segments.LiveSegment
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentStatus
 import com.atrainingtracker.trainingtracker.ui.components.core.LiveTrackingEntitySheet
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailDisplayOptions
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.banalservice.BSportType
@@ -50,14 +52,9 @@ fun LiveSegmentSheet(
     }
 
     MapDetailLayout(
-        modifier = modifier.fillMaxWidth().wrapContentHeight(),
         bSportType = liveSegment.staticData.summary.bSportType,
         zoomFocus = MapZoomFocus.FIT_PRIMARY,
         activeScrubPath = liveSegment.staticData.path,
-        useStatusBarsPadding = false,
-        showMap = false,
-        showZoomControls = false,
-        externalScrubDistance = externalScrubDistance,
         header = {
             LiveTrackingEntitySheet(
                 headerContent = { headerModifier ->
@@ -76,6 +73,13 @@ fun LiveSegmentSheet(
                 },
                 elevationContent = {}
             )
-        }
+        },
+        modifier = modifier.fillMaxWidth().wrapContentHeight(),
+        displayOptions = MapDetailDisplayOptions(
+            useStatusBarsPadding = false,
+            showMap = false,
+            showZoomControls = false
+        ),
+        analyticsOptions = MapDetailAnalyticsOptions(externalScrubDistance = externalScrubDistance)
     )
 }

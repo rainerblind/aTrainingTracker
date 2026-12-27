@@ -50,6 +50,9 @@ import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
 import com.atrainingtracker.trainingtracker.ui.map.ElevationProfile
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailDisplayOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailInteractionCallbacks
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
 import com.atrainingtracker.trainingtracker.ui.map.buildValidatedLatLngBounds
@@ -90,11 +93,13 @@ fun SegmentOnMapScreen(
     MapDetailLayout(
         bSportType = bSportType,
         zoomFocus = if (segmentBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
-        initialBounds = segmentBounds,
         activeScrubPath = segment?.path,
-        useStatusBarsPadding = useStatusBarsPadding,
-        showMap = showMap,
-        onHeaderHeightMeasured = onHeaderHeightMeasured,
+        displayOptions = MapDetailDisplayOptions(
+            useStatusBarsPadding = useStatusBarsPadding,
+            showMap = showMap
+        ),
+        analyticsOptions = MapDetailAnalyticsOptions(initialBounds = segmentBounds),
+        callbacks = MapDetailInteractionCallbacks(onHeaderHeightMeasured = onHeaderHeightMeasured),
         analyticsContent = if (matchingRoutes.isNotEmpty()) {
             {
                 SegmentRoutesSection(

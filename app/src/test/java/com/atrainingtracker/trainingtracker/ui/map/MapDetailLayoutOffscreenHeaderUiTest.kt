@@ -153,11 +153,13 @@ class MapDetailLayoutOffscreenHeaderUiTest {
                     bSportType = BSportType.RUN,
                     zoomFocus = MapZoomFocus.FIT_PRIMARY,
                     activeScrubPath = sampleRunningPath(),
-                    showHeader = false,
-                    showMap = false,
-                    showElevationProfile = false,
-                    showTelemetryCharts = true,
-                    multiSensorOverlays = sampleSpeedOverlays(),
+                    displayOptions = MapDetailDisplayOptions(
+                        showHeader = false,
+                        showMap = false,
+                        showElevationProfile = false,
+                        showTelemetryCharts = true
+                    ),
+                    analyticsOptions = MapDetailAnalyticsOptions(multiSensorOverlays = sampleSpeedOverlays()),
                     header = {
                         Box(
                             modifier = Modifier
@@ -195,11 +197,13 @@ class MapDetailLayoutOffscreenHeaderUiTest {
                     bSportType = BSportType.RUN,
                     zoomFocus = MapZoomFocus.FIT_PRIMARY,
                     activeScrubPath = sampleRunningPath(),
-                    showHeader = false,
-                    showMap = false,
-                    showElevationProfile = false,
-                    showTelemetryCharts = true,
-                    multiSensorOverlays = sampleSpeedOverlays(),
+                    displayOptions = MapDetailDisplayOptions(
+                        showHeader = false,
+                        showMap = false,
+                        showElevationProfile = false,
+                        showTelemetryCharts = true
+                    ),
+                    analyticsOptions = MapDetailAnalyticsOptions(multiSensorOverlays = sampleSpeedOverlays()),
                     header = {
                         Box(
                             modifier = Modifier
@@ -242,10 +246,12 @@ class MapDetailLayoutOffscreenHeaderUiTest {
                         bSportType = BSportType.RUN,
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = sampleRunningPath(),
-                        showHeader = false,
-                        showMap = false,
-                        showElevationProfile = false,
-                        showTelemetryCharts = true,
+                        displayOptions = MapDetailDisplayOptions(
+                            showHeader = false,
+                            showMap = false,
+                            showElevationProfile = false,
+                            showTelemetryCharts = true
+                        ),
                         externalSnapshotTrigger = triggerSnapshot,
                         header = {
                             Box(
@@ -306,10 +312,12 @@ class MapDetailLayoutOffscreenHeaderUiTest {
                         bSportType = BSportType.RUN,
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = sampleRunningPath(),
-                        showHeader = false,
-                        showMap = false,
-                        showElevationProfile = false,
-                        showTelemetryCharts = false,
+                        displayOptions = MapDetailDisplayOptions(
+                            showHeader = false,
+                            showMap = false,
+                            showElevationProfile = false,
+                            showTelemetryCharts = false
+                        ),
                         externalSnapshotTrigger = true,
                         header = {
                             Box(
@@ -435,13 +443,17 @@ class MapDetailLayoutOffscreenHeaderUiTest {
                     bSportType = BSportType.BIKE,
                     zoomFocus = MapZoomFocus.FIT_PRIMARY,
                     activeScrubPath = pathWithPower,
-                    showHeader = false,
-                    showMap = false,
-                    showElevationProfile = false,
-                    showTelemetryCharts = true,
+                    displayOptions = MapDetailDisplayOptions(
+                        showHeader = false,
+                        showMap = false,
+                        showElevationProfile = false,
+                        showTelemetryCharts = true
+                    ),
+                    analyticsOptions = MapDetailAnalyticsOptions(
+                        hrZoneThresholds = asyncHrThresholds,
+                        powerZoneThresholds = asyncPowerThresholds
+                    ),
                     externalSnapshotTrigger = triggerSnapshot,
-                    hrZoneThresholds = asyncHrThresholds,
-                    powerZoneThresholds = asyncPowerThresholds,
                     header = {
                         Box(
                             modifier = Modifier
@@ -537,12 +549,14 @@ class MapDetailLayoutOffscreenHeaderUiTest {
                             bSportType = BSportType.BIKE,
                             zoomFocus = MapZoomFocus.FIT_PRIMARY,
                             activeScrubPath = sampleRunningPath(),
-                            showHeader = false,
-                            showMap = true,
-                            showElevationProfile = false,
-                            showTelemetryCharts = false,
-                            workoutData = sampleWorkoutData(),
-                            showFloatingShareButton = true,
+                            displayOptions = MapDetailDisplayOptions(
+                                showHeader = false,
+                                showMap = true,
+                                showElevationProfile = false,
+                                showTelemetryCharts = false,
+                                showFloatingShareButton = true
+                            ),
+                            analyticsOptions = MapDetailAnalyticsOptions(workoutData = sampleWorkoutData()),
                             header = {}
                         )
                     }

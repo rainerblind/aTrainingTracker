@@ -86,6 +86,9 @@ import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
 import com.atrainingtracker.trainingtracker.ui.map.ElevationProfile
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailDisplayOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailInteractionCallbacks
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
@@ -197,14 +200,7 @@ private fun RouteOnMapScaffold(
     MapDetailLayout(
         bSportType = state.bSportType,
         zoomFocus = if (state.routeBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
-        initialBounds = state.routeBounds,
         activeScrubPath = route?.path,
-        useStatusBarsPadding = useStatusBarsPadding,
-        showMap = showMap,
-        climbs = state.climbs,
-        externalScrubDistance = state.externalScrubDistance,
-        onHeaderHeightMeasured = onHeaderHeightMeasured,
-        renderThemeOverride = state.sessionRenderThemeOverride,
         header = {
             RouteOnMapHeader(
                 routeSummary = routeSummary, climbs = state.climbs, onToggleSelection = onToggleSelection,
@@ -213,9 +209,21 @@ private fun RouteOnMapScaffold(
                 downloadsByRegionId = state.downloadsByRegionId
             )
         },
-        analyticsContent = buildRouteOnMapAnalyticsLambda(state),
         mapContent = { renderRouteOnMapContent(renderState, onSelectSegment = state::onToggleSegmentHighlight) },
         overlay = {},
+        modifier = modifier,
+        displayOptions = MapDetailDisplayOptions(
+            useStatusBarsPadding = useStatusBarsPadding,
+            showMap = showMap,
+            renderThemeOverride = state.sessionRenderThemeOverride
+        ),
+        analyticsOptions = MapDetailAnalyticsOptions(
+            initialBounds = state.routeBounds,
+            climbs = state.climbs,
+            externalScrubDistance = state.externalScrubDistance
+        ),
+        callbacks = MapDetailInteractionCallbacks(onHeaderHeightMeasured = onHeaderHeightMeasured),
+        analyticsContent = buildRouteOnMapAnalyticsLambda(state),
         topEndActions = {
             RouteLayersActionButton(
                 hasClimbs = state.climbs.isNotEmpty(),
@@ -226,8 +234,7 @@ private fun RouteOnMapScaffold(
                 selectedRenderTheme = state.resolvedRenderTheme,
                 onSelectRenderTheme = { state.sessionRenderThemeOverride = it }
             )
-        },
-        modifier = modifier
+        }
     )
 }
 

@@ -38,6 +38,8 @@ internal const val MARGINAL_HISTOGRAM_BG_ALPHA = 0.15f
 
 private const val MAX_X_AXIS_TICKS = 512
 private const val MAX_ELEVATION_GRID_TICKS = 64
+private const val METRIC_METER_TICK_THRESHOLD = 1500.0
+private const val METERS_PER_KILOMETER = 1000.0
 
 /**
  * Clamped vertical geometry of a single marginal histogram bar on a chart canvas (`REQ-UI-2789.1`).
@@ -61,19 +63,21 @@ internal fun computeMarginalBarVerticalBounds(
     valueToY: (Double) -> Float,
     minBarHeightPx: Float = 0f
 ): MarginalBarVerticalBounds? {
-    if (binRangeMax <= dataMin || binRangeMin >= dataMax) return null
     val clampedMin = maxOf(dataMin, binRangeMin)
     val clampedMax = minOf(dataMax, binRangeMax)
-    if (clampedMin >= clampedMax) return null
+    val inDomain = binRangeMax > dataMin && binRangeMin < dataMax && clampedMin < clampedMax
+    if (!inDomain) return null
 
     val yTop = valueToY(clampedMax)
     val yBottom = valueToY(clampedMin)
     val rectTop = minOf(yTop, yBottom)
     val rawHeight = abs(yTop - yBottom)
-    if (rawHeight <= 0f) return null
-
-    val rectHeight = if (minBarHeightPx > 0f) rawHeight.coerceAtLeast(minBarHeightPx) else rawHeight
-    return MarginalBarVerticalBounds(rectTop = rectTop, rectHeight = rectHeight)
+    return if (rawHeight <= 0f) {
+        null
+    } else {
+        val rectHeight = if (minBarHeightPx > 0f) rawHeight.coerceAtLeast(minBarHeightPx) else rawHeight
+        MarginalBarVerticalBounds(rectTop = rectTop, rectHeight = rectHeight)
+    }
 }
 
 /**
@@ -163,19 +167,21 @@ internal inline fun <T> DrawScope.drawMarginalHistogramBars(
         )
 
         // Weighted horizontal frequency bar gated on durationSec > 0L
-        if (durationSecOf(bin) > 0L) {
-            val barWidthPx = (percentageOf(bin) / maxBinPct).coerceIn(0f, 1f) * stripWidthPx
-            if (barWidthPx > 0f) {
-                val fgColor = if (foregroundAlpha >= 1f) baseColor else baseColor.copy(alpha = foregroundAlpha)
-                drawMarginalBarShape(
-                    color = fgColor,
-                    leftPx = stripStartPx,
-                    topPx = bounds.rectTop,
-                    widthPx = barWidthPx,
-                    heightPx = bounds.rectHeight,
-                    cornerRadiusPx = cornerRadiusPx
-                )
-            }
+        val barWidthPx = if (durationSecOf(bin) > 0L) {
+            (percentageOf(bin) / maxBinPct).coerceIn(0f, 1f) * stripWidthPx
+        } else {
+            0f
+        }
+        if (barWidthPx > 0f) {
+            val fgColor = if (foregroundAlpha >= 1f) baseColor else baseColor.copy(alpha = foregroundAlpha)
+            drawMarginalBarShape(
+                color = fgColor,
+                leftPx = stripStartPx,
+                topPx = bounds.rectTop,
+                widthPx = barWidthPx,
+                heightPx = bounds.rectHeight,
+                cornerRadiusPx = cornerRadiusPx
+            )
         }
 
         onBinDrawn(bin, bounds.rectTop, bounds.rectHeight)
@@ -269,12 +275,12 @@ internal fun formatElevationDistanceTickLabel(
     unit: MyUnits,
     locale: Locale
 ): String = if (unit == MyUnits.METRIC) {
-    if (visibleSpanMeters < 1500.0) {
+    if (visibleSpanMeters < METRIC_METER_TICK_THRESHOLD) {
         "${distanceMeters.toInt()}m"
-    } else if (distanceMeters % 1000.0 != 0.0) {
-        String.format(locale, "%.1f", distanceMeters / 1000.0)
+    } else if (distanceMeters % METERS_PER_KILOMETER != 0.0) {
+        String.format(locale, "%.1f", distanceMeters / METERS_PER_KILOMETER)
     } else {
-        "${(distanceMeters / 1000.0).toInt()}"
+        "${(distanceMeters / METERS_PER_KILOMETER).toInt()}"
     }
 } else {
     val miles = distanceMeters / BANALService.METER_PER_MILE
@@ -307,10 +313,10 @@ internal fun DrawScope.drawXAxisTicks(
     onTickInBounds: (DrawScope.(tickX: Float) -> Unit)? = null,
     onLabelRendered: DrawScope.(tickX: Float, label: String, labelLeft: Float, labelY: Float) -> Unit
 ) {
-    if (step <= 0.0 || visibleSpan <= 0.0 || !step.isFinite() || !visibleSpan.isFinite() || !startValue.isFinite()) {
-        return
-    }
-    if (!plotWidth.isFinite() || plotWidth <= 0f || !plotStartX.isFinite()) return
+    val validDomain = step.isFinite() && visibleSpan.isFinite() && startValue.isFinite() &&
+        step > 0.0 && visibleSpan > 0.0
+    val validPlot = plotWidth.isFinite() && plotWidth > 0f && plotStartX.isFinite()
+    if (!validDomain || !validPlot) return
 
     val plotEndX = plotStartX + plotWidth
     var lastDrawnRightX = initialLastDrawnRightX
@@ -379,9 +385,8 @@ internal fun resolveVisibleAverageValue(
     dataMin: Double,
     dataMax: Double
 ): Double? {
-    if (averageValue == null || !averageValue.isFinite()) return null
-    if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) return null
-    return averageValue.takeIf { it in dataMin..dataMax }
+    val validDomain = dataMin.isFinite() && dataMax.isFinite() && dataMax > dataMin
+    return averageValue?.takeIf { validDomain && it.isFinite() && it in dataMin..dataMax }
 }
 
 /**
@@ -456,11 +461,12 @@ internal fun computeFittedGutterTextSize(
 ): Float {
     if (!baseTextSizePx.isFinite() || baseTextSizePx <= 0f) return minTextSizePx
     val effMin = minTextSizePx.coerceAtMost(baseTextSizePx)
-    if (!measuredTextWidthPx.isFinite() || measuredTextWidthPx <= 0f) return baseTextSizePx
-    if (!maxGutterWidthPx.isFinite() || maxGutterWidthPx <= 0f) return effMin
-    if (measuredTextWidthPx <= maxGutterWidthPx) return baseTextSizePx
-    val scaled = baseTextSizePx * (maxGutterWidthPx / measuredTextWidthPx)
-    return scaled.coerceIn(effMin, baseTextSizePx)
+    return when {
+        !measuredTextWidthPx.isFinite() || measuredTextWidthPx <= 0f -> baseTextSizePx
+        !maxGutterWidthPx.isFinite() || maxGutterWidthPx <= 0f -> effMin
+        measuredTextWidthPx <= maxGutterWidthPx -> baseTextSizePx
+        else -> (baseTextSizePx * (maxGutterWidthPx / measuredTextWidthPx)).coerceIn(effMin, baseTextSizePx)
+    }
 }
 
 /**
@@ -493,9 +499,8 @@ internal fun DrawScope.drawAverageReferenceLine(
     alpha: Float = AVERAGE_LINE_ALPHA,
     pathEffect: PathEffect? = null
 ) {
-    if (plotWidth <= 0f || !plotWidth.isFinite() || !plotStartX.isFinite() || !avgY.isFinite()) {
-        return
-    }
+    val validGeometry = plotWidth.isFinite() && plotWidth > 0f && plotStartX.isFinite()
+    if (!validGeometry || !avgY.isFinite()) return
     val strokeWidthPx = 1.5.dp.toPx()
     val effectivePathEffect = pathEffect ?: PathEffect.dashPathEffect(
         floatArrayOf(0.5.dp.toPx(), 5.dp.toPx()),

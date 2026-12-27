@@ -79,16 +79,18 @@ class BottomSheetVisualContractTest {
 
     @Test
     fun testMapDetailLayout_appliesSheetShapeAndSurfaceBackground() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt")
-        val content = file.readText()
+        val content = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt").readText() +
+            resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayoutComponents.kt").readText() +
+            resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLowerContent.kt").readText()
 
         assertTrue(
             "MapDetailLayout must use BottomSheetDesign.SheetShape when isBottomSheet",
-            content.contains("shape = if (isBottomSheet) BottomSheetDesign.SheetShape else RectangleShape")
+            content.contains("shape = if (displayOptions.isBottomSheet) BottomSheetDesign.SheetShape else RectangleShape")
         )
         assertTrue(
             "MapDetailLayout must apply surface background when !useStatusBarsPadding",
-            content.contains("if (!useStatusBarsPadding) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier")
+            content.contains("if (!displayOptions.useStatusBarsPadding)") &&
+                content.contains("Modifier.background(MaterialTheme.colorScheme.surface)")
         )
         assertTrue(
             "MapDetailLayout header Surface must bind surface color",
@@ -321,14 +323,17 @@ class BottomSheetVisualContractTest {
 
     @Test
     fun testDynamicHeaderMeasurement_wiringAndForwarding() {
-        val mapDetail = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt").readText()
+        val mapDetail = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt").readText() +
+            resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayoutComponents.kt").readText() +
+            resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLowerContent.kt").readText()
         assertTrue(
             "MapDetailLayout must declare onHeaderHeightMeasured parameter",
             mapDetail.contains("onHeaderHeightMeasured: ((Dp) -> Unit)? = null")
         )
         assertTrue(
             "MapDetailLayout must use onGloballyPositioned around the header container",
-            mapDetail.contains("onGloballyPositioned") && mapDetail.contains("onHeaderHeightMeasured(heightDp)")
+            mapDetail.contains("onGloballyPositioned") &&
+                mapDetail.contains("callbacks.onHeaderHeightMeasured?.invoke(")
         )
 
         val segmentScreen = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentOnMapScreen.kt").readText()
@@ -351,7 +356,8 @@ class BottomSheetVisualContractTest {
             routeScreen.contains("onHeaderHeightMeasured = onHeaderHeightMeasured")
         )
 
-        val mapWithTrack = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapScreenWithTrack.kt").readText()
+        val mapWithTrack = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapScreenWithTrack.kt").readText() +
+            resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapScreenOverlaysAndSheets.kt").readText()
         assertTrue(
             "MapScreenWithTrack must remember measuredHeaderHeight",
             mapWithTrack.contains("measuredHeaderHeight")

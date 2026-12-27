@@ -173,12 +173,16 @@ class ElevationProfileOverlayTest {
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = buildPath(),
                         header = { Text("Workout Header") },
-                        showMap = false,
-                        showZoomControls = true,
-                        showElevationProfile = true,
-                        showTelemetryCharts = true,
-                        externalScrubDistance = 250.0,
-                        multiSensorOverlays = mapOf(TelemetryMetricType.ALTITUDE to overlays)
+                        displayOptions = MapDetailDisplayOptions(
+                            showMap = false,
+                            showZoomControls = true,
+                            showElevationProfile = true,
+                            showTelemetryCharts = true
+                        ),
+                        analyticsOptions = MapDetailAnalyticsOptions(
+                            externalScrubDistance = 250.0,
+                            multiSensorOverlays = mapOf(TelemetryMetricType.ALTITUDE to overlays)
+                        )
                     )
                 }
             }
