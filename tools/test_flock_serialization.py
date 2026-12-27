@@ -832,47 +832,137 @@ class TestFlockSerialization(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
 
+    @tst("TST-PRO-188.3")
     def test_fair_blocking_flock_prevents_poll_starvation(self):
         """
-        ATT-9966: Verifies blocking kernel LOCK_EX wakes promptly on holder release
-        (no 0.25s/0.5s polling delay) and serializes fairly alongside blocking flock(1) workers.
+        ATT-9966 / ATT-10282: Verifies blocking kernel LOCK_EX wakes immediately on holder release
+        (discriminating blocking kernel wakeup from 0.25s/0.5s sleep-polling via median of 3 pure-lock
+        trials using a real '[flock] Waiting for lock' blocked-waiter handshake) and serializes fairly
+        alongside blocking flock(1) workers with zero overlapping execution.
         """
+        import statistics
+
         cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
-        trace_file = os.path.join(self.temp_dir.name, "fair_trace.log")
 
         holder_script = (
             "import fcntl, os, sys, time\n"
-            "lock_path, trace_path, hold_sec = sys.argv[1], sys.argv[2], float(sys.argv[3])\n"
+            "lock_path, trace_path, ready_path, gate_path = sys.argv[1:5]\n"
             "fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)\n"
             "fcntl.flock(fd, fcntl.LOCK_EX)\n"
             "with open(trace_path, 'a') as f:\n"
             "    f.write(f'HOLDER_START:{time.monotonic():.6f}\\n')\n"
-            "time.sleep(hold_sec)\n"
+            "with open(ready_path, 'w') as rf:\n"
+            "    rf.write('ready')\n"
+            "deadline = time.monotonic() + 10.0\n"
+            "while not os.path.exists(gate_path) and time.monotonic() < deadline:\n"
+            "    time.sleep(0.005)\n"
             "with open(trace_path, 'a') as f:\n"
             "    f.write(f'HOLDER_RELEASE:{time.monotonic():.6f}\\n')\n"
             "fcntl.flock(fd, fcntl.LOCK_UN)\n"
             "os.close(fd)\n"
         )
+        # Pure lock-wakeup waiter: calls parallel_sprint_lock.acquire_lock directly so wake
+        # latency measures real kernel LOCK_EX wake (not a nested Python interpreter spawn).
+        direct_waiter_script = (
+            "import os, sys, time\n"
+            "tools_dir, lock_path, trace_path = sys.argv[1:4]\n"
+            "sys.path.insert(0, tools_dir)\n"
+            "import parallel_sprint_lock as psl\n"
+            "with psl.sprint_lock(lock_path=lock_path, timeout_sec=10.0):\n"
+            "    with open(trace_path, 'a') as f:\n"
+            "        f.write(f'PSL_ACQUIRE:{time.monotonic():.6f}\\n')\n"
+        )
+
+        # Part 1: 3-trial median latency discrimination proving blocking kernel wake (< 0.15s vs >= 0.25s sleep-poll)
+        wake_latencies = []
+        for trial in range(3):
+            t_trace = os.path.join(self.temp_dir.name, f"wake_trace_{trial}.log")
+            t_ready = os.path.join(self.temp_dir.name, f"holder_{trial}.ready")
+            t_gate = os.path.join(self.temp_dir.name, f"holder_{trial}.release")
+            holder = subprocess.Popen(
+                [sys.executable, "-c", holder_script, self.lock_file, t_trace, t_ready, t_gate]
+            )
+            deadline = time.monotonic() + 10.0
+            while not os.path.exists(t_ready):
+                self.assertLess(time.monotonic(), deadline, "Holder failed to signal lock acquisition")
+                time.sleep(0.005)
+
+            waiter = subprocess.Popen(
+                [sys.executable, "-u", "-c", direct_waiter_script, _TOOLS_DIR, self.lock_file, t_trace],
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+            # Real blocked-waiter handshake: wait until parallel_sprint_lock emits '[flock] Waiting for lock'
+            saw_waiting = False
+            stderr_lines = []
+            while True:
+                line = waiter.stderr.readline()
+                if not line:
+                    break
+                stderr_lines.append(line)
+                if "[flock] Waiting for lock" in line:
+                    saw_waiting = True
+                    break
+            self.assertTrue(saw_waiting, f"Trial {trial}: waiter never entered contended flock wait: {stderr_lines}")
+            # Brief yield so waiter executes fcntl.flock(fd, LOCK_EX) right after flushing stderr line
+            time.sleep(0.02)
+
+            with open(t_gate, "w", encoding="utf-8") as gf:
+                gf.write("go")
+            holder.wait(timeout=15)
+            waiter_rc = waiter.wait(timeout=15)
+            waiter.stderr.close()
+            self.assertEqual(holder.returncode, 0)
+            self.assertEqual(waiter_rc, 0, "".join(stderr_lines))
+
+            ev = {}
+            with open(t_trace, "r", encoding="utf-8") as f:
+                for line in f:
+                    k, v = line.strip().split(":", 1)
+                    ev[k] = float(v)
+            self.assertGreaterEqual(ev["PSL_ACQUIRE"], ev["HOLDER_RELEASE"])
+            wake_latencies.append(ev["PSL_ACQUIRE"] - ev["HOLDER_RELEASE"])
+
+        median_wake = statistics.median(wake_latencies)
+        self.assertLess(
+            median_wake,
+            0.15,
+            f"Median blocking LOCK_EX wake latency {median_wake:.3f}s (trials={wake_latencies}) "
+            "indicates sleep-polling regression (>= 0.15s)",
+        )
+
+        # Part 2: CLI parallel_sprint_lock.py + flock(1) mutual exclusion & fairness under contention
+        trace_file = os.path.join(self.temp_dir.name, "fair_trace.log")
+        holder_ready_file = os.path.join(self.temp_dir.name, "holder_cli.ready")
+        release_gate_file = os.path.join(self.temp_dir.name, "holder_cli.release")
         waiter_script = (
             "import sys, time\n"
             "tag, trace_path = sys.argv[1], sys.argv[2]\n"
             "with open(trace_path, 'a') as f:\n"
             "    f.write(f'{tag}_ACQUIRE:{time.monotonic():.6f}\\n')\n"
-            "time.sleep(0.05)\n"
+            "time.sleep(0.03)\n"
             "with open(trace_path, 'a') as f:\n"
             "    f.write(f'{tag}_END:{time.monotonic():.6f}\\n')\n"
         )
 
-        holder = subprocess.Popen([sys.executable, "-c", holder_script, self.lock_file, trace_file, "0.25"])
-        time.sleep(0.08)
+        holder = subprocess.Popen(
+            [sys.executable, "-c", holder_script, self.lock_file, trace_file, holder_ready_file, release_gate_file]
+        )
+        deadline = time.monotonic() + 10.0
+        while not os.path.exists(holder_ready_file):
+            self.assertLess(time.monotonic(), deadline, "Holder failed to acquire lock and signal readiness")
+            time.sleep(0.005)
+
         psl_waiter = subprocess.Popen(
             [
                 sys.executable,
+                "-u",
                 cli_path,
                 "--lock-file",
                 self.lock_file,
                 "--timeout",
-                "5",
+                "10",
                 "--",
                 sys.executable,
                 "-c",
@@ -882,8 +972,8 @@ class TestFlockSerialization(unittest.TestCase):
             ],
             stderr=subprocess.PIPE,
             text=True,
+            bufsize=1,
         )
-        time.sleep(0.04)
 
         flock_bin = shutil.which("flock")
         flock_proc = None
@@ -892,7 +982,7 @@ class TestFlockSerialization(unittest.TestCase):
                 [
                     flock_bin,
                     "-w",
-                    "5",
+                    "10",
                     self.lock_file,
                     sys.executable,
                     "-c",
@@ -902,14 +992,31 @@ class TestFlockSerialization(unittest.TestCase):
                 ]
             )
 
-        holder.wait(timeout=10)
-        psl_rc = psl_waiter.wait(timeout=10)
-        psl_stderr = psl_waiter.stderr.read()
+        # Real blocked-waiter handshake on CLI waiter stderr before releasing holder
+        cli_saw_waiting = False
+        cli_stderr_chunks = []
+        while True:
+            line = psl_waiter.stderr.readline()
+            if not line:
+                break
+            cli_stderr_chunks.append(line)
+            if "[flock] Waiting for lock" in line:
+                cli_saw_waiting = True
+                break
+        self.assertTrue(cli_saw_waiting, f"CLI waiter never entered contended flock wait: {cli_stderr_chunks}")
+        time.sleep(0.02)
+
+        with open(release_gate_file, "w", encoding="utf-8") as gf:
+            gf.write("go")
+
+        holder.wait(timeout=15)
+        psl_rc = psl_waiter.wait(timeout=15)
+        psl_stderr = "".join(cli_stderr_chunks) + psl_waiter.stderr.read()
         psl_waiter.stderr.close()
         self.assertEqual(holder.returncode, 0)
         self.assertEqual(psl_rc, 0, psl_stderr)
         if flock_proc is not None:
-            flock_proc.wait(timeout=10)
+            flock_proc.wait(timeout=15)
             self.assertEqual(flock_proc.returncode, 0)
 
         with open(trace_file, "r", encoding="utf-8") as f:
@@ -919,9 +1026,9 @@ class TestFlockSerialization(unittest.TestCase):
                 events[k] = float(v)
 
         self.assertGreaterEqual(events["PSL_ACQUIRE"], events["HOLDER_RELEASE"])
-        # Blocking kernel wake should acquire far faster than old 0.25s/0.5s sleep-polling
-        self.assertLess(events["PSL_ACQUIRE"] - events["HOLDER_RELEASE"], 0.15)
+        self.assertGreaterEqual(events["PSL_END"], events["PSL_ACQUIRE"])
         if flock_proc is not None:
+            self.assertGreaterEqual(events["FLOCK_ACQUIRE"], events["HOLDER_RELEASE"])
             non_overlapping = (
                 events["FLOCK_ACQUIRE"] >= events["PSL_END"]
                 or events["PSL_ACQUIRE"] >= events["FLOCK_END"]

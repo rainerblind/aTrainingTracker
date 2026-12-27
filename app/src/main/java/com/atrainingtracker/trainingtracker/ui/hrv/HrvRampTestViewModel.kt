@@ -28,17 +28,20 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
-import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult
-import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
+import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityAnalyzer
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.MyHelper
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,25 +49,31 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * ViewModel orchestrating the guided DFA a1 progressive step and continuous ramp test protocols (`REQ-TRK-072`).
+ * ViewModel orchestrating the guided DFA a1 progressive step and continuous ramp test protocols
+ * (`REQ-TRK-072`, `REQ-STB-059`).
  *
  * Implements:
  * 1. Protocol lifecycle: CONFIG -> WARMUP -> TESTING -> EARLY_COMPLETION -> COOLDOWN -> FINISHED.
- * 2. Pre-flight sensor check evaluating RR artifact rate against strict HIGH (<= 3.0%), MODERATE (3.0-5.0%),
- *    and UNSUITABLE (> 5.0% or missing RR stream) quality tiers (`REQ-TRK-072.3`).
- * 3. Exact per-step pacing target increments and countdown timer (`REQ-TRK-072.1`, `REQ-TRK-072.4`).
- * 4. Automated sub-exhaustion early completion detection when live DFA a1 < 0.45 sustainably for >= 60 s (`REQ-TRK-072.5`).
- * 5. Session protocol tagging for downstream zero-bleed evaluation in HrvThresholdEstimator (`REQ-TRK-072.2`, `REQ-TRK-072.6`).
+ * 2. Pre-flight sensor check evaluating RR artifact rate and smoothed-stream detection against
+ *    strict HIGH (<= 3.0%), MODERATE (3.0-5.0%), and UNSUITABLE (> 5.0%, smoothed, or missing RR)
+ *    quality tiers (`REQ-TRK-072.3`, `REQ-STB-059.2`).
+ * 3. Sport-appropriate per-step and continuous ramp pacing progression (`REQ-TRK-072.1`, `REQ-STB-059.1`).
+ * 4. Automated sub-exhaustion early completion detection when live DFA a1 < cutoff for >= 60 s (`REQ-TRK-072.5`).
+ * 5. Off-Main session protocol tagging ordered ahead of stop-tracking dispatch (`REQ-TRK-072.6`, `REQ-STB-059.1`).
  */
 class HrvRampTestViewModel @JvmOverloads constructor(
     application: Application,
     private val banalServiceRepository: BANALServiceRepository = BANALServiceRepository.getInstance(application),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val workoutRepository: WorkoutRepository = WorkoutRepository.getInstance(application),
-    private val tuningPreferencesDataStore: TuningPreferencesDataStore = TuningPreferencesDataStore.getInstance(application)
+    private val tuningPreferencesDataStore: TuningPreferencesDataStore = TuningPreferencesDataStore.getInstance(application),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HrvRampTestUiState())
@@ -73,27 +82,28 @@ class HrvRampTestViewModel @JvmOverloads constructor(
     private var timerJob: Job? = null
     private var telemetryJob: Job? = null
     private var tuningJob: Job? = null
-    private val bufferedBeats = CopyOnWriteArrayList<RrBeatEvent>()
+    private var periodicTaggingJob: Job? = null
+
+    private val beatsLock = Any()
+    private val bufferedBeats = ArrayDeque<RrBeatEvent>(MAX_BUFFERED_BEATS + 1)
+    private val taggingMutex = Mutex()
+    private val tagEpoch = AtomicLong(0L)
 
     var dfaA1ThresholdT2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
         internal set
 
+    @Volatile
     var isWorkoutTagged: Boolean = false
         private set
 
     private val rrBeatListener = RrBeatListener { event ->
-        bufferedBeats.add(event)
-        // Keep trailing 120 beats for rolling pre-flight assessment
-        if (bufferedBeats.size > 180) {
-            bufferedBeats.removeAt(0)
-        }
-        if (_uiState.value.phase == HrvTestPhase.CONFIG) {
-            val rate = _uiState.value.currentArtifactRate ?: calculateBufferedArtifactRate()
-            evaluatePreFlightQuality(
-                artifactRate = rate,
-                hasRrStream = true,
-                isSmoothed = false
-            )
+        val beatsSnapshot = recordBeatAndSnapshot(event)
+        val currentState = _uiState.value
+        if (currentState.phase == HrvTestPhase.CONFIG) {
+            val rate = currentState.currentArtifactRate
+                ?: HrvRampTestStateMachine.calculateBufferedArtifactRate(beatsSnapshot)
+            val isSmoothed = detectSmoothedStream(beatsSnapshot, currentState.currentDfaA1, rate)
+            evaluatePreFlightQuality(artifactRate = rate, hasRrStream = true, isSmoothed = isSmoothed)
         }
     }
 
@@ -142,26 +152,29 @@ class HrvRampTestViewModel @JvmOverloads constructor(
                     }
                 }
 
-                val speedKmh = speedMps?.let { it * 3.6 }
+                val speedKmh = speedMps?.let { MyHelper.mps2userUnit(it, MyUnits.METRIC) }
 
                 _uiState.update { current ->
                     current.copy(
-                        currentHr = hr ?: current.currentHr,
-                        currentPower = power ?: current.currentPower,
-                        currentSpeedKmh = speedKmh ?: current.currentSpeedKmh,
-                        currentDfaA1 = dfaA1 ?: current.currentDfaA1,
-                        currentArtifactRate = artifactRate ?: current.currentArtifactRate
+                        currentHr = hr,
+                        currentPower = power,
+                        currentSpeedMps = speedMps,
+                        currentSpeedKmh = speedKmh,
+                        currentDfaA1 = dfaA1,
+                        currentArtifactRate = artifactRate
                     )
                 }
 
+                if (hr == null && artifactRate == null) {
+                    clearBufferedBeats()
+                }
+
                 if (_uiState.value.phase == HrvTestPhase.CONFIG) {
-                    val hasRr = bufferedBeats.isNotEmpty() || artifactRate != null
-                    val rate = artifactRate ?: calculateBufferedArtifactRate()
-                    evaluatePreFlightQuality(
-                        artifactRate = rate,
-                        hasRrStream = hasRr,
-                        isSmoothed = false
-                    )
+                    val beatsSnapshot = snapshotBufferedBeats()
+                    val hasRr = beatsSnapshot.isNotEmpty() || artifactRate != null
+                    val rate = artifactRate ?: HrvRampTestStateMachine.calculateBufferedArtifactRate(beatsSnapshot)
+                    val isSmoothed = if (hasRr) detectSmoothedStream(beatsSnapshot, dfaA1, rate) else false
+                    evaluatePreFlightQuality(artifactRate = rate, hasRrStream = hasRr, isSmoothed = isSmoothed)
                 }
             }
         }
@@ -174,8 +187,8 @@ class HrvRampTestViewModel @JvmOverloads constructor(
     fun setSport(sport: HrvTestSport) {
         if (_uiState.value.phase != HrvTestPhase.CONFIG) return
         val (starting, increment) = when (sport) {
-            HrvTestSport.CYCLING -> Pair(100.0, 15.0)
-            HrvTestSport.RUNNING -> Pair(8.0, 0.5)
+            HrvTestSport.CYCLING -> Pair(CYCLING_DEFAULT_START_WATTS, CYCLING_DEFAULT_STEP_WATTS)
+            HrvTestSport.RUNNING -> Pair(RUNNING_DEFAULT_START_KMH, RUNNING_DEFAULT_STEP_KMH)
         }
         _uiState.update {
             it.copy(
@@ -200,7 +213,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
 
     fun setStepDurationSec(stepDurationSec: Int) {
         if (_uiState.value.phase != HrvTestPhase.CONFIG) return
-        val clamped = stepDurationSec.coerceAtLeast(180) // 3 min minimum
+        val clamped = stepDurationSec.coerceAtLeast(MIN_STEP_DURATION_SEC)
         _uiState.update {
             it.copy(
                 config = it.config.copy(stepDurationSec = clamped),
@@ -224,6 +237,19 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 config = it.config.copy(stepIncrement = stepIncrement)
+            )
+        }
+    }
+
+    /**
+     * Updates the continuous running ramp slope (`km/h` per min) while in [HrvTestPhase.CONFIG].
+     */
+    fun setRampSlopeKmhPerMin(rampSlopeKmhPerMin: Double) {
+        if (_uiState.value.phase != HrvTestPhase.CONFIG) return
+        val clamped = rampSlopeKmhPerMin.coerceAtLeast(MIN_RUNNING_RAMP_SLOPE_KMH_PER_MIN)
+        _uiState.update {
+            it.copy(
+                config = it.config.copy(rampSlopeKmhPerMin = clamped)
             )
         }
     }
@@ -262,12 +288,13 @@ class HrvRampTestViewModel @JvmOverloads constructor(
                 canStart = false
                 messageResId = R.string.hrv_test_preflight_no_sensor
             }
-            isSmoothed || (artifactRate != null && artifactRate > 5.0) -> {
+            isSmoothed ||
+                (artifactRate != null && artifactRate > HrvRampTestStateMachine.MAX_ACCEPTABLE_ARTIFACT_RATE) -> {
                 tier = SensorQualityTier.UNSUITABLE
                 canStart = false
                 messageResId = R.string.hrv_test_preflight_fail
             }
-            artifactRate != null && artifactRate <= 3.0 -> {
+            artifactRate != null && artifactRate <= HrvRampTestStateMachine.HIGH_QUALITY_ARTIFACT_RATE -> {
                 tier = SensorQualityTier.HIGH
                 canStart = true
                 messageResId = R.string.hrv_test_preflight_pass
@@ -289,72 +316,185 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun calculateBufferedArtifactRate(): Double? {
-        if (bufferedBeats.size < 10) return null
-        val total = bufferedBeats.size
-        val artifacts = bufferedBeats.count { it.artifactFlag != RrBeatEvent.ARTIFACT_NORMAL }
-        return (artifacts.toDouble() / total.toDouble()) * 100.0
+    private fun recordBeatAndSnapshot(event: RrBeatEvent): List<RrBeatEvent> =
+        synchronized(beatsLock) {
+            bufferedBeats.addLast(event)
+            while (bufferedBeats.size > MAX_BUFFERED_BEATS) {
+                bufferedBeats.removeFirst()
+            }
+            bufferedBeats.toList()
+        }
+
+    private fun snapshotBufferedBeats(): List<RrBeatEvent> =
+        synchronized(beatsLock) {
+            bufferedBeats.toList()
+        }
+
+    private fun clearBufferedBeats() {
+        synchronized(beatsLock) {
+            bufferedBeats.clear()
+        }
+    }
+
+    internal fun bufferedBeatCountForTesting(): Int =
+        synchronized(beatsLock) {
+            bufferedBeats.size
+        }
+
+    private fun detectSmoothedStream(
+        beatsSnapshot: List<RrBeatEvent>,
+        dfaA1: Double?,
+        artifactRate: Double?
+    ): Boolean {
+        val serviceStatus = runCatching {
+            banalServiceRepository.resolveHrvDeviceStatus(null).signalQualityStatus
+        }.getOrNull()
+        return when {
+            HrvRampTestStateMachine.isSmoothedStatus(serviceStatus) -> true
+            beatsSnapshot.size < HrvSignalQualityAnalyzer.MIN_BEATS -> false
+            else -> {
+                val localResult = HrvSignalQualityAnalyzer.analyze(
+                    rawRrIntervalsMs = beatsSnapshot.map { it.rrMs },
+                    dfaAlpha1 = dfaA1,
+                    artifactRatePercent = artifactRate,
+                    isOpticalPpi = false
+                )
+                HrvRampTestStateMachine.isSmoothedStatus(localResult.status)
+            }
+        }
     }
 
     // ------------------------------------------------------------------------
     // Protocol Execution & Pacing Guidance (WARMUP / TESTING / COOLDOWN)
     // ------------------------------------------------------------------------
 
-    private fun sendNewLapBroadcast() {
+    private fun dispatchTrackingBroadcast(action: String, requireActiveTracking: Boolean) {
         try {
-            if (TrainingApplication.isTracking()) {
-                val app = getApplication<Application>()
-                val lapIntent = Intent(TrainingApplication.REQUEST_NEW_LAP).apply {
-                    setPackage(app.packageName)
-                }
-                app.sendBroadcast(lapIntent)
-                Log.i("HrvRampTestViewModel", "Broadcasted REQUEST_NEW_LAP for test phase transition")
-            }
-        } catch (e: Exception) {
-            Log.w("HrvRampTestViewModel", "Could not dispatch REQUEST_NEW_LAP", e)
-        }
-    }
-
-    private fun sendStopTrackingBroadcast() {
-        try {
-            if (TrainingApplication.isTracking()) {
-                val app = getApplication<Application>()
-                val stopIntent = Intent(TrainingApplication.REQUEST_STOP_TRACKING).apply {
-                    setPackage(app.packageName)
-                }
-                app.sendBroadcast(stopIntent)
-                Log.i("HrvRampTestViewModel", "Broadcasted REQUEST_STOP_TRACKING on test completion")
-            }
-        } catch (e: Exception) {
-            Log.w("HrvRampTestViewModel", "Could not dispatch REQUEST_STOP_TRACKING", e)
-        }
-    }
-
-    fun tagActiveWorkoutWithProtocol(targetWorkoutId: Long? = null) {
-        val workoutId = targetWorkoutId ?: TrainingApplication.getActiveWorkoutID()
-        if (workoutId > 0) {
-            val currentConfig = _uiState.value.config
-            val app = getApplication<Application>()
-            val workoutTitle = if (currentConfig.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                runCatching { app.getString(R.string.hrv_workout_name_step) }.getOrDefault("HRV Step Test (DFA α1)")
+            val shouldDispatch = if (requireActiveTracking) {
+                TrainingApplication.isTracking()
             } else {
-                runCatching { app.getString(R.string.hrv_workout_name_ramp) }.getOrDefault("HRV Ramp Test (DFA α1)")
+                !TrainingApplication.isTracking()
             }
-            val values = ContentValues().apply {
-                val protocolTag = if (currentConfig.protocolType == HrvTestProtocolType.GUIDED_STEP) "GUIDED_STEP" else "GUIDED_RAMP"
-                put("method", protocolTag)
-                val paramDesc = if (currentConfig.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                    "stepDurationSec=${currentConfig.stepDurationSec},stepIncrement=${currentConfig.stepIncrement}"
-                } else {
-                    "rampSlopeWattsPerMin=${currentConfig.rampSlopeWattsPerMin}"
+            if (shouldDispatch) {
+                val app = getApplication<Application>()
+                val intent = Intent(action).apply {
+                    setPackage(app.packageName)
                 }
-                put("goal", paramDesc)
+                app.sendBroadcast(intent)
+                Log.i(TAG, "Broadcasted $action")
             }
-            workoutRepository.updateWorkoutSummary(workoutId, values)
-            workoutRepository.updateWorkoutName(workoutId, workoutTitle)
-            isWorkoutTagged = true
-            Log.i("HrvRampTestViewModel", "Tagged active workout $workoutId with protocol ${values.getAsString("method")} and name $workoutTitle")
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not dispatch $action", e)
         }
+    }
+
+    private fun sendNewLapBroadcast() =
+        dispatchTrackingBroadcast(TrainingApplication.REQUEST_NEW_LAP, requireActiveTracking = true)
+
+    private fun sendStopTrackingBroadcast() =
+        dispatchTrackingBroadcast(TrainingApplication.REQUEST_STOP_TRACKING, requireActiveTracking = true)
+
+    private fun buildTagPayload(config: HrvRampTestConfig): Pair<String, ContentValues> {
+        val app = getApplication<Application>()
+        val isStep = config.protocolType == HrvTestProtocolType.GUIDED_STEP
+        val workoutTitle = if (isStep) {
+            runCatching { app.getString(R.string.hrv_workout_name_step) }.getOrDefault(DEFAULT_STEP_TITLE)
+        } else {
+            runCatching { app.getString(R.string.hrv_workout_name_ramp) }.getOrDefault(DEFAULT_RAMP_TITLE)
+        }
+        val values = ContentValues().apply {
+            val protocolTag = if (isStep) "GUIDED_STEP" else "GUIDED_RAMP"
+            put("method", protocolTag)
+            val paramDesc = when {
+                isStep -> "stepDurationSec=${config.stepDurationSec},stepIncrement=${config.stepIncrement}"
+                config.sport == HrvTestSport.RUNNING -> "rampSlopeKmhPerMin=${config.rampSlopeKmhPerMin}"
+                else -> "rampSlopeWattsPerMin=${config.rampSlopeWattsPerMin}"
+            }
+            put("goal", paramDesc)
+        }
+        return workoutTitle to values
+    }
+
+    /**
+     * Tags the active workout summary and title with the guided HRV protocol asynchronously on
+     * [ioDispatcher] (`REQ-NFR-018`, `REQ-STB-059.1`).
+     *
+     * @param targetWorkoutId Optional explicit workout ID (defaults to active workout ID).
+     * @param isTerminal When `true`, launches under `ioDispatcher + NonCancellable` awaiting
+     *   [taggingMutex] so final persistence and [onComplete] cannot be aborted by immediate navigation.
+     * @param onComplete Optional callback invoked on [dispatcher] after tagging settles (or immediately
+     *   when no active workout exists).
+     */
+    @JvmOverloads
+    fun tagActiveWorkoutWithProtocol(
+        targetWorkoutId: Long? = null,
+        isTerminal: Boolean = false,
+        onComplete: (() -> Unit)? = null
+    ) {
+        val workoutId = targetWorkoutId ?: TrainingApplication.getActiveWorkoutID()
+        if (workoutId <= 0L) {
+            onComplete?.invoke()
+            return
+        }
+
+        val (workoutTitle, values) = buildTagPayload(_uiState.value.config)
+        val launchedEpoch = tagEpoch.get()
+        if (isTerminal) {
+            launchTerminalWorkoutTag(workoutId, workoutTitle, values, launchedEpoch, onComplete)
+        } else if (!taggingMutex.isLocked) {
+            periodicTaggingJob = viewModelScope.launch(ioDispatcher) {
+                taggingMutex.withLock {
+                    try {
+                        persistWorkoutTag(workoutId, workoutTitle, values, launchedEpoch)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed workout tagging for workout $workoutId", e)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun launchTerminalWorkoutTag(
+        workoutId: Long,
+        workoutTitle: String,
+        values: ContentValues,
+        launchedEpoch: Long,
+        onComplete: (() -> Unit)?
+    ) {
+        viewModelScope.launch(ioDispatcher + NonCancellable) {
+            try {
+                taggingMutex.withLock {
+                    persistWorkoutTag(workoutId, workoutTitle, values, launchedEpoch)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed terminal workout tagging for workout $workoutId", e)
+            } finally {
+                if (onComplete != null) {
+                    withContext(dispatcher + NonCancellable) {
+                        onComplete()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun persistWorkoutTag(
+        workoutId: Long,
+        workoutTitle: String,
+        values: ContentValues,
+        launchedEpoch: Long
+    ) {
+        workoutRepository.updateWorkoutSummary(workoutId, values)
+        workoutRepository.updateWorkoutName(workoutId, workoutTitle)
+        if (tagEpoch.get() == launchedEpoch) {
+            isWorkoutTagged = true
+        }
+        Log.i(
+            TAG,
+            "Tagged active workout $workoutId with protocol ${values.getAsString("method")} and name $workoutTitle"
+        )
     }
 
     fun startProtocol(autoStartTimer: Boolean = true) {
@@ -363,19 +503,8 @@ class HrvRampTestViewModel @JvmOverloads constructor(
             return
         }
 
-        try {
-            if (!TrainingApplication.isTracking()) {
-                val app = getApplication<Application>()
-                val startIntent = Intent(TrainingApplication.REQUEST_START_TRACKING).apply {
-                    setPackage(app.packageName)
-                }
-                app.sendBroadcast(startIntent)
-            }
-        } catch (e: Exception) {
-            Log.w("HrvRampTestViewModel", "Could not dispatch REQUEST_START_TRACKING", e)
-        }
-
-        tagActiveWorkoutWithProtocol()
+        dispatchTrackingBroadcast(TrainingApplication.REQUEST_START_TRACKING, requireActiveTracking = false)
+        tagActiveWorkoutWithProtocol(isTerminal = false)
 
         val hasWarmup = currentState.config.warmupDurationSec > 0
         val nextPhase = if (hasWarmup) HrvTestPhase.WARMUP else HrvTestPhase.TESTING
@@ -405,113 +534,71 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         timerJob?.cancel()
         timerJob = viewModelScope.launch(dispatcher) {
             while (isActive) {
-                delay(1000L)
+                delay(TIMER_TICK_MS)
                 processTick()
+            }
+        }
+    }
+
+    private inline fun updateUiStatePure(
+        transform: (HrvRampTestUiState) -> HrvRampTestUiState
+    ): Pair<HrvRampTestUiState, HrvRampTestUiState> {
+        while (true) {
+            val prev = _uiState.value
+            val next = transform(prev)
+            if (_uiState.compareAndSet(prev, next)) {
+                return prev to next
             }
         }
     }
 
     /**
      * Advances protocol state machine by 1 second. Exposed for deterministic unit testing.
+     * State transitions run inside an explicit pure CAS loop; all side effects execute strictly
+     * once after commit based on the exact `(previousState, newState)` pair (`REQ-STB-059.1`).
      */
     fun processTick(
         injectedDfaA1: Double? = null,
         injectedHr: Int? = null,
         injectedArtifactRate: Double? = null
     ) {
-        if (!isWorkoutTagged) {
-            tagActiveWorkoutWithProtocol()
-        }
-
-        _uiState.update { state ->
-            val dfaA1 = injectedDfaA1 ?: state.currentDfaA1
-            val hr = injectedHr ?: state.currentHr
-            val artifactRate = injectedArtifactRate ?: state.currentArtifactRate
-
-            var currentPhase = state.phase
-            var currentStep = state.currentStepNumber
-            var target = state.targetIntensity
-            var stepElapsed = state.stepElapsedSec + 1
-            var stepRemaining = state.stepRemainingSec - 1
-            val totalElapsed = state.totalElapsedSec + 1
-            var sub45Duration = state.sub45DurationSec
-            var earlyDetected = state.earlyCompletionDetected
-            var completed = state.isCompleted
-
-            when (currentPhase) {
-                HrvTestPhase.WARMUP -> {
-                    if (stepRemaining <= 0) {
-                        currentPhase = HrvTestPhase.TESTING
-                        currentStep = 1
-                        stepElapsed = 0
-                        stepRemaining = state.config.stepDurationSec
-                        target = state.config.startingTarget
-                        sendNewLapBroadcast()
-                    }
-                }
-                HrvTestPhase.TESTING -> {
-                    // 1. Pacing progression
-                    if (state.config.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                        if (stepRemaining <= 0) {
-                            currentStep += 1
-                            target += state.config.stepIncrement
-                            stepElapsed = 0
-                            stepRemaining = state.config.stepDurationSec
-                        }
-                    } else if (state.config.protocolType == HrvTestProtocolType.GUIDED_RAMP) {
-                        target = state.config.startingTarget + (stepElapsed / 60.0) * state.config.rampSlopeWattsPerMin
-                    }
-
-                    // 2. Sub-exhaustion early completion detection (REQ-TRK-072.5 / ATT-7317)
-                    val earlyCutoff = (dfaA1ThresholdT2 - 0.05f).coerceAtLeast(0.25f)
-                    if (dfaA1 != null && dfaA1 < earlyCutoff) {
-                        sub45Duration += 1
-                        if (sub45Duration >= 60) {
-                            earlyDetected = true
-                            currentPhase = HrvTestPhase.EARLY_COMPLETION
-                            timerJob?.cancel()
-                        }
-                    } else {
-                        sub45Duration = 0
-                    }
-                }
-                HrvTestPhase.EARLY_COMPLETION -> {
-                    // Waiting for athlete acknowledgement to transition to cool-down
-                }
-                HrvTestPhase.COOLDOWN -> {
-                    if (stepRemaining <= 0) {
-                        currentPhase = HrvTestPhase.FINISHED
-                        completed = true
-                        timerJob?.cancel()
-                        tagActiveWorkoutWithProtocol()
-                        sendStopTrackingBroadcast()
-                    }
-                }
-                HrvTestPhase.FINISHED, HrvTestPhase.CONFIG -> {
-                    /* No timer progression */
-                }
-            }
-
-            state.copy(
-                phase = currentPhase,
-                currentStepNumber = currentStep,
-                targetIntensity = target,
-                stepElapsedSec = stepElapsed,
-                stepRemainingSec = stepRemaining.coerceAtLeast(0),
-                totalElapsedSec = totalElapsed,
-                currentHr = hr,
-                currentDfaA1 = dfaA1,
-                currentArtifactRate = artifactRate,
-                sub45DurationSec = sub45Duration,
-                earlyCompletionDetected = earlyDetected,
-                isCompleted = completed
+        val (previousState, newState) = updateUiStatePure { state ->
+            HrvRampTestStateMachine.computeNextTickState(
+                state = state,
+                dfaA1ThresholdT2 = dfaA1ThresholdT2,
+                injectedDfaA1 = injectedDfaA1,
+                injectedHr = injectedHr,
+                injectedArtifactRate = injectedArtifactRate
             )
         }
-        syncPolarStreamingLease(_uiState.value.phase)
+
+        val warmupCompleted = previousState.phase == HrvTestPhase.WARMUP &&
+            newState.phase == HrvTestPhase.TESTING
+        val earlyCompleted = previousState.phase == HrvTestPhase.TESTING &&
+            newState.phase == HrvTestPhase.EARLY_COMPLETION
+        val cooldownCompleted = previousState.phase == HrvTestPhase.COOLDOWN &&
+            newState.phase == HrvTestPhase.FINISHED
+
+        if (warmupCompleted) {
+            sendNewLapBroadcast()
+        }
+        if (earlyCompleted) {
+            timerJob?.cancel()
+        }
+        if (cooldownCompleted) {
+            timerJob?.cancel()
+            periodicTaggingJob?.cancel()
+            tagActiveWorkoutWithProtocol(isTerminal = true, onComplete = ::sendStopTrackingBroadcast)
+        } else if (!isWorkoutTagged && HrvRampTestStateMachine.isActivePhase(newState.phase)) {
+            tagActiveWorkoutWithProtocol(isTerminal = false)
+        }
+
+        syncPolarStreamingLease(newState.phase)
     }
 
     fun transitionToCooldown() {
-        val recoveryTarget = (_uiState.value.config.startingTarget * 0.5).coerceAtLeast(0.0)
+        val recoveryTarget = (_uiState.value.config.startingTarget * HrvRampTestStateMachine.COOLDOWN_RECOVERY_FACTOR)
+            .coerceAtLeast(0.0)
         sendNewLapBroadcast()
         _uiState.update {
             it.copy(
@@ -527,8 +614,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
 
     fun finishTest() {
         timerJob?.cancel()
-        tagActiveWorkoutWithProtocol()
-        sendStopTrackingBroadcast()
+        periodicTaggingJob?.cancel()
         _uiState.update {
             it.copy(
                 phase = HrvTestPhase.FINISHED,
@@ -536,13 +622,28 @@ class HrvRampTestViewModel @JvmOverloads constructor(
             )
         }
         syncPolarStreamingLease(HrvTestPhase.FINISHED)
+        tagActiveWorkoutWithProtocol(isTerminal = true, onComplete = ::sendStopTrackingBroadcast)
     }
 
     fun cancelTest() {
+        val wasActivePhase = HrvRampTestStateMachine.isActivePhase(_uiState.value.phase)
+        tagEpoch.incrementAndGet()
         timerJob?.cancel()
+        periodicTaggingJob?.cancel()
+        isWorkoutTagged = false
+        clearBufferedBeats()
+        if (wasActivePhase) {
+            sendStopTrackingBroadcast()
+        }
         _uiState.update {
             it.copy(
                 phase = HrvTestPhase.CONFIG,
+                currentStepNumber = 1,
+                targetIntensity = it.config.startingTarget,
+                stepElapsedSec = 0,
+                stepRemainingSec = it.config.stepDurationSec,
+                totalElapsedSec = 0,
+                sub45DurationSec = 0,
                 isCompleted = false,
                 earlyCompletionDetected = false
             )
@@ -552,7 +653,8 @@ class HrvRampTestViewModel @JvmOverloads constructor(
 
     private fun syncPolarStreamingLease(phase: HrvTestPhase) =
         PolarStreamingLifecycleCoordinator.setConsumerLeaseActive(
-            this, phase != HrvTestPhase.CONFIG && phase != HrvTestPhase.FINISHED
+            this,
+            HrvRampTestStateMachine.isActivePhase(phase)
         )
 
     override fun onCleared() {
@@ -560,7 +662,23 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         PolarStreamingLifecycleCoordinator.releaseConsumerLease(this)
         timerJob?.cancel()
         telemetryJob?.cancel()
+        tuningJob?.cancel()
+        periodicTaggingJob?.cancel()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
         banalServiceRepository.unbindFromBANALService()
+    }
+
+    companion object {
+        private const val TAG = "HrvRampTestViewModel"
+        private const val MAX_BUFFERED_BEATS = 180
+        private const val CYCLING_DEFAULT_START_WATTS = 100.0
+        private const val CYCLING_DEFAULT_STEP_WATTS = 15.0
+        private const val RUNNING_DEFAULT_START_KMH = 8.0
+        private const val RUNNING_DEFAULT_STEP_KMH = 0.5
+        private const val MIN_STEP_DURATION_SEC = 180
+        private const val MIN_RUNNING_RAMP_SLOPE_KMH_PER_MIN = 0.05
+        private const val TIMER_TICK_MS = 1000L
+        private const val DEFAULT_STEP_TITLE = "HRV Step Test (DFA α1)"
+        private const val DEFAULT_RAMP_TITLE = "HRV Ramp Test (DFA α1)"
     }
 }

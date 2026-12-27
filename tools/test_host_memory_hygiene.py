@@ -641,57 +641,63 @@ class TestHostMemoryHygiene(unittest.TestCase):
         def _invoke_real_jira_cli(cmd, **kwargs):
             spec = importlib.util.spec_from_file_location("jira_util_cli_test_mod", jira_util_path)
             mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            try:
+                spec.loader.exec_module(mod)
 
-            def fake_search(jql, role="agent1"):
-                captured_calls.append(("search", (jql,), {"role": role}))
-                for k in open_tickets:
-                    print(f"{k}: [Verbesserung] Alert [Zu erledigen]")
+                def fake_search(jql, role="agent1"):
+                    captured_calls.append(("search", (jql,), {"role": role}))
+                    for k in open_tickets:
+                        print(f"{k}: [Verbesserung] Alert [Zu erledigen]")
 
-            def fake_create(summary, description, issuetype_id="10007", parent_key=None, role="agent1", **kw):
-                captured_calls.append(("create_issue", (summary, description, issuetype_id, parent_key), {"role": role, **kw}))
-                open_tickets.append("ATT-10999")
-                print("Issue ATT-10999 created.")
-                return "ATT-10999"
+                def fake_create(summary, description, issuetype_id="10007", parent_key=None, role="agent1", **kw):
+                    captured_calls.append(("create_issue", (summary, description, issuetype_id, parent_key), {"role": role, **kw}))
+                    open_tickets.append("ATT-10999")
+                    print("Issue ATT-10999 created.")
+                    return "ATT-10999"
 
-            def fake_assign(issue_key, target, role="agent1"):
-                captured_calls.append(("assign_issue", (issue_key, target), {"role": role}))
-                print(f"Assigned {issue_key} to {target}.")
+                def fake_assign(issue_key, target, role="agent1"):
+                    captured_calls.append(("assign_issue", (issue_key, target), {"role": role}))
+                    print(f"Assigned {issue_key} to {target}.")
 
-            def fake_comment(issue_key, text, role="agent1"):
-                captured_calls.append(("add_comment", (issue_key, text), {"role": role}))
-                print(f"Comment added to {issue_key}.")
+                def fake_comment(issue_key, text, role="agent1"):
+                    captured_calls.append(("add_comment", (issue_key, text), {"role": role}))
+                    print(f"Comment added to {issue_key}.")
 
-            def fake_rank_top(issue_key, role="agent1"):
-                captured_calls.append(("rank_at_top_of_backlog", (issue_key,), {"role": role}))
-                print(f"Ranked {issue_key} at the top of the backlog.")
+                def fake_rank_top(issue_key, role="agent1"):
+                    captured_calls.append(("rank_at_top_of_backlog", (issue_key,), {"role": role}))
+                    print(f"Ranked {issue_key} at the top of the backlog.")
 
-            mod.get_config = lambda role=None, strip_other_roles=True: {
-                "JIRA_URL": "https://example.invalid",
-                "JIRA_COORDINATOR_USER": "coord",
-                "JIRA_COORDINATOR_TOKEN": "tok",
-            }
-            mod.search_issues = fake_search
-            mod.create_issue = fake_create
-            mod.assign_issue = fake_assign
-            mod.add_comment = fake_comment
-            mod.rank_at_top_of_backlog = fake_rank_top
+                mod.get_config = lambda role=None, strip_other_roles=True: {
+                    "JIRA_URL": "https://example.invalid",
+                    "JIRA_COORDINATOR_USER": "coord",
+                    "JIRA_COORDINATOR_TOKEN": "tok",
+                }
+                mod.search_issues = fake_search
+                mod.create_issue = fake_create
+                mod.assign_issue = fake_assign
+                mod.add_comment = fake_comment
+                mod.rank_at_top_of_backlog = fake_rank_top
 
-            stdout_buf = io.StringIO()
-            stderr_buf = io.StringIO()
-            rc = 0
-            mod.__name__ = "__main__"
-            with patch.object(sys, "argv", [jira_util_path] + list(cmd[2:])), patch("sys.stdout", stdout_buf), patch("sys.stderr", stderr_buf):
-                try:
-                    exec(main_code_obj, mod.__dict__)
-                except SystemExit as exc:
-                    rc = exc.code if isinstance(exc.code, int) else 1
+                stdout_buf = io.StringIO()
+                stderr_buf = io.StringIO()
+                rc = 0
+                mod.__name__ = "__main__"
+                with patch.object(sys, "argv", [jira_util_path] + list(cmd[2:])), patch("sys.stdout", stdout_buf), patch("sys.stderr", stderr_buf):
+                    try:
+                        exec(main_code_obj, mod.__dict__)
+                    except SystemExit as exc:
+                        rc = exc.code if isinstance(exc.code, int) else 1
 
-            res = MagicMock()
-            res.returncode = rc
-            res.stdout = stdout_buf.getvalue()
-            res.stderr = stderr_buf.getvalue()
-            return res
+                res = MagicMock()
+                res.returncode = rc
+                res.stdout = stdout_buf.getvalue()
+                res.stderr = stderr_buf.getvalue()
+                return res
+            finally:
+                for diag_name in ("_jira.diagnostics", "tools._jira.diagnostics"):
+                    diag_mod = sys.modules.get(diag_name)
+                    if diag_mod is not None and hasattr(diag_mod, "unregister_facade"):
+                        diag_mod.unregister_facade(mod.__dict__)
 
         # 1. Create path: real jira_util.py parser must extract labels, parent, type, tier, top, and summary/desc
         note_create = hygiene.notify_po_jira_ticket(

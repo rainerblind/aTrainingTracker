@@ -12,6 +12,7 @@ package com.atrainingtracker.trainingtracker.ui.map
 
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.MyUnits
+import java.util.Locale
 
 /**
  * Pure mathematical engine encapsulating visible window calculations, coordinate transformations,
@@ -22,6 +23,68 @@ object ElevationProfileZoomMath {
     const val MIN_ZOOM = 1.0f
     const val MAX_ZOOM = 10.0f
     const val MIN_TRACK_DIST_FOR_ZOOM = 10.0 // meters
+
+    private const val DEFAULT_CENTROID_RATIO = 0.5
+    private const val HALF_DIVISOR = 2f
+    private const val FIXED_HEIGHT_MIN_TOP_PADDING_DP = 8f
+
+    private const val METRIC_DIST_TIER_1 = 50_000.0
+    private const val METRIC_DIST_TIER_2 = 20_000.0
+    private const val METRIC_DIST_TIER_3 = 10_000.0
+    private const val METRIC_DIST_TIER_4 = 5_000.0
+    private const val METRIC_DIST_TIER_5 = 2_000.0
+    private const val METRIC_DIST_TIER_6 = 800.0
+    private const val METRIC_DIST_TIER_7 = 300.0
+    private const val METRIC_DIST_TIER_8 = 150.0
+
+    private const val METRIC_STEP_10KM = 10_000f
+    private const val METRIC_STEP_5KM = 5_000f
+    private const val METRIC_STEP_2KM = 2_000f
+    private const val METRIC_STEP_1KM = 1_000f
+    private const val METRIC_STEP_500M = 500f
+    private const val METRIC_STEP_250M = 250f
+    private const val METRIC_STEP_100M = 100f
+    private const val METRIC_STEP_50M = 50f
+    private const val METRIC_STEP_25M = 25f
+
+    private const val IMPERIAL_MILES_TIER_1 = 30.0
+    private const val IMPERIAL_MILES_TIER_2 = 10.0
+    private const val IMPERIAL_MILES_TIER_3 = 3.0
+    private const val IMPERIAL_MILES_TIER_4 = 1.0
+    private const val IMPERIAL_MILES_TIER_5 = 0.5
+    private const val IMPERIAL_MILES_TIER_6 = 0.2
+
+    private const val IMPERIAL_STEP_5MI = 5f
+    private const val IMPERIAL_STEP_2MI = 2f
+    private const val IMPERIAL_STEP_1MI = 1f
+    private const val IMPERIAL_STEP_HALF_MI = 0.5f
+    private const val IMPERIAL_STEP_QUARTER_MI = 0.25f
+    private const val IMPERIAL_STEP_TENTH_MI = 0.1f
+    private const val IMPERIAL_STEP_TWENTIETH_MI = 0.05f
+
+    private val METRIC_STEP_LADDER_METERS = doubleArrayOf(
+        25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0, 50_000.0
+    )
+    private val IMPERIAL_STEP_LADDER_MILES = doubleArrayOf(
+        0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0
+    )
+
+    private const val TIME_TIER_4H_SEC = 14_400.0
+    private const val TIME_TIER_2H_SEC = 7_200.0
+    private const val TIME_TIER_1H_SEC = 3_600.0
+    private const val TIME_TIER_30M_SEC = 1_800.0
+    private const val TIME_TIER_10M_SEC = 600.0
+    private const val TIME_TIER_4M_SEC = 240.0
+
+    private const val TIME_STEP_1H_SEC = 3_600L
+    private const val TIME_STEP_30M_SEC = 1_800L
+    private const val TIME_STEP_15M_SEC = 900L
+    private const val TIME_STEP_5M_SEC = 300L
+    private const val TIME_STEP_2M_SEC = 120L
+    private const val TIME_STEP_1M_SEC = 60L
+    private const val TIME_STEP_30S_SEC = 30L
+    private const val SECONDS_PER_HOUR = 3_600L
+    private const val SECONDS_PER_MINUTE = 60L
 
     /**
      * Calculates the horizontal distance span displayed within the viewport.
@@ -82,7 +145,13 @@ object ElevationProfileZoomMath {
     /**
      * Maps a pixel X coordinate on canvas back to absolute route distance in meters.
      */
-    fun canvasXToDistance(canvasX: Float, startDist: Double, visibleDist: Double, canvasWidth: Float, totalDist: Double = startDist + visibleDist): Double {
+    fun canvasXToDistance(
+        canvasX: Float,
+        startDist: Double,
+        visibleDist: Double,
+        canvasWidth: Float,
+        totalDist: Double = startDist + visibleDist
+    ): Double {
         val safeStart = if (startDist.isFinite()) startDist.coerceAtLeast(0.0) else 0.0
         val safeVisible = if (visibleDist.isFinite()) visibleDist.coerceAtLeast(0.0) else 0.0
         val endDist = safeStart + safeVisible
@@ -112,7 +181,7 @@ object ElevationProfileZoomMath {
         val centroidRatio = if (canvasWidth.isFinite() && canvasWidth > 0f && centroidX.isFinite()) {
             (centroidX / canvasWidth).toDouble().coerceIn(0.0, 1.0)
         } else {
-            0.5
+            DEFAULT_CENTROID_RATIO
         }
         val centroidDist = safeStart + centroidRatio * currentVisible
         val newVisible = calculateVisibleDistance(totalDist, newZoom)
@@ -127,26 +196,26 @@ object ElevationProfileZoomMath {
     fun calculateAdaptiveDistanceStep(visibleDist: Double, unit: MyUnits): Float {
         return if (unit == MyUnits.METRIC) {
             when {
-                visibleDist > 50_000 -> 10_000f
-                visibleDist > 20_000 -> 5_000f
-                visibleDist > 10_000 -> 2_000f
-                visibleDist > 5_000 -> 1_000f
-                visibleDist > 2_000 -> 500f
-                visibleDist > 800 -> 250f
-                visibleDist > 300 -> 100f
-                visibleDist > 150 -> 50f
-                else -> 25f
+                visibleDist > METRIC_DIST_TIER_1 -> METRIC_STEP_10KM
+                visibleDist > METRIC_DIST_TIER_2 -> METRIC_STEP_5KM
+                visibleDist > METRIC_DIST_TIER_3 -> METRIC_STEP_2KM
+                visibleDist > METRIC_DIST_TIER_4 -> METRIC_STEP_1KM
+                visibleDist > METRIC_DIST_TIER_5 -> METRIC_STEP_500M
+                visibleDist > METRIC_DIST_TIER_6 -> METRIC_STEP_250M
+                visibleDist > METRIC_DIST_TIER_7 -> METRIC_STEP_100M
+                visibleDist > METRIC_DIST_TIER_8 -> METRIC_STEP_50M
+                else -> METRIC_STEP_25M
             }
         } else {
             val visibleMiles = visibleDist / BANALService.METER_PER_MILE
             val mileStep = when {
-                visibleMiles > 30 -> 5f
-                visibleMiles > 10 -> 2f
-                visibleMiles > 3 -> 1f
-                visibleMiles > 1 -> 0.5f
-                visibleMiles > 0.5 -> 0.25f
-                visibleMiles > 0.2 -> 0.1f
-                else -> 0.05f
+                visibleMiles > IMPERIAL_MILES_TIER_1 -> IMPERIAL_STEP_5MI
+                visibleMiles > IMPERIAL_MILES_TIER_2 -> IMPERIAL_STEP_2MI
+                visibleMiles > IMPERIAL_MILES_TIER_3 -> IMPERIAL_STEP_1MI
+                visibleMiles > IMPERIAL_MILES_TIER_4 -> IMPERIAL_STEP_HALF_MI
+                visibleMiles > IMPERIAL_MILES_TIER_5 -> IMPERIAL_STEP_QUARTER_MI
+                visibleMiles > IMPERIAL_MILES_TIER_6 -> IMPERIAL_STEP_TENTH_MI
+                else -> IMPERIAL_STEP_TWENTIETH_MI
             }
             (mileStep * BANALService.METER_PER_MILE).toFloat()
         }
@@ -165,21 +234,22 @@ object ElevationProfileZoomMath {
         minTickPitchPx: Float
     ): Double {
         val baseStep = calculateAdaptiveDistanceStep(visibleDist, unit).toDouble()
-        if (visibleDist <= 0.0 || plotWidthPx <= 0f || minTickPitchPx <= 0f) return baseStep
-        if ((baseStep / visibleDist) * plotWidthPx >= minTickPitchPx) return baseStep
+        val hasValidPlot = visibleDist > 0.0 && plotWidthPx > 0f && minTickPitchPx > 0f
+        if (!hasValidPlot || (baseStep / visibleDist) * plotWidthPx >= minTickPitchPx) {
+            return baseStep
+        }
 
         val ladderMeters = if (unit == MyUnits.METRIC) {
-            doubleArrayOf(25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0, 50_000.0)
+            METRIC_STEP_LADDER_METERS
         } else {
-            val mi = BANALService.METER_PER_MILE
-            doubleArrayOf(0.05 * mi, 0.1 * mi, 0.25 * mi, 0.5 * mi, 1.0 * mi, 2.0 * mi, 5.0 * mi, 10.0 * mi, 25.0 * mi)
-        }
-        for (candidate in ladderMeters) {
-            if (candidate >= baseStep && (candidate / visibleDist) * plotWidthPx >= minTickPitchPx) {
-                return candidate
+            DoubleArray(IMPERIAL_STEP_LADDER_MILES.size) { idx ->
+                IMPERIAL_STEP_LADDER_MILES[idx] * BANALService.METER_PER_MILE
             }
         }
-        return ladderMeters.last().coerceAtLeast(baseStep)
+        val matched = ladderMeters.firstOrNull { candidate ->
+            candidate >= baseStep && (candidate / visibleDist) * plotWidthPx >= minTickPitchPx
+        }
+        return matched ?: ladderMeters.last().coerceAtLeast(baseStep)
     }
 
     /**
@@ -206,14 +276,6 @@ object ElevationProfileZoomMath {
      * (against bottom minimum altitude label at [canvasHeight] and top maximum altitude label at [maxLabelBaselineY])
      * and minimum spacing from the previously rendered intermediate tick ([lastY]).
      * (REQ-UI-494.1 / ATT-5845)
-     *
-     * @param y Raw tick line Y-coordinate
-     * @param canvasHeight Total plot canvas height
-     * @param maxLabelBaselineY Baseline Y-coordinate of the top maximum altitude label
-     * @param lastY Y-coordinate of the previously rendered intermediate tick line (or negative initial value)
-     * @param textSize Text size of intermediate label paint
-     * @param clearanceMultiplier Multiplier applied to [textSize] (default 1.35f)
-     * @param baselineOffset Downward offset applied from [y] to draw baseline (default 10f)
      */
     fun shouldRenderYTickLabel(
         y: Float,
@@ -232,20 +294,19 @@ object ElevationProfileZoomMath {
         return bottomClearance && topClearance && spacingClearance
     }
 
-
     /**
      * Determines an adaptive time tick interval in seconds based on visible time span in seconds.
      * (REQ-UI-201 / ATT-1391)
      */
     fun calculateAdaptiveTimeStep(visibleTimeSec: Double): Long {
         return when {
-            visibleTimeSec > 14400 -> 3600L // > 4h: 1h ticks
-            visibleTimeSec > 7200 -> 1800L  // > 2h: 30m ticks
-            visibleTimeSec > 3600 -> 900L   // > 1h: 15m ticks
-            visibleTimeSec > 1800 -> 300L   // > 30m: 5m ticks
-            visibleTimeSec > 600 -> 120L    // > 10m: 2m ticks
-            visibleTimeSec > 240 -> 60L     // > 4m: 1m ticks
-            else -> 30L                     // <= 4m: 30s ticks
+            visibleTimeSec > TIME_TIER_4H_SEC -> TIME_STEP_1H_SEC
+            visibleTimeSec > TIME_TIER_2H_SEC -> TIME_STEP_30M_SEC
+            visibleTimeSec > TIME_TIER_1H_SEC -> TIME_STEP_15M_SEC
+            visibleTimeSec > TIME_TIER_30M_SEC -> TIME_STEP_5M_SEC
+            visibleTimeSec > TIME_TIER_10M_SEC -> TIME_STEP_2M_SEC
+            visibleTimeSec > TIME_TIER_4M_SEC -> TIME_STEP_1M_SEC
+            else -> TIME_STEP_30S_SEC
         }
     }
 
@@ -255,13 +316,13 @@ object ElevationProfileZoomMath {
      */
     fun formatTimeTick(seconds: Long): String {
         val s = seconds.coerceAtLeast(0L)
-        val hours = s / 3600
-        val minutes = (s % 3600) / 60
-        val secs = s % 60
+        val hours = s / SECONDS_PER_HOUR
+        val minutes = (s % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
+        val secs = s % SECONDS_PER_MINUTE
         return if (hours > 0) {
-            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, secs)
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, secs)
         } else {
-            String.format(java.util.Locale.US, "%d:%02d", minutes, secs)
+            String.format(Locale.US, "%d:%02d", minutes, secs)
         }
     }
 
@@ -276,12 +337,6 @@ object ElevationProfileZoomMath {
     /**
      * Calculates the dynamic vertical clearance required above summit peaks to render
      * climb category marker badges without clipping (REQ-UI-274, TST-UI-322).
-     *
-     * @param badgeTextSizeDp Rendered badge font size in Dp (dynamically scaled via LocalDensity)
-     * @param pillPaddingVDp Total vertical padding inside the pill (default 4dp: 2dp top + 2dp bottom)
-     * @param stemLengthDp Vertical length of the pin stem connecting summit to pill (8dp)
-     * @param safetyMarginDp Protective boundary clearance between badge top and container ceiling (2dp)
-     * @return Minimum vertical top clearance in Dp
      */
     fun calculateRequiredClimbTopClearance(
         badgeTextSizeDp: Float,
@@ -293,13 +348,6 @@ object ElevationProfileZoomMath {
     /**
      * Calculates the effective top padding for [ElevationProfile], preserving container height stability
      * and guaranteeing a minimum viable chart plotting height under constrained containers (REQ-UI-274).
-     *
-     * Under ASPICE invariant preservation:
-     * - Detail views (showZoomControls = true): baseTopPadding (44dp) exceeds required clearance, so 0dp overhead.
-     * - Compact views without climbs: baseTopPadding (16dp) is preserved with 0dp overhead.
-     * - Compact views with climbs: expands to at least [requiredClearanceDp] (24dp at 1.0x font scale).
-     * - Fixed-height views: container clamped to fixedHeight; reserves at least [minChartHeightDp] (32dp)
-     *   for elevation plotting while allocating available headroom up to [requiredClearanceDp].
      */
     fun calculateEffectiveTopPadding(
         fixedHeightDp: Float?,
@@ -312,10 +360,11 @@ object ElevationProfileZoomMath {
     ): Float {
         return if (fixedHeightDp != null) {
             if (!isTimeDomain && hasClimbs) {
-                val maxAllowedTop = (fixedHeightDp - bottomPaddingDp - minChartHeightDp).coerceAtLeast(8f)
-                requiredClearanceDp.coerceIn(8f, maxAllowedTop)
+                val maxAllowedTop = (fixedHeightDp - bottomPaddingDp - minChartHeightDp)
+                    .coerceAtLeast(FIXED_HEIGHT_MIN_TOP_PADDING_DP)
+                requiredClearanceDp.coerceIn(FIXED_HEIGHT_MIN_TOP_PADDING_DP, maxAllowedTop)
             } else {
-                8f
+                FIXED_HEIGHT_MIN_TOP_PADDING_DP
             }
         } else {
             val overhead = if (!isTimeDomain && hasClimbs) {
@@ -329,10 +378,6 @@ object ElevationProfileZoomMath {
 
     /**
      * Calculates boundary ceiling clamping for climb category badge pill tops (REQ-UI-274).
-     *
-     * Ensures that even when a climb summit reaches the maximum route elevation (Canvas Y = 0f),
-     * the badge top in Composable Box coordinates satisfies y_box >= safetyMarginPx (2dp),
-     * preventing surface boundary clipping.
      */
     fun calculateClampedPillTop(
         unconstrainedPillTop: Float,
@@ -345,10 +390,6 @@ object ElevationProfileZoomMath {
 
     /**
      * Enforces symmetric horizontal safety margins on climb badge pills (REQ-UI-274).
-     *
-     * Symmetrically clamps pill X coordinate within [safetyMarginPx, canvasWidthPx - pillWidthPx - safetyMarginPx].
-     * Because the margin is applied symmetrically to both left (X=0) and right (X=width) boundaries,
-     * this guarantees zero horizontal clipping in both LTR and RTL rendering environments.
      */
     fun calculateClampedPillLeft(
         summitXPx: Float,
@@ -357,7 +398,6 @@ object ElevationProfileZoomMath {
         safetyMarginPx: Float = 2f
     ): Float {
         val maxLeft = (canvasWidthPx - pillWidthPx - safetyMarginPx).coerceAtLeast(safetyMarginPx)
-        return (summitXPx - pillWidthPx / 2f).coerceIn(safetyMarginPx, maxLeft)
+        return (summitXPx - pillWidthPx / HALF_DIVISOR).coerceIn(safetyMarginPx, maxLeft)
     }
 }
-

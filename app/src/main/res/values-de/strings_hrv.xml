@@ -258,6 +258,7 @@
     <string name="hrv_test_con_step_3min">Kürzere Einschwingzeit (60 s) vor dem 120-s-Messfenster als beim 4-Min.-Protokoll.</string>
     <string name="hrv_test_pro_ramp">Kürzere Gesamtdauer (ca. 20–25 Min.) und fließender Belastungsübergang ohne Stufensprünge.</string>
     <string name="hrv_test_con_ramp">Die Herzfrequenz/HRV hinkt der Leistung um ca. 45 s hinterher (Mean Response Time) und wird rechnerisch korrigiert (–11 W bei +15 W/Min.).</string>
+    <string name="hrv_test_con_ramp_running">Die Herzfrequenz/HRV hinkt Tempowechseln um ca. 45 s hinterher (Mean Response Time) und wird rechnerisch für die Rampensteigung korrigiert.</string>
 
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Trainingszonen-Vergleich</string>
@@ -520,4 +521,12 @@
     <string name="hrv_value_placeholder_bpm">-- bpm</string>
     <string name="wellness_axis_hours_int_fmt">%1$dh</string>
     <string name="wellness_axis_hours_decimal_fmt">%1$.1fh</string>
+
+    <!-- Guided DFA α1 Threshold Test Finished & Abort Confirmation (ATT-10263 / REQ-STB-059) -->
+    <string name="hrv_test_finished_title">Test abgeschlossen</string>
+    <string name="hrv_test_btn_done">Fertig</string>
+    <string name="hrv_test_exit_confirm_title">Aktiven Test abbrechen?</string>
+    <string name="hrv_test_exit_confirm_message">Wenn du jetzt zurückgehst, wird der geführte Test abgebrochen und die aktive Aufzeichnung beendet.</string>
+    <string name="hrv_test_exit_confirm_abort">Test abbrechen</string>
+    <string name="hrv_test_exit_confirm_stay">Fortsetzen</string>
 </resources>

@@ -64,7 +64,8 @@ enum class SensorQualityTier {
  * @param stepDurationSec Duration per step in [HrvTestProtocolType.GUIDED_STEP] (default 240 s / 4 min; 180 s min).
  * @param startingTarget Initial target intensity (e.g. 100 W for cycling, 8.0 km/h for running).
  * @param stepIncrement Target intensity increment per step (e.g. +15 W / +20 W; +0.5 km/h).
- * @param rampSlopeWattsPerMin Slope for continuous ramp in W/min (default +15 W/min, tagging tau_MRT = 45 s).
+ * @param rampSlopeWattsPerMin Slope for continuous cycling ramp in W/min (default +15 W/min, tagging tau_MRT = 45 s).
+ * @param rampSlopeKmhPerMin Slope for continuous running ramp in km/h per min (default +0.25 km/h/min).
  * @param cooldownDurationSec Cool-down duration after threshold capture (default 300 s / 5 min).
  */
 data class HrvRampTestConfig(
@@ -75,8 +76,22 @@ data class HrvRampTestConfig(
     val startingTarget: Double = 100.0,
     val stepIncrement: Double = 15.0,
     val rampSlopeWattsPerMin: Double = 15.0,
+    val rampSlopeKmhPerMin: Double = DEFAULT_RUNNING_RAMP_SLOPE_KMH_PER_MIN,
     val cooldownDurationSec: Int = 300
-)
+) {
+    /**
+     * Returns the sport-appropriate continuous ramp slope per minute (`W/min` for cycling,
+     * `km/h/min` for running) per `REQ-STB-059.1` and `REQ-TRK-072.1`.
+     */
+    fun effectiveRampSlopePerMin(): Double = when (sport) {
+        HrvTestSport.CYCLING -> rampSlopeWattsPerMin
+        HrvTestSport.RUNNING -> rampSlopeKmhPerMin
+    }
+
+    companion object {
+        const val DEFAULT_RUNNING_RAMP_SLOPE_KMH_PER_MIN: Double = 0.25
+    }
+}
 
 /**
  * Reactive UI state container for the guided DFA a1 protocol screen (`REQ-TRK-072`).
@@ -95,6 +110,7 @@ data class HrvRampTestUiState(
     val totalElapsedSec: Int = 0,
     val currentHr: Int? = null,
     val currentPower: Double? = null,
+    val currentSpeedMps: Double? = null,
     val currentSpeedKmh: Double? = null,
     val currentDfaA1: Double? = null,
     val currentArtifactRate: Double? = null,

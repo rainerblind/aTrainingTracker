@@ -124,7 +124,12 @@ object WorkoutClusterTrendMath {
         paceFormatter: PaceFormatter = PaceFormatter()
     ): ClusterTrendSeries {
         val validWorkouts = workouts
-            .filter { it.activeTimeSec > 0 && it.avgSpeedMps > 0.0 }
+            .filter { w ->
+                w.activeTimeSec > 0 &&
+                    w.avgSpeedMps.isFinite() &&
+                    w.avgSpeedMps > 0.0 &&
+                    (1.0 / w.avgSpeedMps).isFinite()
+            }
             .sortedBy { it.startTimeS }
 
         val isPace = clusterSportType == BSportType.RUN
@@ -147,9 +152,9 @@ object WorkoutClusterTrendMath {
         val prWorkout = validWorkouts.minByOrNull { it.activeTimeSec }
         val prWorkoutId = prWorkout?.id
 
-        val avgDuration = validWorkouts.map { it.activeTimeSec }.average()
-        val avgSpeed = validWorkouts.map { it.avgSpeedMps }.average()
-        val avgPace = validWorkouts.map { 1.0 / it.avgSpeedMps }.average()
+        val avgDuration = finiteSafeMean(validWorkouts.map { it.activeTimeSec.toDouble() })
+        val avgSpeed = finiteSafeMean(validWorkouts.map { it.avgSpeedMps })
+        val avgPace = finiteSafeMean(validWorkouts.map { 1.0 / it.avgSpeedMps })
 
         val (scaleMin, scaleMax, hasFencing) = when (metricMode) {
             ClusterTrendMetricMode.DURATION -> {
@@ -175,22 +180,19 @@ object WorkoutClusterTrendMath {
                 ClusterTrendMetricMode.DURATION -> {
                     val d = w.activeTimeSec.toDouble()
                     val isOutlier = hasFencing && (d < scaleMin || d > scaleMax)
-                    val y = if (scaleMax == scaleMin) 0.5f
-                    else ((scaleMax - d) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
+                    val y = normalizeInverted(d, scaleMin, scaleMax)
                     y to isOutlier
                 }
                 ClusterTrendMetricMode.SPEED_OR_PACE -> {
                     if (isPace) {
                         val pace = 1.0 / w.avgSpeedMps
                         val isOutlier = hasFencing && (pace < scaleMin || pace > scaleMax)
-                        val y = if (scaleMax == scaleMin) 0.5f
-                        else ((scaleMax - pace) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
+                        val y = normalizeInverted(pace, scaleMin, scaleMax)
                         y to isOutlier
                     } else {
                         val speed = w.avgSpeedMps
                         val isOutlier = hasFencing && (speed < scaleMin || speed > scaleMax)
-                        val y = if (scaleMax == scaleMin) 0.5f
-                        else ((speed - scaleMin) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
+                        val y = normalizeDirect(speed, scaleMin, scaleMax)
                         y to isOutlier
                     }
                 }
@@ -219,18 +221,16 @@ object WorkoutClusterTrendMath {
 
         val (avgNormY, formattedAvg) = when (metricMode) {
             ClusterTrendMetricMode.DURATION -> {
-                val avgY = if (scaleMax == scaleMin) 0.5f
-                else ((scaleMax - avgDuration) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
-                avgY to timeFormatter.format(avgDuration.toLong())
+                val avgY = normalizeInverted(avgDuration, scaleMin, scaleMax)
+                val safeAvgSec = if (avgDuration.isFinite()) avgDuration.toLong() else 0L
+                avgY to timeFormatter.format(safeAvgSec)
             }
             ClusterTrendMetricMode.SPEED_OR_PACE -> {
                 if (isPace) {
-                    val avgY = if (maxOf(scaleMin, scaleMax) == minOf(scaleMin, scaleMax)) 0.5f
-                    else ((scaleMax - avgPace) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
+                    val avgY = normalizeInverted(avgPace, scaleMin, scaleMax)
                     avgY to paceFormatter.format_with_units(avgPace)
                 } else {
-                    val avgY = if (scaleMax == scaleMin) 0.5f
-                    else ((avgSpeed - scaleMin) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
+                    val avgY = normalizeDirect(avgSpeed, scaleMin, scaleMax)
                     avgY to speedFormatter.format_with_units(avgSpeed)
                 }
             }
@@ -332,6 +332,76 @@ object WorkoutClusterTrendMath {
      * In Android Canvas coordinate space, Y = 0 is top and Y = heightPx is bottom.
      * Since normalizedY = 1f is best/highest, the rendered Y position is (1f - normalizedY) * heightPx.
      */
+    private fun finiteSafeMean(values: List<Double>): Double {
+        if (values.isEmpty()) return 0.0
+        var mean = 0.0
+        var count = 0
+        for (value in values) {
+            if (!value.isFinite()) continue
+            count++
+            val delta = value - mean
+            val next = if (delta.isFinite()) {
+                mean + delta / count
+            } else {
+                mean * ((count - 1).toDouble() / count) + value / count
+            }
+            if (next.isFinite()) {
+                mean = next
+            }
+        }
+        return if (count > 0 && mean.isFinite()) mean else values.firstOrNull { it.isFinite() } ?: 0.0
+    }
+
+    private fun hasFinitePositiveSpan(scaleMin: Double, scaleMax: Double, span: Double): Boolean {
+        val boundsFinite = scaleMin.isFinite() && scaleMax.isFinite()
+        return boundsFinite && span.isFinite() && span > 0.0
+    }
+
+    private fun normalizeDirect(value: Double, scaleMin: Double, scaleMax: Double): Float {
+        val span = scaleMax - scaleMin
+        if (!value.isFinite() || !hasFinitePositiveSpan(scaleMin, scaleMax, span)) {
+            return 0.5f
+        }
+        val ratio = ((value - scaleMin) / span).toFloat()
+        return if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0.5f
+    }
+
+    private fun normalizeInverted(value: Double, scaleMin: Double, scaleMax: Double): Float {
+        val span = scaleMax - scaleMin
+        if (!value.isFinite() || !hasFinitePositiveSpan(scaleMin, scaleMax, span)) {
+            return 0.5f
+        }
+        val ratio = ((scaleMax - value) / span).toFloat()
+        return if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0.5f
+    }
+
+    private fun areFindNearestInputsValid(
+        touchX: Float,
+        touchY: Float,
+        widthPx: Float,
+        heightPx: Float,
+        maxDistancePx: Float
+    ): Boolean {
+        val touchValid = touchX.isFinite() && touchY.isFinite()
+        val viewportValid = widthPx.isFinite() && heightPx.isFinite() && widthPx > 0f
+        val thresholdValid = heightPx > 0f && maxDistancePx.isFinite() && maxDistancePx >= 0f
+        return touchValid && viewportValid && thresholdValid
+    }
+
+    private fun computePointDistancePx(
+        point: ClusterTrendDataPoint,
+        touchX: Float,
+        touchY: Float,
+        widthPx: Float,
+        heightPx: Float
+    ): Float? {
+        if (!point.normalizedX.isFinite() || !point.normalizedY.isFinite()) return null
+        val px = point.normalizedX * widthPx
+        val py = (1f - point.normalizedY) * heightPx
+        val dist = hypot((touchX - px).toDouble(), (touchY - py).toDouble()).toFloat()
+        return dist.takeIf { it.isFinite() }
+    }
+
     fun findNearestPoint(
         points: List<ClusterTrendDataPoint>,
         touchX: Float,
@@ -340,15 +410,15 @@ object WorkoutClusterTrendMath {
         heightPx: Float,
         maxDistancePx: Float
     ): ClusterTrendDataPoint? {
-        if (points.isEmpty() || widthPx <= 0f || heightPx <= 0f) return null
+        if (points.isEmpty() || !areFindNearestInputsValid(touchX, touchY, widthPx, heightPx, maxDistancePx)) {
+            return null
+        }
 
         var bestPoint: ClusterTrendDataPoint? = null
         var bestDist = Float.MAX_VALUE
 
         for (p in points) {
-            val px = p.normalizedX * widthPx
-            val py = (1f - p.normalizedY) * heightPx
-            val dist = hypot((touchX - px).toDouble(), (touchY - py).toDouble()).toFloat()
+            val dist = computePointDistancePx(p, touchX, touchY, widthPx, heightPx) ?: continue
             if (dist <= maxDistancePx && dist < bestDist) {
                 bestDist = dist
                 bestPoint = p

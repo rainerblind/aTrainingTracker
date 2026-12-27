@@ -131,7 +131,15 @@ class HrvRampTestScreenTest {
             "hrv_test_pro_step_3min",
             "hrv_test_con_step_3min",
             "hrv_test_pro_ramp",
-            "hrv_test_con_ramp"
+            "hrv_test_con_ramp",
+            "hrv_test_con_ramp_running",
+            // Finished & Abort Confirmation (ATT-10263)
+            "hrv_test_finished_title",
+            "hrv_test_btn_done",
+            "hrv_test_exit_confirm_title",
+            "hrv_test_exit_confirm_message",
+            "hrv_test_exit_confirm_abort",
+            "hrv_test_exit_confirm_stay"
         )
 
         val strings = LocalizationTestCache.getStrings("values", "strings_hrv.xml")

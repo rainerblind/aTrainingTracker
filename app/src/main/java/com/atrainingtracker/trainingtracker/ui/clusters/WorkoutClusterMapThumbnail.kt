@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_HEATMAP_ROUTE_WIDTH_D
 import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_PRIMARY_ROUTE_WIDTH_DP
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
+import com.atrainingtracker.trainingtracker.ui.map.buildValidatedLatLngBounds
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
@@ -63,7 +64,6 @@ private const val MIN_THUMBNAIL_WIDTH_DP = 110
 private const val CARD_HORIZONTAL_OVERHEAD_DP = 52
 private const val AUTHORITATIVE_ROUTE_Z_INDEX = 10f
 private const val DARK_LUMINANCE_THRESHOLD = 0.5f
-private const val MAX_VALID_LAT = 90.0
 
 /**
  * Resolves the landscape map preview width in dp so metadata retains at least 160 dp on narrow
@@ -82,18 +82,12 @@ internal fun resolveClusterMapBounds(
     start: LatLng?,
     end: LatLng?,
     apex: LatLng?
-): LatLngBounds? {
-    val hasExplicitBounds = minLat != null && maxLat != null &&
-        minLng != null && maxLng != null &&
-        minLat < MAX_VALID_LAT
-    return when {
-        hasExplicitBounds -> LatLngBounds(LatLng(minLat!!, minLng!!), LatLng(maxLat!!, maxLng!!))
-        start != null && end != null && apex != null -> {
-            LatLngBounds.Builder().include(start).include(end).include(apex).build()
-        }
-        else -> null
-    }
-}
+): LatLngBounds? = buildValidatedLatLngBounds(
+    minLat = minLat,
+    minLng = minLng,
+    maxLat = maxLat,
+    maxLng = maxLng
+) ?: buildValidatedLatLngBounds(listOfNotNull(start, end, apex))
 
 private fun decodePolylineSafely(encoded: String): List<LatLng> {
     if (encoded.isBlank()) return emptyList()

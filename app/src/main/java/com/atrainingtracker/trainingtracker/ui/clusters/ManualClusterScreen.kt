@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.ui.common.rememberSportTypesList
 import com.atrainingtracker.trainingtracker.ui.components.DropdownSelector
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
@@ -79,6 +80,7 @@ import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverla
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
+import com.atrainingtracker.trainingtracker.util.LocaleNumberParser
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
@@ -89,6 +91,41 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberMarkerState
 
 private enum class SelectionMode { NONE, START, END, APEX }
+
+private const val METERS_PER_KILOMETER = 1000.0
+
+/**
+ * Parses a positive finite distance in user units (km/mi) and converts to finite positive meters
+ * (`REQ-STB-058.4`), rejecting `<= 0.0`, `NaN`, `Infinity`, and overflow inputs.
+ */
+internal fun parseManualClusterDistanceMeters(distanceStr: String, isImperial: Boolean): Double? =
+    LocaleNumberParser.parseFiniteDoubleOrNull(distanceStr)
+        ?.takeIf { it > 0.0 }
+        ?.let { parsed ->
+            val multiplier = if (isImperial) BANALService.METER_PER_MILE else METERS_PER_KILOMETER
+            (parsed * multiplier).takeIf { it.isFinite() && it > 0.0 }
+        }
+
+/**
+ * Validates manual cluster form inputs against non-blank name, valid non-Null-Island start/end/apex
+ * coordinates (`§5.9`), and positive finite distance (`REQ-STB-058.4`).
+ */
+internal fun isValidManualClusterInput(
+    name: String,
+    start: LatLng?,
+    end: LatLng?,
+    apex: LatLng?,
+    distanceMeters: Double?
+): Boolean = name.isNotBlank() &&
+    distanceMeters != null &&
+    distanceMeters.isFinite() &&
+    distanceMeters > 0.0 &&
+    start != null &&
+    end != null &&
+    apex != null &&
+    GeoUtils.isValidGpsCoordinate(start.latitude, start.longitude) &&
+    GeoUtils.isValidGpsCoordinate(end.latitude, end.longitude) &&
+    GeoUtils.isValidGpsCoordinate(apex.latitude, apex.longitude)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,9 +148,10 @@ fun ManualClusterScreen(
     }
     var distanceStr by remember { mutableStateOf("") }
 
-    // Locale-aware double parsing (SCRUM-230)
-    val parsedDistance = remember(distanceStr) {
-        distanceStr.replace(',', '.').toDoubleOrNull()
+    val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
+    // Locale-aware finite positive distance parsing (SCRUM-230, REQ-STB-058.4)
+    val parsedDistanceMeters = remember(distanceStr, isImperial) {
+        parseManualClusterDistanceMeters(distanceStr, isImperial)
     }
     
     var startPos by remember { mutableStateOf<LatLng?>(null) }
@@ -160,24 +198,28 @@ fun ManualClusterScreen(
                     }
                 },
                 actions = {
-                    val hasCoords = startPos != null && endPos != null && apexPos != null
-                    val isValid = name.isNotBlank() && hasCoords && parsedDistance != null
+                    val isValid = isValidManualClusterInput(
+                        name = name,
+                        start = startPos,
+                        end = endPos,
+                        apex = apexPos,
+                        distanceMeters = parsedDistanceMeters
+                    )
                     Button(
                         onClick = {
                             val sportId = sportTypesList.find { it.name == selectedSportName }?.id ?: -1L
-                            var distance = parsedDistance ?: 0.0
-                            if (TrainingApplication.getUnit() == MyUnits.IMPERIAL) {
-                                distance *= BANALService.METER_PER_MILE
-                            } else {
-                                distance *= 1000.0 // km to m (SCRUM-201)
-                            }
-                            
+                            val distance = parsedDistanceMeters ?: return@Button
+                            val start = startPos ?: return@Button
+                            val end = endPos ?: return@Button
+                            val apex = apexPos ?: return@Button
+                            if (!isValidManualClusterInput(name, start, end, apex, distance)) return@Button
+
                             viewModel.addManualCluster(
                                 name = name,
                                 sportId = sportId,
-                                start = startPos!!,
-                                end = endPos!!,
-                                apex = apexPos!!,
+                                start = start,
+                                end = end,
+                                apex = apex,
                                 distance = distance
                             )
                             onBack()

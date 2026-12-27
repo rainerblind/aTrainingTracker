@@ -258,6 +258,7 @@
     <string name="hrv_test_con_step_3min">4分プロトコルに比べ120秒の評価ウィンドウ前の過渡適応時間（60秒）が短い。</string>
     <string name="hrv_test_pro_ramp">所要時間が短い（約20〜25分）。段差のない滑らかで連続的な負荷移行。</string>
     <string name="hrv_test_con_ramp">心拍数/HRVはパワーに対して約45秒遅延（平均応答時間）し、計算上補正されます（+15 W/分で-11 W）。</string>
+    <string name="hrv_test_con_ramp_running">心拍数/HRVは速度変化に対して約45秒遅延（平均応答時間）し、ランプ勾配に応じて計算上補正されます。</string>
 
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">トレーニングゾーン比較</string>
@@ -520,4 +521,12 @@
     <string name="hrv_value_placeholder_bpm">-- bpm</string>
     <string name="wellness_axis_hours_int_fmt">%1$d時間</string>
     <string name="wellness_axis_hours_decimal_fmt">%1$.1f時間</string>
+
+    <!-- Guided DFA α1 Threshold Test Finished & Abort Confirmation (ATT-10263 / REQ-STB-059) -->
+    <string name="hrv_test_finished_title">テスト完了</string>
+    <string name="hrv_test_btn_done">完了</string>
+    <string name="hrv_test_exit_confirm_title">実施中のテストを中止しますか？</string>
+    <string name="hrv_test_exit_confirm_message">今戻るとガイド付きテストがキャンセルされ、記録中のワークアウトが停止されます。</string>
+    <string name="hrv_test_exit_confirm_abort">テストを中止</string>
+    <string name="hrv_test_exit_confirm_stay">続行</string>
 </resources>

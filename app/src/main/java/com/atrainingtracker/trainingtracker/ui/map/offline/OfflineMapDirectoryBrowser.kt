@@ -25,8 +25,6 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -95,6 +93,9 @@ object OfflineMapDirectoryBrowser {
     private const val USER_AGENT = "aTrainingTracker/5.0 (OfflineMapsCatalog)"
     private const val CACHE_FILE_NAME = "offline_map_catalog_cache.json"
     private const val MAX_HTML_BYTES = 512 * 1024
+    private const val READ_BUFFER_BYTES = 8 * 1024
+    private const val BYTES_PER_KIB = 1024.0
+    private const val TABLE_ROW_SIZE_GROUP = 3
     const val DEFAULT_CACHE_TTL_MS: Long = 24L * 60L * 60L * 1000L
 
     /** Top-level regional directories published on `https://download.mapsforge.org/maps/v5/`. */
@@ -183,7 +184,7 @@ object OfflineMapDirectoryBrowser {
         for (match in TABLE_ROW_REGEX.findAll(html)) {
             val href = match.groupValues[1].trim()
             val lastMod = match.groupValues[2].trim().replace("&nbsp;", "").trim()
-            val rawSize = match.groupValues[3].trim().replace("&nbsp;", "").trim()
+            val rawSize = match.groupValues[TABLE_ROW_SIZE_GROUP].trim().replace("&nbsp;", "").trim()
             acceptHref(
                 href = href,
                 normalizedDir = normalizedDir,
@@ -217,6 +218,14 @@ object OfflineMapDirectoryBrowser {
         )
     }
 
+    private fun isUnsafeRelativeHref(href: String): Boolean =
+        href.isEmpty() ||
+            href.startsWith("/") ||
+            href.startsWith("?") ||
+            href.startsWith("#") ||
+            href.contains("://") ||
+            href.contains("..")
+
     private fun acceptHref(
         href: String,
         normalizedDir: String,
@@ -225,13 +234,7 @@ object OfflineMapDirectoryBrowser {
         subdirs: MutableSet<String>,
         filesByName: MutableMap<String, ParsedMapsforgeFile>
     ) {
-        if (href.isEmpty() ||
-            href.startsWith("/") ||
-            href.startsWith("?") ||
-            href.startsWith("#") ||
-            href.contains("://") ||
-            href.contains("..")
-        ) {
+        if (isUnsafeRelativeHref(href)) {
             return
         }
         val lower = href.lowercase(Locale.ROOT)
@@ -262,7 +265,7 @@ object OfflineMapDirectoryBrowser {
         val result = LinkedHashMap<String, Int>()
         for (match in TABLE_ROW_REGEX.findAll(html)) {
             val href = match.groupValues[1].trim().lowercase(Locale.ROOT)
-            val rawSize = match.groupValues[3].trim().replace("&nbsp;", "").trim()
+            val rawSize = match.groupValues[TABLE_ROW_SIZE_GROUP].trim().replace("&nbsp;", "").trim()
             val fullUrl = "${OfflineMapCatalog.FREIZEITKARTE_LATEST_BASE_URL}$href"
             if (OfflineMapCatalog.isTrustedFreizeitkarteUrl(fullUrl)) {
                 val mb = parseApacheSizeToMb(rawSize)
@@ -277,15 +280,19 @@ object OfflineMapDirectoryBrowser {
     /** Parses Apache `mod_autoindex` size strings (`43M`, `2.4M`, `1.6G`, `433K`) to approximate MB. */
     @JvmStatic
     fun parseApacheSizeToMb(rawSize: String?): Int {
-        if (rawSize.isNullOrBlank() || rawSize.trim() == "-") return 0
-        val match = SIZE_REGEX.matchEntire(rawSize.trim()) ?: return 0
-        val value = match.groupValues[1].toDoubleOrNull() ?: return 0
-        val unit = match.groupValues[2].uppercase(Locale.ROOT)
-        val mb = when (unit) {
-            "G" -> value * 1024.0
-            "M" -> value
-            "K" -> value / 1024.0
-            else -> value / (1024.0 * 1024.0)
+        val trimmed = rawSize?.trim().orEmpty()
+        val match = if (trimmed.isNotEmpty() && trimmed != "-") SIZE_REGEX.matchEntire(trimmed) else null
+        val value = match?.groupValues?.get(1)?.toDoubleOrNull()
+        val unit = match?.groupValues?.get(2)?.uppercase(Locale.ROOT).orEmpty()
+        val mb = if (value == null) {
+            0.0
+        } else {
+            when (unit) {
+                "G" -> value * BYTES_PER_KIB
+                "M" -> value
+                "K" -> value / BYTES_PER_KIB
+                else -> value / (BYTES_PER_KIB * BYTES_PER_KIB)
+            }
         }
         return if (mb <= 0.0) 0 else mb.roundToInt().coerceAtLeast(1)
     }
@@ -298,113 +305,130 @@ object OfflineMapDirectoryBrowser {
     @JvmStatic
     fun buildRegionsFromDirectory(directory: ParsedMapsforgeDirectory): List<OfflineMapRegion> {
         val dir = normalizeRelativeDir(directory.relativeDir)
-        if (dir.isEmpty()) return emptyList()
         val segments = dir.trimEnd('/').split('/').filter { it.isNotEmpty() }
-        if (segments.isEmpty()) return emptyList()
-
-        val continent = mapTopDirToContinent(segments[0]) ?: return emptyList()
-        val results = ArrayList<OfflineMapRegion>(directory.files.size)
-
-        for (file in directory.files) {
-            val relativePath = "$dir${file.fileName}"
-            val staticMatch = OfflineMapCatalog.findByRelativePath(relativePath)
-            if (staticMatch != null) {
-                results.add(resolveStaticMatchRegion(staticMatch, file))
-                continue
-            }
-
-            val slug = file.fileName.removeSuffix(".map")
-            val region = when {
-                // Russia top-level directory: all files are sub-regions of Russia
-                segments.size == 1 && segments[0] == "russia" -> {
-                    val regionLabel = humanizeSlug(slug)
-                    OfflineMapRegion(
-                        id = dynamicRegionId(relativePath),
-                        displayName = "Russia — $regionLabel",
-                        continent = continent,
-                        country = "Russia",
-                        relativePath = relativePath,
-                        fileName = "russia-${file.fileName}",
-                        approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
-                        boundingBox = OfflineMapBounds.UNKNOWN,
-                        countryIsoCode = "RU",
-                        isFullCountryPack = false
-                    )
-                }
-
-                // North America US macro-regions (`us-midwest.map`, `us-northeast.map`, etc.)
-                segments.size == 1 && segments[0] == "north-america" && slug.startsWith("us-") -> {
-                    val subLabel = humanizeSlug(slug.removePrefix("us-"))
-                    OfflineMapRegion(
-                        id = dynamicRegionId(relativePath),
-                        displayName = "USA — $subLabel",
-                        continent = continent,
-                        country = "United States",
-                        relativePath = relativePath,
-                        fileName = file.fileName,
-                        approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
-                        boundingBox = OfflineMapBounds.UNKNOWN,
-                        countryIsoCode = "US",
-                        isFullCountryPack = false
-                    )
-                }
-
-                // Depth 1 (`europe/albania.map`, `asia/thailand.map`, `africa/kenya.map`, etc.)
-                segments.size == 1 -> {
-                    val baseCountrySlug = slug.replace(Regex("-\\d+$"), "")
-                    val iso = OfflineMapCatalog.resolveCountryIsoForSlug(baseCountrySlug)
-                    val canonicalCountry = canonicalCountryNameForSlug(baseCountrySlug, iso)
-                    val isSplitPart = slug != baseCountrySlug
-                    val isTerritorialSubRegion = OfflineMapCatalog.isTerritorialSubRegionSlug(baseCountrySlug)
-                    val displayName = if (isSplitPart) {
-                        "$canonicalCountry — ${humanizeSlug(slug)}"
-                    } else {
-                        humanizeSlug(slug)
-                    }
-                    OfflineMapRegion(
-                        id = dynamicRegionId(relativePath),
-                        displayName = displayName,
-                        continent = continent,
-                        country = canonicalCountry,
-                        relativePath = relativePath,
-                        fileName = file.fileName,
-                        approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
-                        boundingBox = OfflineMapBounds.UNKNOWN,
-                        countryIsoCode = iso,
-                        isFullCountryPack = !isSplitPart && !isTerritorialSubRegion
-                    )
-                }
-
-                // Depth 2+ (`asia/china/beijing.map`, `europe/france/bretagne.map`, `north-america/us/alabama.map`)
-                else -> {
-                    val countrySlug = segments[1]
-                    val iso = OfflineMapCatalog.resolveCountryIsoForSlug(countrySlug)
-                    val canonicalCountry = canonicalCountryNameForSlug(countrySlug, iso)
-                    val subLabel = humanizeSlug(slug)
-                    val prefix = if (countrySlug == "us") "USA" else canonicalCountry
-                    val safePrefixedFileName = if (file.fileName.startsWith("$countrySlug-")) {
-                        file.fileName
-                    } else {
-                        "$countrySlug-${file.fileName}"
-                    }
-                    OfflineMapRegion(
-                        id = dynamicRegionId(relativePath),
-                        displayName = "$prefix — $subLabel",
-                        continent = continent,
-                        country = canonicalCountry,
-                        relativePath = relativePath,
-                        fileName = safePrefixedFileName,
-                        approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
-                        boundingBox = OfflineMapBounds.UNKNOWN,
-                        countryIsoCode = iso,
-                        isFullCountryPack = false
-                    )
-                }
-            }
-            results.add(region)
+        val continent = segments.firstOrNull()?.let(::mapTopDirToContinent)
+        return if (dir.isEmpty() || continent == null) {
+            emptyList()
+        } else {
+            directory.files.map { file -> buildRegionForFile(dir, segments, continent, file) }
         }
+    }
 
-        return results
+    private fun buildRegionForFile(
+        dir: String,
+        segments: List<String>,
+        continent: OfflineMapContinent,
+        file: ParsedMapsforgeFile
+    ): OfflineMapRegion {
+        val relativePath = "$dir${file.fileName}"
+        val staticMatch = OfflineMapCatalog.findByRelativePath(relativePath)
+        val slug = file.fileName.removeSuffix(".map")
+        return when {
+            staticMatch != null -> resolveStaticMatchRegion(staticMatch, file)
+            segments.size == 1 && segments[0] == "russia" ->
+                buildRussiaRegion(slug, relativePath, file, continent)
+            segments.size == 1 && segments[0] == "north-america" && slug.startsWith("us-") ->
+                buildUsMacroRegion(slug, relativePath, file, continent)
+            segments.size == 1 ->
+                buildTopLevelCountryRegion(slug, relativePath, file, continent)
+            else ->
+                buildSubfolderRegion(segments[1], slug, relativePath, file, continent)
+        }
+    }
+
+    private fun buildRussiaRegion(
+        slug: String,
+        relativePath: String,
+        file: ParsedMapsforgeFile,
+        continent: OfflineMapContinent
+    ): OfflineMapRegion = OfflineMapRegion(
+        id = dynamicRegionId(relativePath),
+        displayName = "Russia — ${humanizeSlug(slug)}",
+        continent = continent,
+        country = "Russia",
+        relativePath = relativePath,
+        fileName = "russia-${file.fileName}",
+        approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
+        boundingBox = OfflineMapBounds.UNKNOWN,
+        countryIsoCode = "RU",
+        isFullCountryPack = false
+    )
+
+    private fun buildUsMacroRegion(
+        slug: String,
+        relativePath: String,
+        file: ParsedMapsforgeFile,
+        continent: OfflineMapContinent
+    ): OfflineMapRegion = OfflineMapRegion(
+        id = dynamicRegionId(relativePath),
+        displayName = "USA — ${humanizeSlug(slug.removePrefix("us-"))}",
+        continent = continent,
+        country = "United States",
+        relativePath = relativePath,
+        fileName = file.fileName,
+        approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
+        boundingBox = OfflineMapBounds.UNKNOWN,
+        countryIsoCode = "US",
+        isFullCountryPack = false
+    )
+
+    private fun buildTopLevelCountryRegion(
+        slug: String,
+        relativePath: String,
+        file: ParsedMapsforgeFile,
+        continent: OfflineMapContinent
+    ): OfflineMapRegion {
+        val baseCountrySlug = slug.replace(Regex("-\\d+$"), "")
+        val iso = OfflineMapCatalog.resolveCountryIsoForSlug(baseCountrySlug)
+        val canonicalCountry = canonicalCountryNameForSlug(baseCountrySlug, iso)
+        val isSplitPart = slug != baseCountrySlug
+        val isTerritorialSubRegion = OfflineMapCatalog.isTerritorialSubRegionSlug(baseCountrySlug)
+        val displayName = if (isSplitPart) {
+            "$canonicalCountry — ${humanizeSlug(slug)}"
+        } else {
+            humanizeSlug(slug)
+        }
+        return OfflineMapRegion(
+            id = dynamicRegionId(relativePath),
+            displayName = displayName,
+            continent = continent,
+            country = canonicalCountry,
+            relativePath = relativePath,
+            fileName = file.fileName,
+            approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
+            boundingBox = OfflineMapBounds.UNKNOWN,
+            countryIsoCode = iso,
+            isFullCountryPack = !isSplitPart && !isTerritorialSubRegion
+        )
+    }
+
+    private fun buildSubfolderRegion(
+        countrySlug: String,
+        slug: String,
+        relativePath: String,
+        file: ParsedMapsforgeFile,
+        continent: OfflineMapContinent
+    ): OfflineMapRegion {
+        val iso = OfflineMapCatalog.resolveCountryIsoForSlug(countrySlug)
+        val canonicalCountry = canonicalCountryNameForSlug(countrySlug, iso)
+        val prefix = if (countrySlug == "us") "USA" else canonicalCountry
+        val safePrefixedFileName = if (file.fileName.startsWith("$countrySlug-")) {
+            file.fileName
+        } else {
+            "$countrySlug-${file.fileName}"
+        }
+        return OfflineMapRegion(
+            id = dynamicRegionId(relativePath),
+            displayName = "$prefix — ${humanizeSlug(slug)}",
+            continent = continent,
+            country = canonicalCountry,
+            relativePath = relativePath,
+            fileName = safePrefixedFileName,
+            approxSizeMb = file.approxSizeMb.coerceAtLeast(1),
+            boundingBox = OfflineMapBounds.UNKNOWN,
+            countryIsoCode = iso,
+            isFullCountryPack = false
+        )
     }
 
     private fun resolveStaticMatchRegion(
@@ -553,12 +577,9 @@ object OfflineMapDirectoryBrowser {
             if (isFresh) continue
 
             val url = "${OfflineMapCatalog.MAPSFORGE_V5_BASE_URL}$dir"
-            val html = try {
-                htmlFetcher(url)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to fetch Mapsforge directory $dir: ${t.message}")
-                null
-            }
+            val html = runCatching { htmlFetcher(url) }
+                .onFailure { t -> Log.w(TAG, "Failed to fetch Mapsforge directory $dir: ${t.message}") }
+                .getOrNull()
             if (!html.isNullOrBlank()) {
                 val parsed = parseDirectoryIndexHtml(html, dir, fetchedAtMs = nowMs)
                 if (parsed.files.isNotEmpty() || parsed.subdirectories.isNotEmpty()) {
@@ -643,12 +664,9 @@ object OfflineMapDirectoryBrowser {
         val isFresh = !forceRefresh && existing != null && (nowMs - existing.fetchedAtMs) < cacheTtlMs
         var fetchedLive = false
         if (!isFresh) {
-            val html = try {
-                htmlFetcher(url)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to fetch Mapsforge subfolder $normalized: ${t.message}")
-                null
-            }
+            val html = runCatching { htmlFetcher(url) }
+                .onFailure { t -> Log.w(TAG, "Failed to fetch Mapsforge subfolder $normalized: ${t.message}") }
+                .getOrNull()
             if (!html.isNullOrBlank()) {
                 val parsed = parseDirectoryIndexHtml(html, normalized, fetchedAtMs = nowMs)
                 if (parsed.files.isNotEmpty() || parsed.subdirectories.isNotEmpty()) {
@@ -682,24 +700,8 @@ object OfflineMapDirectoryBrowser {
         var fetchedAny = false
 
         for (desc in current.knownSubfolders) {
-            val normalized = normalizeRelativeDir(desc.relativeDir)
-            val existing = directoryCache[normalized]
-            if (existing != null && (nowMs - existing.fetchedAtMs) < cacheTtlMs) continue
-
-            val url = "${OfflineMapCatalog.MAPSFORGE_V5_BASE_URL}$normalized"
-            if (!OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl(url)) continue
-            val html = try {
-                htmlFetcher(url)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to fetch Mapsforge subfolder $normalized: ${t.message}")
-                null
-            }
-            if (!html.isNullOrBlank()) {
-                val parsed = parseDirectoryIndexHtml(html, normalized, fetchedAtMs = nowMs)
-                if (parsed.files.isNotEmpty() || parsed.subdirectories.isNotEmpty()) {
-                    directoryCache[normalized] = parsed
-                    fetchedAny = true
-                }
+            if (fetchSubfolderIfStale(desc.relativeDir, cacheTtlMs, nowMs, htmlFetcher)) {
+                fetchedAny = true
             }
         }
 
@@ -713,6 +715,33 @@ object OfflineMapDirectoryBrowser {
             cacheFileOverride = cacheFileOverride,
             sourceOverride = if (fetchedAny) OfflineMapCatalogSource.LIVE_REMOTE else null
         )
+    }
+
+    private fun fetchSubfolderIfStale(
+        relativeDir: String,
+        cacheTtlMs: Long,
+        nowMs: Long,
+        htmlFetcher: (String) -> String?
+    ): Boolean {
+        val normalized = normalizeRelativeDir(relativeDir)
+        val existing = directoryCache[normalized]
+        val isStale = existing == null || (nowMs - existing.fetchedAtMs) >= cacheTtlMs
+        val url = "${OfflineMapCatalog.MAPSFORGE_V5_BASE_URL}$normalized"
+        val html = if (isStale && OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl(url)) {
+            runCatching { htmlFetcher(url) }
+                .onFailure { t -> Log.w(TAG, "Failed to fetch Mapsforge subfolder $normalized: ${t.message}") }
+                .getOrNull()
+        } else {
+            null
+        }
+        val parsed = html?.takeIf { it.isNotBlank() }?.let {
+            parseDirectoryIndexHtml(it, normalized, fetchedAtMs = nowMs)
+        }
+        val updated = parsed != null && (parsed.files.isNotEmpty() || parsed.subdirectories.isNotEmpty())
+        if (updated) {
+            directoryCache[normalized] = parsed
+        }
+        return updated
     }
 
     /**
@@ -729,17 +758,16 @@ object OfflineMapDirectoryBrowser {
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
-        sharedHttpClient.newCall(request).execute().use { response ->
+        return sharedHttpClient.newCall(request).execute().use { response ->
             val allHopsTrusted = isAllRedirectHopsTrusted(response) { hop ->
                 OfflineMapCatalog.isTrustedMapRedirectUrl(hop.scheme, hop.host)
             }
-            if (!allHopsTrusted) return null
-            if (!response.isSuccessful) return null
             val body = response.body
-            val contentLength = body.contentLength()
-            if (contentLength > MAX_HTML_BYTES) return null
-            return body.byteStream().use { stream ->
-                readBoundedUtf8(stream, MAX_HTML_BYTES)
+            val validResponse = allHopsTrusted && response.isSuccessful && body.contentLength() <= MAX_HTML_BYTES
+            if (validResponse) {
+                body.byteStream().use { stream -> readBoundedUtf8(stream, MAX_HTML_BYTES) }
+            } else {
+                null
             }
         }
     }
@@ -754,148 +782,75 @@ object OfflineMapDirectoryBrowser {
         maxBytes: Int = MAX_HTML_BYTES
     ): String? {
         val limit = maxBytes.coerceAtLeast(1)
-        val buffer = ByteArray(8 * 1024)
+        val buffer = ByteArray(READ_BUFFER_BYTES)
         val out = ByteArrayOutputStream()
         var total = 0
-        while (true) {
-            val read = inputStream.read(buffer)
-            if (read < 0) break
+        var overflow = false
+        var read = inputStream.read(buffer)
+        while (read >= 0 && !overflow) {
             total += read
             if (total > limit) {
-                return null
-            }
-            if (read > 0) {
-                out.write(buffer, 0, read)
+                overflow = true
+            } else {
+                if (read > 0) {
+                    out.write(buffer, 0, read)
+                }
+                read = inputStream.read(buffer)
             }
         }
-        return out.toString(Charsets.UTF_8.name())
+        return if (overflow) null else out.toString(Charsets.UTF_8.name())
     }
 
-    internal fun serializeCacheToJson(entries: Map<String, ParsedMapsforgeDirectory>): String {
-        val root = JSONObject()
-        root.put("version", 1)
-        val dirsObj = JSONObject()
-        for ((dirKey, listing) in entries) {
-            val item = JSONObject()
-            item.put("fetchedAtMs", listing.fetchedAtMs)
-            val subArr = JSONArray()
-            listing.subdirectories.forEach { subArr.put(it) }
-            item.put("subdirs", subArr)
+    internal fun serializeCacheToJson(entries: Map<String, ParsedMapsforgeDirectory>): String =
+        OfflineMapDirectoryCacheCodec.serialize(entries)
 
-            val filesArr = JSONArray()
-            for (file in listing.files) {
-                val fObj = JSONObject()
-                fObj.put("name", file.fileName)
-                fObj.put("mb", file.approxSizeMb)
-                if (file.lastModified.isNotEmpty()) {
-                    fObj.put("mod", file.lastModified)
-                }
-                filesArr.put(fObj)
-            }
-            item.put("files", filesArr)
-            dirsObj.put(dirKey, item)
-        }
-        root.put("dirs", dirsObj)
-        return root.toString()
-    }
-
-    internal fun deserializeCacheFromJson(rawJson: String): Map<String, ParsedMapsforgeDirectory> {
-        val result = LinkedHashMap<String, ParsedMapsforgeDirectory>()
-        val root = try {
-            JSONObject(rawJson)
-        } catch (_: Throwable) {
-            return emptyMap()
-        }
-        val dirsObj = root.optJSONObject("dirs") ?: return emptyMap()
-        val keys = dirsObj.keys()
-        while (keys.hasNext()) {
-            val dirKey = normalizeRelativeDir(keys.next())
-            val dirUrl = "${OfflineMapCatalog.MAPSFORGE_V5_BASE_URL}$dirKey"
-            if (!OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl(dirUrl)) continue
-
-            val item = dirsObj.optJSONObject(dirKey) ?: continue
-            val fetchedAtMs = item.optLong("fetchedAtMs", 0L)
-            val subdirs = ArrayList<String>()
-            val subArr = item.optJSONArray("subdirs")
-            if (subArr != null) {
-                for (i in 0 until subArr.length()) {
-                    val sub = subArr.optString(i, "").lowercase(Locale.ROOT)
-                    if (SAFE_SUBDIR_REGEX.matches(sub)) {
-                        subdirs.add(sub)
-                    }
-                }
-            }
-
-            val files = ArrayList<ParsedMapsforgeFile>()
-            val filesArr = item.optJSONArray("files")
-            if (filesArr != null) {
-                for (i in 0 until filesArr.length()) {
-                    val fObj = filesArr.optJSONObject(i) ?: continue
-                    val name = fObj.optString("name", "").lowercase(Locale.ROOT)
-                    if (!SAFE_MAP_FILE_REGEX.matches(name)) continue
-                    val fileUrl = "${OfflineMapCatalog.MAPSFORGE_V5_BASE_URL}$dirKey$name"
-                    if (!OfflineMapCatalog.isTrustedMapsforgeUrl(fileUrl)) continue
-                    files.add(
-                        ParsedMapsforgeFile(
-                            fileName = name,
-                            approxSizeMb = fObj.optInt("mb", 0).coerceAtLeast(0),
-                            lastModified = fObj.optString("mod", "")
-                        )
-                    )
-                }
-            }
-
-            result[dirKey] = ParsedMapsforgeDirectory(
-                relativeDir = dirKey,
-                subdirectories = subdirs,
-                files = files,
-                fetchedAtMs = fetchedAtMs
-            )
-        }
-        return result
-    }
+    internal fun deserializeCacheFromJson(rawJson: String): Map<String, ParsedMapsforgeDirectory> =
+        OfflineMapDirectoryCacheCodec.deserialize(rawJson)
 
     private fun resolveCacheFile(context: Context?, cacheFileOverride: File?): File? {
-        if (cacheFileOverride != null) return cacheFileOverride
-        val cacheDir = try {
-            context?.cacheDir
-        } catch (_: Throwable) {
-            null
-        } ?: return null
-        if (cacheDir.path.isEmpty()) return null
-        return File(cacheDir, CACHE_FILE_NAME)
+        val resolved = cacheFileOverride ?: runCatching { context?.cacheDir }
+            .getOrNull()
+            ?.takeIf { it.path.isNotEmpty() }
+            ?.let { File(it, CACHE_FILE_NAME) }
+        return resolved
     }
 
     private fun ensureDiskCacheLoaded(context: Context?, cacheFileOverride: File?) {
         val file = resolveCacheFile(context, cacheFileOverride) ?: return
         val path = file.absolutePath
-        if (diskLoadedForPath == path) return
-        synchronized(diskLock) {
-            if (diskLoadedForPath == path) return
-            diskLoadedForPath = path
-            if (!file.isFile) return
-            try {
-                val raw = file.readText(Charsets.UTF_8)
-                val parsed = deserializeCacheFromJson(raw)
-                var loadedAny = false
-                for ((k, v) in parsed) {
-                    if (directoryCache.putIfAbsent(k, v) == null) {
-                        loadedAny = true
-                    }
+        if (diskLoadedForPath != path) {
+            synchronized(diskLock) {
+                if (diskLoadedForPath != path) {
+                    diskLoadedForPath = path
+                    loadDiskCacheFromFileLocked(file)
                 }
-                if (loadedAny) {
-                    rebuildDynamicRegionIndexes()
-                }
-            } catch (t: Throwable) {
-                Log.w(TAG, "Ignoring corrupt offline map catalog cache: ${t.message}")
             }
+        }
+    }
+
+    private fun loadDiskCacheFromFileLocked(file: File) {
+        if (!file.isFile) return
+        runCatching {
+            val raw = file.readText(Charsets.UTF_8)
+            val parsed = deserializeCacheFromJson(raw)
+            var loadedAny = false
+            for ((k, v) in parsed) {
+                if (directoryCache.putIfAbsent(k, v) == null) {
+                    loadedAny = true
+                }
+            }
+            if (loadedAny) {
+                rebuildDynamicRegionIndexes()
+            }
+        }.onFailure { t ->
+            Log.w(TAG, "Ignoring corrupt offline map catalog cache: ${t.message}")
         }
     }
 
     private fun persistDiskCache(context: Context?, cacheFileOverride: File?) {
         val file = resolveCacheFile(context, cacheFileOverride) ?: return
         synchronized(diskLock) {
-            try {
+            runCatching {
                 file.parentFile?.mkdirs()
                 val tmp = File(file.parentFile, "${file.name}.tmp")
                 tmp.writeText(serializeCacheToJson(directoryCache), Charsets.UTF_8)
@@ -903,7 +858,7 @@ object OfflineMapDirectoryBrowser {
                     file.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
                     tmp.delete()
                 }
-            } catch (t: Throwable) {
+            }.onFailure { t ->
                 Log.w(TAG, "Unable to persist offline map catalog cache: ${t.message}")
             }
         }
@@ -923,7 +878,8 @@ object OfflineMapDirectoryBrowser {
         dynamicRegionsByFileName = dynamicRegionsByFileName + regions.associateBy { it.fileName.lowercase(Locale.ROOT) }
     }
 
-    internal fun mapTopDirToContinent(topDir: String): OfflineMapContinent? = when (topDir.trimEnd('/').lowercase(Locale.ROOT)) {
+    internal fun mapTopDirToContinent(topDir: String): OfflineMapContinent? =
+        when (topDir.trimEnd('/').lowercase(Locale.ROOT)) {
         "europe", "russia" -> OfflineMapContinent.EUROPE
         "north-america", "central-america" -> OfflineMapContinent.NORTH_AMERICA
         "south-america" -> OfflineMapContinent.SOUTH_AMERICA

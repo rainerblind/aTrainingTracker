@@ -725,6 +725,8 @@ class TestJiraCliTooling(unittest.TestCase):
                 sprint_arg="2026-46.3",
                 out_dir=out_dir,
                 test_results_dir=results_dir,
+                repo_root=tmp_root,
+                lint_xml_paths=[],
                 force=True,
             )
             self.assertTrue(os.path.isfile(md_path))
@@ -771,6 +773,8 @@ class TestJiraCliTooling(unittest.TestCase):
                     sprint_arg="2026-46.3",
                     out_dir=out_dir,
                     test_results_dir=results_dir,
+                    repo_root=tmp_root,
+                    lint_xml_paths=[],
                     skip_kover=True,
                     force=True,
                 )
@@ -1687,7 +1691,14 @@ class TestJiraCliTooling(unittest.TestCase):
     def test_is_weekly_review_overdue(self):
         """TST-PRO-095.4 / TST-PRO-136.1 / ATT-8426 / ATT-9567 / ATT-10089: Decoupled 3-day Code Review currency check (not blocked by UNREVIEWED)."""
         # Traces to: REQ-PRO-095.3, REQ-PRO-095.4, REQ-PRO-136.1, TST-PRO-095.4, TST-PRO-136.1
-        with tempfile.TemporaryDirectory() as tmpdir:
+        fixed_now = datetime(2026, 11, 20, 12, 0, 0)
+
+        class _PinnedNow(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_now.replace(tzinfo=tz) if tz is not None else fixed_now
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch("jira_util.datetime", _PinnedNow):
             reviews_dir = os.path.join(tmpdir, "code_reviews")
             os.makedirs(reviews_dir, exist_ok=True)
 
@@ -1695,7 +1706,7 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertTrue(jira_util.is_weekly_review_overdue(reviews_dir=reviews_dir))
 
             # 2. Recent review (2 days ago, < 3d default) -> not overdue (False), even when get_next_review_subsystem has UNREVIEWED slices
-            two_days_ago = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+            two_days_ago = (fixed_now - timedelta(days=2)).strftime("%Y-%m-%d")
             review_file = os.path.join(reviews_dir, f"{two_days_ago}_dual_vendor_code_review.md")
             with open(review_file, "w", encoding="utf-8") as f:
                 f.write("# Review")
@@ -1706,7 +1717,7 @@ class TestJiraCliTooling(unittest.TestCase):
 
             # 3. Boundary review (3 days ago, >= 3d default) -> overdue (True)
             os.remove(review_file)
-            three_days_ago = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
+            three_days_ago = (fixed_now - timedelta(days=3)).strftime("%Y-%m-%d")
             with open(os.path.join(reviews_dir, f"{three_days_ago}_dual_vendor_code_review.md"), "w", encoding="utf-8") as f:
                 f.write("# Review")
 
@@ -1756,7 +1767,14 @@ class TestJiraCliTooling(unittest.TestCase):
 
     def test_is_weekly_aspice_audit_overdue(self):
         """TST-PRO-096.3 / TST-PRO-136.1 / ATT-10089: Overdue determination for ASPICE audit at default 5-day threshold."""
-        with tempfile.TemporaryDirectory() as tmpdir:
+        fixed_now = datetime(2026, 11, 20, 12, 0, 0)
+
+        class _PinnedNow(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_now.replace(tzinfo=tz) if tz is not None else fixed_now
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch("jira_util.datetime", _PinnedNow):
             audits_dir = os.path.join(tmpdir, "aspice_audits")
             os.makedirs(audits_dir, exist_ok=True)
 
@@ -1764,7 +1782,7 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertTrue(jira_util.is_weekly_aspice_audit_overdue(audits_dir=audits_dir))
 
             # 2. Recent audit (4 days ago, < 5d) -> not overdue
-            four_days_ago = (datetime.now() - timedelta(days=4)).strftime("%Y-%m-%d")
+            four_days_ago = (fixed_now - timedelta(days=4)).strftime("%Y-%m-%d")
             recent_file = os.path.join(audits_dir, f"{four_days_ago}_dual_vendor_aspice_audit.md")
             with open(recent_file, "w", encoding="utf-8") as f:
                 f.write("# Audit")
@@ -1772,7 +1790,7 @@ class TestJiraCliTooling(unittest.TestCase):
 
             # 3. Boundary audit (5 days ago, >= 5d) -> overdue
             os.remove(recent_file)
-            five_days_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+            five_days_ago = (fixed_now - timedelta(days=5)).strftime("%Y-%m-%d")
             with open(os.path.join(audits_dir, f"{five_days_ago}_dual_vendor_aspice_audit.md"), "w", encoding="utf-8") as f:
                 f.write("# Audit")
             self.assertTrue(jira_util.is_weekly_aspice_audit_overdue(audits_dir=audits_dir))
@@ -2442,16 +2460,23 @@ Verdict: PASS."""
 * [x] Test output: BUILD SUCCESSFUL
 Verdict: PASS."""
 
+        fixed_now_utc = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
+
+        class _PinnedNowUtc(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_now_utc if tz is not None else fixed_now_utc.replace(tzinfo=None)
+
         # 1. Rapid review (< 5s, e.g. 2s ago) -> emits [AUDIT WARNING] Rapid Gate Review (< 5s) to stderr
-        mock_get_start_time.return_value = datetime.now(timezone.utc) - timedelta(seconds=2)
-        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+        mock_get_start_time.return_value = fixed_now_utc - timedelta(seconds=2)
+        with patch("jira_util.datetime", _PinnedNowUtc), patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
             jira_util.gate_verdict("ATT-9003", "PASS", valid_report, role="agent2")
             stderr_output = mock_stderr.getvalue()
             self.assertIn("[AUDIT WARNING] Rapid Gate Review (< 5s)", stderr_output)
 
         # 2. Normal review (>= 5s, e.g. 15s ago) -> no rapid review warning
-        mock_get_start_time.return_value = datetime.now(timezone.utc) - timedelta(seconds=15)
-        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+        mock_get_start_time.return_value = fixed_now_utc - timedelta(seconds=15)
+        with patch("jira_util.datetime", _PinnedNowUtc), patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
             jira_util.gate_verdict("ATT-9003", "PASS", valid_report, role="agent2")
             stderr_output = mock_stderr.getvalue()
             self.assertNotIn("[AUDIT WARNING] Rapid Gate Review (< 5s)", stderr_output)
@@ -4439,14 +4464,21 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
 
     def test_tst_pro_135_4_weekly_emulator_sweep_cadence_and_gate_docs(self):
         """TST-PRO-135.4 / TST-PRO-136.1 / TST-PRO-136.2 / ATT-10089: is_weekly_emulator_sweep_overdue (5d), ensure_weekly_emulator_sweep_ticket, and QA/Release gate docs."""
-        with tempfile.TemporaryDirectory() as tmpdir:
+        fixed_now = datetime(2026, 11, 20, 12, 0, 0)
+
+        class _PinnedNow(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_now.replace(tzinfo=tz) if tz is not None else fixed_now
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch("jira_util.datetime", _PinnedNow):
             sweeps_dir = os.path.join(tmpdir, "docs", "engineering", "emulator_sweeps")
             # 1. Missing directory -> overdue
             self.assertTrue(jira_util.is_weekly_emulator_sweep_overdue(sweeps_dir=sweeps_dir, repo_root=tmpdir))
 
             os.makedirs(sweeps_dir, exist_ok=True)
             # 2. Fresh sweep (4 days ago, < 5d default) -> not overdue even if commits exist
-            four_days_ago = (datetime.now() - timedelta(days=4)).strftime("%Y-%m-%d")
+            four_days_ago = (fixed_now - timedelta(days=4)).strftime("%Y-%m-%d")
             fresh_file = os.path.join(sweeps_dir, f"{four_days_ago}_sweep.md")
             with open(fresh_file, "w", encoding="utf-8") as f:
                 f.write("# Fresh Sweep\n")
@@ -4460,7 +4492,7 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
             os.remove(fresh_file)
 
             # 3. Stale sweep (5 days old, >= 5d default) -> overdue iff new develop commits landed
-            five_days_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+            five_days_ago = (fixed_now - timedelta(days=5)).strftime("%Y-%m-%d")
             old_file = os.path.join(sweeps_dir, f"{five_days_ago}_sweep.md")
             with open(old_file, "w", encoding="utf-8") as f:
                 f.write("# Stale Sweep\n")
@@ -4522,7 +4554,14 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
 
     def test_tst_pro_136_1_is_weekly_full_test_suite_overdue(self):
         """TST-PRO-136.1 / ATT-10089: is_weekly_full_test_suite_overdue handles missing, fresh (<5d), stale (>=5d), ISO KW timestamps, and develop commit gating."""
-        with tempfile.TemporaryDirectory() as tmpdir:
+        fixed_now_utc = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
+
+        class _PinnedNowUtc(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_now_utc if tz is not None else fixed_now_utc.replace(tzinfo=None)
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch("jira_util.datetime", _PinnedNowUtc):
             ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
             # 1. Missing directory -> overdue
             self.assertTrue(jira_util.is_weekly_full_test_suite_overdue(evidence_dir=ev_dir, repo_root=tmpdir))
@@ -4532,7 +4571,7 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
             self.assertTrue(jira_util.is_weekly_full_test_suite_overdue(evidence_dir=ev_dir, repo_root=tmpdir))
 
             # 3. Fresh weekly_YYYY_KWww.md (< 5 days) via embedded UTC Timestamp -> NOT overdue even if commits exist
-            fresh_ts = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
+            fresh_ts = (fixed_now_utc - timedelta(days=4)).isoformat()
             fresh_md = os.path.join(ev_dir, "weekly_2026_KW47.md")
             with open(fresh_md, "w", encoding="utf-8") as f:
                 f.write(f"# Test & Coverage Evidence: weekly_2026_KW47\n\n- **Timestamp**: `{fresh_ts}`\n")
@@ -4546,7 +4585,7 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
             os.remove(fresh_md)
 
             # 4. Stale weekly_YYYY_KWww.md (>= 5 days) despite fresh filesystem mtime (git checkout simulation) -> overdue iff new commits
-            stale_ts = (datetime.now(timezone.utc) - timedelta(days=5, hours=1)).isoformat()
+            stale_ts = (fixed_now_utc - timedelta(days=5, hours=1)).isoformat()
             stale_md = os.path.join(ev_dir, "weekly_2026_KW46.md")
             with open(stale_md, "w", encoding="utf-8") as f:
                 f.write(f"# Test & Coverage Evidence: weekly_2026_KW46\n\n- **Timestamp**: `{stale_ts}`\n")
@@ -4577,7 +4616,7 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
                     has_new_commits_fn=lambda *_args: True,
                 )
             )
-            fresh_date_md = os.path.join(ev_dir, f"weekly_{(datetime.now() - timedelta(days=2)).strftime('%Y-%m-%d')}.md")
+            fresh_date_md = os.path.join(ev_dir, f"weekly_{(fixed_now_utc - timedelta(days=2)).strftime('%Y-%m-%d')}.md")
             with open(fresh_date_md, "w", encoding="utf-8") as f:
                 f.write("# Weekly Full Suite\n")
             self.assertFalse(
@@ -6970,6 +7009,45 @@ class TestAtt10278GovernanceGateHardening(unittest.TestCase):
         with open(src_path, "r", encoding="utf-8") as fh:
             loc = sum(1 for _ in fh)
         self.assertLessEqual(loc, 13540, f"tools/jira_util.py exceeded 13,540 LoC ceiling ({loc} LoC)")
+
+    @tst("TST-PRO-188.2")
+    def test_archive_scripts_paths_and_review_agent_rule_alignment(self):
+        """ATT-10282: Archive scripts resolve repo-root/tools paths cleanly and review_agent aligns with Rule 7.1/7.2."""
+        import importlib.util
+
+        # 1. tools/archive/repair_requirement_shards.py imports split_markdown_table_row from parent tools/
+        spec_rep = importlib.util.spec_from_file_location(
+            "archive_repair_requirement_shards",
+            os.path.join(REPO_ROOT, "tools", "archive", "repair_requirement_shards.py"),
+        )
+        mod_rep = importlib.util.module_from_spec(spec_rep)
+        spec_rep.loader.exec_module(mod_rep)
+        self.assertTrue(callable(mod_rep.split_markdown_table_row))
+
+        # 2. tools/archive/resample_high_density_drawables.py points to <repo>/app/src/main/res
+        spec_res = importlib.util.spec_from_file_location(
+            "archive_resample_drawables",
+            os.path.join(REPO_ROOT, "tools", "archive", "resample_high_density_drawables.py"),
+        )
+        mod_res = importlib.util.module_from_spec(spec_res)
+        spec_res.loader.exec_module(mod_res)
+        self.assertEqual(
+            os.path.realpath(mod_res.RES_DIR),
+            os.path.realpath(os.path.join(REPO_ROOT, "app", "src", "main", "res")),
+        )
+
+        # 3. tools/review_agent.py aligns Gate 3 to Rule 7.1/7.2 while keeping legacy invariants
+        import review_agent
+        self.assertEqual(review_agent.AUDITOR_ROLE, "agent2")
+        self.assertEqual(review_agent.GATE_DEFINITIONS["Gate 3"]["default_tier"], "inherit")
+        for g in ("Gate 1", "Gate 2", "Gate 3", "Gate 4", "Gate 5"):
+            self.assertIn(g, review_agent.GATE_DEFINITIONS)
+        res = subprocess.run(
+            [sys.executable, os.path.join(REPO_ROOT, "tools", "review_agent.py")],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("gate-verdict", res.stderr)
 
 
 if __name__ == "__main__":

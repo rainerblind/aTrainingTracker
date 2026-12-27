@@ -545,10 +545,12 @@ class TelemetryChartStackVisibilityTest {
                             zoomFocus = MapZoomFocus.FIT_PRIMARY,
                             activeScrubPath = path,
                             header = { Text("Workout Header") },
-                            showMap = false,
-                            showElevationProfile = false,
-                            showTelemetryCharts = true,
-                            showZoomControls = true
+                            displayOptions = MapDetailDisplayOptions(
+                                showMap = false,
+                                showElevationProfile = false,
+                                showTelemetryCharts = true,
+                                showZoomControls = true
+                            )
                         )
                     }
                 }

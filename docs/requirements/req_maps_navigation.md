@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.81  
+**Version**: 1.0.83  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
 **Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 97
+**Total Requirements**: 98
 
 ---
 
@@ -908,6 +908,26 @@
   - *Given* consecutive unnamed same-direction turn cues, a deleted/filtered selected route or segment, a failing GPX save, rapid double-tap Save/Skip/Sync, batch Select-All, or live Strava OAuth state change, *When* triggered, *Then* the second turn cue displays, stale selections return to list view without blank screens, GPX/sync errors are localized and cancellation-safe, Select-All performs one DB transaction, and `SegmentListViewModel` updates Strava status live.
 - **Invariants**: Preserves `@JvmOverloads` ViewModel constructors, `RouteAutoDetector` cooldown semantics, SQLite schema (zero migrations), plain-JVM test safety, `ArchitectureConformanceContractTest` allowlists, `<= 1,500` LoC/file, and 9-locale parity in `values*/strings.xml`.
 
+### REQ-MAP-089: Single Repository-Level Offline Download Reload Observer, Offline Module Decomposition, Static Analysis Hygiene & Direct Offline UI Behavioral Coverage [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-089`
+- **System Requirement(s)**: Derived (SW-only) — Internal offline map reload-observer deduplication, module decomposition, static-analysis debt reduction, and direct UI component behavioral test coverage
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineMapRepository.kt`, `OfflineMapDownloadReloadObserver.kt`, `OfflineRouteCoverageBanner.kt`, `OfflineRouteCoverageComponents.kt`, `MapsforgeOfflineTileProvider.kt`, `MapsforgeVectorTileEngine.kt`, `OfflineMapsScreen.kt`, `OfflineMapsScreenComponents.kt`, `OfflineMapTileIndexReader.kt`, `MapsforgeTileIndexHeaderDecoder.kt`, `OfflineMapDirectoryBrowser.kt`, `OfflineMapDirectoryCacheCodec.kt`, `OfflineMapPartialDownloadStore.kt`, `OfflineRouteCoverageChecker.kt`, `OfflineMapStorage.kt`, `OfflineMapsCatalogComponents.kt`, `OfflineMapsViewModel.kt`, `OfflineMapHeaderParser.kt`, `OfflineMapThemeManager.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineMapGraphicInitializer.kt`, `OfflineMapDownloadQueue.kt`, `OfflineMapPreferences.kt`, `OfflineDemSection.kt`
+- **Rationale**: Eliminates redundant $O(N)$ global `OfflineMapTileProviderManager.reload(context)` invocations from per-composable `LaunchedEffect`s in `OfflineRouteCoverageBanner.kt`, decomposes all four `> 1,000` LoC `ui/map/offline/` monoliths outside `ATT-10663`, burns down in-scope offline Detekt debt (`114` baseline entries), and establishes direct behavioral Robolectric Compose & JVM test coverage for `OfflineDemSection.kt` and `OfflineMapsCatalogComponents.kt` (`ATT-10183` G-26, split Part C `ATT-10949`).
+- **Description**:
+  1. *Single Repository-Level Download-Completion Reload Observer (`REQ-MAP-089.1`)*: `OfflineMapRepository` and `OfflineMapDownloadReloadObserver` SHALL observe offline map download-state transitions at the repository layer and invoke `OfflineMapTileProviderManager.reload(context)` strictly once per completed region download (`ENQUEUED`/`RUNNING` $\rightarrow$ `SUCCEEDED`), exposing a shared completion refresh epoch so multiple concurrently mounted route coverage banners, chips, sheets, and prompts refresh installed maps automatically without invoking global tile-provider reloads from per-screen UI composition lifecycle hooks.
+  2. *Offline Map Module Decomposition & Invariant Preservation (`REQ-MAP-089.2`)*: `OfflineRouteCoverageBanner.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapsScreen.kt`, and `OfflineMapTileIndexReader.kt` SHALL each be decomposed into cohesive sibling modules while preserving all `z16` `wayTileBitmask` / `3x3` clearing, Mapsforge lock/cache/theme-pool rendering, and public API invariants.
+  3. *Offline Map Static Analysis Hygiene (`REQ-MAP-089.3`)*: In-scope `ui/map/offline/` production sources outside sibling-owned files (`OfflineMapTileProviderManager.kt`, `OfflineMapCatalog.kt`, `OfflineMapDownloadWorker.kt`) SHALL satisfy configured static-analysis quality rules cleanly without introducing new suppressions or regressions.
+  4. *Direct Behavioral Coverage for Offline UI Components (`REQ-MAP-089.4`)*: `OfflineDemSection.kt` (`OfflineDemHillshadingControls`) and `OfflineMapsCatalogComponents.kt` (`CountryGroupHeaderCard`, `ExpandedCountryChildRowContainer`, `CatalogSectionHeader`, `CatalogRegionCard`, `CatalogSubRegionRow`, `DownloadProgressRow`, `SectionHeader`, `continentLabel`) SHALL be covered by direct behavioral UI tests alongside the single-observer reload test and all existing `ui/map/offline/` tests.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* multiple mounted route cards/banners observing offline map downloads, *When* a region download transitions to `SUCCEEDED`, *Then* `OfflineMapTileProviderManager.reload(context)` is invoked exactly once via the repository-level observer and all mounted surfaces refresh to `Offline ready`.
+  - *Given* `OfflineRouteCoverageBanner.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapsScreen.kt`, and `OfflineMapTileIndexReader.kt`, *When* refactored into cohesive sibling modules and verified with unit tests and static analysis, *Then* all `z16` `wayTileBitmask` and Mapsforge rendering invariants pass and in-scope static-analysis findings are eliminated cleanly.
+  - *Given* `OfflineDemSection.kt` and `OfflineMapsCatalogComponents.kt`, *When* running targeted Robolectric Compose unit tests with `@Tst("TST-MAP-089.*")` annotations, *Then* 100% pass alongside all existing `ui/map/offline/` tests.
+- **Invariants**: Strictly excludes `ATT-10663` (`OfflineMapTileProviderManager.kt`, `OfflineMapCatalog.kt`, `OfflineMapDownloadWorker.kt`) and `ATT-10233` (`OfflineBaseMapHelper.kt`); each refactored monolith remains `< 1,000` LoC; zero semicolon-packed lines (`ATT-10656`); zero `@Suppress` hacks for Detekt burn-down (`6,705 -> 6,591`, `DEFAULT_DETEKT_CEILING = 6591`); zero string/schema changes.
+
 ---
 
 ## 5. Live Navigation, Follow-Me Camera, Turn-by-Turn, Fork Selection & Return Home
@@ -1517,3 +1537,5 @@
 | `1.0.79` | 2026-12-25 | Lane 2 Author (`ATT-10251`, `--as agent1`) | `ATT-10251` | Promoted `REQ-GEO-005` (`REQ-GEO-005.1`–`REQ-GEO-005.4`) to `[Verified]` following targeted unit/UI/contract verification (`251/251` PASS across 35 suites including `ClimbTitleLocalizationScreenshotTest`), Python baseline/evidence verification (`35/35` PASS), `check_static_analysis_baselines.py --require-pmd` PASS (`Detekt 7527->7387`, `PMD 60->58`), and `verify_requirement_governance.py` PASS. |
 | `1.0.80` | 2026-12-26 | Lane 2 Author (`ATT-10273`, `--as agent1`) | `ATT-10273` | Added `[Planned]` `REQ-MAP-088` (`REQ-MAP-088.1`–`REQ-MAP-088.4`) for KW50 `ATT-10175` Findings `G-01`–`G-02`: off-Main spatial matching/1-Hz sorting/auto-detection, reactive `StarredSegmentsScreen` routes flow, `TurnPromptBanner` cue-identity re-arming, hoisted blank-screen-free `BackHandler`s, `GpxImportViewModel`/`RoutesViewModel` cancellation/error/double-submit/batch-select-all hardening, keyed `EditRouteScreen` state, reactive Strava connection state, and 9-locale GPX import error/skip strings. |
 | `1.0.81` | 2026-12-26 | Lane 2 Author (`ATT-10273`, `--as agent1`) | `ATT-10273` | Promoted `REQ-MAP-088` (`REQ-MAP-088.1`–`REQ-MAP-088.4`) to `[Verified]` following targeted Tier-1 verification (`248/248 PASS` across `48` suites including `RouteAndSegmentHardeningUiTest`, `RoutesDatabaseManagerBatchSelectionTest`, `GpxImportViewModelTest`, `RoutesViewModelTest`, `RouteSelectorViewModelTest`, `SegmentListViewModelTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, and `ExceptionHandlingHygieneTest`) and live `emulator-5554` verification (`CRASH_LOG_LINES=0`). |
+| `1.0.82` | 2026-12-27 | Lane 3 Author (`ATT-10949`, `--as agent1`) | `ATT-10949` | Added `[Planned]` `REQ-MAP-089` (`REQ-MAP-089.1`–`REQ-MAP-089.3`) for KW50 `ATT-10183` Split Part C (`ATT-10949`): single repository-level download-completion reload observer, `< 1,000` LoC decomposition of `OfflineRouteCoverageBanner`, `MapsforgeOfflineTileProvider`, `OfflineMapsScreen`, and `OfflineMapTileIndexReader`, in-scope `ui/map/offline/` Detekt burn-down, and direct behavioral Compose/JVM tests for `OfflineDemSection` and `OfflineMapsCatalogComponents`. |
+| `1.0.83` | 2026-12-27 | Lane 3 Author (`ATT-10949`, `--as agent1`) | `ATT-10949` | Promoted `REQ-MAP-089` (`REQ-MAP-089.1`–`REQ-MAP-089.3`) to `[Verified]` following `299/299` targeted `ui.map.offline.*` + `ArchitectureConformanceContractTest` PASS, `:app:detekt` `0` issues (`6,705 -> 6,591`, `-114` in-scope offline entries), `check_static_analysis_baselines.py` + `9/9` Python tests PASS, and live `emulator-5554` visual audit (`3` screenshots inspected via `read_file`, `CRASH_COUNT=0`). |

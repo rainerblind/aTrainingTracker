@@ -63,10 +63,12 @@ class MapDetailLayoutElevationVisibilityUiTest {
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = path,
                         header = { Text("Cluster Heatmap Header") },
-                        showMap = false,
-                        showZoomControls = true,
-                        showElevationProfile = showElevation,
-                        showTelemetryCharts = false
+                        displayOptions = MapDetailDisplayOptions(
+                            showMap = false,
+                            showZoomControls = true,
+                            showElevationProfile = showElevation,
+                            showTelemetryCharts = false
+                        )
                     )
                 }
             }

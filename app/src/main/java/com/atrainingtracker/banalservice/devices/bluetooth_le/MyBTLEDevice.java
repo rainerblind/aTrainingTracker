@@ -94,7 +94,10 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         private final BluetoothGattDescriptor descriptor;
         private final byte[] value;
 
-        public WriteDescriptorOp(BluetoothGattDescriptor descriptor, byte[] value) { this.descriptor = descriptor; this.value = value; }
+        public WriteDescriptorOp(BluetoothGattDescriptor descriptor, byte[] value) {
+            this.descriptor = descriptor;
+            this.value = value;
+        }
         public BluetoothGattDescriptor getDescriptor() { return descriptor; }
         public byte[] getValue() { return value; }
 
@@ -103,7 +106,9 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         public boolean execute(BluetoothGatt gatt) {
             if (descriptor == null || gatt == null) return false;
             descriptor.setValue(value);
-            try { return gatt.writeDescriptor(descriptor); } catch (SecurityException e) {
+            try {
+                return gatt.writeDescriptor(descriptor);
+            } catch (SecurityException e) {
                 Log.w("MyBTLEDevice", "Missing BLUETOOTH_CONNECT permission writing descriptor", e);
                 return false;
             }
@@ -120,7 +125,9 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         @android.annotation.SuppressLint("MissingPermission")
         public boolean execute(BluetoothGatt gatt) {
             if (characteristic == null || gatt == null) return false;
-            try { return gatt.readCharacteristic(characteristic); } catch (SecurityException e) {
+            try {
+                return gatt.readCharacteristic(characteristic);
+            } catch (SecurityException e) {
                 Log.w("MyBTLEDevice", "Missing BLUETOOTH_CONNECT permission reading characteristic", e);
                 return false;
             }
@@ -131,7 +138,10 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         private final BluetoothGattCharacteristic characteristic;
         private final byte[] value;
 
-        public WriteCharacteristicOp(BluetoothGattCharacteristic characteristic, byte[] value) { this.characteristic = characteristic; this.value = value; }
+        public WriteCharacteristicOp(BluetoothGattCharacteristic characteristic, byte[] value) {
+            this.characteristic = characteristic;
+            this.value = value;
+        }
         public BluetoothGattCharacteristic getCharacteristic() { return characteristic; }
         public byte[] getValue() { return value; }
 
@@ -144,7 +154,9 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             if ((properties & BluetoothGattCharacteristic.PROPERTY_WRITE) != 0) characteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
             else if ((properties & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) characteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
             characteristic.setValue(value);
-            try { return gatt.writeCharacteristic(characteristic); } catch (SecurityException e) {
+            try {
+                return gatt.writeCharacteristic(characteristic);
+            } catch (SecurityException e) {
                 Log.w("MyBTLEDevice", "Missing BLUETOOTH_CONNECT permission writing characteristic", e);
                 return false;
             }
@@ -161,7 +173,9 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         @android.annotation.SuppressLint("MissingPermission")
         public boolean execute(BluetoothGatt gatt) {
             if (gatt == null) return false;
-            try { return gatt.requestMtu(mtu); } catch (SecurityException e) {
+            try {
+                return gatt.requestMtu(mtu);
+            } catch (SecurityException e) {
                 Log.w("MyBTLEDevice", "Missing BLUETOOTH_CONNECT permission requesting MTU", e);
                 return false;
             }
@@ -1158,7 +1172,10 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
     }
 
-    public static void clearScanTimestampsForTesting() { BleScanCoordinator.resetForTesting(); BleAddressTypeStore.clearForTesting(); }
+    public static void clearScanTimestampsForTesting() {
+        BleScanCoordinator.resetForTesting();
+        BleAddressTypeStore.clearForTesting();
+    }
     public static int getScanTimestampsCountForTesting() { return BleScanCoordinator.getQuotaCountForTesting(); }
     public static void addScanTimestampForTesting(long timestamp) { BleScanCoordinator.addQuotaTimestampForTesting(timestamp); }
     boolean isScanningForTesting() { return mIsScanning; }
@@ -1235,7 +1252,13 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     protected void onMtuConfigurationCompleted(BluetoothGatt gatt, int mtu, int status) {
     }
 
-    public void enqueueGattOperation(GattOperation op) { if (op == null || mIsShutDown) return; mGattQueue.add(op); processNextGattOperation(); }
+    public void enqueueGattOperation(GattOperation op) {
+        if (op == null || mIsShutDown) {
+            return;
+        }
+        mGattQueue.add(op);
+        processNextGattOperation();
+    }
     public void enqueueRequestMtu(int mtu) { enqueueGattOperation(new RequestMtuOp(mtu)); }
     public void enqueueWriteDescriptor(BluetoothGattDescriptor descriptor, byte[] value) { enqueueGattOperation(new WriteDescriptorOp(descriptor, value)); }
     public void enqueueReadCharacteristic(BluetoothGattCharacteristic characteristic) { enqueueGattOperation(new ReadCharacteristicOp(characteristic)); }
@@ -1285,18 +1308,40 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
     public Queue<GattOperation> getGattQueueForTesting() { return mGattQueue; }
     public boolean isGattOperationPendingForTesting() { return mGattOperationPending; }
-    public void setBluetoothGattForTesting(BluetoothGatt gatt) { synchronized (mGattLock) { if (gatt == null || gatt != mBluetoothGatt) mConfiguredGatt = null; if (gatt != null) mRejectedMismatchGatt = null; mBluetoothGatt = gatt; } }
+    public void setBluetoothGattForTesting(BluetoothGatt gatt) {
+        synchronized (mGattLock) {
+            if (gatt == null || gatt != mBluetoothGatt) {
+                mConfiguredGatt = null;
+            }
+            if (gatt != null) {
+                mRejectedMismatchGatt = null;
+            }
+            mBluetoothGatt = gatt;
+        }
+    }
     /** Returns {@code true} iff {@code gatt} exposes the required target service & measurement characteristic ({@code REQ-CON-074.1}). */
     protected boolean hasRequiredTargetService(@NonNull BluetoothGatt gatt) { return BleGattServiceValidator.hasRequiredTargetService(getDeviceType(), gatt); }
     private void rejectMismatchedOrFailedDiscovery(@Nullable final BluetoothGatt gatt, String reason) {
-        final BluetoothGatt staleGatt; final boolean needUnregister; final boolean wasSearching; final boolean hadConnectedPreviously;
+        final BluetoothGatt staleGatt;
+        final boolean needUnregister;
+        final boolean wasSearching;
+        final boolean hadConnectedPreviously;
         synchronized (mGattLock) {
             if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || (gatt != null && gatt != mBluetoothGatt)) return;
-            staleGatt = mBluetoothGatt; needUnregister = sensorsRegistered(); wasSearching = isSearching(); hadConnectedPreviously = mHasConnectedInSession;
-            mState = State.DISCONNECTED; mIsBackgroundReconnecting = false; mRejectedMismatchGatt = staleGatt; clearGattTrackingLocked();
+            staleGatt = mBluetoothGatt;
+            needUnregister = sensorsRegistered();
+            wasSearching = isSearching();
+            hadConnectedPreviously = mHasConnectedInSession;
+            mState = State.DISCONNECTED;
+            mIsBackgroundReconnecting = false;
+            mRejectedMismatchGatt = staleGatt;
+            clearGattTrackingLocked();
             if (mHandler != null) {
-                mHandler.removeCallbacks(mSearchTimeoutRunnable); mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
-                mHandler.removeCallbacks(mReconnectRunnable); mHandler.removeCallbacks(mBatteryReadRunnable); mHandler.removeCallbacks(mGattTimeoutRunnable);
+                mHandler.removeCallbacks(mSearchTimeoutRunnable);
+                mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
+                mHandler.removeCallbacks(mReconnectRunnable);
+                mHandler.removeCallbacks(mBatteryReadRunnable);
+                mHandler.removeCallbacks(mGattTimeoutRunnable);
             }
         }
         Log.w(TAG, "Rejecting BLE GATT (" + getDeviceType() + ", " + mAddress + "): " + reason);
@@ -1306,7 +1351,8 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 if (!mIsShutDown && !mIsGattPaused && mState == State.DISCONNECTED && mBluetoothGatt == null && mHandler != null) {
                     long delay = SensorReconnectBackoffPolicy.effectiveDelayMs(mCurrentReconnectDelayMs, mContext);
                     mCurrentReconnectDelayMs = SensorReconnectBackoffPolicy.nextDelayMs(delay, mContext);
-                    mHandler.removeCallbacks(mReconnectRunnable); mHandler.postDelayed(mReconnectRunnable, delay);
+                    mHandler.removeCallbacks(mReconnectRunnable);
+                    mHandler.postDelayed(mReconnectRunnable, delay);
                 }
             }
         }
@@ -1399,7 +1445,14 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
     }
 
-    void applyBackfilledManufacturerName(BluetoothGatt gatt, String name) { synchronized (mGattLock) { if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || gatt != mBluetoothGatt) return; } setManufacturerName(name); }
+    void applyBackfilledManufacturerName(BluetoothGatt gatt, String name) {
+        synchronized (mGattLock) {
+            if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || gatt != mBluetoothGatt) {
+                return;
+            }
+        }
+        setManufacturerName(name);
+    }
 
     @android.annotation.SuppressLint("MissingPermission")
     protected void configureServices(BluetoothGatt gatt) {

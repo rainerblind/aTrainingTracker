@@ -113,6 +113,15 @@ const val OFFLINE_BASE_TILE_Z_INDEX: Float =
     com.atrainingtracker.trainingtracker.ui.map.offline.OFFLINE_BASE_TILE_Z_INDEX
 private const val OVERLAY_VIEWPORT_MARGIN_FRACTION: Double = 0.25
 private const val RADAR_VIEWPORT_MARGIN_FRACTION: Double = 0.15
+private const val ZOOM_QUANTIZE_STEPS: Float = 4f
+private const val LUMINANCE_DARK_THRESHOLD: Float = 0.5f
+private const val LOCATION_ARROW_SIZE_DP: Int = 42
+private const val DIRECTION_ARROW_SMALL_DP: Int = 12
+private const val DIRECTION_ARROW_MEDIUM_DP: Int = 16
+private const val DIRECTION_ARROW_LARGE_DP: Int = 22
+private const val SCRUB_ICON_SIZE_DP: Int = 32
+private const val CENTER_ANCHOR: Float = 0.5f
+private const val EXPLICIT_BOUNDS_PADDING_DP: Int = 40
 
 /**
  * Returns `true` iff offline OpenStreetMap vector tile rendering is actively engaged
@@ -166,7 +175,7 @@ private class ViewportBoundsHolder(var bounds: MapViewportBounds? = null)
  */
 internal fun quantizeMapZoomForLayers(zoom: Float): Float {
     if (!zoom.isFinite()) return 0f
-    return floor(zoom * 4f) / 4f
+    return floor(zoom * ZOOM_QUANTIZE_STEPS) / ZOOM_QUANTIZE_STEPS
 }
 
 @OptIn(MapsComposeExperimentalApi::class)
@@ -240,7 +249,7 @@ fun ATrainingTrackerMap(
         isMapLoaded = isMapLoaded, context = context, boundsFocusTrigger = boundsFocusTrigger,
         initialLocation = cameraSetup.initialLocation, skipInitialAutoFit = cameraSetup.hasRestoredCamera
     )
-    val isDark = darkTheme ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+    val isDark = darkTheme ?: (MaterialTheme.colorScheme.surface.luminance() < LUMINANCE_DARK_THRESHOLD)
     val resolvedTheme = rememberResolvedOfflineRenderTheme(
         sportTypeId, bSportType, style.useMutedStyle, renderThemeOverride
     )
@@ -407,11 +416,19 @@ private fun rememberMapIconBundle(
     var scrubIcons by remember { mutableStateOf<Pair<BitmapDescriptor?, BitmapDescriptor?>>(null to null) }
 
     LaunchedEffect(primaryColor, isMapLoaded) {
-        locationIcon = bitmapDescriptorFromVectorInternal(context, R.drawable.ic_navigation_arrow, 42, primaryColor)
+        locationIcon = bitmapDescriptorFromVectorInternal(
+            context, R.drawable.ic_navigation_arrow, LOCATION_ARROW_SIZE_DP, primaryColor
+        )
         directionIcons = Triple(
-            bitmapDescriptorFromVectorInternal(context, R.drawable.ic_navigation_arrow, 12, primaryColor),
-            bitmapDescriptorFromVectorInternal(context, R.drawable.ic_navigation_arrow, 16, primaryColor),
-            bitmapDescriptorFromVectorInternal(context, R.drawable.ic_navigation_arrow, 22, primaryColor)
+            bitmapDescriptorFromVectorInternal(
+                context, R.drawable.ic_navigation_arrow, DIRECTION_ARROW_SMALL_DP, primaryColor
+            ),
+            bitmapDescriptorFromVectorInternal(
+                context, R.drawable.ic_navigation_arrow, DIRECTION_ARROW_MEDIUM_DP, primaryColor
+            ),
+            bitmapDescriptorFromVectorInternal(
+                context, R.drawable.ic_navigation_arrow, DIRECTION_ARROW_LARGE_DP, primaryColor
+            )
         )
     }
     LaunchedEffect(bSportType, isMapLoaded) {
@@ -420,8 +437,8 @@ private fun rememberMapIconBundle(
             BSportType.BIKE -> R.drawable.bsport_bike
             else -> R.drawable.ic_cross
         }
-        scrubIcons = vectorToBitmap(context, iconRes, 32, false, primaryColor) to
-            vectorToBitmap(context, iconRes, 32, true, primaryColor)
+        scrubIcons = vectorToBitmap(context, iconRes, SCRUB_ICON_SIZE_DP, false, primaryColor) to
+            vectorToBitmap(context, iconRes, SCRUB_ICON_SIZE_DP, true, primaryColor)
     }
     return MapIconBundle(locationIcon, directionIcons, scrubIcons)
 }
@@ -516,7 +533,7 @@ private fun ATrainingTrackerMapCanvas(
                     icon = state.icons.locationIcon,
                     rotation = if (state.zoomFocus == MapZoomFocus.FOLLOW_ME) filteredBearing else state.userBearing,
                     flat = true,
-                    anchor = Offset(0.5f, 0.5f),
+                    anchor = Offset(CENTER_ANCHOR, CENTER_ANCHOR),
                     zIndex = state.style.userLocationZIndex
                 )
             }
@@ -553,7 +570,7 @@ private fun MapSnapshotAndBoundsEffect(
             state.initialBounds != null &&
             !state.isMapLoaded
         ) {
-            val padding = (40 * context.resources.displayMetrics.density).toInt()
+            val padding = (EXPLICIT_BOUNDS_PADDING_DP * context.resources.displayMetrics.density).toInt()
             tryMoveExplicitBoundsOnMap(state.initialBounds, padding) { validBounds, safePadding ->
                 val update = com.google.android.gms.maps.CameraUpdateFactory
                     .newLatLngBounds(validBounds, safePadding)

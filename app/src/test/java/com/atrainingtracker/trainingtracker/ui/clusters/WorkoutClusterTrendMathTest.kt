@@ -347,4 +347,39 @@ class WorkoutClusterTrendMathTest {
         assertTrue(paceSeries.yAxisTopLabel.contains("/km") || paceSeries.yAxisTopLabel.contains("/mi"))
         assertTrue(paceSeries.yAxisBottomLabel.contains("/km") || paceSeries.yAxisBottomLabel.contains("/mi"))
     }
+
+    @Tst("TST-STB-058.4")
+    @Test
+    fun testNonFiniteAndExtremeSpeeds_andFindNearestPointGuards() {
+        val w1 = createWorkout(id = 1L, startTimeS = 1000L, activeTimeSec = 1800L, avgSpeedMps = 6.0)
+        val w2 = createWorkout(id = 2L, startTimeS = 2000L, activeTimeSec = 1700L, avgSpeedMps = 8.0)
+        val wInf = createWorkout(id = 3L, startTimeS = 3000L, activeTimeSec = 1600L, avgSpeedMps = Double.POSITIVE_INFINITY)
+        val wSubnormal = createWorkout(id = 4L, startTimeS = 4000L, activeTimeSec = 1600L, avgSpeedMps = Double.MIN_VALUE)
+
+        val series = WorkoutClusterTrendMath.buildTrendSeries(
+            workouts = listOf(w1, w2, wInf, wSubnormal),
+            clusterSportType = BSportType.BIKE,
+            metricMode = ClusterTrendMetricMode.SPEED_OR_PACE
+        )
+        assertEquals(2, series.points.size)
+        assertTrue(series.avgNormalizedY.isFinite() && series.avgNormalizedY in 0f..1f)
+        assertTrue(series.points.all { it.normalizedY.isFinite() && it.normalizedY in 0f..1f })
+
+        // Extreme finite values that would overflow naive sum / (scaleMax - scaleMin)
+        val wBig1 = createWorkout(id = 10L, startTimeS = 1000L, activeTimeSec = 1800L, avgSpeedMps = Double.MAX_VALUE / 2.0)
+        val wBig2 = createWorkout(id = 11L, startTimeS = 2000L, activeTimeSec = 1700L, avgSpeedMps = Double.MAX_VALUE / 2.0)
+        val bigSeries = WorkoutClusterTrendMath.buildTrendSeries(
+            workouts = listOf(wBig1, wBig2),
+            clusterSportType = BSportType.BIKE,
+            metricMode = ClusterTrendMetricMode.SPEED_OR_PACE
+        )
+        assertTrue(bigSeries.avgNormalizedY.isFinite())
+        assertTrue(bigSeries.points.all { it.normalizedY.isFinite() })
+
+        // findNearestPoint guards non-finite touch/size/point coords
+        assertNull(WorkoutClusterTrendMath.findNearestPoint(series.points, Float.NaN, 10f, 100f, 100f, 30f))
+        assertNull(WorkoutClusterTrendMath.findNearestPoint(series.points, 10f, 10f, Float.POSITIVE_INFINITY, 100f, 30f))
+        val corruptPoints = listOf(series.points.first().copy(normalizedX = Float.NaN))
+        assertNull(WorkoutClusterTrendMath.findNearestPoint(corruptPoints, 0f, 0f, 100f, 100f, 50f))
+    }
 }

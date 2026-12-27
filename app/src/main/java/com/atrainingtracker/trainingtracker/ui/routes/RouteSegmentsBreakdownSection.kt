@@ -49,7 +49,7 @@ import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.routes.MatchedRouteSegment
 import com.atrainingtracker.trainingtracker.ui.climbs.ClimbCategoryChip
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import kotlin.math.roundToInt
+import com.atrainingtracker.trainingtracker.util.safeNonNegativeRoundToInt
 
 /**
  * Breakdown list of matched segments along a route displaying distance marker, length,
@@ -195,17 +195,23 @@ fun RouteSegmentsBreakdownSection(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val formattedStart = if (startDistMeters.isFinite()) {
+                            formatters.distance.format_with_units(startDistMeters)
+                                ?: "${(startDistMeters / 1000.0).safeNonNegativeRoundToInt()} km"
+                        } else {
+                            "--"
+                        }
                         Text(
-                            text = stringResource(
-                                R.string.routes_segment_start_at,
-                                formatters.distance.format_with_units(startDistMeters)
-                                    ?: "${(startDistMeters / 1000.0).roundToInt()} km"
-                            ),
+                            text = stringResource(R.string.routes_segment_start_at, formattedStart),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         val distStr = summary.distance.ifBlank {
-                            formatters.distance.format_with_units(summary.distance_raw) ?: ""
+                            if (summary.distance_raw.isFinite()) {
+                                formatters.distance.format_with_units(summary.distance_raw) ?: ""
+                            } else {
+                                ""
+                            }
                         }
                         if (distStr.isNotBlank()) {
                             Text(
@@ -216,7 +222,11 @@ fun RouteSegmentsBreakdownSection(
                             )
                         }
                         val gradeStr = summary.averageGrade.ifBlank {
-                            if (summary.averageGrade_raw != 0.0) "${summary.averageGrade_raw}%" else ""
+                            if (summary.averageGrade_raw.isFinite() && summary.averageGrade_raw != 0.0) {
+                                "${summary.averageGrade_raw}%"
+                            } else {
+                                ""
+                            }
                         }
                         if (gradeStr.isNotBlank()) {
                             Text(

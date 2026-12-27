@@ -160,35 +160,10 @@ fun OfflineMapBaseSourceSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        val sources = listOf(MapBaseSource.GOOGLE, MapBaseSource.OFFLINE_OSM)
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(OfflineMapLayerSwitcherTestTags.BASE_SOURCE_ROW)
-        ) {
-            sources.forEachIndexed { index, source ->
-                val label = when (source) {
-                    MapBaseSource.GOOGLE -> stringResource(R.string.offline_map_source_google)
-                    MapBaseSource.OFFLINE_OSM -> stringResource(R.string.offline_map_source_osm)
-                }
-                SegmentedButton(
-                    selected = baseSource == source,
-                    onClick = { onSelectBaseSource(source) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sources.size),
-                    icon = {},
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(source))
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+        OfflineMapBaseSourceSegmentedRow(
+            baseSource = baseSource,
+            onSelectBaseSource = onSelectBaseSource
+        )
 
         if (baseSource == MapBaseSource.OFFLINE_OSM) {
             OfflineMapActiveControls(
@@ -202,6 +177,43 @@ fun OfflineMapBaseSourceSection(
                 selectedRenderTheme = selectedRenderTheme,
                 onSelectRenderTheme = onSelectRenderTheme
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OfflineMapBaseSourceSegmentedRow(
+    baseSource: MapBaseSource,
+    onSelectBaseSource: (MapBaseSource) -> Unit
+) {
+    val sources = listOf(MapBaseSource.GOOGLE, MapBaseSource.OFFLINE_OSM)
+    SingleChoiceSegmentedButtonRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(OfflineMapLayerSwitcherTestTags.BASE_SOURCE_ROW)
+    ) {
+        sources.forEachIndexed { index, source ->
+            val label = when (source) {
+                MapBaseSource.GOOGLE -> stringResource(R.string.offline_map_source_google)
+                MapBaseSource.OFFLINE_OSM -> stringResource(R.string.offline_map_source_osm)
+            }
+            SegmentedButton(
+                selected = baseSource == source,
+                onClick = { onSelectBaseSource(source) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = sources.size),
+                icon = {},
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(source))
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -862,7 +874,11 @@ private fun OfflineMapBaseSourceSectionGooglePreview() {
 }
 
 @Preview(name = "Base Switcher - Offline OSM (0 Maps) Light", showBackground = true)
-@Preview(name = "Base Switcher - Offline OSM (0 Maps) Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(
+    name = "Base Switcher - Offline OSM (0 Maps) Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
 private fun OfflineMapBaseSourceSectionZeroMapsPreview() {
     ATrainingTrackerTheme {

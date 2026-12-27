@@ -90,4 +90,42 @@ class KnownLocationsUnitConversionTest {
         val feetDisplay = KnownLocationsUnitConversions.metersToFeet(parsedFeet)
         assertEquals(1000L, feetDisplay)
     }
+
+    @Tst("TST-STB-058.1")
+    @Test
+    fun testImperialHighAndLowAltitudeBounds_andNonFiniteGuards() {
+        // Valid imperial elevations > 9,000 ft and < -500 ft must pass when converted to meters first
+        val tenThousandFt = KnownLocationsUnitConversions.parseInputToMeters("10000", isMetric = false)
+        assertNotNull("10,000 ft (~3,048 m) must be accepted", tenThousandFt)
+        assertEquals(3048.0, tenThousandFt!!, 0.05)
+
+        val nearEverestFt = KnownLocationsUnitConversions.parseInputToMeters("29527", isMetric = false)
+        assertNotNull("29,527 ft (~8,999.8 m) must be accepted", nearEverestFt)
+        assertEquals(8999.8, nearEverestFt!!, 0.05)
+
+        val deadSeaFt = KnownLocationsUnitConversions.parseInputToMeters("-1640", isMetric = false)
+        assertNotNull("-1,640 ft (~-499.9 m) must be accepted", deadSeaFt)
+        assertEquals(-499.9, deadSeaFt!!, 0.05)
+
+        // Out-of-bounds after conversion & non-finite inputs must be rejected
+        assertNull(KnownLocationsUnitConversions.parseInputToMeters("29528", isMetric = false))
+        assertNull(KnownLocationsUnitConversions.parseInputToMeters("-1641", isMetric = false))
+        assertNull(KnownLocationsUnitConversions.parseInputToMeters("NaN", isMetric = false))
+        assertNull(KnownLocationsUnitConversions.parseInputToMeters("Infinity", isMetric = true))
+        assertNull(KnownLocationsUnitConversions.parseInputToMeters("-Infinity", isMetric = false))
+        assertNull(KnownLocationsUnitConversions.parseInputToMeters("100d", isMetric = true))
+
+        // Non-finite formatting & metersToFeet guards
+        assertEquals("--", KnownLocationsUnitConversions.formatAltitude(Double.NaN, isMetric = true))
+        assertEquals("--", KnownLocationsUnitConversions.formatAltitude(Double.POSITIVE_INFINITY, isMetric = false))
+        assertEquals("--", KnownLocationsUnitConversions.formatAltitude(Double.NEGATIVE_INFINITY, isMetric = true))
+        assertEquals("", KnownLocationsUnitConversions.formatAltitudeForEdit(Double.NaN, isMetric = true))
+        assertEquals("", KnownLocationsUnitConversions.formatAltitudeForEdit(Double.POSITIVE_INFINITY, isMetric = false))
+        assertEquals(0L, KnownLocationsUnitConversions.metersToFeet(Double.NaN))
+        assertEquals(0L, KnownLocationsUnitConversions.metersToFeet(Double.POSITIVE_INFINITY))
+
+        // Large finite whole meters use toLong() without 32-bit Int truncation
+        assertEquals("3000000000 m", KnownLocationsUnitConversions.formatAltitude(3_000_000_000.0, isMetric = true))
+        assertEquals("3000000000", KnownLocationsUnitConversions.formatAltitudeForEdit(3_000_000_000.0, isMetric = true))
+    }
 }

@@ -19,8 +19,15 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.content.Context
+import android.location.Location
 import android.util.Log
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -30,6 +37,44 @@ import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.SphericalUtil
 import com.google.maps.android.compose.CameraPositionState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
+private const val BOUNDS_FIT_PADDING_DP = 40
+private const val EXPLICIT_BOUNDS_ANIM_MS = 600
+private const val LOCAL_PROXIMITY_RADIUS_METERS = 1000.0
+
+private const val FULL_CIRCLE_DEG_D = 360.0
+private const val HALF_CIRCLE_DEG_D = 180.0
+private const val FULL_CIRCLE_DEG_F = 360f
+private const val HALF_CIRCLE_DEG_F = 180f
+private const val MAX_FOLLOW_ME_ZOOM = 21.0f
+private const val SAFE_VIEWPORT_DEFAULT_MARGIN = 0.2
+private const val SAFE_VIEWPORT_MAX_MARGIN = 0.49
+private const val SAFE_VIEWPORT_EPSILON = 1e-6
+
+private const val MPS_TO_KMH = 3.6f
+private const val CRUISING_SPEED_KMH = 20.0f
+private const val LOG_ZOOM_DIVISOR = 2.0f
+private const val EQUATOR_METERS_PER_DP_Z0 = 156543.03392
+private const val PERCENT_DIVISOR = 100f
+private const val LOOKAHEAD_SCREEN_FRACTION = 0.6f
+private const val MAX_TILT_DEG_D = 70.0
+private const val MAX_TILT_DEG_F = 70f
+private const val MIN_TILT_COSINE_FACTOR = 0.34f
+private const val BEARING_CONVERGENCE_DEG = 0.5f
+private const val SPEED_CONVERGENCE_MPS = 0.05f
+private const val ZOOM_HYSTERESIS_STEP = 0.10f
+private const val ZOOM_CONVERGED_EPSILON = 0.01f
+private const val FOLLOW_ME_STEP_DELAY_MS = 1000L
+private const val FOLLOW_ME_ANIMATION_DURATION_MS = 400
+private const val SCRUBBER_ANIMATION_DURATION_MS = 300
+
+private val AUTO_FIT_ZOOM_FOCUSES = setOf(
+    MapZoomFocus.TRACK_AND_MARKERS,
+    MapZoomFocus.LOCAL_SEGMENTS,
+    MapZoomFocus.LOCAL_ROUTES,
+    MapZoomFocus.FIT_PRIMARY
+)
 
 /**
  * Manages automated bounds fitting when tracks, segments, or routes change.
@@ -37,11 +82,6 @@ import kotlinx.coroutines.CancellationException
  * This controller ensures that the map camera is always focused on the most relevant data
  * while respecting the user's manual interactions. It features a "Snap and Lock" behavior
  * that fits the initial bounds once and then allows for manual exploration.
- *
- * @param zoomFocus The desired camera strategy (e.g., center on user vs. fit all markers).
- * @param initialBounds Explicit boundaries to snap to immediately (bypassing auto-calculation).
- * @param currentLocation The user's current GPS location, used for proximity filtering.
- * @param initialLocation Fallback anchor location when [currentLocation] is null (REQ-MAP-060.2).
  */
 @Composable
 fun MapBoundsController(
@@ -59,154 +99,176 @@ fun MapBoundsController(
     initialLocation: LatLng? = null,
     skipInitialAutoFit: Boolean = false
 ) {
-    // Flag to ensure we only fit the bounds once per session/focus change.
-    // ATT-440 & ATT-1151: Track explicit bounds and trigger to allow dynamic region switching and refitting.
     var lastFittedExplicitBounds by remember(zoomFocus) { mutableStateOf<LatLngBounds?>(null) }
     var lastTrigger by remember(zoomFocus) { mutableStateOf(0L) }
     var hasFittedInitialBounds by remember(zoomFocus, initialBounds != null, skipInitialAutoFit) {
         mutableStateOf(skipInitialAutoFit && zoomFocus != MapZoomFocus.EXPLICIT_BOUNDS)
     }
 
-    LaunchedEffect(tracks, markers, segments, routes, isMapLoaded, hasFittedInitialBounds, initialBounds, boundsFocusTrigger, currentLocation, initialLocation) {
-        // --- ATT-352 & ATT-1151: Explicit bounds camera fitting & dynamic region switching ---
+    LaunchedEffect(
+        tracks, markers, segments, routes, isMapLoaded, hasFittedInitialBounds,
+        initialBounds, boundsFocusTrigger, currentLocation, initialLocation
+    ) {
         if (zoomFocus == MapZoomFocus.EXPLICIT_BOUNDS && initialBounds != null) {
-            val validExplicitBounds = validateBounds(initialBounds)
-            if (validExplicitBounds == null) return@LaunchedEffect
-            val needsRefit = validExplicitBounds != lastFittedExplicitBounds ||
-                (boundsFocusTrigger > 0L && boundsFocusTrigger != lastTrigger)
-            if (needsRefit) {
-                val padding = (40 * context.resources.displayMetrics.density).toInt()
-                val applied = runMapCameraEffectSafely {
-                    val update = CameraUpdateFactory.newLatLngBounds(validExplicitBounds, padding)
-                    if (lastFittedExplicitBounds == null) {
-                        cameraPositionState.move(update)
-                    } else {
-                        cameraPositionState.animate(update, 600)
-                    }
-                    lastFittedExplicitBounds = validExplicitBounds
-                    lastTrigger = boundsFocusTrigger
-                    hasFittedInitialBounds = true
-                }
-                if (applied) return@LaunchedEffect
-            } else {
-                return@LaunchedEffect
+            val applied = applyExplicitBoundsFit(
+                initialBounds = initialBounds,
+                lastFittedExplicitBounds = lastFittedExplicitBounds,
+                boundsFocusTrigger = boundsFocusTrigger,
+                lastTrigger = lastTrigger,
+                cameraPositionState = cameraPositionState,
+                context = context
+            )
+            if (applied != null) {
+                lastFittedExplicitBounds = applied
+                lastTrigger = boundsFocusTrigger
+                hasFittedInitialBounds = true
             }
+            return@LaunchedEffect
         }
 
-        if (hasFittedInitialBounds) return@LaunchedEffect
-        
-        if (!isMapLoaded) return@LaunchedEffect
+        if (hasFittedInitialBounds || !isMapLoaded || zoomFocus !in AUTO_FIT_ZOOM_FOCUSES) {
+            return@LaunchedEffect
+        }
 
-        if (zoomFocus == MapZoomFocus.TRACK_AND_MARKERS || 
-            zoomFocus == MapZoomFocus.LOCAL_SEGMENTS || 
-            zoomFocus == MapZoomFocus.LOCAL_ROUTES ||
-            zoomFocus == MapZoomFocus.FIT_PRIMARY) {
-            
-            val userPos = currentLocation ?: initialLocation
-            val builder = LatLngBounds.Builder()
-            var hasPoints = false
-            val maxDistanceMeters = 1000.0
-
-            fun isLocal(target: LatLng): Boolean {
-                if (userPos == null ||
-                    !GeoUtils.isValidGpsCoordinate(userPos.latitude, userPos.longitude) ||
-                    !GeoUtils.isValidGpsCoordinate(target.latitude, target.longitude)
-                ) return false
-                val results = FloatArray(1)
-                android.location.Location.distanceBetween(
-                    userPos.latitude, userPos.longitude,
-                    target.latitude, target.longitude,
-                    results
-                )
-                return results[0].isFinite() && results[0] < maxDistanceMeters
-            }
-
-            fun includeValidPoint(latLng: LatLng) {
-                if (GeoUtils.isValidGpsCoordinate(latLng.latitude, latLng.longitude)) {
-                    builder.include(latLng)
-                    hasPoints = true
-                }
-            }
-            fun includePathOrBounds(
-                minLat: Double?, minLng: Double?, maxLat: Double?, maxLng: Double?, path: List<PathPoint>
-            ) {
-                val sw = if (minLat != null && minLng != null) LatLng(minLat, minLng) else null
-                val ne = if (maxLat != null && maxLng != null) LatLng(maxLat, maxLng) else null
-                if (sw == null || ne == null) {
-                    path.forEach { includeValidPoint(it.latLng) }
-                } else if (GeoUtils.isValidGpsCoordinate(sw.latitude, sw.longitude) &&
-                    GeoUtils.isValidGpsCoordinate(ne.latitude, ne.longitude) && sw.latitude <= ne.latitude
-                ) {
-                    builder.include(sw)
-                    builder.include(ne)
-                    hasPoints = true
-                }
-            }
-            fun includeLocalPaths(paths: List<List<PathPoint>>) {
-                paths.forEach { path ->
-                    val first = path.firstOrNull {
-                        GeoUtils.isValidGpsCoordinate(it.latLng.latitude, it.latLng.longitude)
-                    }
-                    if (first != null && isLocal(first.latLng)) path.forEach { includeValidPoint(it.latLng) }
-                }
-            }
-
-            when (zoomFocus) {
-                MapZoomFocus.TRACK_AND_MARKERS, MapZoomFocus.FIT_PRIMARY -> {
-                    tracks.forEach { includePathOrBounds(it.minLat, it.minLng, it.maxLat, it.maxLng, it.path) }
-                    markers.forEach { includeValidPoint(it.position) }
-                    if (zoomFocus == MapZoomFocus.FIT_PRIMARY) {
-                        segments.forEach { includePathOrBounds(it.minLat, it.minLng, it.maxLat, it.maxLng, it.path) }
-                        routes.forEach { includePathOrBounds(it.minLat, it.minLng, it.maxLat, it.maxLng, it.path) }
-                    }
-                }
-                MapZoomFocus.LOCAL_SEGMENTS -> includeLocalPaths(segments.map { it.path })
-                MapZoomFocus.LOCAL_ROUTES -> includeLocalPaths(routes.map { it.path })
-                else -> {}
-            }
-
-            if (hasPoints) {
-                val padding = (40 * context.resources.displayMetrics.density).toInt()
-                runMapCameraEffectSafely {
-                    cameraPositionState.move(CameraUpdateFactory.newLatLngBounds(builder.build(), padding))
-                    hasFittedInitialBounds = true
-                }
-            } else if (currentLocation != null && userPos != null &&
-                GeoUtils.isValidGpsCoordinate(userPos.latitude, userPos.longitude)
-            ) {
-                cameraPositionState.move(
-                    CameraUpdateFactory.newLatLngZoom(userPos, MapInitialLocationResolver.DEFAULT_INITIAL_ZOOM)
-                )
+        val userPos = currentLocation ?: initialLocation
+        val fittedBounds = buildAutoFitBounds(zoomFocus, tracks, markers, segments, routes, userPos)
+        if (fittedBounds != null) {
+            val padding = (BOUNDS_FIT_PADDING_DP * context.resources.displayMetrics.density).toInt()
+            runMapCameraEffectSafely {
+                cameraPositionState.move(CameraUpdateFactory.newLatLngBounds(fittedBounds, padding))
                 hasFittedInitialBounds = true
+            }
+        } else if (currentLocation != null && userPos != null &&
+            GeoUtils.isValidGpsCoordinate(userPos.latitude, userPos.longitude)
+        ) {
+            cameraPositionState.move(
+                CameraUpdateFactory.newLatLngZoom(userPos, MapInitialLocationResolver.DEFAULT_INITIAL_ZOOM)
+            )
+            hasFittedInitialBounds = true
+        }
+    }
+}
+
+private suspend fun applyExplicitBoundsFit(
+    initialBounds: LatLngBounds,
+    lastFittedExplicitBounds: LatLngBounds?,
+    boundsFocusTrigger: Long,
+    lastTrigger: Long,
+    cameraPositionState: CameraPositionState,
+    context: Context
+): LatLngBounds? {
+    val validExplicitBounds = validateBounds(initialBounds)
+    val needsRefit = validExplicitBounds != null && (
+        validExplicitBounds != lastFittedExplicitBounds ||
+            (boundsFocusTrigger > 0L && boundsFocusTrigger != lastTrigger)
+        )
+    return if (needsRefit) {
+        val bounds = requireNotNull(validExplicitBounds)
+        val padding = (BOUNDS_FIT_PADDING_DP * context.resources.displayMetrics.density).toInt()
+        val applied = runMapCameraEffectSafely {
+            val update = CameraUpdateFactory.newLatLngBounds(bounds, padding)
+            if (lastFittedExplicitBounds == null) {
+                cameraPositionState.move(update)
+            } else {
+                cameraPositionState.animate(update, EXPLICIT_BOUNDS_ANIM_MS)
+            }
+        }
+        if (applied) bounds else null
+    } else {
+        null
+    }
+}
+
+private class BoundsAccumulator {
+    val builder = LatLngBounds.Builder()
+    var hasPoints = false
+
+    fun includeValidPoint(latLng: LatLng) {
+        if (GeoUtils.isValidGpsCoordinate(latLng.latitude, latLng.longitude)) {
+            builder.include(latLng)
+            hasPoints = true
+        }
+    }
+
+    fun includePathOrBounds(
+        minLat: Double?,
+        minLng: Double?,
+        maxLat: Double?,
+        maxLng: Double?,
+        path: List<PathPoint>
+    ) {
+        val sw = if (minLat != null && minLng != null) LatLng(minLat, minLng) else null
+        val ne = if (maxLat != null && maxLng != null) LatLng(maxLat, maxLng) else null
+        if (sw == null || ne == null) {
+            path.forEach { includeValidPoint(it.latLng) }
+        } else if (GeoUtils.isValidGpsCoordinate(sw.latitude, sw.longitude) &&
+            GeoUtils.isValidGpsCoordinate(ne.latitude, ne.longitude) && sw.latitude <= ne.latitude
+        ) {
+            builder.include(sw)
+            builder.include(ne)
+            hasPoints = true
+        }
+    }
+
+    fun includeLocalPaths(paths: List<List<PathPoint>>, userPos: LatLng?) {
+        paths.forEach { path ->
+            val first = path.firstOrNull {
+                GeoUtils.isValidGpsCoordinate(it.latLng.latitude, it.latLng.longitude)
+            }
+            if (first != null && isWithinLocalProximity(userPos, first.latLng)) {
+                path.forEach { includeValidPoint(it.latLng) }
             }
         }
     }
+}
+
+private fun buildAutoFitBounds(
+    zoomFocus: MapZoomFocus,
+    tracks: List<MapTrack>,
+    markers: List<LocationMarker>,
+    segments: List<MapSegment>,
+    routes: List<MapRoute>,
+    userPos: LatLng?
+): LatLngBounds? {
+    val acc = BoundsAccumulator()
+    when (zoomFocus) {
+        MapZoomFocus.TRACK_AND_MARKERS, MapZoomFocus.FIT_PRIMARY -> {
+            tracks.forEach { acc.includePathOrBounds(it.minLat, it.minLng, it.maxLat, it.maxLng, it.path) }
+            markers.forEach { acc.includeValidPoint(it.position) }
+            if (zoomFocus == MapZoomFocus.FIT_PRIMARY) {
+                segments.forEach { acc.includePathOrBounds(it.minLat, it.minLng, it.maxLat, it.maxLng, it.path) }
+                routes.forEach { acc.includePathOrBounds(it.minLat, it.minLng, it.maxLat, it.maxLng, it.path) }
+            }
+        }
+        MapZoomFocus.LOCAL_SEGMENTS -> acc.includeLocalPaths(segments.map { it.path }, userPos)
+        MapZoomFocus.LOCAL_ROUTES -> acc.includeLocalPaths(routes.map { it.path }, userPos)
+        else -> Unit
+    }
+    return if (acc.hasPoints) acc.builder.build() else null
+}
+
+private fun isWithinLocalProximity(userPos: LatLng?, target: LatLng): Boolean {
+    val origin = userPos?.takeIf {
+        GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) &&
+            GeoUtils.isValidGpsCoordinate(target.latitude, target.longitude)
+    } ?: return false
+    val results = FloatArray(1)
+    Location.distanceBetween(origin.latitude, origin.longitude, target.latitude, target.longitude, results)
+    return results[0].isFinite() && results[0] < LOCAL_PROXIMITY_RADIUS_METERS
 }
 
 internal inline fun runMapCameraEffectSafely(
     logTag: String? = null,
     errorMessage: String = "",
     block: () -> Unit
-): Boolean {
-    return try {
-        block()
-        true
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        if (logTag != null) Log.e(logTag, errorMessage, e)
+): Boolean = runCatching(block).fold(
+    onSuccess = { true },
+    onFailure = { error ->
+        if (error is CancellationException) throw error
+        if (logTag != null) Log.e(logTag, errorMessage, error)
         false
     }
-}
-
-private const val FULL_CIRCLE_DEG_D = 360.0
-private const val HALF_CIRCLE_DEG_D = 180.0
-private const val FULL_CIRCLE_DEG_F = 360f
-private const val HALF_CIRCLE_DEG_F = 180f
-private const val MAX_FOLLOW_ME_ZOOM = 21.0f
-private const val SAFE_VIEWPORT_DEFAULT_MARGIN = 0.2
-private const val SAFE_VIEWPORT_MAX_MARGIN = 0.49
-private const val SAFE_VIEWPORT_EPSILON = 1e-6
+)
 
 internal fun normalizeFollowMeBearingDegrees(deg: Float): Float {
     if (!deg.isFinite()) return 0f
@@ -223,10 +285,8 @@ internal fun wrapAngleDeltaDegrees(delta: Float): Float {
 }
 
 /**
- * Calculates the target camera zoom level for Follow-Me tracking mode based on speed and tuning preferences (REQ-MAP-042 / REQ-MAP-050).
- * Converts speed from m/s to km/h and scales linearly between [baseZoom] at 0 km/h and [cruisingZoom] at 20 km/h.
- * Above 20 km/h, applies smooth base-2 logarithmic scaling per REQ-MAP-050, clamped at [minZoom].
- * When [speedZoomEnabled] is false, locks the camera firmly to [baseZoom].
+ * Calculates the target camera zoom level for Follow-Me tracking mode based on speed and tuning preferences
+ * (REQ-MAP-042 / REQ-MAP-050).
  */
 fun calculateFollowMeTargetZoom(
     speedMps: Float,
@@ -246,18 +306,22 @@ fun calculateFollowMeTargetZoom(
     val safeCruising = (if (cruisingZoom.isFinite()) cruisingZoom else d.DEFAULT_MAP_FOLLOW_ME_CRUISING_ZOOM)
         .coerceIn(loZoom, hiZoom)
     if (!speedZoomEnabled || !speedMps.isFinite()) return safeBase
-    val speedKmh = (speedMps * 3.6f).coerceAtLeast(0.0f)
+    val speedKmh = (speedMps * MPS_TO_KMH).coerceAtLeast(0.0f)
     val rawZoom = when {
         !speedKmh.isFinite() -> loZoom
-        speedKmh <= 20.0f -> safeBase - ((safeBase - safeCruising) / 20.0f) * speedKmh
-        else -> safeCruising - ((safeBase - safeCruising) / 2.0f) *
-            (kotlin.math.ln(speedKmh / 20.0f) / kotlin.math.ln(2.0f))
+        speedKmh <= CRUISING_SPEED_KMH -> safeBase - ((safeBase - safeCruising) / CRUISING_SPEED_KMH) * speedKmh
+        else -> safeCruising - ((safeBase - safeCruising) / LOG_ZOOM_DIVISOR) *
+            (kotlin.math.ln(speedKmh / CRUISING_SPEED_KMH) / kotlin.math.ln(LOG_ZOOM_DIVISOR))
     }
     return if (rawZoom.isFinite()) rawZoom.coerceIn(loZoom, hiZoom) else safeBase
 }
 
 private fun canProjectFollowMeTarget(
-    loc: LatLng, bearing: Float, zoom: Float, lookaheadPct: Float, viewportHeightDp: Float
+    loc: LatLng,
+    bearing: Float,
+    zoom: Float,
+    lookaheadPct: Float,
+    viewportHeightDp: Float
 ): Boolean {
     val finitePose = loc.latitude.isFinite() && loc.longitude.isFinite() && bearing.isFinite()
     val finiteView = zoom.isFinite() && lookaheadPct.isFinite() && viewportHeightDp.isFinite()
@@ -279,10 +343,10 @@ fun calculateFollowMeCameraTarget(
         return currentLocation
     }
     val latRad = Math.toRadians(currentLocation.latitude)
-    val metersPerDp = (156543.03392 * Math.cos(latRad) / Math.pow(2.0, zoom.toDouble())).toFloat()
-    val offsetFraction = (lookaheadPaddingPercent / 100f) * 0.6f
-    val clampedTilt = if (tiltAngle.isFinite()) tiltAngle.toDouble().coerceIn(0.0, 70.0) else 0.0
-    val tiltFactor = Math.cos(Math.toRadians(clampedTilt)).toFloat().coerceAtLeast(0.34f)
+    val metersPerDp = (EQUATOR_METERS_PER_DP_Z0 * Math.cos(latRad) / Math.pow(2.0, zoom.toDouble())).toFloat()
+    val offsetFraction = (lookaheadPaddingPercent / PERCENT_DIVISOR) * LOOKAHEAD_SCREEN_FRACTION
+    val clampedTilt = if (tiltAngle.isFinite()) tiltAngle.toDouble().coerceIn(0.0, MAX_TILT_DEG_D) else 0.0
+    val tiltFactor = Math.cos(Math.toRadians(clampedTilt)).toFloat().coerceAtLeast(MIN_TILT_COSINE_FACTOR)
     val offsetMeters = (viewportHeightDp * offsetFraction * metersPerDp) / tiltFactor
     val projected = if (offsetMeters.isFinite() && offsetMeters > 0f) {
         SphericalUtil.computeOffset(
@@ -290,7 +354,9 @@ fun calculateFollowMeCameraTarget(
             offsetMeters.toDouble(),
             normalizeFollowMeBearingDegrees(bearing).toDouble()
         )
-    } else null
+    } else {
+        null
+    }
     return projected?.takeIf { it.latitude.isFinite() && it.longitude.isFinite() } ?: currentLocation
 }
 
@@ -333,11 +399,18 @@ fun stepFollowMeSmoothing(
     val safeCurBearing = normalizeFollowMeBearingDegrees(currentFilteredBearing)
     val normTargetBearing = if (targetBearing.isFinite()) {
         normalizeFollowMeBearingDegrees(targetBearing)
-    } else safeCurBearing
+    } else {
+        safeCurBearing
+    }
     val diff = wrapAngleDeltaDegrees(normTargetBearing - safeCurBearing)
-    val nextBearing = if (kotlin.math.abs(diff) < 0.5f) normTargetBearing
-    else normalizeFollowMeBearingDegrees(safeCurBearing + bAlpha * diff)
-    val bearingConverged = kotlin.math.abs(wrapAngleDeltaDegrees(normTargetBearing - nextBearing)) < 0.5f
+    val nextBearing = if (kotlin.math.abs(diff) < BEARING_CONVERGENCE_DEG) {
+        normTargetBearing
+    } else {
+        normalizeFollowMeBearingDegrees(safeCurBearing + bAlpha * diff)
+    }
+    val bearingConverged = kotlin.math.abs(
+        wrapAngleDeltaDegrees(normTargetBearing - nextBearing)
+    ) < BEARING_CONVERGENCE_DEG
 
     val sAlpha = sanitizeSmoothingAlpha(
         speedSmoothingAlpha, d.DEFAULT_MAP_FOLLOW_ME_SPEED_SMOOTHING_ALPHA,
@@ -347,7 +420,7 @@ fun stepFollowMeSmoothing(
     val sanitizedTargetSpeed = targetSpeed.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: safeCurSpeed
     val steppedSpeed = (safeCurSpeed + sAlpha * (sanitizedTargetSpeed - safeCurSpeed))
         .takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: sanitizedTargetSpeed
-    val speedConverged = kotlin.math.abs(sanitizedTargetSpeed - steppedSpeed) < 0.05f
+    val speedConverged = kotlin.math.abs(sanitizedTargetSpeed - steppedSpeed) < SPEED_CONVERGENCE_MPS
     val nextFilteredSpeed = if (speedConverged) sanitizedTargetSpeed else steppedSpeed
 
     val targetZoom = calculateFollowMeTargetZoom(
@@ -355,8 +428,13 @@ fun stepFollowMeSmoothing(
     )
     val safeCurrentZoom = currentActiveZoom.takeIf { it.isFinite() } ?: targetZoom
     val zoomDelta = kotlin.math.abs(targetZoom - safeCurrentZoom)
-    val nextActiveZoom = if (zoomDelta >= 0.10f || (speedConverged && zoomDelta >= 0.01f)) targetZoom
-    else safeCurrentZoom
+    val nextActiveZoom = if (zoomDelta >= ZOOM_HYSTERESIS_STEP ||
+        (speedConverged && zoomDelta >= ZOOM_CONVERGED_EPSILON)
+    ) {
+        targetZoom
+    } else {
+        safeCurrentZoom
+    }
 
     return FollowMeSmoothingStep(
         filteredSpeed = nextFilteredSpeed,
@@ -366,8 +444,6 @@ fun stepFollowMeSmoothing(
         isConverged = speedConverged && bearingConverged
     )
 }
-
-private const val FOLLOW_ME_ANIMATION_DURATION_MS = 400
 
 internal suspend fun applyFollowMeCameraUpdate(
     cameraPositionState: CameraPositionState,
@@ -402,6 +478,31 @@ private fun isRestoredFollowMeMatch(
     bearing: Float,
     speed: Float
 ): Boolean = restoredCameraState?.matchesFollowMeInputs(currentLocation, bearing, speed) == true
+
+private fun buildFollowMeCameraPosition(
+    validLocation: LatLng,
+    filteredBearing: Float,
+    effectiveZoom: Float,
+    lookaheadPaddingPercent: Float,
+    viewportHeightDp: Float,
+    tiltAngle: Float
+): CameraPosition {
+    val effectiveTilt = tiltAngle.takeIf { it.isFinite() }?.coerceIn(0f, MAX_TILT_DEG_F) ?: 0f
+    val cameraTarget = calculateFollowMeCameraTarget(
+        validLocation,
+        filteredBearing,
+        effectiveZoom,
+        lookaheadPaddingPercent,
+        viewportHeightDp,
+        effectiveTilt
+    )
+    return CameraPosition.builder()
+        .target(cameraTarget)
+        .bearing(filteredBearing)
+        .zoom(effectiveZoom)
+        .tilt(effectiveTilt)
+        .build()
+}
 
 /**
  * Manages the "Follow Me" camera behavior with smoothed bearing, speed-dependent zoom, and tilt
@@ -447,10 +548,7 @@ fun followMeController(
             if (bearing.isFinite()) filteredBearing = normalizeFollowMeBearingDegrees(bearing)
             if (speed.isFinite()) filteredSpeed = speed.coerceAtLeast(0f)
             activeZoom = calculateFollowMeTargetZoom(
-                speedMps = 0f,
-                baseZoom = baseZoom,
-                speedZoomEnabled = false,
-                cruisingZoom = cruisingZoom
+                speedMps = 0f, baseZoom = baseZoom, speedZoomEnabled = false, cruisingZoom = cruisingZoom
             )
             skipRestoredSnapshotMatch = false
         }
@@ -464,47 +562,78 @@ fun followMeController(
     ) {
         val shouldSkip = skipRestoredSnapshotMatch &&
             isRestoredFollowMeMatch(restoredCameraState, currentLocation, bearing, speed)
-        if (shouldRunFollowMeStep(zoomFocus, currentLocation, shouldSkip)) {
-            val validLocation = currentLocation ?: return@LaunchedEffect
-            skipRestoredSnapshotMatch = false
-            do {
-                val step = stepFollowMeSmoothing(
-                    currentFilteredSpeed = filteredSpeed,
-                    currentFilteredBearing = filteredBearing,
-                    currentActiveZoom = activeZoom,
-                    targetSpeed = speed,
-                    targetBearing = bearing,
-                    baseZoom = baseZoom,
-                    speedZoomEnabled = speedZoomEnabled,
-                    cruisingZoom = cruisingZoom,
-                    speedSmoothingAlpha = speedSmoothingAlpha,
-                    bearingSmoothingAlpha = bearingSmoothingAlpha
-                )
-                filteredSpeed = step.filteredSpeed
-                filteredBearing = step.filteredBearing
-                activeZoom = step.activeZoom
-                val effectiveTilt = tiltAngle.takeIf { it.isFinite() }?.coerceIn(0f, 70f) ?: 0f
-                val cameraTarget = calculateFollowMeCameraTarget(
-                    validLocation, filteredBearing, step.effectiveZoom,
-                    lookaheadPaddingPercent, viewportHeightDp, effectiveTilt
-                )
-                val targetCameraPosition = CameraPosition.builder()
-                    .target(cameraTarget)
-                    .bearing(filteredBearing)
-                    .zoom(step.effectiveZoom)
-                    .tilt(effectiveTilt)
-                    .build()
-                runMapCameraEffectSafely("FollowMeController", "Error updating camera position") {
-                    applyFollowMeCameraUpdate(cameraPositionState, targetCameraPosition, hasAppliedInitialCamera)
-                    hasAppliedInitialCamera = true
-                }
-
-                if (!step.isConverged) kotlinx.coroutines.delay(1000L)
-            } while (!step.isConverged)
+        val validLocation = currentLocation
+        if (!shouldRunFollowMeStep(zoomFocus, validLocation, shouldSkip) || validLocation == null) {
+            return@LaunchedEffect
+        }
+        skipRestoredSnapshotMatch = false
+        val target = FollowMeLoopTarget(
+            speed, bearing, baseZoom, speedZoomEnabled, cruisingZoom, speedSmoothingAlpha, bearingSmoothingAlpha
+        )
+        val viewport = FollowMeCameraViewport(validLocation, lookaheadPaddingPercent, viewportHeightDp, tiltAngle)
+        val state = FollowMeMutableState(filteredSpeed, filteredBearing, activeZoom, hasAppliedInitialCamera)
+        runFollowMeSmoothingLoop(cameraPositionState, target, viewport, state) { updated ->
+            filteredSpeed = updated.speed
+            filteredBearing = updated.bearing
+            activeZoom = updated.activeZoom
+            hasAppliedInitialCamera = updated.cameraApplied
         }
     }
 
     return filteredBearing
+}
+
+private class FollowMeLoopTarget(
+    val speed: Float,
+    val bearing: Float,
+    val baseZoom: Float,
+    val speedZoomEnabled: Boolean,
+    val cruisingZoom: Float,
+    val speedAlpha: Float,
+    val bearingAlpha: Float
+)
+
+private class FollowMeCameraViewport(
+    val location: LatLng,
+    val lookaheadPaddingPercent: Float,
+    val viewportHeightDp: Float,
+    val tiltAngle: Float
+)
+
+private class FollowMeMutableState(
+    var speed: Float,
+    var bearing: Float,
+    var activeZoom: Float,
+    var cameraApplied: Boolean
+)
+
+private suspend fun runFollowMeSmoothingLoop(
+    cameraPositionState: CameraPositionState,
+    target: FollowMeLoopTarget,
+    viewport: FollowMeCameraViewport,
+    state: FollowMeMutableState,
+    onStateUpdated: (FollowMeMutableState) -> Unit
+) {
+    do {
+        val step = stepFollowMeSmoothing(
+            state.speed, state.bearing, state.activeZoom, target.speed, target.bearing,
+            target.baseZoom, target.speedZoomEnabled, target.cruisingZoom,
+            speedSmoothingAlpha = target.speedAlpha, bearingSmoothingAlpha = target.bearingAlpha
+        )
+        state.speed = step.filteredSpeed
+        state.bearing = step.filteredBearing
+        state.activeZoom = step.activeZoom
+        val cameraPos = buildFollowMeCameraPosition(
+            viewport.location, state.bearing, step.effectiveZoom,
+            viewport.lookaheadPaddingPercent, viewport.viewportHeightDp, viewport.tiltAngle
+        )
+        runMapCameraEffectSafely("FollowMeController", "Error updating camera position") {
+            applyFollowMeCameraUpdate(cameraPositionState, cameraPos, state.cameraApplied)
+            state.cameraApplied = true
+        }
+        onStateUpdated(state)
+        if (!step.isConverged) delay(FOLLOW_ME_STEP_DELAY_MS)
+    } while (!step.isConverged)
 }
 
 private fun shouldRunFollowMeStep(
@@ -535,7 +664,9 @@ internal fun isPointWithinSafeViewport(
     val ne = visibleBounds.northeast
     val safeMargin = if (marginFraction.isFinite()) {
         marginFraction.coerceIn(0.0, SAFE_VIEWPORT_MAX_MARGIN)
-    } else SAFE_VIEWPORT_DEFAULT_MARGIN
+    } else {
+        SAFE_VIEWPORT_DEFAULT_MARGIN
+    }
     val latSpan = ne.latitude - sw.latitude
     val latPadding = latSpan * safeMargin
     val inLat = latSpan.isFinite() && latSpan >= 0.0 &&
@@ -580,7 +711,7 @@ fun ScrubberController(
                 if (bounds != null && !isPointWithinSafeViewport(point.latLng, bounds)) {
                     cameraPositionState.animate(
                         CameraUpdateFactory.newLatLng(point.latLng),
-                        300
+                        SCRUBBER_ANIMATION_DURATION_MS
                     )
                 }
             }

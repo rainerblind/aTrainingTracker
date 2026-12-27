@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.CallMerge
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +70,8 @@ fun KnownLocationMergeSelectionDialog(
     source: KnownLocationItem,
     candidates: List<Pair<KnownLocationItem, Double>>,
     onSelectTarget: (KnownLocationItem) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isLoadingCandidates: Boolean = false
 ) {
     // source is preserved in signature for caller traceability & filtering context.
     val visibleCandidates = remember(source.id, candidates) {
@@ -79,41 +81,44 @@ fun KnownLocationMergeSelectionDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.known_locations_merge_select_target_title),
         icon = Icons.AutoMirrored.Filled.CallMerge,
-        actions = {
-            AppDialogActions.CancelOnly(onCancel = onDismiss)
-        }
+        actions = { AppDialogActions.CancelOnly(onCancel = onDismiss) }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-        ) {
-            if (visibleCandidates.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stringResource(R.string.known_locations_merge_no_candidates),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
+        MergeCandidatesContent(visibleCandidates, isLoadingCandidates, onSelectTarget, onDismiss)
+    }
+}
+
+@Composable
+private fun MergeCandidatesContent(
+    visibleCandidates: List<Pair<KnownLocationItem, Double>>,
+    isLoadingCandidates: Boolean,
+    onSelectTarget: (KnownLocationItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
+        when {
+            isLoadingCandidates -> Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+                    .testTag("location_merge_candidates_loading"),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+            visibleCandidates.isEmpty() -> Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.known_locations_merge_no_candidates),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> {
                 val distanceFormatter = remember { DistanceFormatter() }
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 400.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)
                         .testTag("location_merge_candidates_list"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(
-                        items = visibleCandidates,
-                        key = { it.first.id }
-                    ) { (candidate, distanceMeters) ->
+                    items(items = visibleCandidates, key = { it.first.id }) { (candidate, distanceMeters) ->
                         MergeCandidateRow(
                             candidate = candidate,
                             distanceText = distanceFormatter.format_with_units(distanceMeters),

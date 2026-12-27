@@ -84,7 +84,7 @@ import org.robolectric.annotation.GraphicsMode
  * Unit & behavioral Robolectric Compose UI verification suite for `ATT-6037` (`REQ-UI-2793`, `TST-UI-2793`):
  * - Precomputed climb summit & span cache (`precomputeClimbDrawData`).
  * - Hoisted `ClimbCategory` Paint cache (`buildClimbBadgePaintCache`).
- * - Contiguous color-run fill coalescing reusing a single hoisted [Path] (`drawElevationSegmentsCoalesced`).
+ * - Contiguous color-run fill & stroke coalescing via live `buildCachedElevationCurveGeometry` (`REQ-UI-2793`, `REQ-UI-2803.2`, `REQ-UI-2822.4`).
  * - Live `ElevationProfile` rendering with climb badges, zoom controls, scrubbing badge, and legend toggle.
  * - Direct `viewModel.currentLocation` `StateFlow` forwarding in `MapScreenWithTrack` without top-level recomposition.
  */
@@ -175,7 +175,7 @@ class ElevationProfilePerformanceComposeTest {
     }
 
     @Test
-    fun testDrawElevationSegmentsCoalesced_mergesContiguousColorRunsReusingSinglePath_tstUi2793_1() {
+    fun testBuildCachedElevationCurveGeometry_mergesContiguousColorRunsAndDeadHelperRemoved_tstUi2793_1() {
         // 600 contiguous segments forming exactly 3 color runs: 200 Zone1, 200 Zone3, 200 Zone4
         val segments = (0 until 600).map { i ->
             val color = when {
@@ -194,56 +194,59 @@ class ElevationProfilePerformanceComposeTest {
             )
         }
 
-        val bitmap = ImageBitmap(width = 400, height = 200)
-        val drawScope = CanvasDrawScope()
-        val singlePath = Path()
-        var fullRunCount = -1
-        var zoomedRunCount = -1
-        var timeDomainRunCount = -1
+        val fullCached = buildCachedElevationCurveGeometry(
+            segments = segments,
+            isTimeDomain = false,
+            currentStartDist = 0.0,
+            visibleSpan = 6000.0,
+            minAlt = 0.0,
+            altRange = 600.0,
+            width = 400f,
+            height = 200f,
+            densityPxPerDp = 2f,
+            activeOverlaySeries = emptyList(),
+            allOverlaySeries = emptyList()
+        )
+        // Viewport strictly within Run 2 (2100m..3900m) -> only 1 coalesced color run
+        val zoomedCached = buildCachedElevationCurveGeometry(
+            segments = segments,
+            isTimeDomain = false,
+            currentStartDist = 2100.0,
+            visibleSpan = 1800.0,
+            minAlt = 0.0,
+            altRange = 600.0,
+            width = 400f,
+            height = 200f,
+            densityPxPerDp = 2f,
+            activeOverlaySeries = emptyList(),
+            allOverlaySeries = emptyList()
+        )
+        // Time domain across all 600s -> 3 coalesced color runs
+        val timeDomainCached = buildCachedElevationCurveGeometry(
+            segments = segments,
+            isTimeDomain = true,
+            currentStartDist = 0.0,
+            visibleSpan = 600.0,
+            minAlt = 0.0,
+            altRange = 600.0,
+            width = 400f,
+            height = 200f,
+            densityPxPerDp = 2f,
+            activeOverlaySeries = emptyList(),
+            allOverlaySeries = emptyList()
+        )
 
-        drawScope.draw(
-            density = Density(2f),
-            layoutDirection = LayoutDirection.Ltr,
-            canvas = Canvas(bitmap),
-            size = Size(400f, 200f)
-        ) {
-            fullRunCount = drawElevationSegmentsCoalesced(
-                segments = segments,
-                isTimeDomain = false,
-                currentStartDist = 0.0,
-                visibleSpan = 6000.0,
-                width = 400f,
-                height = 200f,
-                strokeWidthPx = 4f,
-                reusableFillPath = singlePath
-            )
-            // Viewport strictly within Run 2 (2100m..3900m) -> only 1 coalesced fill run
-            zoomedRunCount = drawElevationSegmentsCoalesced(
-                segments = segments,
-                isTimeDomain = false,
-                currentStartDist = 2100.0,
-                visibleSpan = 1800.0,
-                width = 400f,
-                height = 200f,
-                strokeWidthPx = 4f,
-                reusableFillPath = singlePath
-            )
-            // Time domain across all 600s -> 3 coalesced fill runs
-            timeDomainRunCount = drawElevationSegmentsCoalesced(
-                segments = segments,
-                isTimeDomain = true,
-                currentStartDist = 0.0,
-                visibleSpan = 600.0,
-                width = 400f,
-                height = 200f,
-                strokeWidthPx = 4f,
-                reusableFillPath = singlePath
-            )
-        }
+        assertEquals("600 contiguous segments with 3 colors must coalesce into 3 runs", 3, fullCached.runs.size)
+        assertEquals("Viewport inside a single color band must emit 1 run", 1, zoomedCached.runs.size)
+        assertEquals("Time-domain segments must coalesce identically into 3 runs", 3, timeDomainCached.runs.size)
 
-        assertEquals("600 contiguous segments with 3 colors must coalesce into 3 fill runs", 3, fullRunCount)
-        assertEquals("Viewport inside a single color band must emit 1 fill run", 1, zoomedRunCount)
-        assertEquals("Time-domain segments must coalesce identically into 3 fill runs", 3, timeDomainRunCount)
+        val helperMethods = Class.forName(
+            "com.atrainingtracker.trainingtracker.ui.map.ElevationProfileDrawHelpersKt"
+        ).declaredMethods.map { it.name }
+        assertTrue(
+            "Dead drawElevationSegmentsCoalesced must be removed from ElevationProfileDrawHelpersKt (REQ-UI-2822.4)",
+            helperMethods.none { it.contains("drawElevationSegmentsCoalesced") }
+        )
     }
 
     @Test

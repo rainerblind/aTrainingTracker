@@ -549,13 +549,16 @@ object OfflineRouteCoverageChecker {
         minLng: Double?,
         maxLat: Double?,
         maxLng: Double?
-    ): OfflineMapBounds? =
-        if (minLat != null && minLng != null && maxLat != null && maxLng != null) {
+    ): OfflineMapBounds? {
+        val hasMin = minLat != null && minLng != null
+        val hasMax = maxLat != null && maxLng != null
+        return if (hasMin && hasMax) {
             OfflineMapBounds(minLat = minLat, minLon = minLng, maxLat = maxLat, maxLon = maxLng)
                 .takeIf { it.isValid() }
         } else {
             null
         }
+    }
 
     private fun buildMemoKey(
         routeId: Long,

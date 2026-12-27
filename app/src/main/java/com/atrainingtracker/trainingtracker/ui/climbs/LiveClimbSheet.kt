@@ -62,7 +62,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.google.android.gms.maps.model.LatLng
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Real-time Climb Cockpit Bottom Sheet for active route climbs and free-riding ascents (REQ-MAP-027, REQ-UI-383).
@@ -104,11 +103,7 @@ fun LiveClimbSheet(
         },
         elevationContent = {
             val normalizedPoints = climb.normalizedPathPoints.ifEmpty { climb.pathPoints }
-            val isProgressActive = liveClimb.status == LiveClimbStatus.ON_CLIMB ||
-                liveClimb.status == LiveClimbStatus.FINISHED
-            val currentDistance = if (isProgressActive) {
-                (liveClimb.currentProgressFraction.coerceIn(0f, 1f) * climb.distanceMeters)
-            } else null
+            val currentDistance = resolveLiveClimbCurrentDistance(liveClimb)
 
             ElevationProfile(
                 pathPoints = normalizedPoints,
@@ -330,6 +325,23 @@ private fun ClimbStatusBadge(
         shape = RoundedCornerShape(12.dp),
         modifier = modifier
     )
+}
+
+/**
+ * Resolves finite climb progress distance for [ElevationProfile] (`REQ-STB-058.4`), returning `null`
+ * when inactive or when `currentProgressFraction` or `climb.distanceMeters` is non-finite/negative.
+ */
+internal fun resolveLiveClimbCurrentDistance(liveClimb: LiveClimbData): Double? {
+    val isProgressActive = liveClimb.status == LiveClimbStatus.ON_CLIMB ||
+        liveClimb.status == LiveClimbStatus.FINISHED
+    val fraction = liveClimb.currentProgressFraction
+    val totalDistance = liveClimb.climb.distanceMeters
+    val isFiniteMetric = fraction.isFinite() && totalDistance.isFinite() && totalDistance >= 0.0
+    return if (isProgressActive && isFiniteMetric) {
+        fraction.coerceIn(0f, 1f) * totalDistance
+    } else {
+        null
+    }
 }
 
 /**

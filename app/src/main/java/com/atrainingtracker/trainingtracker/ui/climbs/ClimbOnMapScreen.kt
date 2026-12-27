@@ -53,6 +53,9 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailDisplayOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailInteractionCallbacks
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
@@ -95,11 +98,13 @@ fun ClimbOnMapScreen(
     MapDetailLayout(
         bSportType = bSportType,
         zoomFocus = if (climbBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
-        initialBounds = climbBounds,
         activeScrubPath = normalizedClimbPath,
-        useStatusBarsPadding = useStatusBarsPadding,
-        showMap = showMap,
-        onHeaderHeightMeasured = onHeaderHeightMeasured,
+        displayOptions = MapDetailDisplayOptions(
+            useStatusBarsPadding = useStatusBarsPadding,
+            showMap = showMap
+        ),
+        analyticsOptions = MapDetailAnalyticsOptions(initialBounds = climbBounds),
+        callbacks = MapDetailInteractionCallbacks(onHeaderHeightMeasured = onHeaderHeightMeasured),
         header = {
             Column {
                 ClimbHeader(
@@ -275,15 +280,17 @@ fun ClimbDetails(
         }
 
         // --- ROW 2: Grades (Average and Maximum) ---
+        val safeAvgGrade = if (climb.avgGradePercent.isFinite()) climb.avgGradePercent else 0.0
+        val safeMaxGrade = if (climb.maxGradePercent.isFinite()) climb.maxGradePercent else 0.0
         Row(verticalAlignment = Alignment.CenterVertically) {
             MetricItem(
                 iconRes = R.drawable.ic_grade,
-                value = stringResource(R.string.routes_climb_avg_grade, climb.avgGradePercent),
+                value = stringResource(R.string.routes_climb_avg_grade, safeAvgGrade),
                 isPrimary = true
             )
             VerticalClimbDivider()
             Text(
-                text = stringResource(R.string.routes_climb_max_grade, climb.maxGradePercent),
+                text = stringResource(R.string.routes_climb_max_grade, safeMaxGrade),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -305,7 +312,7 @@ fun ClimbDetails(
                 isPrimary = true
             )
 
-            val nonNullAlts = climb.pathPoints.mapNotNull { it.altitude }
+            val nonNullAlts = climb.pathPoints.mapNotNull { it.altitude?.takeIf { alt -> alt.isFinite() } }
             val minAlt = nonNullAlts.minOrNull()
             val maxAlt = nonNullAlts.maxOrNull()
             if (minAlt != null && maxAlt != null) {

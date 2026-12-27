@@ -3,11 +3,11 @@
 **Document ID**: `DOC-MGT-INVENTORY`  
 **Document Identifier**: `INV-TOOL-DOC-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.8` (Process Infrastructure & Documentation Hygiene)  
-**Target Release**: `V5.0.0` | **Version**: 1.0.3  
-**Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-07  
+**Target Release**: `V5.0.0` | **Version**: 1.0.4  
+**Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-27  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
-**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
+**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241), [ATT-10282](https://rainerblind.atlassian.net/browse/ATT-10282) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
 
 ---
 
@@ -21,15 +21,15 @@
 
 | Tool (`tools/`) | LoC | Last Touch | Tests | Callers | Category / Owner | Decision | Rationale |
 | :--- | ---: | :---: | :---: | ---: | :--- | :---: | :--- |
-| `repair_requirement_shards.py` | 328 | 2026-11-12 | N | 0 | One-off migration | **ARCHIVE** | Moved to `tools/archive/` (zero callers, historical one-off repair). |
-| `resample_high_density_drawables.py` | 94 | 2026-10-16 | N | 0 | One-off asset script | **ARCHIVE** | Moved to `tools/archive/` (zero callers, historical drawable resample). |
+| `repair_requirement_shards.py` | 328 | 2026-12-27 | Y | 0 | One-off migration | **ARCHIVE** | Moved to `tools/archive/`; parent `tools/` path fixed (`ATT-10282`). |
+| `resample_high_density_drawables.py` | 94 | 2026-12-27 | Y | 0 | One-off asset script | **ARCHIVE** | Moved to `tools/archive/`; `../../app/src/main/res` path fixed (`ATT-10282`). |
 | `locked_build_merge.py` | 12 | 2026-11-08 | N | 1 | Legacy lock shim | **MERGE (later)** | Superseded by `parallel_sprint_lock.py`; retain until legacy caller/test removed. |
-| `review_agent.py` | 116 | 2026-11-06 | N | 4 | Legacy gate shim | **MERGE (later)** | Deprecated pre-`gate-verdict` shim still asserted by `test_jira_accounts.py`. |
+| `review_agent.py` | 116 | 2026-12-27 | Y | 4 | Legacy gate shim | **KEEP (deprecated shim)** | Deprecated pre-`gate-verdict` shim aligned to `Rule 7.1`/`Rule 7.2` (`ATT-10282`), still asserted by `test_jira_accounts.py`. |
 | `lint_cursor_safety.py` | 208 | 2026-11-12 | N | 1 | Safety linter | **KEEP / MERGE** | Active safety gate (used by `auto_gate.py` & Tier-2); candidate to fold into unified linter post-experiment. |
 | `lint_lifecycle_safety.py` | 67 | 2026-10-15 | N | 1 | Safety linter | **KEEP / MERGE** | Active safety gate (used by `auto_gate.py` & Tier-2). |
 | `lint_safe_enum.py` | 68 | 2026-10-15 | N | 1 | Safety linter | **KEEP / MERGE** | Active safety gate (used by `auto_gate.py` & Tier-2). |
-| `jira_util.py` | 7,057 | 2026-11-21 | Y* | 25 | Core Jira CLI | **KEEP (diet)** | Core workflow CLI (tested via `test_jira_*.py`). Freeze growth; new features require measured problem. |
-| `verify_requirement_governance.py` | 6,567 | 2026-11-21 | Y | 19 | Core governance | **KEEP (diet)** | Living-doc & ASPICE verifier. Freeze growth under `Rule 8.10`. |
+| `jira_util.py` + `tools/_jira/` | 1,585 + 13 modules | 2026-12-27 | Y | 25 | Core Jira CLI | **KEEP (modularized)** | Modularized behind 100% backward-compatible facade (`ATT-10282`, `<= 1,500` LoC/submodule, `0` silent `except: pass`, full `auto_gate.py` control-plane escalation). |
+| `verify_requirement_governance.py` + `tools/_governance/` | 791 + 13 modules | 2026-12-27 | Y | 19 | Core governance | **KEEP (modularized)** | Modularized into stdlib-only `tools/_governance/` (`ATT-10282`, `<= 1,500` LoC/submodule, `0` silent `except: pass`, `O(log N)` bisect & single-pass file cache). |
 | `parallel_sprint_lock.py` | 627 | 2026-11-18 | Y* | 9 | Merge/lock CLI | **KEEP** | POSIX flock mutual exclusion & `--merge-ticket` (`test_flock_serialization.py`). |
 | `sprint_metrics.py` | 1,148 | 2026-11-21 | Y | 6 | Sprint KPI/SPC | **KEEP** | Per-Schicht metrics & SPC (`process_version: "aaa-v2"`). |
 | `method_scorecard.py` | 544 | 2026-11-21 | Y | 2 | Lean AAA v2 | **KEEP** | Weekly effort/defect/PO-cost scorecard (`ATT-9539`). |
@@ -58,6 +58,10 @@
 | `extract_pixel_field_evidence.py` | 759 | 2026-11-17 | Y | 2 | SYS.5 field QA | **KEEP** | Read-only Pixel 10 authentic telemetry extractor. |
 | `generate_promo_video.py` | 536 | 2026-11-04 | N | 0 | Store assets | **KEEP** | Play Store promo video generator. |
 
+### 2.1 Standalone Generic Framework Boundary: `tools/hoechstmass/` (`ATT-8499`, `ATT-10414`, `ATT-10282`)
+- **Non-Fork Boundary**: `tools/hoechstmass/` (`tools/hoechstmass/tools/{auto_gate,verify_requirement_governance,locked_build_merge,hoechstmass}.py`) is a **standalone, project-agnostic MIT open-source generic `AAA+` governance framework** (`ATT-8499` / `ATT-10414`), intentionally decoupled from aTrainingTracker's Android/Jira/ASPICE-specific `tools/` scripts (zero Android/Jira coupling). It must **not** be collapsed into or overwritten by aTrainingTracker's project-specific `tools/` scripts.
+- **Automated Regression Wiring (`REQ-PRO-188.2`)**: `tools/auto_gate.py` unconditionally selects all `tools/hoechstmass/tools/test_*.py` suites (`64` tests across `test_auto_gate.py`, `test_hoechstmass.py`, `test_verify_requirement_governance.py`) whenever any file under `tools/hoechstmass/**` changes.
+
 ---
 
 ## 3. Inventory of `docs/` Categories
@@ -82,3 +86,4 @@
 | `1.0.1` | 2026-12-04 | Lane 1 Author (`ATT-10062`, `--as agent1`) | `ATT-10062` | Added `tools/archive_schicht_chats.py` (`35` tools total) for best-effort `Schichtwechsel` sidebar hygiene (keeping last 3 `Schicht` chats visible and archiving older idle `Schicht` + Stage 6 review chats via `ConversationService/UpdateConversation`). |
 | `1.0.2` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Registered `docs/engineering/community/` (`weekly_reddit_*.md`) for the 7th `ensure-weekly-reviews` pillar (`REQ-PRO-145`); zero new `tools/*.py` scripts added. |
 | `1.0.3` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Registered `tools/host_memory_hygiene.py` (`36` tools total) under `Rule 8.10` Measured-Problem Gate citing the `2026-12-06/07` `2026-12-06_03_Nacht` kernel OOM outage (`10.35 GiB` `language_server` + `12.92 GiB` Gradle + `4.10 GiB` emulator), and updated `archive_schicht_chats.py` & `agent_emulator.py` entries. |
+| `1.0.4` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Updated `jira_util.py` + `tools/_jira/` and `verify_requirement_governance.py` + `tools/_governance/` modularized inventory entries, recorded repaired `tools/archive/` paths and `review_agent.py` `Rule 7.1`/`Rule 7.2` alignment, and documented the standalone MIT non-fork boundary & `auto_gate.py` test wiring for `tools/hoechstmass/` in §2.1 (`REQ-PRO-188`). |

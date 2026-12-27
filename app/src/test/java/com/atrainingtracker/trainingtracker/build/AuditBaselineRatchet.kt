@@ -33,7 +33,8 @@ internal object AuditBaselineRatchet {
     data class Evaluation(
         val passed: Boolean,
         val failureMessage: String? = null,
-        val ratchetInfo: String? = null
+        val ratchetInfo: String? = null,
+        val advisoryWarning: String? = null
     )
 
     fun evaluateSetBaseline(
@@ -83,7 +84,8 @@ internal object AuditBaselineRatchet {
         baselineMaxLocByPath: Map<String, Int>,
         locThreshold: Int,
         maxBaselineCount: Int,
-        requirementRef: String
+        requirementRef: String,
+        advisoryThreshold: Int = 1500
     ): Evaluation {
         val failures = mutableListOf<String>()
         val netNewGodClasses = actualLocByPath
@@ -93,7 +95,7 @@ internal object AuditBaselineRatchet {
             .map { (path, loc) -> "$path ($loc LoC > $locThreshold)" }
         if (netNewGodClasses.isNotEmpty()) {
             failures.add(
-                "Detected net-new God classes > $locThreshold LoC ($requirementRef):\n  " +
+                "Detected net-new monolith(s) > $locThreshold LoC ($requirementRef):\n  " +
                     netNewGodClasses.joinToString("\n  ")
             )
         }
@@ -115,9 +117,21 @@ internal object AuditBaselineRatchet {
         }
         if (growthViolations.isNotEmpty()) {
             failures.add(
-                "Existing God classes exceeded ratcheted LoC ceilings ($requirementRef):\n  " +
+                "Existing grandfathered > $locThreshold LoC monoliths exceeded ratcheted LoC ceilings ($requirementRef):\n  " +
                     growthViolations.joinToString("\n  ")
             )
+        }
+        val advisoryFiles = actualLocByPath
+            .filter { (_, loc) -> loc in (advisoryThreshold + 1)..locThreshold }
+            .entries
+            .sortedByDescending { it.value }
+            .map { (path, loc) -> "$path ($loc LoC)" }
+        val advisoryWarning = if (advisoryFiles.isNotEmpty()) {
+            "ADVISORY / WARN [ArchitectureConformanceContractTest] (${advisoryFiles.size} file(s) in " +
+                "${advisoryThreshold + 1}..$locThreshold LoC advisory band — confirm architectural cohesion " +
+                "rationale in Stage 3 / Stage 6 review, $requirementRef): ${advisoryFiles.joinToString(", ")}"
+        } else {
+            null
         }
         val ratchetInfo = if (reducible.isNotEmpty()) {
             "INFO [ArchitectureConformanceContractTest] Positive monolith ratchet suggestion ($requirementRef): " +
@@ -129,7 +143,8 @@ internal object AuditBaselineRatchet {
         return Evaluation(
             passed = failures.isEmpty(),
             failureMessage = failures.joinToString("\n\n").ifEmpty { null },
-            ratchetInfo = ratchetInfo
+            ratchetInfo = ratchetInfo,
+            advisoryWarning = advisoryWarning
         )
     }
 
@@ -153,15 +168,18 @@ internal object AuditBaselineRatchet {
         baselineMaxLocByPath: Map<String, Int>,
         locThreshold: Int,
         maxBaselineCount: Int,
-        requirementRef: String
+        requirementRef: String,
+        advisoryThreshold: Int = 1500
     ) {
         val eval = evaluateMonolithLocBaseline(
-            actualLocByPath,
-            baselineMaxLocByPath,
-            locThreshold,
-            maxBaselineCount,
-            requirementRef
+            actualLocByPath = actualLocByPath,
+            baselineMaxLocByPath = baselineMaxLocByPath,
+            locThreshold = locThreshold,
+            maxBaselineCount = maxBaselineCount,
+            requirementRef = requirementRef,
+            advisoryThreshold = advisoryThreshold
         )
+        eval.advisoryWarning?.let { println(it) }
         eval.ratchetInfo?.let { println(it) }
         if (!eval.passed) {
             Assert.fail(eval.failureMessage)

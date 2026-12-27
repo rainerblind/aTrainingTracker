@@ -258,6 +258,7 @@
     <string name="hrv_test_con_step_3min">Shorter settling time (60 s) before the 120-s evaluation window than the 4-min protocol.</string>
     <string name="hrv_test_pro_ramp">Shorter overall duration (~20–25 min) and smooth continuous workload progression without step jumps.</string>
     <string name="hrv_test_con_ramp">Heart rate and HRV lag workload by ~45 s (Mean Response Time), mathematically corrected (-11 W at +15 W/min).</string>
+    <string name="hrv_test_con_ramp_running">Heart rate and HRV lag speed changes by ~45 s (Mean Response Time) and are mathematically corrected for the ramp slope.</string>
 
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Training Zone Comparison</string>
@@ -521,4 +522,12 @@
     <string name="hrv_value_placeholder_bpm">-- bpm</string>
     <string name="wellness_axis_hours_int_fmt">%1$dh</string>
     <string name="wellness_axis_hours_decimal_fmt">%1$.1fh</string>
+
+    <!-- Guided DFA α1 Threshold Test Finished & Abort Confirmation (ATT-10263 / REQ-STB-059) -->
+    <string name="hrv_test_finished_title">Test Completed</string>
+    <string name="hrv_test_btn_done">Done</string>
+    <string name="hrv_test_exit_confirm_title">Abort Active Test?</string>
+    <string name="hrv_test_exit_confirm_message">Leaving now will cancel the guided test and stop the active workout recording.</string>
+    <string name="hrv_test_exit_confirm_abort">Abort Test</string>
+    <string name="hrv_test_exit_confirm_stay">Continue Test</string>
 </resources>

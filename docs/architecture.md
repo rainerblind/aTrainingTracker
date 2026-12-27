@@ -1,7 +1,7 @@
 # Software Architecture: aTrainingTracker (ASPICE 4.0 SWE.2)
 
 **Document ID**: `DOC-ARC-MAIN`  
-**Version**: 1.0.133  
+**Version**: 1.0.134  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -84,6 +84,10 @@ graph TD
    - `WorkoutPostProcessingService` (`foregroundServiceType="shortService"`): Hosts serialized post-workout Polar backfill, HRV/ERTS recomputation, and deferred export outside `TrackerService.endWorkout()`.
 4. **Data & Repository Layer**: Exposes conflated reactive flows, in-memory caching, and asynchronous mutation channels. Decouples new UI controllers from SQLite storage (note: legacy layering debt persists in `WorkoutRepository`'s current package placement under `ui.aftermath`, `20` ratcheted legacy UI-to-DB callers, and `9` ratcheted DB-to-UI upward importers, all downward-ratcheted by `ArchitectureConformanceContractTest`).
 5. **Persistence & Serialization Layer**: Specialized SQLite database managers utilizing WAL mode and serialized dispatchers, complemented by streaming binary FIT, XML GPX, and TCX exporters and background cloud upload workers.
+
+### 1.2 Engineering Process & Governance Tooling Packages (`ATT-10282`, `REQ-PRO-188`, `Rule 8.8`)
+- **`tools/_jira/` (Facade-Bound Jira & Workflow Package)**: Modularizes `tools/jira_util.py` (`13,510 -> ~1,585` LoC thin facade preserving CLI, imports, Stage-6 verdict AST contracts, and dual-alias `patch()` hooks) into `13` cohesive internal modules (`diagnostics`, `risk_tier`, `stage_transitions`, `reservations`, `stage_gates`, `issues_and_releases`, `sprint_packing`, `weekly_retro`, `weekly_reviews`, `weekly_pillars_tail`, `metrics_and_evidence`, `qa_audit`, `cli`), each strictly `<= 1,500` LoC with zero silent `except: pass` and full `tools/auto_gate.py` control-plane escalation (`REQ-PRO-185`).
+- **`tools/_governance/` (Stdlib-Only ASPICE Governance Package)**: Modularizes `tools/verify_requirement_governance.py` (`13,587 -> ~791` LoC facade retaining `def verify_governance(...)` and 100% re-exports) into `13` strictly stdlib-only internal modules (`diagnostics`, `diff_archaeology`, `evidence_bundles`, `gate_and_audit_checks`, `commit_hygiene`, `living_docs_and_orphans`, `req_quality`, `tst_evidence_extract`, `tst_evidence_verify`, `shard_maintenance`, `tripwires_and_sys`, `work_products`, `cli`), each `<= 1,500` LoC with `O(log N)` bisect line indexing and single-pass test-file read caching.
 
 ---
 
@@ -554,3 +558,4 @@ In accordance with **ASPICE SUP.8 (Configuration and Release Management)**, **SW
 | `1.0.131` | 2026-12-24 | Lane 2 Author (`ATT-10895`, `--as agent1`) | `ATT-10895` | Registered `NonCausalAutoPauseController` (`tracker/autopause/`) and `NonCausalAutoPauseSampleStore` (`repositories/`) in §2 & §3.1 alongside `AutoPauseState.RESUME_DEBOUNCE_PENDING` for non-causal auto-pause start (retroactive debounce trim, fail-closed `N == 1`, lap-boundary conservation, `-N s` `ClockDevice` rewind) and end (bounded `<= 120` resume buffer, synchronous `LiveWorkoutSession` replay, chronological SQLite backfill, `+M s` advance) (`REQ-TRK-111`, `Rule 8.7`, `Rule 8.8`). |
 | `1.0.132` | 2026-12-24 | Lane 3 Author (`ATT-10926`, `--as agent1`) | `ATT-10926` | Registered pure-Kotlin `RadarPresenceEnvelopeSession` (`ui/tracking/radar/`) in §2 (`Tracking & Live Sensor Cockpit`) for draw-phase `~2.5 s` radar vehicle presence fade-in/out (`0.25f -> 1.0f`, `TTC`/proximity compression down to `200 ms`, frozen fade-out past `500 ms` hold, same-ID & spatial new-ID ghost absorption, smooth `0.45f -> 0.0f` standstill-resume decay, zero-idle `withFrameNanos`, and strict UI-only isolation; `REQ-TRK-112`, `Rule 8.7`, `Rule 8.8`). |
 | `1.0.133` | 2026-12-26 | Lane 3 Author (`ATT-10238`, `--as agent1`) | `ATT-10238` | Decomposed `TelemetryMetricGraph` (`1,882 -> 725` LoC) by registering `MetricChartSpec` (polymorphic 16-metric `MetricChartSpecRegistry`), `TelemetryMetricGraphState`, `TelemetryMetricGraphRenderer`, and `TelemetryMarginalZoneRenderer` (`ui/map/`) in §2 (`UI Components & Design System`), unifying portrait/landscape marginal zone bar rendering, burning down all `146` chart Detekt baseline entries to `0`, and preserving `ATT-10831` canonical `Z1..Z6` palette parity and `REQ-UI-2803.2` zero-rebuild 60-Hz scrubbing (`REQ-UI-2821`, `Rule 8.8`). |
+| `1.0.134` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Documented modularized `tools/_jira/` (`13` facade-bound modules behind `tools/jira_util.py`) and stdlib-only `tools/_governance/` (`13` modules behind `tools/verify_requirement_governance.py`) internal tooling packages in §1.2 with `<= 1,500` LoC per submodule, zero silent `except: pass`, and `auto_gate.py` control-plane escalation parity (`REQ-PRO-188`, `Rule 8.8`). |

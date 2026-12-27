@@ -22,13 +22,24 @@ import android.app.Application
 import android.content.ContentValues
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.devices.ProtocolType
+import com.atrainingtracker.banalservice.devices.RrBeatEvent
+import com.atrainingtracker.banalservice.devices.RrBeatListener
+import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -37,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -316,7 +328,8 @@ class HrvRampTestViewModelTest {
             application = application,
             banalServiceRepository = banalRepository,
             workoutRepository = mockWorkoutRepo,
-            dispatcher = testDispatcher
+            dispatcher = testDispatcher,
+            ioDispatcher = testDispatcher
         )
 
         viewModel.evaluatePreFlightQuality(artifactRate = 1.0, hasRrStream = true, isSmoothed = false)
@@ -325,6 +338,7 @@ class HrvRampTestViewModelTest {
         viewModel.setStepIncrement(15.0)
 
         viewModel.tagActiveWorkoutWithProtocol(targetWorkoutId = 42L)
+        testDispatcher.scheduler.advanceUntilIdle()
 
         val slot = slot<ContentValues>()
         verify { mockWorkoutRepo.updateWorkoutSummary(42L, capture(slot)) }
@@ -342,12 +356,15 @@ class HrvRampTestViewModelTest {
             application = application,
             banalServiceRepository = banalRepository,
             workoutRepository = mockWorkoutRepo,
-            dispatcher = testDispatcher
+            dispatcher = testDispatcher,
+            ioDispatcher = testDispatcher
         )
 
         viewModel.setProtocolType(HrvTestProtocolType.GUIDED_RAMP)
         viewModel.tagActiveWorkoutWithProtocol(targetWorkoutId = 99L)
+        testDispatcher.scheduler.advanceUntilIdle()
         viewModel.finishTest()
+        testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isCompleted)
         assertEquals(HrvTestPhase.FINISHED, viewModel.uiState.value.phase)
@@ -401,7 +418,8 @@ class HrvRampTestViewModelTest {
             application = application,
             banalServiceRepository = banalRepository,
             workoutRepository = mockWorkoutRepo,
-            dispatcher = testDispatcher
+            dispatcher = testDispatcher,
+            ioDispatcher = testDispatcher
         )
         viewModel.evaluatePreFlightQuality(artifactRate = 1.0, hasRrStream = true, isSmoothed = false)
         viewModel.setWarmupDurationSec(0)
@@ -416,6 +434,7 @@ class HrvRampTestViewModelTest {
         for (i in 0 until cooldownSec) {
             viewModel.processTick()
         }
+        testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(HrvTestPhase.FINISHED, viewModel.uiState.value.phase)
         assertTrue(viewModel.uiState.value.isCompleted)
@@ -435,7 +454,8 @@ class HrvRampTestViewModelTest {
             application = application,
             banalServiceRepository = banalRepository,
             workoutRepository = mockWorkoutRepo,
-            dispatcher = testDispatcher
+            dispatcher = testDispatcher,
+            ioDispatcher = testDispatcher
         )
         viewModel.evaluatePreFlightQuality(artifactRate = 1.0, hasRrStream = true, isSmoothed = false)
         viewModel.setWarmupDurationSec(0)
@@ -461,6 +481,7 @@ class HrvRampTestViewModelTest {
 
         // 3. Advance virtual time past cooldown duration
         testDispatcher.scheduler.advanceTimeBy((cooldownDuration + 1) * 1000L)
+        testDispatcher.scheduler.advanceUntilIdle()
 
         // 4. Verify completion and broadcast
         assertEquals(HrvTestPhase.FINISHED, viewModel.uiState.value.phase)
@@ -481,9 +502,11 @@ class HrvRampTestViewModelTest {
             application = application,
             banalServiceRepository = banalRepository,
             workoutRepository = mockWorkoutRepo,
-            dispatcher = testDispatcher
+            dispatcher = testDispatcher,
+            ioDispatcher = testDispatcher
         )
         viewModel.finishTest()
+        testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(HrvTestPhase.FINISHED, viewModel.uiState.value.phase)
         val stopIntents = shadowApp.broadcastIntents.filter { it.action == com.atrainingtracker.trainingtracker.TrainingApplication.REQUEST_STOP_TRACKING }
@@ -658,5 +681,276 @@ class HrvRampTestViewModelTest {
             .apply { isAccessible = true }
             .invoke(vm)
         assertEquals("HrvRampTestViewModel.onCleared() must unbind BANALServiceRepository", before, refField.getInt(banalRepository))
+    }
+
+    @Test
+    @Tst("TST-STB-059.1")
+    fun testRunningRampSlopePhysics_uses025KmhPerMinAndTagsRunningGoal() = runTest(testDispatcher) {
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        val viewModel = HrvRampTestViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            dispatcher = testDispatcher,
+            workoutRepository = mockWorkoutRepo,
+            ioDispatcher = testDispatcher
+        )
+
+        viewModel.evaluatePreFlightQuality(artifactRate = 1.0, hasRrStream = true, isSmoothed = false)
+        viewModel.setSport(HrvTestSport.RUNNING)
+        viewModel.setProtocolType(HrvTestProtocolType.GUIDED_RAMP)
+        viewModel.setWarmupDurationSec(0)
+
+        viewModel.startProtocol(autoStartTimer = false)
+        assertEquals(8.0, viewModel.uiState.value.targetIntensity, 0.001)
+
+        for (i in 1..60) {
+            viewModel.processTick()
+        }
+        assertEquals(8.25, viewModel.uiState.value.targetIntensity, 0.001)
+
+        for (i in 1..60) {
+            viewModel.processTick()
+        }
+        assertEquals(8.50, viewModel.uiState.value.targetIntensity, 0.001)
+
+        viewModel.tagActiveWorkoutWithProtocol(targetWorkoutId = 77L)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val slot = slot<ContentValues>()
+        verify { mockWorkoutRepo.updateWorkoutSummary(77L, capture(slot)) }
+        assertEquals("GUIDED_RAMP", slot.captured.getAsString(WorkoutSummariesDatabaseManager.WorkoutSummaries.METHOD))
+        assertEquals("rampSlopeKmhPerMin=0.25", slot.captured.getAsString(WorkoutSummariesDatabaseManager.WorkoutSummaries.GOAL))
+    }
+
+    @Test
+    @Tst("TST-STB-059.1")
+    fun testTaggingOffloadedToIoDispatcher_andTerminalStopSurvivesImmediateOnCleared() = runTest(testDispatcher) {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val shadowApp = org.robolectric.Shadows.shadowOf(application)
+        shadowApp.clearBroadcastIntents()
+
+        val ioTestDispatcher = StandardTestDispatcher(TestCoroutineScheduler())
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        val events = mutableListOf<String>()
+        every { mockWorkoutRepo.updateWorkoutSummary(any<Long>(), any<ContentValues>()) } answers {
+            events.add("db_summary")
+            1
+        }
+        every { mockWorkoutRepo.updateWorkoutName(any<Long>(), any<String>()) } answers {
+            events.add("db_name")
+        }
+
+        val viewModel = HrvRampTestViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            dispatcher = testDispatcher,
+            workoutRepository = mockWorkoutRepo,
+            ioDispatcher = ioTestDispatcher
+        )
+
+        // Periodic tagging must not run on Main/testDispatcher until ioTestDispatcher advances
+        viewModel.tagActiveWorkoutWithProtocol(targetWorkoutId = 123L, isTerminal = false)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(0, events.size)
+        assertFalse(viewModel.isWorkoutTagged)
+
+        // Advance IO dispatcher -> executes DB writes off-Main
+        ioTestDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf("db_summary", "db_name"), events)
+        assertTrue(viewModel.isWorkoutTagged)
+
+        // Terminal tagging + stop callback must survive immediate onCleared() (NonCancellable)
+        val callbackOrder = mutableListOf<String>()
+        events.clear()
+        viewModel.tagActiveWorkoutWithProtocol(
+            targetWorkoutId = 123L,
+            isTerminal = true,
+            onComplete = { callbackOrder.add("stop_after_db:${events.size}") }
+        )
+        HrvRampTestViewModel::class.java
+            .getDeclaredMethod("onCleared")
+            .apply { isAccessible = true }
+            .invoke(viewModel)
+
+        ioTestDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("db_summary", "db_name"), events)
+        assertEquals(listOf("stop_after_db:2"), callbackOrder)
+    }
+
+    @Test
+    @Tst("TST-STB-059.2")
+    fun testOnCleared_cancelsTuningJob_andPreFlightBlocksSmoothedStreams() = runTest(testDispatcher) {
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        val sensorDataFlow = MutableStateFlow<List<FilteredSensorData<*>>>(emptyList())
+        val listenerSlot = slot<RrBeatListener>()
+        every { mockBanalRepo.allFilteredSensorData } returns sensorDataFlow
+        every { mockBanalRepo.addRrBeatListener(capture(listenerSlot)) } returns Unit
+        every { mockBanalRepo.resolveHrvDeviceStatus(null) } returns BANALServiceRepository.HrvDeviceStatus(
+            signalQualityStatus = HrvSignalQualityStatus.SMOOTHED_STREAM,
+            artifactRatePercent = 0.5
+        )
+
+        val t2Flow = MutableStateFlow(0.50f)
+        val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuningStore.dfaA1ThresholdT2Flow } returns t2Flow
+
+        val viewModel = HrvRampTestViewModel(
+            application = application,
+            banalServiceRepository = mockBanalRepo,
+            dispatcher = testDispatcher,
+            tuningPreferencesDataStore = mockTuningStore,
+            ioDispatcher = testDispatcher
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // 1. Live resolveHrvDeviceStatus(SMOOTHED_STREAM) must block CONFIG start even with low artifact rate
+        sensorDataFlow.value = listOf(
+            FilteredSensorData(SensorType.HR, 65, "65", "Strap", FilterType.INSTANTANEOUS, 1.0),
+            FilteredSensorData(SensorType.HRV_ARTIFACT_RATE, 0.5, "0.5%", null, FilterType.INSTANTANEOUS, 1.0)
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(SensorQualityTier.UNSUITABLE, viewModel.uiState.value.sensorQualityTier)
+        assertFalse(viewModel.uiState.value.canStartTest)
+        assertEquals(R.string.hrv_test_preflight_fail, viewModel.uiState.value.preFlightMessageResId)
+
+        // 2. When service status is VALID, >= 30 flat quantized RR beats must still trigger local HrvSignalQualityAnalyzer block
+        every { mockBanalRepo.resolveHrvDeviceStatus(null) } returns BANALServiceRepository.HrvDeviceStatus(
+            signalQualityStatus = HrvSignalQualityStatus.VALID,
+            artifactRatePercent = 0.0
+        )
+        for (i in 0 until 35) {
+            listenerSlot.captured.onRrBeat(
+                RrBeatEvent(
+                    beatTimestampMs = 1_000L + i * 800L,
+                    rrMs = 800.0,
+                    rawCounter = i,
+                    protocol = ProtocolType.BLE
+                )
+            )
+        }
+        assertEquals(SensorQualityTier.UNSUITABLE, viewModel.uiState.value.sensorQualityTier)
+        assertFalse(viewModel.uiState.value.canStartTest)
+
+        // 3. tuningJob updates dfaA1ThresholdT2 before onCleared(), and stops after onCleared()
+        t2Flow.value = 0.58f
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0.58f, viewModel.dfaA1ThresholdT2, 0.001f)
+
+        HrvRampTestViewModel::class.java
+            .getDeclaredMethod("onCleared")
+            .apply { isAccessible = true }
+            .invoke(viewModel)
+
+        t2Flow.value = 0.42f
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0.58f, viewModel.dfaA1ThresholdT2, 0.001f)
+    }
+
+    @Test
+    @Tst("TST-STB-059.3")
+    fun testCancelTestStopsTrackingClearsBufferAndTagEpoch_andDisconnectClearsStaleTelemetry() = runTest(testDispatcher) {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val shadowApp = org.robolectric.Shadows.shadowOf(application)
+        shadowApp.clearBroadcastIntents()
+
+        val ioTestDispatcher = StandardTestDispatcher(TestCoroutineScheduler())
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        val sensorDataFlow = MutableStateFlow<List<FilteredSensorData<*>>>(emptyList())
+        val listenerSlot = slot<RrBeatListener>()
+        every { mockBanalRepo.allFilteredSensorData } returns sensorDataFlow
+        every { mockBanalRepo.addRrBeatListener(capture(listenerSlot)) } returns Unit
+        every { mockBanalRepo.resolveHrvDeviceStatus(null) } returns BANALServiceRepository.HrvDeviceStatus(
+            signalQualityStatus = HrvSignalQualityStatus.VALID,
+            artifactRatePercent = 0.5
+        )
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+
+        val viewModel = HrvRampTestViewModel(
+            application = application,
+            banalServiceRepository = mockBanalRepo,
+            dispatcher = testDispatcher,
+            workoutRepository = mockWorkoutRepo,
+            ioDispatcher = ioTestDispatcher
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Concurrent multi-thread beat bursts must stay bounded <= 180 with zero exceptions
+        val errorRef = AtomicReference<Throwable?>(null)
+        val threads = 4
+        val latch = CountDownLatch(threads)
+        val executor = Executors.newFixedThreadPool(threads)
+        try {
+            for (t in 0 until threads) {
+                executor.execute {
+                    try {
+                        for (i in 0 until 80) {
+                            val rr = 780.0 + ((t * 7 + i * 13) % 45)
+                            listenerSlot.captured.onRrBeat(
+                                RrBeatEvent(
+                                    beatTimestampMs = 1_000L + (t * 80 + i) * 800L,
+                                    rrMs = rr,
+                                    rawCounter = t * 80 + i,
+                                    protocol = ProtocolType.BLE
+                                )
+                            )
+                        }
+                    } catch (e: Throwable) {
+                        errorRef.compareAndSet(null, e)
+                    } finally {
+                        latch.countDown()
+                    }
+                }
+            }
+            assertTrue(latch.await(10, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdownNow()
+        }
+        assertEquals(null, errorRef.get())
+        assertEquals(180, viewModel.bufferedBeatCountForTesting())
+
+        // Start active test, queue in-flight periodic tag, then cancelTest() before IO completes
+        viewModel.evaluatePreFlightQuality(artifactRate = 1.0, hasRrStream = true, isSmoothed = false)
+        viewModel.setWarmupDurationSec(0)
+        viewModel.startProtocol(autoStartTimer = false)
+        viewModel.tagActiveWorkoutWithProtocol(targetWorkoutId = 55L, isTerminal = false)
+        viewModel.processTick()
+
+        viewModel.cancelTest()
+        ioTestDispatcher.scheduler.advanceUntilIdle()
+
+        // Active cancel must stop tracking, clear buffer, discard stale epoch tag, reset counters, and preserve canStartTest
+        assertEquals(HrvTestPhase.CONFIG, viewModel.uiState.value.phase)
+        assertEquals(0, viewModel.bufferedBeatCountForTesting())
+        assertFalse("Stale tag job finishing after cancelTest() must not set isWorkoutTagged", viewModel.isWorkoutTagged)
+        assertEquals(0, viewModel.uiState.value.totalElapsedSec)
+        assertTrue("cancelTest() must preserve sensor readiness for immediate restart (TST-CON-070.2)", viewModel.uiState.value.canStartTest)
+        val stopIntents = shadowApp.broadcastIntents.filter { it.action == TrainingApplication.REQUEST_STOP_TRACKING }
+        assertEquals(1, stopIntents.size)
+
+        // Emit live telemetry, then disconnect (emptyList) -> all stale telemetry must clear to null & revert CONFIG to UNSUITABLE
+        sensorDataFlow.value = listOf(
+            FilteredSensorData(SensorType.HR, 145, "145", "Strap", FilterType.INSTANTANEOUS, 1.0),
+            FilteredSensorData(SensorType.POWER, 220.0, "220", "PM", FilterType.INSTANTANEOUS, 1.0),
+            FilteredSensorData(SensorType.SPEED_mps, 5.0, "5.0", "GPS", FilterType.INSTANTANEOUS, 1.0),
+            FilteredSensorData(SensorType.HRV_DFA_A1, 0.72, "0.72", null, FilterType.INSTANTANEOUS, 1.0),
+            FilteredSensorData(SensorType.HRV_ARTIFACT_RATE, 1.0, "1.0%", null, FilterType.INSTANTANEOUS, 1.0)
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(145, viewModel.uiState.value.currentHr)
+        assertEquals(5.0, viewModel.uiState.value.currentSpeedMps!!, 0.001)
+        assertEquals(18.0, viewModel.uiState.value.currentSpeedKmh!!, 0.001)
+
+        sensorDataFlow.value = emptyList()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(null, viewModel.uiState.value.currentHr)
+        assertEquals(null, viewModel.uiState.value.currentPower)
+        assertEquals(null, viewModel.uiState.value.currentSpeedMps)
+        assertEquals(null, viewModel.uiState.value.currentSpeedKmh)
+        assertEquals(null, viewModel.uiState.value.currentDfaA1)
+        assertEquals(null, viewModel.uiState.value.currentArtifactRate)
+        assertEquals(SensorQualityTier.UNSUITABLE, viewModel.uiState.value.sensorQualityTier)
+        assertFalse(viewModel.uiState.value.canStartTest)
     }
 }

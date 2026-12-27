@@ -40,15 +40,27 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.PolyUtil
 
+private const val TRACK_Z_INDEX_BEST = 2f
+private const val TRACK_Z_INDEX_ATT_FUSED = 3f
+private const val TRACK_Z_INDEX_FUSED = 4f
+private const val TRACK_Z_INDEX_GPS = 5f
+private const val TRACK_SECONDARY_ALPHA = 0.8f
+private const val TRACK_SECONDARY_WIDTH_SCALE = 0.7f
+private const val FULL_WORLD_LONGITUDE_DEG = 360.0
+private const val MAX_WORLD_LATITUDE_DEG = 90.0
+private const val CENTER_MARKER_ANCHOR = 0.5f
+private const val CLUSTER_CACHE_INITIAL_CAPACITY = 16
+private const val CLUSTER_CACHE_LOAD_FACTOR = 0.75f
+
 enum class TrackType(
     val color: Color,
     val zIndex: Float,
     val sourceSuffix: String?
 ) {
-    BEST(Color.Blue, 2f, null),
-    GPS(Color.Green, 5f, "GPS"),
-    FUSED(Color.Yellow, 4f, "Google Fused"),
-    ATT_FUSED(Color.Magenta, 3f, "ATT Fused");
+    BEST(Color.Blue, TRACK_Z_INDEX_BEST, null),
+    GPS(Color.Green, TRACK_Z_INDEX_GPS, "GPS"),
+    FUSED(Color.Yellow, TRACK_Z_INDEX_FUSED, "Google Fused"),
+    ATT_FUSED(Color.Magenta, TRACK_Z_INDEX_ATT_FUSED, "ATT Fused");
 
     /**
      * Returns the canonical database column name for Latitude for this specific source
@@ -252,7 +264,7 @@ data class MapViewportBounds(
         get() = (north - south).coerceAtLeast(0.0)
 
     val lngSpan: Double
-        get() = if (west <= east) (east - west) else (360.0 - (west - east))
+        get() = if (west <= east) (east - west) else (FULL_WORLD_LONGITUDE_DEG - (west - east))
 
     fun contains(point: LatLng): Boolean {
         if (point.latitude < south || point.latitude > north) return false
@@ -266,7 +278,7 @@ data class MapViewportBounds(
     fun containsBounds(other: MapViewportBounds): Boolean {
         if (other.south < south || other.north > north) return false
         return if (west <= east) {
-            (west <= -180.0 && east >= 180.0) ||
+            (west <= MIN_WORLD_LONGITUDE && east >= MAX_WORLD_LONGITUDE) ||
                 (other.west <= other.east && other.west >= west && other.east <= east)
         } else {
             if (other.west > other.east) {
@@ -282,15 +294,15 @@ data class MapViewportBounds(
         val factor = marginFraction.coerceAtLeast(0.0)
         val dLat = latSpan * factor
         val dLng = lngSpan * factor
-        val expandedSouth = (south - dLat).coerceAtLeast(-90.0)
-        val expandedNorth = (north + dLat).coerceAtMost(90.0)
-        if (lngSpan + 2.0 * dLng >= 360.0) {
-            return MapViewportBounds(expandedSouth, -180.0, expandedNorth, 180.0)
+        val expandedSouth = (south - dLat).coerceAtLeast(-MAX_WORLD_LATITUDE_DEG)
+        val expandedNorth = (north + dLat).coerceAtMost(MAX_WORLD_LATITUDE_DEG)
+        if (lngSpan + 2.0 * dLng >= FULL_WORLD_LONGITUDE_DEG) {
+            return MapViewportBounds(expandedSouth, MIN_WORLD_LONGITUDE, expandedNorth, MAX_WORLD_LONGITUDE)
         }
         val rawWest = west - dLng
         val rawEast = east + dLng
-        val expandedWest = if (rawWest < -180.0) rawWest + 360.0 else rawWest
-        val expandedEast = if (rawEast > 180.0) rawEast - 360.0 else rawEast
+        val expandedWest = if (rawWest < MIN_WORLD_LONGITUDE) rawWest + FULL_WORLD_LONGITUDE_DEG else rawWest
+        val expandedEast = if (rawEast > MAX_WORLD_LONGITUDE) rawEast - FULL_WORLD_LONGITUDE_DEG else rawEast
         return MapViewportBounds(expandedSouth, expandedWest, expandedNorth, expandedEast)
     }
 
@@ -342,16 +354,32 @@ private fun longitudesIntersect(
 internal fun isNullIslandCoordinate(lat: Double, lng: Double): Boolean =
     kotlin.math.abs(lat) < NULL_ISLAND_EPSILON && kotlin.math.abs(lng) < NULL_ISLAND_EPSILON
 
-private fun hasValidStoredBounds(
+private fun buildValidStoredBounds(
     south: Double?,
     west: Double?,
     north: Double?,
     east: Double?
-): Boolean {
-    val hasLat = south != null && north != null
-    val hasLng = west != null && east != null
-    if (!hasLat || !hasLng) return false
-    val validOrder = areFiniteBounds(south!!, west!!, north!!, east!!) && south <= north
+): MapViewportBounds? =
+    if (south != null && north != null) {
+        buildValidStoredBoundsWithLat(south, west, north, east)
+    } else {
+        null
+    }
+
+private fun buildValidStoredBoundsWithLat(
+    south: Double,
+    west: Double?,
+    north: Double,
+    east: Double?
+): MapViewportBounds? =
+    if (west != null && east != null && isValidBoundPair(south, west, north, east)) {
+        MapViewportBounds(south = south, west = west, north = north, east = east)
+    } else {
+        null
+    }
+
+private fun isValidBoundPair(south: Double, west: Double, north: Double, east: Double): Boolean {
+    val validOrder = areFiniteBounds(south, west, north, east) && south <= north
     return validOrder && !isNullIslandCoordinate(south, west) && !isNullIslandCoordinate(north, east)
 }
 
@@ -361,11 +389,7 @@ private fun hasValidStoredBounds(
  * Null-Island `(0.0, 0.0)` sentinels; otherwise falls back to scanning [MappablePath.latLngs].
  */
 internal fun MappablePath.resolveViewportBounds(): MapViewportBounds? =
-    if (hasValidStoredBounds(minLat, minLng, maxLat, maxLng)) {
-        MapViewportBounds(south = minLat!!, west = minLng!!, north = maxLat!!, east = maxLng!!)
-    } else {
-        computeViewportBoundsFromPoints(latLngs)
-    }
+    buildValidStoredBounds(minLat, minLng, maxLat, maxLng) ?: computeViewportBoundsFromPoints(latLngs)
 
 /**
  * Computes axis-aligned bounds from a polyline vertex list, skipping non-finite and Null-Island
@@ -406,7 +430,7 @@ data class LocationMarker(
     val title: String? = null,
     val rotation: Float = 0f,
     val flat: Boolean = false,
-    val anchor: Offset = Offset(0.5f, 0.5f),
+    val anchor: Offset = Offset(CENTER_MARKER_ANCHOR, CENTER_MARKER_ANCHOR),
     val iconDescriptor: BitmapDescriptor? = null,
     val draggable: Boolean = false,
     val onDragEnd: (LatLng) -> Unit = {},
@@ -507,8 +531,14 @@ data class MapTrack(
 ) : MappablePath
 {
     override val zIndex: Float get() = MapVisualization.TRACK_BASE_Z_INDEX + type.zIndex
-    override val color: Color get() = if (type == TrackType.BEST) type.color else type.color.copy(alpha = 0.8f)
-    override val width: Float get() = if (type == TrackType.BEST) MapVisualization.TRACK_WIDTH else MapVisualization.TRACK_WIDTH * 0.7f
+    override val color: Color
+        get() = if (type == TrackType.BEST) type.color else type.color.copy(alpha = TRACK_SECONDARY_ALPHA)
+    override val width: Float
+        get() = if (type == TrackType.BEST) {
+            MapVisualization.TRACK_WIDTH
+        } else {
+            MapVisualization.TRACK_WIDTH * TRACK_SECONDARY_WIDTH_SCALE
+        }
     
     override val overlayZIndex: Float get() = MapVisualization.TRACK_OVERLAY_Z_INDEX + type.zIndex
     override val pattern: List<com.google.android.gms.maps.model.PatternItem>?
@@ -631,7 +661,11 @@ data class MapCluster(
 internal object ClusterLatLngCache {
     internal const val MAX_ENTRIES = 128
 
-    private val cache = object : LinkedHashMap<String, List<LatLng>>(16, 0.75f, true) {
+    private val cache = object : LinkedHashMap<String, List<LatLng>>(
+        CLUSTER_CACHE_INITIAL_CAPACITY,
+        CLUSTER_CACHE_LOAD_FACTOR,
+        true
+    ) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<LatLng>>?): Boolean =
             size > MAX_ENTRIES
     }
@@ -671,11 +705,7 @@ fun WorkoutCluster.toMapCluster(
 ): MapCluster? {
     val repPolyline = this.routePolyline?.takeIf { it.isNotEmpty() } ?: this.previewPaths.firstOrNull() ?: return null
     val decodeSafe: (String) -> List<LatLng> = { poly ->
-        try {
-            PolyUtil.decode(poly)
-        } catch (_: Exception) {
-            emptyList()
-        }
+        runCatching { PolyUtil.decode(poly) }.getOrDefault(emptyList())
     }
     val latLngList = if (cache != null) {
         cache.computeIfAbsent(repPolyline, decodeSafe)
@@ -769,27 +799,17 @@ fun WorkoutData.toMapTrack(): MapTrack {
         )
     }
 
-    val decoded = try {
-        PolyUtil.decode(this.mapPolyline)
-    } catch (e: Exception) {
+    val decoded = runCatching { PolyUtil.decode(this.mapPolyline) }.getOrDefault(emptyList())
+    val alts = if (this.encodedAltitudes.isNotEmpty()) {
+        runCatching { NumericalEncodingUtils.decodeDoubles(this.encodedAltitudes) }.getOrDefault(emptyList())
+    } else {
         emptyList()
     }
-
-    val alts = if (this.encodedAltitudes.isNotEmpty()) {
-        try {
-            NumericalEncodingUtils.decodeDoubles(this.encodedAltitudes)
-        } catch (e: Exception) {
-            emptyList()
-        }
-    } else emptyList()
-
     val dists = if (this.encodedDistances.isNotEmpty()) {
-        try {
-            NumericalEncodingUtils.decodeDoubles(this.encodedDistances)
-        } catch (e: Exception) {
-            emptyList()
-        }
-    } else emptyList()
+        runCatching { NumericalEncodingUtils.decodeDoubles(this.encodedDistances) }.getOrDefault(emptyList())
+    } else {
+        emptyList()
+    }
 
     val pathPoints = decoded.mapIndexed { index, latLng ->
         PathPoint(

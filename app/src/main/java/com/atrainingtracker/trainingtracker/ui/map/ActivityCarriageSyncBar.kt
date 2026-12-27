@@ -41,7 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -52,7 +52,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,157 +76,65 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.carriageModeIcon
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
-import kotlin.math.abs
 
-/**
- * Pure-JVM projection and active-mode lookup helpers for [ActivityCarriageSyncBar]
- * (`REQ-UI-2796` / `ATT-9172`).
- */
-object ActivityCarriageBarMath {
+private const val LANDSCAPE_CONTENT_WEIGHT = 0.72f
+private const val LANDSCAPE_TRAILING_WEIGHT = 0.28f
+private const val MIN_PAN_SPAN_THRESHOLD = 10.0
+private const val BORDER_ALPHA = 0.55f
+private const val BAR_BG_ALPHA = 0.25f
+private const val BADGE_BG_ALPHA = 0.14f
+private const val HALF_DIVISOR = 2f
 
-    /**
-     * A single coalesced carriage segment projected into the active chart X-axis domain
-     * (meters for [ProfileXAxisDomain.DISTANCE], seconds for [ProfileXAxisDomain.TIME]).
-     */
-    data class ProjectedCarriageSegment(
-        val mode: PhoneCarriageMode,
-        val startDomain: Double,
-        val endDomain: Double,
-        val durationSeconds: Long,
-        val distanceMeters: Double
-    )
+private val SAMPLE_TIMELINE_SEGMENTS = listOf(
+    ActivityCarriageSegment(PhoneCarriageMode.BIKE_HANDLEBAR, 0L, 480L, 480L, 3800.0, 40f, 44.7f),
+    ActivityCarriageSegment(PhoneCarriageMode.WALKING_TRANSITION, 480L, 600L, 120L, 200.0, 10f, 2.4f),
+    ActivityCarriageSegment(PhoneCarriageMode.STATIONARY, 600L, 720L, 120L, 0.0, 10f, 0f),
+    ActivityCarriageSegment(PhoneCarriageMode.BIKE_JERSEY_BACK, 720L, 1200L, 480L, 4500.0, 40f, 52.9f)
+)
+private val SAMPLE_TIMELINE_SUMMARIES = listOf(
+    ActivityCarriageModeSummary(PhoneCarriageMode.BIKE_HANDLEBAR, 480L, 3800.0, 40f, 44.7f, 1),
+    ActivityCarriageModeSummary(PhoneCarriageMode.BIKE_JERSEY_BACK, 480L, 4500.0, 40f, 52.9f, 1),
+    ActivityCarriageModeSummary(PhoneCarriageMode.WALKING_TRANSITION, 120L, 200.0, 10f, 2.4f, 1),
+    ActivityCarriageModeSummary(PhoneCarriageMode.STATIONARY, 120L, 0.0, 10f, 0f, 1)
+)
+private const val SAMPLE_TOTAL_DURATION_SEC = 1200L
+private const val SAMPLE_TOTAL_DISTANCE_M = 8500.0
+private const val SAMPLE_PATH_COUNT = 21
+private const val SAMPLE_STEP_DISTANCE_M = 425.0
+private const val SAMPLE_START_LAT = 48.10
+private const val SAMPLE_START_LNG = 11.50
+private const val SAMPLE_COORD_STEP = 0.001
+private const val SAMPLE_BASE_ALTITUDE_M = 520.0
+private const val SAMPLE_ALTITUDE_STEP_M = 4.0
+private const val SAMPLE_TIME_STEP_SEC = 60L
+private const val SAMPLE_LIGHT_SCRUB_DIST = 3900.0
+private const val SAMPLE_DARK_SCRUB_DIST = 6000.0
 
-    private fun sanitizeNonNegative(value: Double): Double =
-        if (value.isFinite()) value.coerceAtLeast(0.0) else 0.0
+private data class CarriageBarGestureState(
+    val zoomScale: State<Float>,
+    val startDist: State<Double>,
+    val isPanMode: State<Boolean>,
+    val onDistanceSelected: State<(Double?) -> Unit>,
+    val onZoomChanged: State<((Float, Double) -> Unit)?>,
+    val pathPoints: State<List<PathPoint>>,
+    val isTimeDomain: State<Boolean>,
+    val isTrackless: State<Boolean>,
+    val totalSpan: State<Double>
+)
 
-    /**
-     * Projects [timeline] segments into the active horizontal domain `[0.0 .. totalSpan]` so
-     * transitions align pixel-for-pixel with [ElevationProfile] and [TelemetryMetricGraph].
-     */
-    fun projectSegmentsToDomain(
-        timeline: ActivityCarriageTimeline,
-        isTimeDomain: Boolean,
-        totalSpan: Double
-    ): List<ProjectedCarriageSegment> {
-        if (timeline.segments.isEmpty()) return emptyList()
-        val safeTotalSpan = sanitizeNonNegative(totalSpan)
-        return if (isTimeDomain) {
-            projectSegmentsToTimeDomain(timeline, safeTotalSpan)
-        } else {
-            projectSegmentsToDistanceDomain(timeline, safeTotalSpan)
-        }
-    }
-
-    private fun projectSegmentsToTimeDomain(
-        timeline: ActivityCarriageTimeline,
-        safeTotalSpan: Double
-    ): List<ProjectedCarriageSegment> {
-        val timelineDuration = timeline.totalDurationSeconds.toDouble().coerceAtLeast(1.0)
-        val useDirectTimestamps = safeTotalSpan <= 0.0 ||
-            (timeline.startSec == 0L && abs(timeline.endSec.toDouble() - safeTotalSpan) <= 5.0)
-        val scale = if (useDirectTimestamps) 1.0 else safeTotalSpan / timelineDuration
-        val origin = if (useDirectTimestamps) 0.0 else timeline.startSec.toDouble()
-        return timeline.segments.map { seg ->
-            val start = sanitizeNonNegative((seg.startSec.toDouble() - origin) * scale)
-            val rawEnd = (seg.endSec.toDouble() - origin) * scale
-            val end = if (rawEnd.isFinite()) rawEnd.coerceAtLeast(start) else start
-            ProjectedCarriageSegment(
-                mode = seg.mode,
-                startDomain = start,
-                endDomain = end,
-                durationSeconds = seg.durationSeconds,
-                distanceMeters = sanitizeNonNegative(seg.distanceMeters)
-            )
-        }
-    }
-
-    private fun projectSegmentsToDistanceDomain(
-        timeline: ActivityCarriageTimeline,
-        safeTotalSpan: Double
-    ): List<ProjectedCarriageSegment> {
-        val timelineDist = sanitizeNonNegative(timeline.totalDistanceMeters)
-        if (timelineDist <= 0.0) {
-            // Fallback for stationary/zero-distance timelines: distribute proportionally by duration across totalSpan.
-            val effectiveSpan = safeTotalSpan.coerceAtLeast(1.0)
-            val totalDur = timeline.totalDurationSeconds.toDouble().coerceAtLeast(1.0)
-            var cursor = 0.0
-            return timeline.segments.map { seg ->
-                val durRatio = seg.durationSeconds.toDouble().coerceAtLeast(0.0) / totalDur
-                val width = sanitizeNonNegative(durRatio * effectiveSpan)
-                val start = cursor
-                val end = cursor + width
-                cursor = end
-                ProjectedCarriageSegment(
-                    mode = seg.mode,
-                    startDomain = start,
-                    endDomain = end,
-                    durationSeconds = seg.durationSeconds,
-                    distanceMeters = sanitizeNonNegative(seg.distanceMeters)
-                )
-            }
-        }
-        val scale = if (safeTotalSpan > 0.0) safeTotalSpan / timelineDist else 1.0
-        var cursorDist = 0.0
-        return timeline.segments.map { seg ->
-            val segDist = sanitizeNonNegative(seg.distanceMeters)
-            val start = sanitizeNonNegative(cursorDist * scale)
-            cursorDist += segDist
-            val rawEnd = cursorDist * scale
-            val end = if (rawEnd.isFinite()) rawEnd.coerceAtLeast(start) else start
-            ProjectedCarriageSegment(
-                mode = seg.mode,
-                startDomain = start,
-                endDomain = end,
-                durationSeconds = seg.durationSeconds,
-                distanceMeters = segDist
-            )
-        }
-    }
-
-    /**
-     * Resolves the active horizontal domain coordinate of the scrubbing cursor, mirroring
-     * [TelemetryMetricGraph] across GPS and trackless workouts.
-     */
-    fun resolveCursorDomainPosition(
-        pathPoints: List<PathPoint>,
-        currentDistance: Double?,
-        isTimeDomain: Boolean,
-        isTrackless: Boolean
-    ): Double? {
-        if (currentDistance == null || !currentDistance.isFinite() || pathPoints.isEmpty()) return null
-        return if (isTimeDomain && !isTrackless) {
-            TelemetryMetricUtils.findNearestPoint(
-                points = pathPoints,
-                targetValue = currentDistance,
-                isTimeDomain = false
-            )?.timeSec?.toDouble()
-        } else {
-            currentDistance
-        }
-    }
-
-    /**
-     * Resolves the [PhoneCarriageMode] at [domainPosition] along [projected].
-     */
-    fun resolveModeAtDomainPosition(
-        projected: List<ProjectedCarriageSegment>,
-        domainPosition: Double?
-    ): PhoneCarriageMode? {
-        if (projected.isEmpty() || domainPosition == null || !domainPosition.isFinite()) return null
-        if (domainPosition <= projected.first().startDomain) return projected.first().mode
-        if (domainPosition >= projected.last().endDomain) return projected.last().mode
-        val exactMatch = projected.firstOrNull { seg ->
-            seg.endDomain > seg.startDomain &&
-                domainPosition >= seg.startDomain &&
-                domainPosition <= seg.endDomain
-        }
-        if (exactMatch != null) return exactMatch.mode
-        return projected.minByOrNull { seg ->
-            val mid = (seg.startDomain + seg.endDomain) * 0.5
-            abs(mid - domainPosition)
-        }?.mode
-    }
-}
+private data class CarriageBarRenderParams(
+    val projectedSegments: List<ActivityCarriageBarMath.ProjectedCarriageSegment>,
+    val cursorDomainPosition: Double?,
+    val startPaddingPx: Float,
+    val endPaddingPx: Float,
+    val totalSpan: Double,
+    val zoomScale: Float,
+    val startDist: Double,
+    val surfaceColor: Color,
+    val borderColor: Color,
+    val cursorColor: Color,
+    val cursorHaloColor: Color
+)
 
 /**
  * Synchronized, color-coded horizontal Activity & Carriage Mode segmented bar coupled 1:1 with
@@ -249,8 +159,7 @@ fun ActivityCarriageSyncBar(
 ) {
     if (timeline.segments.isEmpty() || timeline.totalDurationSeconds <= 0L || pathPoints.isEmpty()) return
 
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isTrackless = remember(pathPoints) { ProfileDomainMath.isTracklessWorkout(pathPoints) }
     val isTimeDomain = remember(xAxisDomain, pathPoints) {
         ProfileDomainMath.isEffectiveTimeDomain(xAxisDomain, pathPoints)
@@ -259,19 +168,10 @@ fun ActivityCarriageSyncBar(
         ProfileDomainMath.calculateTotalSpan(xAxisDomain, pathPoints).coerceAtLeast(1.0)
     }
     val projectedSegments = remember(timeline, isTimeDomain, totalSpan) {
-        ActivityCarriageBarMath.projectSegmentsToDomain(
-            timeline = timeline,
-            isTimeDomain = isTimeDomain,
-            totalSpan = totalSpan
-        )
+        ActivityCarriageBarMath.projectSegmentsToDomain(timeline, isTimeDomain, totalSpan)
     }
     val cursorDomainPosition = remember(pathPoints, currentDistance, isTimeDomain, isTrackless) {
-        ActivityCarriageBarMath.resolveCursorDomainPosition(
-            pathPoints = pathPoints,
-            currentDistance = currentDistance,
-            isTimeDomain = isTimeDomain,
-            isTrackless = isTrackless
-        )
+        ActivityCarriageBarMath.resolveCursorDomainPosition(pathPoints, currentDistance, isTimeDomain, isTrackless)
     }
     val activeScrubMode = remember(projectedSegments, cursorDomainPosition) {
         ActivityCarriageBarMath.resolveModeAtDomainPosition(projectedSegments, cursorDomainPosition)
@@ -282,312 +182,43 @@ fun ActivityCarriageSyncBar(
     val endPaddingPx = with(density) {
         if (isLandscape) 0.dp.toPx() else (if (alignWithTelemetryCharts) 52.dp else 25.dp).toPx()
     }
-
-    // Lifecycle key stability (docs/design_guidelines.md §2.2): capture mutable state via rememberUpdatedState
-    val currentZoomScaleState by rememberUpdatedState(zoomScale)
-    val currentStartDistState by rememberUpdatedState(startDist)
-    val currentIsPanModeState by rememberUpdatedState(isPanMode)
-    val currentOnDistanceSelectedState by rememberUpdatedState(onDistanceSelected)
-    val currentOnZoomChangedState by rememberUpdatedState(onZoomChanged)
-    val currentPathPointsState by rememberUpdatedState(pathPoints)
-    val currentIsTimeDomainState by rememberUpdatedState(isTimeDomain)
-    val currentIsTracklessState by rememberUpdatedState(isTrackless)
-    val currentTotalSpanState by rememberUpdatedState(totalSpan)
-
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    val cursorColor = MaterialTheme.colorScheme.onSurface
-    val cursorHaloColor = MaterialTheme.colorScheme.surface
-
+    val gestureState = CarriageBarGestureState(
+        zoomScale = rememberUpdatedState(zoomScale), startDist = rememberUpdatedState(startDist),
+        isPanMode = rememberUpdatedState(isPanMode), onDistanceSelected = rememberUpdatedState(onDistanceSelected),
+        onZoomChanged = rememberUpdatedState(onZoomChanged), pathPoints = rememberUpdatedState(pathPoints),
+        isTimeDomain = rememberUpdatedState(isTimeDomain), isTrackless = rememberUpdatedState(isTrackless),
+        totalSpan = rememberUpdatedState(totalSpan)
+    )
     val barGestureModifier = if (enableGestures) {
-        Modifier.pointerInput(startPaddingPx, endPaddingPx) {
-            val touchSlop = viewConfiguration.touchSlop
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val chartWidthPx = (size.width - startPaddingPx - endPaddingPx).coerceAtLeast(1f)
-                var isDragging = false
-                var isVerticalScrolling = false
-                var prevX = down.position.x
-                var localStartDist = currentStartDistState
-
-                fun dispatchScrubAtX(posX: Float) {
-                    val activeSpan = currentTotalSpanState
-                    val activeVisibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(activeSpan, currentZoomScaleState)
-                    val localX = (posX - startPaddingPx).coerceIn(0f, chartWidthPx)
-                    val selectedVal = ElevationProfileZoomMath.canvasXToDistance(
-                        canvasX = localX,
-                        startDist = currentStartDistState,
-                        visibleDist = activeVisibleSpan,
-                        canvasWidth = chartWidthPx,
-                        totalDist = activeSpan
-                    )
-                    if (currentIsTimeDomainState) {
-                        val nearest = TelemetryMetricUtils.findNearestPoint(
-                            points = currentPathPointsState,
-                            targetValue = selectedVal,
-                            isTimeDomain = true
-                        )
-                        if (currentIsTracklessState) {
-                            currentOnDistanceSelectedState(nearest?.timeSec?.toDouble())
-                        } else {
-                            currentOnDistanceSelectedState(nearest?.distance)
-                        }
-                    } else {
-                        currentOnDistanceSelectedState(selectedVal)
-                    }
-                }
-
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val pressed = event.changes.filter { it.pressed }
-                    if (pressed.isEmpty()) break
-
-                    if (pressed.size == 1) {
-                        val pointer = pressed[0]
-                        val diffX = pointer.position.x - down.position.x
-                        val diffY = pointer.position.y - down.position.y
-
-                        if (!isDragging && !isVerticalScrolling) {
-                            if (ChartGestureDisambiguator.isDominantVertical(diffX, diffY, touchSlop)) {
-                                isVerticalScrolling = true
-                            } else if (ChartGestureDisambiguator.isDominantHorizontal(diffX, diffY, touchSlop)) {
-                                isDragging = true
-                            }
-                        }
-
-                        if (isDragging) {
-                            val dragDeltaX = pointer.position.x - prevX
-                            pointer.consume()
-                            val activeZoom = currentZoomScaleState
-                            val activeSpan = currentTotalSpanState
-                            val activeVisibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(activeSpan, activeZoom)
-                            val onZoomChangedFn = currentOnZoomChangedState
-                            if (currentIsPanModeState && activeSpan > 10.0 && onZoomChangedFn != null) {
-                                val panStart = ElevationProfileZoomMath.applyPan(
-                                    currentStartDist = localStartDist,
-                                    visibleDist = activeVisibleSpan,
-                                    panDeltaX = dragDeltaX,
-                                    canvasWidth = chartWidthPx,
-                                    totalDist = activeSpan
-                                )
-                                localStartDist = panStart
-                                onZoomChangedFn(activeZoom, panStart)
-                            } else {
-                                dispatchScrubAtX(pointer.position.x)
-                            }
-                            prevX = pointer.position.x
-                        } else if (isVerticalScrolling && pointer.isConsumed) {
-                            break
-                        }
-                    }
-                }
-
-                if (isDragging) {
-                    if (!currentIsPanModeState) {
-                        currentOnDistanceSelectedState(null)
-                    }
-                } else if (!isVerticalScrolling && !currentIsPanModeState) {
-                    dispatchScrubAtX(down.position.x)
-                }
-            }
-        }
+        buildCarriageBarGestureModifier(startPaddingPx, endPaddingPx, gestureState)
     } else {
         Modifier
     }
+    val renderParams = CarriageBarRenderParams(
+        projectedSegments = projectedSegments, cursorDomainPosition = cursorDomainPosition,
+        startPaddingPx = startPaddingPx, endPaddingPx = endPaddingPx, totalSpan = totalSpan,
+        zoomScale = zoomScale, startDist = startDist, surfaceColor = MaterialTheme.colorScheme.surface,
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = BORDER_ALPHA),
+        cursorColor = MaterialTheme.colorScheme.onSurface, cursorHaloColor = MaterialTheme.colorScheme.surface
+    )
 
-    val barCanvas: @Composable (Modifier) -> Unit = { canvasHostModifier ->
-        Box(
-            modifier = canvasHostModifier
-                .height(34.dp)
-                .then(barGestureModifier)
-                .testTag("activity_carriage_sync_bar_canvas")
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val plotWidth = size.width - startPaddingPx - endPaddingPx
-                if (plotWidth <= 0f) return@Canvas
-                val barTop = 7.dp.toPx()
-                val barHeight = (size.height - 14.dp.toPx()).coerceAtLeast(12.dp.toPx())
-                val cornerRadiusPx = 6.dp.toPx()
-                val visibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(totalSpan, zoomScale)
-                val separatorWidthPx = 1.dp.toPx()
-                val stopMarkerWidthPx = 2.5.dp.toPx()
+    ActivityCarriageSyncBarContainer(
+        isLandscape = isLandscape,
+        activeScrubMode = activeScrubMode,
+        renderParams = renderParams,
+        barGestureModifier = barGestureModifier,
+        modifier = modifier
+    )
+}
 
-                val plotRect = Rect(
-                    left = startPaddingPx,
-                    top = barTop,
-                    right = startPaddingPx + plotWidth,
-                    bottom = barTop + barHeight
-                )
-                val clipRoundRect = Path().apply {
-                    addRoundRect(RoundRect(plotRect, CornerRadius(cornerRadiusPx, cornerRadiusPx)))
-                }
-
-                clipPath(clipRoundRect) {
-                    // Base subtle background inside plot bounds
-                    drawRect(
-                        color = borderColor.copy(alpha = 0.25f),
-                        topLeft = Offset(plotRect.left, plotRect.top),
-                        size = Size(plotWidth, barHeight)
-                    )
-
-                    // 1. Render non-zero width segments clipped to [startDist .. startDist + visibleSpan]
-                    projectedSegments.forEachIndexed { idx, seg ->
-                        if (seg.endDomain <= seg.startDomain) return@forEachIndexed
-                        val rawLeft = startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
-                            dist = seg.startDomain,
-                            startDist = startDist,
-                            visibleDist = visibleSpan,
-                            canvasWidth = plotWidth
-                        )
-                        val rawRight = startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
-                            dist = seg.endDomain,
-                            startDist = startDist,
-                            visibleDist = visibleSpan,
-                            canvasWidth = plotWidth
-                        )
-                        val clampedLeft = rawLeft.coerceIn(plotRect.left, plotRect.right)
-                        val clampedRight = rawRight.coerceIn(plotRect.left, plotRect.right)
-                        if (clampedRight > clampedLeft) {
-                            drawRect(
-                                color = TTColor.getCarriageModeColor(seg.mode),
-                                topLeft = Offset(clampedLeft, barTop),
-                                size = Size(clampedRight - clampedLeft, barHeight)
-                            )
-                            if (idx > 0 && rawLeft > plotRect.left && rawLeft < plotRect.right) {
-                                drawLine(
-                                    color = surfaceColor,
-                                    start = Offset(rawLeft, barTop),
-                                    end = Offset(rawLeft, barTop + barHeight),
-                                    strokeWidth = separatorWidthPx
-                                )
-                            }
-                        }
-                    }
-
-                    // 2. Render zero-distance stops (e.g. STATIONARY in DISTANCE domain) on top as crisp markers
-                    val effectiveMarkerWidth = stopMarkerWidthPx.coerceAtMost(plotRect.width)
-                    val maxMarkerLeft = (plotRect.right - effectiveMarkerWidth).coerceAtLeast(plotRect.left)
-                    projectedSegments.forEach { seg ->
-                        if (seg.endDomain > seg.startDomain) return@forEach
-                        val x = startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
-                            dist = seg.startDomain,
-                            startDist = startDist,
-                            visibleDist = visibleSpan,
-                            canvasWidth = plotWidth
-                        )
-                        if (x in plotRect.left..plotRect.right) {
-                            drawRect(
-                                color = TTColor.getCarriageModeColor(seg.mode),
-                                topLeft = Offset((x - effectiveMarkerWidth / 2f).coerceIn(plotRect.left, maxMarkerLeft), barTop),
-                                size = Size(effectiveMarkerWidth, barHeight)
-                            )
-                        }
-                    }
-                }
-
-                // Crisp border around the segmented bar
-                drawRoundRect(
-                    color = borderColor,
-                    topLeft = Offset(plotRect.left, plotRect.top),
-                    size = Size(plotWidth, barHeight),
-                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                    style = Stroke(width = 0.75.dp.toPx())
-                )
-
-                // Synchronized vertical scrubbing indicator matching ElevationProfile & TelemetryMetricGraph
-                if (cursorDomainPosition != null &&
-                    cursorDomainPosition >= startDist &&
-                    cursorDomainPosition <= startDist + visibleSpan
-                ) {
-                    val cursorX = startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
-                        dist = cursorDomainPosition,
-                        startDist = startDist,
-                        visibleDist = visibleSpan,
-                        canvasWidth = plotWidth
-                    )
-                    if (cursorX in plotRect.left..plotRect.right) {
-                        val indicatorTop = 2.dp.toPx()
-                        val indicatorBottom = size.height - 2.dp.toPx()
-                        drawLine(
-                            color = cursorHaloColor,
-                            start = Offset(cursorX, indicatorTop),
-                            end = Offset(cursorX, indicatorBottom),
-                            strokeWidth = 4.dp.toPx()
-                        )
-                        drawLine(
-                            color = cursorColor,
-                            start = Offset(cursorX, indicatorTop),
-                            end = Offset(cursorX, indicatorBottom),
-                            strokeWidth = 2.dp.toPx()
-                        )
-                        drawCircle(
-                            color = cursorColor,
-                            radius = 3.dp.toPx(),
-                            center = Offset(cursorX, indicatorTop + 1.5.dp.toPx())
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    val headerRow: @Composable (Modifier) -> Unit = { headerModifier ->
-        // Compact header with title + active scrubbed PhoneCarriageMode badge
-        Row(
-            modifier = headerModifier
-                .padding(horizontal = 16.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.carriage_timeline_card_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (activeScrubMode != null) {
-                val modeColor = TTColor.getCarriageModeColor(activeScrubMode)
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = modeColor.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, modeColor.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("activity_carriage_scrub_readout")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(modeColor)
-                        )
-                        Icon(
-                            imageVector = carriageModeIcon(activeScrubMode),
-                            contentDescription = null,
-                            tint = modeColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = stringResource(activeScrubMode.labelResId),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-
+@Composable
+private fun ActivityCarriageSyncBarContainer(
+    isLandscape: Boolean,
+    activeScrubMode: PhoneCarriageMode?,
+    renderParams: CarriageBarRenderParams,
+    barGestureModifier: Modifier,
+    modifier: Modifier
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -596,44 +227,361 @@ fun ActivityCarriageSyncBar(
     ) {
         if (isLandscape) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(0.72f)) {
-                    headerRow(Modifier.fillMaxWidth())
-                    barCanvas(Modifier.fillMaxWidth())
+                Column(modifier = Modifier.weight(LANDSCAPE_CONTENT_WEIGHT)) {
+                    ActivityCarriageBarHeaderRow(activeScrubMode, Modifier.fillMaxWidth())
+                    ActivityCarriageBarCanvas(renderParams, barGestureModifier, Modifier.fillMaxWidth())
                 }
-                Spacer(modifier = Modifier.weight(0.28f))
+                Spacer(modifier = Modifier.weight(LANDSCAPE_TRAILING_WEIGHT))
             }
         } else {
-            headerRow(Modifier.fillMaxWidth())
-            barCanvas(Modifier.fillMaxWidth())
+            ActivityCarriageBarHeaderRow(activeScrubMode, Modifier.fillMaxWidth())
+            ActivityCarriageBarCanvas(renderParams, barGestureModifier, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+private fun dispatchCarriageBarScrub(
+    posX: Float,
+    startPaddingPx: Float,
+    chartWidthPx: Float,
+    state: CarriageBarGestureState
+) {
+    val activeSpan = state.totalSpan.value
+    val activeVisibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(activeSpan, state.zoomScale.value)
+    val localX = (posX - startPaddingPx).coerceIn(0f, chartWidthPx)
+    val selectedVal = ElevationProfileZoomMath.canvasXToDistance(
+        canvasX = localX,
+        startDist = state.startDist.value,
+        visibleDist = activeVisibleSpan,
+        canvasWidth = chartWidthPx,
+        totalDist = activeSpan
+    )
+    if (state.isTimeDomain.value) {
+        val nearest = TelemetryMetricUtils.findNearestPoint(
+            points = state.pathPoints.value,
+            targetValue = selectedVal,
+            isTimeDomain = true
+        )
+        val callback = state.onDistanceSelected.value
+        callback(if (state.isTrackless.value) nearest?.timeSec?.toDouble() else nearest?.distance)
+    } else {
+        state.onDistanceSelected.value(selectedVal)
+    }
+}
+
+private enum class CarriageGestureAxis { UNDECIDED, HORIZONTAL, VERTICAL }
+
+private fun resolveCarriageGestureAxis(
+    current: CarriageGestureAxis,
+    diffX: Float,
+    diffY: Float,
+    touchSlop: Float
+): CarriageGestureAxis = when {
+    current != CarriageGestureAxis.UNDECIDED -> current
+    ChartGestureDisambiguator.isDominantVertical(diffX, diffY, touchSlop) -> CarriageGestureAxis.VERTICAL
+    ChartGestureDisambiguator.isDominantHorizontal(diffX, diffY, touchSlop) -> CarriageGestureAxis.HORIZONTAL
+    else -> CarriageGestureAxis.UNDECIDED
+}
+
+private fun buildCarriageBarGestureModifier(
+    startPaddingPx: Float,
+    endPaddingPx: Float,
+    state: CarriageBarGestureState
+): Modifier = Modifier.pointerInput(startPaddingPx, endPaddingPx) {
+    val touchSlop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val chartWidthPx = (size.width - startPaddingPx - endPaddingPx).coerceAtLeast(1f)
+        var axis = CarriageGestureAxis.UNDECIDED
+        var prevX = down.position.x
+        var localStartDist = state.startDist.value
+        var keepReading = true
+
+        while (keepReading) {
+            val pressed = awaitPointerEvent().changes.filter { it.pressed }
+            if (pressed.isEmpty()) {
+                keepReading = false
+            } else if (pressed.size == 1) {
+                val pointer = pressed[0]
+                axis = resolveCarriageGestureAxis(
+                    axis,
+                    pointer.position.x - down.position.x,
+                    pointer.position.y - down.position.y,
+                    touchSlop
+                )
+                if (axis == CarriageGestureAxis.HORIZONTAL) {
+                    localStartDist = handleCarriageBarDrag(
+                        pointerPosX = pointer.position.x,
+                        dragDeltaX = pointer.position.x - prevX,
+                        localStartDist = localStartDist,
+                        startPaddingPx = startPaddingPx,
+                        chartWidthPx = chartWidthPx,
+                        state = state
+                    )
+                    pointer.consume()
+                    prevX = pointer.position.x
+                } else if (axis == CarriageGestureAxis.VERTICAL && pointer.isConsumed) {
+                    keepReading = false
+                }
+            }
+        }
+
+        if (axis == CarriageGestureAxis.HORIZONTAL) {
+            if (!state.isPanMode.value) state.onDistanceSelected.value(null)
+        } else if (axis != CarriageGestureAxis.VERTICAL && !state.isPanMode.value) {
+            dispatchCarriageBarScrub(down.position.x, startPaddingPx, chartWidthPx, state)
+        }
+    }
+}
+
+private fun handleCarriageBarDrag(
+    pointerPosX: Float,
+    dragDeltaX: Float,
+    localStartDist: Double,
+    startPaddingPx: Float,
+    chartWidthPx: Float,
+    state: CarriageBarGestureState
+): Double {
+    val activeZoom = state.zoomScale.value
+    val activeSpan = state.totalSpan.value
+    val activeVisibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(activeSpan, activeZoom)
+    val onZoomChangedFn = state.onZoomChanged.value
+    return if (state.isPanMode.value && activeSpan > MIN_PAN_SPAN_THRESHOLD && onZoomChangedFn != null) {
+        val panStart = ElevationProfileZoomMath.applyPan(
+            currentStartDist = localStartDist,
+            visibleDist = activeVisibleSpan,
+            panDeltaX = dragDeltaX,
+            canvasWidth = chartWidthPx,
+            totalDist = activeSpan
+        )
+        onZoomChangedFn(activeZoom, panStart)
+        panStart
+    } else {
+        dispatchCarriageBarScrub(pointerPosX, startPaddingPx, chartWidthPx, state)
+        localStartDist
+    }
+}
+
+@Composable
+private fun ActivityCarriageBarCanvas(
+    params: CarriageBarRenderParams,
+    barGestureModifier: Modifier,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .then(barGestureModifier)
+            .testTag("activity_carriage_sync_bar_canvas")
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val plotWidth = size.width - params.startPaddingPx - params.endPaddingPx
+            if (plotWidth <= 0f) return@Canvas
+            val barTop = 7.dp.toPx()
+            val barHeight = (size.height - 14.dp.toPx()).coerceAtLeast(12.dp.toPx())
+            val cornerRadiusPx = 6.dp.toPx()
+            val visibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(params.totalSpan, params.zoomScale)
+
+            val plotRect = Rect(
+                left = params.startPaddingPx,
+                top = barTop,
+                right = params.startPaddingPx + plotWidth,
+                bottom = barTop + barHeight
+            )
+            val clipRoundRect = Path().apply {
+                addRoundRect(RoundRect(plotRect, CornerRadius(cornerRadiusPx, cornerRadiusPx)))
+            }
+
+            clipPath(clipRoundRect) {
+                drawCarriageSegments(params, plotRect, plotWidth, barTop, barHeight, visibleSpan)
+            }
+
+            drawRoundRect(
+                color = params.borderColor,
+                topLeft = Offset(plotRect.left, plotRect.top),
+                size = Size(plotWidth, barHeight),
+                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                style = Stroke(width = 0.75.dp.toPx())
+            )
+            drawCarriageScrubIndicator(params, plotRect, plotWidth, visibleSpan)
+        }
+    }
+}
+
+private fun DrawScope.drawCarriageSegments(
+    params: CarriageBarRenderParams,
+    plotRect: Rect,
+    plotWidth: Float,
+    barTop: Float,
+    barHeight: Float,
+    visibleSpan: Double
+) {
+    val separatorWidthPx = 1.dp.toPx()
+    val stopMarkerWidthPx = 2.5.dp.toPx()
+    drawRect(
+        color = params.borderColor.copy(alpha = BAR_BG_ALPHA),
+        topLeft = Offset(plotRect.left, plotRect.top),
+        size = Size(plotWidth, barHeight)
+    )
+
+    params.projectedSegments.forEachIndexed { idx, seg ->
+        if (seg.endDomain <= seg.startDomain) return@forEachIndexed
+        val rawLeft = params.startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
+            dist = seg.startDomain, startDist = params.startDist,
+            visibleDist = visibleSpan, canvasWidth = plotWidth
+        )
+        val rawRight = params.startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
+            dist = seg.endDomain, startDist = params.startDist,
+            visibleDist = visibleSpan, canvasWidth = plotWidth
+        )
+        val clampedLeft = rawLeft.coerceIn(plotRect.left, plotRect.right)
+        val clampedRight = rawRight.coerceIn(plotRect.left, plotRect.right)
+        if (clampedRight > clampedLeft) {
+            drawRect(
+                color = TTColor.getCarriageModeColor(seg.mode),
+                topLeft = Offset(clampedLeft, barTop),
+                size = Size(clampedRight - clampedLeft, barHeight)
+            )
+            if (idx > 0 && rawLeft > plotRect.left && rawLeft < plotRect.right) {
+                drawLine(
+                    color = params.surfaceColor,
+                    start = Offset(rawLeft, barTop),
+                    end = Offset(rawLeft, barTop + barHeight),
+                    strokeWidth = separatorWidthPx
+                )
+            }
+        }
+    }
+
+    val effectiveMarkerWidth = stopMarkerWidthPx.coerceAtMost(plotRect.width)
+    val maxMarkerLeft = (plotRect.right - effectiveMarkerWidth).coerceAtLeast(plotRect.left)
+    params.projectedSegments.forEach { seg ->
+        if (seg.endDomain > seg.startDomain) return@forEach
+        val x = params.startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
+            dist = seg.startDomain, startDist = params.startDist,
+            visibleDist = visibleSpan, canvasWidth = plotWidth
+        )
+        if (x in plotRect.left..plotRect.right) {
+            val markerLeft = (x - effectiveMarkerWidth / HALF_DIVISOR).coerceIn(plotRect.left, maxMarkerLeft)
+            drawRect(
+                color = TTColor.getCarriageModeColor(seg.mode),
+                topLeft = Offset(markerLeft, barTop),
+                size = Size(effectiveMarkerWidth, barHeight)
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawCarriageScrubIndicator(
+    params: CarriageBarRenderParams,
+    plotRect: Rect,
+    plotWidth: Float,
+    visibleSpan: Double
+) {
+    val cursorPos = params.cursorDomainPosition ?: return
+    val inVisibleSpan = cursorPos >= params.startDist && cursorPos <= params.startDist + visibleSpan
+    if (!inVisibleSpan) return
+    val cursorX = params.startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(
+        dist = cursorPos, startDist = params.startDist,
+        visibleDist = visibleSpan, canvasWidth = plotWidth
+    )
+    if (cursorX in plotRect.left..plotRect.right) {
+        val indicatorTop = 2.dp.toPx()
+        val indicatorBottom = size.height - 2.dp.toPx()
+        drawLine(
+            color = params.cursorHaloColor,
+            start = Offset(cursorX, indicatorTop),
+            end = Offset(cursorX, indicatorBottom),
+            strokeWidth = 4.dp.toPx()
+        )
+        drawLine(
+            color = params.cursorColor,
+            start = Offset(cursorX, indicatorTop),
+            end = Offset(cursorX, indicatorBottom),
+            strokeWidth = 2.dp.toPx()
+        )
+        drawCircle(
+            color = params.cursorColor,
+            radius = 3.dp.toPx(),
+            center = Offset(cursorX, indicatorTop + 1.5.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun ActivityCarriageBarHeaderRow(
+    activeScrubMode: PhoneCarriageMode?,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.carriage_timeline_card_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (activeScrubMode != null) {
+            val modeColor = TTColor.getCarriageModeColor(activeScrubMode)
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = modeColor.copy(alpha = BADGE_BG_ALPHA),
+                border = BorderStroke(1.dp, modeColor.copy(alpha = BORDER_ALPHA)),
+                modifier = Modifier.testTag("activity_carriage_scrub_readout")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(modeColor)
+                    )
+                    Icon(
+                        imageVector = carriageModeIcon(activeScrubMode),
+                        contentDescription = null,
+                        tint = modeColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = stringResource(activeScrubMode.labelResId),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
 
 private fun sampleSyncBarTimeline(): ActivityCarriageTimeline = ActivityCarriageTimeline(
-    segments = listOf(
-        ActivityCarriageSegment(PhoneCarriageMode.BIKE_HANDLEBAR, 0L, 480L, 480L, 3800.0, 40f, 44.7f),
-        ActivityCarriageSegment(PhoneCarriageMode.WALKING_TRANSITION, 480L, 600L, 120L, 200.0, 10f, 2.4f),
-        ActivityCarriageSegment(PhoneCarriageMode.STATIONARY, 600L, 720L, 120L, 0.0, 10f, 0f),
-        ActivityCarriageSegment(PhoneCarriageMode.BIKE_JERSEY_BACK, 720L, 1200L, 480L, 4500.0, 40f, 52.9f)
-    ),
-    modeSummaries = listOf(
-        ActivityCarriageModeSummary(PhoneCarriageMode.BIKE_HANDLEBAR, 480L, 3800.0, 40f, 44.7f, 1),
-        ActivityCarriageModeSummary(PhoneCarriageMode.BIKE_JERSEY_BACK, 480L, 4500.0, 40f, 52.9f, 1),
-        ActivityCarriageModeSummary(PhoneCarriageMode.WALKING_TRANSITION, 120L, 200.0, 10f, 2.4f, 1),
-        ActivityCarriageModeSummary(PhoneCarriageMode.STATIONARY, 120L, 0.0, 10f, 0f, 1)
-    ),
-    totalDurationSeconds = 1200L,
-    totalDistanceMeters = 8500.0,
+    segments = SAMPLE_TIMELINE_SEGMENTS,
+    modeSummaries = SAMPLE_TIMELINE_SUMMARIES,
+    totalDurationSeconds = SAMPLE_TOTAL_DURATION_SEC,
+    totalDistanceMeters = SAMPLE_TOTAL_DISTANCE_M,
     startSec = 0L,
-    endSec = 1200L
+    endSec = SAMPLE_TOTAL_DURATION_SEC
 )
 
-private fun sampleSyncBarPath(): List<PathPoint> = List(21) { idx ->
+private fun sampleSyncBarPath(): List<PathPoint> = List(SAMPLE_PATH_COUNT) { idx ->
     PathPoint(
-        distance = idx * 425.0,
-        latLng = LatLng(48.10 + idx * 0.001, 11.50 + idx * 0.001),
-        altitude = 520.0 + idx * 4.0,
-        timeSec = idx * 60L
+        distance = idx * SAMPLE_STEP_DISTANCE_M,
+        latLng = LatLng(SAMPLE_START_LAT + idx * SAMPLE_COORD_STEP, SAMPLE_START_LNG + idx * SAMPLE_COORD_STEP),
+        altitude = SAMPLE_BASE_ALTITUDE_M + idx * SAMPLE_ALTITUDE_STEP_M,
+        timeSec = idx * SAMPLE_TIME_STEP_SEC
     )
 }
 
@@ -645,7 +593,7 @@ private fun ActivityCarriageSyncBarLightPreview() {
             ActivityCarriageSyncBar(
                 timeline = sampleSyncBarTimeline(),
                 pathPoints = sampleSyncBarPath(),
-                currentDistance = 3900.0,
+                currentDistance = SAMPLE_LIGHT_SCRUB_DIST,
                 onDistanceSelected = {}
             )
         }
@@ -660,7 +608,7 @@ private fun ActivityCarriageSyncBarDarkPreview() {
             ActivityCarriageSyncBar(
                 timeline = sampleSyncBarTimeline(),
                 pathPoints = sampleSyncBarPath(),
-                currentDistance = 6000.0,
+                currentDistance = SAMPLE_DARK_SCRUB_DIST,
                 onDistanceSelected = {}
             )
         }

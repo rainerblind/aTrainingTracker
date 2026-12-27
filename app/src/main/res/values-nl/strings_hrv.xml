@@ -258,6 +258,7 @@
     <string name="hrv_test_con_step_3min">Kortere stabilisatietijd (60 s) voor het 120-s meetvenster dan bij het 4-min protocol.</string>
     <string name="hrv_test_pro_ramp">Kortere totale duur (ongeveer 20–25 min) en vloeiende continue belastingsovergang zonder stapsprongen.</string>
     <string name="hrv_test_con_ramp">Hartslag en HRV lopen ongeveer 45 s achter op het vermogen (Mean Response Time) en worden wiskundig gecorrigeerd (-11 W bij +15 W/min).</string>
+    <string name="hrv_test_con_ramp_running">Hartslag en HRV lopen ongeveer 45 s achter op snelheidsveranderingen (Mean Response Time) en worden wiskundig gecorrigeerd voor de helling.</string>
 
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Trainingszones vergelijken</string>
@@ -520,4 +521,12 @@
     <string name="hrv_value_placeholder_bpm">-- bpm</string>
     <string name="wellness_axis_hours_int_fmt">%1$du</string>
     <string name="wellness_axis_hours_decimal_fmt">%1$.1fu</string>
+
+    <!-- Guided DFA α1 Threshold Test Finished & Abort Confirmation (ATT-10263 / REQ-STB-059) -->
+    <string name="hrv_test_finished_title">Test voltooid</string>
+    <string name="hrv_test_btn_done">Gereed</string>
+    <string name="hrv_test_exit_confirm_title">Actieve test afbreken?</string>
+    <string name="hrv_test_exit_confirm_message">Als je nu teruggaat, wordt de begeleide test geannuleerd en de actieve trainingsopname gestopt.</string>
+    <string name="hrv_test_exit_confirm_abort">Test afbreken</string>
+    <string name="hrv_test_exit_confirm_stay">Doorgaan</string>
 </resources>

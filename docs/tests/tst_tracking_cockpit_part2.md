@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.312  
+**Version**: 1.0.314  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -672,8 +672,8 @@
 
 ### TST-TRK-072: **Guided DFA a1 Step & Ramp Test Protocol Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-072` (`REQ-TRK-072.1`..`REQ-TRK-072.8`)
-- **Component**: `HrvRampTestViewModel.kt`, `HrvRampTestScreen.kt`, `HrvRampTestConfig.kt`, `HrvThresholdEstimator.kt`, `TrackerService.java`, `HrvDfaA1RangeSliderGestureTest.kt`, `strings_hrv.xml`
-- **Jira**: `ATT-4969`, `ATT-7529`, `ATT-7745`, `ATT-8951`
+- **Component**: `HrvRampTestViewModel.kt`, `HrvRampTestStateMachine.kt`, `HrvRampTestScreen.kt`, `HrvRampTestActiveCard.kt`, `HrvRampTestPreviews.kt`, `HrvRampTestConfig.kt`, `HrvThresholdEstimator.kt`, `TrackerService.java`, `HrvDfaA1RangeSliderGestureTest.kt`, `strings_hrv.xml`
+- **Jira**: `ATT-4969`, `ATT-7529`, `ATT-7745`, `ATT-8951`, `ATT-10263`
 - **Test Description**:
   1. *Protocol Configuration & Direct Start from CONFIG Phase (`TST-TRK-072.1`, `HrvRampTestViewModelTest.kt`, `HrvRampTestScreenTest.kt`)*:
      • Verify sensor telemetry is bound in `init` and continuously evaluates readiness while in `CONFIG` phase.
@@ -682,15 +682,14 @@
   2. *Inline Sensor- & Signalstatus UI & Quality Diagnostics (`TST-TRK-072.2`, `HrvRampTestScreenTest.kt`)*:
      • Verify inline sensor status card renders directly on `ProtocolConfigurationCard` above `Test starten`.
      • Verify that when sensors are disconnected or artifact rate $> 5.0\%$ (`UNSUITABLE`), `Test starten` is disabled and clear diagnostic advice is shown.
-  3. *Single-Line SegmentedButton & Active Action Button Layout Integrity (`TST-TRK-072.3`, `HrvRampTestScreenTest.kt`)*:
-     • Verify all `SegmentedButton` rows (Sport, Protocol Type, Step Duration) render without checkmark icons (`icon = {}`) and enforce single-line text formatting (`maxLines = 1, overflow = TextOverflow.Ellipsis`).
-     • Verify action buttons on `ActivePacingGuidanceCard` (*Abwärmen beginnen* / *Test beenden*) render with uniform `height(44.dp)`.
+  3. *Single-Line SegmentedButton & Active Action Button Layout Integrity (`TST-TRK-072.3`, `HrvRampTestScreenTest.kt`, `HrvRampTestScreenComposeTest.kt`)*:
+     • Verify all `SegmentedButton` rows (Sport, Protocol Type, Step Duration) render without checkmark icons (`icon = {}`) and enforce single-line text formatting (`maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis`).
+     • Verify action buttons across `HrvRampTestScreen` render with accessible height `>= 48.dp`.
   4. *Dynamic Protocol Explanation & Pros/Cons Box (`TST-TRK-072.4`, `HrvRampTestScreenTest.kt`)*:
      • Verify dynamic update of summary badge, 3 numbered procedural steps (*Ablauf & Durchführung*), and protocol-specific *+ Vorteil* / *– Nachteil* bullet points when switching Sport (Cycling/Running), Protocol (Step/Ramp), and Step Duration (4 min / 3 min).
-  5. *Dual Power (W) and Speed (km/h) Live Telemetry & Target Comparison (`TST-TRK-072.5`, `HrvRampTestViewModelTest.kt`, `HrvRampTestScreenTest.kt`)*:
-     • Verify `HrvRampTestViewModel` collects `SensorType.SPEED_mps` and exposes `currentSpeedKmh`.
-     • Verify `ActivePacingGuidanceCard` renders prominent **Ziel** vs. **Aktuell (Ist)** pacing comparison block.
-     • Verify simultaneous display of live Power (`W`) and live Speed (`km/h`) alongside current HR, live DFA $\alpha_1$, and artifact rate %.
+  5. *Dual Power (W) and Unit-Safe Speed (`km/h` / `mph`) Live Telemetry & Target Comparison (`TST-TRK-072.5`, `HrvRampTestViewModelTest.kt`, `HrvRampTestScreenComposeTest.kt`)*:
+     • Verify `HrvRampTestViewModel` collects `SensorType.SPEED_mps` and exposes canonical `currentSpeedMps` plus `MyHelper.mps2userUnit()`-derived `currentSpeedKmh` (clearing stale metrics to `null` on disconnect).
+     • Verify `ActivePacingGuidanceCard` renders prominent **Ziel** vs. **Aktuell (Ist)** pacing comparison block and unit-safe `SpeedFormatter` speed alongside live Power (`W`), current HR, live DFA $\alpha_1$, and artifact rate %.
   6. *Early Sub-Exhaustion Auto-Completion Detection (`TST-TRK-072.6`, `HrvRampTestViewModelTest.kt`)*:
      • Stream simulated DFA $\alpha_1$ values descending below dynamic cutoff $(T_2 - 0.05f).\text{coerceAtLeast}(0.25f)$ (cutoff $0.45$ for default $T_2 = 0.50$, or cutoff $0.55$ for custom $T_2 = 0.60$).
      • Verify that sustained $\alpha_1 < \text{cutoff}$ for $\ge 60\text{ s}$ transitions state to `EARLY_COMPLETION` with user alert and prompts transition to `COOLDOWN`.
@@ -3163,3 +3162,5 @@
 | `1.0.310` | 2026-12-24 | Lane 1 Author (`ATT-10891`, `--as agent1`) | `ATT-10891` | Promoted `TST-TRK-082` (`.2`, `.4`, symmetric with `REQ-TRK-082` `v1.0.179`) to `[Verified]` following `40/40` Tier-1 targeted PASS across `5` suites (`SensorSparklineViewTest 19/19`, `TrackingViewModelDynamicZoneSparklineTest 8/8`, `EditSensorFieldDialogSparklineTest 8/8`, `SensorFieldViewSparklineLayoutComposeTest 4/4`, `SensorFieldViewDynamicZoneScreenshotTest 1/1`), `Rule 8.5` Light/Dark/AMOLED boundary + Z1/Z2 canonical palette PNG (`720x626`, `179 KB`) inspected via `read_file`, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10891/` (`N/A - 0 string changes`). |
 | `1.0.311` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Refined `TST-FIL-021` (`[Planned]`, symmetric with `REQ-FIL-021` `v1.0.271`): updated ERTS `VERTICAL_SPEED` clamp verification to asymmetric `[-8000.0, 3000.0] m/h` (`-1.25 m/s -> -4500`, `-1.67 m/s -> -6012`, `-3.0 m/s -> -8000`, `+3.0 m/s -> +3000`; `N/A - 0 string changes`). |
 | `1.0.312` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Promoted `TST-FIL-021` (symmetric with `REQ-FIL-021` `v1.0.272`) to `[Verified]` (`ErtsPostWorkoutRecomputerTest 40/40`, `SensorTypeUnitsContractTest 3/3`, `203/203` targeted Tier-1 PASS across `10` suites, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10888/`; `N/A - 0 string changes`). |
+| `1.0.313` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Refined `TST-TRK-072` (`.3`, `.5`, `[Planned]`, symmetric with `REQ-TRK-072` `v1.0.180` & companion `TST-STB-059`) to verify `>= 48.dp` action buttons, `softWrap = false` `SegmentedButton`s, canonical `MyHelper.mps2userUnit()`/`SpeedFormatter` speed formatting, and disconnect telemetry clearing. |
+| `1.0.314` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Promoted `TST-TRK-072` (`.3`, `.5`, symmetric with `REQ-TRK-072` `v1.0.181` & companion `TST-STB-059` `v1.0.272`) to `[Verified]` following `64/64` Tier-1 targeted/Compose/contract PASS (`HrvRampTestViewModelTest 23/23`, `HrvRampTestScreenTest 6/6`, `HrvRampTestScreenComposeTest 5/5`, `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 18/18`), `:app:detekt` (`0`), live `emulator-5554` smoke (`0` crashes + `2` `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10263/` (`9/9` locales). |

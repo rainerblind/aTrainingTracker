@@ -107,8 +107,6 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow(AftermathMapUIState())
     val uiState = _uiState.asStateFlow()
 
-    // TODO: Move to WorkoutRepository.
-
     private val workoutRepository = WorkoutRepository.getInstance(application)
     private val segmentsRepository = SegmentsRepository.getInstance(application)
     private val routesRepository = RoutesRepository.getInstance(application)
@@ -218,7 +216,7 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
         }
         .stateIn(
             scope = viewModelScope,
-            started = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000),
+            started = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(FLOW_STOP_TIMEOUT_MS),
             initialValue = setOf(TrackType.BEST)
         )
 
@@ -268,249 +266,21 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
 
         loadJob = viewModelScope.launch(ioDispatcher) {
             try {
-            // --- PHASE 2: Fast Track (From WorkoutData Polyline & Streams) ---
-            // Decodes the thinned data already present in workoutData for instant UI feedback.
-            // When updating the same workout and tracks are already present, bypass fast-track polyline overwrite
-            if (workoutData.mapPolyline.isNotEmpty() && (!isSameWorkout || _uiState.value.tracks.isEmpty())) {
-                val latLngs = try {
-                    PolyUtil.decode(workoutData.mapPolyline)
-                } catch (_: Exception) {
-                    emptyList()
+                loadFastTrackPhase(workoutData, isSameWorkout)
+                val markerList = workoutRepository.getWorkoutMarkers(workoutData)
+                withContext(Dispatchers.Main) { _uiState.update { it.copy(markers = markerList) } }
+
+                val telemetry = runCancellableOrNull {
+                    workoutRepository.loadWorkoutDetailTelemetry(workoutId, bSportType)
                 }
-
-                if (latLngs.isNotEmpty()) {
-                    // Decode elevation streams
-                    val alts = if (workoutData.encodedAltitudes.isNotEmpty()) {
-                        try {
-                            NumericalEncodingUtils.decodeDoubles(workoutData.encodedAltitudes)
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                    } else emptyList()
-
-                    val dists = if (workoutData.encodedDistances.isNotEmpty()) {
-                        try {
-                            NumericalEncodingUtils.decodeDoubles(workoutData.encodedDistances)
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                    } else emptyList()
-
-                    // Map points directly since sampling is identical
-                    val fastPath = latLngs.mapIndexed { index, latLng ->
-                        PathPoint(
-                            distance = dists.getOrElse(index) { 0.0 },
-                            latLng = latLng,
-                            altitude = alts.getOrNull(index)
-                        )
-                    }
-
-                    val fastTrack = MapTrack(
-                        id = workoutId,
-                        type = TrackType.BEST,
-                        bSportType = bSportType,
-                        path = fastPath
-                    )
-
-                    withContext(Dispatchers.Main) {
-                        _uiState.update { it.copy(tracks = listOf(fastTrack)) }
-                    }
+                loadHighResTracksPhase(workoutId, bSportType, telemetry)
+                loadContextLayersPhase()
+                loadAnalyticsAndZonesPhase(workoutData, telemetry)
+                if (workoutData.cardioPowerDynamics == null &&
+                    workoutData.activeTimeSec >= PowerHrDynamicsCalculator.MIN_QUALIFYING_DURATION_SEC
+                ) {
+                    workoutRepository.getOrComputeCardioPowerDynamics(workoutId)
                 }
-            }
-
-            // --- PHASE 3: Calculate Extrema (Markers) ---
-            val markerList = workoutRepository.getWorkoutMarkers(workoutData)
-
-            withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(markers = markerList) }
-            }
-
-            // --- PHASE 4: High-Resolution Tracks (From Samples DB) ---
-            // Load full fidelity data and simplify aggressively for map performance
-            // ATT-4003 / REQ-DAT-033: Consolidate multi-pass scans into single projected query
-            val telemetry = runCancellableOrNull {
-                workoutRepository.loadWorkoutDetailTelemetry(workoutId, bSportType)
-            }
-
-            var preSimplificationBestPath: List<PathPoint>? = null
-            val fullTracks = TrackType.entries.mapNotNull { type ->
-                val fullPath = telemetry?.tracks?.get(type) ?: workoutRepository.getWorkoutTrackPoints(workoutId, type)
-                if (fullPath.isNotEmpty()) {
-                    if (type == TrackType.BEST || preSimplificationBestPath == null) {
-                        preSimplificationBestPath = fullPath
-                    }
-                    // PERFORMANCE: Cap tracks at ~800 points for smooth UI interaction using index-preserving DP
-                    val simplifiedPath = if (fullPath.size > 800) {
-                        var tolerance = if (type == TrackType.BEST) 1.0 else 3.0
-                        var simplified = simplifyPathPoints(fullPath, tolerance)
-
-                        // Iteratively increase tolerance if path is still too large
-                        var iterations = 0
-                        while (simplified.size > 1000 && iterations < 6) {
-                            tolerance *= 2.0
-                            simplified = simplifyPathPoints(fullPath, tolerance)
-                            iterations++
-                        }
-                        simplified
-                    } else fullPath
-
-                    MapTrack(
-                        id = type.ordinal.toLong(),
-                        type = type,
-                        bSportType = bSportType,
-                        path = simplifiedPath
-                    )
-                } else null
-            }
-
-            val resolvedHrvPathFromTelemetry = telemetry?.hrvTelemetryPath.orEmpty()
-            val resolvedDurabilityFromTelemetry = telemetry?.hrvDurabilityResult
-
-            val hasValidSampleTrack = fullTracks.any { it.path.size >= 2 }
-            if (fullTracks.isNotEmpty()) {
-                val fallbackBestPath = preSimplificationBestPath
-                val effectiveHrvPath = when {
-                    resolvedHrvPathFromTelemetry.isNotEmpty() -> resolvedHrvPathFromTelemetry
-                    fallbackBestPath != null && TelemetryMetricUtils.hasHrvData(fallbackBestPath) ->
-                        HrvDurabilityCalculator.sampleUniformHrvTelemetry(fallbackBestPath)
-                    else -> emptyList()
-                }
-                val effectiveDurability = when {
-                    resolvedDurabilityFromTelemetry != null -> resolvedDurabilityFromTelemetry
-                    fallbackBestPath != null && TelemetryMetricUtils.hasHrvData(fallbackBestPath) ->
-                        HrvDurabilityCalculator.calculateDurability(fallbackBestPath)
-                    else -> null
-                }
-                withContext(Dispatchers.Main) {
-                    _uiState.update { current ->
-                        val tracksToSet = if (hasValidSampleTrack || current.tracks.isEmpty()) {
-                            fullTracks
-                        } else {
-                            current.tracks
-                        }
-                        current.copy(
-                            tracks = tracksToSet,
-                            availableTrackTypes = fullTracks.map { it.type }.toSet(),
-                            multiSensorOverlays = telemetry?.multiSensorOverlays ?: emptyMap(),
-                            singleSourceNames = telemetry?.singleSourceNames ?: emptyMap(),
-                            activityCarriageTimeline = telemetry?.activityCarriageTimeline,
-                            hrvTelemetryPath = effectiveHrvPath,
-                            hrvDurabilityResult = effectiveDurability
-                        )
-                    }
-                }
-            } else {
-                val (telemetryPoints, tracklessOverlays) = try {
-                    workoutRepository.loadTracklessWorkoutTelemetry(workoutId)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    workoutRepository.getWorkoutTelemetryPoints(workoutId) to emptyMap()
-                }
-                val effectiveHrvPath = when {
-                    resolvedHrvPathFromTelemetry.isNotEmpty() -> resolvedHrvPathFromTelemetry
-                    TelemetryMetricUtils.hasHrvData(telemetryPoints) ->
-                        HrvDurabilityCalculator.sampleUniformHrvTelemetry(telemetryPoints)
-                    else -> emptyList()
-                }
-                val effectiveDurability = when {
-                    resolvedDurabilityFromTelemetry != null -> resolvedDurabilityFromTelemetry
-                    TelemetryMetricUtils.hasHrvData(telemetryPoints) ->
-                        HrvDurabilityCalculator.calculateDurability(telemetryPoints)
-                    else -> null
-                }
-                withContext(Dispatchers.Main) {
-                    _uiState.update { current ->
-                        current.copy(
-                            telemetryPath = telemetryPoints,
-                            multiSensorOverlays = tracklessOverlays,
-                            singleSourceNames = telemetry?.singleSourceNames ?: emptyMap(),
-                            activityCarriageTimeline = telemetry?.activityCarriageTimeline,
-                            hrvTelemetryPath = effectiveHrvPath,
-                            hrvDurabilityResult = effectiveDurability
-                        )
-                    }
-                }
-            }
-
-            // --- PHASE 5 & 6: Segments, Routes, Climbs & Favorite Locations (REQ-MAP-069.3, REQ-UI-319) ---
-            val allSegments = segmentsRepository.allSegmentsWithPath.value
-            val mapSegments = allSegments.map { segment ->
-                MapSegment(
-                    stravaId = segment.summary.stravaId,
-                    name = segment.summary.name,
-                    path = segment.path,
-                    bSportType = segment.summary.bSportType,
-                    minLat = segment.summary.minLat,
-                    minLng = segment.summary.minLng,
-                    maxLat = segment.summary.maxLat,
-                    maxLng = segment.summary.maxLng,
-                    showStartAndFinishText = false,
-                    latLngs = segment.latLngs
-                )
-            }
-            val allRoutes = routesRepository.allRoutes.value
-            val mapRoutes = allRoutes.map { it.toMapRoute() }
-            val storedClimbs = liveClimbsFlow?.value
-            val favoriteLocations = knownLocationsFlow?.value
-
-            withContext(Dispatchers.Main) {
-                _uiState.update { current ->
-                    current.copy(
-                        segments = mapSegments,
-                        routes = mapRoutes,
-                        climbs = storedClimbs ?: current.climbs,
-                        knownLocations = favoriteLocations ?: current.knownLocations
-                    )
-                }
-            }
-
-            // --- PHASE 7: Zone Analytics (Heart Rate, Power & Grade Zone Distribution & Thresholds) ---
-            val hrDistribution = telemetry?.hrZoneDistribution ?: workoutRepository.getHeartRateZoneDistribution(workoutId, bSportType)
-            val powerDistribution = telemetry?.powerZoneDistribution ?: workoutRepository.getPowerZoneDistribution(workoutId)
-            val gradeDistribution = telemetry?.gradeZoneDistribution ?: workoutRepository.getGradeZoneDistribution(workoutId)
-            val hrThresholds = telemetry?.hrThresholds ?: TelemetryZoneMath.loadHeartRateThresholds(getApplication(), bSportType)
-            val powerThresholds = telemetry?.powerThresholds ?: TelemetryZoneMath.loadPowerThresholds(getApplication())
-            val referenceTimestampMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * 1000L }
-                ?: System.currentTimeMillis()
-            val recentHrvSessions = workoutRepository.getRecentHrvSessionThresholds(
-                currentWorkoutId = workoutId,
-                referenceTimestampMs = referenceTimestampMs
-            )
-            val isSmoothedHrv = workoutRepository.isWorkoutHrvSmoothed(workoutId)
-            val mmpSnapshot = runCancellableOrNull {
-                workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf(::shouldRetainMmpSnapshot)
-            }
-            val effectiveWeightKg = if (mmpSnapshot != null && Build.VERSION.SDK_INT != 0) {
-                runCancellableOrNull {
-                    val startMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * 1000L }
-                    val resolved = SettingsDataStoreJavaHelper
-                        .resolveEffectiveWeightKgAt(getApplication(), startMs).toDouble()
-                    if (resolved > 0.0) resolved else SettingsDataStore.getInstance(getApplication())
-                        .athleteWeightKgFlow.firstOrNull()?.toDouble()?.takeIf { it > 0.0 }
-                }
-            } else null
-            withContext(Dispatchers.Main) {
-                _uiState.update { current ->
-                    current.copy(
-                        hrZoneDistribution = hrDistribution,
-                        powerZoneDistribution = powerDistribution,
-                        gradeZoneDistribution = gradeDistribution,
-                        hrThresholds = hrThresholds,
-                        powerThresholds = powerThresholds,
-                        recentSessions = recentHrvSessions,
-                        isSmoothedHrvStream = isSmoothedHrv,
-                        workoutMmpSnapshot = mmpSnapshot,
-                        athleteWeightKg = effectiveWeightKg,
-                        isLoading = false
-                    )
-                }
-            }
-
-            // --- PHASE 8: Lazy Cardio-Power Dynamics Resolution (REQ-REV-009 / ATT-6722) ---
-            if (workoutData.cardioPowerDynamics == null && workoutData.activeTimeSec >= PowerHrDynamicsCalculator.MIN_QUALIFYING_DURATION_SEC) {
-                workoutRepository.getOrComputeCardioPowerDynamics(workoutId)
-            }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -519,6 +289,243 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                         if (current.loadedWorkoutId == workoutId) current.copy(isLoading = false) else current
                     }
                 }
+            }
+        }
+    }
+
+    private suspend fun loadFastTrackPhase(workoutData: WorkoutData, isSameWorkout: Boolean) {
+        if (workoutData.mapPolyline.isEmpty() || (isSameWorkout && _uiState.value.tracks.isNotEmpty())) return
+        val latLngs = runCatching { PolyUtil.decode(workoutData.mapPolyline) }.getOrDefault(emptyList())
+        if (latLngs.isEmpty()) return
+
+        val alts = if (workoutData.encodedAltitudes.isNotEmpty()) {
+            runCatching { NumericalEncodingUtils.decodeDoubles(workoutData.encodedAltitudes) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val dists = if (workoutData.encodedDistances.isNotEmpty()) {
+            runCatching { NumericalEncodingUtils.decodeDoubles(workoutData.encodedDistances) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val fastPath = latLngs.mapIndexed { index, latLng ->
+            PathPoint(
+                distance = dists.getOrElse(index) { 0.0 },
+                latLng = latLng,
+                altitude = alts.getOrNull(index)
+            )
+        }
+        val fastTrack = MapTrack(
+            id = workoutData.id,
+            type = TrackType.BEST,
+            bSportType = workoutData.bSportType,
+            path = fastPath
+        )
+        withContext(Dispatchers.Main) {
+            _uiState.update { it.copy(tracks = listOf(fastTrack)) }
+        }
+    }
+
+    private fun simplifyTrackForDisplay(fullPath: List<PathPoint>, type: TrackType): List<PathPoint> {
+        if (fullPath.size <= TRACK_SIMPLIFY_TRIGGER_POINTS) return fullPath
+        var tolerance = if (type == TrackType.BEST) 1.0 else TRACK_SECONDARY_TOLERANCE_M
+        var simplified = simplifyPathPoints(fullPath, tolerance)
+        var iterations = 0
+        while (simplified.size > TRACK_SIMPLIFY_MAX_POINTS && iterations < TRACK_SIMPLIFY_MAX_ITERATIONS) {
+            tolerance *= 2.0
+            simplified = simplifyPathPoints(fullPath, tolerance)
+            iterations++
+        }
+        return simplified
+    }
+
+    private suspend fun loadHighResTracksPhase(
+        workoutId: Long,
+        bSportType: BSportType,
+        telemetry: WorkoutRepository.WorkoutDetailTelemetry?
+    ) {
+        var preSimplificationBestPath: List<PathPoint>? = null
+        val fullTracks = TrackType.entries.mapNotNull { type ->
+            val fullPath = telemetry?.tracks?.get(type) ?: workoutRepository.getWorkoutTrackPoints(workoutId, type)
+            if (fullPath.isNotEmpty()) {
+                if (type == TrackType.BEST || preSimplificationBestPath == null) preSimplificationBestPath = fullPath
+                MapTrack(
+                    id = type.ordinal.toLong(),
+                    type = type,
+                    bSportType = bSportType,
+                    path = simplifyTrackForDisplay(fullPath, type)
+                )
+            } else {
+                null
+            }
+        }
+        if (fullTracks.isNotEmpty()) {
+            applyGpsTracksTelemetry(fullTracks, preSimplificationBestPath, telemetry)
+        } else {
+            applyTracklessTelemetry(workoutId, telemetry)
+        }
+    }
+
+    private suspend fun applyGpsTracksTelemetry(
+        fullTracks: List<MapTrack>,
+        fallbackBestPath: List<PathPoint>?,
+        telemetry: WorkoutRepository.WorkoutDetailTelemetry?
+    ) {
+        val resolvedHrvPath = telemetry?.hrvTelemetryPath.orEmpty()
+        val resolvedDurability = telemetry?.hrvDurabilityResult
+        val hasValidSampleTrack = fullTracks.any { it.path.size >= 2 }
+        val effectiveHrvPath = resolveHrvTelemetryPath(resolvedHrvPath, fallbackBestPath)
+        val effectiveDurability = resolveHrvDurability(resolvedDurability, fallbackBestPath)
+        withContext(Dispatchers.Main) {
+            _uiState.update { current ->
+                val tracksToSet = if (hasValidSampleTrack || current.tracks.isEmpty()) fullTracks else current.tracks
+                current.copy(
+                    tracks = tracksToSet,
+                    availableTrackTypes = fullTracks.map { it.type }.toSet(),
+                    multiSensorOverlays = telemetry?.multiSensorOverlays ?: emptyMap(),
+                    singleSourceNames = telemetry?.singleSourceNames ?: emptyMap(),
+                    activityCarriageTimeline = telemetry?.activityCarriageTimeline,
+                    hrvTelemetryPath = effectiveHrvPath,
+                    hrvDurabilityResult = effectiveDurability
+                )
+            }
+        }
+    }
+
+    private suspend fun applyTracklessTelemetry(
+        workoutId: Long,
+        telemetry: WorkoutRepository.WorkoutDetailTelemetry?
+    ) {
+        val (telemetryPoints, tracklessOverlays) = runCancellableOrNull {
+            workoutRepository.loadTracklessWorkoutTelemetry(workoutId)
+        } ?: (workoutRepository.getWorkoutTelemetryPoints(workoutId) to emptyMap())
+        val effectiveHrvPath = resolveHrvTelemetryPath(telemetry?.hrvTelemetryPath.orEmpty(), telemetryPoints)
+        val effectiveDurability = resolveHrvDurability(telemetry?.hrvDurabilityResult, telemetryPoints)
+        withContext(Dispatchers.Main) {
+            _uiState.update { current ->
+                current.copy(
+                    telemetryPath = telemetryPoints,
+                    multiSensorOverlays = tracklessOverlays,
+                    singleSourceNames = telemetry?.singleSourceNames ?: emptyMap(),
+                    activityCarriageTimeline = telemetry?.activityCarriageTimeline,
+                    hrvTelemetryPath = effectiveHrvPath,
+                    hrvDurabilityResult = effectiveDurability
+                )
+            }
+        }
+    }
+
+    private fun resolveHrvTelemetryPath(
+        resolvedFromTelemetry: List<PathPoint>,
+        fallbackPath: List<PathPoint>?
+    ): List<PathPoint> = when {
+        resolvedFromTelemetry.isNotEmpty() -> resolvedFromTelemetry
+        fallbackPath != null && TelemetryMetricUtils.hasHrvData(fallbackPath) ->
+            HrvDurabilityCalculator.sampleUniformHrvTelemetry(fallbackPath)
+        else -> emptyList()
+    }
+
+    private fun resolveHrvDurability(
+        resolvedFromTelemetry: HrvDurabilityResult?,
+        fallbackPath: List<PathPoint>?
+    ): HrvDurabilityResult? = when {
+        resolvedFromTelemetry != null -> resolvedFromTelemetry
+        fallbackPath != null && TelemetryMetricUtils.hasHrvData(fallbackPath) ->
+            HrvDurabilityCalculator.calculateDurability(fallbackPath)
+        else -> null
+    }
+
+    private suspend fun loadContextLayersPhase() {
+        val mapSegments = segmentsRepository.allSegmentsWithPath.value.map { segment ->
+            MapSegment(
+                stravaId = segment.summary.stravaId,
+                name = segment.summary.name,
+                path = segment.path,
+                bSportType = segment.summary.bSportType,
+                minLat = segment.summary.minLat,
+                minLng = segment.summary.minLng,
+                maxLat = segment.summary.maxLat,
+                maxLng = segment.summary.maxLng,
+                showStartAndFinishText = false,
+                latLngs = segment.latLngs
+            )
+        }
+        val mapRoutes = routesRepository.allRoutes.value.map { it.toMapRoute() }
+        val storedClimbs = liveClimbsFlow?.value
+        val favoriteLocations = knownLocationsFlow?.value
+
+        withContext(Dispatchers.Main) {
+            _uiState.update { current ->
+                current.copy(
+                    segments = mapSegments,
+                    routes = mapRoutes,
+                    climbs = storedClimbs ?: current.climbs,
+                    knownLocations = favoriteLocations ?: current.knownLocations
+                )
+            }
+        }
+    }
+
+    private suspend fun loadAnalyticsAndZonesPhase(
+        workoutData: WorkoutData,
+        telemetry: WorkoutRepository.WorkoutDetailTelemetry?
+    ) {
+        val workoutId = workoutData.id
+        val bSportType = workoutData.bSportType
+        val hrDistribution = telemetry?.hrZoneDistribution
+            ?: workoutRepository.getHeartRateZoneDistribution(workoutId, bSportType)
+        val powerDistribution = telemetry?.powerZoneDistribution
+            ?: workoutRepository.getPowerZoneDistribution(workoutId)
+        val gradeDistribution = telemetry?.gradeZoneDistribution
+            ?: workoutRepository.getGradeZoneDistribution(workoutId)
+        val hrThresholds = telemetry?.hrThresholds
+            ?: TelemetryZoneMath.loadHeartRateThresholds(getApplication(), bSportType)
+        val powerThresholds = telemetry?.powerThresholds
+            ?: TelemetryZoneMath.loadPowerThresholds(getApplication())
+        val referenceTimestampMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * MILLIS_PER_SECOND }
+            ?: System.currentTimeMillis()
+        val recentHrvSessions = workoutRepository.getRecentHrvSessionThresholds(
+            currentWorkoutId = workoutId,
+            referenceTimestampMs = referenceTimestampMs
+        )
+        val isSmoothedHrv = workoutRepository.isWorkoutHrvSmoothed(workoutId)
+        val mmpSnapshot = runCancellableOrNull {
+            workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf(::shouldRetainMmpSnapshot)
+        }
+        val effectiveWeightKg = resolveEffectiveWeightForMmp(workoutData, mmpSnapshot)
+        withContext(Dispatchers.Main) {
+            _uiState.update { current ->
+                current.copy(
+                    hrZoneDistribution = hrDistribution,
+                    powerZoneDistribution = powerDistribution,
+                    gradeZoneDistribution = gradeDistribution,
+                    hrThresholds = hrThresholds,
+                    powerThresholds = powerThresholds,
+                    recentSessions = recentHrvSessions,
+                    isSmoothedHrvStream = isSmoothedHrv,
+                    workoutMmpSnapshot = mmpSnapshot,
+                    athleteWeightKg = effectiveWeightKg,
+                    isLoading = false
+                )
+            }
+        }
+    }
+
+    private suspend fun resolveEffectiveWeightForMmp(
+        workoutData: WorkoutData,
+        mmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot?
+    ): Double? {
+        if (mmpSnapshot == null || Build.VERSION.SDK_INT == 0) return null
+        return runCancellableOrNull {
+            val startMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * MILLIS_PER_SECOND }
+            val resolved = SettingsDataStoreJavaHelper
+                .resolveEffectiveWeightKgAt(getApplication(), startMs)
+                .toDouble()
+            if (resolved > 0.0) {
+                resolved
+            } else {
+                SettingsDataStore.getInstance(getApplication())
+                    .athleteWeightKgFlow.firstOrNull()?.toDouble()?.takeIf { it > 0.0 }
             }
         }
     }
@@ -547,7 +554,9 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                 metricType = AthleteMetricType.FTP_WATTS,
                 value = newFtp.toDouble()
             )
-            if (lt1PowerWatts != null && AthleteMetricType.LT1_PWR_BIKE_WATTS.isValidMetricValue(lt1PowerWatts.toDouble())) {
+            if (lt1PowerWatts != null &&
+                AthleteMetricType.LT1_PWR_BIKE_WATTS.isValidMetricValue(lt1PowerWatts.toDouble())
+            ) {
                 metricsRepo.addEntry(
                     metricType = AthleteMetricType.LT1_PWR_BIKE_WATTS,
                     value = lt1PowerWatts.toDouble()
@@ -587,48 +596,54 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             }
 
             if (recalculateZones) {
-                val hrMaxType = if (isRun) AthleteMetricType.HR_MAX_RUN_BPM else AthleteMetricType.HR_MAX_BIKE_BPM
-                val sportHrMax = if (isRun) {
-                    settingsDataStore.hrMaxRunFlow.firstOrNull()
-                } else {
-                    settingsDataStore.hrMaxBikeFlow.firstOrNull()
-                }
-                val configuredHrMax = sportHrMax
-                    ?: settingsDataStore.hrMaxFlow.firstOrNull()
-                    ?: SettingsDataStore.DEFAULT_HR_MAX
-                val hrMax = if (configuredHrMax > newHrvt2) {
-                    configuredHrMax
-                } else {
-                    (newHrvt2 + 10).coerceAtMost(ZoneCalculationMath.MAX_HR_MAX)
-                }
-                val hrRest = settingsDataStore.hrRestFlow.firstOrNull()
-                if ((sportHrMax == null || hrMax > configuredHrMax) && hrMaxType.isValidMetricValue(hrMax.toDouble())) {
-                    metricsRepo.addEntry(metricType = hrMaxType, value = hrMax.toDouble())
-                }
-
-                val thresholds = ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(
-                    hrvt1 = newHrvt1,
-                    hrvt2 = newHrvt2,
-                    hrMax = hrMax,
-                    hrRest = hrRest
-                )
-                val cutoffs = listOf(
-                    thresholds.z1Max,
-                    thresholds.z2Max,
-                    thresholds.z3Max,
-                    thresholds.z4Max
-                )
-                settingsDataStore.saveCalculatedHeartRateZones(
-                    zoneType = zoneType,
-                    hrMax = hrMax,
-                    hrRest = hrRest,
-                    method = "HRVT_ANCHORS",
-                    cutoffs = cutoffs
-                )
-                withContext(Dispatchers.Main) {
-                    _uiState.update { it.copy(hrThresholds = thresholds) }
-                }
+                recalculateAndSaveHrZones(settingsDataStore, metricsRepo, isRun, newHrvt1, newHrvt2)
             }
+        }
+    }
+
+    private suspend fun recalculateAndSaveHrZones(
+        settingsDataStore: SettingsDataStore,
+        metricsRepo: AthleteMetricsRepository,
+        isRun: Boolean,
+        newHrvt1: Int,
+        newHrvt2: Int
+    ) {
+        val zoneType = if (isRun) SettingsDataStore.ZoneType.HR_RUN else SettingsDataStore.ZoneType.HR_BIKE
+        val hrMaxType = if (isRun) AthleteMetricType.HR_MAX_RUN_BPM else AthleteMetricType.HR_MAX_BIKE_BPM
+        val sportHrMax = if (isRun) {
+            settingsDataStore.hrMaxRunFlow.firstOrNull()
+        } else {
+            settingsDataStore.hrMaxBikeFlow.firstOrNull()
+        }
+        val configuredHrMax = sportHrMax
+            ?: settingsDataStore.hrMaxFlow.firstOrNull()
+            ?: SettingsDataStore.DEFAULT_HR_MAX
+        val hrMax = if (configuredHrMax > newHrvt2) {
+            configuredHrMax
+        } else {
+            (newHrvt2 + HR_MAX_FALLBACK_MARGIN_BPM).coerceAtMost(ZoneCalculationMath.MAX_HR_MAX)
+        }
+        val hrRest = settingsDataStore.hrRestFlow.firstOrNull()
+        if ((sportHrMax == null || hrMax > configuredHrMax) && hrMaxType.isValidMetricValue(hrMax.toDouble())) {
+            metricsRepo.addEntry(metricType = hrMaxType, value = hrMax.toDouble())
+        }
+
+        val thresholds = ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(
+            hrvt1 = newHrvt1,
+            hrvt2 = newHrvt2,
+            hrMax = hrMax,
+            hrRest = hrRest
+        )
+        val cutoffs = listOf(thresholds.z1Max, thresholds.z2Max, thresholds.z3Max, thresholds.z4Max)
+        settingsDataStore.saveCalculatedHeartRateZones(
+            zoneType = zoneType,
+            hrMax = hrMax,
+            hrRest = hrRest,
+            method = "HRVT_ANCHORS",
+            cutoffs = cutoffs
+        )
+        withContext(Dispatchers.Main) {
+            _uiState.update { it.copy(hrThresholds = thresholds) }
         }
     }
 
@@ -677,6 +692,13 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
 }
 
 private const val MAX_SIMPLIFIED_INITIAL_CAPACITY = 1024
+private const val FLOW_STOP_TIMEOUT_MS = 5_000L
+private const val TRACK_SIMPLIFY_TRIGGER_POINTS = 800
+private const val TRACK_SIMPLIFY_MAX_POINTS = 1_000
+private const val TRACK_SIMPLIFY_MAX_ITERATIONS = 6
+private const val TRACK_SECONDARY_TOLERANCE_M = 3.0
+private const val MILLIS_PER_SECOND = 1_000L
+private const val HR_MAX_FALLBACK_MARGIN_BPM = 10
 
 private inline fun <T> runCancellableOrNull(block: () -> T): T? = try {
     block()

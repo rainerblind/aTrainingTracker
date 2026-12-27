@@ -109,6 +109,7 @@ class TestMethodScorecard(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW48",
+                    repo_root=tmp,
                     process_version="aaa-v2",
                     baseline_path=baseline_path,
                     process_metrics_path=pm_path,
@@ -376,6 +377,7 @@ class TestMethodScorecard(unittest.TestCase):
              patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
             card = method_scorecard.compute_scorecard(
                 iso_week="2026-KW48",
+                repo_root="/nonexistent/repo",
                 query_jira=True,
                 baseline_path="/nonexistent/baseline.json",
                 process_metrics_path="/nonexistent/pm.jsonl",
@@ -531,6 +533,7 @@ class TestMethodScorecard(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW48",
+                    repo_root=tmp,
                     process_version="aaa-v2",
                     baseline_path="/nonexistent/baseline.json",
                     process_metrics_path=pm_path,
@@ -605,6 +608,7 @@ class TestMethodScorecard(unittest.TestCase):
         with patch("method_scorecard.collect_git_metrics", return_value=parsed):
             card = method_scorecard.compute_scorecard(
                 iso_week="2026-KW49",
+                repo_root="/nonexistent/repo",
                 baseline_path="/nonexistent/baseline.json",
                 process_metrics_path="/nonexistent/pm.jsonl",
                 po_sessions_path="/nonexistent/po.jsonl",
@@ -761,6 +765,7 @@ class TestMethodScorecard(unittest.TestCase):
         with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
             card = method_scorecard.compute_scorecard(
                 iso_week="2026-KW49",
+                repo_root="/nonexistent/repo",
                 baseline_path="/nonexistent/b.json",
                 process_metrics_path="/nonexistent/p.jsonl",
                 po_sessions_path="/nonexistent/po.jsonl",
@@ -788,6 +793,7 @@ class TestMethodScorecard(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW48",
+                    repo_root=tmp,
                     baseline_path="/nonexistent/b.json",
                     process_metrics_path="/nonexistent/p.jsonl",
                     po_sessions_path=jsonl,
@@ -951,6 +957,7 @@ class TestMethodScorecard(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW49",
+                    repo_root=tmp,
                     flake_register_path=reg,
                     query_jira=False,
                 )
@@ -1411,6 +1418,7 @@ class TestMethodScorecard(unittest.TestCase):
                  patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW50",
+                    repo_root=tmpdir,
                     query_jira=True,
                     baseline_path="/nonexistent/baseline.json",
                     process_metrics_path="/nonexistent/pm.jsonl",
@@ -1579,6 +1587,7 @@ class TestMethodScorecardAppendOnlyMinutes(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW50",
+                    repo_root=tmpdir,
                     query_jira=False,
                     baseline_path="/nonexistent/baseline.json",
                     process_metrics_path="/nonexistent/pm.jsonl",
@@ -1601,6 +1610,7 @@ class TestMethodScorecardAppendOnlyMinutes(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
                 card_done = method_scorecard.compute_scorecard(
                     iso_week="2026-KW50",
+                    repo_root=tmpdir,
                     query_jira=False,
                     baseline_path="/nonexistent/baseline.json",
                     process_metrics_path="/nonexistent/pm.jsonl",
@@ -1715,6 +1725,7 @@ class TestMethodScorecardRereviewQueueCrossCheck(unittest.TestCase):
                  patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW50",
+                    repo_root=tmpdir,
                     query_jira=True,
                     baseline_path="/nonexistent/baseline.json",
                     process_metrics_path="/nonexistent/pm.jsonl",
@@ -2132,6 +2143,7 @@ class TestMethodScorecardStage6CircuitBreaker(unittest.TestCase):
              patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
             card = method_scorecard.compute_scorecard(
                 iso_week="2026-KW51",
+                repo_root="/nonexistent/repo",
                 query_jira=True,
                 baseline_path="/nonexistent/baseline.json",
                 process_metrics_path="/nonexistent/pm.jsonl",
@@ -2501,6 +2513,7 @@ class TestAtt10666MethodScorecardAdvisorySignals(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=low_prod_git):
                 card_warn = method_scorecard.compute_scorecard(
                     iso_week="2026-KW52",
+                    repo_root=tmp,
                     process_version="aaa-v2",
                     baseline_path="/nonexistent/baseline.json",
                     process_metrics_path=pm_warn,
@@ -2545,6 +2558,7 @@ class TestAtt10666MethodScorecardAdvisorySignals(unittest.TestCase):
             with patch("method_scorecard.collect_git_metrics", return_value=high_prod_git):
                 card_ok = method_scorecard.compute_scorecard(
                     iso_week="2026-KW52",
+                    repo_root=tmp,
                     process_version="aaa-v2",
                     baseline_path="/nonexistent/baseline.json",
                     process_metrics_path=pm_ok,
@@ -2756,7 +2770,7 @@ class TestAtt10307BeifangYieldAndContinuousPoReview(unittest.TestCase):
                  patch("jira_util.paged_jql_search", side_effect=fake_paged_search):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW49",
-                    repo_root=REPO_ROOT,
+                    repo_root=tmp,
                     ref="HEAD",
                     baseline_path="/nonexistent/b.json",
                     process_metrics_path=pm_path,
@@ -2835,6 +2849,7 @@ class TestAtt10307BeifangYieldAndContinuousPoReview(unittest.TestCase):
         with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
             offline_card = method_scorecard.compute_scorecard(
                 iso_week="2026-KW49",
+                repo_root="/nonexistent/repo",
                 baseline_path="/nonexistent/b.json",
                 process_metrics_path="/nonexistent/pm.jsonl",
                 po_sessions_path="/nonexistent/po.jsonl",
@@ -3076,6 +3091,7 @@ class TestAtt10767Stage6ByReviewerModel(unittest.TestCase):
              patch("jira_util.paged_jql_search", side_effect=[[], [], issues, [followup_bug], [], []]):
             card = method_scorecard.compute_scorecard(
                 iso_week="2026-KW52",
+                repo_root="/nonexistent/repo",
                 query_jira=True,
                 baseline_path="/nonexistent/baseline.json",
                 process_metrics_path="/nonexistent/pm.jsonl",
@@ -3200,6 +3216,7 @@ class TestAtt10789DualProbeScorecardVerification(unittest.TestCase):
              patch("jira_util.resolve_agentapi_conversation_provenance", side_effect=lambda cid: meta_map.get(cid, {})):
             card = method_scorecard.compute_scorecard(
                 iso_week="2026-KW52",
+                repo_root="/nonexistent/repo",
                 query_jira=True,
                 baseline_path="/nonexistent/baseline.json",
                 process_metrics_path="/nonexistent/pm.jsonl",
@@ -3419,6 +3436,19 @@ class TestAtt10279BerlinDstAndVendorImport(unittest.TestCase):
         self.assertIs(method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS, ju_direct.KNOWN_STAGE6_PLAN_MODEL_VENDORS)
         self.assertEqual(ms_pkg.KNOWN_STAGE6_PLAN_MODEL_VENDORS, ju_direct.KNOWN_STAGE6_PLAN_MODEL_VENDORS)
         self.assertEqual(method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M402"), "anthropic")
+
+    @tst("TST-PRO-188.4")
+    def test_live_repo_ratchet_and_flake_register_integration_retained(self):
+        """ATT-10282: Confirm live REPO_ROOT ratchet summary and flake register remain exercised directly."""
+        ratchet = method_scorecard.summarize_verified_tst_ratchet(repo_root=REPO_ROOT)
+        self.assertIn("live_legacy_count", ratchet)
+        self.assertGreaterEqual(ratchet["live_legacy_count"], 0)
+        self.assertIn("ratchet_file_legacy_count", ratchet)
+        flakes = method_scorecard.summarize_flake_register(
+            method_scorecard.DEFAULT_FLAKE_REGISTER_JSONL,
+            iso_week="2026-KW49",
+        )
+        self.assertGreaterEqual(flakes["total_events"], 1)
 
 
 if __name__ == "__main__":

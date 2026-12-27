@@ -18,59 +18,71 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import kotlin.math.abs
 import kotlin.math.exp
 
 /**
  * Pure mathematical engine providing distance-weighted Gaussian kernel elevation smoothing
  * and continuous slope grade evaluation for [ElevationProfile]. (REQ-UI-297 / ATT-2512)
- *
- * Implements a linear-time O(N) sliding two-pointer window over monotonically distance-sorted
- * [PathPoint] streams using local linear kernel regression (Loess with Gaussian weights),
- * providing exact first-order boundary bias correction and eliminating quantization staircase artifacts.
  */
 object ElevationSmoothingMath {
 
     const val DEFAULT_SIGMA: Double = 21.0 // Spatial kernel radius in meters (ATT-2746)
     const val DEFAULT_CUTOFF: Double = 63.0 // 3 * sigma cutoff radius in meters (ATT-2746)
 
+    private const val DEFAULT_CUTOFF_SIGMA_MULTIPLIER: Double = 3.0
+    private const val SEA_LEVEL_OUTLIER_MEDIAN_METERS: Double = 50.0
+    private const val ZERO_ALTITUDE_EPSILON: Double = 1e-4
+    private const val MIN_INTERP_DISTANCE_SPAN: Double = 1e-6
+    private const val MIN_REGRESSION_DET_EPSILON: Double = 1e-9
+    private const val PERCENT_MULTIPLIER: Double = 100.0
+
     /**
-     * Smooths an elevation series using local linear regression with a distance-weighted Gaussian kernel:
-     *
-     *   w_ij = exp(-0.5 * ((d_j - d_i) / sigma)^2)
-     *
-     * Minimizing the locally weighted linear fit:
-     *   sum_j w_ij * (alt_j - (alpha_i + beta_i * (d_j - d_i)))^2
-     *
-     * In the symmetric interior, alpha_i reduces to the standard Gaussian weighted average.
-     * At asymmetric boundaries (d=0, d=D_total), local linear correction mathematically eliminates
-     * boundary sag and peaking by accounting for the local terrain slope.
-     *
-     * @param pathPoints Monotonically distance-ordered path points.
-     * @param sigma Gaussian kernel spatial standard deviation in meters (default 21.0m).
-     * @param cutoff Spatial cutoff radius beyond which weights are truncated (default 3 * sigma = 63.0m).
-     * @return Primitive [DoubleArray] of smoothed altitudes matching the size of [pathPoints].
+     * Smooths an elevation series using local linear regression with a distance-weighted Gaussian kernel.
      */
     fun smoothAltitudes(
         pathPoints: List<PathPoint>,
         sigma: Double = DEFAULT_SIGMA,
-        cutoff: Double = 3.0 * sigma
+        cutoff: Double = DEFAULT_CUTOFF_SIGMA_MULTIPLIER * sigma
     ): DoubleArray {
         val n = pathPoints.size
-        if (n == 0) return DoubleArray(0)
-        if (n == 1) return doubleArrayOf(pathPoints[0].altitude?.takeIf { it.isFinite() } ?: 0.0)
-
-        val validAlts = pathPoints.mapNotNull { it.altitude }.filter { it.isFinite() }
-        if (validAlts.isEmpty()) {
-            return DoubleArray(n) { 0.0 }
+        if (n <= 1) {
+            return if (n == 0) {
+                DoubleArray(0)
+            } else {
+                doubleArrayOf(pathPoints[0].altitude?.takeIf { it.isFinite() } ?: 0.0)
+            }
         }
 
-        // ATT-5312: Determine workout median altitude. On terrain significantly above sea level (> 50m),
-        // isolated 0.0m dropouts (from unrecorded points or 2D cache poisoning) are treated as invalid missing
-        // samples and interpolated, while authentic coastal sea-level workouts (median <= 50m) preserve 0.0m.
-        val sortedAlts = validAlts.sorted()
-        val medianAlt = sortedAlts[sortedAlts.size / 2]
-        val isZeroAnOutlier = medianAlt > 50.0
+        val validAlts = pathPoints.mapNotNull { it.altitude }.filter { it.isFinite() }
+        return if (validAlts.isEmpty()) {
+            DoubleArray(n) { 0.0 }
+        } else {
+            val sortedAlts = validAlts.sorted()
+            val medianAlt = sortedAlts[sortedAlts.size / 2]
+            val (distances, altitudes) = buildSanitizedAltitudeArrays(pathPoints, medianAlt)
+            val invTwoSigmaSq = resolveInverseTwoSigmaSq(sigma, cutoff)
+            if (invTwoSigmaSq == null) {
+                altitudes
+            } else {
+                applyGaussianLoessKernel(distances, altitudes, cutoff, invTwoSigmaSq)
+            }
+        }
+    }
 
+    private fun resolveInverseTwoSigmaSq(sigma: Double, cutoff: Double): Double? {
+        val validParams = sigma.isFinite() && sigma > 0.0 && cutoff.isFinite() && cutoff > 0.0
+        if (!validParams) return null
+        val inv = 1.0 / (2.0 * sigma * sigma)
+        return inv.takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    private fun buildSanitizedAltitudeArrays(
+        pathPoints: List<PathPoint>,
+        medianAlt: Double
+    ): Pair<DoubleArray, DoubleArray> {
+        val n = pathPoints.size
+        val isZeroAnOutlier = medianAlt > SEA_LEVEL_OUTLIER_MEDIAN_METERS
         val distances = DoubleArray(n)
         val altitudes = DoubleArray(n)
 
@@ -79,83 +91,74 @@ object ElevationSmoothingMath {
             val rawDist = pathPoints[idx].distance
             distances[idx] = if (rawDist.isFinite()) rawDist else if (idx > 0) distances[idx - 1] else 0.0
             val finiteAlt = pathPoints[idx].altitude?.takeIf { it.isFinite() }
-            val isOutlierZero = finiteAlt != null && isZeroAnOutlier && Math.abs(finiteAlt) < 1e-4
+            val isOutlierZero = finiteAlt != null && isZeroAnOutlier && abs(finiteAlt) < ZERO_ALTITUDE_EPSILON
             if (finiteAlt != null && !isOutlierZero) {
-                val nonNullAlt = finiteAlt
-                altitudes[idx] = nonNullAlt
-                if (lastValidIdx == -1) {
-                    for (k in 0 until idx) {
-                        altitudes[k] = nonNullAlt
-                    }
-                } else if (idx > lastValidIdx + 1) {
-                    val d0 = distances[lastValidIdx]
-                    val a0 = altitudes[lastValidIdx]
-                    val d1 = distances[idx]
-                    val a1 = nonNullAlt
-                    val dSpan = d1 - d0
-                    for (k in (lastValidIdx + 1) until idx) {
-                        val interp = if (dSpan.isFinite() && dSpan > 1e-6) {
-                            a0 + (a1 - a0) * ((distances[k] - d0) / dSpan)
-                        } else {
-                            a0
-                        }
-                        altitudes[k] = if (interp.isFinite()) interp else a0
-                    }
-                }
+                altitudes[idx] = finiteAlt
+                fillInterpolatedGap(distances, altitudes, lastValidIdx, idx, finiteAlt)
                 lastValidIdx = idx
             }
         }
-        if (lastValidIdx != -1 && lastValidIdx < n - 1) {
+
+        if (lastValidIdx in 0 until (n - 1)) {
             val lastAlt = altitudes[lastValidIdx]
-            for (k in (lastValidIdx + 1) until n) {
-                altitudes[k] = lastAlt
-            }
+            for (k in (lastValidIdx + 1) until n) altitudes[k] = lastAlt
         } else if (lastValidIdx == -1) {
-            for (k in 0 until n) {
-                altitudes[k] = medianAlt
+            for (k in 0 until n) altitudes[k] = medianAlt
+        }
+        return distances to altitudes
+    }
+
+    private fun fillInterpolatedGap(
+        distances: DoubleArray,
+        altitudes: DoubleArray,
+        lastValidIdx: Int,
+        currentIdx: Int,
+        currentAlt: Double
+    ) {
+        if (lastValidIdx == -1) {
+            for (k in 0 until currentIdx) altitudes[k] = currentAlt
+            return
+        }
+        if (currentIdx <= lastValidIdx + 1) return
+
+        val d0 = distances[lastValidIdx]
+        val a0 = altitudes[lastValidIdx]
+        val dSpan = distances[currentIdx] - d0
+        for (k in (lastValidIdx + 1) until currentIdx) {
+            val interp = if (dSpan.isFinite() && dSpan > MIN_INTERP_DISTANCE_SPAN) {
+                a0 + (currentAlt - a0) * ((distances[k] - d0) / dSpan)
+            } else {
+                a0
             }
+            altitudes[k] = if (interp.isFinite()) interp else a0
         }
+    }
 
-        val invalidSigma = !sigma.isFinite() || sigma <= 0.0
-        val invalidCutoff = !cutoff.isFinite() || cutoff <= 0.0
-        if (invalidSigma || invalidCutoff) {
-            return altitudes
-        }
-        val twoSigmaSq = 2.0 * sigma * sigma
-        val invTwoSigmaSq = 1.0 / twoSigmaSq
-        if (!invTwoSigmaSq.isFinite() || invTwoSigmaSq <= 0.0) {
-            return altitudes
-        }
-
+    private fun applyGaussianLoessKernel(
+        distances: DoubleArray,
+        altitudes: DoubleArray,
+        cutoff: Double,
+        invTwoSigmaSq: Double
+    ): DoubleArray {
+        val n = distances.size
         val result = DoubleArray(n)
-
         var left = 0
         var right = 0
 
         for (i in 0 until n) {
             val centerDist = distances[i]
+            while (left < n && centerDist - distances[left] > cutoff) left++
+            while (right < n && distances[right] - centerDist <= cutoff) right++
 
-            // Advance left boundary while points are further than cutoff behind center
-            while (left < n && centerDist - distances[left] > cutoff) {
-                left++
-            }
-
-            // Advance right boundary while points are within cutoff ahead of center
-            while (right < n && distances[right] - centerDist <= cutoff) {
-                right++
-            }
-
-            var s0 = 0.0 // sum(w)
-            var s1 = 0.0 // sum(w * dx)
-            var s2 = 0.0 // sum(w * dx^2)
-            var t0 = 0.0 // sum(w * y)
-            var t1 = 0.0 // sum(w * y * dx)
-
+            var s0 = 0.0
+            var s1 = 0.0
+            var s2 = 0.0
+            var t0 = 0.0
+            var t1 = 0.0
             for (j in left until right) {
                 val dx = distances[j] - centerDist
                 val w = exp(-(dx * dx) * invTwoSigmaSq)
                 val y = altitudes[j]
-
                 s0 += w
                 s1 += w * dx
                 s2 += w * dx * dx
@@ -164,17 +167,13 @@ object ElevationSmoothingMath {
             }
 
             val det = s0 * s2 - s1 * s1
-            val smoothed = if (det.isFinite() && det > 1e-9) {
-                // Local linear regression solution for intercept alpha (altitude at centerDist)
-                (t0 * s2 - t1 * s1) / det
-            } else if (s0.isFinite() && s0 > 0.0) {
-                t0 / s0
-            } else {
-                altitudes[i]
+            val smoothed = when {
+                det.isFinite() && det > MIN_REGRESSION_DET_EPSILON -> (t0 * s2 - t1 * s1) / det
+                s0.isFinite() && s0 > 0.0 -> t0 / s0
+                else -> altitudes[i]
             }
             result[i] = if (smoothed.isFinite()) smoothed else altitudes[i]
         }
-
         return result
     }
 
@@ -190,12 +189,10 @@ object ElevationSmoothingMath {
         minDistDiff: Double = 1.0
     ): Double {
         val allFinite = listOf(dist1, alt1, dist2, alt2, minDistDiff).all { it.isFinite() }
-        if (!allFinite) {
-            return 0.0
-        }
+        if (!allFinite) return 0.0
         val distDiff = dist2 - dist1
         return if (distDiff.isFinite() && distDiff > 0.0 && distDiff > minDistDiff) {
-            val grade = ((alt2 - alt1) / distDiff) * 100.0
+            val grade = ((alt2 - alt1) / distDiff) * PERCENT_MULTIPLIER
             if (grade.isFinite()) grade else 0.0
         } else {
             0.0

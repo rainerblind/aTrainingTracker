@@ -2,10 +2,11 @@
 """
 Gate Checklist Definitions & Legacy Auditor Shim (Agent 2) for aTrainingTracker.
 
-NOTE (Sprint 2026-43.1 / ATT-4290 — Option A):
+NOTE (Sprint 2026-43.1 / ATT-4290 — Option A; aligned to Rule 7.1/7.2 & ATT-10282):
 External HTTP REST LLM calls (call_gemini_api / call_claude_api via .env.gemini / .env.claude)
 have been retired in favor of native Antigravity subagent delegation (`invoke_subagent` with
-`TypeName: "research"` and the Zipper model tier: `flash` for Gates 1 & 3, `pro` for Gates 2, 4 & 5)
+`TypeName: "self"` and Rule 7.2 model routing: `tier-a` Gate 3 uses `Model: "inherit"` Gemini 4
+Neon High `MODEL_PLACEHOLDER_M532`; `tier-b`/`tier-c` use `tools/auto_gate.py` + Stage 6 Cold Review)
 paired with `python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> <PASS|REVISION> <TEXT_OR_@FILE>`.
 
 The canonical Gate 1–5 checklists are embedded directly in `.agents/skills/stage1-analysis/SKILL.md`
@@ -18,7 +19,7 @@ import sys
 # Anti-Spoofing & Role-Locking: Hardwired strictly to role "agent2"
 AUDITOR_ROLE = "agent2"
 
-# Supported Gate Definitions (Zipper Principle: Gate 1/3 -> flash, Gate 2/4/5 -> pro)
+# Supported Gate Definitions (aligned to Rule 7.1 / Rule 7.2: tier-a Gate 3 -> inherit / Neon High M532)
 GATE_DEFINITIONS = {
     "Gate 1": {
         "prefix": "[Analysis]",
@@ -65,7 +66,7 @@ GATE_DEFINITIONS = {
     "Gate 3": {
         "prefix": "[Impl-Plan]",
         "name": "Gate 3: Architectural & Invariant Plan Review",
-        "default_tier": "flash",
+        "default_tier": "inherit",
         "checklist": """1. Architectural Integrity & Layering:
    - Verify component boundaries, layering rules (SWE.2), and interface stability. Note: This gate audits the architectural implementation plan document (Stage 3). Under ASPICE / TDD process governance, production code implementation is strictly deferred to Stage 4 after the plan passes Gate 3 audit. Do not penalize Stage 3 for not yet having code modifications in the git diff.
 2. Invariant Verification:
@@ -108,8 +109,8 @@ GATE_DEFINITIONS = {
 if __name__ == "__main__":
     print(
         "ERROR: External HTTP LLM calls in tools/review_agent.py have been retired (ATT-4290 Option A).\n"
-        "Conduct Gate 1-5 audits by invoking an independent read-only 'research' subagent via invoke_subagent\n"
-        "(Zipper model tier: flash for Gates 1 & 3, pro for Gates 2, 4 & 5) and recording the verdict via:\n"
+        "Conduct tier-a Gate 3 audits by invoking an independent lane reviewer (`TypeName: 'self'`,\n"
+        "`Model: 'inherit'` Gemini 4 Neon High M532 per Rule 7.1/7.2) and recording the verdict via:\n"
         "  python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> <PASS|REVISION> <TEXT_OR_@FILE>",
         file=sys.stderr
     )

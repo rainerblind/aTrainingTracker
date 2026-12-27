@@ -48,6 +48,9 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailDisplayOptions
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailInteractionCallbacks
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
@@ -271,13 +274,18 @@ class TrackOnMapLayersUiTest {
                         bSportType = BSportType.RUN,
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = samplePath(),
-                        workoutData = sampleWorkoutData(),
-                        showHeader = false,
-                        showMap = true,
-                        showElevationProfile = false,
-                        showTelemetryCharts = false,
-                        useStatusBarsPadding = false,
-                        onInteractiveCanvasTouch = { canvasTouchEvents.add(it) },
+                        displayOptions = MapDetailDisplayOptions(
+                            useStatusBarsPadding = false,
+                            showHeader = false,
+                            showMap = true,
+                            showElevationProfile = false,
+                            showTelemetryCharts = false,
+                            showFloatingShareButton = false
+                        ),
+                        analyticsOptions = MapDetailAnalyticsOptions(workoutData = sampleWorkoutData()),
+                        callbacks = MapDetailInteractionCallbacks(
+                            onInteractiveCanvasTouch = { canvasTouchEvents.add(it) }
+                        ),
                         header = { Text("Snapshot Header") },
                         topEndActions = {
                             TrackLayersMenuButton(
@@ -351,12 +359,15 @@ class TrackOnMapLayersUiTest {
                         bSportType = BSportType.RUN,
                         zoomFocus = MapZoomFocus.FIT_PRIMARY,
                         activeScrubPath = samplePath(),
-                        workoutData = sampleWorkoutData(),
-                        showHeader = true,
-                        showMap = true,
-                        showElevationProfile = false,
-                        showTelemetryCharts = false,
-                        useStatusBarsPadding = true,
+                        displayOptions = MapDetailDisplayOptions(
+                            useStatusBarsPadding = true,
+                            showHeader = true,
+                            showMap = true,
+                            showElevationProfile = false,
+                            showTelemetryCharts = false,
+                            showFloatingShareButton = false
+                        ),
+                        analyticsOptions = MapDetailAnalyticsOptions(workoutData = sampleWorkoutData()),
                         header = { Text("Workout Header") },
                         topEndActions = {
                             TrackLayersMenuButton(

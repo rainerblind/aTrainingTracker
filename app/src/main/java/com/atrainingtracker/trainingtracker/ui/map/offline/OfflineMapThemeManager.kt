@@ -278,10 +278,9 @@ object OfflineMapThemeManager {
      */
     @JvmStatic
     fun validateThemeXml(xmlBytes: ByteArray): Boolean {
-        if (xmlBytes.isEmpty()) return false
-        val decoded = String(xmlBytes, StandardCharsets.UTF_8)
-        if (FORBIDDEN_XML_CONSTRUCTS.containsMatchIn(decoded)) return false
-        return try {
+        val hasSafeContent = xmlBytes.isNotEmpty() &&
+            !FORBIDDEN_XML_CONSTRUCTS.containsMatchIn(String(xmlBytes, StandardCharsets.UTF_8))
+        return hasSafeContent && runCatching {
             val factory = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
                 isExpandEntityReferences = false
@@ -298,28 +297,17 @@ object OfflineMapThemeManager {
             val versionValid = versionAttr.isNullOrEmpty() ||
                 (versionAttr.toIntOrNull()?.let { it in 1..MAX_SUPPORTED_THEME_VERSION } == true)
             rootName == "rendertheme" && versionValid
-        } catch (_: Throwable) {
-            false
-        }
+        }.getOrDefault(false)
     }
 
     private fun openBundledAssetTheme(context: Context?, assetFileName: String): XmlRenderTheme? {
-        val assets = try {
-            context?.assets
-        } catch (_: Throwable) {
-            null
-        } ?: return null
-
-        val exists = try {
+        val assets = runCatching { context?.assets }.getOrNull()
+        val exists = assets != null && runCatching {
             assets.open("$ASSETS_THEMES_PREFIX$assetFileName").use { true }
-        } catch (_: Throwable) {
-            false
-        }
-        if (!exists) return null
-
-        return try {
-            AssetsRenderTheme(assets, ASSETS_THEMES_PREFIX, assetFileName)
-        } catch (_: Throwable) {
+        }.getOrDefault(false)
+        return if (assets != null && exists) {
+            runCatching { AssetsRenderTheme(assets, ASSETS_THEMES_PREFIX, assetFileName) }.getOrNull()
+        } else {
             null
         }
     }

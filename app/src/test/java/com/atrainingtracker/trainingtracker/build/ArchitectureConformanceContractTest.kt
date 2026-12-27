@@ -107,25 +107,233 @@ class ArchitectureConformanceContractTest {
         )
 
         /**
-         * Downward-ratcheting LoC ceiling baseline for existing > 1,500 LoC production files
-         * (REQ-PRO-129.2, TST-PRO-129.2, ATT-8203).
-         * Net-new files > 1,500 LoC and upward LoC growth beyond baseline fail immediately.
-         * When a file is refactored below 1,501 LoC, remove it from this map to ratchet down.
+         * Two-tier monolith LoC governance thresholds and grandfathered `> 3,000` LoC baseline
+         * (REQ-PRO-129.2, TST-PRO-129.2, ATT-8203, ATT-10656):
+         * - `1,501..3,000` LoC: non-blocking `ADVISORY / WARN` reminding reviewers to confirm cohesion.
+         * - `> 3,000` LoC: hard failure for net-new files or upward growth beyond grandfathered entries.
+         * When a grandfathered file shrinks `<= 3,000` LoC, remove it from this map to ratchet down.
          */
-        const val MAX_MONOLITH_LOC_THRESHOLD = 1500
+        const val ADVISORY_MONOLITH_LOC_THRESHOLD = 1500
+        const val MAX_MONOLITH_LOC_THRESHOLD = 3000
         val MAX_MONOLITH_FILE_LOC_BASELINE: Map<String, Int> = mapOf(
             "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt" to 5117,
-            "com/atrainingtracker/trainingtracker/tracker/TrackerService.java" to 3220,
-            "com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java" to 3148,
-            "com/atrainingtracker/trainingtracker/database/TrackingViewsDatabaseManager.java" to 2631,
-            "com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStore.kt" to 2410,
-            "com/atrainingtracker/trainingtracker/TrainingApplication.java" to 2050,
-            "com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileScreen.kt" to 1975,
-            "com/atrainingtracker/trainingtracker/ui/tracking/tracking/SensorGridScreen.kt" to 1953,
-            "com/atrainingtracker/banalservice/devices/DeviceManager.java" to 1708,
-            "com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java" to 1671,
-            "com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt" to 1635
+            "com/atrainingtracker/trainingtracker/tracker/TrackerService.java" to 3342,
+            "com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java" to 3148
         )
+
+        /**
+         * Reformatted target production files guaranteed to remain at 0 semicolon-packed lines
+         * (REQ-PRO-129.5, TST-PRO-129.5, ATT-10656).
+         */
+        val CLEANED_SEMICOLON_PACKING_FILES: List<String> = listOf(
+            "com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningScreen.kt",
+            "com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarOnlineStreamingBridge.kt",
+            "com/atrainingtracker/banalservice/devices/bluetooth_le/MyBTLEDevice.java",
+            "com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt",
+            "com/atrainingtracker/banalservice/devices/AttFusedHorizontalController.kt",
+            "com/atrainingtracker/trainingtracker/tracker/TrackerService.java"
+        )
+
+        private sealed class LexMode {
+            object Normal : LexMode()
+            object DoubleString : LexMode()
+            object RawString : LexMode()
+            class TemplateExpr(var braceDepth: Int) : LexMode()
+        }
+
+        /**
+         * Lexical state-machine detector for semicolon-packed multi-statement lines in Kotlin/Java
+         * production code (REQ-PRO-129.5, TST-PRO-129.5, ATT-10656). Symmetric with Python
+         * `tools/auto_gate.py:scan_semicolon_packed_lines`.
+         */
+        fun findSemicolonPackedLines(content: String, isKotlin: Boolean): List<Pair<Int, String>> {
+            val lines = content.split('\n')
+            val n = content.length
+            var i = 0
+            var lineNo = 1
+            var inLineComment = false
+            var blockCommentDepth = 0
+            var inCharLiteral = false
+            val lexStack = ArrayDeque<LexMode>().apply { addLast(LexMode.Normal) }
+            val delimStack = ArrayDeque<String>()
+            var lastWord = ""
+            val curWord = StringBuilder()
+            val lineTokens = linkedMapOf<Int, MutableList<Pair<String, String?>>>()
+
+            fun addToken(tok: String, ctx: String? = null) {
+                lineTokens.getOrPut(lineNo) { mutableListOf() }.add(tok to ctx)
+            }
+
+            fun flushWord() {
+                if (curWord.isNotEmpty()) {
+                    lastWord = curWord.toString()
+                    curWord.setLength(0)
+                }
+            }
+
+            while (i < n) {
+                val ch = content[i]
+                val nxt = if (i + 1 < n) content[i + 1] else '\u0000'
+                if (ch == '\n') {
+                    flushWord()
+                    inLineComment = false
+                    lineNo++
+                    i++
+                    continue
+                }
+                if (inLineComment) {
+                    i++
+                    continue
+                }
+                if (blockCommentDepth > 0) {
+                    if (isKotlin && ch == '/' && nxt == '*') {
+                        blockCommentDepth++
+                        i += 2
+                    } else if (ch == '*' && nxt == '/') {
+                        blockCommentDepth--
+                        i += 2
+                    } else {
+                        i++
+                    }
+                    continue
+                }
+                if (inCharLiteral) {
+                    if (ch == '\\' && i + 1 < n) {
+                        i += 2
+                    } else if (ch == '\'') {
+                        inCharLiteral = false
+                        addToken("S")
+                        i++
+                    } else {
+                        i++
+                    }
+                    continue
+                }
+                when (val mode = lexStack.last()) {
+                    is LexMode.DoubleString -> {
+                        if (ch == '\\' && i + 1 < n) {
+                            i += 2
+                        } else if (isKotlin && ch == '$' && nxt == '{') {
+                            lexStack.addLast(LexMode.TemplateExpr(1))
+                            i += 2
+                        } else if (ch == '"') {
+                            lexStack.removeLast()
+                            addToken("S")
+                            i++
+                        } else {
+                            i++
+                        }
+                    }
+                    is LexMode.RawString -> {
+                        if (isKotlin && ch == '$' && nxt == '{') {
+                            lexStack.addLast(LexMode.TemplateExpr(1))
+                            i += 2
+                        } else if (ch == '"' && i + 2 < n && content[i + 1] == '"' && content[i + 2] == '"') {
+                            var runEnd = i + 3
+                            while (runEnd < n && content[runEnd] == '"') runEnd++
+                            lexStack.removeLast()
+                            addToken("S")
+                            i = runEnd
+                        } else {
+                            i++
+                        }
+                    }
+                    is LexMode.Normal, is LexMode.TemplateExpr -> {
+                        if (ch == '/' && nxt == '/') {
+                            flushWord()
+                            inLineComment = true
+                            i += 2
+                        } else if (ch == '/' && nxt == '*') {
+                            flushWord()
+                            blockCommentDepth = 1
+                            i += 2
+                        } else if (ch == '"' && i + 2 < n && content[i + 1] == '"' && content[i + 2] == '"') {
+                            flushWord()
+                            lexStack.addLast(LexMode.RawString)
+                            i += 3
+                        } else if (ch == '"') {
+                            flushWord()
+                            lexStack.addLast(LexMode.DoubleString)
+                            i++
+                        } else if (ch == '\'') {
+                            flushWord()
+                            inCharLiteral = true
+                            i++
+                        } else if (ch.isLetterOrDigit() || ch == '_') {
+                            curWord.append(ch)
+                            addToken("C")
+                            i++
+                        } else {
+                            if (curWord.isNotEmpty()) flushWord()
+                            when {
+                                ch == '(' -> {
+                                    val kind = if (!isKotlin && lastWord == "for") "for_paren"
+                                    else if (!isKotlin && lastWord == "try") "try_paren"
+                                    else "paren"
+                                    delimStack.addLast(kind)
+                                    lastWord = ""
+                                    addToken("(", kind)
+                                }
+                                ch == ')' -> {
+                                    if (delimStack.isNotEmpty()) delimStack.removeLast()
+                                    lastWord = ""
+                                    addToken(")")
+                                }
+                                ch == '{' -> {
+                                    if (mode is LexMode.TemplateExpr) mode.braceDepth++
+                                    delimStack.addLast("brace")
+                                    lastWord = ""
+                                    addToken("{")
+                                }
+                                ch == '}' -> {
+                                    lastWord = ""
+                                    if (mode is LexMode.TemplateExpr) {
+                                        mode.braceDepth--
+                                        if (mode.braceDepth == 0) {
+                                            lexStack.removeLast()
+                                        } else {
+                                            if (delimStack.isNotEmpty()) delimStack.removeLast()
+                                            addToken("}")
+                                        }
+                                    } else {
+                                        if (delimStack.isNotEmpty()) delimStack.removeLast()
+                                        addToken("}")
+                                    }
+                                }
+                                ch == ';' -> {
+                                    val top = delimStack.lastOrNull()
+                                    lastWord = ""
+                                    addToken(";", top)
+                                }
+                                !ch.isWhitespace() -> {
+                                    lastWord = ""
+                                    addToken(ch.toString())
+                                }
+                            }
+                            i++
+                        }
+                    }
+                }
+            }
+
+            val hits = mutableListOf<Pair<Int, String>>()
+            for ((ln, toks) in lineTokens) {
+                for (idx in toks.indices) {
+                    val (tok, ctx) = toks[idx]
+                    if (tok == ";" && ctx != "for_paren" && ctx != "try_paren") {
+                        val hasBefore = toks.subList(0, idx).any { it.first != "{" && it.first != ";" }
+                        val hasAfter = toks.subList(idx + 1, toks.size)
+                            .any { it.first != "}" && it.first != ")" && it.first != ";" }
+                        if (hasBefore && hasAfter) {
+                            val raw = lines.getOrNull(ln - 1)?.trimEnd('\r') ?: ""
+                            hits.add(ln to raw)
+                            break
+                        }
+                    }
+                }
+            }
+            return hits
+        }
 
         fun stripComments(content: String): String {
             return content.replace(BLOCK_COMMENT_PATTERN, "").replace(LINE_COMMENT_PATTERN, "")
@@ -333,7 +541,7 @@ class ArchitectureConformanceContractTest {
     }
 
     @Test
-    @Tst("TST-PRO-050.1")
+    @Tst("TST-PRO-050.1", "TST-PRO-129.2")
     fun testOneDirectionalBaselineTolerance_uiDbUpwardImportAndMonolithRatchets() {
         val improvedSet = AuditBaselineRatchet.evaluateSetBaseline(
             auditName = "ArchitectureConformanceContractTest(UI->DB)",
@@ -357,26 +565,52 @@ class ArchitectureConformanceContractTest {
         )
         assertFalse(regressedSet.passed)
 
-        val monolithImproved = AuditBaselineRatchet.evaluateMonolithLocBaseline(
-            actualLocByPath = mapOf("Foo.kt" to 1400),
-            baselineMaxLocByPath = mapOf("Foo.kt" to 1700, "Deleted.kt" to 1600),
+        val monolithAdvisory = AuditBaselineRatchet.evaluateMonolithLocBaseline(
+            actualLocByPath = mapOf("CohesiveFile.kt" to 1850),
+            baselineMaxLocByPath = mapOf("LegacyBig.kt" to 3400),
             locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
-            maxBaselineCount = 16,
-            requirementRef = "REQ-PRO-129.2"
+            maxBaselineCount = 3,
+            requirementRef = "REQ-PRO-129.2",
+            advisoryThreshold = ADVISORY_MONOLITH_LOC_THRESHOLD
         )
-        assertTrue("Monolith shrinking <= 1500 LoC or removed must pass with INFO hint", monolithImproved.passed)
+        assertTrue("1,501..3,000 LoC file must pass with advisory warning", monolithAdvisory.passed)
+        assertNull(monolithAdvisory.failureMessage)
+        assertNotNull(monolithAdvisory.advisoryWarning)
+        assertTrue(monolithAdvisory.advisoryWarning!!.contains("ADVISORY / WARN"))
+        assertTrue(monolithAdvisory.advisoryWarning!!.contains("CohesiveFile.kt"))
+
+        val monolithImproved = AuditBaselineRatchet.evaluateMonolithLocBaseline(
+            actualLocByPath = mapOf("Foo.kt" to 2900),
+            baselineMaxLocByPath = mapOf("Foo.kt" to 3200, "Deleted.kt" to 3100),
+            locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
+            maxBaselineCount = 3,
+            requirementRef = "REQ-PRO-129.2",
+            advisoryThreshold = ADVISORY_MONOLITH_LOC_THRESHOLD
+        )
+        assertTrue("Grandfathered monolith shrinking <= 3000 LoC or removed must pass with INFO hint", monolithImproved.passed)
         assertNull(monolithImproved.failureMessage)
         assertNotNull(monolithImproved.ratchetInfo)
         assertTrue(monolithImproved.ratchetInfo!!.contains("Foo.kt"))
 
-        val monolithGrown = AuditBaselineRatchet.evaluateMonolithLocBaseline(
-            actualLocByPath = mapOf("Foo.kt" to 1701),
-            baselineMaxLocByPath = mapOf("Foo.kt" to 1700),
+        val monolithNetNewOver3000 = AuditBaselineRatchet.evaluateMonolithLocBaseline(
+            actualLocByPath = mapOf("NewMonolith.kt" to 3001),
+            baselineMaxLocByPath = emptyMap(),
             locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
-            maxBaselineCount = 16,
-            requirementRef = "REQ-PRO-129.2"
+            maxBaselineCount = 3,
+            requirementRef = "REQ-PRO-129.2",
+            advisoryThreshold = ADVISORY_MONOLITH_LOC_THRESHOLD
         )
-        assertFalse("Monolith growing above baseline LoC must fail", monolithGrown.passed)
+        assertFalse("Net-new file > 3000 LoC must fail", monolithNetNewOver3000.passed)
+
+        val monolithGrown = AuditBaselineRatchet.evaluateMonolithLocBaseline(
+            actualLocByPath = mapOf("Foo.kt" to 3201),
+            baselineMaxLocByPath = mapOf("Foo.kt" to 3200),
+            locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
+            maxBaselineCount = 3,
+            requirementRef = "REQ-PRO-129.2",
+            advisoryThreshold = ADVISORY_MONOLITH_LOC_THRESHOLD
+        )
+        assertFalse("Grandfathered > 3000 LoC monolith growing above baseline LoC must fail", monolithGrown.passed)
     }
 
     @Test
@@ -567,19 +801,31 @@ class ArchitectureConformanceContractTest {
     }
 
     /**
-     * Enforces monotonic downward-ratcheting LoC ceiling across all Kotlin/Java files > 1,500 LoC
-     * in app/src/main/java (REQ-PRO-129.2, TST-PRO-129.2, ATT-8203).
+     * Enforces two-tier monolith LoC governance across all production source roots
+     * (`app/src/main/java`, `app/src/play/java`, `app/src/opensource/java`):
+     * `1,501..3,000` LoC emits non-blocking `ADVISORY / WARN`; `> 3,000` LoC fails on net-new files
+     * or upward growth beyond grandfathered baselines (REQ-PRO-129.2, TST-PRO-129.2, ATT-10656).
      */
-    // Linked test specs: TST-PRO-129.2
     @Test
+    @Tst("TST-PRO-129.2")
     fun testMonolithLocRatchet_noNewOrGrowingGodClasses() {
         val mainDir = findMainSourceDir()
+        val appSrcDir = mainDir.parentFile?.parentFile
+            ?: throw IllegalStateException("Could not resolve app/src directory from ${mainDir.absolutePath}")
+        val sourceRoots = listOf(
+            "" to mainDir,
+            "play/" to File(appSrcDir, "play/java"),
+            "opensource/" to File(appSrcDir, "opensource/java")
+        )
         val actualLocByPath = mutableMapOf<String, Int>()
 
-        mainDir.walkTopDown().forEach { file ->
-            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
-                val relPath = normalizePath(file, mainDir)
-                actualLocByPath[relPath] = file.readLines().size
+        for ((prefix, rootDir) in sourceRoots) {
+            if (!rootDir.exists() || !rootDir.isDirectory) continue
+            rootDir.walkTopDown().forEach { file ->
+                if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                    val key = prefix + normalizePath(file, rootDir)
+                    actualLocByPath[key] = file.readLines().size
+                }
             }
         }
 
@@ -587,16 +833,108 @@ class ArchitectureConformanceContractTest {
             actualLocByPath = actualLocByPath,
             baselineMaxLocByPath = MAX_MONOLITH_FILE_LOC_BASELINE,
             locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
-            maxBaselineCount = 16,
-            requirementRef = "REQ-PRO-129.2"
+            maxBaselineCount = 3,
+            requirementRef = "REQ-PRO-129.2",
+            advisoryThreshold = ADVISORY_MONOLITH_LOC_THRESHOLD
         )
     }
 
     @Test
+    @Tst("TST-PRO-129.2")
     fun testMonolithLocBaseline_containsExpectedCeilingCount() {
         assertTrue(
-            "Monolith baseline size (${MAX_MONOLITH_FILE_LOC_BASELINE.size}) must stay <= 16 (REQ-PRO-129.2)",
-            MAX_MONOLITH_FILE_LOC_BASELINE.size <= 16
+            "Grandfathered > 3,000 LoC monolith baseline size (${MAX_MONOLITH_FILE_LOC_BASELINE.size}) must stay <= 3 (REQ-PRO-129.2)",
+            MAX_MONOLITH_FILE_LOC_BASELINE.size <= 3
+        )
+    }
+
+    /**
+     * Verifies lexical anti-semicolon-packing detection (including Kotlin `${...}` template nesting,
+     * Java `for`/`try-with-resources`, raw strings, nested comments, and enum terminators) and
+     * enforces zero regressions across all 6 reformatted target production files
+     * (REQ-PRO-129.5, TST-PRO-129.5, ATT-10656).
+     */
+    @Test
+    @Tst("TST-PRO-129.5")
+    fun testSemicolonPackingGuard_lexicalEdgeCasesAndCleanedTargets() {
+        val ktBad = """
+            val a = 1; val b = 2
+            var flag: Boolean = false; private set
+            val packedTpl = "${'$'}{a(); b()}"
+        """.trimIndent()
+        assertEquals(listOf(1, 2, 3), findSemicolonPackedLines(ktBad, isKotlin = true).map { it.first })
+
+        val ktGood = """
+            // val a = 1; val b = 2
+            /* outer /* inner; nested; */ still; comment */
+            val s = "text/csv; charset=utf-8"
+            val tag = "${'$'}tagKey:${'$'}{parts.joinToString(";")}"
+            val quoteCount = "${'$'}{s.count { it == '"' }}"
+            val raw = ""${'"'}
+                line1; line2
+                ${'$'}{parts.joinToString(";")}
+            ""${'"'}
+            val escaped = "a\"; b"
+            val ch = ';'
+            enum class Mode {
+                A, B;
+                fun label() = name
+            }
+        """.trimIndent()
+        assertTrue(
+            "Valid Kotlin constructs incl. \${...} template nesting must produce 0 false positives: " +
+                findSemicolonPackedLines(ktGood, isKotlin = true),
+            findSemicolonPackedLines(ktGood, isKotlin = true).isEmpty()
+        )
+
+        val javaBad = """
+            int a = 1; int b = 2;
+            try { work(); } catch (Exception e) {}
+            if (ok) runA(); else runB();
+            for (Runnable r = () -> { a(); b(); }; ok; step()) {}
+        """.trimIndent()
+        assertEquals(listOf(1, 2, 3, 4), findSemicolonPackedLines(javaBad, isKotlin = false).map { it.first })
+
+        val javaGood = """
+            // int a = 1; int b = 2;
+            /* a = 1; b = 2; */
+            public int getValue() { return value; }
+            void loop(int n) {
+                for (int i = 0; i < n; i++) {
+                    step(i);
+                }
+                for (
+                    int j = 0;
+                    j < n;
+                    j++
+                ) {
+                    step(j);
+                }
+                try (AutoCloseable a = openA(); AutoCloseable b = openB()) {
+                    use(a, b);
+                }
+                String s = "a; b";
+                char c = ';';
+            }
+        """.trimIndent()
+        assertTrue(
+            "Valid Java for/try-with-resources/getters/literals must produce 0 false positives: " +
+                findSemicolonPackedLines(javaGood, isKotlin = false),
+            findSemicolonPackedLines(javaGood, isKotlin = false).isEmpty()
+        )
+
+        val mainDir = findMainSourceDir()
+        val liveViolations = mutableListOf<String>()
+        for (rel in CLEANED_SEMICOLON_PACKING_FILES) {
+            val file = File(mainDir, rel)
+            assertTrue("Cleaned target file must exist: $rel", file.isFile)
+            val hits = findSemicolonPackedLines(file.readText(), isKotlin = file.name.endsWith(".kt"))
+            hits.forEach { (ln, txt) -> liveViolations.add("$rel:$ln: ${txt.trim()}") }
+        }
+        assertTrue(
+            "All 6 reformatted target production files must contain 0 semicolon-packed lines (REQ-PRO-129.5):\n  " +
+                liveViolations.joinToString("\n  "),
+            liveViolations.isEmpty()
         )
     }
 

@@ -18,14 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
-import android.graphics.Color
 import kotlin.math.roundToInt
 
 /**
  * Precomputed 256-entry color lookup table (LUT) for line-density heatmaps.
  * Maps 8-bit accumulated pass intensity to sequential gradients:
  * - Canonical Blue: Light Cyan (#00E5FF) -> Pure Blue (#0000FF) -> Deep Indigo (#311B92) (ATT-4769 / REQ-MAP-056.2).
- * - Warm Hot: Light Yellow (#FFF176) -> Vibrant Orange (#FF9800) -> Warm Red (#E53935) -> Deep Dark Red (#880E4F) (ATT-4933 / REQ-MAP-057.2).
+ * - Warm Hot: Yellow (#FFF176) -> Orange (#FF9800) -> Red (#E53935) -> Dark Red (#880E4F) (ATT-4933 / REQ-MAP-057.2).
  *
  * @param opacity The global layer opacity scaling (0.0 to 1.0).
  * @param stops Custom color stops array: (position 0.0..1.0, intArrayOf(R, G, B, baseAlpha)). Defaults to [BLUE_STOPS].
@@ -34,13 +33,13 @@ class ThermalColorLut(
     val opacity: Double = 1.0,
     val stops: Array<Pair<Float, IntArray>> = BLUE_STOPS
 ) {
-    val table: IntArray = IntArray(256)
+    val table: IntArray = IntArray(LUT_SIZE)
 
     init {
         table[0] = 0 // Index 0 is fully transparent
 
-        for (i in 1..255) {
-            val t = i / 255.0f
+        for (i in 1..MAX_CHANNEL_VALUE) {
+            val t = i / MAX_CHANNEL_FLOAT
             var lower = stops[0]
             var upper = stops.last()
             for (s in 0 until stops.size - 1) {
@@ -54,43 +53,58 @@ class ThermalColorLut(
             val range = upper.first - lower.first
             val frac = if (range > 0f) ((t - lower.first) / range).coerceIn(0f, 1f) else 0f
 
-            val r = (lower.second[0] + frac * (upper.second[0] - lower.second[0])).roundToInt().coerceIn(0, 255)
-            val g = (lower.second[1] + frac * (upper.second[1] - lower.second[1])).roundToInt().coerceIn(0, 255)
-            val b = (lower.second[2] + frac * (upper.second[2] - lower.second[2])).roundToInt().coerceIn(0, 255)
-            val baseAlpha = (lower.second[3] + frac * (upper.second[3] - lower.second[3])).roundToInt().coerceIn(0, 255)
-            val a = (baseAlpha * opacity).roundToInt().coerceIn(0, 255)
+            val r = interpolateChannel(lower.second[0], upper.second[0], frac)
+            val g = interpolateChannel(lower.second[1], upper.second[1], frac)
+            val b = interpolateChannel(lower.second[2], upper.second[2], frac)
+            val baseAlpha = interpolateChannel(lower.second[ALPHA_INDEX], upper.second[ALPHA_INDEX], frac)
+            val a = (baseAlpha * opacity).roundToInt().coerceIn(0, MAX_CHANNEL_VALUE)
 
-            table[i] = ((a and 0xFF) shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
+            table[i] = ((a and CHANNEL_MASK) shl ALPHA_SHIFT) or
+                ((r and CHANNEL_MASK) shl RED_SHIFT) or
+                ((g and CHANNEL_MASK) shl GREEN_SHIFT) or
+                (b and CHANNEL_MASK)
         }
     }
+
+    private fun interpolateChannel(start: Int, end: Int, fraction: Float): Int =
+        (start + fraction * (end - start)).roundToInt().coerceIn(0, MAX_CHANNEL_VALUE)
 
     /**
      * Resolves the 32-bit ARGB color for an accumulated intensity [0..255].
      */
     fun getColor(intensity: Int): Int {
-        val clamped = intensity.coerceIn(0, 255)
+        val clamped = intensity.coerceIn(0, MAX_CHANNEL_VALUE)
         return table[clamped]
     }
 
     companion object {
+        private const val LUT_SIZE = 256
+        private const val MAX_CHANNEL_VALUE = 255
+        private const val MAX_CHANNEL_FLOAT = 255.0f
+        private const val CHANNEL_MASK = 0xFF
+        private const val ALPHA_INDEX = 3
+        private const val ALPHA_SHIFT = 24
+        private const val RED_SHIFT = 16
+        private const val GREEN_SHIFT = 8
+
         /**
          * Classic 3-stop sequential blue gradient stops (pre-ATT-4833 / REQ-MAP-058.1).
-         * Single-pass paths remain subtle (~20% base alpha), with moderate corridor overlap at ~30% and frequent corridors reaching ~70% base alpha.
+         * Single-pass paths remain subtle (~20% base alpha), moderate overlap ~30%, frequent ~70%.
          */
         val CLASSIC_BLUE_STOPS: Array<Pair<Float, IntArray>> = arrayOf(
-            Pair(0.00f, intArrayOf(0, 229, 255, 51)),   // Light Cyan (#00E5FF, ~20% base alpha)
-            Pair(0.50f, intArrayOf(0, 0, 255, 77)),     // Pure Blue (#0000FF, ~30% base alpha)
-            Pair(1.00f, intArrayOf(49, 27, 146, 180))   // Deep Indigo (#311B92, ~70% base alpha)
+            Pair(0.00f, intArrayOf(0, 229, 255, 51)),
+            Pair(0.50f, intArrayOf(0, 0, 255, 77)),
+            Pair(1.00f, intArrayOf(49, 27, 146, 180))
         )
 
         /**
          * Canonical 3-stop sequential blue gradient stops (ATT-504 / REQ-MAP-056.2).
-         * Single-pass paths remain clearly legible (~55% alpha), while frequently traveled corridors reach ~85-100% alpha (REQ-PER-024.4).
+         * Single-pass paths remain clearly legible (~55% alpha); frequent corridors reach ~85-100%.
          */
         val BLUE_STOPS: Array<Pair<Float, IntArray>> = arrayOf(
-            Pair(0.00f, intArrayOf(0, 229, 255, 140)),   // Light Cyan (#00E5FF, ~55% base alpha)
-            Pair(0.50f, intArrayOf(0, 0, 255, 204)),     // Pure Blue (#0000FF, ~80% base alpha)
-            Pair(1.00f, intArrayOf(49, 27, 146, 255))    // Deep Indigo (#311B92, 100% base alpha)
+            Pair(0.00f, intArrayOf(0, 229, 255, 140)),
+            Pair(0.50f, intArrayOf(0, 0, 255, 204)),
+            Pair(1.00f, intArrayOf(49, 27, 146, 255))
         )
 
         /**
@@ -98,10 +112,10 @@ class ThermalColorLut(
          * Aligned with TTColor.HeatmapHot* design tokens (Yellow -> Orange -> Red -> Dark Red).
          */
         val HOT_STOPS: Array<Pair<Float, IntArray>> = arrayOf(
-            Pair(0.00f, intArrayOf(255, 241, 118, 140)), // Light Yellow (#FFF176, ~55% base alpha)
-            Pair(0.35f, intArrayOf(255, 152, 0, 204)),   // Vibrant Orange (#FF9800, ~80% base alpha)
-            Pair(0.70f, intArrayOf(229, 57, 53, 235)),   // Warm Red (#E53935, ~92% base alpha)
-            Pair(1.00f, intArrayOf(136, 14, 79, 255))    // Deep Dark Red (#880E4F, 100% base alpha)
+            Pair(0.00f, intArrayOf(255, 241, 118, 140)),
+            Pair(0.35f, intArrayOf(255, 152, 0, 204)),
+            Pair(0.70f, intArrayOf(229, 57, 53, 235)),
+            Pair(1.00f, intArrayOf(136, 14, 79, 255))
         )
 
         val DEFAULT = ThermalColorLut(opacity = 1.0, stops = BLUE_STOPS)

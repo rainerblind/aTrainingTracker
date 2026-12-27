@@ -10,7 +10,7 @@ import os
 import sys
 from PIL import Image
 
-RES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../app/src/main/res"))
+RES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../app/src/main/res"))
 
 def ensure_dir(path):
     os.makedirs(path, exist_ok=True)

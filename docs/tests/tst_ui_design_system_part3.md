@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.106  
+**Version**: 1.0.108  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 117
+**Total Tests**: 118
 
 ---
 
@@ -2223,6 +2223,16 @@
 
 ---
 
+### TST-UI-2822: **Modular `ui/map/` Monolith Decomposition, Pure-Compose Header Capture, Dead Draw-Helper Excision & Non-Offline Detekt Burn-Down Verification Suite (`ATT-10950`)** [Verified]
+- **Verifies**: `REQ-UI-2822` (`REQ-UI-2822.1`–`.5`)
+- **Type**: Unit, On-Device Manual
+- **Test Cases**:
+  1. *Monolith Decomposition, Grouped `MapDetailLayout` & Pure-Compose Header Capture (`TST-UI-2822.1`)*: Verified `MapDetailLayout.kt` (`811` LoC), `ElevationProfile.kt` (`724` LoC), `PathPreviewMap.kt` (`565` LoC), and `MapScreenWithTrack.kt` (`556` LoC) are each `< 1,000` LoC; verified `MapMonolithDecompositionBehaviorTest#mapDetailLayout_sharedTouchResetAndPureComposeHeaderSnapshotSlot_workBehaviorally_tstUi2822_1`, `MapDetailLayoutOffscreenHeaderUiTest` (all tests PASS with pure-Compose `MapDetailHeaderSnapshotSlot` replacing `-10_000 px`/`zIndex(-1f)`/`AtomicBoolean`/`Channel.CONFLATED`), `MapDetailLayoutViewportConsolidationUiTest`, `WorkoutShareBottomSheetContractTest`, and `ArchitectureConformanceContractTest` PASS 100%.
+  2. *Elevation Profile, Dead Draw-Helper Excision, `PathPreviewMap` & `MapScreenWithTrack` Behavioral Parity (`TST-UI-2822.2`)*: Verified `MapMonolithDecompositionBehaviorTest#decomposedElevationCurvePathPreviewAndCarriageMath_behaveDeterministically_tstUi2822_2`, `MapPeekSelectionSaverAndUiComposeTest#mapScreenWithTrack_initialNullSelectionThenSelectAndHideSheet_clearsSelection_tstUi2822_2`, `ElevationProfilePerformanceComposeTest#testBuildCachedElevationCurveGeometry_mergesContiguousColorRunsAndDeadHelperRemoved_tstUi2793_1` (live coalesced geometry + removal of `drawElevationSegmentsCoalesced`), `PathPreviewMapBoundsTest`, `MapPeekSelectionSaverAndUiComposeTest`, `ActivityCarriageSyncBarUiTest`, `TrackOnMapLayersUiTest`, `WorkoutDetail*`, and `ThemeColorCentralizationAuditTest` PASS 100%.
+  3. *Non-Offline `ui/map/` Detekt Burn-Down, Ceiling Ratchet & Live `emulator-5554` Visual Audit (`TST-UI-2822.3`)*: Verified `MapMonolithDecompositionBehaviorTest#detektBurnDownMathHelpers_preserveZoomSmoothingAndViewportBoundsInvariants_tstUi2822_3`, `./gradlew :app:detekt` `0` weighted issues with `-536` non-offline `ui/map/` baseline deletions (`7,241 -> 6,705`, `0` residual entries in all 4 monoliths & `ElevationProfileDrawHelpers.kt`, zero new entries), `tools/check_static_analysis_baselines.py --require-pmd` and `tools/test_check_static_analysis_baselines.py` (`9/9` PASS with `DEFAULT_DETEKT_CEILING = 6705`), and 3 live `emulator-5554` screenshots (`ATT-10950_final_map_detail_elevation.png`, `ATT-10950_final_workouts.png`, `ATT-10950_global_map.png`, `720x1600`, `84–166 KB`, `CRASH_COUNT=0`) inspected via `read_file` passing the `Rule 8.5` 4-point visual audit.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2327,3 +2337,5 @@
 | `1.0.104` | 2026-12-26 | Lane 1 Author (`ATT-10238`, `--as agent1`) | `ATT-10238` | Promoted `TST-UI-2821` (`.1`–`.3`, symmetric with `REQ-UI-2821` `v1.0.80`) to `[Verified]` with 15 verbatim passing `@Tst` method citations (`232/232` PASS across `34` suites; `:app:detekt` `0` weighted issues with `146 -> 0` baseline burn-down `7,387 -> 7,241`; `Rule 8.5` Light/Dark/AMOLED `Z1+Z2` + unified marginal bars PNG and live `emulator-5554` smoke PNG inspected via `read_file`, `CRASH_BUFFER_LEN=0`, `FATAL_HITS=0`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10238/`). |
 | `1.0.105` | 2026-12-26 | Lane 3 Author (`ATT-10261`, `--as agent1`) | `ATT-10261` | Added and verified `TST-UI-2820` (`.1`–`.4`, symmetric with `REQ-UI-2820` `v1.0.81`) covering `ATT-10178` `G-10`..`G-13` unit & Robolectric Compose UI verification, 9-locale parity, `Rule 8.5` Light/Dark/AMOLED & DE/PL `360.dp`/`130%` PNGs, and live `emulator-5554` smoke verification (`auto_gate.py` `377/377` PASS across `80` suites, `:app:detekt` `0` issues). |
 | `1.0.106` | 2026-12-26 | Lane 3 Author (`ATT-10261`, `--as agent1`) | `ATT-10261` | Stage 6 Bounce 1/5 heal on `TST-UI-2820` (symmetric with `REQ-UI-2820` `v1.0.82`): added `g10_poweredByStrava_defaultsToWhiteAssetOnDarkAndAmoledSurfaces` and `g11_permissionOnboardingContent_appliesBottomNavInsetsAfterVerticalScroll` (`UiComponentsDesignGuidelineComplianceUiTest 8/8`, `379/379` PASS across `80` suites), removed `updateGolden = true` (`ATT-9847`), refreshed `02_strava_export_zoom_dark_de.png`, and added live scrolled-to-bottom `07_emulator_tips_guide_bottom.png` (`7` PNGs audited via `read_file`, `CRASH_LEN=0`). |
+| `1.0.107` | 2026-12-27 | Lane 2 Author (`ATT-10950`, `--as agent1`) | `ATT-10950` | Added and verified `TST-UI-2822` (`.1`–`.3`, symmetric with `REQ-UI-2822` `v1.0.83`) with verbatim passing `@Tst` method citations (`MapMonolithDecompositionBehaviorTest 3/3`, `1,188/1,188` targeted unit/Compose/contract tests PASS; `9/9` Python ratchet tests PASS; `:app:detekt` `0` weighted issues with `-536` burn-down `7,241 -> 6,705`; 3 live `emulator-5554` PNGs audited via `read_file` with `CRASH_COUNT=0`). |
+| `1.0.108` | 2026-12-27 | Lane 2 Author (`ATT-10950`, `--as agent1`) | `ATT-10950` | Stage 6 Bounce 1/5 heal on `TST-UI-2822` (symmetric with `REQ-UI-2822` `v1.0.84`): added `MapPeekSelectionSaverAndUiComposeTest#mapScreenWithTrack_initialNullSelectionThenSelectAndHideSheet_clearsSelection_tstUi2822_2` verifying `SyncMapPeekBottomSheetEffects` live `rememberUpdatedState` clearance, restored broad recoverable exception handling in `WorkoutShareBottomSheet.launchComposePhotoJob`, removed unused `workoutData` param / synthetic guard from `WorkoutSharePreviewContent`, rebased cleanly onto `sprint/2026-12-27_01_Früh` (`6074b2c6`), and regenerated SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10950/`. |

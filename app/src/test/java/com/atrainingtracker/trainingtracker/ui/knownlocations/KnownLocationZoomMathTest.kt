@@ -130,4 +130,14 @@ class KnownLocationZoomMathTest {
         val zoomSouthPole = KnownLocationZoomMath.calculateThumbnailZoom(200, -90.0)
         assertTrue(zoomSouthPole in KnownLocationZoomMath.MIN_ZOOM..KnownLocationZoomMath.MAX_ZOOM)
     }
+
+    @Tst("TST-STB-058.4")
+    @Test
+    fun testNonFiniteLatitudeAndInvalidHeight_returnSafeFiniteFallbackZoom() {
+        assertEquals(KnownLocationZoomMath.DEFAULT_THUMBNAIL_ZOOM, KnownLocationZoomMath.calculateThumbnailZoom(200, Double.NaN), 0.0001f)
+        assertEquals(KnownLocationZoomMath.DEFAULT_THUMBNAIL_ZOOM, KnownLocationZoomMath.calculateThumbnailZoom(200, Double.POSITIVE_INFINITY), 0.0001f)
+        assertEquals(KnownLocationZoomMath.DEFAULT_THUMBNAIL_ZOOM, KnownLocationZoomMath.calculateThumbnailZoom(200, 48.0, thumbnailHeightDp = 0.0), 0.0001f)
+        assertEquals(KnownLocationZoomMath.DEFAULT_THUMBNAIL_ZOOM, KnownLocationZoomMath.calculateThumbnailZoom(200, 48.0, thumbnailHeightDp = -25.0), 0.0001f)
+        assertEquals(KnownLocationZoomMath.DEFAULT_THUMBNAIL_ZOOM, KnownLocationZoomMath.calculateThumbnailZoom(200, 48.0, thumbnailHeightDp = Double.NaN), 0.0001f)
+    }
 }

@@ -1322,11 +1322,24 @@ class ReleaseCiAndLintConfigContractTest {
             assertTrue("tools/baseline_manager.py must implement '$token' for Option A (REQ-PRO-144.2/.3)", baselineManager.contains(token))
         }
 
-        val jiraUtil = findRepoRootFile("tools/jira_util.py", "../tools/jira_util.py").readText()
-        assertTrue("jira_util.py must route weekly beta via Option A stage-beta-bundle + route-po-action (REQ-PRO-144.1/.3)",
-            jiraUtil.contains("stage-beta-bundle") && jiraUtil.contains("route-po-action") && jiraUtil.contains("453"))
-        assertFalse("jira_util.py must not instruct gh workflow run android-weekly-beta.yml (ATT-10162)",
-            jiraUtil.contains("gh workflow run android-weekly-beta.yml"))
+        val jiraUtilFiles = buildList {
+            add(findRepoRootFile("tools/jira_util.py", "../tools/jira_util.py"))
+            val jiraPkgDir = File(repoRoot, "tools/_jira")
+            if (jiraPkgDir.isDirectory) {
+                jiraPkgDir.listFiles { f -> f.isFile && f.extension == "py" }
+                    ?.sortedBy { it.name }
+                    ?.let { addAll(it) }
+            }
+        }
+        val jiraUtil = jiraUtilFiles.joinToString("\n") { it.readText() }
+        assertTrue(
+            "jira_util.py / tools/_jira/ must route weekly beta via Option A stage-beta-bundle + route-po-action (REQ-PRO-144.1/.3)",
+            jiraUtil.contains("stage-beta-bundle") && jiraUtil.contains("route-po-action") && jiraUtil.contains("453")
+        )
+        assertFalse(
+            "jira_util.py / tools/_jira/ must not instruct gh workflow run android-weekly-beta.yml (ATT-10162)",
+            jiraUtil.contains("gh workflow run android-weekly-beta.yml")
+        )
     }
 
     @Tst("TST-PRO-143.4")

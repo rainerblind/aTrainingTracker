@@ -46,6 +46,11 @@ internal data class ParsedContentRange(
  * downloads (`REQ-MAP-072.5`, `ATT-9770`).
  */
 internal object OfflineMapPartialDownloadStore {
+    private const val MAX_META_FILE_BYTES = 16 * 1024L
+    private const val SERIALIZE_BUFFER_INITIAL_CAPACITY = 192
+    private const val ESCAPE_EXTRA_CAPACITY = 8
+    private const val NULL_LITERAL_LENGTH = 4
+    private const val CONTENT_RANGE_TOTAL_GROUP = 3
     private val CONTENT_RANGE_REGEX = Regex(
         pattern = """^\s*bytes\s+(\d+)-(\d+)/(\d+)\s*$""",
         option = RegexOption.IGNORE_CASE
@@ -66,22 +71,16 @@ internal object OfflineMapPartialDownloadStore {
         val sanitized = OfflineMapStorage.sanitizeMapFileName(safeFileName)
         val partFile = partFileFor(mapsDir, sanitized)
         val metaFile = metaFileFor(mapsDir, sanitized)
-        if (!OfflineMapStorage.isInsideAnyDirectory(partFile, listOf(mapsDir))) return
-        if (!OfflineMapStorage.isInsideAnyDirectory(metaFile, listOf(mapsDir))) return
-        deletePartialArtifacts(partFile, metaFile)
+        val contained = OfflineMapStorage.isInsideAnyDirectory(partFile, listOf(mapsDir)) &&
+            OfflineMapStorage.isInsideAnyDirectory(metaFile, listOf(mapsDir))
+        if (contained) {
+            deletePartialArtifacts(partFile, metaFile)
+        }
     }
 
     fun deletePartialArtifacts(partFile: File, metaFile: File) {
-        try {
-            if (partFile.exists()) partFile.delete()
-        } catch (_: Throwable) {
-            // Best-effort cleanup
-        }
-        try {
-            if (metaFile.exists()) metaFile.delete()
-        } catch (_: Throwable) {
-            // Best-effort cleanup
-        }
+        runCatching { if (partFile.exists()) partFile.delete() }
+        runCatching { if (metaFile.exists()) metaFile.delete() }
     }
 
     /**
@@ -89,37 +88,31 @@ internal object OfflineMapPartialDownloadStore {
      * prefers a strong `ETag` (strictly rejecting weak `W/"..."` / `w/"..."` tags),
      * falling back to a non-blank `Last-Modified` HTTP-date; returns `null` if neither is valid.
      */
-    fun selectIfRangeValidator(meta: OfflineMapPartialMeta?): String? {
-        if (meta == null) return null
-        val strongEtag = normalizeStrongEtag(meta.etag)
-        if (strongEtag != null) return strongEtag
-        val lastModified = meta.lastModified?.trim()?.takeIf { it.isNotEmpty() }
-        return lastModified
-    }
+    fun selectIfRangeValidator(meta: OfflineMapPartialMeta?): String? =
+        meta?.let { m ->
+            normalizeStrongEtag(m.etag) ?: m.lastModified?.trim()?.takeIf { it.isNotEmpty() }
+        }
 
     fun isWeakEtag(etag: String?): Boolean {
         val trimmed = etag?.trim() ?: return false
         return trimmed.startsWith("W/", ignoreCase = true)
     }
 
-    fun normalizeStrongEtag(etag: String?): String? {
-        val trimmed = etag?.trim() ?: return null
-        if (trimmed.isEmpty() || isWeakEtag(trimmed)) return null
-        return trimmed
-    }
+    fun normalizeStrongEtag(etag: String?): String? =
+        etag?.trim()?.takeIf { it.isNotEmpty() && !isWeakEtag(it) }
 
     /**
      * Parses `Content-Range: bytes <start>-<end>/<total>` for `206 Partial Content`.
      * Rejects wildcard totals (`*`), inverted ranges, or invalid bounds (`start < 0`, `end < start`, `total <= end`).
      */
     fun parseContentRange(header: String?): ParsedContentRange? {
-        if (header.isNullOrBlank()) return null
-        val match = CONTENT_RANGE_REGEX.matchEntire(header) ?: return null
-        val start = match.groupValues[1].toLongOrNull() ?: return null
-        val end = match.groupValues[2].toLongOrNull() ?: return null
-        val total = match.groupValues[3].toLongOrNull() ?: return null
-        if (start < 0L || end < start || total <= end) return null
-        return ParsedContentRange(start = start, end = end, total = total)
+        val match = header?.takeIf { it.isNotBlank() }?.let { CONTENT_RANGE_REGEX.matchEntire(it) }
+        val start = match?.groupValues?.get(1)?.toLongOrNull()
+        val end = match?.groupValues?.get(2)?.toLongOrNull()
+        val total = match?.groupValues?.get(CONTENT_RANGE_TOTAL_GROUP)?.toLongOrNull()
+        val valid = start != null && end != null && total != null &&
+            start >= 0L && end >= start && total > end
+        return if (valid) ParsedContentRange(start = start, end = end, total = total) else null
     }
 
     /**
@@ -127,10 +120,11 @@ internal object OfflineMapPartialDownloadStore {
      * `416 Range Not Satisfiable` response. Returns `-1L` if absent or unparseable.
      */
     fun parseUnsatisfiableTotal(header: String?): Long {
-        if (header.isNullOrBlank()) return -1L
-        val match = UNSATISFIABLE_RANGE_REGEX.matchEntire(header) ?: return -1L
-        val total = match.groupValues[1].toLongOrNull() ?: return -1L
-        return if (total > 0L) total else -1L
+        val total = header?.takeIf { it.isNotBlank() }
+            ?.let { UNSATISFIABLE_RANGE_REGEX.matchEntire(it) }
+            ?.groupValues?.get(1)
+            ?.toLongOrNull()
+        return if (total != null && total > 0L) total else -1L
     }
 
     /**
@@ -143,13 +137,13 @@ internal object OfflineMapPartialDownloadStore {
         responseLastModified: String?
     ): Boolean {
         val expectedStrongEtag = normalizeStrongEtag(meta.etag)
-        if (expectedStrongEtag != null) {
-            val actualStrongEtag = normalizeStrongEtag(responseEtag)
-            return actualStrongEtag != null && actualStrongEtag == expectedStrongEtag
+        return if (expectedStrongEtag != null) {
+            normalizeStrongEtag(responseEtag) == expectedStrongEtag
+        } else {
+            val expectedLastModified = meta.lastModified?.trim()?.takeIf { it.isNotEmpty() }
+            val actualLastModified = responseLastModified?.trim()?.takeIf { it.isNotEmpty() }
+            expectedLastModified != null && actualLastModified == expectedLastModified
         }
-        val expectedLastModified = meta.lastModified?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        val actualLastModified = responseLastModified?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        return actualLastModified == expectedLastModified
     }
 
     fun writeMeta(metaFile: File, meta: OfflineMapPartialMeta): Boolean =
@@ -196,18 +190,16 @@ internal object OfflineMapPartialDownloadStore {
     }
 
     fun readMeta(metaFile: File): OfflineMapPartialMeta? {
-        if (!metaFile.isFile || metaFile.length() <= 0L || metaFile.length() > 16 * 1024L) {
-            return null
-        }
-        return try {
-            parseMetaJson(metaFile.readText(Charsets.UTF_8))
-        } catch (_: Throwable) {
+        val validSize = metaFile.isFile && metaFile.length() in 1L..MAX_META_FILE_BYTES
+        return if (validSize) {
+            runCatching { parseMetaJson(metaFile.readText(Charsets.UTF_8)) }.getOrNull()
+        } else {
             null
         }
     }
 
     internal fun serializeMetaJson(meta: OfflineMapPartialMeta): String {
-        val sb = StringBuilder(192)
+        val sb = StringBuilder(SERIALIZE_BUFFER_INITIAL_CAPACITY)
         sb.append('{')
         sb.append("\"url\":\"").append(escapeJson(meta.url)).append('"')
         if (meta.etag != null) {
@@ -227,57 +219,86 @@ internal object OfflineMapPartialDownloadStore {
 
     internal fun parseMetaJson(raw: String): OfflineMapPartialMeta? {
         val trimmed = raw.trim()
-        if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null
+        val fields = if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+            parseJsonObjectFields(trimmed, start = 1, end = trimmed.length - 1)
+        } else {
+            null
+        }
+        val url = (fields?.get("url") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        return if (fields != null && url != null) {
+            OfflineMapPartialMeta(
+                url = url,
+                etag = fields["etag"] as? String,
+                lastModified = fields["lastModified"] as? String,
+                totalBytes = (fields["totalBytes"] as? Long) ?: -1L
+            )
+        } else {
+            null
+        }
+    }
+
+    private fun parseJsonObjectFields(
+        trimmed: String,
+        start: Int,
+        end: Int
+    ): Map<String, Any?>? {
         val fields = LinkedHashMap<String, Any?>()
-        var idx = 1
-        val end = trimmed.length - 1
-        while (idx < end) {
+        var idx = start
+        var valid = true
+        while (idx < end && valid) {
             idx = skipWhitespace(trimmed, idx, end)
-            if (idx >= end) break
-            if (trimmed[idx] == ',') {
+            if (idx >= end) {
+                idx = end
+            } else if (trimmed[idx] == ',') {
                 idx++
-                continue
-            }
-            val keyResult = readJsonString(trimmed, idx, end) ?: return null
-            val key = keyResult.first
-            idx = skipWhitespace(trimmed, keyResult.second, end)
-            if (idx >= end || trimmed[idx] != ':') return null
-            idx = skipWhitespace(trimmed, idx + 1, end)
-            if (idx >= end) return null
-            when {
-                trimmed[idx] == '"' -> {
-                    val valueResult = readJsonString(trimmed, idx, end) ?: return null
-                    fields[key] = valueResult.first
-                    idx = valueResult.second
+            } else {
+                val nextIdx = readJsonEntry(trimmed, idx, end, fields)
+                if (nextIdx < 0) {
+                    valid = false
+                } else {
+                    idx = nextIdx
                 }
-                trimmed.startsWith("null", idx) -> {
-                    fields[key] = null
-                    idx += 4
-                }
-                trimmed[idx] == '-' || trimmed[idx].isDigit() -> {
-                    val startNum = idx
-                    if (trimmed[idx] == '-') idx++
-                    while (idx < end && trimmed[idx].isDigit()) idx++
-                    val num = trimmed.substring(startNum, idx).toLongOrNull() ?: return null
-                    fields[key] = num
-                }
-                else -> return null
             }
         }
-        val url = (fields["url"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val etag = fields["etag"] as? String
-        val lastModified = fields["lastModified"] as? String
-        val totalBytes = (fields["totalBytes"] as? Long) ?: -1L
-        return OfflineMapPartialMeta(
-            url = url,
-            etag = etag,
-            lastModified = lastModified,
-            totalBytes = totalBytes
-        )
+        return if (valid) fields else null
+    }
+
+    private fun readJsonEntry(
+        trimmed: String,
+        startIdx: Int,
+        end: Int,
+        fields: MutableMap<String, Any?>
+    ): Int {
+        val keyResult = readJsonString(trimmed, startIdx, end)
+        val colonIdx = keyResult?.let { skipWhitespace(trimmed, it.second, end) } ?: -1
+        val hasColon = keyResult != null && colonIdx in 0 until end && trimmed[colonIdx] == ':'
+        val valueIdx = if (hasColon) skipWhitespace(trimmed, colonIdx + 1, end) else -1
+        val valueResult = if (valueIdx in 0 until end) readJsonValue(trimmed, valueIdx, end) else null
+        return if (keyResult != null && valueResult != null) {
+            fields[keyResult.first] = valueResult.first
+            valueResult.second
+        } else {
+            -1
+        }
+    }
+
+    private fun readJsonValue(trimmed: String, idx: Int, end: Int): Pair<Any?, Int>? = when {
+        trimmed[idx] == '"' -> readJsonString(trimmed, idx, end)
+        trimmed.startsWith("null", idx) -> null to (idx + NULL_LITERAL_LENGTH)
+        trimmed[idx] == '-' || trimmed[idx].isDigit() -> readJsonLong(trimmed, idx, end)
+        else -> null
+    }
+
+    private fun readJsonLong(trimmed: String, startIdx: Int, end: Int): Pair<Long, Int>? {
+        var idx = startIdx
+        if (trimmed[idx] == '-') idx++
+        while (idx < end && trimmed[idx].isDigit()) idx++
+        val num = trimmed.substring(startIdx, idx).toLongOrNull()
+        return num?.let { it to idx }
     }
 
     private fun escapeJson(value: String): String {
-        val sb = StringBuilder(value.length + 8)
+        val sb = StringBuilder(value.length + ESCAPE_EXTRA_CAPACITY)
         for (ch in value) {
             when (ch) {
                 '\\' -> sb.append("\\\\")
@@ -301,26 +322,35 @@ internal object OfflineMapPartialDownloadStore {
         if (start >= end || s[start] != '"') return null
         val sb = StringBuilder()
         var i = start + 1
-        while (i < end) {
+        var closingIdx = -1
+        var invalid = false
+        while (i < end && closingIdx < 0 && !invalid) {
             val ch = s[i]
-            if (ch == '"') {
-                return sb.toString() to (i + 1)
-            }
-            if (ch == '\\') {
-                i++
-                if (i >= end) return null
-                when (val esc = s[i]) {
-                    '"', '\\', '/' -> sb.append(esc)
-                    'n' -> sb.append('\n')
-                    'r' -> sb.append('\r')
-                    't' -> sb.append('\t')
-                    else -> sb.append(esc)
+            when {
+                ch == '"' -> closingIdx = i + 1
+                ch == '\\' -> {
+                    i++
+                    if (i >= end) {
+                        invalid = true
+                    } else {
+                        sb.append(decodeJsonEscape(s[i]))
+                        i++
+                    }
                 }
-            } else {
-                sb.append(ch)
+                else -> {
+                    sb.append(ch)
+                    i++
+                }
             }
-            i++
         }
-        return null
+        return if (closingIdx >= 0) sb.toString() to closingIdx else null
+    }
+
+    private fun decodeJsonEscape(esc: Char): Char = when (esc) {
+        '"', '\\', '/' -> esc
+        'n' -> '\n'
+        'r' -> '\r'
+        't' -> '\t'
+        else -> esc
     }
 }
