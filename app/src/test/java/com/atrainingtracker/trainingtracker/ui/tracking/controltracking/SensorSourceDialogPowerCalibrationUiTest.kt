@@ -30,7 +30,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -44,6 +44,7 @@ import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationErro
 import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.devices.power.PowerMeterOperationState
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.BikePowerFeatures
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
@@ -257,5 +258,114 @@ class SensorSourceDialogPowerCalibrationUiTest {
             "docs/engineering/walkthroughs/img/ATT-6077_de_dark_quick_cal_card.png"
         )
         assertTrue(out.exists() && out.length() > 0L)
+    }
+
+    @Test
+    @Tst("TST-UI-2813.2")
+    fun sensorSourceDialogPower_unsupportedBlePowerMeter_omitsQuickCalibrationCard() {
+        val zw73 = samplePowerDevice(103L).copy(
+            deviceName = "ZW73-59847",
+            manufacturer = "Sensitivus",
+            powerFeatures = BikePowerFeatures(pedalPowerBalanceSupported = true, crankRevolutionDataSupported = true)
+        )
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+                SensorSourceDialog(
+                    sensorType = SensorType.POWER,
+                    sourceDevice = zw73,
+                    allTelemetry = listOf(
+                        DeviceTelemetry(
+                            deviceId = 103L,
+                            mainValue = SimpleSensorData("195", SensorType.POWER),
+                            allValues = listOf(SimpleSensorData("195", SensorType.POWER))
+                        )
+                    ),
+                    allDevices = listOf(zw73),
+                    onDeviceClick = {},
+                    powerMeterControlSnapshot = PowerMeterControlSnapshot(
+                        deviceId = 103L,
+                        isConnected = true,
+                        offsetCompensationSupported = false
+                    ),
+                    onCalibratePowerMeter = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("sensor_source_power_calibration_card").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("sensor_source_dialog_divider").assertCountEquals(0)
+    }
+
+    @Test
+    @Tst("TST-UI-2813.2")
+    fun sensorSourceDialogPower_unsupportedBlePowerMeterWithNullSnapshot_omitsQuickCalibrationCard() {
+        val zw73 = samplePowerDevice(105L).copy(
+            deviceName = "ZW73-59847",
+            manufacturer = "Sensitivus",
+            powerFeatures = BikePowerFeatures(pedalPowerBalanceSupported = true, crankRevolutionDataSupported = true)
+        )
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+                SensorSourceDialog(
+                    sensorType = SensorType.POWER,
+                    sourceDevice = zw73,
+                    allTelemetry = listOf(
+                        DeviceTelemetry(
+                            deviceId = 105L,
+                            mainValue = SimpleSensorData("195", SensorType.POWER),
+                            allValues = listOf(SimpleSensorData("195", SensorType.POWER))
+                        )
+                    ),
+                    allDevices = listOf(zw73),
+                    onDeviceClick = {},
+                    powerMeterControlSnapshot = null,
+                    onCalibratePowerMeter = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("sensor_source_power_calibration_card").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("sensor_source_dialog_divider").assertCountEquals(0)
+    }
+
+    @Test
+    @Tst("TST-UI-2813.2")
+    fun sensorSourceDialogPower_antPlusPowerMeter_showsQuickCalibrationCardAndDispatches() {
+        var calibratedId: Long? = null
+        val antMeter = samplePowerDevice(104L).copy(
+            protocol = Protocol.ANT_PLUS,
+            deviceName = "ANT+ Power",
+            powerFeatures = null
+        )
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+                SensorSourceDialog(
+                    sensorType = SensorType.POWER,
+                    sourceDevice = antMeter,
+                    allTelemetry = listOf(
+                        DeviceTelemetry(
+                            deviceId = 104L,
+                            mainValue = SimpleSensorData("230", SensorType.POWER),
+                            allValues = listOf(SimpleSensorData("230", SensorType.POWER))
+                        )
+                    ),
+                    allDevices = listOf(antMeter),
+                    onDeviceClick = {},
+                    powerMeterControlSnapshot = PowerMeterControlSnapshot(
+                        deviceId = 104L,
+                        isConnected = true,
+                        offsetCompensationSupported = true
+                    ),
+                    onCalibratePowerMeter = { calibratedId = it },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("sensor_source_power_calibration_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("sensor_source_power_calibrate_button").performClick()
+        assertEquals(104L, calibratedId)
     }
 }

@@ -209,6 +209,75 @@ class BTLEBikePowerControlPointTest {
 
     @Test
     @Tst("TST-CON-084.2")
+    fun controller_capsNullAndUnsupportedFeatures_neverOptimisticallyEnableOffsetCalibration() {
+        val written = mutableListOf<Pair<Long, ByteArray>>()
+        val controller = BleCyclingPowerControlPointController(
+            deviceId = 8L,
+            writeCommand = { id, payload -> written += id to payload },
+            timeoutScheduler = FakeTimeoutScheduler(),
+            clockMs = { 20_000L }
+        )
+
+        // Before 0x2A65 read (caps == null), neither service config nor CCCD readiness enables calibration.
+        controller.onServiceConfigured(hasControlPoint = true, enablingCccd = true)
+        assertFalse(controller.getSnapshot().offsetCompensationSupported)
+
+        controller.onCccdWriteResult(true)
+        assertFalse(controller.getSnapshot().offsetCompensationSupported)
+
+        var nullCapsErr: PowerMeterCalibrationError? = null
+        controller.requestManualZeroOffset(object : PowerMeterCalibrationCallback {
+            override fun onCalibrationSuccess(offsetValue: Int?) {}
+            override fun onCalibrationFailure(error: PowerMeterCalibrationError) { nullCapsErr = error }
+        })
+        assertEquals(PowerMeterCalibrationError.UNSUPPORTED, nullCapsErr)
+        assertTrue(written.isEmpty())
+
+        // ZW73-59847-like 0x2A65 flags: Power Balance (Bit 0) + Crank Rev (Bit 3), NO Bit 9 / NO Bit 19.
+        val unsupportedCaps = BleCyclingPowerControlPointCodec.decodeFeatureFlags(byteArrayOf(0x09, 0x00, 0x00, 0x00))!!
+        controller.onFeaturesRead(unsupportedCaps)
+        assertFalse(controller.getSnapshot().offsetCompensationSupported)
+        assertEquals(CrankLengthSupport.UNSUPPORTED, controller.getSnapshot().crankLengthSupport)
+
+        var unsupportedErr: PowerMeterCalibrationError? = null
+        controller.requestManualZeroOffset(object : PowerMeterCalibrationCallback {
+            override fun onCalibrationSuccess(offsetValue: Int?) {}
+            override fun onCalibrationFailure(error: PowerMeterCalibrationError) { unsupportedErr = error }
+        })
+        assertEquals(PowerMeterCalibrationError.UNSUPPORTED, unsupportedErr)
+        assertTrue(written.isEmpty())
+
+        // Compliant BLE with Bit 9 (OFFSET_COMPENSATION) enables 0x0C calibration.
+        val bit9Caps = BleCyclingPowerControlPointCodec.decodeFeatureFlags(byteArrayOf(0x00, 0x02, 0x00, 0x00))!!
+        controller.onFeaturesRead(bit9Caps)
+        assertTrue(controller.getSnapshot().offsetCompensationSupported)
+
+        var bit9Offset: Int? = null
+        controller.requestManualZeroOffset(object : PowerMeterCalibrationCallback {
+            override fun onCalibrationSuccess(offsetValue: Int?) { bit9Offset = offsetValue }
+            override fun onCalibrationFailure(error: PowerMeterCalibrationError) {}
+        })
+        assertArrayEquals(byteArrayOf(0x0C), written.last().second)
+        controller.onIndicationReceived(byteArrayOf(0x20, 0x0C, 0x01, 0x0A, 0x00))
+        assertEquals(10, bit9Offset)
+
+        // Compliant BLE with Bit 19 (ENHANCED_OFFSET_COMPENSATION) only enables 0x10 calibration.
+        val bit19Caps = BleCyclingPowerControlPointCodec.decodeFeatureFlags(byteArrayOf(0x00, 0x00, 0x08, 0x00))!!
+        controller.onFeaturesRead(bit19Caps)
+        assertTrue(controller.getSnapshot().offsetCompensationSupported)
+
+        var bit19Offset: Int? = null
+        controller.requestManualZeroOffset(object : PowerMeterCalibrationCallback {
+            override fun onCalibrationSuccess(offsetValue: Int?) { bit19Offset = offsetValue }
+            override fun onCalibrationFailure(error: PowerMeterCalibrationError) {}
+        })
+        assertArrayEquals(byteArrayOf(0x10), written.last().second)
+        controller.onIndicationReceived(byteArrayOf(0x20, 0x10, 0x01, 0xF6.toByte(), 0xFF.toByte()))
+        assertEquals(-10, bit19Offset)
+    }
+
+    @Test
+    @Tst("TST-CON-084.2")
     fun btleDevice_syncWriteFailureFailsImmediatelyWithout15sHang_andCccdEnablesIndications() {
         val ctx = RuntimeEnvironment.getApplication()
         shadowOf(ctx).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
@@ -243,6 +312,15 @@ class BTLEBikePowerControlPointTest {
         // Complete 0x2A66 CCCD enablement (Binder-thread style callback dispatched onto mHandler)
         device.onDescriptorWriteCompleted(gatt, cpCccd, BluetoothGatt.GATT_SUCCESS)
         shadowOf(Looper.getMainLooper()).idle()
+
+        // Before 0x2A65 confirms Bit 9 or Bit 19, calibration must NOT be optimistically enabled (ATT-10992).
+        assertFalse(device.getControlSnapshot().offsetCompensationSupported)
+
+        // Deliver 0x2A65 Feature flags confirming Bit 9 (OFFSET_COMPENSATION)
+        every { featChar.value } returns byteArrayOf(0x00, 0x02, 0x00, 0x00)
+        device.onOtherCharacteristicUpdate(gatt, featChar)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(device.getControlSnapshot().offsetCompensationSupported)
 
         // Drain initial queued read/descriptor ops
         while (device.isGattOperationPendingForTesting) {

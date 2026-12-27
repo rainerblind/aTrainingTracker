@@ -97,10 +97,12 @@ internal fun formatCrankLengthMm(mm: Double, locale: Locale = Locale.getDefault(
 
 /**
  * Material 3 Zero-Offset Calibration & Conditional Crank Length section for `DeviceType.BIKE_POWER`
- * inside `EditDeviceDialog` (`REQ-UI-2813.1`, `REQ-UI-2813.3`).
+ * inside `EditDeviceDialog` (`REQ-UI-2813.1`, `REQ-UI-2813.3`, `ATT-10992`).
  *
- * Gracefully hides all crank-length controls unless [snapshot] affirmatively reports
- * [CrankLengthSupport.SUPPORTED] (e.g. hidden on spider power meters such as Team Zwatt Zpider).
+ * Gracefully hides zero-offset calibration unless [snapshot] affirmatively reports
+ * `offsetCompensationSupported == true`, hides all crank-length controls unless [snapshot]
+ * affirmatively reports [CrankLengthSupport.SUPPORTED] (e.g. hidden on spider power meters such
+ * as Team Zwatt Zpider), and omits the entire card when neither capability is supported.
  */
 @Composable
 fun PowerMeterCalibrationSection(
@@ -112,12 +114,16 @@ fun PowerMeterCalibrationSection(
     modifier: Modifier = Modifier,
     protocol: Protocol = Protocol.BLUETOOTH_LE
 ) {
+    val showZeroOffset = snapshot.offsetCompensationSupported
+    val showCrankLength = snapshot.crankLengthSupport == CrankLengthSupport.SUPPORTED
+    if (!showZeroOffset && !showCrankLength) return
+
     val opState = snapshot.operationState
     val isCalibrating = opState is PowerMeterOperationState.Calibrating
     val isApplyingCrank = opState is PowerMeterOperationState.ApplyingCrankLength
     val isBusy = isCalibrating || isApplyingCrank || opState is PowerMeterOperationState.ReadingCrankLength
     val effectiveConnected = isConnected && snapshot.isConnected
-    val canCalibrate = effectiveConnected && !isBusy && snapshot.offsetCompensationSupported
+    val canCalibrate = effectiveConnected && !isBusy && showZeroOffset
     val maxCrankLengthMm = DevicesDatabaseMigrationV20Helper.maxCrankLengthMmFor(protocol)
 
     Card(
@@ -135,25 +141,24 @@ fun PowerMeterCalibrationSection(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            PowerMeterCalibrationHeader(autoZeroState = snapshot.autoZeroState)
-            PowerMeterCalibrateButton(
-                isCalibrating = isCalibrating,
-                enabled = canCalibrate,
-                buttonTag = "power_meter_calibrate_button",
-                spinnerTag = "power_meter_calibrating_spinner",
-                onClick = onCalibrateClick
-            )
-            if (!effectiveConnected) {
-                Text(
-                    text = stringResource(R.string.power_meter_calibration_connect_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("power_meter_connect_hint")
+            if (showZeroOffset) {
+                PowerMeterCalibrationHeader(autoZeroState = snapshot.autoZeroState)
+                PowerMeterCalibrateButton(
+                    isCalibrating = isCalibrating,
+                    enabled = canCalibrate,
+                    buttonTag = "power_meter_calibrate_button",
+                    spinnerTag = "power_meter_calibrating_spinner",
+                    onClick = onCalibrateClick
                 )
             }
+            if (!effectiveConnected) {
+                PowerMeterConnectHint()
+            }
             PowerMeterStatusBanner(opState = opState, maxCrankLengthMm = maxCrankLengthMm)
-            if (snapshot.crankLengthSupport == CrankLengthSupport.SUPPORTED) {
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            if (showCrankLength) {
+                if (showZeroOffset) {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                }
                 CrankLengthControlBlock(
                     effectiveConnected = effectiveConnected,
                     isBusy = isBusy,
@@ -166,6 +171,16 @@ fun PowerMeterCalibrationSection(
             }
         }
     }
+}
+
+@Composable
+private fun PowerMeterConnectHint() {
+    Text(
+        text = stringResource(R.string.power_meter_calibration_connect_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("power_meter_connect_hint")
+    )
 }
 
 @Composable
@@ -576,6 +591,27 @@ private fun PowerMeterCalibrationSectionAmoledPreview() {
                 operationState = PowerMeterOperationState.Calibrating
             ),
             persistedCrankLengthMm = 175.0,
+            onCalibrateClick = {},
+            onApplyCrankLength = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "Crank-Length Only — Light", showBackground = true)
+@Composable
+private fun PowerMeterCalibrationSectionCrankOnlyPreview() {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+        PowerMeterCalibrationSection(
+            isConnected = true,
+            snapshot = PowerMeterControlSnapshot(
+                deviceId = 4L,
+                isConnected = true,
+                offsetCompensationSupported = false,
+                crankLengthSupport = CrankLengthSupport.SUPPORTED,
+                hardwareCrankLengthMm = 170.0
+            ),
+            persistedCrankLengthMm = 170.0,
             onCalibrateClick = {},
             onApplyCrankLength = {},
             modifier = Modifier.padding(16.dp)
