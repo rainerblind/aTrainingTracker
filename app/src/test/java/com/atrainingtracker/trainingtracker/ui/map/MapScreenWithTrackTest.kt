@@ -214,7 +214,7 @@ class MapScreenWithTrackTest {
     }
 
     @Test
-    @Tst("TST-UI-2824.2")
+    @Tst("TST-UI-2824.2", "TST-MAP-066")
     fun testMapScreenWithTrack_climbsLayerAndClimbDetailSheetIntegration() {
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.getUnit() } returns MyUnits.METRIC

@@ -68,7 +68,7 @@ class MapBehaviorsTest {
     }
 
     @Test
-    @Tst("TST-UI-2824.2")
+    @Tst("TST-UI-2824.2", "TST-MAP-062")
     fun testMapBoundsController_ignoresNullIslandAndFitsExplicitBoundsViaMoveAndAnimate() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         mockkStatic(CameraUpdateFactory::class)
