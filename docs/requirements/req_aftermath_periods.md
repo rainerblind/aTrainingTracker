@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.144  
+**Version**: 1.0.146  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 96
+**Total Requirements**: 97
 
 ---
 
@@ -1190,6 +1190,25 @@
 
 ---
 
+### REQ-HRV-060: Morning HRV Coroutine Cancellation Hygiene, Lossless Wellness Merge, Bounded Incremental Beat Processing, Non-Fabricating History Edit & Wellness `Injured` Tag Chart Parity (`ATT-10264`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) — refines `SYSREQ-TRK-012` (Morning HRV concurrency, persistence integrity, pure-JVM DSP efficiency, and wellness chart completeness; non-medical sports & wellness boundary per `DOC-PRO-MEDTECH` Class B)
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-060`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `RrArtifactFilter.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvSleepCoordinator.kt`, `MorningHrvContextTagCoordinator.kt`, `MorningHrvWellnessPersistenceHelper.kt`, `MorningHrvExtensionCoordinator.kt`, `MorningHrvHistoryEditDialog.kt`, `MorningWellnessTrendModel.kt`, `MorningWellnessTrendChart.kt`, `MorningWellnessTrendCard.kt`, `Color.kt`
+- **Localization Parity**: `N/A - 0 new string keys (reuses existing 9/9 localized morning_hrv_tag_injured, morning_hrv_error_no_rr, morning_hrv_extension_aborted_dropout; removes hardcoded English errorMessage fallbacks)`
+- **Rationale**: Remediates Dual-Vendor Code Review `ATT-10177` Critical Findings `G-04`, `G-05`, and `G-06` across Morning HRV concurrency, in-place wellness persistence, BLE beat ingestion, retroactive history editing, and Wellness chart `Injured` tag visibility (`ATT-10264`).
+- **Description**:
+  1. *Coroutine Cancellation Propagation, Service Unbind & Transient Carry-Over Recovery (`REQ-HRV-060.1`)*: Morning HRV orchestration SHALL propagate coroutine cancellation across all asynchronous sleep, Health Connect, and context-tag operations without swallowing cancellation, release its sensor-service binding on lifecycle clearance, and keep prior-day carry-over retryable rather than permanently latched whenever a lookup fails or is cancelled.
+  2. *Lossless Disabled-Column Merge, Physiological RR Bounds, Bounded Incremental Causal Filtering & Localized Error Reporting (`REQ-HRV-060.2`)*: Morning HRV persistence and live beat ingestion SHALL preserve previously stored disabled wellness columns during in-place row merges, reject non-finite or out-of-range RR intervals (`< 250 ms` or `> 2500 ms`) prior to BPM and SDNN computation, evaluate live causal artifact status in bounded per-beat work inside the pure-JVM DSP layer without per-beat full-buffer copies or full-series re-filtering, and emit error states strictly via localized string resource IDs without hardcoded English fallback literals.
+  3. *Non-Fabricating History Backfill, Stable Edit Drafts, Verbatim Unknown-Tag Preservation & Locale-Safe Formatting (`REQ-HRV-060.3`)*: The Morning HRV history editor SHALL track explicitly modified wellness dimensions so saving an edit on an HRV-only or partially populated entry never fabricates untouched sleep or subjective rating values, retain unsaved edits across live configuration updates, preserve non-canonical context tags verbatim with any structured suffixes intact, and format biometric readouts using the active Compose configuration locale.
+  4. *First-Class `Injured` Tag Chart & Legend Parity (`REQ-HRV-060.4`)*: The Morning Wellness trend model, Canvas chart, and legend SHALL project and render the `Injured` structured context tag with a distinct centralized Light/Dark/AMOLED theme token, dedicated chart glyph and compact-mode dot layout, and localized legend entry across all 9 supported languages without clipping or mid-word wrapping.
+- **Invariants**: `0` DB schema migrations (`HrvReadiness.db` v4 unchanged); `REQ-HRV-055.2` `DURATION_SLIDER` bedtime/wake nulling preserved when sleep is enabled; pure-JVM `android.*`-free DSP segregation in `RrArtifactFilter.kt` (`DOC-PRO-MEDTECH` §3.2); strictly non-medical sports & wellness copy (`0` CE/EU MDR/FDA/"medical-grade"/diagnostic claims).
+
+---
+
 ## 6. Post-Workout & Live HRV, DFA alpha 1 Thresholds & Autonomic Durability
 *Lossless RR interval persistence, post-workout centered HRV & beat-artifact recomputation, DFA alpha 1 / rMSSD graphs, HRVT1/HRVT2 estimation & zone anchoring, autonomic durability drift, and per-device / optical workout HRV isolation.*
 
@@ -1730,3 +1749,5 @@
 | `1.0.142` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Promoted `REQ-SPT-010` (`.1`–`.3`, symmetric with `TST-SPT-014` `v1.0.152`) to `[Verified]` following `190/190` targeted unit, Robolectric Canvas/SQLite, Compose UI, `TranslationParityTest`, and `ArchitectureConformanceContractTest` PASS across `25` suites (`:app:detekt` `0` issues, `0` Kotlin warnings on modified files, `0` `catch (_: Throwable)` in `ui/sportingjourney/`, all 26 LoC budgets PASS), `5` `Rule 8.5` Share Sheet PNGs (Light/Dark/AMOLED Error + `de`/`pl` `130%` `360.dp`) + `2` live `emulator-5554` PNGs (`3,106` workouts, filter toggles, Share Sheet Dark/Light switches, `CRASH_LOG=0`) inspected via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10269/`). |
 | `1.0.143` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Added `[Planned]` `REQ-SPT-011` (`.1`–`.3`, `ATT-10176` `G-06`..`G-08`) for standalone `RaceResults` badge parity & shared `evaluateRacePlacement`, Canvas `coerceIn` empty-range safety, `.isFinite()` math/NaN guards, Power-vs-Speed EF cohort preservation/switcher under `ALL`, reactive `SP_UNITS` observation, canonical `SpeedFormatter`/`PaceFormatter`/`DistanceFormatter` routing, `PhysiologyTrendCanvas` `pointerInput(Unit)` + `rememberUpdatedState`, and `ExplorerRitualGemCard` `0..100` clamping. |
 | `1.0.144` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Promoted `REQ-SPT-011` (`.1`–`.3`, symmetric with `TST-SPT-015` `v1.0.154`) to `[Verified]` following `211/211` targeted unit, Robolectric SQLite/Canvas, Compose UI, formatter, `TranslationParityTest`, and `ArchitectureConformanceContractTest` PASS across `28` suites (`:app:detekt` `0` issues, `check_static_analysis_baselines.py` PASS, `0` new Kotlin warnings, 9/9 locales, all 19 LoC budgets PASS), `5` `Rule 8.5` Compose PNGs (Light/Dark/AMOLED + `de`/`pl` `360.dp @ 130%` + compact-height charts) + `2` live `emulator-5554` PNGs (`3,107` workouts, `APP_PID=31495`, `CRASH_LINES=0`) audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10270/`). |
+| `1.0.145` | 2026-12-27 | Lane 2 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Added `[Planned]` `REQ-HRV-060` (`.1`–`.4`, Derived SW-only refining `SYSREQ-TRK-012`, `REQ-HRV-040.4`, `REQ-HRV-041.5`, `REQ-HRV-056.4`, `REQ-PER-032.4`; IEC 62304 Class B per `DOC-PRO-MEDTECH`) for Morning HRV coroutine cancellation & retryable carry-over hygiene, lossless disabled-column merge, physiological RR-to-BPM/SDNN bounds, pure-JVM O(1) incremental live causal filtering, resource-only errors, non-fabricating history edit & verbatim unknown tags, and first-class Wellness chart `Injured` tag/legend parity. |
+| `1.0.146` | 2026-12-27 | Lane 1 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Promoted `REQ-HRV-060` (`.1`–`.4`, symmetric with `TST-HRV-060` `v1.0.156`) to `[Verified]` following `164/164` targeted unit, Robolectric Compose UI, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` PASS across `12` suites (`0` fail, `0` skip, `:app:detekt` `0` issues, `0` Kotlin warnings on modified files, all 11 LoC budgets PASS), `4` `Rule 8.5` PNGs (`en`/`de`/`pl`, Light/AMOLED, `<= 720px` & `<= 250 KB`) audited via `read_file`, live `emulator-5554` verification (`APP_PID=18473`, `CRASH_COUNT=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10264/`). |

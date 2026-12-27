@@ -80,6 +80,10 @@ private const val SLEEP_TICK_STEP = 4
 private const val ALCOHOL_ROW_HEIGHT_DP = 18f
 private const val TAG_ROW_GAP_DP = 4f
 private const val HALF = 0.5f
+private const val TAG_KIND_SICK = 0
+private const val TAG_KIND_INJURED = 1
+private const val TAG_KIND_TRAVEL = 2
+private const val TAG_KIND_REST = 3
 
 private data class WellnessPlotLayout(
     val leftPad: Float,
@@ -686,21 +690,17 @@ private fun DrawScope.drawContextIcons(
     palette: TTColor.WellnessChartPalette
 ) {
     val activeTags = buildList {
-        if (day.hasSick) add(0 to palette.tagSick)
-        if (day.hasTravel) add(1 to palette.tagTravel)
-        if (day.hasRest) add(2 to palette.tagRest)
+        if (day.hasSick) add(TAG_KIND_SICK to palette.tagSick)
+        if (day.hasInjured) add(TAG_KIND_INJURED to palette.tagInjured)
+        if (day.hasTravel) add(TAG_KIND_TRAVEL to palette.tagTravel)
+        if (day.hasRest) add(TAG_KIND_REST to palette.tagRest)
     }
     if (activeTags.isEmpty()) return
 
     val rowHeight = (rowBottom - rowTop).coerceAtLeast(6.dp.toPx())
     val midY = rowTop + rowHeight * HALF
     if (isCompact) {
-        val dotRadius = 2.dp.toPx()
-        val pitch = (rowHeight / 3f).coerceAtLeast(4.5.dp.toPx())
-        val startY = midY - (activeTags.size - 1) * pitch * HALF
-        activeTags.forEachIndexed { idx, (_, color) ->
-            drawCircle(color = color, radius = dotRadius, center = Offset(cx, startY + idx * pitch))
-        }
+        drawCompactTagDots(activeTags, cx, slotW, midY, rowHeight)
     } else {
         val glyphSize = (slotW / activeTags.size.coerceAtLeast(1) * 0.72f).coerceIn(6.dp.toPx(), 10.dp.toPx())
         val spacing = (glyphSize + 2.dp.toPx()).coerceAtMost(slotW / activeTags.size)
@@ -711,15 +711,64 @@ private fun DrawScope.drawContextIcons(
     }
 }
 
+private fun DrawScope.drawCompactTagDots(
+    activeTags: List<Pair<Int, Color>>,
+    cx: Float,
+    slotW: Float,
+    midY: Float,
+    rowHeight: Float
+) {
+    if (activeTags.size <= 3) {
+        val dotRadius = 2.dp.toPx()
+        val pitch = (rowHeight / 3f).coerceAtLeast(4.5.dp.toPx())
+        val startY = midY - (activeTags.size - 1) * pitch * HALF
+        activeTags.forEachIndexed { idx, (_, color) ->
+            drawCircle(color = color, radius = dotRadius, center = Offset(cx, startY + idx * pitch))
+        }
+    } else {
+        val dotRadius = 1.7.dp.toPx()
+        val colOffset = (slotW * 0.24f).coerceIn(2.2.dp.toPx(), 3.2.dp.toPx())
+        val rowOffset = (rowHeight * 0.25f).coerceIn(2.4.dp.toPx(), 4.dp.toPx())
+        val positions = listOf(
+            Offset(cx - colOffset, midY - rowOffset),
+            Offset(cx + colOffset, midY - rowOffset),
+            Offset(cx - colOffset, midY + rowOffset),
+            Offset(cx + colOffset, midY + rowOffset)
+        )
+        activeTags.forEachIndexed { idx, (_, color) ->
+            drawCircle(color = color, radius = dotRadius, center = positions[idx])
+        }
+    }
+}
+
 private fun DrawScope.drawTagGlyph(kind: Int, center: Offset, size: Float, color: Color) {
     val r = size * HALF
     when (kind) {
-        0 -> {
+        TAG_KIND_SICK -> {
             val stroke = (size * 0.28f).coerceAtLeast(1.4.dp.toPx())
             drawLine(color, Offset(center.x - r, center.y), Offset(center.x + r, center.y), stroke, StrokeCap.Round)
             drawLine(color, Offset(center.x, center.y - r), Offset(center.x, center.y + r), stroke, StrokeCap.Round)
         }
-        1 -> {
+        TAG_KIND_INJURED -> {
+            val diag = r * 0.78f
+            val bandStroke = (size * 0.34f).coerceAtLeast(1.8.dp.toPx())
+            val crossStroke = (size * 0.20f).coerceAtLeast(1.1.dp.toPx())
+            drawLine(
+                color = color,
+                start = Offset(center.x - diag, center.y + diag),
+                end = Offset(center.x + diag, center.y - diag),
+                strokeWidth = bandStroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = color,
+                start = Offset(center.x - diag * 0.55f, center.y - diag * 0.55f),
+                end = Offset(center.x + diag * 0.55f, center.y + diag * 0.55f),
+                strokeWidth = crossStroke,
+                cap = StrokeCap.Round
+            )
+        }
+        TAG_KIND_TRAVEL -> {
             val path = Path().apply {
                 moveTo(center.x + r, center.y)
                 lineTo(center.x - r, center.y - r * 0.85f)

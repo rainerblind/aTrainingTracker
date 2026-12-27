@@ -342,4 +342,68 @@ class MorningHrvStructuredTagsViewModelTest {
         advanceUntilIdle()
         assertEquals(yesterdaySick, vm.uiState.value.effectiveSickDetails)
     }
+
+    @Test
+    @Tst("TST-HRV-060.1")
+    fun testCarryOverLookupTransientErrorAndCancellation_doNotLatchEmptyOrWedgeAndAllowRetry_TST_HRV_060_1() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val yesterday = LocalDate.of(2026, 12, 2)
+        val today = LocalDate.of(2026, 12, 3)
+        val expectedInjured = StructuredHrvTagDetails(
+            severity = HrvContextTagCodec.SEVERITY_MODERATE,
+            detailKeys = setOf(HrvContextTagCodec.REGION_KNEE),
+            note = "runner knee"
+        )
+        val yesterdayEntry = HrvReadinessEntry(
+            id = 77L,
+            timestampMs = 1_764_650_000_000L,
+            dateIso = yesterday.toString(),
+            timezoneId = "Europe/Berlin",
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true,
+            contextTags = HrvContextTagCodec.encode(
+                selectedTags = setOf(HrvContextTagCodec.TAG_INJURED),
+                injuredDetails = expectedInjured
+            )
+        )
+
+        val mockRepo = io.mockk.mockk<HrvReadinessRepository>(relaxed = true)
+        var attempts = 0
+        io.mockk.coEvery { mockRepo.getAllEntries() } coAnswers {
+            attempts++
+            when (attempts) {
+                1 -> throw IllegalStateException("transient sqlite busy")
+                2 -> throw kotlinx.coroutines.CancellationException("cancelled retry")
+                else -> listOf(yesterdayEntry)
+            }
+        }
+
+        val uiState = kotlinx.coroutines.flow.MutableStateFlow(MorningHrvUiState())
+        val coordinator = MorningHrvContextTagCoordinator(
+            uiState = uiState,
+            hrvReadinessRepository = mockRepo,
+            localDateProvider = { today }
+        )
+
+        // Attempt 1: transient exception -> must clear loading flag and NOT latch loaded=true
+        coordinator.launchPriorEntryPreload(this, dispatcher)
+        advanceUntilIdle()
+        assertEquals(1, attempts)
+
+        // Attempt 2: toggle triggers retry which throws CancellationException -> must clear loading flag in finally
+        coordinator.toggleContextTag(HrvContextTagCodec.TAG_INJURED, this, dispatcher)
+        advanceUntilIdle()
+        assertEquals(2, attempts)
+        assertEquals(
+            StructuredHrvTagDetails(severity = HrvContextTagCodec.SEVERITY_MILD),
+            uiState.value.effectiveInjuredDetails
+        )
+
+        // Attempt 3: toggling off and back on retries cleanly and hydrates yesterday's Injured details!
+        coordinator.toggleContextTag(HrvContextTagCodec.TAG_INJURED, this, dispatcher)
+        coordinator.toggleContextTag(HrvContextTagCodec.TAG_INJURED, this, dispatcher)
+        advanceUntilIdle()
+        assertEquals(3, attempts)
+        assertEquals(expectedInjured, uiState.value.effectiveInjuredDetails)
+    }
 }

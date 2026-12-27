@@ -295,4 +295,58 @@ class MorningWellnessTrendProjectorTest {
         assertEquals(1, projectedSore.morningEnergy1To5)
         assertEquals(1, projectedSore.muscleFeel1To5)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-060.4")
+    fun `structured Injured tag projects hasInjured and hasAnyContextTag including Injured-only days (TST-HRV-060_4)`() {
+        val injuredOnly = pureWellnessEntry(
+            id = 201L,
+            date = endDate.minusDays(1),
+            sleepMin = null,
+            bedMin = null,
+            wakeMin = null,
+            sleepQual = null,
+            energy = null,
+            soreness = null,
+            contextTags = "Injured:s=2;d=knee;n=stairs"
+        )
+        val allFourTags = pureWellnessEntry(
+            id = 202L,
+            date = endDate,
+            contextTags = "Alcohol:2,Sick:s=1;d=fatigue,Injured:s=3;d=calf,Travel,Rest"
+        )
+
+        val series = MorningWellnessTrendProjector.buildSeries(
+            entries = listOf(injuredOnly, allFourTags),
+            timeRange = WellnessTimeRange.DAYS_7,
+            visibility = allEnabled,
+            endDate = endDate
+        )
+
+        val dayInjuredOnly = series.days[5]
+        assertTrue(dayInjuredOnly.hasData)
+        assertTrue("Injured-only day must set hasInjured=true", dayInjuredOnly.hasInjured)
+        assertTrue("Injured-only day must set hasAnyContextTag=true", dayInjuredOnly.hasAnyContextTag)
+        assertFalse(dayInjuredOnly.hasSick)
+        assertFalse(dayInjuredOnly.hasTravel)
+        assertFalse(dayInjuredOnly.hasRest)
+
+        val dayAllFour = series.days[6]
+        assertTrue(dayAllFour.hasAlcohol)
+        assertTrue(dayAllFour.hasSick)
+        assertTrue(dayAllFour.hasInjured)
+        assertTrue(dayAllFour.hasTravel)
+        assertTrue(dayAllFour.hasRest)
+
+        // When context tags are disabled in visibility config, hasInjured must be filtered out
+        val tagsHidden = allEnabled.copy(showContextTags = false)
+        val filteredSeries = MorningWellnessTrendProjector.buildSeries(
+            entries = listOf(allFourTags),
+            timeRange = WellnessTimeRange.DAYS_7,
+            visibility = tagsHidden,
+            endDate = endDate
+        )
+        assertFalse(filteredSeries.days[6].hasInjured)
+        assertFalse(filteredSeries.days[6].hasAnyContextTag)
+    }
 }

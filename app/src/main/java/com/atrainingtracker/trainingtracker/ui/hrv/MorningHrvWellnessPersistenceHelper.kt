@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.hrv
 
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
+import com.atrainingtracker.banalservice.devices.RrBeatNormalization
 import com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityAnalyzer
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult
@@ -98,10 +99,7 @@ internal class MorningHrvWellnessPersistenceHelper(
         val lnRmssd = if (rmssdMs > 0.0) ln(rmssdMs) else 0.0
         val hrvScore100 = (HRV_SCORE_SCALE * lnRmssd).coerceIn(0.0, HRV_SCORE_MAX)
         val sdnnMs = computeSampleSdnn(filteredBeats)
-        val normalRrs = filteredBeats.filter { !it.isArtifact }.map { it.rawRrMs }
-        val hrSourceRrs = normalRrs.ifEmpty { filteredBeats.map { it.rawRrMs } }
-        val meanRr = if (hrSourceRrs.isNotEmpty()) hrSourceRrs.average() else DEFAULT_MEAN_RR_MS
-        val restingHrBpm = if (meanRr > 0.0) (MS_PER_MINUTE / meanRr).roundToInt() else DEFAULT_RESTING_HR_BPM
+        val restingHrBpm = computeRestingHrBpm(beats, filteredBeats)
         val dateIso = localDateProvider().toString()
         val qualityResult = HrvSignalQualityAnalyzer.analyzeBeats(
             beats = filteredBeats,
@@ -143,12 +141,33 @@ internal class MorningHrvWellnessPersistenceHelper(
         private const val MS_PER_MINUTE = 60000.0
         private const val DEFAULT_RESTING_HR_BPM = 60
 
+        private fun computeRestingHrBpm(beats: List<RrBeatEvent>, filteredBeats: List<FilteredRrBeat>): Int {
+            val normalRrs = filteredBeats.asSequence()
+                .filter { !it.isArtifact }
+                .map { it.rawRrMs }
+                .filter { !RrBeatNormalization.isOutOfPhysiologicalRange(it) }
+                .toList()
+            val hrSourceRrs = normalRrs.ifEmpty {
+                beats.map { it.rrMs }.filter { !RrBeatNormalization.isOutOfPhysiologicalRange(it) }
+            }
+            val meanRr = if (hrSourceRrs.isNotEmpty()) hrSourceRrs.average() else DEFAULT_MEAN_RR_MS
+            return if (!RrBeatNormalization.isOutOfPhysiologicalRange(meanRr)) {
+                (MS_PER_MINUTE / meanRr).roundToInt()
+            } else {
+                DEFAULT_RESTING_HR_BPM
+            }
+        }
+
         fun computeSampleSdnn(beats: List<FilteredRrBeat>): Double? {
-            val normalRrs = beats.filter { !it.isArtifact }.map { it.rawRrMs }
+            val normalRrs = beats.asSequence()
+                .filter { !it.isArtifact }
+                .map { it.rawRrMs }
+                .filter { !RrBeatNormalization.isOutOfPhysiologicalRange(it) }
+                .toList()
             if (normalRrs.size < 2) return null
             val mean = normalRrs.average()
             val sumSquaredDiffs = normalRrs.sumOf { (it - mean) * (it - mean) }
-            return sqrt(sumSquaredDiffs / (normalRrs.size - 1).toDouble())
+            return sqrt(sumSquaredDiffs / (normalRrs.size - 1).toDouble()).takeIf { it.isFinite() }
         }
     }
 
@@ -250,30 +269,38 @@ internal class MorningHrvWellnessPersistenceHelper(
         target: HrvReadinessEntry,
         state: MorningHrvUiState
     ): HrvReadinessEntry {
-        val tagsString = if (state.enableContextTags && state.selectedContextTags.isNotEmpty()) {
-            HrvContextTagCodec.encode(
-                selectedTags = state.selectedContextTags,
-                alcoholPortions = state.effectiveAlcoholPortions,
-                injuredDetails = state.effectiveInjuredDetails,
-                sickDetails = state.effectiveSickDetails
-            )
+        val tagsString = if (state.enableContextTags) {
+            if (state.selectedContextTags.isNotEmpty()) {
+                HrvContextTagCodec.encode(
+                    selectedTags = state.selectedContextTags,
+                    alcoholPortions = state.effectiveAlcoholPortions,
+                    injuredDetails = state.effectiveInjuredDetails,
+                    sickDetails = state.effectiveSickDetails
+                )
+            } else {
+                null
+            }
         } else {
-            null
+            target.contextTags
         }
-        val persistBedtimeWake = state.enableSleepDurationAndQuality &&
-            state.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE
-        val bedtime = if (persistBedtimeWake) SleepScheduleMath.normalizeMinutes(state.sleepBedtimeMinutes) else null
-        val wake = if (persistBedtimeWake) SleepScheduleMath.normalizeMinutes(state.sleepWakeMinutes) else null
+        val (bedtime, wake) = when {
+            !state.enableSleepDurationAndQuality -> target.sleepBedtimeMin to target.sleepWakeMin
+            state.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE ->
+                SleepScheduleMath.normalizeMinutes(state.sleepBedtimeMinutes) to
+                    SleepScheduleMath.normalizeMinutes(state.sleepWakeMinutes)
+            else -> null to null
+        }
+        val sleepOn = state.enableSleepDurationAndQuality
         return target.copy(
-            sleepDurationMin = if (state.enableSleepDurationAndQuality) state.sleepDurationMinutes else null,
-            sleepQuality1To5 = if (state.enableSleepDurationAndQuality) state.sleepQuality1To5 else null,
+            sleepDurationMin = if (sleepOn) state.sleepDurationMinutes else target.sleepDurationMin,
+            sleepQuality1To5 = if (sleepOn) state.sleepQuality1To5 else target.sleepQuality1To5,
             sleepBedtimeMin = bedtime,
             sleepWakeMin = wake,
-            morningEnergy1To5 = if (state.enableMorningEnergy) state.morningEnergy1To5 else null,
+            morningEnergy1To5 = if (state.enableMorningEnergy) state.morningEnergy1To5 else target.morningEnergy1To5,
             muscleSoreness1To5 = if (state.enableMuscleSoreness) {
                 HrvReadinessEntry.muscleFeelToSoreness(state.muscleFeel1To5)
             } else {
-                null
+                target.muscleSoreness1To5
             },
             contextTags = tagsString
         )
