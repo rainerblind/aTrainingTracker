@@ -10,96 +10,128 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.app.Application
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit and contract tests verifying Y-axis intermediate elevation grid label clearance
- * and dynamic right alignment in [ElevationProfile] (REQ-UI-494.1, REQ-UI-494.2, TST-UI-494.1, TST-UI-494.2).
+ * Unit and behavioral Compose UI tests verifying Y-axis intermediate elevation grid label clearance,
+ * altitude step sizing, and rendering stability in [ElevationProfile]
+ * (REQ-UI-494.1, REQ-UI-494.2, REQ-UI-2823.1, TST-UI-494.1, TST-UI-494.2, TST-UI-2823.1).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class ElevationProfileClearanceContractTest {
 
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
     @Test
+    @Tst("TST-UI-494.1", "TST-UI-2823.1")
     fun testShouldRenderYTickLabel_suppressesBottomCollision() {
-        val canvasHeight = 100f
-        val maxLabelBaselineY = 20f
-        val textSize = 24f
-        // 400m intermediate tick scenario: y = 75f, labelBaselineY = 85f, distance to height = 15f < 32.4f (24 * 1.35)
-        val yNearBottom = 75f
         val shouldRender = ElevationProfileZoomMath.shouldRenderYTickLabel(
-            y = yNearBottom,
-            canvasHeight = canvasHeight,
-            maxLabelBaselineY = maxLabelBaselineY,
+            y = 75f,
+            canvasHeight = 100f,
+            maxLabelBaselineY = 20f,
             lastY = -1000f,
-            textSize = textSize
+            textSize = 24f
         )
         assertFalse("Tick label whose baseline falls within clearance of bottom label must be suppressed", shouldRender)
     }
 
     @Test
+    @Tst("TST-UI-494.1", "TST-UI-2823.1")
     fun testShouldRenderYTickLabel_rendersWhenClearanceSatisfied() {
-        val canvasHeight = 150f
-        val maxLabelBaselineY = 20f
-        val textSize = 24f
-        // Well-spaced tick at y = 75f, labelBaselineY = 85f
-        // height - labelBaselineY = 65f >= 32.4f, labelBaselineY - maxLabelBaselineY = 65f >= 32.4f
-        val yMiddle = 75f
         val shouldRender = ElevationProfileZoomMath.shouldRenderYTickLabel(
-            y = yMiddle,
-            canvasHeight = canvasHeight,
-            maxLabelBaselineY = maxLabelBaselineY,
+            y = 75f,
+            canvasHeight = 150f,
+            maxLabelBaselineY = 20f,
             lastY = -1000f,
-            textSize = textSize
+            textSize = 24f
         )
         assertTrue("Tick label with sufficient vertical clearance must be rendered", shouldRender)
     }
 
     @Test
+    @Tst("TST-UI-494.1", "TST-UI-2823.1")
     fun testShouldRenderYTickLabel_suppressesTopCollision() {
-        val canvasHeight = 150f
-        val maxLabelBaselineY = 25f
-        val textSize = 24f
-        // Tick too close to maxAltLabel: y = 20f, labelBaselineY = 30f, distance to top baseline = 5f < 32.4f
-        val yNearTop = 20f
         val shouldRender = ElevationProfileZoomMath.shouldRenderYTickLabel(
-            y = yNearTop,
-            canvasHeight = canvasHeight,
-            maxLabelBaselineY = maxLabelBaselineY,
+            y = 20f,
+            canvasHeight = 150f,
+            maxLabelBaselineY = 25f,
             lastY = -1000f,
-            textSize = textSize
+            textSize = 24f
         )
         assertFalse("Tick label whose baseline falls within clearance of maxAltLabel must be suppressed", shouldRender)
     }
 
     @Test
+    @Tst("TST-UI-494.1", "TST-UI-2823.1")
     fun testShouldRenderYTickLabel_suppressesAdjacentTickCollision() {
-        val canvasHeight = 200f
-        val maxLabelBaselineY = 20f
-        val textSize = 24f
-        val lastY = 100f
-        // Next tick at y = 115f, |115 - 100| = 15f < 32.4f
-        val yAdjacent = 115f
         val shouldRender = ElevationProfileZoomMath.shouldRenderYTickLabel(
-            y = yAdjacent,
-            canvasHeight = canvasHeight,
-            maxLabelBaselineY = maxLabelBaselineY,
-            lastY = lastY,
-            textSize = textSize
+            y = 115f,
+            canvasHeight = 200f,
+            maxLabelBaselineY = 20f,
+            lastY = 100f,
+            textSize = 24f
         )
         assertFalse("Tick label within minimum spacing of previous tick must be suppressed", shouldRender)
     }
 
     @Test
-    fun testElevationProfile_contractInspection_usesDynamicRightAlignmentAndClearanceGuard() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileKt")
-        assertNotNull("ElevationProfileKt must exist", clazz)
-        val mathClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileZoomMath")
-        assertNotNull("ElevationProfileZoomMath must exist", mathClass)
-        assertTrue(
-            "ElevationProfileZoomMath must declare shouldRenderYTickLabel",
-            mathClass.declaredMethods.any { it.name == "shouldRenderYTickLabel" }
-        )
+    @Tst("TST-UI-494.2", "TST-UI-2823.1")
+    fun testElevationProfile_rendersSteepProfileAndComputesAdaptiveAltitudeSteps() {
+        assertEquals(1000f, computeElevationAltitudeStep(2500.0, MyUnits.METRIC), 0.01f)
+        assertEquals(200f, computeElevationAltitudeStep(800.0, MyUnits.METRIC), 0.01f)
+        assertEquals(50f, computeElevationAltitudeStep(80.0, MyUnits.METRIC), 0.01f)
+
+        val points = (0..10).map { idx ->
+            PathPoint(
+                distance = idx * 400.0,
+                latLng = LatLng(48.10 + idx * 0.001, 11.50),
+                altitude = 320.0 + idx * 65.0,
+                timeSec = idx * 60L
+            )
+        }
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    ElevationProfile(
+                        pathPoints = points,
+                        currentDistance = 1200.0,
+                        showZoomControls = true,
+                        modifier = Modifier.testTag("clearance_elevation_profile")
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("elevation_profile_canvas_container").assertIsDisplayed()
+        val bounds = composeTestRule.onNodeWithTag("elevation_profile_canvas_container")
+            .getUnclippedBoundsInRoot()
+        val heightDp = bounds.bottom - bounds.top
+        assertTrue("Steep 650m elevation profile must scale adaptively above 140.dp (was $heightDp)", heightDp >= 140.dp)
     }
 }
