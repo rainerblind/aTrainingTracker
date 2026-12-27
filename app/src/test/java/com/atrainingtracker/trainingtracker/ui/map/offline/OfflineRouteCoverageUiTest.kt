@@ -26,8 +26,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,15 +40,22 @@ import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.routes.RouteCard
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.yield
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,10 +90,12 @@ class OfflineRouteCoverageUiTest {
         OfflineMapPreferences.resetForTesting(initialSource = MapBaseSource.GOOGLE)
         OfflineMapTileProviderManager.resetForTesting()
         OfflineMapDownloadWorker.resetForTesting(context)
+        OfflineMapRepository.resetDownloadReloadObserverForTesting()
     }
 
     @After
     fun tearDown() {
+        OfflineMapRepository.resetDownloadReloadObserverForTesting()
         OfflineMapDownloadWorker.resetForTesting(context)
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
@@ -1086,5 +1097,225 @@ class OfflineRouteCoverageUiTest {
             uiState
         )
         assertFalse(uiState is OfflineRouteCoverageDownloadUiState.Queued)
+    }
+
+    @Test
+    @Tst("TST-MAP-089.1")
+    fun multipleMountedBanners_singleDownloadSucceeded_invokesReloadOnceAtRepositoryAndRefreshesAllBanners() {
+        val sachsen = OfflineMapCatalog.findById("de_sachsen")!!
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        val sachsenFile = File(mapsDir, "sachsen.map")
+        sachsenFile.delete()
+
+        val erz50Route = RouteWithPath(
+            summary = RouteSummary(
+                id = 909L,
+                externalId = "erz50_multi",
+                name = "Erz_50_Multi_Banner",
+                description = "",
+                isSelected = true,
+                distance = 12_920.0,
+                elevationGain = 249.0,
+                bSportType = BSportType.RUN,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = listOf(
+                PathPoint(0.0, LatLng(50.2230, 12.3100), 580.0),
+                PathPoint(6_000.0, LatLng(50.2050, 12.3180), 766.0)
+            )
+        )
+
+        val downloadsFlow = MutableStateFlow<Map<String, OfflineMapDownloadState>>(emptyMap())
+        val reloadInvocations = AtomicInteger(0)
+        OfflineMapPreferences.setBaseSource(context, MapBaseSource.OFFLINE_OSM)
+        OfflineMapRepository.setDownloadReloadExecutorForTesting(
+            executor = { ctx ->
+                reloadInvocations.incrementAndGet()
+                OfflineMapTileProviderManager.reload(ctx)
+            }
+        )
+
+        try {
+            composeRule.setContent {
+                ATrainingTrackerTheme {
+                    CompositionLocalProvider(
+                        LocalOpenOfflineMaps provides {},
+                        LocalOfflineMapDownloadsFlow provides downloadsFlow
+                    ) {
+                        Column {
+                            repeat(3) {
+                                val env = rememberOfflineCoverageEnvironment()
+                                val coverage = rememberOfflineRouteCoverage(route = erz50Route, coverageEnv = env)
+                                if (coverage != null) {
+                                    OfflineRouteCoverageChip(
+                                        coverage = coverage,
+                                        downloadStates = env.downloadsByRegionId
+                                    )
+                                    OfflineRouteCoverageBanner(
+                                        coverage = coverage,
+                                        downloadStates = env.downloadsByRegionId,
+                                        onDownloadRegions = {},
+                                        onOpenOfflineMaps = {}
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // All 3 mounted banners & missing chips are visible initially
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                runCatching {
+                    composeRule.onAllNodesWithTag(OfflineRouteCoverageTestTags.BANNER).assertCountEquals(3)
+                    true
+                }.getOrDefault(false)
+            }
+            assertEquals(0, reloadInvocations.get())
+
+            // RUNNING -> still 0 reloads
+            downloadsFlow.value = mapOf(
+                sachsen.id to OfflineMapDownloadState(
+                    regionId = sachsen.id,
+                    status = OfflineMapDownloadStatus.RUNNING,
+                    workId = "work-multi-reload-1",
+                    bytesDownloaded = 76_500_000L,
+                    totalBytes = 170_000_000L,
+                    progressFraction = 0.45f
+                )
+            )
+            composeRule.waitForIdle()
+            assertEquals(0, reloadInvocations.get())
+
+            // Install synthetic sachsen.map and emit SUCCEEDED
+            OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+                bounds = sachsen.boundingBox,
+                fileVersion = 5,
+                wayTags = listOf("highway=secondary")
+            )
+                .addSubFile(
+                    baseZoom = 14,
+                    zoomMin = 12,
+                    zoomMax = 21,
+                    populatedBlocks = mapOf(
+                        OfflineRouteGeoPoint(50.2230, 12.3100) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0))),
+                        OfflineRouteGeoPoint(50.2050, 12.3180) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0)))
+                    )
+                )
+                .writeTo(sachsenFile)
+
+            downloadsFlow.value = mapOf(
+                sachsen.id to OfflineMapDownloadState(
+                    regionId = sachsen.id,
+                    status = OfflineMapDownloadStatus.SUCCEEDED,
+                    workId = "work-multi-reload-1",
+                    bytesDownloaded = sachsenFile.length(),
+                    totalBytes = sachsenFile.length(),
+                    progressFraction = 1f
+                )
+            )
+
+            // All 3 mounted surfaces refresh to READY_CHIP and dismiss BANNER
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                runCatching {
+                    composeRule.onAllNodesWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertCountEquals(3)
+                    composeRule.onAllNodesWithTag(OfflineRouteCoverageTestTags.BANNER).assertCountEquals(0)
+                    true
+                }.getOrDefault(false)
+            }
+            assertEquals(
+                "Repository-level observer must reload OfflineMapTileProviderManager strictly once across 3 mounted banners",
+                1,
+                reloadInvocations.get()
+            )
+        } finally {
+            sachsenFile.delete()
+        }
+    }
+
+    @Test
+    @Tst("TST-MAP-089.1")
+    fun repositoryReloadObserver_deduplicatesCompletionKeysAndIgnoresStaleOrCancelledTransitions() {
+        val downloadsFlow = MutableSharedFlow<Map<String, OfflineMapDownloadState>>(extraBufferCapacity = 16)
+        val reloadCount = AtomicInteger(0)
+        OfflineMapRepository.setDownloadReloadExecutorForTesting(
+            executor = { reloadCount.incrementAndGet() }
+        )
+
+        runBlocking {
+            val collector1 = launch {
+                OfflineMapRepository.observeDownloads(context, downloadsFlow).take(6).toList()
+            }
+            val collector2 = launch {
+                OfflineMapRepository.observeDownloads(context, downloadsFlow).take(6).toList()
+            }
+            val epochFlow = OfflineMapRepository.observeDownloadCompletionEpoch(downloadsFlow)
+            yield()
+
+            // 1. Stale SUCCEEDED without prior active state -> 0 reloads
+            downloadsFlow.emit(
+                mapOf(
+                    "de_sachsen" to OfflineMapDownloadState(
+                        regionId = "de_sachsen",
+                        status = OfflineMapDownloadStatus.SUCCEEDED,
+                        workId = "work-stale"
+                    )
+                )
+            )
+            // 2. RUNNING -> CANCELLED -> 0 reloads
+            downloadsFlow.emit(
+                mapOf(
+                    "de_sachsen" to OfflineMapDownloadState(
+                        regionId = "de_sachsen",
+                        status = OfflineMapDownloadStatus.RUNNING,
+                        workId = "work-cancel"
+                    )
+                )
+            )
+            downloadsFlow.emit(
+                mapOf(
+                    "de_sachsen" to OfflineMapDownloadState(
+                        regionId = "de_sachsen",
+                        status = OfflineMapDownloadStatus.CANCELLED,
+                        workId = "work-cancel"
+                    )
+                )
+            )
+            // 3. ENQUEUED -> SUCCEEDED (emitted twice) -> exactly 1 reload across 2 concurrent collectors
+            downloadsFlow.emit(
+                mapOf(
+                    "de_sachsen" to OfflineMapDownloadState(
+                        regionId = "de_sachsen",
+                        status = OfflineMapDownloadStatus.ENQUEUED,
+                        workId = "work-ok-1"
+                    )
+                )
+            )
+            downloadsFlow.emit(
+                mapOf(
+                    "de_sachsen" to OfflineMapDownloadState(
+                        regionId = "de_sachsen",
+                        status = OfflineMapDownloadStatus.SUCCEEDED,
+                        workId = "work-ok-1"
+                    )
+                )
+            )
+            downloadsFlow.emit(
+                mapOf(
+                    "de_sachsen" to OfflineMapDownloadState(
+                        regionId = "de_sachsen",
+                        status = OfflineMapDownloadStatus.SUCCEEDED,
+                        workId = "work-ok-1"
+                    )
+                )
+            )
+
+            collector1.join()
+            collector2.join()
+            assertEquals(1, reloadCount.get())
+            assertEquals(1, epochFlow.value)
+        }
     }
 }

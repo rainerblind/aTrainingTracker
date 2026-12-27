@@ -19,9 +19,14 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.trainingtracker.elevation.DemGeoBounds
 import com.atrainingtracker.trainingtracker.elevation.OfflineDemStorage
 import com.atrainingtracker.trainingtracker.elevation.OfflineDemTilePlanner
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -62,6 +67,38 @@ object OfflineMapRepository {
             .sortedBy { it.displayName.lowercase(Locale.ROOT) }
     }
 
+    /**
+     * Observes offline map download states via the single repository-level completion observer,
+     * triggering [OfflineMapTileProviderManager.reload] strictly once per completed download
+     * (`REQ-MAP-089.1`, `ATT-10949`).
+     */
+    fun observeDownloads(
+        context: Context,
+        sourceFlowOverride: Flow<Map<String, OfflineMapDownloadState>>? = null
+    ): Flow<Map<String, OfflineMapDownloadState>> =
+        OfflineMapDownloadReloadObserver.observeDownloads(context, sourceFlowOverride)
+
+    /**
+     * Monotonic counter incremented once after [OfflineMapTileProviderManager.reload] finishes for
+     * a completed download on the matching stream (`REQ-MAP-089.1`, `ATT-10949`).
+     */
+    fun observeDownloadCompletionEpoch(
+        sourceFlowOverride: Flow<Map<String, OfflineMapDownloadState>>? = null
+    ): StateFlow<Int> = OfflineMapDownloadReloadObserver.observeCompletionRefreshEpoch(sourceFlowOverride)
+
+    @VisibleForTesting
+    internal fun setDownloadReloadExecutorForTesting(
+        executor: ((Context) -> Unit)? = null,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO
+    ) {
+        OfflineMapDownloadReloadObserver.setReloadExecutorForTesting(executor, dispatcher)
+    }
+
+    @VisibleForTesting
+    internal fun resetDownloadReloadObserverForTesting() {
+        OfflineMapDownloadReloadObserver.resetForTesting()
+    }
+
     /** Returns total disk footprint in bytes across all installed offline `.map` files. */
     fun totalInstalledBytes(maps: List<InstalledOfflineMap>): Long =
         maps.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
@@ -81,46 +118,48 @@ object OfflineMapRepository {
             OfflineMapTileProviderManager.runWithClosedHandles(context) { op() }
         }
     ): Boolean {
-        if (context == null || fileName.isBlank()) return false
-        if (fileName.contains("/") || fileName.contains("\\") || fileName.contains("..")) {
-            return false
-        }
-
-        val matchingFiles = buildList {
-            val primaryDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)
-            val legacyDir = OfflineMapStorage.getLegacyMapsDirectory(context)
-            addAll(OfflineMapStorage.listInstalledMapFiles(primaryDir))
-            addAll(OfflineMapStorage.listInstalledMapFiles(legacyDir))
-        }
-            .distinctBy {
-                try {
-                    it.canonicalPath
-                } catch (_: Throwable) {
-                    it.absolutePath
+        val matchingFiles = resolveDeletableMapFiles(context, fileName)
+        return if (context == null || matchingFiles.isEmpty()) {
+            false
+        } else {
+            runWithClosedHandles {
+                var allDeleted = true
+                for (file in matchingFiles) {
+                    val deleted = file.delete() || !file.exists()
+                    if (!deleted) {
+                        allDeleted = false
+                    }
                 }
-            }
-            .filter { it.name.equals(fileName, ignoreCase = true) }
-
-        if (matchingFiles.isEmpty()) {
-            return false
-        }
-
-        if (matchingFiles.any { !OfflineMapStorage.isInsideAllowedMapsDirectory(context, it) }) {
-            return false
-        }
-
-        return runWithClosedHandles {
-            var allDeleted = true
-            for (file in matchingFiles) {
-                val deleted = file.delete() || !file.exists()
-                if (!deleted) {
-                    allDeleted = false
+                if (allDeleted) {
+                    garbageCollectOrphanDemTiles(context)
                 }
+                allDeleted
             }
-            if (allDeleted) {
-                garbageCollectOrphanDemTiles(context)
+        }
+    }
+
+    private fun resolveDeletableMapFiles(context: Context?, fileName: String): List<File> {
+        val validInput = context != null &&
+            fileName.isNotBlank() &&
+            !fileName.contains("/") &&
+            !fileName.contains("\\") &&
+            !fileName.contains("..")
+        return if (!validInput) {
+            emptyList()
+        } else {
+            val candidates = buildList {
+                val primaryDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)
+                val legacyDir = OfflineMapStorage.getLegacyMapsDirectory(context)
+                addAll(OfflineMapStorage.listInstalledMapFiles(primaryDir))
+                addAll(OfflineMapStorage.listInstalledMapFiles(legacyDir))
             }
-            allDeleted
+                .distinctBy(::canonicalOrAbsolutePath)
+                .filter { it.name.equals(fileName, ignoreCase = true) }
+            if (candidates.all { OfflineMapStorage.isInsideAllowedMapsDirectory(context, it) }) {
+                candidates
+            } else {
+                emptyList()
+            }
         }
     }
 
@@ -162,16 +201,12 @@ object OfflineMapRepository {
 
     private fun clearAllDemStateOnLastMapDeleted(context: Context): Int {
         // Cancel any active DEM download BEFORE pruning disk/prefs to eliminate TOCTOU resurrection
-        try {
+        runCatching {
             OfflineDemDownloadWorker.cancelDownload(context)
-        } catch (_: Throwable) {
-            // Best-effort; WorkManager may be uninitialized in isolated unit tests
         }
         val deletedCount = OfflineDemStorage.deleteAllTiles(context)
-        try {
+        runCatching {
             OfflineMapPreferences.clearUnavailableDemTiles(context)
-        } catch (_: Throwable) {
-            // Non-fatal in plain-JVM contexts
         }
         return deletedCount
     }
@@ -227,14 +262,23 @@ object OfflineMapRepository {
         val cleared = !backupFile.exists() || backupFile.delete()
         when {
             !cleared || !renameOp(targetFile, backupFile) -> false
-            renameOp(candidateFile, targetFile) -> { backupFile.delete(); true }
-            else -> { renameOp(backupFile, targetFile); false }
+            renameOp(candidateFile, targetFile) -> {
+                backupFile.delete()
+                true
+            }
+            else -> {
+                renameOp(backupFile, targetFile)
+                false
+            }
         }
     }
 
     private fun copyAndSyncFile(sourceFile: File, destFile: File) {
         FileInputStream(sourceFile).use { input ->
-            FileOutputStream(destFile).use { output -> input.copyTo(output, COPY_BUFFER_BYTES); output.fd.sync() }
+            FileOutputStream(destFile).use { output ->
+                input.copyTo(output, COPY_BUFFER_BYTES)
+                output.fd.sync()
+            }
         }
     }
 
@@ -248,7 +292,7 @@ object OfflineMapRepository {
     }
 
     private fun canonicalOrAbsolutePath(file: File): String =
-        try { file.canonicalPath } catch (_: Exception) { file.absolutePath }
+        runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
 
     internal fun buildInstalledMapModel(
         file: File,

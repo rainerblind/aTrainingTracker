@@ -51,24 +51,20 @@ object OfflineMapGraphicInitializer {
         application: Application?,
         sdkInt: Int = Build.VERSION.SDK_INT,
         initializer: (Application) -> Unit = { app -> AndroidGraphicFactory.createInstance(app) }
-    ): Boolean {
-        if (application == null || sdkInt <= 0) {
-            return false
-        }
-        if (initialized.get()) {
-            return true
-        }
-        return synchronized(this) {
+    ): Boolean = when {
+        application == null || sdkInt <= 0 -> false
+        initialized.get() -> true
+        else -> synchronized(this) {
             if (initialized.get()) {
-                return@synchronized true
-            }
-            try {
-                initializer(application)
-                initialized.set(true)
                 true
-            } catch (t: Throwable) {
-                safeLogWarn("Failed to initialize Mapsforge AndroidGraphicFactory", t)
-                false
+            } else {
+                runCatching {
+                    initializer(application)
+                    initialized.set(true)
+                    true
+                }.onFailure { t ->
+                    safeLogWarn("Failed to initialize Mapsforge AndroidGraphicFactory", t)
+                }.getOrDefault(false)
             }
         }
     }
@@ -85,10 +81,6 @@ object OfflineMapGraphicInitializer {
     }
 
     private fun safeLogWarn(message: String, t: Throwable) {
-        try {
-            Log.w(TAG, message, t)
-        } catch (_: Throwable) {
-            // Unmocked android.util.Log in plain JVM tests
-        }
+        runCatching { Log.w(TAG, message, t) }
     }
 }

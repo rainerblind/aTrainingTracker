@@ -41,8 +41,8 @@ data class OfflineMapBounds(
     fun isValid(): Boolean =
         minLat.isFinite() && maxLat.isFinite() &&
             minLon.isFinite() && maxLon.isFinite() &&
-            minLat in -90.0..90.0 && maxLat in -90.0..90.0 &&
-            minLon in -180.0..180.0 && maxLon in -180.0..180.0 &&
+            minLat in MIN_LAT..MAX_LAT && maxLat in MIN_LAT..MAX_LAT &&
+            minLon in MIN_LON..MAX_LON && maxLon in MIN_LON..MAX_LON &&
             minLat <= maxLat && minLon <= maxLon
 
     /** Returns `true` if ([lat], [lon]) lies inside or on the border of this bounding box. */
@@ -58,6 +58,11 @@ data class OfflineMapBounds(
     fun areaDegSq(): Double = abs(maxLat - minLat) * abs(maxLon - minLon)
 
     companion object {
+        private const val MIN_LAT = -90.0
+        private const val MAX_LAT = 90.0
+        private const val MIN_LON = -180.0
+        private const val MAX_LON = 180.0
+
         /**
          * Sentinel bounding box for dynamically discovered remote catalog regions whose `.map`
          * header has not been downloaded yet. Always yields [isValid] == `false` so it never
@@ -94,6 +99,7 @@ object OfflineMapHeaderParser {
     const val MIN_SUPPORTED_VERSION = 3
     const val MAX_SUPPORTED_VERSION = 10
     const val MIN_HEADER_PREFIX_BYTES = 60
+    private const val HEADER_SIZE_FIELD_BYTES = 4
     private const val MICRODEGREES_PER_DEGREE = 1_000_000.0
     private val MAGIC_BYTES: ByteArray = MAGIC_STRING.toByteArray(Charsets.US_ASCII)
 
@@ -104,25 +110,18 @@ object OfflineMapHeaderParser {
      */
     @JvmStatic
     fun parse(file: File?): OfflineMapHeaderMetadata? {
-        if (file == null || !file.isFile || !file.canRead()) {
-            return null
-        }
-        val actualLength = file.length()
-        if (actualLength < MIN_HEADER_PREFIX_BYTES) {
-            return null
-        }
-        val parsed = try {
-            BufferedInputStream(FileInputStream(file), MIN_HEADER_PREFIX_BYTES).use { stream ->
-                parse(stream)
-            }
-        } catch (_: Throwable) {
+        val target = file?.takeIf { it.isFile && it.canRead() }
+        val actualLength = target?.length() ?: 0L
+        val parsed = if (target != null && actualLength >= MIN_HEADER_PREFIX_BYTES) {
+            runCatching {
+                BufferedInputStream(FileInputStream(target), MIN_HEADER_PREFIX_BYTES).use { stream ->
+                    parse(stream)
+                }
+            }.getOrNull()
+        } else {
             null
-        } ?: return null
-
-        if (actualLength != parsed.fileSizeBytes) {
-            return null
         }
-        return parsed
+        return parsed?.takeIf { actualLength == it.fileSizeBytes }
     }
 
     /**
@@ -130,60 +129,36 @@ object OfflineMapHeaderParser {
      * Returns `null` for any invalid, truncated, or corrupt payload without throwing.
      */
     @JvmStatic
-    fun parse(inputStream: InputStream): OfflineMapHeaderMetadata? {
-        return try {
-            val data = DataInputStream(inputStream)
-            val magic = ByteArray(MAGIC_BYTES.size)
-            data.readFully(magic)
-            if (!magic.contentEquals(MAGIC_BYTES)) {
-                return null
-            }
-
-            val headerSize = data.readInt()
-            if (headerSize < MIN_HEADER_PREFIX_BYTES - MAGIC_BYTES.size - 4) {
-                return null
-            }
-
-            val fileVersion = data.readInt()
-            if (fileVersion !in MIN_SUPPORTED_VERSION..MAX_SUPPORTED_VERSION) {
-                return null
-            }
-
-            val fileSize = data.readLong()
-            if (fileSize < MIN_HEADER_PREFIX_BYTES) {
-                return null
-            }
-
-            val creationDateMs = data.readLong()
-            if (creationDateMs <= 0L) {
-                return null
-            }
-
-            val minLat = data.readInt() / MICRODEGREES_PER_DEGREE
-            val minLon = data.readInt() / MICRODEGREES_PER_DEGREE
-            val maxLat = data.readInt() / MICRODEGREES_PER_DEGREE
-            val maxLon = data.readInt() / MICRODEGREES_PER_DEGREE
-
-            val bounds = OfflineMapBounds(
-                minLat = minLat,
-                minLon = minLon,
-                maxLat = maxLat,
-                maxLon = maxLon
-            )
-            if (!bounds.isValid()) {
-                return null
-            }
-
+    fun parse(inputStream: InputStream): OfflineMapHeaderMetadata? = runCatching {
+        val data = DataInputStream(inputStream)
+        val magic = ByteArray(MAGIC_BYTES.size)
+        data.readFully(magic)
+        val headerSize = data.readInt()
+        val fileVersion = data.readInt()
+        val fileSize = data.readLong()
+        val creationDateMs = data.readLong()
+        val bounds = OfflineMapBounds(
+            minLat = data.readInt() / MICRODEGREES_PER_DEGREE,
+            minLon = data.readInt() / MICRODEGREES_PER_DEGREE,
+            maxLat = data.readInt() / MICRODEGREES_PER_DEGREE,
+            maxLon = data.readInt() / MICRODEGREES_PER_DEGREE
+        )
+        val minHeaderSize = MIN_HEADER_PREFIX_BYTES - MAGIC_BYTES.size - HEADER_SIZE_FIELD_BYTES
+        val validHeader = magic.contentEquals(MAGIC_BYTES) &&
+            headerSize >= minHeaderSize &&
+            fileVersion in MIN_SUPPORTED_VERSION..MAX_SUPPORTED_VERSION
+        val validMeta = fileSize >= MIN_HEADER_PREFIX_BYTES && creationDateMs > 0L && bounds.isValid()
+        if (validHeader && validMeta) {
             OfflineMapHeaderMetadata(
                 fileVersion = fileVersion,
                 fileSizeBytes = fileSize,
                 creationDateMs = creationDateMs,
                 boundingBox = bounds
             )
-        } catch (_: Throwable) {
+        } else {
             null
         }
-    }
+    }.getOrNull()
 
     /** Convenience predicate returning `true` iff [file] has a valid Mapsforge binary header. */
     @JvmStatic

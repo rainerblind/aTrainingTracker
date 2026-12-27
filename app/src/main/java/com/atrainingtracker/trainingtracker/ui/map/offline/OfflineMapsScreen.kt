@@ -21,46 +21,26 @@ package com.atrainingtracker.trainingtracker.ui.map.offline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -68,24 +48,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
-import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
-import java.text.DateFormat
-import java.util.Date
 import java.util.Locale
 
 private data class CatalogListCallbacks(
@@ -98,9 +72,10 @@ private data class CatalogListCallbacks(
 /**
  * Full-screen Material 3 Offline Maps Manager (`REQ-MAP-072.4`, `ATT-9771`, `ATT-9862`, `ATT-10048`).
  *
- * Reachable as a top-level Settings destination in [com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawer]
- * (rendering the Hamburger Menu icon via [onOpenDrawer]) and contextually from Map Layers & pre-ride
- * route coverage prompts (rendering the Back arrow via [onNavigateBack] when [onOpenDrawer] is `null`).
+ * Reachable as a top-level Settings destination in
+ * [com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawer] (rendering the Hamburger
+ * Menu icon via [onOpenDrawer]) and contextually from Map Layers & pre-ride route coverage prompts
+ * (rendering the Back arrow via [onNavigateBack] when [onOpenDrawer] is `null`).
  */
 @Composable
 fun OfflineMapsScreen(
@@ -220,7 +195,10 @@ internal fun OfflineMapsScreenContent(
                 .padding(paddingValues)
                 .testTag("offline_maps_list"),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp + navBarBottomPadding
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = 24.dp + navBarBottomPadding
             ),
             verticalArrangement = Arrangement.Top
         ) {
@@ -240,7 +218,11 @@ internal fun OfflineMapsScreenContent(
             installedMapsSection(uiState, onDownloadRegion, onCancelDownload, onRequestDelete)
             recommendedRegionsSection(uiState, installedByFileName, currentLocale, onDownloadRegion, onCancelDownload)
             catalogHeaderAndFilters(
-                uiState, effectiveCountryGroups.size, onRefreshCatalog, onSearchQueryChange, onSelectContinent
+                uiState,
+                effectiveCountryGroups.size,
+                onRefreshCatalog,
+                onSearchQueryChange,
+                onSelectContinent
             )
             catalogCountryGroupsSection(uiState, effectiveCountryGroups, installedByFileName, catalogCallbacks)
         }
@@ -345,35 +327,6 @@ private fun LazyListScope.installedMapsSection(
     }
 }
 
-@Composable
-private fun InstalledMapsEmptyPlaceholder() {
-    Surface(
-        tonalElevation = 1.dp,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .testTag("offline_maps_installed_empty")
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.Map,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = stringResource(R.string.offline_maps_installed_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
 private fun LazyListScope.recommendedRegionsSection(
     uiState: OfflineMapsUiState,
     installedByFileName: Map<String, InstalledOfflineMap>,
@@ -460,65 +413,6 @@ private fun LazyListScope.catalogHeaderAndFilters(
             onSearchQueryChange = onSearchQueryChange,
             onSelectContinent = onSelectContinent
         )
-    }
-}
-
-@Composable
-private fun CatalogSearchAndContinentFilters(
-    searchQuery: String,
-    selectedContinent: OfflineMapContinent?,
-    onSearchQueryChange: (String) -> Unit,
-    onSelectContinent: (OfflineMapContinent?) -> Unit
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 12.dp)
-    ) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("offline_maps_search_input"),
-            singleLine = true,
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.offline_maps_search_placeholder),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = { Icon(imageVector = Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.offline_maps_search_clear)
-                        )
-                    }
-                }
-            }
-        )
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            item(key = "chip_all") {
-                FilterChip(
-                    selected = selectedContinent == null,
-                    onClick = { onSelectContinent(null) },
-                    label = {
-                        Text(text = stringResource(R.string.offline_maps_continent_all), maxLines = 1, softWrap = false)
-                    }
-                )
-            }
-            items(items = OfflineMapContinent.entries, key = { "chip_${it.name}" }) { continent ->
-                FilterChip(
-                    selected = selectedContinent == continent,
-                    onClick = { onSelectContinent(continent) },
-                    label = { Text(text = continentLabel(continent), maxLines = 1, softWrap = false) }
-                )
-            }
-        }
     }
 }
 
@@ -652,73 +546,6 @@ private fun LazyListScope.expandedCountryGroupChildren(
     }
 }
 
-private fun LazyListScope.countryLoadingRow(
-    itemKey: String,
-    countryKey: String,
-    isFirst: Boolean
-) {
-    item(key = itemKey) {
-        ExpandedCountryChildRowContainer(
-            isFirst = isFirst,
-            isLast = true,
-            modifier = Modifier.testTag("country_loading_$countryKey")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(
-                    text = stringResource(R.string.offline_maps_country_loading),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-private fun LazyListScope.countryOfflineEmptyRow(
-    countryKey: String,
-    onRetryLoadCountry: (String) -> Unit
-) {
-    item(key = "country_offline_empty_$countryKey") {
-        ExpandedCountryChildRowContainer(
-            isFirst = true,
-            isLast = true,
-            modifier = Modifier.testTag("country_offline_empty_$countryKey")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.offline_maps_country_offline_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    onClick = { onRetryLoadCountry(countryKey) },
-                    modifier = Modifier.testTag("country_retry_$countryKey")
-                ) {
-                    Text(
-                        text = stringResource(R.string.offline_maps_action_retry),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun DeleteOfflineMapDialog(
     pendingDelete: InstalledOfflineMap,
@@ -756,410 +583,4 @@ private fun DeleteOfflineMapDialog(
             }
         }
     )
-}
-
-@Composable
-private fun StorageAndControlsCard(
-    uiState: OfflineMapsUiState,
-    onSelectBaseSource: (MapBaseSource) -> Unit,
-    onToggleWifiOnly: (Boolean) -> Unit,
-    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit,
-    onSelectBSportRenderTheme: (BSportType, OfflineMapRenderTheme?) -> Unit,
-    onSelectSportTypeRenderTheme: (Long, OfflineMapRenderTheme?) -> Unit,
-    onToggleHillshading: (Boolean) -> Unit,
-    onRetryDemDownload: () -> Unit,
-    onCancelDemDownload: () -> Unit
-) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("offline_maps_storage_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StorageSummaryHeader(
-                totalInstalledBytes = uiState.totalInstalledBytes,
-                totalDemBytes = uiState.totalDemBytes,
-                availableStorageBytes = uiState.availableStorageBytes
-            )
-            BaseMapSourceSelector(
-                baseSource = uiState.baseSource,
-                onSelectBaseSource = onSelectBaseSource
-            )
-            HorizontalDivider()
-            WifiOnlyDownloadRow(
-                wifiOnlyDownloads = uiState.wifiOnlyDownloads,
-                onToggleWifiOnly = onToggleWifiOnly
-            )
-            HorizontalDivider()
-            OfflineMapSportStylesSection(
-                globalTheme = uiState.renderTheme,
-                bSportThemes = uiState.bSportRenderThemes,
-                sportStyleEntries = uiState.sportStyleEntries,
-                onSelectGlobalTheme = onSelectRenderTheme,
-                onSelectBSportTheme = onSelectBSportRenderTheme,
-                onSelectSportTheme = onSelectSportTypeRenderTheme
-            )
-            HorizontalDivider()
-            OfflineDemHillshadingControls(
-                hillshadingEnabled = uiState.hillshadingEnabled,
-                hasDemTiles = uiState.installedDemTiles.isNotEmpty(),
-                hasInstalledMaps = uiState.installedMaps.isNotEmpty(),
-                missingDemTileCount = uiState.missingDemTileCount,
-                demDownloadState = uiState.demDownloadState,
-                onToggleHillshading = onToggleHillshading,
-                onRetryDemDownload = onRetryDemDownload,
-                onCancelDemDownload = onCancelDemDownload
-            )
-        }
-    }
-}
-
-@Composable
-private fun StorageSummaryHeader(
-    totalInstalledBytes: Long,
-    totalDemBytes: Long,
-    availableStorageBytes: Long
-) {
-    val combinedUsedBytes = totalInstalledBytes.coerceAtLeast(0L) + totalDemBytes.coerceAtLeast(0L)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Default.Storage,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.offline_maps_storage_section_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            val usedStr = formatByteSize(combinedUsedBytes)
-            val storageSummary = if (availableStorageBytes >= 0L) {
-                stringResource(
-                    R.string.offline_maps_storage_summary_format,
-                    usedStr,
-                    formatByteSize(availableStorageBytes)
-                )
-            } else {
-                stringResource(R.string.offline_maps_storage_used_only_format, usedStr)
-            }
-            Text(
-                text = storageSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("offline_maps_storage_summary")
-            )
-            if (totalDemBytes > 0L) {
-                Text(
-                    text = stringResource(
-                        R.string.offline_maps_storage_breakdown_format,
-                        formatByteSize(totalInstalledBytes),
-                        formatByteSize(totalDemBytes)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("offline_maps_storage_breakdown")
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BaseMapSourceSelector(
-    baseSource: MapBaseSource,
-    onSelectBaseSource: (MapBaseSource) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(R.string.offline_maps_base_source_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        val sources = listOf(MapBaseSource.GOOGLE, MapBaseSource.OFFLINE_OSM)
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("offline_maps_base_source_selector")
-        ) {
-            sources.forEachIndexed { index, source ->
-                val label = when (source) {
-                    MapBaseSource.GOOGLE -> stringResource(R.string.offline_map_source_google)
-                    MapBaseSource.OFFLINE_OSM -> stringResource(R.string.offline_map_source_osm)
-                }
-                SegmentedButton(
-                    modifier = Modifier.testTag("offline_map_source_${source.name}"),
-                    selected = baseSource == source,
-                    onClick = { onSelectBaseSource(source) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sources.size),
-                    icon = {},
-                    label = {
-                        Text(
-                            text = label,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WifiOnlyDownloadRow(
-    wifiOnlyDownloads: Boolean,
-    onToggleWifiOnly: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.offline_maps_wifi_only_title),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = stringResource(R.string.offline_maps_wifi_only_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = wifiOnlyDownloads,
-            onCheckedChange = onToggleWifiOnly,
-            modifier = Modifier.testTag("offline_maps_wifi_only_switch")
-        )
-    }
-}
-
-@Composable
-private fun InstalledMapCard(
-    map: InstalledOfflineMap,
-    catalogRegion: OfflineMapRegion?,
-    downloadState: OfflineMapDownloadState?,
-    onUpdate: () -> Unit,
-    onCancelDownload: () -> Unit,
-    onRequestDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isActiveDownload = downloadState?.status == OfflineMapDownloadStatus.ENQUEUED ||
-        downloadState?.status == OfflineMapDownloadStatus.RUNNING
-
-    OutlinedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("installed_map_${map.fileName}")
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = map.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val dateLabel = formatMapDate(map.creationDateMs)
-                    Text(
-                        text = stringResource(
-                            R.string.offline_maps_installed_meta_format,
-                            formatByteSize(map.fileSizeBytes),
-                            dateLabel
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (catalogRegion != null && !isActiveDownload) {
-                    IconButton(
-                        onClick = onUpdate,
-                        modifier = Modifier.testTag("update_map_${map.fileName}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.offline_maps_action_update)
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onRequestDelete,
-                    enabled = !isActiveDownload,
-                    modifier = Modifier.testTag("delete_map_${map.fileName}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = stringResource(R.string.offline_maps_action_delete),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            if (isActiveDownload) {
-                DownloadProgressRow(
-                    state = downloadState,
-                    onCancel = onCancelDownload
-                )
-            }
-        }
-    }
-}
-
-internal fun formatByteSize(bytes: Long): String {
-    val safe = bytes.coerceAtLeast(0L)
-    val kb = 1024.0
-    val mb = kb * 1024.0
-    val gb = mb * 1024.0
-    return when {
-        safe >= gb -> String.format(Locale.getDefault(), "%.1f GB", safe / gb)
-        safe >= mb -> String.format(Locale.getDefault(), "%.1f MB", safe / mb)
-        safe >= kb -> String.format(Locale.getDefault(), "%.0f KB", safe / kb)
-        else -> "$safe B"
-    }
-}
-
-private fun formatMapDate(epochMs: Long): String {
-    if (epochMs <= 0L) return "—"
-    return try {
-        DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(Date(epochMs))
-    } catch (_: Throwable) {
-        "—"
-    }
-}
-
-private fun previewUiState(): OfflineMapsUiState {
-    val groups = OfflineMapCatalog.groupRegionsByCountry(
-        catalogRegions = OfflineMapCatalog.ALL_REGIONS,
-        prioritizedCountryIso = "DE"
-    )
-    return OfflineMapsUiState(
-        installedMaps = listOf(
-            InstalledOfflineMap(
-                fileName = "monaco.map",
-                absolutePath = "/files/maps/monaco.map",
-                displayName = "Monaco",
-                catalogRegionId = "eu_monaco",
-                fileSizeBytes = 354_495L,
-                creationDateMs = 1764028800000L,
-                boundingBox = OfflineMapBounds(43.72, 7.40, 43.76, 7.45)
-            ),
-            InstalledOfflineMap(
-                fileName = "bayern.map",
-                absolutePath = "/files/maps/bayern.map",
-                displayName = "Bayern",
-                catalogRegionId = "de_bayern",
-                fileSizeBytes = 648_000_000L,
-                creationDateMs = 1764028800000L,
-                boundingBox = OfflineMapBounds(47.27, 8.97, 50.56, 13.84)
-            )
-        ),
-        totalInstalledBytes = 648_354_495L,
-        availableStorageBytes = 12_800_000_000L,
-        recommendedRegions = OfflineMapCatalog.recommendRegionsForLocation(48.137, 11.576),
-        recommendationSource = OfflineMapRecommendationSource.LOCATION,
-        prioritizedCountryIso = "DE",
-        filteredCatalogRegions = OfflineMapCatalog.ALL_REGIONS,
-        catalogCountryGroups = groups,
-        expandedCountryKeys = setOf("iso_DE"),
-        downloadsByRegionId = mapOf(
-            "eu_austria" to OfflineMapDownloadState(
-                regionId = "eu_austria",
-                status = OfflineMapDownloadStatus.RUNNING,
-                bytesDownloaded = 212_000_000L,
-                totalBytes = 530_000_000L,
-                progressFraction = 0.40f
-            ),
-            "de_baden_wuerttemberg" to OfflineMapDownloadState(
-                regionId = "de_baden_wuerttemberg",
-                status = OfflineMapDownloadStatus.ENQUEUED,
-                isQueuedBehindActive = true
-            )
-        ),
-        wifiOnlyDownloads = true,
-        baseSource = MapBaseSource.OFFLINE_OSM,
-        sportStyleEntries = previewSportStyleEntries()
-    )
-}
-
-@Preview(name = "OfflineMaps Light", showBackground = true)
-@Composable
-private fun OfflineMapsScreenLightPreview() {
-    ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
-        OfflineMapsScreenContent(
-            uiState = previewUiState(),
-            onNavigateBack = {},
-            onSelectBaseSource = {},
-            onToggleWifiOnly = {},
-            onDownloadRegion = {},
-            onCancelDownload = {},
-            onRequestDelete = {},
-            onConfirmDelete = {},
-            onDismissDelete = {},
-            onSearchQueryChange = {},
-            onSelectContinent = {}
-        )
-    }
-}
-
-@Preview(name = "OfflineMaps Dark", showBackground = true)
-@Composable
-private fun OfflineMapsScreenDarkPreview() {
-    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
-        OfflineMapsScreenContent(
-            uiState = previewUiState(),
-            onNavigateBack = {},
-            onSelectBaseSource = {},
-            onToggleWifiOnly = {},
-            onDownloadRegion = {},
-            onCancelDownload = {},
-            onRequestDelete = {},
-            onConfirmDelete = {},
-            onDismissDelete = {},
-            onSearchQueryChange = {},
-            onSelectContinent = {}
-        )
-    }
-}
-
-@Preview(name = "OfflineMaps AMOLED", showBackground = true)
-@Composable
-private fun OfflineMapsScreenAmoledPreview() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = true, setWindowColors = false) {
-        OfflineMapsScreenContent(
-            uiState = previewUiState(),
-            onNavigateBack = {},
-            onSelectBaseSource = {},
-            onToggleWifiOnly = {},
-            onDownloadRegion = {},
-            onCancelDownload = {},
-            onRequestDelete = {},
-            onConfirmDelete = {},
-            onDismissDelete = {},
-            onSearchQueryChange = {},
-            onSelectContinent = {}
-        )
-    }
 }

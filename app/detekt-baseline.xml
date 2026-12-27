@@ -68,12 +68,8 @@
     <ID>ComplexCondition:MmpDensityHeatmapRenderer.kt$grid == null || !grid.isAvailable || grid.durationsSec.size &lt; 2 || yAxisMaxWatts &lt;= 0.0</ID>
     <ID>ComplexCondition:MultisportTransitionDetector.kt$MultisportTransitionDetector$carriageMode == PhoneCarriageMode.WALKING_TRANSITION &amp;&amp; establishedSport == BSportType.BIKE &amp;&amp; !hw.hasActiveBikeHardware &amp;&amp; kinematicSport == BSportType.RUN</ID>
     <ID>ComplexCondition:OfflineMapCatalog.kt$OfflineMapRegion$prefix.equals(country, ignoreCase = true) || (countryIsoCode.equals("US", ignoreCase = true) &amp;&amp; prefix.equals("USA", ignoreCase = true)) || (countryIsoCode.equals("GB", ignoreCase = true) &amp;&amp; prefix.equals("UK", ignoreCase = true))</ID>
-    <ID>ComplexCondition:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$href.isEmpty() || href.startsWith("/") || href.startsWith("?") || href.startsWith("#") || href.contains("://") || href.contains("..")</ID>
     <ID>ComplexCondition:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$!appendMode &amp;&amp; (resumeOffset &gt; 0L || partFile.exists() || metaFile.exists())</ID>
     <ID>ComplexCondition:OfflineMapTileProviderManager.kt$OfflineMapTileProviderManager$existing != null &amp;&amp; (initialScanCompleted || context == null || sdkInt &lt;= 0)</ID>
-    <ID>ComplexCondition:OfflineMapsViewModel.kt$OfflineMapsViewModel$autoSyncRemoteCatalog &amp;&amp; query.trim().length &gt;= 2 &amp;&amp; snapshot.loadedSubfolderPaths.size &lt; snapshot.knownSubfolders.size &amp;&amp; cooldownElapsed &amp;&amp; searchPrefetchInFlight.compareAndSet(false, true)</ID>
-    <ID>ComplexCondition:OfflineMapsViewModel.kt$OfflineMapsViewModel$enqueued &amp;&amp; existing != null &amp;&amp; existing.status != OfflineMapDownloadStatus.RUNNING &amp;&amp; existing.status != OfflineMapDownloadStatus.ENQUEUED</ID>
-    <ID>ComplexCondition:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$minLat != null &amp;&amp; minLng != null &amp;&amp; maxLat != null &amp;&amp; maxLng != null</ID>
     <ID>ComplexCondition:PeriodsRepository.kt$PeriodsRepository$w.minLat != null &amp;&amp; w.maxLat != null &amp;&amp; w.minLng != null &amp;&amp; w.maxLng != null &amp;&amp; w.minLat &lt; 90.0</ID>
     <ID>ComplexCondition:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$!axMps2.isFinite() || !ayMps2.isFinite() || !azMps2.isFinite() || timestampMs &lt; 0L</ID>
     <ID>ComplexCondition:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$!easyRunSuppressWalk &amp;&amp; (belowRunFloor || lowSpeedWalkShortCircuit) &amp;&amp; !hasActiveRunningCadence</ID>
@@ -326,15 +322,10 @@
     <ID>CyclomaticComplexMethod:OfficialRaceResultSummaryCard.kt$@Composable fun OfficialRaceResultSummaryCard( raceResult: RaceResult, bSportType: BSportType, modifier: Modifier = Modifier, onOpenResultsUrl: ((String) -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:OfficialRaceResultSummaryCard.kt$fun RaceResult.hasDisplayableOfficialSummary(): Boolean</ID>
     <ID>CyclomaticComplexMethod:OfflineMapCatalog.kt$OfflineMapCatalog$@JvmStatic fun groupRegionsByCountry( catalogRegions: List&lt;OfflineMapRegion&gt; = ALL_REGIONS, query: String = "", continent: OfflineMapContinent? = null, locale: Locale = Locale.getDefault(), prioritizedCountryIso: String? = null, knownSubfolders: List&lt;OfflineMapCountryFolderDescriptor&gt; = KNOWN_COUNTRY_SUBFOLDERS, loadedSubfolderPaths: Set&lt;String&gt; = emptySet() ): List&lt;OfflineMapCountryGroup&gt;</ID>
-    <ID>CyclomaticComplexMethod:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$@JvmStatic fun buildRegionsFromDirectory(directory: ParsedMapsforgeDirectory): List&lt;OfflineMapRegion&gt;</ID>
-    <ID>CyclomaticComplexMethod:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$internal fun deserializeCacheFromJson(rawJson: String): Map&lt;String, ParsedMapsforgeDirectory&gt;</ID>
     <ID>CyclomaticComplexMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$override suspend fun doWork(): Result</ID>
     <ID>CyclomaticComplexMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$private fun openHttpsStream( downloadRequest: OfflineMapDownloadRequest, workId: String ): OfflineMapDownloadStream</ID>
     <ID>CyclomaticComplexMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$@JvmOverloads fun parseWorkInfos( workInfos: List&lt;WorkInfo&gt;, queueSnapshot: OfflineMapDownloadQueueSnapshot = OfflineMapDownloadQueueSnapshot() ): Map&lt;String, OfflineMapDownloadState&gt;</ID>
     <ID>CyclomaticComplexMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun executeDownloadCoreWithRange( url: String, rawFileName: String, expectedBytes: Long, mapsDir: File, availableBytesProvider: (File) -&gt; Long = OfflineMapStorage::getAvailableBytes, streamOpener: (OfflineMapDownloadRequest) -&gt; OfflineMapDownloadStream, onProgress: (bytesDownloaded: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; }, isExplicitlyCancelled: () -&gt; Boolean = { false }, isStopped: () -&gt; Boolean = { false }, onAtomicInstall: (partFile: File, targetFile: File) -&gt; Boolean = OfflineMapRepository::atomicReplaceFile ): OfflineMapDownloadOutcome</ID>
-    <ID>CyclomaticComplexMethod:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$internal fun parseMetaJson(raw: String): OfflineMapPartialMeta?</ID>
-    <ID>CyclomaticComplexMethod:OfflineRouteCoverageBanner.kt$@Composable fun OfflineRouteCoverageBanner( coverage: OfflineRouteCoverageResult, onDownloadRegions: (List&lt;OfflineMapRegion&gt;) -&gt; Unit, modifier: Modifier = Modifier, enqueuedRegionIds: Set&lt;String&gt; = emptySet(), onOpenOfflineMaps: (() -&gt; Unit)? = null, onDismiss: (() -&gt; Unit)? = null, compact: Boolean = false )</ID>
-    <ID>CyclomaticComplexMethod:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$private fun matchMissingCatalogRegions( uncoveredPoints: List&lt;OfflineRouteGeoPoint&gt;, installedMaps: List&lt;InstalledOfflineMap&gt;, catalogRegions: List&lt;OfflineMapRegion&gt;, maxMissingRegions: Int ): Pair&lt;List&lt;OfflineMapRegion&gt;, Boolean&gt;</ID>
     <ID>CyclomaticComplexMethod:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$fun scanForOrphans(context: Context): OrphanReport</ID>
     <ID>CyclomaticComplexMethod:PerformanceManagementChartCard.kt$@Composable fun PerformanceManagementChartCanvas( points: List&lt;PmcDailyPoint&gt;, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:PeriodBarGraph.kt$@Composable fun PeriodBarGraph( periods: List&lt;PeriodSummary&gt;, currentScrollState: LazyListState, onBarClick: (Int) -&gt; Unit, modifier: Modifier = Modifier, selectedMetric: PeriodBarMetric? = null, onMetricSelect: ((PeriodBarMetric) -&gt; Unit)? = null )</ID>
@@ -816,22 +807,10 @@
     <ID>LongMethod:OfficialRaceResultFormCard.kt$@Composable fun OfficialRaceResultFormCard( formState: RaceResultFormState, units: MyUnits, canUseTrackedValues: Boolean, showValidation: Boolean, onSelectPreset: (RaceDistancePreset) -&gt; Unit, onDistanceChange: (String) -&gt; Unit, onTimeChange: (String) -&gt; Unit, onPlaceOverallChange: (String) -&gt; Unit, onTotalFinishersChange: (String) -&gt; Unit, onAgeGroupChange: (String) -&gt; Unit, onPlaceAgeGroupChange: (String) -&gt; Unit, onTotalAgeGroupFinishersChange: (String) -&gt; Unit, onPlaceGenderChange: (String) -&gt; Unit, onTotalGenderFinishersChange: (String) -&gt; Unit, onBibNumberChange: (String) -&gt; Unit, onResultsUrlChange: (String) -&gt; Unit, onUseTrackedValues: () -&gt; Unit, onClearResult: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:OfficialRaceResultSummaryCard.kt$@Composable fun OfficialRaceResultSummaryCard( raceResult: RaceResult, bSportType: BSportType, modifier: Modifier = Modifier, onOpenResultsUrl: ((String) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:OfflineMapCatalog.kt$OfflineMapCatalog$@JvmStatic fun groupRegionsByCountry( catalogRegions: List&lt;OfflineMapRegion&gt; = ALL_REGIONS, query: String = "", continent: OfflineMapContinent? = null, locale: Locale = Locale.getDefault(), prioritizedCountryIso: String? = null, knownSubfolders: List&lt;OfflineMapCountryFolderDescriptor&gt; = KNOWN_COUNTRY_SUBFOLDERS, loadedSubfolderPaths: Set&lt;String&gt; = emptySet() ): List&lt;OfflineMapCountryGroup&gt;</ID>
-    <ID>LongMethod:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$@JvmStatic fun buildRegionsFromDirectory(directory: ParsedMapsforgeDirectory): List&lt;OfflineMapRegion&gt;</ID>
     <ID>LongMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$override suspend fun doWork(): Result</ID>
     <ID>LongMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$private fun openHttpsStream( downloadRequest: OfflineMapDownloadRequest, workId: String ): OfflineMapDownloadStream</ID>
     <ID>LongMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$@JvmOverloads fun parseWorkInfos( workInfos: List&lt;WorkInfo&gt;, queueSnapshot: OfflineMapDownloadQueueSnapshot = OfflineMapDownloadQueueSnapshot() ): Map&lt;String, OfflineMapDownloadState&gt;</ID>
     <ID>LongMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun executeDownloadCoreWithRange( url: String, rawFileName: String, expectedBytes: Long, mapsDir: File, availableBytesProvider: (File) -&gt; Long = OfflineMapStorage::getAvailableBytes, streamOpener: (OfflineMapDownloadRequest) -&gt; OfflineMapDownloadStream, onProgress: (bytesDownloaded: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; }, isExplicitlyCancelled: () -&gt; Boolean = { false }, isStopped: () -&gt; Boolean = { false }, onAtomicInstall: (partFile: File, targetFile: File) -&gt; Boolean = OfflineMapRepository::atomicReplaceFile ): OfflineMapDownloadOutcome</ID>
-    <ID>LongMethod:OfflineMapLayerSwitcher.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun OfflineMapBaseSourceSection( baseSource: MapBaseSource, onSelectBaseSource: (MapBaseSource) -&gt; Unit, installedMapCount: Int, onOpenOfflineMaps: (() -&gt; Unit)?, modifier: Modifier = Modifier, showManageShortcut: Boolean = true, compact: Boolean = false )</ID>
-    <ID>LongMethod:OfflineMapsCatalogComponents.kt$@Composable internal fun CountryGroupHeaderCard( group: OfflineMapCountryGroup, isExpanded: Boolean, isLoading: Boolean, installedCount: Int, onToggle: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:OfflineMapsCatalogComponents.kt$@Composable internal fun DownloadProgressRow( state: OfflineMapDownloadState, onCancel: (() -&gt; Unit)? )</ID>
-    <ID>LongMethod:OfflineMapsCatalogComponents.kt$@Composable internal fun ExpandedCountryChildRowContainer( isFirst: Boolean, isLast: Boolean, modifier: Modifier = Modifier, content: @Composable () -&gt; Unit )</ID>
-    <ID>LongMethod:OfflineMapsCatalogComponents.kt$@Composable private fun CatalogRegionRowContent( region: OfflineMapRegion, titleText: String, subtitleLead: String, isInstalled: Boolean, isPrioritizedForUser: Boolean, downloadState: OfflineMapDownloadState?, onDownload: () -&gt; Unit, onCancel: () -&gt; Unit, tagPrefix: String, contentPadding: PaddingValues, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:OfflineMapsScreen.kt$@Composable fun OfflineMapsScreen( onNavigateBack: () -&gt; Unit, onOpenDrawer: (() -&gt; Unit)? = null, viewModel: OfflineMapsViewModel = viewModel() )</ID>
-    <ID>LongMethod:OfflineMapsScreen.kt$@Composable private fun InstalledMapCard( map: InstalledOfflineMap, catalogRegion: OfflineMapRegion?, downloadState: OfflineMapDownloadState?, onUpdate: () -&gt; Unit, onCancelDownload: () -&gt; Unit, onRequestDelete: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:OfflineMapsViewModel.kt$OfflineMapsViewModel$private fun syncRemoteCatalogInBackground(forceRefresh: Boolean)</ID>
-    <ID>LongMethod:OfflineRouteCoverageBanner.kt$@Composable fun OfflineRouteCoverageBanner( coverage: OfflineRouteCoverageResult, onDownloadRegions: (List&lt;OfflineMapRegion&gt;) -&gt; Unit, modifier: Modifier = Modifier, enqueuedRegionIds: Set&lt;String&gt; = emptySet(), onOpenOfflineMaps: (() -&gt; Unit)? = null, onDismiss: (() -&gt; Unit)? = null, compact: Boolean = false )</ID>
-    <ID>LongMethod:OfflineRouteCoverageBanner.kt$@Composable fun OfflineRouteCoverageChip( coverage: OfflineRouteCoverageResult, modifier: Modifier = Modifier, isQueued: Boolean = false, onMissingClick: (() -&gt; Unit)? = null )</ID>
-    <ID>LongMethod:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$@JvmStatic fun evaluateCoverage( routePoints: List&lt;OfflineRouteGeoPoint&gt;, routeBounds: OfflineMapBounds? = null, installedMaps: List&lt;InstalledOfflineMap&gt;, catalogRegions: List&lt;OfflineMapRegion&gt; = OfflineMapCatalog.ALL_REGIONS, maxMissingRegions: Int = MAX_MISSING_REGIONS ): OfflineRouteCoverageResult</ID>
     <ID>LongMethod:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$fun scanForOrphans(context: Context): OrphanReport</ID>
     <ID>LongMethod:PedalPowerBalanceBar.kt$@Composable fun PedalPowerBalanceBar( state: PedalBalanceState, modifier: Modifier = Modifier, trackHeight: Dp = 8.dp )</ID>
     <ID>LongMethod:PerformanceManagementChartCard.kt$@Composable fun PerformanceManagementChartCanvas( points: List&lt;PmcDailyPoint&gt;, modifier: Modifier = Modifier )</ID>
@@ -1162,10 +1141,7 @@
     <ID>LoopWithTooManyJumpStatements:MmpDensityHeatmapRenderer.kt$for</ID>
     <ID>LoopWithTooManyJumpStatements:MmpSensorFilterHelper.kt$MmpSensorFilterHelper$for</ID>
     <ID>LoopWithTooManyJumpStatements:OfflineMapCatalog.kt$OfflineMapCatalog$for</ID>
-    <ID>LoopWithTooManyJumpStatements:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$for</ID>
-    <ID>LoopWithTooManyJumpStatements:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$while</ID>
     <ID>LoopWithTooManyJumpStatements:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$for</ID>
-    <ID>LoopWithTooManyJumpStatements:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$while</ID>
     <ID>LoopWithTooManyJumpStatements:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$while</ID>
     <ID>LoopWithTooManyJumpStatements:PolarH10OfflineController.kt$PolarH10OfflineController$for</ID>
     <ID>LoopWithTooManyJumpStatements:PolarVeritySenseOfflineController.kt$PolarVeritySenseOfflineController$for</ID>
@@ -1927,9 +1903,6 @@
     <ID>MagicNumber:ManualClusterScreen.kt$15f</ID>
     <ID>MagicNumber:MapInitialLocationResolver.kt$MapInitialLocationResolver$180.0</ID>
     <ID>MagicNumber:MapInitialLocationResolver.kt$MapInitialLocationResolver$90.0</ID>
-    <ID>MagicNumber:MapsforgeOfflineTileProvider.kt$MapsforgeOfflineTileProvider.Companion$0.1f</ID>
-    <ID>MagicNumber:MapsforgeOfflineTileProvider.kt$MapsforgeOfflineTileProvider.Companion$24</ID>
-    <ID>MagicNumber:MapsforgeOfflineTileProvider.kt$MapsforgeOfflineTileProvider.Companion$48</ID>
     <ID>MagicNumber:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$100</ID>
     <ID>MagicNumber:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$250</ID>
     <ID>MagicNumber:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$500</ID>
@@ -1975,10 +1948,6 @@
     <ID>MagicNumber:OfflineMapCatalog.kt$OfflineMapCatalog$1e-5</ID>
     <ID>MagicNumber:OfflineMapCatalog.kt$OfflineMapCatalog$280</ID>
     <ID>MagicNumber:OfflineMapCatalog.kt$OfflineMapCatalog$90.0</ID>
-    <ID>MagicNumber:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$1024</ID>
-    <ID>MagicNumber:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$1024.0</ID>
-    <ID>MagicNumber:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$3</ID>
-    <ID>MagicNumber:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$8</ID>
     <ID>MagicNumber:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$100</ID>
     <ID>MagicNumber:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$100</ID>
     <ID>MagicNumber:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$3</ID>
@@ -1986,37 +1955,6 @@
     <ID>MagicNumber:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$5</ID>
     <ID>MagicNumber:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$500</ID>
     <ID>MagicNumber:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$599</ID>
-    <ID>MagicNumber:OfflineMapHeaderParser.kt$OfflineMapBounds$180.0</ID>
-    <ID>MagicNumber:OfflineMapHeaderParser.kt$OfflineMapBounds$90.0</ID>
-    <ID>MagicNumber:OfflineMapHeaderParser.kt$OfflineMapHeaderParser$4</ID>
-    <ID>MagicNumber:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$1024L</ID>
-    <ID>MagicNumber:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$16</ID>
-    <ID>MagicNumber:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$192</ID>
-    <ID>MagicNumber:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$3</ID>
-    <ID>MagicNumber:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$4</ID>
-    <ID>MagicNumber:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$8</ID>
-    <ID>MagicNumber:OfflineMapStorage.kt$OfflineMapStorage$124</ID>
-    <ID>MagicNumber:OfflineMapStorage.kt$OfflineMapStorage$128</ID>
-    <ID>MagicNumber:OfflineMapsCatalogComponents.kt$100</ID>
-    <ID>MagicNumber:OfflineMapsCatalogComponents.kt$100f</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$1024.0</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$11.576</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$13.84</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$43.72</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$43.76</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$47.27</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$48.137</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$50.56</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$7.40</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$7.45</ID>
-    <ID>MagicNumber:OfflineMapsScreen.kt$8.97</ID>
-    <ID>MagicNumber:OfflineRouteCoverageBanner.kt$0.5</ID>
-    <ID>MagicNumber:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$100.0</ID>
-    <ID>MagicNumber:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$4</ID>
-    <ID>MagicNumber:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$8</ID>
-    <ID>MagicNumber:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$99</ID>
-    <ID>MagicNumber:OfflineRouteCoverageChecker.kt$OfflineRouteGeoPoint$180.0</ID>
-    <ID>MagicNumber:OfflineRouteCoverageChecker.kt$OfflineRouteGeoPoint$90.0</ID>
     <ID>MagicNumber:PedalPowerBalanceBar.kt$0.35f</ID>
     <ID>MagicNumber:PedalPowerBalanceBar.kt$50</ID>
     <ID>MagicNumber:PedalPowerBalanceBar.kt$54</ID>
@@ -4032,16 +3970,12 @@
     <ID>MaxLineLength:OfficialRaceResultFormCard.kt$val</ID>
     <ID>MaxLineLength:OfficialRaceResultSummaryCard.kt$raceResult.officialDistanceM != null &amp;&amp; raceResult.officialDistanceM.isFinite() &amp;&amp; raceResult.officialDistanceM &gt; 0.0</ID>
     <ID>MaxLineLength:OfflineMapCatalog.kt$OfflineMapCatalog$OfflineMapCountryFolderDescriptor("north-america/us/", OfflineMapContinent.NORTH_AMERICA, "United States", "US")</ID>
-    <ID>MaxLineLength:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$internal</ID>
     <ID>MaxLineLength:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$(percent &gt;= 0 &amp;&amp; percent != lastNotifPercent &amp;&amp; (percent == 100 || percent - lastNotifPercent &gt;= 2))</ID>
     <ID>MaxLineLength:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$(percent &gt;= 0 &amp;&amp; percent != lastProgressPercent &amp;&amp; (percent == 100 || percent - lastProgressPercent &gt;= 2))</ID>
     <ID>MaxLineLength:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$Log.w(TAG, "Offline map download failed for region=$regionId: ${outcome.errorCode} (${outcome.detail})")</ID>
     <ID>MaxLineLength:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$"Attempt read $bytesReadThisAttempt bytes != Content-Length ${downloadStream.contentLengthBytes}"</ID>
     <ID>MaxLineLength:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$(metaForCheck.totalBytes &lt;= 0L || downloadStream.totalLengthBytes == metaForCheck.totalBytes)</ID>
     <ID>MaxLineLength:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal</ID>
-    <ID>MaxLineLength:OfflineMapLayerSwitcher.kt$@Preview(name = "Base Switcher - Offline OSM (0 Maps) Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)</ID>
-    <ID>MaxLineLength:OfflineMapStorage.kt$OfflineMapStorage$val prefix = if (canonicalRoot.endsWith(File.separator)) canonicalRoot else "$canonicalRoot${File.separator}"</ID>
-    <ID>MaxLineLength:OfflineMapsViewModel.kt$OfflineMapsViewModel$if</ID>
     <ID>MaxLineLength:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'android_%' AND name NOT LIKE 'sqlite_%'"</ID>
     <ID>MaxLineLength:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$Log.i(TAG, "Purged ${droppedTables.size} sample tables, $deletedExtrema extrema rows, $deletedAccumulated accumulated rows, $deletedLaps lap rows.")</ID>
     <ID>MaxLineLength:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$if</ID>
@@ -5469,11 +5403,7 @@
     <ID>NestedBlockDepth:MigrationEngine.kt$MigrationEngine$fun performFullRestore(context: Context, backupFile: File, listener: ProgressListener? = null): Boolean</ID>
     <ID>NestedBlockDepth:MigrationEngine.kt$MigrationEngine$fun validateBackupArchive(tempDir: File): ValidationResult</ID>
     <ID>NestedBlockDepth:MultisportLapCoordinator.kt$MultisportLapCoordinator$private fun applyTransitionWindowsToTable( db: SQLiteDatabase, table: String, windows: List&lt;CommittedTransitionWindow&gt; )</ID>
-    <ID>NestedBlockDepth:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$fun getMergedCatalogSnapshot( context: Context?, cacheFileOverride: File? = null, sourceOverride: OfflineMapCatalogSource? = null ): OfflineMapCatalogSnapshot</ID>
-    <ID>NestedBlockDepth:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$internal fun deserializeCacheFromJson(rawJson: String): Map&lt;String, ParsedMapsforgeDirectory&gt;</ID>
     <ID>NestedBlockDepth:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun executeDownloadCoreWithRange( url: String, rawFileName: String, expectedBytes: Long, mapsDir: File, availableBytesProvider: (File) -&gt; Long = OfflineMapStorage::getAvailableBytes, streamOpener: (OfflineMapDownloadRequest) -&gt; OfflineMapDownloadStream, onProgress: (bytesDownloaded: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; }, isExplicitlyCancelled: () -&gt; Boolean = { false }, isStopped: () -&gt; Boolean = { false }, onAtomicInstall: (partFile: File, targetFile: File) -&gt; Boolean = OfflineMapRepository::atomicReplaceFile ): OfflineMapDownloadOutcome</ID>
-    <ID>NestedBlockDepth:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$@JvmStatic fun sampleRoutePoints( points: List&lt;OfflineRouteGeoPoint&gt;, fallbackBounds: OfflineMapBounds? = null, maxSamples: Int = MAX_SAMPLED_POINTS ): List&lt;OfflineRouteGeoPoint&gt;</ID>
-    <ID>NestedBlockDepth:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$private fun matchMissingCatalogRegions( uncoveredPoints: List&lt;OfflineRouteGeoPoint&gt;, installedMaps: List&lt;InstalledOfflineMap&gt;, catalogRegions: List&lt;OfflineMapRegion&gt;, maxMissingRegions: Int ): Pair&lt;List&lt;OfflineMapRegion&gt;, Boolean&gt;</ID>
     <ID>NestedBlockDepth:PeriodBarGraph.kt$fun formatMetricValue( value: Double, metric: PeriodBarMetric, periodType: PeriodType, unit: MyUnits = TrainingApplication.getUnit(), locale: Locale = Locale.getDefault() ): String</ID>
     <ID>NestedBlockDepth:PeriodsRepository.kt$PeriodsRepository$private fun calculateWorkoutsBounds(workouts: List&lt;WorkoutData&gt;): LatLngBounds?</ID>
     <ID>NestedBlockDepth:PeriodsRepository.kt$PeriodsRepository.Companion$@JvmStatic @JvmOverloads fun cleanupObsoletePeriodDatabases(context: Context, force: Boolean = false): Int</ID>
@@ -5807,8 +5737,6 @@
     <ID>ReturnCount:MapInitialLocationResolver.kt$MapInitialLocationResolver$fun isValidCoordinate(latitude: Double, longitude: Double): Boolean</ID>
     <ID>ReturnCount:MapInitialLocationResolver.kt$MapInitialLocationResolver$fun resolveAuthenticLocationOrNull( context: Context, liveLocation: LatLng? = null, knownLocationsDb: KnownLocationsDatabaseManager? = null, workoutSummariesDb: WorkoutSummariesDatabaseManager? = null ): LatLng?</ID>
     <ID>ReturnCount:MapInitialLocationResolver.kt$MapInitialLocationResolver$private fun getSystemLastKnownLocation(context: Context): LatLng?</ID>
-    <ID>ReturnCount:MapsforgeOfflineTileProvider.kt$MapsforgeVectorTileEngine$override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray?</ID>
-    <ID>ReturnCount:MapsforgeOfflineTileProvider.kt$MapsforgeVectorTileEngine.Companion$fun open( mapFiles: List&lt;File&gt;, renderTheme: XmlRenderTheme, tileSize: Int, textScale: Float ): MapsforgeVectorTileEngine?</ID>
     <ID>ReturnCount:MigrationEngine.kt$MigrationEngine$fun performFullRestore(context: Context, backupFile: File, listener: ProgressListener? = null): Boolean</ID>
     <ID>ReturnCount:MigrationEngine.kt$MigrationEngine$fun validateBackupArchive(tempDir: File): ValidationResult</ID>
     <ID>ReturnCount:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$@JvmStatic @JvmOverloads fun evaluateAndApplyMilestone( context: Context, workoutId: Long, sportId: Long, bSportType: BSportType? = null, settingsDataStore: SettingsDataStore = SettingsDataStore.getInstance(context) ): MilestoneCelebrationData?</ID>
@@ -5824,45 +5752,11 @@
     <ID>ReturnCount:OfflineMapCatalog.kt$OfflineMapCatalog$@JvmStatic fun recommendRegions( latitude: Double? = null, longitude: Double? = null, locale: Locale = Locale.getDefault(), catalogRegions: List&lt;OfflineMapRegion&gt; = ALL_REGIONS, maxResults: Int = 4 ): OfflineMapRecommendationResult</ID>
     <ID>ReturnCount:OfflineMapCatalog.kt$OfflineMapCatalog$@JvmStatic fun recommendRegionsForLocation( latitude: Double, longitude: Double, maxResults: Int = 4, catalogRegions: List&lt;OfflineMapRegion&gt; = ALL_REGIONS ): List&lt;OfflineMapRegion&gt;</ID>
     <ID>ReturnCount:OfflineMapCatalog.kt$OfflineMapCatalog$private fun matchesFilter( region: OfflineMapRegion, normalizedQuery: String, continent: OfflineMapContinent?, locale: Locale ): Boolean</ID>
-    <ID>ReturnCount:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$@JvmStatic fun buildRegionsFromDirectory(directory: ParsedMapsforgeDirectory): List&lt;OfflineMapRegion&gt;</ID>
-    <ID>ReturnCount:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$@JvmStatic fun parseApacheSizeToMb(rawSize: String?): Int</ID>
-    <ID>ReturnCount:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$fun fetchTrustedDirectoryHtml(url: String): String?</ID>
-    <ID>ReturnCount:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$internal fun deserializeCacheFromJson(rawJson: String): Map&lt;String, ParsedMapsforgeDirectory&gt;</ID>
-    <ID>ReturnCount:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$private fun ensureDiskCacheLoaded(context: Context?, cacheFileOverride: File?)</ID>
-    <ID>ReturnCount:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$private fun resolveCacheFile(context: Context?, cacheFileOverride: File?): File?</ID>
-    <ID>ReturnCount:OfflineMapDownloadQueue.kt$OfflineMapDownloadQueue$private fun ensureHydrated(context: Context?)</ID>
     <ID>ReturnCount:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun executeDownloadCoreWithRange( url: String, rawFileName: String, expectedBytes: Long, mapsDir: File, availableBytesProvider: (File) -&gt; Long = OfflineMapStorage::getAvailableBytes, streamOpener: (OfflineMapDownloadRequest) -&gt; OfflineMapDownloadStream, onProgress: (bytesDownloaded: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; }, isExplicitlyCancelled: () -&gt; Boolean = { false }, isStopped: () -&gt; Boolean = { false }, onAtomicInstall: (partFile: File, targetFile: File) -&gt; Boolean = OfflineMapRepository::atomicReplaceFile ): OfflineMapDownloadOutcome</ID>
     <ID>ReturnCount:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun resolveRegionDisplayName( regionId: String, explicitDisplayName: String?, rawFileName: String ): String</ID>
     <ID>ReturnCount:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$private fun shouldReplaceState( existing: OfflineMapDownloadState, candidate: OfflineMapDownloadState ): Boolean</ID>
-    <ID>ReturnCount:OfflineMapGraphicInitializer.kt$OfflineMapGraphicInitializer$@JvmStatic @JvmOverloads fun initialize( application: Application?, sdkInt: Int = Build.VERSION.SDK_INT, initializer: (Application) -&gt; Unit = { app -&gt; AndroidGraphicFactory.createInstance(app) } ): Boolean</ID>
-    <ID>ReturnCount:OfflineMapHeaderParser.kt$OfflineMapHeaderParser$@JvmStatic fun parse(file: File?): OfflineMapHeaderMetadata?</ID>
-    <ID>ReturnCount:OfflineMapHeaderParser.kt$OfflineMapHeaderParser$@JvmStatic fun parse(inputStream: InputStream): OfflineMapHeaderMetadata?</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$fun deletePartialArtifacts(mapsDir: File, safeFileName: String)</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$fun isMatchingValidator( meta: OfflineMapPartialMeta, responseEtag: String?, responseLastModified: String? ): Boolean</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$fun normalizeStrongEtag(etag: String?): String?</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$fun parseContentRange(header: String?): ParsedContentRange?</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$fun parseUnsatisfiableTotal(header: String?): Long</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$fun selectIfRangeValidator(meta: OfflineMapPartialMeta?): String?</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$internal fun parseMetaJson(raw: String): OfflineMapPartialMeta?</ID>
-    <ID>ReturnCount:OfflineMapPartialDownloadStore.kt$OfflineMapPartialDownloadStore$private fun readJsonString(s: String, start: Int, end: Int): Pair&lt;String, Int&gt;?</ID>
-    <ID>ReturnCount:OfflineMapPreferences.kt$OfflineMapPreferences$private fun ensureHydrated(context: Context?)</ID>
-    <ID>ReturnCount:OfflineMapRepository.kt$OfflineMapRepository$fun deleteInstalledMap( context: Context?, fileName: String, runWithClosedHandles: ((() -&gt; Boolean) -&gt; Boolean) = { op -&gt; OfflineMapTileProviderManager.runWithClosedHandles(context) { op() } } ): Boolean</ID>
-    <ID>ReturnCount:OfflineMapRepository.kt$OfflineMapRepository$internal fun atomicReplaceFile(sourcePartFile: File, targetFile: File): Boolean</ID>
-    <ID>ReturnCount:OfflineMapStorage.kt$OfflineMapStorage$@JvmStatic fun getAvailableBytes(directory: File?): Long</ID>
-    <ID>ReturnCount:OfflineMapStorage.kt$OfflineMapStorage$@JvmStatic fun getLegacyMapsDirectory(context: Context?): File?</ID>
-    <ID>ReturnCount:OfflineMapStorage.kt$OfflineMapStorage$@JvmStatic fun getMapsDirectory(context: Context?, createIfMissing: Boolean = false): File?</ID>
-    <ID>ReturnCount:OfflineMapStorage.kt$OfflineMapStorage$@JvmStatic fun listInstalledMapFiles(directory: File?): List&lt;File&gt;</ID>
-    <ID>ReturnCount:OfflineMapStorage.kt$OfflineMapStorage$@JvmStatic fun sanitizeMapFileName(rawName: String?): String</ID>
-    <ID>ReturnCount:OfflineMapThemeManager.kt$OfflineMapThemeManager$@JvmStatic fun validateThemeXml(xmlBytes: ByteArray): Boolean</ID>
-    <ID>ReturnCount:OfflineMapThemeManager.kt$OfflineMapThemeManager$private fun openBundledAssetTheme(context: Context?, assetFileName: String): XmlRenderTheme?</ID>
     <ID>ReturnCount:OfflineMapTileProviderManager.kt$OfflineMapTileProviderManager$@Suppress("DEPRECATION") fun trimMemory(level: Int): Boolean</ID>
     <ID>ReturnCount:OfflineMapTileProviderManager.kt$OfflineMapTileProviderManager$fun syncRenderTheme( context: Context?, isDark: Boolean = lastObservedDarkMode, sdkInt: Int = Build.VERSION.SDK_INT ): Boolean</ID>
-    <ID>ReturnCount:OfflineMapsViewModel.kt$internal fun isCountryGroupExpanded( group: OfflineMapCountryGroup, expandedCountryKeys: Set&lt;String&gt;, collapsedCountryKeys: Set&lt;String&gt;, searchQuery: String, downloadsByRegionId: Map&lt;String, OfflineMapDownloadState&gt; ): Boolean</ID>
-    <ID>ReturnCount:OfflineRouteCoverageBanner.kt$@Composable fun ActiveRouteOfflineCoveragePrompt( activeRoute: RouteWithPath?, isTrackingActive: Boolean, modifier: Modifier = Modifier )</ID>
-    <ID>ReturnCount:OfflineRouteCoverageBanner.kt$@Composable fun rememberOfflineCoverageEnvironment( baseSourceOverride: MapBaseSource? = null, isNetworkAvailableOverride: Boolean? = null, installedMapsOverride: List&lt;InstalledOfflineMap&gt;? = null ): OfflineCoverageEnvironment</ID>
-    <ID>ReturnCount:OfflineRouteCoverageBanner.kt$fun isDeviceNetworkAvailable(context: Context?): Boolean</ID>
-    <ID>ReturnCount:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$@JvmStatic fun evaluateCoverage( routePoints: List&lt;OfflineRouteGeoPoint&gt;, routeBounds: OfflineMapBounds? = null, installedMaps: List&lt;InstalledOfflineMap&gt;, catalogRegions: List&lt;OfflineMapRegion&gt; = OfflineMapCatalog.ALL_REGIONS, maxMissingRegions: Int = MAX_MISSING_REGIONS ): OfflineRouteCoverageResult</ID>
-    <ID>ReturnCount:OfflineRouteCoverageChecker.kt$OfflineRouteCoverageChecker$@JvmStatic fun sampleRoutePoints( points: List&lt;OfflineRouteGeoPoint&gt;, fallbackBounds: OfflineMapBounds? = null, maxSamples: Int = MAX_SAMPLED_POINTS ): List&lt;OfflineRouteGeoPoint&gt;</ID>
     <ID>ReturnCount:PerDeviceHrvController.kt$PerDeviceHrvController$fun onRrBeat(event: RrBeatEvent)</ID>
     <ID>ReturnCount:PerDeviceHrvController.kt$PerDeviceHrvController$private fun calculateMetricsForGeneration(expectedGeneration: Long?)</ID>
     <ID>ReturnCount:PeriodBarGraph.kt$fun calculateSportSegments( summary: PeriodSummary?, metric: PeriodBarMetric ): List&lt;SportSegment&gt;</ID>
@@ -6308,22 +6202,14 @@
     <ID>TooGenericExceptionCaught:LocationNameResolver.kt$LocationNameResolver$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MainActivityWithNavigation.kt$MainActivityWithNavigation$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MainActivityWithNavigation.kt$MainActivityWithNavigation$e: Throwable</ID>
-    <ID>TooGenericExceptionCaught:MapsforgeOfflineTileProvider.kt$MapsforgeOfflineTileProvider$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:MapsforgeOfflineTileProvider.kt$MapsforgeOfflineTileProvider.Companion$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:MapsforgeOfflineTileProvider.kt$MapsforgeVectorTileEngine$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:MapsforgeOfflineTileProvider.kt$MapsforgeVectorTileEngine.Companion$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:MigrationEngine.kt$MigrationEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MigrationEngine.kt$MigrationEngine$swapError: Exception</ID>
     <ID>TooGenericExceptionCaught:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:MultisportLapCoordinator.kt$MultisportLapCoordinator$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:NavigationAudioAlertManager.kt$NavigationAudioAlertManager$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:OfflineMapDirectoryBrowser.kt$OfflineMapDirectoryBrowser$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:OfflineMapGraphicInitializer.kt$OfflineMapGraphicInitializer$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:OfflineMapRepository.kt$OfflineMapRepository$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:OfflineMapThemeManager.kt$OfflineMapThemeManager$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:PeriodMapUtils.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PeriodSummaryCard.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PeriodsRepository.kt$PeriodsRepository$e: Exception</ID>

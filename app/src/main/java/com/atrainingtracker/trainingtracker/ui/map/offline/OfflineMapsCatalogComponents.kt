@@ -67,6 +67,55 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 
+private const val PERCENT_SCALE = 100f
+private const val MAX_PERCENT = 100
+private const val EXPANDED_HEADER_BORDER_ALPHA = 0.45f
+private const val PRIORITIZED_HEADER_BORDER_ALPHA = 0.5f
+private const val EXPANDED_SUBTITLE_ALPHA = 0.85f
+private const val CHILD_RAIL_ALPHA = 0.7f
+private const val CHILD_DIVIDER_ALPHA = 0.45f
+private const val RIGHT_ANGLE_DEGREES = 90f
+
+private data class CountryGroupHeaderColors(
+    val containerColor: androidx.compose.ui.graphics.Color,
+    val borderColor: androidx.compose.ui.graphics.Color,
+    val titleColor: androidx.compose.ui.graphics.Color,
+    val subtitleColor: androidx.compose.ui.graphics.Color,
+    val leadingIconTint: androidx.compose.ui.graphics.Color
+)
+
+@Composable
+private fun rememberCountryGroupHeaderColors(
+    isExpanded: Boolean,
+    isPrioritizedForUser: Boolean
+): CountryGroupHeaderColors = CountryGroupHeaderColors(
+    containerColor = when {
+        isExpanded -> MaterialTheme.colorScheme.secondaryContainer
+        isPrioritizedForUser -> MaterialTheme.colorScheme.surfaceContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    },
+    borderColor = when {
+        isExpanded -> MaterialTheme.colorScheme.primary.copy(alpha = EXPANDED_HEADER_BORDER_ALPHA)
+        isPrioritizedForUser -> MaterialTheme.colorScheme.primary.copy(alpha = PRIORITIZED_HEADER_BORDER_ALPHA)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    },
+    titleColor = if (isExpanded) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    },
+    subtitleColor = if (isExpanded) {
+        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = EXPANDED_SUBTITLE_ALPHA)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    },
+    leadingIconTint = if (isExpanded || isPrioritizedForUser) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+)
+
 /**
  * Reusable Material 3 catalog header, collapsible country group, cohesive expanded child container,
  * region card/row, and download progress components powering [OfflineMapsScreen]
@@ -81,41 +130,17 @@ internal fun CountryGroupHeaderCard(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = when {
-        isExpanded -> MaterialTheme.colorScheme.secondaryContainer
-        group.isPrioritizedForUser -> MaterialTheme.colorScheme.surfaceContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val borderColor = when {
-        isExpanded -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        group.isPrioritizedForUser -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-        else -> MaterialTheme.colorScheme.outlineVariant
-    }
+    val colors = rememberCountryGroupHeaderColors(isExpanded, group.isPrioritizedForUser)
     val shape = if (isExpanded) {
         RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     } else {
         RoundedCornerShape(12.dp)
     }
-    val titleColor = if (isExpanded) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val subtitleColor = if (isExpanded) {
-        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val leadingIconTint = if (isExpanded || group.isPrioritizedForUser) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
 
     Surface(
-        color = containerColor,
+        color = colors.containerColor,
         shape = shape,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, colors.borderColor),
         tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
@@ -132,88 +157,118 @@ internal fun CountryGroupHeaderCard(
             Icon(
                 imageVector = Icons.Default.Public,
                 contentDescription = null,
-                tint = leadingIconTint,
+                tint = colors.leadingIconTint,
                 modifier = Modifier.size(20.dp)
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = group.displayCountry,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (isExpanded) FontWeight.Bold else FontWeight.SemiBold,
-                        color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (group.isPrioritizedForUser) {
-                        UserRegionBadge(isOnExpandedHeader = isExpanded)
-                    }
-                }
-                val baseSubtitle = resolveCountryGroupSubtitle(group)
-                val subtitle = if (installedCount > 0) {
-                    "$baseSubtitle · $installedCount ${stringResource(R.string.offline_maps_installed_badge)}"
-                } else {
-                    baseSubtitle
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = subtitleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("catalog_country_subtitle_${group.countryKey}")
+            CountryGroupHeaderTextColumn(
+                group = group,
+                isExpanded = isExpanded,
+                installedCount = installedCount,
+                titleColor = colors.titleColor,
+                subtitleColor = colors.subtitleColor,
+                modifier = Modifier.weight(1f)
+            )
+            CountryGroupHeaderTrailingIndicator(
+                group = group,
+                isExpanded = isExpanded,
+                isLoading = isLoading
+            )
+        }
+    }
+}
+
+@Composable
+private fun CountryGroupHeaderTextColumn(
+    group: OfflineMapCountryGroup,
+    isExpanded: Boolean,
+    installedCount: Int,
+    titleColor: androidx.compose.ui.graphics.Color,
+    subtitleColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = group.displayCountry,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (isExpanded) FontWeight.Bold else FontWeight.SemiBold,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (group.isPrioritizedForUser) {
+                UserRegionBadge(isOnExpandedHeader = isExpanded)
+            }
+        }
+        val baseSubtitle = resolveCountryGroupSubtitle(group)
+        val subtitle = if (installedCount > 0) {
+            "$baseSubtitle · $installedCount ${stringResource(R.string.offline_maps_installed_badge)}"
+        } else {
+            baseSubtitle
+        }
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = subtitleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("catalog_country_subtitle_${group.countryKey}")
+        )
+    }
+}
+
+@Composable
+private fun CountryGroupHeaderTrailingIndicator(
+    group: OfflineMapCountryGroup,
+    isExpanded: Boolean,
+    isLoading: Boolean
+) {
+    when {
+        isLoading -> CircularProgressIndicator(
+            modifier = Modifier.size(20.dp),
+            strokeWidth = 2.dp
+        )
+        isExpanded -> Surface(
+            color = MaterialTheme.colorScheme.primary,
+            shape = CircleShape,
+            modifier = Modifier
+                .size(28.dp)
+                .testTag("catalog_country_chevron_expanded_${group.countryKey}")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.ExpandLess,
+                    contentDescription = stringResource(
+                        R.string.offline_maps_country_collapse_cd,
+                        group.displayCountry
+                    ),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
-                )
-            } else if (isExpanded) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("catalog_country_chevron_expanded_${group.countryKey}")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.ExpandLess,
-                            contentDescription = stringResource(
-                                R.string.offline_maps_country_collapse_cd,
-                                group.displayCountry
-                            ),
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("catalog_country_chevron_collapsed_${group.countryKey}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ExpandMore,
-                        contentDescription = stringResource(
-                            R.string.offline_maps_country_expand_cd,
-                            group.displayCountry
-                        ),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
+        }
+        else -> Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .testTag("catalog_country_chevron_collapsed_${group.countryKey}")
+        ) {
+            Icon(
+                imageVector = Icons.Default.ExpandMore,
+                contentDescription = stringResource(
+                    R.string.offline_maps_country_expand_cd,
+                    group.displayCountry
+                ),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
@@ -256,7 +311,7 @@ internal fun ExpandedCountryChildRowContainer(
         RectangleShape
     }
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val railColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+    val railColor = MaterialTheme.colorScheme.primary.copy(alpha = CHILD_RAIL_ALPHA)
     val borderColor = MaterialTheme.colorScheme.outlineVariant
 
     Box(
@@ -265,83 +320,102 @@ internal fun ExpandedCountryChildRowContainer(
             .background(color = containerColor, shape = shape)
             .drawWithContent {
                 drawContent()
-                val strokePx = 1.dp.toPx()
-                val halfStroke = strokePx / 2f
-                val railPx = 3.dp.toPx()
-                val cornerRadiusPx = if (isLast) 12.dp.toPx() else 0f
-
-                if (isLast) {
-                    // Leading accent rail curves smoothly into the bottom-left 12.dp corner
-                    val railEndY = (size.height - cornerRadiusPx).coerceAtLeast(0f)
-                    drawRect(
-                        color = railColor,
-                        topLeft = Offset.Zero,
-                        size = Size(width = railPx, height = railEndY)
-                    )
-                    val railArcDiameter = (cornerRadiusPx * 2f - railPx).coerceAtLeast(1f)
-                    drawArc(
-                        color = railColor,
-                        startAngle = 90f,
-                        sweepAngle = 90f,
-                        useCenter = false,
-                        topLeft = Offset(
-                            x = railPx / 2f,
-                            y = size.height - cornerRadiusPx * 2f + railPx / 2f
-                        ),
-                        size = Size(railArcDiameter, railArcDiameter),
-                        style = Stroke(width = railPx)
-                    )
-                    val rightEndY = (size.height - cornerRadiusPx).coerceAtLeast(0f)
-                    drawLine(
-                        color = borderColor,
-                        start = Offset(size.width - halfStroke, 0f),
-                        end = Offset(size.width - halfStroke, rightEndY),
-                        strokeWidth = strokePx
-                    )
-                    val arcDiameter = (cornerRadiusPx * 2f - strokePx).coerceAtLeast(1f)
-                    drawArc(
-                        color = borderColor,
-                        startAngle = 0f,
-                        sweepAngle = 90f,
-                        useCenter = false,
-                        topLeft = Offset(
-                            x = size.width - cornerRadiusPx * 2f + halfStroke,
-                            y = size.height - cornerRadiusPx * 2f + halfStroke
-                        ),
-                        size = Size(arcDiameter, arcDiameter),
-                        style = Stroke(width = strokePx)
-                    )
-                    drawLine(
-                        color = borderColor,
-                        start = Offset(cornerRadiusPx, size.height - halfStroke),
-                        end = Offset(size.width - cornerRadiusPx, size.height - halfStroke),
-                        strokeWidth = strokePx
-                    )
-                } else {
-                    drawRect(
-                        color = railColor,
-                        topLeft = Offset.Zero,
-                        size = Size(width = railPx, height = size.height)
-                    )
-                    drawLine(
-                        color = borderColor,
-                        start = Offset(size.width - halfStroke, 0f),
-                        end = Offset(size.width - halfStroke, size.height),
-                        strokeWidth = strokePx
-                    )
-                }
+                drawExpandedChildBorder(
+                    isLast = isLast,
+                    railColor = railColor,
+                    borderColor = borderColor
+                )
             }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (!isFirst) {
                 HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = CHILD_DIVIDER_ALPHA),
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp)
                 )
             }
             content()
         }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawExpandedChildBorder(
+    isLast: Boolean,
+    railColor: androidx.compose.ui.graphics.Color,
+    borderColor: androidx.compose.ui.graphics.Color
+) {
+    val strokePx = 1.dp.toPx()
+    val halfStroke = strokePx / 2f
+    val railPx = 3.dp.toPx()
+    if (!isLast) {
+        drawRect(
+            color = railColor,
+            topLeft = Offset.Zero,
+            size = Size(width = railPx, height = size.height)
+        )
+        drawLine(
+            color = borderColor,
+            start = Offset(size.width - halfStroke, 0f),
+            end = Offset(size.width - halfStroke, size.height),
+            strokeWidth = strokePx
+        )
+        return
+    }
+    drawExpandedChildBottomBorder(strokePx, halfStroke, railPx, railColor, borderColor)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawExpandedChildBottomBorder(
+    strokePx: Float,
+    halfStroke: Float,
+    railPx: Float,
+    railColor: androidx.compose.ui.graphics.Color,
+    borderColor: androidx.compose.ui.graphics.Color
+) {
+    val cornerRadiusPx = 12.dp.toPx()
+    val edgeEndY = (size.height - cornerRadiusPx).coerceAtLeast(0f)
+    drawRect(
+        color = railColor,
+        topLeft = Offset.Zero,
+        size = Size(width = railPx, height = edgeEndY)
+    )
+    val railArcDiameter = (cornerRadiusPx * 2f - railPx).coerceAtLeast(1f)
+    drawArc(
+        color = railColor,
+        startAngle = RIGHT_ANGLE_DEGREES,
+        sweepAngle = RIGHT_ANGLE_DEGREES,
+        useCenter = false,
+        topLeft = Offset(
+            x = railPx / 2f,
+            y = size.height - cornerRadiusPx * 2f + railPx / 2f
+        ),
+        size = Size(railArcDiameter, railArcDiameter),
+        style = Stroke(width = railPx)
+    )
+    drawLine(
+        color = borderColor,
+        start = Offset(size.width - halfStroke, 0f),
+        end = Offset(size.width - halfStroke, edgeEndY),
+        strokeWidth = strokePx
+    )
+    val arcDiameter = (cornerRadiusPx * 2f - strokePx).coerceAtLeast(1f)
+    drawArc(
+        color = borderColor,
+        startAngle = 0f,
+        sweepAngle = RIGHT_ANGLE_DEGREES,
+        useCenter = false,
+        topLeft = Offset(
+            x = size.width - cornerRadiusPx * 2f + halfStroke,
+            y = size.height - cornerRadiusPx * 2f + halfStroke
+        ),
+        size = Size(arcDiameter, arcDiameter),
+        style = Stroke(width = strokePx)
+    )
+    drawLine(
+        color = borderColor,
+        start = Offset(cornerRadiusPx, size.height - halfStroke),
+        end = Offset(size.width - cornerRadiusPx, size.height - halfStroke),
+        strokeWidth = strokePx
+    )
 }
 
 @Composable
@@ -519,123 +593,162 @@ private fun CatalogRegionRowContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (isPrioritizedForUser) {
-                        UserRegionBadge()
-                    }
-                }
-                val sizeLabel = stringResource(R.string.offline_maps_region_size_approx, region.approxSizeMb)
-                val subtitleText = if (region.hasContourLines) {
-                    "$subtitleLead · $sizeLabel · ${stringResource(R.string.offline_maps_contours_label)}"
-                } else {
-                    "$subtitleLead · $sizeLabel"
-                }
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            when {
-                isActiveDownload -> {
-                    TextButton(
-                        onClick = onCancel,
-                        modifier = Modifier.testTag("${tagPrefix}_cancel_${region.id}")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.offline_maps_action_cancel),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                isFailed -> {
-                    FilledTonalButton(
-                        onClick = onDownload,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.offline_maps_action_retry),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                isInstalled -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = stringResource(R.string.offline_maps_installed_badge),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.offline_maps_installed_badge),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                else -> {
-                    FilledTonalButton(
-                        onClick = onDownload,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("${tagPrefix}_download_${region.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.offline_maps_action_download),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
+            CatalogRegionRowSummaryText(
+                region = region,
+                titleText = titleText,
+                subtitleLead = subtitleLead,
+                isPrioritizedForUser = isPrioritizedForUser,
+                modifier = Modifier.weight(1f)
+            )
+            CatalogRegionRowAction(
+                regionId = region.id,
+                tagPrefix = tagPrefix,
+                isActiveDownload = isActiveDownload,
+                isFailed = isFailed,
+                isInstalled = isInstalled,
+                onDownload = onDownload,
+                onCancel = onCancel
+            )
         }
 
-        if (isActiveDownload) {
-            DownloadProgressRow(
-                state = downloadState,
-                onCancel = null
-            )
-        } else if (isFailed) {
-            val errorText = if (downloadState.errorCode == OfflineMapDownloadWorker.ERR_INSUFFICIENT_SPACE) {
-                stringResource(R.string.offline_maps_status_failed_space)
-            } else {
-                stringResource(R.string.offline_maps_status_failed)
-            }
+        CatalogRegionRowStatusFooter(
+            isActiveDownload = isActiveDownload,
+            isFailed = isFailed,
+            downloadState = downloadState
+        )
+    }
+}
+
+@Composable
+private fun CatalogRegionRowSummaryText(
+    region: OfflineMapRegion,
+    titleText: String,
+    subtitleLead: String,
+    isPrioritizedForUser: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(
-                text = errorText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+                text = titleText,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isPrioritizedForUser) {
+                UserRegionBadge()
+            }
+        }
+        val sizeLabel = stringResource(R.string.offline_maps_region_size_approx, region.approxSizeMb)
+        val subtitleText = if (region.hasContourLines) {
+            "$subtitleLead · $sizeLabel · ${stringResource(R.string.offline_maps_contours_label)}"
+        } else {
+            "$subtitleLead · $sizeLabel"
+        }
+        Text(
+            text = subtitleText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun CatalogRegionRowStatusFooter(
+    isActiveDownload: Boolean,
+    isFailed: Boolean,
+    downloadState: OfflineMapDownloadState?
+) {
+    if (isActiveDownload && downloadState != null) {
+        DownloadProgressRow(
+            state = downloadState,
+            onCancel = null
+        )
+    } else if (isFailed && downloadState != null) {
+        val errorText = if (downloadState.errorCode == OfflineMapDownloadWorker.ERR_INSUFFICIENT_SPACE) {
+            stringResource(R.string.offline_maps_status_failed_space)
+        } else {
+            stringResource(R.string.offline_maps_status_failed)
+        }
+        Text(
+            text = errorText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+}
+
+@Composable
+private fun CatalogRegionRowAction(
+    regionId: String,
+    tagPrefix: String,
+    isActiveDownload: Boolean,
+    isFailed: Boolean,
+    isInstalled: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit
+) {
+    when {
+        isActiveDownload -> TextButton(
+            onClick = onCancel,
+            modifier = Modifier.testTag("${tagPrefix}_cancel_$regionId")
+        ) {
+            Text(
+                text = stringResource(R.string.offline_maps_action_cancel),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        isFailed -> FilledTonalButton(
+            onClick = onDownload,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.offline_maps_action_retry),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        isInstalled -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = stringResource(R.string.offline_maps_installed_badge),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = stringResource(R.string.offline_maps_installed_badge),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        else -> FilledTonalButton(
+            onClick = onDownload,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("${tagPrefix}_download_$regionId")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Download,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.offline_maps_action_download),
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -647,19 +760,7 @@ internal fun DownloadProgressRow(
     onCancel: (() -> Unit)?
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val statusText = when {
-            state.status == OfflineMapDownloadStatus.ENQUEUED && state.isQueuedBehindActive ->
-                stringResource(R.string.offline_maps_status_waiting_in_queue)
-            state.status == OfflineMapDownloadStatus.ENQUEUED ->
-                stringResource(R.string.offline_maps_status_queued)
-            state.totalBytes > 0L ->
-                stringResource(
-                    R.string.offline_maps_status_downloading_format,
-                    (state.progressFraction * 100f).toInt().coerceIn(0, 100)
-                )
-            else ->
-                stringResource(R.string.offline_maps_status_downloading_indeterminate)
-        }
+        val statusText = resolveDownloadProgressLabel(state)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -680,31 +781,37 @@ internal fun DownloadProgressRow(
                 }
             }
         }
-        when {
-            state.status == OfflineMapDownloadStatus.RUNNING && state.totalBytes > 0L -> {
-                LinearProgressIndicator(
-                    progress = { state.progressFraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                )
-            }
-            state.status == OfflineMapDownloadStatus.ENQUEUED && state.isQueuedBehindActive -> {
-                LinearProgressIndicator(
-                    progress = { 0f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                )
-            }
-            else -> {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                )
-            }
-        }
+        DownloadProgressIndicatorBar(state = state)
+    }
+}
+
+@Composable
+private fun resolveDownloadProgressLabel(state: OfflineMapDownloadState): String = when {
+    state.status == OfflineMapDownloadStatus.ENQUEUED && state.isQueuedBehindActive ->
+        stringResource(R.string.offline_maps_status_waiting_in_queue)
+    state.status == OfflineMapDownloadStatus.ENQUEUED ->
+        stringResource(R.string.offline_maps_status_queued)
+    state.totalBytes > 0L ->
+        stringResource(
+            R.string.offline_maps_status_downloading_format,
+            (state.progressFraction * PERCENT_SCALE).toInt().coerceIn(0, MAX_PERCENT)
+        )
+    else ->
+        stringResource(R.string.offline_maps_status_downloading_indeterminate)
+}
+
+@Composable
+private fun DownloadProgressIndicatorBar(state: OfflineMapDownloadState) {
+    val barModifier = Modifier
+        .fillMaxWidth()
+        .height(6.dp)
+    when {
+        state.status == OfflineMapDownloadStatus.RUNNING && state.totalBytes > 0L ->
+            LinearProgressIndicator(progress = { state.progressFraction }, modifier = barModifier)
+        state.status == OfflineMapDownloadStatus.ENQUEUED && state.isQueuedBehindActive ->
+            LinearProgressIndicator(progress = { 0f }, modifier = barModifier)
+        else ->
+            LinearProgressIndicator(modifier = barModifier)
     }
 }
 

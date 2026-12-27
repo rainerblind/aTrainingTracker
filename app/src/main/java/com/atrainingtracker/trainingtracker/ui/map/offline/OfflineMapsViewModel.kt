@@ -440,55 +440,8 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         viewModelScope.launch(ioDispatcher) {
             beginCatalogRefresh()
             try {
-                var snapshot = OfflineMapDirectoryBrowser.syncTopLevelDirectories(
-                    context = app,
-                    forceRefresh = forceRefresh
-                )
                 val locale = localeProvider()
-                val recommendation = OfflineMapCatalog.recommendRegions(
-                    latitude = latestAuthenticLocation?.latitude,
-                    longitude = latestAuthenticLocation?.longitude,
-                    locale = locale,
-                    catalogRegions = snapshot.regions
-                )
-
-                // Also preload the user's own prioritized country subfolder (e.g. China, France, US, Germany)
-                val userIso = recommendation.prioritizedCountryIso
-                if (!userIso.isNullOrBlank()) {
-                    val userFolder = snapshot.knownSubfolders.firstOrNull {
-                        it.countryIsoCode.equals(userIso, ignoreCase = true)
-                    }
-                    if (userFolder != null && (forceRefresh || userFolder.relativeDir !in snapshot.loadedSubfolderPaths)) {
-                        snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
-                            context = app,
-                            relativeDir = userFolder.relativeDir,
-                            forceRefresh = forceRefresh
-                        )
-                    }
-                }
-
-                // If user forced refresh while countries are expanded, refresh those expanded subfolders too
-                if (forceRefresh) {
-                    val stateSnapshot = _uiState.value
-                    for (group in stateSnapshot.catalogCountryGroups) {
-                        val subPath = group.remoteSubfolderPath
-                        val isGroupExpanded = isCountryGroupExpanded(
-                            group = group,
-                            expandedCountryKeys = stateSnapshot.expandedCountryKeys,
-                            collapsedCountryKeys = stateSnapshot.collapsedCountryKeys,
-                            searchQuery = stateSnapshot.searchQuery,
-                            downloadsByRegionId = stateSnapshot.downloadsByRegionId
-                        )
-                        if (isGroupExpanded && subPath != null) {
-                            snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
-                                context = app,
-                                relativeDir = subPath,
-                                forceRefresh = true
-                            )
-                        }
-                    }
-                }
-
+                val snapshot = fetchSyncedCatalogSnapshot(app, locale, forceRefresh)
                 latestCatalogSnapshot = snapshot
                 val updatedRecommendation = OfflineMapCatalog.recommendRegions(
                     latitude = latestAuthenticLocation?.latitude,
@@ -496,7 +449,6 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                     locale = locale,
                     catalogRegions = snapshot.regions
                 )
-
                 _uiState.update { state ->
                     applyCatalogProjection(
                         state = state.copy(
@@ -516,6 +468,66 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                 endCatalogRefresh()
             }
         }
+    }
+
+    private fun fetchSyncedCatalogSnapshot(
+        app: Application,
+        locale: Locale,
+        forceRefresh: Boolean
+    ): OfflineMapCatalogSnapshot {
+        var snapshot = OfflineMapDirectoryBrowser.syncTopLevelDirectories(
+            context = app,
+            forceRefresh = forceRefresh
+        )
+        val recommendation = OfflineMapCatalog.recommendRegions(
+            latitude = latestAuthenticLocation?.latitude,
+            longitude = latestAuthenticLocation?.longitude,
+            locale = locale,
+            catalogRegions = snapshot.regions
+        )
+        val userIso = recommendation.prioritizedCountryIso
+        val userFolder = userIso?.takeIf { it.isNotBlank() }?.let { iso ->
+            snapshot.knownSubfolders.firstOrNull { it.countryIsoCode.equals(iso, ignoreCase = true) }
+        }
+        val shouldSyncUserFolder = userFolder != null &&
+            (forceRefresh || userFolder.relativeDir !in snapshot.loadedSubfolderPaths)
+        if (shouldSyncUserFolder) {
+            snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
+                context = app,
+                relativeDir = userFolder.relativeDir,
+                forceRefresh = forceRefresh
+            )
+        }
+        if (forceRefresh) {
+            snapshot = refreshExpandedSubfolders(app, snapshot)
+        }
+        return snapshot
+    }
+
+    private fun refreshExpandedSubfolders(
+        app: Application,
+        initialSnapshot: OfflineMapCatalogSnapshot
+    ): OfflineMapCatalogSnapshot {
+        var snapshot = initialSnapshot
+        val stateSnapshot = _uiState.value
+        for (group in stateSnapshot.catalogCountryGroups) {
+            val subPath = group.remoteSubfolderPath
+            val isGroupExpanded = isCountryGroupExpanded(
+                group = group,
+                expandedCountryKeys = stateSnapshot.expandedCountryKeys,
+                collapsedCountryKeys = stateSnapshot.collapsedCountryKeys,
+                searchQuery = stateSnapshot.searchQuery,
+                downloadsByRegionId = stateSnapshot.downloadsByRegionId
+            )
+            if (isGroupExpanded && subPath != null) {
+                snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
+                    context = app,
+                    relativeDir = subPath,
+                    forceRefresh = true
+                )
+            }
+        }
+        return snapshot
     }
 
     /**
@@ -640,12 +652,12 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         }
         val nowMs = System.currentTimeMillis()
         val cooldownElapsed = (nowMs - lastSearchPrefetchAttemptMs) >= SEARCH_PREFETCH_RETRY_COOLDOWN_MS
-        if (autoSyncRemoteCatalog &&
+        val hasUncachedSubfolders = snapshot.loadedSubfolderPaths.size < snapshot.knownSubfolders.size
+        val shouldPrefetch = autoSyncRemoteCatalog &&
             query.trim().length >= 2 &&
-            snapshot.loadedSubfolderPaths.size < snapshot.knownSubfolders.size &&
-            cooldownElapsed &&
-            searchPrefetchInFlight.compareAndSet(false, true)
-        ) {
+            hasUncachedSubfolders &&
+            cooldownElapsed
+        if (shouldPrefetch && searchPrefetchInFlight.compareAndSet(false, true)) {
             lastSearchPrefetchAttemptMs = nowMs
             prefetchSubfoldersForSearch()
         }
@@ -856,10 +868,10 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         val enqueued = OfflineMapDownloadWorker.enqueueDownload(app, region, wifiOnly)
         _uiState.update { state ->
             val existing = state.downloadsByRegionId[region.id]
-            val updatedDownloads = if (enqueued && existing != null &&
+            val isInactiveExisting = existing != null &&
                 existing.status != OfflineMapDownloadStatus.RUNNING &&
                 existing.status != OfflineMapDownloadStatus.ENQUEUED
-            ) {
+            val updatedDownloads = if (enqueued && isInactiveExisting) {
                 state.downloadsByRegionId - region.id
             } else {
                 state.downloadsByRegionId
@@ -929,11 +941,10 @@ internal fun isCountryGroupExpanded(
     collapsedCountryKeys: Set<String>,
     searchQuery: String,
     downloadsByRegionId: Map<String, OfflineMapDownloadState>
-): Boolean {
-    if (group.countryKey in collapsedCountryKeys) return false
-    if (group.countryKey in expandedCountryKeys) return true
-    if (searchQuery.isNotBlank()) return true
-    return group.regions.any { region ->
+): Boolean = when {
+    group.countryKey in collapsedCountryKeys -> false
+    group.countryKey in expandedCountryKeys || searchQuery.isNotBlank() -> true
+    else -> group.regions.any { region ->
         val st = downloadsByRegionId[region.id]?.status
         st == OfflineMapDownloadStatus.RUNNING ||
             st == OfflineMapDownloadStatus.ENQUEUED

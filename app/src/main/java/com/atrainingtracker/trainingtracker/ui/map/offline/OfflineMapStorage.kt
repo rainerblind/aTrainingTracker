@@ -39,6 +39,8 @@ object OfflineMapStorage {
     const val PART_FILE_EXTENSION = ".part"
     const val PART_META_FILE_EXTENSION = ".part.meta"
     private const val FALLBACK_MAP_NAME = "offline_map.map"
+    private const val MAX_SANITIZED_FILENAME_LEN = 128
+    private const val MAX_SANITIZED_BASE_LEN = MAX_SANITIZED_FILENAME_LEN - MAP_FILE_EXTENSION.length
     private val INVALID_FILENAME_CHARS = Regex("[^A-Za-z0-9._-]")
 
     /**
@@ -48,49 +50,35 @@ object OfflineMapStorage {
      */
     @JvmStatic
     fun getMapsDirectory(context: Context?, createIfMissing: Boolean = false): File? {
-        if (context == null) return null
-        val mapsDir = try {
-            val appCtx = context.applicationContext ?: context
-            val externalMaps = appCtx.getExternalFilesDir(MAPS_DIR_NAME)
-            if (externalMaps != null && externalMaps.path.isNotBlank()) {
-                externalMaps
-            } else {
-                val internalBase = appCtx.filesDir
-                if (internalBase != null && internalBase.path.isNotBlank()) {
-                    File(internalBase, MAPS_DIR_NAME)
-                } else {
-                    null
-                }
-            }
-        } catch (_: Throwable) {
-            null
-        } ?: return null
-
-        if (createIfMissing && !mapsDir.exists()) {
-            try {
-                mapsDir.mkdirs()
-            } catch (_: Throwable) {
-                // Non-fatal; caller inspects existence/readability
-            }
+        val mapsDir = context?.let(::resolveMapsDirInternal)
+        if (mapsDir != null && createIfMissing && !mapsDir.exists()) {
+            runCatching { mapsDir.mkdirs() }
         }
         return mapsDir
     }
+
+    private fun resolveMapsDirInternal(context: Context): File? = runCatching {
+        val appCtx = context.applicationContext ?: context
+        val externalMaps = appCtx.getExternalFilesDir(MAPS_DIR_NAME)
+        if (externalMaps != null && externalMaps.path.isNotBlank()) {
+            externalMaps
+        } else {
+            appCtx.filesDir?.takeIf { it.path.isNotBlank() }?.let { File(it, MAPS_DIR_NAME) }
+        }
+    }.getOrNull()
 
     /**
      * Resolves the legacy `offline_maps/` directory (from `ATT-8175`) for read-only backward
      * compatibility during discovery and deletion.
      */
     @JvmStatic
-    fun getLegacyMapsDirectory(context: Context?): File? {
-        if (context == null) return null
-        val baseDir = try {
-            val appCtx = context.applicationContext ?: context
+    fun getLegacyMapsDirectory(context: Context?): File? = context?.let { ctx ->
+        runCatching {
+            val appCtx = ctx.applicationContext ?: ctx
             appCtx.getExternalFilesDir(null) ?: appCtx.filesDir
-        } catch (_: Throwable) {
-            null
-        } ?: return null
-        if (baseDir.path.isBlank()) return null
-        return File(baseDir, OFFLINE_MAPS_DIR_NAME)
+        }.getOrNull()
+            ?.takeIf { it.path.isNotBlank() }
+            ?.let { File(it, OFFLINE_MAPS_DIR_NAME) }
     }
 
     /**
@@ -100,26 +88,23 @@ object OfflineMapStorage {
      */
     @JvmStatic
     fun listInstalledMapFiles(directory: File?): List<File> {
-        if (directory == null || !directory.exists() || !directory.isDirectory) {
-            return emptyList()
-        }
-        val children = try {
-            directory.listFiles()
-        } catch (_: Throwable) {
+        val children = if (directory != null && directory.exists() && directory.isDirectory) {
+            runCatching { directory.listFiles() }.getOrNull()
+        } else {
             null
-        } ?: return emptyList()
-
+        }
         return children
-            .asSequence()
-            .filter { file ->
+            ?.asSequence()
+            ?.filter { file ->
                 file.isFile &&
                     !file.name.startsWith(".") &&
                     file.name.endsWith(MAP_FILE_EXTENSION, ignoreCase = true) &&
                     file.canRead() &&
                     file.length() > 0L
             }
-            .sortedBy { it.name.lowercase(Locale.ROOT) }
-            .toList()
+            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
+            ?.toList()
+            .orEmpty()
     }
 
     /**
@@ -150,28 +135,30 @@ object OfflineMapStorage {
      */
     @JvmStatic
     fun sanitizeMapFileName(rawName: String?): String {
-        if (rawName.isNullOrBlank()) return FALLBACK_MAP_NAME
-        val base = rawName
-            .replace('\\', '/')
-            .substringAfterLast('/')
-            .replace("\u0000", "")
-            .trim()
-            .trimStart('.')
-        val cleaned = INVALID_FILENAME_CHARS.replace(base, "_")
-            .replace(Regex("_+"), "_")
-            .trim('_')
-        if (cleaned.isBlank() || cleaned == MAP_FILE_EXTENSION) {
-            return FALLBACK_MAP_NAME
-        }
-        val withExt = if (cleaned.endsWith(MAP_FILE_EXTENSION, ignoreCase = true)) {
-            cleaned.substring(0, cleaned.length - MAP_FILE_EXTENSION.length) + MAP_FILE_EXTENSION
+        val cleaned = rawName
+            ?.takeIf { it.isNotBlank() }
+            ?.replace('\\', '/')
+            ?.substringAfterLast('/')
+            ?.replace("\u0000", "")
+            ?.trim()
+            ?.trimStart('.')
+            ?.let { INVALID_FILENAME_CHARS.replace(it, "_") }
+            ?.replace(Regex("_+"), "_")
+            ?.trim('_')
+            .orEmpty()
+        return if (cleaned.isBlank() || cleaned == MAP_FILE_EXTENSION) {
+            FALLBACK_MAP_NAME
         } else {
-            "$cleaned$MAP_FILE_EXTENSION"
-        }
-        return if (withExt.length > 128) {
-            withExt.take(124) + MAP_FILE_EXTENSION
-        } else {
-            withExt
+            val withExt = if (cleaned.endsWith(MAP_FILE_EXTENSION, ignoreCase = true)) {
+                cleaned.substring(0, cleaned.length - MAP_FILE_EXTENSION.length) + MAP_FILE_EXTENSION
+            } else {
+                "$cleaned$MAP_FILE_EXTENSION"
+            }
+            if (withExt.length > MAX_SANITIZED_FILENAME_LEN) {
+                withExt.take(MAX_SANITIZED_BASE_LEN) + MAP_FILE_EXTENSION
+            } else {
+                withExt
+            }
         }
     }
 
@@ -191,19 +178,19 @@ object OfflineMapStorage {
     /** Pure-JVM canonical containment check against [allowedDirectories]. */
     @JvmStatic
     fun isInsideAnyDirectory(target: File, allowedDirectories: List<File>): Boolean {
-        val canonicalTarget = try {
-            target.canonicalPath
-        } catch (_: Throwable) {
-            return false
-        }
+        val canonicalTarget = runCatching { target.canonicalPath }.getOrNull() ?: return false
         return allowedDirectories.any { root ->
-            val canonicalRoot = try {
-                root.canonicalPath
-            } catch (_: Throwable) {
-                return@any false
+            val canonicalRoot = runCatching { root.canonicalPath }.getOrNull()
+            if (canonicalRoot == null) {
+                false
+            } else {
+                val prefix = if (canonicalRoot.endsWith(File.separator)) {
+                    canonicalRoot
+                } else {
+                    "$canonicalRoot${File.separator}"
+                }
+                canonicalTarget.startsWith(prefix)
             }
-            val prefix = if (canonicalRoot.endsWith(File.separator)) canonicalRoot else "$canonicalRoot${File.separator}"
-            canonicalTarget.startsWith(prefix)
         }
     }
 
@@ -213,15 +200,16 @@ object OfflineMapStorage {
      */
     @JvmStatic
     fun getAvailableBytes(directory: File?): Long {
-        if (directory == null) return -1L
-        val probe = if (directory.exists()) directory else directory.parentFile ?: return -1L
-        return try {
-            StatFs(probe.absolutePath).availableBytes
-        } catch (_: Throwable) {
-            try {
-                probe.usableSpace.takeIf { it > 0L } ?: -1L
-            } catch (_: Throwable) {
-                -1L
+        val probe = when {
+            directory == null -> null
+            directory.exists() -> directory
+            else -> directory.parentFile
+        }
+        return if (probe == null) {
+            -1L
+        } else {
+            runCatching { StatFs(probe.absolutePath).availableBytes }.getOrElse {
+                runCatching { probe.usableSpace.takeIf { it > 0L } ?: -1L }.getOrDefault(-1L)
             }
         }
     }
