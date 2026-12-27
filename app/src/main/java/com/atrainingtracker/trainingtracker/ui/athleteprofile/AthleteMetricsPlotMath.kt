@@ -82,9 +82,15 @@ data class PmcYAxisScale(
  */
 object AthleteMetricsPlotMath {
 
+    const val NON_FINITE_FALLBACK = "—"
     private const val MILLIS_PER_DAY = 86_400_000L
     private const val MIN_ACWR_Y_RANGE = 0.1f
     private val NICE_PMC_STEP_MULTIPLIERS = floatArrayOf(1f, 1.5f, 2f, 2.5f, 5f, 10f)
+
+    /**
+     * Rounds a finite [Double] to [Int], returning `null` for `NaN`/`Infinity` (`REQ-UI-2825.2`).
+     */
+    fun safeRoundToIntOrNull(value: Double): Int? = if (value.isFinite()) value.roundToInt() else null
 
     /**
      * Computes the chronological derived Power-to-Weight (`W/kg`) time series from raw [entries].
@@ -106,17 +112,22 @@ object AthleteMetricsPlotMath {
 
         for (entry in relevant) {
             when (entry.metricType) {
-                AthleteMetricType.WEIGHT_KG -> if (entry.value > 0.0) activeWeightKg = entry.value
-                AthleteMetricType.FTP_WATTS -> if (entry.value > 0.0) activeFtpWatts = entry.value
+                AthleteMetricType.WEIGHT_KG ->
+                    if (entry.value.isFinite() && entry.value > 0.0) activeWeightKg = entry.value
+                AthleteMetricType.FTP_WATTS ->
+                    if (entry.value.isFinite() && entry.value > 0.0) activeFtpWatts = entry.value
                 else -> Unit
             }
             val w = activeWeightKg
             val f = activeFtpWatts
             if (w != null && w > 0.0 && f != null && f > 0.0) {
-                pointsByTimestamp[entry.timestampMs] = MetricPlotPoint(
-                    timestampMs = entry.timestampMs,
-                    value = f / w
-                )
+                val ratio = f / w
+                if (ratio.isFinite()) {
+                    pointsByTimestamp[entry.timestampMs] = MetricPlotPoint(
+                        timestampMs = entry.timestampMs,
+                        value = ratio
+                    )
+                }
             }
         }
         return pointsByTimestamp.values.toList()
@@ -124,12 +135,13 @@ object AthleteMetricsPlotMath {
 
     /**
      * Computes the current derived Power-to-Weight (`W/kg`) from the latest FTP and latest Weight,
-     * or returns `null` if either baseline is missing or non-positive.
+     * or returns `null` if either baseline is missing, non-finite, or non-positive.
      */
     fun computeCurrentPowerToWeight(latestFtpWatts: Double?, latestWeightKg: Double?): Double? {
         if (latestFtpWatts == null || latestWeightKg == null) return null
+        if (!latestFtpWatts.isFinite() || !latestWeightKg.isFinite()) return null
         if (latestFtpWatts <= 0.0 || latestWeightKg <= 0.0) return null
-        return latestFtpWatts / latestWeightKg
+        return (latestFtpWatts / latestWeightKg).takeIf { it.isFinite() }
     }
 
     /**
@@ -223,7 +235,11 @@ object AthleteMetricsPlotMath {
      */
     fun formatWeightValue(weightKg: Double, isImperial: Boolean, locale: Locale = Locale.getDefault()): String {
         val displayVal = if (isImperial) weightKg * SettingsDataStore.LBS_PER_KG else weightKg
-        return String.format(locale, "%.1f", displayVal)
+        return if (weightKg.isFinite() && displayVal.isFinite()) {
+            String.format(locale, "%.1f", displayVal)
+        } else {
+            NON_FINITE_FALLBACK
+        }
     }
 
     /**
@@ -234,29 +250,32 @@ object AthleteMetricsPlotMath {
     /**
      * Formats Resting Heart Rate in integer `bpm`.
      */
-    fun formatHrRestValue(bpm: Double): String = bpm.roundToInt().toString()
+    fun formatHrRestValue(bpm: Double): String =
+        safeRoundToIntOrNull(bpm)?.toString() ?: NON_FINITE_FALLBACK
 
     /**
      * Formats Functional Threshold Power or Critical Power in integer `W`.
      */
-    fun formatFtpValue(watts: Double): String = watts.roundToInt().toString()
+    fun formatFtpValue(watts: Double): String =
+        safeRoundToIntOrNull(watts)?.toString() ?: NON_FINITE_FALLBACK
 
     /**
      * Formats Critical Power in integer `W`.
      */
-    fun formatCpValue(watts: Double): String = watts.roundToInt().toString()
+    fun formatCpValue(watts: Double): String =
+        safeRoundToIntOrNull(watts)?.toString() ?: NON_FINITE_FALLBACK
 
     /**
      * Formats Anaerobic Work Capacity ($W'$) in `kJ` (`%.1f`).
      */
     fun formatWPrimeValue(wPrimeKj: Double, locale: Locale = Locale.getDefault()): String =
-        String.format(locale, "%.1f", wPrimeKj)
+        if (wPrimeKj.isFinite()) String.format(locale, "%.1f", wPrimeKj) else NON_FINITE_FALLBACK
 
     /**
      * Formats derived Power-to-Weight (`W/kg`) to 2 decimal places (`%.2f`) per `REQ-TRK-019` and `REQ-UI-391.4`.
      */
     fun formatPowerToWeightValue(wPerKg: Double, locale: Locale = Locale.getDefault()): String =
-        String.format(locale, "%.2f", wPerKg)
+        if (wPerKg.isFinite()) String.format(locale, "%.2f", wPerKg) else NON_FINITE_FALLBACK
 
     /**
      * Formats a timestamp in milliseconds using `DateFormat.getDateInstance(DateFormat.MEDIUM, locale)`.

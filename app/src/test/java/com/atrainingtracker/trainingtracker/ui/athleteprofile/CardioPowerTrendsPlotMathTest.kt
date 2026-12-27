@@ -163,4 +163,72 @@ class CardioPowerTrendsPlotMathTest {
         val slopeFormatted = CardioPowerTrendsPlotMath.formatYAxisValue(4.82, CardioTrendMetric.SLOPE)
         assertTrue(slopeFormatted.contains("W/bpm") && (slopeFormatted.contains("4.8") || slopeFormatted.contains("4,8")))
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    fun testNonFiniteValues_rejectedInSamplesDomainAndFormatters_tstUi2825_2() {
+        val baseMs = 1_700_000_000_000L
+        val valid = createSample(1L, baseMs, 142.0, 34.0, 0.25)
+        val infHr = createSample(2L, baseMs + 1000L, Double.POSITIVE_INFINITY, Double.NaN, 0.0)
+        val negInf = createSample(3L, baseMs + 2000L, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN)
+
+        val hrPts = CardioPowerTrendsPlotMath.convertSamplesToPoints(listOf(valid, infHr, negInf), CardioTrendMetric.HR_200W)
+        assertEquals(1, hrPts.size)
+        assertEquals(1L, hrPts.single().workoutId)
+
+        val tauPts = CardioPowerTrendsPlotMath.convertSamplesToPoints(listOf(valid, infHr, negInf), CardioTrendMetric.TAU)
+        assertEquals(1, tauPts.size)
+
+        val slopePts = CardioPowerTrendsPlotMath.convertSamplesToPoints(listOf(valid, infHr, negInf), CardioTrendMetric.SLOPE)
+        assertEquals(1, slopePts.size)
+
+        val domain = CardioPowerTrendsPlotMath.computeOutlierResilientDomain(
+            listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            CardioTrendMetric.HR_200W
+        )
+        assertEquals(110.0 to 170.0, domain)
+
+        for (metric in CardioTrendMetric.entries) {
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, CardioPowerTrendsPlotMath.formatYAxisValue(Double.NaN, metric))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, CardioPowerTrendsPlotMath.formatYAxisValue(Double.POSITIVE_INFINITY, metric))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, CardioPowerTrendsPlotMath.formatYAxisValue(Double.NEGATIVE_INFINITY, metric))
+        }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    fun testComputeRollingTrend_linearSlidingWindowMatchesReferenceWithDuplicatesAndNonFinite_tstUi2825_2() {
+        val baseMs = 1_700_000_000_000L
+        val dayMs = CardioPowerTrendsPlotMath.MILLIS_PER_DAY
+        // Unsorted + duplicate timestamps + non-finite outliers
+        val raw = listOf(
+            CardioPlotPoint(baseMs + 20 * dayMs, 140.0, 3L),
+            CardioPlotPoint(baseMs, 150.0, 1L),
+            CardioPlotPoint(baseMs + 20 * dayMs, 144.0, 4L),
+            CardioPlotPoint(baseMs + 10 * dayMs, Double.POSITIVE_INFINITY, 99L),
+            CardioPlotPoint(baseMs + 12 * dayMs, Double.NaN, 100L),
+            CardioPlotPoint(baseMs + 55 * dayMs, 130.0, 5L)
+        )
+        val rolling = CardioPowerTrendsPlotMath.computeRollingTrend(raw, windowDays = 30)
+        assertEquals(4, rolling.size)
+        // Expected averages over sorted finite points [0d:150, 20d:140, 20d:144, 55d:130]
+        assertEquals(150.0, rolling[0].value, 1e-6)
+        assertEquals((150.0 + 140.0 + 144.0) / 3.0, rolling[1].value, 1e-6)
+        assertEquals((150.0 + 140.0 + 144.0) / 3.0, rolling[2].value, 1e-6)
+        assertEquals(130.0, rolling[3].value, 1e-6)
+
+        // Negative windowDays clamps safely to 0 (same-timestamp average only)
+        val zeroWin = CardioPowerTrendsPlotMath.computeRollingTrend(raw, windowDays = -5)
+        assertEquals(4, zeroWin.size)
+        assertEquals(142.0, zeroWin[1].value, 1e-6)
+        assertEquals(142.0, zeroWin[2].value, 1e-6)
+
+        // Large N=2000 linear scaling sanity check
+        val large = (0 until 2000).map { i ->
+            CardioPlotPoint(baseMs + i.toLong() * dayMs, 130.0 + (i % 20), i.toLong())
+        }
+        val largeRolling = CardioPowerTrendsPlotMath.computeRollingTrend(large, windowDays = 30)
+        assertEquals(2000, largeRolling.size)
+        assertTrue(largeRolling.all { it.value.isFinite() })
+    }
 }

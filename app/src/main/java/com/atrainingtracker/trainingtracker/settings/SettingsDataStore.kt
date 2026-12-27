@@ -194,6 +194,7 @@ class SettingsDataStore private constructor(
         // Zone Configuration Onboarding (ATT-3189, REQ-UI-374)
         val KEY_IS_HR_ZONES_CONFIGURED = booleanPreferencesKey("is_hr_zones_configured")
         val KEY_IS_PWR_ZONES_CONFIGURED = booleanPreferencesKey("is_pwr_zones_configured")
+        val KEY_ZONE_HISTORY_SEEDED = booleanPreferencesKey("zone_history_seeded")
 
         // Monetization & Supporter Models (ATT-51, REQ-SET-085, REQ-SET-086, REQ-SET-087, ATT-2308, REQ-REV-004, ATT-1406, REQ-UI-445, ATT-5371)
         val KEY_IS_PIONEER_EARLY_ADOPTER = booleanPreferencesKey("is_pioneer_early_adopter")
@@ -447,6 +448,14 @@ class SettingsDataStore private constructor(
         dataStore.edit { prefs ->
             prefs[KEY_SPORT_HR_MAX_SEEDED] = seeded
         }
+    }
+
+    /** Emits whether one-time legacy zone history seeding has completed (`REQ-UI-2825.3`). */
+    val zoneHistorySeededFlow: Flow<Boolean> = dataStore.data.map { it[KEY_ZONE_HISTORY_SEEDED] ?: false }
+
+    /** Persists one-time legacy zone history seeding completion (`REQ-UI-2825.3`). */
+    suspend fun setZoneHistorySeeded(seeded: Boolean) {
+        dataStore.edit { it[KEY_ZONE_HISTORY_SEEDED] = seeded }
     }
 
     private suspend fun setBoundedIntPref(key: Preferences.Key<Int>, value: Int?, minVal: Int, maxVal: Int) {

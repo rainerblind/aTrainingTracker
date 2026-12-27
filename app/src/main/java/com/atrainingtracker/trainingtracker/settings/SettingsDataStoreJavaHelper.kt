@@ -24,6 +24,7 @@ import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
+import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
 
 /**
  * A helper object to allow synchronous, non-blocking access to DataStore values from Java code.
@@ -46,9 +47,10 @@ object SettingsDataStoreJavaHelper {
     }
 
     /**
-     * Resolves effective zone boundaries for [zoneType] at [workoutStartTimeMs] (REQ-SET-082.3).
-     * If [workoutStartTimeMs] > 0, queries AthleteMetricsDatabaseManager for the snapshot active at that time.
-     * Falls back to current DataStore zone settings if no snapshot exists or if an error occurs.
+     * Resolves effective zone boundaries for [zoneType] at [workoutStartTimeMs] (`REQ-SET-082.3`, `REQ-UI-2825.3`).
+     * Routes historical lookups through [com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository]'s
+     * synchronized in-memory cache so Main-thread UI callers never block on synchronous SQLite queries,
+     * falling back to current DataStore zone settings if uncached on Main or if no snapshot exists.
      */
     @JvmStatic
     fun getEffectiveZoneBoundaries(
@@ -58,13 +60,10 @@ object SettingsDataStoreJavaHelper {
     ): List<Int> {
         if (workoutStartTimeMs > 0L) {
             try {
-                val dbManager = com.atrainingtracker.trainingtracker.database.AthleteMetricsDatabaseManager.getInstance(context)
-                val snapshot = dbManager.getEffectiveZoneSnapshot(zoneType, workoutStartTimeMs)
-                if (snapshot != null && snapshot.boundaries.size == zoneType.boundaryCount) {
-                    return snapshot.boundaries
-                }
+                val repo = AthleteMetricsRepository.getInstance(context)
+                return repo.getEffectiveZoneBoundaries(zoneType, workoutStartTimeMs)
             } catch (_: Throwable) {
-                // Fallback for mocked unit tests or uninitialized database
+                // Fallback for mocked unit tests or uninitialized repository/database
             }
         }
         val count = zoneType.boundaryCount

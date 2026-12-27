@@ -50,9 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,9 +84,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
@@ -97,10 +95,8 @@ import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendSeries
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.dialogs.PowerHrDynamicsInfoDialog
@@ -109,7 +105,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Maps a [PlotMetricType] to its authoritative Zones settings tab index (`0` = HR Run,
@@ -183,7 +178,9 @@ internal val LocalPmcChartCallbacks = androidx.compose.runtime.compositionLocalO
 }
 
 /**
- * Stateful entry composable for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`).
+ * Stateful entry composable for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`, `REQ-UI-2825.1`).
+ * Collects only lightweight [AthleteProfileViewModel.hubTabStructureState] at screen root while each
+ * pager tab collects its own isolated [kotlinx.coroutines.flow.StateFlow] independently.
  */
 @Composable
 fun AthleteProfileScreen(
@@ -198,63 +195,64 @@ fun AthleteProfileScreen(
     onNavigateToWorkoutDetail: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val tabStructure by viewModel.hubTabStructureState.collectAsState()
+    var showAddWeightDialog by remember { mutableStateOf(false) }
 
     androidx.compose.runtime.CompositionLocalProvider(
-        LocalWellnessTabCallbacks provides WellnessTabCallbacks(
-            onSelectTimeRange = viewModel::selectWellnessTimeRange,
-            onNavigateToMorningWellness = onNavigateToMorningWellness
-        ),
-        LocalHrvHistoryCallbacks provides HrvHistoryCallbacks(
-            onUpdateHrvReadingWellness = viewModel::updateHrvEntryWellness,
-            onToggleHrvRestingHr = viewModel::toggleHrvRestingHr
-        ),
         LocalAthleteProfileTabRequest provides AthleteProfileTabRequest(
             tabKey = initialTabKey,
             requestId = tabNavigationRequestId
-        ),
-        LocalPmcChartCallbacks provides PmcChartCallbacks(
-            showChronic28dOverlay = uiState.showChronic28dOverlay,
-            onToggleChronic28dOverlay = viewModel::setPmcChronic28dOverlayEnabled
         )
     ) {
-        AthleteProfileContent(
-            uiState = uiState,
-            onSelectPlotMetric = viewModel::selectPlotMetric,
-            onSelectTimeRange = viewModel::selectTimeRange,
-            onSelectPmcTimeRange = viewModel::selectTimeRange,
-            onSelectCardioMetric = viewModel::selectCardioTrendMetric,
-            onSelectCardioTimeRange = viewModel::selectTimeRange,
-            onSelectMmpTimeWindow = viewModel::selectMmpTimeWindow,
-            onToggleMmpDensityHeatmap = viewModel::setMmpDensityHeatmapEnabled,
-            onSelectHistoryFilter = viewModel::selectHistoryFilter,
-            onAddEntry = viewModel::addEntry,
-            onUpdateEntry = viewModel::updateEntry,
-            onDeleteEntry = viewModel::deleteEntry,
-            onSelectHrvPosture = viewModel::selectHrvPosture,
-            onSelectHrvMetricMode = viewModel::selectHrvMetricMode,
-            onToggleHrvTrainingLoad = viewModel::toggleHrvTrainingLoad,
-            onDeleteHrvReading = viewModel::deleteHrvReading,
-            onOpenDrawer = onOpenDrawer,
-            onNavigateToMorningHrv = onNavigateToMorningHrv,
-            onNavigateToZones = onNavigateToZones,
-            onNavigateToWorkoutDetail = onNavigateToWorkoutDetail,
+        AthleteProfilePagerScaffold(
+            enablePmcModel = tabStructure.enablePmcModel,
+            enableCardioPowerDynamics = tabStructure.enableCardioPowerDynamics,
+            hasMmpBenchmarks = tabStructure.hasMmpBenchmarks,
+            hasLoadedTuningConfig = tabStructure.hasLoadedTuningConfig,
             initialTab = initialTab,
+            onOpenDrawer = onOpenDrawer,
+            onAddBodyWeightClick = { showAddWeightDialog = true },
             modifier = modifier
+        ) { tabResId, navBarBottomPadding ->
+            when (tabResId) {
+                R.string.fitness_tab_pmc -> PmcTabCollectorPage(viewModel, navBarBottomPadding)
+                R.string.fitness_tab_hrv -> HrvTabCollectorPage(
+                    viewModel = viewModel,
+                    onNavigateToMorningHrv = onNavigateToMorningHrv,
+                    navBarBottomPadding = navBarBottomPadding
+                )
+                R.string.fitness_tab_wellness -> WellnessTabCollectorPage(
+                    viewModel = viewModel,
+                    onNavigateToMorningWellness = onNavigateToMorningWellness,
+                    navBarBottomPadding = navBarBottomPadding
+                )
+                R.string.fitness_tab_body -> BodyTabCollectorPage(
+                    viewModel = viewModel,
+                    onNavigateToZones = onNavigateToZones,
+                    navBarBottomPadding = navBarBottomPadding
+                )
+                R.string.fitness_tab_mmp -> MmpTabCollectorPage(
+                    viewModel = viewModel,
+                    onNavigateToWorkoutDetail = onNavigateToWorkoutDetail,
+                    navBarBottomPadding = navBarBottomPadding
+                )
+                R.string.fitness_tab_cardio_power -> CardioPowerTabCollectorPage(viewModel, navBarBottomPadding)
+                else -> Unit
+            }
+        }
+    }
+
+    if (showAddWeightDialog) {
+        AddWeightHeaderDialogHost(
+            viewModel = viewModel,
+            onDismiss = { showAddWeightDialog = false }
         )
     }
 }
 
 /**
- * Stateless UI content for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`, `REQ-SET-138.2`, Rule 23, Rule 38, Rule 41).
- *
- * Hosts tabs in a [PrimaryScrollableTabRow] + [HorizontalPager] ordered by daily-workflow priority:
- * - Conditional (Page 0 when enabled): Fitness & Fatigue / PMC (`R.string.fitness_tab_pmc`)
- * - Always (Page 0 when PMC disabled): HRV & Readiness (`R.string.fitness_tab_hrv`)
- * - Always: Wellness (`R.string.fitness_tab_wellness`)
- * - Always: Body & Thresholds (`R.string.fitness_tab_body`)
- * - Conditional: Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
- * - Conditional: Cardio-Power (`R.string.fitness_tab_cardio_power`)
+ * Stateless UI content for the unified **Fitness & Physiology** hub
+ * (`REQ-UI-513.4`, `REQ-SET-138.2`, Rule 23, Rule 38, Rule 41).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -288,948 +286,177 @@ fun AthleteProfileContent(
     var editingHrvEntry by remember { mutableStateOf<HrvReadinessEntry?>(null) }
     var deletingHrvEntry by remember { mutableStateOf<HrvReadinessEntry?>(null) }
     var showCardioInfoDialog by remember { mutableStateOf(false) }
-    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    val tabTitleResIds = remember(
-        uiState.enablePmcModel,
-        uiState.enableCardioPowerDynamics,
-        uiState.hasMmpBenchmarks
-    ) {
-        resolveFitnessHubTabs(
-            enablePmcModel = uiState.enablePmcModel,
-            enableCardioPowerDynamics = uiState.enableCardioPowerDynamics,
-            hasMmpBenchmarks = uiState.hasMmpBenchmarks
-        )
-    }
-    val tabRequest = LocalAthleteProfileTabRequest.current
-    val tabRequestKey = remember(tabRequest) {
-        val normalizedKey = tabRequest.tabKey?.trim()?.lowercase(Locale.ROOT)
-        resolveFitnessHubTabResId(normalizedKey)?.let { "$normalizedKey|${tabRequest.requestId}" }
-    }
-    val resolvedInitialPage = remember(tabTitleResIds, tabRequest.tabKey, initialTab) {
-        resolveFitnessHubTabIndex(
-            tabTitleResIds = tabTitleResIds,
-            initialTabKey = tabRequest.tabKey,
-            fallbackIndex = initialTab
-        )
-    }
-    val pagerState = rememberPagerState(
-        initialPage = resolvedInitialPage,
-        pageCount = { tabTitleResIds.size }
+    val bodyState = AthleteBodyTabUiState(
+        latestWeightEntry = uiState.latestWeightEntry,
+        latestHrRestEntry = uiState.latestHrRestEntry,
+        latestFtpEntry = uiState.latestFtpEntry,
+        latestCpEntry = uiState.latestCpEntry,
+        latestWPrimeEntry = uiState.latestWPrimeEntry,
+        latestHrMaxRunEntry = uiState.latestHrMaxRunEntry,
+        latestHrMaxBikeEntry = uiState.latestHrMaxBikeEntry,
+        latestLthrRunEntry = uiState.latestLthrRunEntry,
+        latestLthrBikeEntry = uiState.latestLthrBikeEntry,
+        currentPowerToWeight = uiState.currentPowerToWeight,
+        latestPowerToWeightTimestampMs = uiState.latestPowerToWeightTimestampMs,
+        selectedPlotMetric = uiState.selectedPlotMetric,
+        selectedTimeRange = uiState.selectedTimeRange,
+        plotPoints = uiState.plotPoints,
+        historyFilterMetric = uiState.historyFilterMetric,
+        filteredHistory = uiState.filteredHistory,
+        isImperial = uiState.isImperial,
+        enableCriticalPowerModel = uiState.enableCriticalPowerModel
     )
-    var lastHandledTabRequestKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var previousTabIds by remember { mutableStateOf(tabTitleResIds) }
-    var activeTabResId by remember {
-        mutableStateOf(tabTitleResIds.getOrNull(pagerState.currentPage))
-    }
-    var hasHydratedInitialTabs by remember { mutableStateOf(uiState.hasLoadedTuningConfig) }
-    LaunchedEffect(tabRequestKey) {
-        val requestKey = tabRequestKey ?: return@LaunchedEffect
-        val targetResId = resolveFitnessHubTabResId(tabRequest.tabKey) ?: return@LaunchedEffect
-        if (lastHandledTabRequestKey == requestKey) return@LaunchedEffect
-        val targetIndex = tabTitleResIds.indexOf(targetResId)
-        if (targetIndex >= 0) {
-            lastHandledTabRequestKey = requestKey
-            previousTabIds = tabTitleResIds
-            if (pagerState.currentPage != targetIndex) {
-                pagerState.scrollToPage(targetIndex)
-            }
-            activeTabResId = targetResId
-        }
-    }
-    LaunchedEffect(pagerState.currentPage) {
-        if (tabTitleResIds == previousTabIds) {
-            activeTabResId = tabTitleResIds.getOrNull(pagerState.currentPage)
-        }
-    }
-    LaunchedEffect(uiState.hasLoadedTuningConfig) {
-        if (!hasHydratedInitialTabs && uiState.hasLoadedTuningConfig) {
-            hasHydratedInitialTabs = true
-            previousTabIds = tabTitleResIds
-            val targetPage = resolveFitnessHubTabIndex(
-                tabTitleResIds = tabTitleResIds,
-                initialTabKey = tabRequest.tabKey,
-                fallbackIndex = initialTab
-            )
-            if (pagerState.currentPage != targetPage) {
-                pagerState.scrollToPage(targetPage)
-            }
-            activeTabResId = tabTitleResIds.getOrNull(targetPage)
-        }
-    }
-    LaunchedEffect(tabTitleResIds) {
-        val requestKey = tabRequestKey
-        val pendingTargetResId = if (requestKey != null && lastHandledTabRequestKey != requestKey) {
-            resolveFitnessHubTabResId(tabRequest.tabKey)
-        } else {
-            null
-        }
-        val pendingTargetIndex = pendingTargetResId?.let { tabTitleResIds.indexOf(it) } ?: -1
-        if (pendingTargetIndex >= 0) {
-            lastHandledTabRequestKey = requestKey
-            previousTabIds = tabTitleResIds
-            if (pagerState.currentPage != pendingTargetIndex) {
-                pagerState.scrollToPage(pendingTargetIndex)
-            }
-            activeTabResId = pendingTargetResId
-            return@LaunchedEffect
-        }
-        if (tabTitleResIds != previousTabIds) {
-            previousTabIds = tabTitleResIds
-            if (!hasHydratedInitialTabs) {
-                val targetPage = resolveFitnessHubTabIndex(
-                    tabTitleResIds = tabTitleResIds,
-                    initialTabKey = tabRequest.tabKey,
-                    fallbackIndex = initialTab
-                )
-                if (pagerState.currentPage != targetPage) {
-                    pagerState.scrollToPage(targetPage)
-                }
-                activeTabResId = tabTitleResIds.getOrNull(targetPage)
-            } else {
-                val preservedIndex = activeTabResId?.let { tabTitleResIds.indexOf(it) } ?: -1
-                when {
-                    preservedIndex >= 0 && preservedIndex != pagerState.currentPage -> {
-                        pagerState.scrollToPage(preservedIndex)
-                    }
-                    pagerState.currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty() -> {
-                        pagerState.scrollToPage(tabTitleResIds.lastIndex)
-                    }
-                }
-                activeTabResId = tabTitleResIds.getOrNull(pagerState.currentPage)
-            }
-        }
-    }
-    val scope = rememberCoroutineScope()
-    val bodyTabIndex = tabTitleResIds.indexOf(R.string.fitness_tab_body)
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Standard App Header + Tab Row (Rule 23, REQ-UI-513.4)
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (onOpenDrawer != null) {
-                                IconButton(onClick = onOpenDrawer) {
-                                    Icon(
-                                        imageVector = Icons.Default.Menu,
-                                        contentDescription = stringResource(R.string.navigation_drawer_open),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            Text(
-                                text = stringResource(R.string.athlete_profile_title),
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (pagerState.currentPage == bodyTabIndex) {
-                            IconButton(
-                                onClick = {
-                                    // Option 1 separation (REQ-SET-136.4): Body Weight stays directly editable here;
-                                    // physiological threshold creation lives authoritatively in Zones.
-                                    showAddDialogForMetric = AthleteMetricType.WEIGHT_KG
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = stringResource(R.string.athlete_profile_add_entry),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                    }
-
-                    PrimaryScrollableTabRow(
-                        selectedTabIndex = pagerState.currentPage.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0)),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        divider = {}
-                    ) {
-                        tabTitleResIds.forEachIndexed { index, titleResId ->
-                            val tabModifier = when (titleResId) {
-                                R.string.fitness_tab_mmp -> Modifier.testTag("fitness_hub_tab_mmp")
-                                R.string.fitness_tab_cardio_power -> Modifier.testTag("fitness_hub_tab_cardio_power")
-                                R.string.fitness_tab_body -> Modifier.testTag("fitness_hub_tab_body")
-                                R.string.fitness_tab_pmc -> Modifier.testTag("fitness_hub_tab_pmc")
-                                R.string.fitness_tab_hrv -> Modifier.testTag("fitness_hub_tab_hrv")
-                                R.string.fitness_tab_wellness -> Modifier.testTag("fitness_hub_tab_wellness")
-                                else -> Modifier
-                            }
-                            Tab(
-                                selected = pagerState.currentPage == index,
-                                onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                                modifier = tabModifier,
-                                text = {
-                                    Text(
-                                        text = stringResource(titleResId),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1,
-                key = { page -> tabTitleResIds.getOrNull(page) ?: page }
-            ) { page ->
-                when (tabTitleResIds.getOrNull(page)) {
-                    R.string.fitness_tab_pmc -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 16.dp,
-                                end = 16.dp,
-                                bottom = 16.dp + navBarBottomPadding
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            item {
-                                PerformanceManagementChartCard(
-                                    pmcSummary = uiState.pmcSummary,
-                                    pmcPlotPoints = uiState.pmcPlotPoints,
-                                    selectedPmcTimeRange = uiState.selectedPmcTimeRange,
-                                    onSelectPmcTimeRange = onSelectPmcTimeRange
-                                )
-                            }
-                        }
-                    }
-                    R.string.fitness_tab_hrv -> {
-                        val sortedHrvHistory = remember(uiState.hrvReadinessEntries) {
-                            sortHrvHistoryNewestFirst(uiState.hrvReadinessEntries)
-                        }
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 16.dp,
-                                end = 16.dp,
-                                bottom = 16.dp + navBarBottomPadding
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            // 1. Primary "Measure Morning HRV" CTA button
-                            item {
-                                Button(
-                                    onClick = { onNavigateToMorningHrv?.invoke() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Favorite,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.hrv_measure_morning_cta),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // 2. Trend Card or Empty Onboarding Card
-                            if (!uiState.hasHrvReadings) {
-                                item {
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(24.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.hrv_empty_onboarding_title),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                textAlign = TextAlign.Center
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.hrv_empty_onboarding_desc),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                item {
-                                    val hrvCallbacks = LocalHrvHistoryCallbacks.current
-                                    HrvReadinessTrendCard(
-                                        series = uiState.hrvTrendSeries,
-                                        selectedPosture = uiState.selectedHrvPosture,
-                                        onSelectPosture = onSelectHrvPosture,
-                                        metricMode = uiState.selectedHrvMetricMode,
-                                        onSelectMetricMode = onSelectHrvMetricMode,
-                                        showTrainingLoad = uiState.showHrvTrainingLoad,
-                                        onToggleTrainingLoad = onToggleHrvTrainingLoad,
-                                        showRestingHr = uiState.showHrvRestingHr,
-                                        onToggleRestingHr = hrvCallbacks.onToggleHrvRestingHr
-                                    )
-                                }
-
-                                // 3. Chronological History Log (newest-first, REQ-HRV-040 / REQ-HRV-041)
-                                item {
-                                    Text(
-                                        text = stringResource(R.string.hrv_history_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                items(
-                                    items = sortedHrvHistory,
-                                    key = { it.id }
-                                ) { entry ->
-                                    HrvHistoryEntryRow(
-                                        entry = entry,
-                                        onClick = { editingHrvEntry = entry },
-                                        onDeleteClick = { deletingHrvEntry = entry }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    R.string.fitness_tab_wellness -> {
-                        val wellnessCallbacks = LocalWellnessTabCallbacks.current
-                        MorningWellnessTabContent(
-                            series = uiState.wellnessTrendSeries,
-                            hasAnyWellnessEntries = uiState.hasAnyWellnessEntries,
-                            selectedTimeRange = uiState.selectedWellnessTimeRange,
-                            onSelectTimeRange = wellnessCallbacks.onSelectTimeRange,
-                            onNavigateToMorningWellness =
-                                wellnessCallbacks.onNavigateToMorningWellness ?: onNavigateToMorningHrv,
-                            navBarBottomPadding = navBarBottomPadding
-                        )
-                    }
-                    R.string.fitness_tab_body -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("body_thresholds_list"),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 16.dp,
-                                end = 16.dp,
-                                bottom = 16.dp + navBarBottomPadding
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                // 2. Summary Cards Grid (Body + HR block above Power block, REQ-SET-136.4, REQ-UI-399.1)
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Row 1: Weight | Resting HR
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            val weightText = uiState.latestWeightEntry?.let {
-                                "${AthleteMetricsPlotMath.formatWeightValue(it.value, uiState.isImperial)} ${AthleteMetricsPlotMath.weightUnitLabel(uiState.isImperial)}"
-                            } ?: stringResource(R.string.athlete_weight_unconfigured)
-                            val weightDate = uiState.latestWeightEntry?.let {
-                                AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
-                            } ?: ""
-
-                            MetricSummaryCard(
-                                title = stringResource(R.string.athlete_profile_metric_weight),
-                                valueText = weightText,
-                                dateText = weightDate,
-                                isSelected = uiState.selectedPlotMetric == PlotMetricType.WEIGHT,
-                                onCardClick = { onSelectPlotMetric(PlotMetricType.WEIGHT) },
-                                onAddClick = { showAddDialogForMetric = AthleteMetricType.WEIGHT_KG },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("summary_card_weight")
-                            )
-
-                            val hrRestText = uiState.latestHrRestEntry?.let {
-                                stringResource(
-                                    R.string.athlete_profile_value_with_unit_fmt,
-                                    AthleteMetricsPlotMath.formatHrRestValue(it.value),
-                                    stringResource(R.string.hrv_readiness_rhr_axis_unit)
-                                )
-                            } ?: stringResource(R.string.athlete_weight_unconfigured)
-                            val hrRestDate = uiState.latestHrRestEntry?.let {
-                                AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
-                            } ?: ""
-
-                            MetricSummaryCard(
-                                title = stringResource(R.string.athlete_profile_metric_hr_rest),
-                                valueText = hrRestText,
-                                dateText = hrRestDate,
-                                isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_REST,
-                                onCardClick = { onSelectPlotMetric(PlotMetricType.HR_REST) },
-                                onAddClick = null,
-                                onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("summary_card_hr_rest")
-                            )
-                        }
-
-                        // Row 2 (conditional): Max HR Run | Max HR Bike (directly below Resting HR)
-                        if (uiState.latestHrMaxRunEntry != null || uiState.latestHrMaxBikeEntry != null) {
-                            val bpmUnit = stringResource(R.string.hrv_readiness_rhr_axis_unit)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_hr_max_run),
-                                    valueText = uiState.latestHrMaxRunEntry?.let {
-                                        stringResource(
-                                            R.string.athlete_profile_value_with_unit_fmt,
-                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
-                                            bpmUnit
-                                        )
-                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestHrMaxRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_RUN,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_RUN) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("summary_card_hr_max_run")
-                                )
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_hr_max_bike),
-                                    valueText = uiState.latestHrMaxBikeEntry?.let {
-                                        stringResource(
-                                            R.string.athlete_profile_value_with_unit_fmt,
-                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
-                                            bpmUnit
-                                        )
-                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestHrMaxBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_BIKE,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_BIKE) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(1) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("summary_card_hr_max_bike")
-                                )
-                            }
-                        }
-
-                        // Row 3 (conditional): LTHR Run | LTHR Bike (completing Heart Rate block)
-                        if (uiState.latestLthrRunEntry != null || uiState.latestLthrBikeEntry != null) {
-                            val bpmUnit = stringResource(R.string.hrv_readiness_rhr_axis_unit)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_lthr_run),
-                                    valueText = uiState.latestLthrRunEntry?.let {
-                                        stringResource(
-                                            R.string.athlete_profile_value_with_unit_fmt,
-                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
-                                            bpmUnit
-                                        )
-                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestLthrRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_RUN,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_RUN) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("summary_card_lthr_run")
-                                )
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_lthr_bike),
-                                    valueText = uiState.latestLthrBikeEntry?.let {
-                                        stringResource(
-                                            R.string.athlete_profile_value_with_unit_fmt,
-                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
-                                            bpmUnit
-                                        )
-                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestLthrBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_BIKE,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_BIKE) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(1) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("summary_card_lthr_bike")
-                                )
-                            }
-                        }
-
-                        // Row 4: FTP | W/kg (start of Power block)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            val ftpText = uiState.latestFtpEntry?.let {
-                                stringResource(
-                                    R.string.athlete_profile_value_with_unit_fmt,
-                                    AthleteMetricsPlotMath.formatFtpValue(it.value),
-                                    stringResource(R.string.unit_watt)
-                                )
-                            } ?: stringResource(R.string.athlete_weight_unconfigured)
-                            val ftpDate = uiState.latestFtpEntry?.let {
-                                AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
-                            } ?: ""
-
-                            MetricSummaryCard(
-                                title = stringResource(R.string.athlete_profile_metric_ftp),
-                                valueText = ftpText,
-                                dateText = ftpDate,
-                                isSelected = uiState.selectedPlotMetric == PlotMetricType.FTP,
-                                onCardClick = { onSelectPlotMetric(PlotMetricType.FTP) },
-                                onAddClick = null,
-                                onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("summary_card_ftp")
-                            )
-
-                            val wPerKgText = uiState.currentPowerToWeight?.let {
-                                stringResource(
-                                    R.string.athlete_profile_w_per_kg_value_fmt,
-                                    AthleteMetricsPlotMath.formatPowerToWeightValue(it)
-                                )
-                            } ?: stringResource(R.string.athlete_weight_unconfigured)
-                            val wPerKgDate = uiState.latestPowerToWeightTimestampMs?.let {
-                                AthleteMetricsPlotMath.formatMediumDate(it)
-                            } ?: ""
-
-                            MetricSummaryCard(
-                                title = stringResource(R.string.athlete_profile_metric_w_per_kg),
-                                valueText = wPerKgText,
-                                dateText = wPerKgDate,
-                                isSelected = uiState.selectedPlotMetric == PlotMetricType.POWER_TO_WEIGHT,
-                                onCardClick = { onSelectPlotMetric(PlotMetricType.POWER_TO_WEIGHT) },
-                                onAddClick = null,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("summary_card_w_per_kg")
-                            )
-                        }
-
-                        // Row 5 (conditional): CP | W' (completing Power block)
-                        if (uiState.enableCriticalPowerModel) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                val effectiveCpEntry = uiState.latestCpEntry ?: uiState.latestFtpEntry
-                                val cpText = effectiveCpEntry?.let {
-                                    stringResource(
-                                        R.string.athlete_profile_value_with_unit_fmt,
-                                        AthleteMetricsPlotMath.formatCpValue(it.value),
-                                        stringResource(R.string.unit_watt)
-                                    )
-                                } ?: stringResource(R.string.athlete_weight_unconfigured)
-                                val cpDate = uiState.latestCpEntry?.let {
-                                    AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
-                                } ?: ""
-
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_cp),
-                                    valueText = cpText,
-                                    dateText = cpDate,
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.CP,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.CP) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("summary_card_cp")
-                                )
-
-                                val kjUnit = stringResource(R.string.athlete_profile_unit_kj)
-                                val wPrimeFormatted = AthleteMetricsPlotMath.formatWPrimeValue(
-                                    uiState.latestWPrimeEntry?.value
-                                        ?: SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()
-                                )
-                                val wPrimeText = stringResource(
-                                    R.string.athlete_profile_value_with_unit_fmt,
-                                    wPrimeFormatted,
-                                    kjUnit
-                                )
-                                val wPrimeDate = uiState.latestWPrimeEntry?.let {
-                                    AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
-                                } ?: ""
-
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_w_prime),
-                                    valueText = wPrimeText,
-                                    dateText = wPrimeDate,
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.W_PRIME,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.W_PRIME) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("summary_card_w_prime")
-                                )
-                            }
-                        }
-
-                        if (onNavigateToZones != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    onNavigateToZones(resolveZonesTabForPlotMetric(uiState.selectedPlotMetric))
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("athlete_profile_edit_in_zones_cta")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.athlete_profile_edit_in_zones),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 3. Interactive Time-Series Chart Card
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.athlete_profile_chart_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-
-                            // Metric Selector Pills (Rule 38: compact non-wrapping single-line pills, aligned with card order)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val metricOptions = resolveVisiblePlotMetrics(uiState.enableCriticalPowerModel).map { type ->
-                                    val label = when (type) {
-                                        PlotMetricType.WEIGHT -> stringResource(R.string.athlete_profile_metric_weight)
-                                        PlotMetricType.HR_REST -> stringResource(R.string.athlete_profile_metric_hr_rest)
-                                        PlotMetricType.HR_MAX_RUN -> stringResource(R.string.athlete_profile_metric_hr_max_run)
-                                        PlotMetricType.HR_MAX_BIKE -> stringResource(R.string.athlete_profile_metric_hr_max_bike)
-                                        PlotMetricType.LTHR_RUN -> stringResource(R.string.athlete_profile_metric_lthr_run)
-                                        PlotMetricType.LTHR_BIKE -> stringResource(R.string.athlete_profile_metric_lthr_bike)
-                                        PlotMetricType.FTP -> stringResource(R.string.athlete_profile_metric_ftp)
-                                        PlotMetricType.POWER_TO_WEIGHT -> stringResource(R.string.athlete_profile_metric_w_per_kg)
-                                        PlotMetricType.CP -> stringResource(R.string.athlete_profile_metric_cp)
-                                        PlotMetricType.W_PRIME -> stringResource(R.string.athlete_profile_metric_w_prime)
-                                    }
-                                    type to label
-                                }
-                                metricOptions.forEach { (type, label) ->
-                                    CompactSelectorPill(
-                                        label = label,
-                                        selected = uiState.selectedPlotMetric == type,
-                                        onClick = { onSelectPlotMetric(type) },
-                                        modifier = Modifier.weight(label.length.coerceIn(3, 9).toFloat())
-                                            .testTag("progression_chip_${type.name}")
-                                    )
-                                }
-                            }
-
-                            // Time Range Selector Pills (Rule 38: compact non-wrapping single-line pills)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val rangeOptions = listOf(
-                                    MetricsTimeRange.ONE_MONTH to stringResource(R.string.athlete_profile_range_1m),
-                                    MetricsTimeRange.THREE_MONTHS to stringResource(R.string.athlete_profile_range_3m),
-                                    MetricsTimeRange.SIX_MONTHS to stringResource(R.string.athlete_profile_range_6m),
-                                    MetricsTimeRange.ONE_YEAR to stringResource(R.string.athlete_profile_range_1y),
-                                    MetricsTimeRange.ALL to stringResource(R.string.athlete_profile_range_all)
-                                )
-                                rangeOptions.forEach { (range, label) ->
-                                    CompactSelectorPill(
-                                        label = label,
-                                        selected = uiState.selectedTimeRange == range,
-                                        onClick = { onSelectTimeRange(range) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-
-                            // Time-Series Canvas Plot
-                            AthleteMetricTimeSeriesChart(
-                                points = uiState.plotPoints,
-                                metricType = uiState.selectedPlotMetric,
-                                isImperial = uiState.isImperial,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(190.dp)
-                            )
-                        }
-                    }
-                }
-
-                // 4. History Log Header & Filter Row
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = stringResource(R.string.athlete_profile_history_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val filterOptions: List<Pair<AthleteMetricType?, String>> = buildList {
-                                add(null to stringResource(R.string.athlete_profile_filter_all))
-                                add(AthleteMetricType.WEIGHT_KG to stringResource(R.string.athlete_profile_metric_weight))
-                                add(AthleteMetricType.HR_REST_BPM to stringResource(R.string.athlete_profile_metric_hr_rest))
-                                add(AthleteMetricType.FTP_WATTS to stringResource(R.string.athlete_profile_metric_ftp))
-                                if (uiState.enableCriticalPowerModel) {
-                                    add(AthleteMetricType.CP_WATTS to stringResource(R.string.athlete_profile_metric_cp))
-                                    add(AthleteMetricType.W_PRIME_KJ to stringResource(R.string.athlete_profile_metric_w_prime))
-                                }
-                            }
-                            filterOptions.forEach { (filterType, label) ->
-                                CompactSelectorPill(
-                                    label = label,
-                                    selected = uiState.historyFilterMetric == filterType,
-                                    onClick = { onSelectHistoryFilter(filterType) },
-                                    modifier = Modifier.weight(label.length.coerceIn(3, 9).toFloat())
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 5. History Entries List
-                if (uiState.filteredHistory.isEmpty()) {
+    AthleteProfilePagerScaffold(
+        enablePmcModel = uiState.enablePmcModel,
+        enableCardioPowerDynamics = uiState.enableCardioPowerDynamics,
+        hasMmpBenchmarks = uiState.hasMmpBenchmarks,
+        hasLoadedTuningConfig = uiState.hasLoadedTuningConfig,
+        initialTab = initialTab,
+        onOpenDrawer = onOpenDrawer,
+        onAddBodyWeightClick = { showAddDialogForMetric = AthleteMetricType.WEIGHT_KG },
+        modifier = modifier
+    ) { tabResId, navBarBottomPadding ->
+        when (tabResId) {
+            R.string.fitness_tab_pmc -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        bottom = 16.dp + navBarBottomPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.athlete_profile_empty_history),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    items(
-                        items = uiState.filteredHistory,
-                        key = { it.id }
-                    ) { entry ->
-                        HistoryEntryRow(
-                            entry = entry,
-                            isImperial = uiState.isImperial,
-                            onEditClick = { editingEntry = entry },
-                            onDeleteClick = { deletingEntry = entry }
+                        PerformanceManagementChartCard(
+                            pmcSummary = uiState.pmcSummary,
+                            pmcPlotPoints = uiState.pmcPlotPoints,
+                            selectedPmcTimeRange = uiState.selectedPmcTimeRange,
+                            onSelectPmcTimeRange = onSelectPmcTimeRange
                         )
                     }
                 }
-                        }
+            }
+            R.string.fitness_tab_hrv -> {
+                HrvTabPageContent(
+                    hrvState = AthleteHrvTabUiState(
+                        hrvReadinessEntries = uiState.hrvReadinessEntries,
+                        hrvTrendSeries = uiState.hrvTrendSeries,
+                        selectedHrvPosture = uiState.selectedHrvPosture,
+                        selectedHrvMetricMode = uiState.selectedHrvMetricMode,
+                        showHrvTrainingLoad = uiState.showHrvTrainingLoad,
+                        showHrvRestingHr = uiState.showHrvRestingHr,
+                        hasHrvReadings = uiState.hasHrvReadings,
+                        morningCheckEditConfig = uiState.morningCheckEditConfig
+                    ),
+                    onSelectHrvPosture = onSelectHrvPosture,
+                    onSelectHrvMetricMode = onSelectHrvMetricMode,
+                    onToggleHrvTrainingLoad = onToggleHrvTrainingLoad,
+                    onNavigateToMorningHrv = onNavigateToMorningHrv,
+                    onEditHrvEntry = { editingHrvEntry = it },
+                    onDeleteHrvEntry = { deletingHrvEntry = it },
+                    navBarBottomPadding = navBarBottomPadding
+                )
+            }
+            R.string.fitness_tab_wellness -> {
+                val wellnessCallbacks = LocalWellnessTabCallbacks.current
+                MorningWellnessTabContent(
+                    series = uiState.wellnessTrendSeries,
+                    hasAnyWellnessEntries = uiState.hasAnyWellnessEntries,
+                    selectedTimeRange = uiState.selectedWellnessTimeRange,
+                    onSelectTimeRange = wellnessCallbacks.onSelectTimeRange,
+                    onNavigateToMorningWellness =
+                        wellnessCallbacks.onNavigateToMorningWellness ?: onNavigateToMorningHrv,
+                    navBarBottomPadding = navBarBottomPadding
+                )
+            }
+            R.string.fitness_tab_body -> {
+                BodyTabPageContent(
+                    bodyState = bodyState,
+                    onSelectPlotMetric = onSelectPlotMetric,
+                    onSelectTimeRange = onSelectTimeRange,
+                    onSelectHistoryFilter = onSelectHistoryFilter,
+                    onAddMetricClick = { showAddDialogForMetric = it },
+                    onEditEntryClick = { editingEntry = it },
+                    onDeleteEntryClick = { deletingEntry = it },
+                    onNavigateToZones = onNavigateToZones,
+                    navBarBottomPadding = navBarBottomPadding
+                )
+            }
+            R.string.fitness_tab_mmp -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        bottom = 16.dp + navBarBottomPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item(key = "athlete_mmp_curve_card") {
+                        AthleteMmpCurveCard(
+                            selectedWindow = uiState.selectedMmpTimeWindow,
+                            selectedBenchmarks = uiState.selectedMmpBenchmarks,
+                            allTimeBenchmarks = uiState.allTimeMmpBenchmarks,
+                            athleteWeightKg = uiState.latestWeightEntry?.value,
+                            enableCriticalPowerModel = uiState.enableCriticalPowerModel,
+                            cpWatts = uiState.latestCpEntry?.value,
+                            wPrimeKj = uiState.latestWPrimeEntry?.value,
+                            onSelectWindow = onSelectMmpTimeWindow,
+                            onBenchmarkClick = { workoutId -> onNavigateToWorkoutDetail?.invoke(workoutId) },
+                            densityGrid = uiState.selectedMmpDensityGrid,
+                            showDensityHeatmap = uiState.showMmpDensityHeatmap,
+                            onShowDensityHeatmapChange = onToggleMmpDensityHeatmap
+                        )
                     }
-                    R.string.fitness_tab_mmp -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 16.dp,
-                                end = 16.dp,
-                                bottom = 16.dp + navBarBottomPadding
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            item(key = "athlete_mmp_curve_card") {
-                                AthleteMmpCurveCard(
-                                    selectedWindow = uiState.selectedMmpTimeWindow,
-                                    selectedBenchmarks = uiState.selectedMmpBenchmarks,
-                                    allTimeBenchmarks = uiState.allTimeMmpBenchmarks,
-                                    athleteWeightKg = uiState.latestWeightEntry?.value,
-                                    enableCriticalPowerModel = uiState.enableCriticalPowerModel,
-                                    cpWatts = uiState.latestCpEntry?.value,
-                                    wPrimeKj = uiState.latestWPrimeEntry?.value,
-                                    onSelectWindow = onSelectMmpTimeWindow,
-                                    onBenchmarkClick = { workoutId -> onNavigateToWorkoutDetail?.invoke(workoutId) },
-                                    densityGrid = uiState.selectedMmpDensityGrid,
-                                    showDensityHeatmap = uiState.showMmpDensityHeatmap,
-                                    onShowDensityHeatmapChange = onToggleMmpDensityHeatmap
-                                )
-                            }
-                        }
-                    }
-                    R.string.fitness_tab_cardio_power -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 16.dp,
-                                end = 16.dp,
-                                bottom = 16.dp + navBarBottomPadding
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            item {
-                                CardioPowerTrendsCard(
-                                    points = uiState.cardioTrendPoints,
-                                    rollingPoints = uiState.cardioTrendRollingPoints,
-                                    selectedMetric = uiState.selectedCardioTrendMetric,
-                                    selectedTimeRange = uiState.selectedCardioTimeRange,
-                                    yDomain = uiState.cardioTrendYDomain,
-                                    onSelectMetric = onSelectCardioMetric,
-                                    onSelectTimeRange = onSelectCardioTimeRange,
-                                    onInfoClick = { showCardioInfoDialog = true }
-                                )
-                            }
-                        }
-                    }
-                    else -> Unit
                 }
             }
+            R.string.fitness_tab_cardio_power -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        bottom = 16.dp + navBarBottomPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item {
+                        CardioPowerTrendsCard(
+                            points = uiState.cardioTrendPoints,
+                            rollingPoints = uiState.cardioTrendRollingPoints,
+                            selectedMetric = uiState.selectedCardioTrendMetric,
+                            selectedTimeRange = uiState.selectedCardioTimeRange,
+                            yDomain = uiState.cardioTrendYDomain,
+                            onSelectMetric = onSelectCardioMetric,
+                            onSelectTimeRange = onSelectCardioTimeRange,
+                            onInfoClick = { showCardioInfoDialog = true }
+                        )
+                    }
+                }
+            }
+            else -> Unit
         }
     }
 
-    // Add Entry Dialog
-    showAddDialogForMetric?.let { initialMetric ->
-        val anchoredInitialTimestampMs = remember(initialMetric) { System.currentTimeMillis() }
-        val defaultVal = when (initialMetric) {
-            AthleteMetricType.WEIGHT_KG -> uiState.latestWeightEntry?.value
-            AthleteMetricType.HR_REST_BPM -> uiState.latestHrRestEntry?.value
-            AthleteMetricType.FTP_WATTS -> uiState.latestFtpEntry?.value
-            AthleteMetricType.CP_WATTS -> uiState.latestCpEntry?.value ?: uiState.latestFtpEntry?.value
-            AthleteMetricType.W_PRIME_KJ -> uiState.latestWPrimeEntry?.value ?: SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()
-            AthleteMetricType.HR_MAX_RUN_BPM,
-            AthleteMetricType.HR_MAX_BIKE_BPM,
-            AthleteMetricType.LTHR_RUN_BPM,
-            AthleteMetricType.LTHR_BIKE_BPM,
-            AthleteMetricType.LT1_HR_RUN_BPM,
-            AthleteMetricType.LT1_HR_BIKE_BPM,
-            AthleteMetricType.LT1_PWR_BIKE_WATTS -> uiState.filteredHistory.firstOrNull { it.metricType == initialMetric }?.value
-        }
-        AthleteMetricEntryDialog(
-            isEditMode = false,
-            initialMetricType = initialMetric,
-            initialCanonicalValue = defaultVal,
-            initialTimestampMs = anchoredInitialTimestampMs,
-            isImperial = uiState.isImperial,
-            enableCriticalPowerModel = uiState.enableCriticalPowerModel,
-            onDismiss = { showAddDialogForMetric = null },
-            onSave = { metricType, canonicalValue, timestampMs ->
-                onAddEntry(metricType, canonicalValue, timestampMs)
-                showAddDialogForMetric = null
-            }
-        )
-    }
+    BodyEntryDialogsHost(
+        bodyState = bodyState,
+        showAddDialogForMetric = showAddDialogForMetric,
+        editingEntry = editingEntry,
+        deletingEntry = deletingEntry,
+        onDismissAdd = { showAddDialogForMetric = null },
+        onDismissEdit = { editingEntry = null },
+        onDismissDelete = { deletingEntry = null },
+        onAddEntry = onAddEntry,
+        onUpdateEntry = onUpdateEntry,
+        onDeleteEntry = onDeleteEntry
+    )
 
-    // Edit Entry Dialog
-    editingEntry?.let { entry ->
-        AthleteMetricEntryDialog(
-            isEditMode = true,
-            initialMetricType = entry.metricType,
-            initialCanonicalValue = entry.value,
-            initialTimestampMs = entry.timestampMs,
-            isImperial = uiState.isImperial,
-            enableCriticalPowerModel = uiState.enableCriticalPowerModel,
-            onDismiss = { editingEntry = null },
-            onSave = { metricType, canonicalValue, timestampMs ->
-                onUpdateEntry(entry.id, metricType, canonicalValue, timestampMs)
-                editingEntry = null
-            }
-        )
-    }
-
-    // Delete Confirmation Dialog (Rule 23: Reused DeleteConfirmationDialog)
-    deletingEntry?.let { entry ->
-        val metricLabel = metricDisplayName(entry.metricType)
-        val formattedVal = formatEntryValueWithUnit(entry, uiState.isImperial)
-        val formattedDate = AthleteMetricsPlotMath.formatMediumDate(entry.timestampMs)
-
-        DeleteConfirmationDialog(
-            title = stringResource(R.string.athlete_profile_delete_title),
-            message = stringResource(
-                R.string.athlete_profile_delete_message,
-                metricLabel,
-                formattedVal,
-                formattedDate
-            ),
-            onConfirm = {
-                onDeleteEntry(entry.id, entry.metricType)
-                deletingEntry = null
-            },
-            onDismiss = { deletingEntry = null }
-        )
-    }
-
-    // Edit Morning Check Wellness Values Bottom Sheet (REQ-HRV-040, REQ-HRV-041)
     val hrvHistoryCallbacks = LocalHrvHistoryCallbacks.current
     editingHrvEntry?.let { entry ->
         MorningHrvHistoryEditDialog(
@@ -1243,7 +470,6 @@ fun AthleteProfileContent(
         )
     }
 
-    // Delete HRV Reading Confirmation Dialog
     deletingHrvEntry?.let { entry ->
         DeleteConfirmationDialog(
             title = stringResource(R.string.hrv_delete_entry_title),
@@ -1260,6 +486,704 @@ fun AthleteProfileContent(
         PowerHrDynamicsInfoDialog(
             onDismissRequest = { showCardioInfoDialog = false }
         )
+    }
+}
+
+/**
+ * Shared header + [PrimaryScrollableTabRow] + [HorizontalPager] scaffold for the Fitness & Physiology hub.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun AthleteProfilePagerScaffold(
+    enablePmcModel: Boolean,
+    enableCardioPowerDynamics: Boolean,
+    hasMmpBenchmarks: Boolean,
+    hasLoadedTuningConfig: Boolean,
+    initialTab: Int,
+    onOpenDrawer: (() -> Unit)?,
+    onAddBodyWeightClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    pageContent: @Composable (tabResId: Int?, navBarBottomPadding: Dp) -> Unit
+) {
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val tabTitleResIds = remember(enablePmcModel, enableCardioPowerDynamics, hasMmpBenchmarks) {
+        resolveFitnessHubTabs(
+            enablePmcModel = enablePmcModel,
+            enableCardioPowerDynamics = enableCardioPowerDynamics,
+            hasMmpBenchmarks = hasMmpBenchmarks
+        )
+    }
+    val tabRequest = LocalAthleteProfileTabRequest.current
+    val resolvedInitialPage = remember(tabTitleResIds, tabRequest.tabKey, initialTab) {
+        resolveFitnessHubTabIndex(tabTitleResIds, tabRequest.tabKey, fallbackIndex = initialTab)
+    }
+    val pagerState = rememberPagerState(initialPage = resolvedInitialPage, pageCount = { tabTitleResIds.size })
+
+    SyncAthleteProfilePagerTabs(
+        pagerState = pagerState,
+        tabTitleResIds = tabTitleResIds,
+        tabRequest = tabRequest,
+        hasLoadedTuningConfig = hasLoadedTuningConfig,
+        initialTab = initialTab
+    )
+
+    val scope = rememberCoroutineScope()
+    val bodyTabIndex = tabTitleResIds.indexOf(R.string.fitness_tab_body)
+
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            AthleteProfileHeaderAndTabs(
+                tabTitleResIds = tabTitleResIds,
+                currentPage = pagerState.currentPage,
+                showAddWeightButton = pagerState.currentPage == bodyTabIndex,
+                onOpenDrawer = onOpenDrawer,
+                onAddBodyWeightClick = onAddBodyWeightClick,
+                onSelectTab = { index -> scope.launch { pagerState.animateScrollToPage(index) } }
+            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+                key = { page -> tabTitleResIds.getOrNull(page) ?: page }
+            ) { page ->
+                pageContent(tabTitleResIds.getOrNull(page), navBarBottomPadding)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SyncAthleteProfilePagerTabs(
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    tabTitleResIds: List<Int>,
+    tabRequest: AthleteProfileTabRequest,
+    hasLoadedTuningConfig: Boolean,
+    initialTab: Int
+) {
+    val tabRequestKey = remember(tabRequest) {
+        val normalizedKey = tabRequest.tabKey?.trim()?.lowercase(Locale.ROOT)
+        resolveFitnessHubTabResId(normalizedKey)?.let { "$normalizedKey|${tabRequest.requestId}" }
+    }
+    var lastHandledTabRequestKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var previousTabIds by remember { mutableStateOf(tabTitleResIds) }
+    var activeTabResId by remember { mutableStateOf(tabTitleResIds.getOrNull(pagerState.currentPage)) }
+    var hasHydratedInitialTabs by remember { mutableStateOf(hasLoadedTuningConfig) }
+
+    LaunchedEffect(tabRequestKey, tabTitleResIds) {
+        val targetIndex = resolvePendingTabRequestIndex(
+            tabRequestKey = tabRequestKey,
+            lastHandledTabRequestKey = lastHandledTabRequestKey,
+            tabKey = tabRequest.tabKey,
+            tabTitleResIds = tabTitleResIds
+        )
+        if (targetIndex >= 0) {
+            lastHandledTabRequestKey = tabRequestKey
+            previousTabIds = tabTitleResIds
+            pagerState.scrollToPageIfChanged(targetIndex)
+            activeTabResId = tabTitleResIds.getOrNull(targetIndex)
+        } else if (tabTitleResIds != previousTabIds) {
+            previousTabIds = tabTitleResIds
+            val nextPage = resolveTabPageAfterListChange(
+                hasHydratedInitialTabs = hasHydratedInitialTabs,
+                tabTitleResIds = tabTitleResIds,
+                tabKey = tabRequest.tabKey,
+                initialTab = initialTab,
+                activeTabResId = activeTabResId,
+                currentPage = pagerState.currentPage
+            )
+            if (nextPage != null) pagerState.scrollToPageIfChanged(nextPage)
+            activeTabResId = tabTitleResIds.getOrNull(nextPage ?: pagerState.currentPage)
+        }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        if (tabTitleResIds == previousTabIds) {
+            activeTabResId = tabTitleResIds.getOrNull(pagerState.currentPage)
+        }
+    }
+    LaunchedEffect(hasLoadedTuningConfig) {
+        if (!hasHydratedInitialTabs && hasLoadedTuningConfig) {
+            hasHydratedInitialTabs = true
+            previousTabIds = tabTitleResIds
+            val targetPage = resolveFitnessHubTabIndex(
+                tabTitleResIds = tabTitleResIds,
+                initialTabKey = tabRequest.tabKey,
+                fallbackIndex = initialTab
+            )
+            pagerState.scrollToPageIfChanged(targetPage)
+            activeTabResId = tabTitleResIds.getOrNull(targetPage)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private suspend fun androidx.compose.foundation.pager.PagerState.scrollToPageIfChanged(targetPage: Int) {
+    if (currentPage != targetPage) scrollToPage(targetPage)
+}
+
+private fun resolvePendingTabRequestIndex(
+    tabRequestKey: String?,
+    lastHandledTabRequestKey: String?,
+    tabKey: String?,
+    tabTitleResIds: List<Int>
+): Int = if (tabRequestKey == null || lastHandledTabRequestKey == tabRequestKey) {
+    -1
+} else {
+    resolveFitnessHubTabResId(tabKey)?.let(tabTitleResIds::indexOf) ?: -1
+}
+
+private fun resolveTabPageAfterListChange(
+    hasHydratedInitialTabs: Boolean,
+    tabTitleResIds: List<Int>,
+    tabKey: String?,
+    initialTab: Int,
+    activeTabResId: Int?,
+    currentPage: Int
+): Int? = if (!hasHydratedInitialTabs) {
+    resolveFitnessHubTabIndex(tabTitleResIds, tabKey, fallbackIndex = initialTab)
+} else {
+    val preservedIndex = activeTabResId?.let { tabTitleResIds.indexOf(it) } ?: -1
+    when {
+        preservedIndex >= 0 -> preservedIndex
+        currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty() -> tabTitleResIds.lastIndex
+        else -> null
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AthleteProfileHeaderAndTabs(
+    tabTitleResIds: List<Int>,
+    currentPage: Int,
+    showAddWeightButton: Boolean,
+    onOpenDrawer: (() -> Unit)?,
+    onAddBodyWeightClick: () -> Unit,
+    onSelectTab: (Int) -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.statusBarsPadding()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (onOpenDrawer != null) {
+                        IconButton(onClick = onOpenDrawer) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = stringResource(R.string.navigation_drawer_open),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.athlete_profile_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (showAddWeightButton) {
+                    IconButton(onClick = onAddBodyWeightClick) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.athlete_profile_add_entry),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+            val selectedIdx = currentPage.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0))
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selectedIdx,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                divider = {}
+            ) {
+                tabTitleResIds.forEachIndexed { index, titleResId ->
+                    Tab(
+                        selected = currentPage == index,
+                        onClick = { onSelectTab(index) },
+                        modifier = resolveFitnessHubTabTagModifier(titleResId),
+                        text = { Text(text = stringResource(titleResId), maxLines = 1, softWrap = false) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun resolveFitnessHubTabTagModifier(titleResId: Int): Modifier = when (titleResId) {
+    R.string.fitness_tab_mmp -> Modifier.testTag("fitness_hub_tab_mmp")
+    R.string.fitness_tab_cardio_power -> Modifier.testTag("fitness_hub_tab_cardio_power")
+    R.string.fitness_tab_body -> Modifier.testTag("fitness_hub_tab_body")
+    R.string.fitness_tab_pmc -> Modifier.testTag("fitness_hub_tab_pmc")
+    R.string.fitness_tab_hrv -> Modifier.testTag("fitness_hub_tab_hrv")
+    R.string.fitness_tab_wellness -> Modifier.testTag("fitness_hub_tab_wellness")
+    else -> Modifier
+}
+
+@Composable
+internal fun BodyTabPageContent(
+    bodyState: AthleteBodyTabUiState,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onSelectTimeRange: (MetricsTimeRange) -> Unit,
+    onSelectHistoryFilter: (AthleteMetricType?) -> Unit,
+    onAddMetricClick: (AthleteMetricType) -> Unit,
+    onEditEntryClick: (AthleteMetricEntry) -> Unit,
+    onDeleteEntryClick: (AthleteMetricEntry) -> Unit,
+    onNavigateToZones: ((Int) -> Unit)?,
+    navBarBottomPadding: Dp
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("body_thresholds_list"),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = 16.dp,
+            end = 16.dp,
+            bottom = 16.dp + navBarBottomPadding
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            BodySummaryCardsBlock(
+                bodyState = bodyState,
+                onSelectPlotMetric = onSelectPlotMetric,
+                onAddMetricClick = onAddMetricClick,
+                onNavigateToZones = onNavigateToZones
+            )
+        }
+        item {
+            BodyMetricTrendCard(
+                bodyState = bodyState,
+                onSelectPlotMetric = onSelectPlotMetric,
+                onSelectTimeRange = onSelectTimeRange
+            )
+        }
+        item {
+            BodyHistoryFilterHeader(
+                bodyState = bodyState,
+                onSelectHistoryFilter = onSelectHistoryFilter
+            )
+        }
+        if (bodyState.filteredHistory.isEmpty()) {
+            item { BodyEmptyHistoryCard() }
+        } else {
+            items(items = bodyState.filteredHistory, key = { it.id }) { entry ->
+                HistoryEntryRow(
+                    entry = entry,
+                    isImperial = bodyState.isImperial,
+                    onEditClick = { onEditEntryClick(entry) },
+                    onDeleteClick = { onDeleteEntryClick(entry) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodySummaryCardsBlock(
+    bodyState: AthleteBodyTabUiState,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onAddMetricClick: (AthleteMetricType) -> Unit,
+    onNavigateToZones: ((Int) -> Unit)?
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BodyWeightAndRestingHrRow(bodyState, onSelectPlotMetric, onAddMetricClick, onNavigateToZones)
+        BodyHrThresholdSummaryRows(bodyState, onSelectPlotMetric, onNavigateToZones)
+        BodyFtpAndWPerKgRow(bodyState, onSelectPlotMetric, onNavigateToZones)
+        if (bodyState.enableCriticalPowerModel) {
+            BodyCpAndWPrimeRow(bodyState, onSelectPlotMetric, onNavigateToZones)
+        }
+        if (onNavigateToZones != null) {
+            OutlinedButton(
+                onClick = { onNavigateToZones(resolveZonesTabForPlotMetric(bodyState.selectedPlotMetric)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("athlete_profile_edit_in_zones_cta")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.athlete_profile_edit_in_zones),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyWeightAndRestingHrRow(
+    bodyState: AthleteBodyTabUiState,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onAddMetricClick: (AthleteMetricType) -> Unit,
+    onNavigateToZones: ((Int) -> Unit)?
+) {
+    val unconfigured = stringResource(R.string.athlete_weight_unconfigured)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val weightText = bodyState.latestWeightEntry?.let {
+            val formatted = AthleteMetricsPlotMath.formatWeightValue(it.value, bodyState.isImperial)
+            "$formatted ${AthleteMetricsPlotMath.weightUnitLabel(bodyState.isImperial)}"
+        } ?: unconfigured
+        MetricSummaryCard(
+            title = stringResource(R.string.athlete_profile_metric_weight),
+            valueText = weightText,
+            dateText = formatEntryMediumDate(bodyState.latestWeightEntry),
+            isSelected = bodyState.selectedPlotMetric == PlotMetricType.WEIGHT,
+            onCardClick = { onSelectPlotMetric(PlotMetricType.WEIGHT) },
+            onAddClick = { onAddMetricClick(AthleteMetricType.WEIGHT_KG) },
+            modifier = Modifier.weight(1f).testTag("summary_card_weight")
+        )
+        val hrRestText = formatBpmOrUnconfigured(
+            entry = bodyState.latestHrRestEntry,
+            bpmUnit = stringResource(R.string.hrv_readiness_rhr_axis_unit),
+            unconfigured = unconfigured
+        )
+        MetricSummaryCard(
+            title = stringResource(R.string.athlete_profile_metric_hr_rest),
+            valueText = hrRestText,
+            dateText = formatEntryMediumDate(bodyState.latestHrRestEntry),
+            isSelected = bodyState.selectedPlotMetric == PlotMetricType.HR_REST,
+            onCardClick = { onSelectPlotMetric(PlotMetricType.HR_REST) },
+            onAddClick = null,
+            onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
+            modifier = Modifier.weight(1f).testTag("summary_card_hr_rest")
+        )
+    }
+}
+
+@Composable
+private fun BodyHrThresholdSummaryRows(
+    bodyState: AthleteBodyTabUiState,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onNavigateToZones: ((Int) -> Unit)?
+) {
+    val bpmUnit = stringResource(R.string.hrv_readiness_rhr_axis_unit)
+    val unconfigured = stringResource(R.string.athlete_weight_unconfigured)
+    if (bodyState.latestHrMaxRunEntry != null || bodyState.latestHrMaxBikeEntry != null) {
+        PairedBpmSummaryRow(
+            leftTitle = stringResource(R.string.athlete_profile_metric_hr_max_run),
+            leftEntry = bodyState.latestHrMaxRunEntry,
+            leftMetric = PlotMetricType.HR_MAX_RUN,
+            leftTag = "summary_card_hr_max_run",
+            rightTitle = stringResource(R.string.athlete_profile_metric_hr_max_bike),
+            rightEntry = bodyState.latestHrMaxBikeEntry,
+            rightMetric = PlotMetricType.HR_MAX_BIKE,
+            rightTag = "summary_card_hr_max_bike",
+            selectedMetric = bodyState.selectedPlotMetric,
+            bpmUnit = bpmUnit,
+            unconfigured = unconfigured,
+            onSelectPlotMetric = onSelectPlotMetric,
+            onNavigateToZones = onNavigateToZones
+        )
+    }
+    if (bodyState.latestLthrRunEntry != null || bodyState.latestLthrBikeEntry != null) {
+        PairedBpmSummaryRow(
+            leftTitle = stringResource(R.string.athlete_profile_metric_lthr_run),
+            leftEntry = bodyState.latestLthrRunEntry,
+            leftMetric = PlotMetricType.LTHR_RUN,
+            leftTag = "summary_card_lthr_run",
+            rightTitle = stringResource(R.string.athlete_profile_metric_lthr_bike),
+            rightEntry = bodyState.latestLthrBikeEntry,
+            rightMetric = PlotMetricType.LTHR_BIKE,
+            rightTag = "summary_card_lthr_bike",
+            selectedMetric = bodyState.selectedPlotMetric,
+            bpmUnit = bpmUnit,
+            unconfigured = unconfigured,
+            onSelectPlotMetric = onSelectPlotMetric,
+            onNavigateToZones = onNavigateToZones
+        )
+    }
+}
+
+@Composable
+private fun PairedBpmSummaryRow(
+    leftTitle: String,
+    leftEntry: AthleteMetricEntry?,
+    leftMetric: PlotMetricType,
+    leftTag: String,
+    rightTitle: String,
+    rightEntry: AthleteMetricEntry?,
+    rightMetric: PlotMetricType,
+    rightTag: String,
+    selectedMetric: PlotMetricType,
+    bpmUnit: String,
+    unconfigured: String,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onNavigateToZones: ((Int) -> Unit)?
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricSummaryCard(
+            title = leftTitle,
+            valueText = formatBpmOrUnconfigured(leftEntry, bpmUnit, unconfigured),
+            dateText = leftEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) }.orEmpty(),
+            isSelected = selectedMetric == leftMetric,
+            onCardClick = { onSelectPlotMetric(leftMetric) },
+            onAddClick = null,
+            onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
+            modifier = Modifier.weight(1f).testTag(leftTag)
+        )
+        MetricSummaryCard(
+            title = rightTitle,
+            valueText = formatBpmOrUnconfigured(rightEntry, bpmUnit, unconfigured),
+            dateText = rightEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) }.orEmpty(),
+            isSelected = selectedMetric == rightMetric,
+            onCardClick = { onSelectPlotMetric(rightMetric) },
+            onAddClick = null,
+            onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(1) } },
+            modifier = Modifier.weight(1f).testTag(rightTag)
+        )
+    }
+}
+
+private fun formatEntryMediumDate(entry: AthleteMetricEntry?): String =
+    entry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) }.orEmpty()
+
+@Composable
+private fun formatBpmOrUnconfigured(
+    entry: AthleteMetricEntry?,
+    bpmUnit: String,
+    unconfigured: String
+): String = entry?.let {
+    stringResource(
+        R.string.athlete_profile_value_with_unit_fmt,
+        AthleteMetricsPlotMath.formatHrRestValue(it.value),
+        bpmUnit
+    )
+} ?: unconfigured
+
+@Composable
+private fun BodyFtpAndWPerKgRow(
+    bodyState: AthleteBodyTabUiState,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onNavigateToZones: ((Int) -> Unit)?
+) {
+    val unconfigured = stringResource(R.string.athlete_weight_unconfigured)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val ftpText = bodyState.latestFtpEntry?.let {
+            stringResource(
+                R.string.athlete_profile_value_with_unit_fmt,
+                AthleteMetricsPlotMath.formatFtpValue(it.value),
+                stringResource(R.string.unit_watt)
+            )
+        } ?: unconfigured
+        MetricSummaryCard(
+            title = stringResource(R.string.athlete_profile_metric_ftp),
+            valueText = ftpText,
+            dateText = formatEntryMediumDate(bodyState.latestFtpEntry),
+            isSelected = bodyState.selectedPlotMetric == PlotMetricType.FTP,
+            onCardClick = { onSelectPlotMetric(PlotMetricType.FTP) },
+            onAddClick = null,
+            onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
+            modifier = Modifier.weight(1f).testTag("summary_card_ftp")
+        )
+        val wPerKgText = bodyState.currentPowerToWeight?.let {
+            stringResource(
+                R.string.athlete_profile_w_per_kg_value_fmt,
+                AthleteMetricsPlotMath.formatPowerToWeightValue(it)
+            )
+        } ?: unconfigured
+        val wPerKgDate = bodyState.latestPowerToWeightTimestampMs?.let {
+            AthleteMetricsPlotMath.formatMediumDate(it)
+        }.orEmpty()
+        MetricSummaryCard(
+            title = stringResource(R.string.athlete_profile_metric_w_per_kg),
+            valueText = wPerKgText,
+            dateText = wPerKgDate,
+            isSelected = bodyState.selectedPlotMetric == PlotMetricType.POWER_TO_WEIGHT,
+            onCardClick = { onSelectPlotMetric(PlotMetricType.POWER_TO_WEIGHT) },
+            onAddClick = null,
+            modifier = Modifier.weight(1f).testTag("summary_card_w_per_kg")
+        )
+    }
+}
+
+@Composable
+private fun BodyCpAndWPrimeRow(
+    bodyState: AthleteBodyTabUiState,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onNavigateToZones: ((Int) -> Unit)?
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val effectiveCpEntry = bodyState.latestCpEntry ?: bodyState.latestFtpEntry
+        val cpText = effectiveCpEntry?.let {
+            stringResource(
+                R.string.athlete_profile_value_with_unit_fmt,
+                AthleteMetricsPlotMath.formatCpValue(it.value),
+                stringResource(R.string.unit_watt)
+            )
+        } ?: stringResource(R.string.athlete_weight_unconfigured)
+        MetricSummaryCard(
+            title = stringResource(R.string.athlete_profile_metric_cp),
+            valueText = cpText,
+            dateText = formatEntryMediumDate(bodyState.latestCpEntry),
+            isSelected = bodyState.selectedPlotMetric == PlotMetricType.CP,
+            onCardClick = { onSelectPlotMetric(PlotMetricType.CP) },
+            onAddClick = null,
+            onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
+            modifier = Modifier.weight(1f).testTag("summary_card_cp")
+        )
+        val wPrimeFormatted = AthleteMetricsPlotMath.formatWPrimeValue(
+            bodyState.latestWPrimeEntry?.value ?: SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()
+        )
+        val wPrimeText = stringResource(
+            R.string.athlete_profile_value_with_unit_fmt,
+            wPrimeFormatted,
+            stringResource(R.string.athlete_profile_unit_kj)
+        )
+        MetricSummaryCard(
+            title = stringResource(R.string.athlete_profile_metric_w_prime),
+            valueText = wPrimeText,
+            dateText = formatEntryMediumDate(bodyState.latestWPrimeEntry),
+            isSelected = bodyState.selectedPlotMetric == PlotMetricType.W_PRIME,
+            onCardClick = { onSelectPlotMetric(PlotMetricType.W_PRIME) },
+            onAddClick = null,
+            onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
+            modifier = Modifier.weight(1f).testTag("summary_card_w_prime")
+        )
+    }
+}
+
+@Composable
+private fun BodyMetricTrendCard(
+    bodyState: AthleteBodyTabUiState,
+    onSelectPlotMetric: (PlotMetricType) -> Unit,
+    onSelectTimeRange: (MetricsTimeRange) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.athlete_profile_chart_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                resolveVisiblePlotMetrics(bodyState.enableCriticalPowerModel).forEach { type ->
+                    val label = plotMetricLabel(type)
+                    CompactSelectorPill(
+                        label = label,
+                        selected = bodyState.selectedPlotMetric == type,
+                        onClick = { onSelectPlotMetric(type) },
+                        modifier = Modifier
+                            .weight(label.length.coerceIn(3, 9).toFloat())
+                            .testTag("progression_chip_${type.name}")
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val rangeOptions = listOf(
+                    MetricsTimeRange.ONE_MONTH to stringResource(R.string.athlete_profile_range_1m),
+                    MetricsTimeRange.THREE_MONTHS to stringResource(R.string.athlete_profile_range_3m),
+                    MetricsTimeRange.SIX_MONTHS to stringResource(R.string.athlete_profile_range_6m),
+                    MetricsTimeRange.ONE_YEAR to stringResource(R.string.athlete_profile_range_1y),
+                    MetricsTimeRange.ALL to stringResource(R.string.athlete_profile_range_all)
+                )
+                rangeOptions.forEach { (range, label) ->
+                    CompactSelectorPill(
+                        label = label,
+                        selected = bodyState.selectedTimeRange == range,
+                        onClick = { onSelectTimeRange(range) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            AthleteMetricTimeSeriesChart(
+                points = bodyState.plotPoints,
+                metricType = bodyState.selectedPlotMetric,
+                isImperial = bodyState.isImperial,
+                modifier = Modifier.fillMaxWidth().height(190.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun plotMetricLabel(type: PlotMetricType): String = when (type) {
+    PlotMetricType.WEIGHT -> stringResource(R.string.athlete_profile_metric_weight)
+    PlotMetricType.HR_REST -> stringResource(R.string.athlete_profile_metric_hr_rest)
+    PlotMetricType.HR_MAX_RUN -> stringResource(R.string.athlete_profile_metric_hr_max_run)
+    PlotMetricType.HR_MAX_BIKE -> stringResource(R.string.athlete_profile_metric_hr_max_bike)
+    PlotMetricType.LTHR_RUN -> stringResource(R.string.athlete_profile_metric_lthr_run)
+    PlotMetricType.LTHR_BIKE -> stringResource(R.string.athlete_profile_metric_lthr_bike)
+    PlotMetricType.FTP -> stringResource(R.string.athlete_profile_metric_ftp)
+    PlotMetricType.POWER_TO_WEIGHT -> stringResource(R.string.athlete_profile_metric_w_per_kg)
+    PlotMetricType.CP -> stringResource(R.string.athlete_profile_metric_cp)
+    PlotMetricType.W_PRIME -> stringResource(R.string.athlete_profile_metric_w_prime)
+}
+
+@Composable
+private fun BodyHistoryFilterHeader(
+    bodyState: AthleteBodyTabUiState,
+    onSelectHistoryFilter: (AthleteMetricType?) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.athlete_profile_history_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val filterOptions = buildList<Pair<AthleteMetricType?, String>> {
+                add(null to stringResource(R.string.athlete_profile_filter_all))
+                add(AthleteMetricType.WEIGHT_KG to stringResource(R.string.athlete_profile_metric_weight))
+                add(AthleteMetricType.HR_REST_BPM to stringResource(R.string.athlete_profile_metric_hr_rest))
+                add(AthleteMetricType.FTP_WATTS to stringResource(R.string.athlete_profile_metric_ftp))
+                if (bodyState.enableCriticalPowerModel) {
+                    add(AthleteMetricType.CP_WATTS to stringResource(R.string.athlete_profile_metric_cp))
+                    add(AthleteMetricType.W_PRIME_KJ to stringResource(R.string.athlete_profile_metric_w_prime))
+                }
+            }
+            filterOptions.forEach { (filterType, label) ->
+                CompactSelectorPill(
+                    label = label,
+                    selected = bodyState.historyFilterMetric == filterType,
+                    onClick = { onSelectHistoryFilter(filterType) },
+                    modifier = Modifier.weight(label.length.coerceIn(3, 9).toFloat())
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyEmptyHistoryCard() {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.athlete_profile_empty_history),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -1410,7 +1334,8 @@ fun AthleteMetricTimeSeriesChart(
     isImperial: Boolean,
     modifier: Modifier = Modifier
 ) {
-    if (points.isEmpty()) {
+    val finitePoints = remember(points) { points.filter { it.value.isFinite() } }
+    if (finitePoints.isEmpty()) {
         Box(
             modifier = modifier,
             contentAlignment = Alignment.Center
@@ -1437,8 +1362,8 @@ fun AthleteMetricTimeSeriesChart(
         val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
         val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
-        val minValRaw = points.minOf { it.value }
-        val maxValRaw = points.maxOf { it.value }
+        val minValRaw = finitePoints.minOf { it.value }
+        val maxValRaw = finitePoints.maxOf { it.value }
         val rawSpan = maxValRaw - minValRaw
         val pad = if (rawSpan < 1e-3) {
             when (metricType) {
@@ -1459,8 +1384,8 @@ fun AthleteMetricTimeSeriesChart(
         val yMax = maxValRaw + pad
         val yRange = (yMax - yMin).coerceAtLeast(1e-3)
 
-        val minTs = points.first().timestampMs
-        val maxTs = points.last().timestampMs
+        val minTs = finitePoints.first().timestampMs
+        val maxTs = finitePoints.last().timestampMs
         val tsSpan = (maxTs - minTs).coerceAtLeast(1L)
 
         val textPaint = android.graphics.Paint().apply {
@@ -1482,15 +1407,27 @@ fun AthleteMetricTimeSeriesChart(
             )
             val v = yMin + frac * yRange
             val label = when (metricType) {
-                PlotMetricType.WEIGHT, PlotMetricType.W_PRIME -> String.format(Locale.getDefault(), "%.1f", v)
+                PlotMetricType.WEIGHT, PlotMetricType.W_PRIME ->
+                    if (v.isFinite()) {
+                        String.format(Locale.getDefault(), "%.1f", v)
+                    } else {
+                        AthleteMetricsPlotMath.NON_FINITE_FALLBACK
+                    }
                 PlotMetricType.HR_REST,
                 PlotMetricType.HR_MAX_RUN,
                 PlotMetricType.HR_MAX_BIKE,
                 PlotMetricType.LTHR_RUN,
                 PlotMetricType.LTHR_BIKE,
                 PlotMetricType.FTP,
-                PlotMetricType.CP -> v.roundToInt().toString()
-                PlotMetricType.POWER_TO_WEIGHT -> String.format(Locale.getDefault(), "%.2f", v)
+                PlotMetricType.CP ->
+                    AthleteMetricsPlotMath.safeRoundToIntOrNull(v)?.toString()
+                        ?: AthleteMetricsPlotMath.NON_FINITE_FALLBACK
+                PlotMetricType.POWER_TO_WEIGHT ->
+                    if (v.isFinite()) {
+                        String.format(Locale.getDefault(), "%.2f", v)
+                    } else {
+                        AthleteMetricsPlotMath.NON_FINITE_FALLBACK
+                    }
             }
             drawContext.canvas.nativeCanvas.drawText(
                 label,
@@ -1501,8 +1438,8 @@ fun AthleteMetricTimeSeriesChart(
         }
 
         // Map points to canvas coordinates
-        val canvasPoints = points.mapIndexed { idx, pt ->
-            val x = if (points.size == 1 || maxTs == minTs) {
+        val canvasPoints = finitePoints.map { pt ->
+            val x = if (finitePoints.size == 1 || maxTs == minTs) {
                 leftPad + plotW * 0.5f
             } else {
                 leftPad + ((pt.timestampMs - minTs).toDouble() / tsSpan.toDouble()).toFloat() * plotW
@@ -1556,7 +1493,7 @@ fun AthleteMetricTimeSeriesChart(
         }
 
         // X-axis date ticks (start and end)
-        if (points.size == 1 || minTs == maxTs) {
+        if (finitePoints.size == 1 || minTs == maxTs) {
             val dateStr = AthleteMetricsPlotMath.formatShortDate(minTs)
             val w = textPaint.measureText(dateStr)
             drawContext.canvas.nativeCanvas.drawText(
@@ -1642,7 +1579,7 @@ private fun HistoryEntryRow(
 // AthleteMetricEntryDialog resides in sibling AthleteMetricEntrySheet.kt (REQ-UI-2818.2).
 
 @Composable
-private fun metricDisplayName(metricType: AthleteMetricType): String = when (metricType) {
+internal fun metricDisplayName(metricType: AthleteMetricType): String = when (metricType) {
     AthleteMetricType.WEIGHT_KG -> stringResource(R.string.athlete_profile_metric_weight)
     AthleteMetricType.HR_REST_BPM -> stringResource(R.string.athlete_profile_metric_hr_rest)
     AthleteMetricType.FTP_WATTS -> stringResource(R.string.athlete_profile_metric_ftp)
@@ -1658,7 +1595,7 @@ private fun metricDisplayName(metricType: AthleteMetricType): String = when (met
 }
 
 @Composable
-private fun formatEntryValueWithUnit(entry: AthleteMetricEntry, isImperial: Boolean): String {
+internal fun formatEntryValueWithUnit(entry: AthleteMetricEntry, isImperial: Boolean): String {
     val formattedValue = when (entry.metricType) {
         AthleteMetricType.WEIGHT_KG -> AthleteMetricsPlotMath.formatWeightValue(entry.value, isImperial)
         AthleteMetricType.HR_REST_BPM,

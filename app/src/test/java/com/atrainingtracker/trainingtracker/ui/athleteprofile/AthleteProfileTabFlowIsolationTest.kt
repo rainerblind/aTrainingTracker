@@ -447,4 +447,114 @@ class AthleteProfileTabFlowIsolationTest {
             rangeCalls
         )
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.1")
+    fun testAnalyticsFlows_executeOnDefaultDispatcher_andReactiveUnitsUpdateBodyUiState_tstUi2825_1() =
+        runTest(testDispatcher) {
+            val realApp = ApplicationProvider.getApplicationContext<Application>()
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(realApp)
+            prefs.edit().putString(
+                com.atrainingtracker.trainingtracker.TrainingApplication.SP_UNITS,
+                com.atrainingtracker.trainingtracker.MyUnits.METRIC.name
+            ).commit()
+
+            val defaultDispatches = java.util.concurrent.atomic.AtomicInteger(0)
+            val trackingDefaultDispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+                override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                    defaultDispatches.incrementAndGet()
+                    testDispatcher.dispatch(context, block)
+                }
+            }
+
+            val viewModel = AthleteProfileViewModel(
+                application = realApp,
+                workoutRepository = mockWorkoutRepo,
+                ioDispatcher = testDispatcher,
+                defaultDispatcher = trackingDefaultDispatcher
+            )
+            val bodyJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.bodyUiState.collect() }
+            val pmcJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.pmcUiState.collect() }
+            val cardioJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.cardioUiState.collect() }
+            val hrvJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.hrvUiState.collect() }
+            val wellnessJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.wellnessUiState.collect() }
+            advanceUntilIdle()
+
+            assertTrue(
+                "Analytics pipelines must dispatch work onto defaultDispatcher (off Main), observed=${defaultDispatches.get()}",
+                defaultDispatches.get() >= 5
+            )
+            assertEquals(false, viewModel.bodyUiState.value.isImperial)
+            val metricWeight = viewModel.bodyUiState.value.plotPoints.single().value
+
+            // Mutating SP_UNITS in SharedPreferences must reactively flip isImperial & weight plotPoints
+            prefs.edit().putString(
+                com.atrainingtracker.trainingtracker.TrainingApplication.SP_UNITS,
+                com.atrainingtracker.trainingtracker.MyUnits.IMPERIAL.name
+            ).commit()
+            advanceUntilIdle()
+
+            assertTrue("bodyUiState.isImperial must update reactively on SP_UNITS change", viewModel.bodyUiState.value.isImperial)
+            val imperialWeight = viewModel.bodyUiState.value.plotPoints.single().value
+            assertEquals(metricWeight * SettingsDataStore.LBS_PER_KG, imperialWeight, 0.01)
+
+            // Independent per-tab range callbacks must not mutate sibling range flows
+            viewModel.selectPmcTimeRange(MetricsTimeRange.ONE_MONTH)
+            viewModel.selectCardioTimeRange(MetricsTimeRange.SIX_MONTHS)
+            viewModel.selectBodyTimeRange(MetricsTimeRange.ONE_YEAR)
+            advanceUntilIdle()
+            assertEquals(MetricsTimeRange.ONE_MONTH, viewModel.pmcUiState.value.selectedPmcTimeRange)
+            assertEquals(MetricsTimeRange.SIX_MONTHS, viewModel.cardioUiState.value.selectedCardioTimeRange)
+            assertEquals(MetricsTimeRange.ONE_YEAR, viewModel.bodyUiState.value.selectedTimeRange)
+
+            prefs.edit().putString(
+                com.atrainingtracker.trainingtracker.TrainingApplication.SP_UNITS,
+                com.atrainingtracker.trainingtracker.MyUnits.METRIC.name
+            ).commit()
+            bodyJob.cancel()
+            pmcJob.cancel()
+            cardioJob.cancel()
+            hrvJob.cancel()
+            wellnessJob.cancel()
+        }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.1")
+    fun testAthleteProfileScreen_wiresIsolatedPmcRangeCallback_withoutMutatingBodyOrCardio_tstUi2825_1() =
+        runTest(testDispatcher) {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val range1mLabel = context.getString(R.string.athlete_profile_range_1m)
+            val viewModel = AthleteProfileViewModel(
+                application = ApplicationProvider.getApplicationContext(),
+                workoutRepository = mockWorkoutRepo,
+                ioDispatcher = testDispatcher
+            )
+
+            composeRule.setContent {
+                ATrainingTrackerTheme {
+                    AthleteProfileScreen(viewModel = viewModel)
+                }
+            }
+            advanceUntilIdle()
+            composeRule.waitForIdle()
+
+            // Default landing tab is PMC; click 1M pill and verify Body & Cardio remain ALL
+            val matchingNodes = composeRule.onAllNodesWithText(range1mLabel)
+            val count = matchingNodes.fetchSemanticsNodes().size
+            var clicked = false
+            for (i in 0 until count) {
+                if (matchingNodes[i].isDisplayed()) {
+                    matchingNodes[i].assertIsDisplayed().performClick()
+                    clicked = true
+                    break
+                }
+            }
+            assertTrue("Expected visible '$range1mLabel' pill on PMC tab", clicked)
+            advanceUntilIdle()
+            composeRule.waitForIdle()
+
+            assertEquals(MetricsTimeRange.ONE_MONTH, viewModel.pmcUiState.value.selectedPmcTimeRange)
+            assertEquals(MetricsTimeRange.ALL, viewModel.bodyUiState.value.selectedTimeRange)
+            assertEquals(MetricsTimeRange.ALL, viewModel.cardioUiState.value.selectedCardioTimeRange)
+        }
 }

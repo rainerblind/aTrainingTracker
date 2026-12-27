@@ -73,6 +73,12 @@ private class FakeAthleteMetricsDataSource : AthleteMetricsDataSource {
         return id
     }
 
+    fun seedRawCorruptedEntry(timestampMs: Long, metricType: AthleteMetricType, value: Double): Long {
+        val id = nextId++
+        rows.add(AthleteMetricEntry(id = id, timestampMs = timestampMs, metricType = metricType, value = value))
+        return id
+    }
+
     override fun updateEntry(id: Long, metricType: AthleteMetricType, timestampMs: Long, value: Double): Int {
         require(metricType.isValidMetricValue(value))
         val idx = rows.indexOfFirst { it.id == id }
@@ -544,6 +550,104 @@ class AthleteMetricsRepositorySyncTest {
         )
         assertNull(settingsDataStore.hrMaxRunFlow.first())
         assertEquals(180, settingsDataStore.hrMaxBikeFlow.first())
+        dataStoreScope.coroutineContext[Job]?.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.3")
+    fun `deleting last zone snapshot resets DataStore to defaults and prevents re-seeding on subsequent saves (TST-UI-2825_3)`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val dataStoreScope = TestScope(testDispatcher + Job())
+        val testDataStore = PreferenceDataStoreFactory.create(
+            scope = dataStoreScope,
+            produceFile = { tmpFolder.newFile("zone_delete_reseed_guard.preferences_pb") }
+        )
+        val settingsDataStore = SettingsDataStore.createForTesting(mockk<Context>(relaxed = true), testDataStore, dataStoreScope)
+        val fakeDb = FakeAthleteMetricsDataSource()
+        val repository = AthleteMetricsRepository(fakeDb, settingsDataStore, testDispatcher)
+
+        val t1 = 1_760_000_000_000L
+        val t2 = 1_760_100_000_000L
+        val customHrRun = listOf(122, 138, 154, 171)
+
+        // Scenario A: Seed -> save custom -> delete all HR_RUN snapshots -> DataStore resets to defaults, next save does NOT resurrect deleted snapshot
+        repository.ensureZoneHistorySeeded(t1)
+        val initialSeedId = fakeDb.getZoneHistory(SettingsDataStore.ZoneType.HR_RUN).single().id
+        val customId = repository.saveZoneSnapshot(SettingsDataStore.ZoneType.HR_RUN, customHrRun, t1 + 1_000L)
+        assertEquals(122, settingsDataStore.getZone1MaxFlow(SettingsDataStore.ZoneType.HR_RUN).first())
+
+        repository.deleteZoneSnapshot(customId, SettingsDataStore.ZoneType.HR_RUN)
+        repository.deleteZoneSnapshot(initialSeedId, SettingsDataStore.ZoneType.HR_RUN)
+
+        assertTrue(fakeDb.getZoneHistory(SettingsDataStore.ZoneType.HR_RUN).isEmpty())
+        assertEquals(
+            SettingsDataStore.DEFAULT_HR_RUN_ZONES[0],
+            settingsDataStore.getZone1MaxFlow(SettingsDataStore.ZoneType.HR_RUN).first()
+        )
+        assertTrue(settingsDataStore.zoneHistorySeededFlow.first())
+
+        // Subsequent ensureZoneHistorySeeded & saveZoneSnapshot must NOT re-seed deleted snapshots
+        repository.ensureZoneHistorySeeded(t2)
+        assertTrue(fakeDb.getZoneHistory(SettingsDataStore.ZoneType.HR_RUN).isEmpty())
+
+        val freshBounds = listOf(128, 144, 160, 176)
+        repository.saveZoneSnapshot(SettingsDataStore.ZoneType.HR_RUN, freshBounds, t2)
+        val historyAfterSave = fakeDb.getZoneHistory(SettingsDataStore.ZoneType.HR_RUN)
+        assertEquals(1, historyAfterSave.size)
+        assertEquals(freshBounds, historyAfterSave.single().boundaries)
+
+        // Scenario B: Deleting final snapshot BEFORE ensureZoneHistorySeeded ever ran still marks seeded=true & resets DataStore
+        val testDataStore2 = PreferenceDataStoreFactory.create(
+            scope = dataStoreScope,
+            produceFile = { tmpFolder.newFile("zone_delete_before_seed.preferences_pb") }
+        )
+        val settingsDataStore2 = SettingsDataStore.createForTesting(mockk<Context>(relaxed = true), testDataStore2, dataStoreScope)
+        settingsDataStore2.applyLatestZoneBoundaries(SettingsDataStore.ZoneType.HR_RUN, customHrRun)
+        val fakeDb2 = FakeAthleteMetricsDataSource()
+        val preExistingId = fakeDb2.insertZoneSnapshot(t1, SettingsDataStore.ZoneType.HR_RUN, customHrRun)
+        val repository2 = AthleteMetricsRepository(fakeDb2, settingsDataStore2, testDispatcher)
+
+        repository2.deleteZoneSnapshot(preExistingId, SettingsDataStore.ZoneType.HR_RUN)
+        assertTrue(settingsDataStore2.zoneHistorySeededFlow.first())
+        assertEquals(
+            SettingsDataStore.DEFAULT_HR_RUN_ZONES[0],
+            settingsDataStore2.getZone1MaxFlow(SettingsDataStore.ZoneType.HR_RUN).first()
+        )
+        repository2.ensureZoneHistorySeeded(t2)
+        assertTrue(fakeDb2.getZoneHistory(SettingsDataStore.ZoneType.HR_RUN).isEmpty())
+        dataStoreScope.coroutineContext[Job]?.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.3")
+    fun `getEffectiveZoneBoundariesAsync and cached lookups resolve historically and guard non-finite thresholds (TST-UI-2825_3)`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val dataStoreScope = TestScope(testDispatcher + Job())
+        val testDataStore = PreferenceDataStoreFactory.create(
+            scope = dataStoreScope,
+            produceFile = { tmpFolder.newFile("zone_async_cache.preferences_pb") }
+        )
+        val settingsDataStore = SettingsDataStore.createForTesting(mockk<Context>(relaxed = true), testDataStore, dataStoreScope)
+        val fakeDb = FakeAthleteMetricsDataSource()
+        val repository = AthleteMetricsRepository(fakeDb, settingsDataStore, testDispatcher)
+
+        val t1 = 1_760_000_000_000L
+        val t2 = 1_760_200_000_000L
+        val bounds1 = listOf(126, 142, 158, 174)
+        val bounds2 = listOf(130, 146, 162, 178)
+        fakeDb.insertZoneSnapshot(t1, SettingsDataStore.ZoneType.HR_RUN, bounds1)
+        fakeDb.insertZoneSnapshot(t2, SettingsDataStore.ZoneType.HR_RUN, bounds2)
+
+        assertEquals(bounds1, repository.getEffectiveZoneBoundariesAsync(SettingsDataStore.ZoneType.HR_RUN, t1 + 5_000L))
+        assertEquals(bounds2, repository.getEffectiveZoneBoundaries(SettingsDataStore.ZoneType.HR_RUN, t2 + 5_000L))
+        assertEquals(bounds1, repository.getEffectiveZoneBoundaries(SettingsDataStore.ZoneType.HR_RUN, t1 - 5_000L))
+
+        // Guard non-finite values in getEffectiveThresholdsAt without throwing
+        fakeDb.seedRawCorruptedEntry(t1, AthleteMetricType.FTP_WATTS, Double.NaN)
+        fakeDb.seedRawCorruptedEntry(t1, AthleteMetricType.W_PRIME_KJ, Double.POSITIVE_INFINITY)
+        val thresholds = repository.getEffectiveThresholdsAt(BSportType.BIKE, t1 + 1_000L)
+        assertNull(thresholds.ftpWatts)
+        assertNull(thresholds.wPrimeKj)
         dataStoreScope.coroutineContext[Job]?.cancel()
     }
 }

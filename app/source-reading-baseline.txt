@@ -17,7 +17,6 @@ com/atrainingtracker/trainingtracker/ui/ant/AntAlertDialogContractTest.kt
 com/atrainingtracker/trainingtracker/ui/ant/AntDialogLocalizationTest.kt
 com/atrainingtracker/trainingtracker/ui/ant/AntMissingAdapterDialogSuppressionTest.kt
 com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileContractAndLocalizationTest.kt
-com/atrainingtracker/trainingtracker/ui/athleteprofile/CardioPowerTrendsCardTest.kt
 com/atrainingtracker/trainingtracker/ui/branding/AppIconAdaptiveContractTest.kt
 com/atrainingtracker/trainingtracker/ui/branding/SupporterBadgeContractTest.kt
 com/atrainingtracker/trainingtracker/ui/common/filters/ActiveFilterChipsRowClearAllContractTest.kt

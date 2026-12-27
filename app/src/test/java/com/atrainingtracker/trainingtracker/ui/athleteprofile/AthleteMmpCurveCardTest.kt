@@ -796,4 +796,42 @@ class AthleteMmpCurveCardTest {
             hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("20m", substring = true)
         ).assertIsDisplayed()
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    fun testNonFiniteBenchmarkAndTimeSeriesValues_renderSafelyWithoutRoundToIntCrash_tstUi2825_2() {
+        val nonFiniteBenchmarks = listOf(
+            AthleteMmpBenchmark(5, Double.NaN, 1L, "Bad5s", 1_700_000_000_000L),
+            AthleteMmpBenchmark(60, Double.POSITIVE_INFINITY, 2L, "Bad1m", 1_700_000_000_000L),
+            AthleteMmpBenchmark(300, 320.0, 3L, "Valid5m", 1_700_000_000_000L)
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                androidx.compose.foundation.layout.Column {
+                    AthleteMmpCurveCard(
+                        selectedWindow = MmpTimeWindow.ALL_TIME,
+                        selectedBenchmarks = nonFiniteBenchmarks,
+                        allTimeBenchmarks = nonFiniteBenchmarks,
+                        athleteWeightKg = 70.0,
+                        enableCriticalPowerModel = true,
+                        cpWatts = Double.NaN,
+                        wPrimeKj = Double.POSITIVE_INFINITY,
+                        onSelectWindow = {},
+                        onBenchmarkClick = {}
+                    )
+                    AthleteMetricTimeSeriesChart(
+                        points = listOf(
+                            MetricPlotPoint(1_700_000_000_000L, Double.NaN),
+                            MetricPlotPoint(1_700_086_400_000L, Double.POSITIVE_INFINITY),
+                            MetricPlotPoint(1_700_172_800_000L, 280.0)
+                        ),
+                        metricType = PlotMetricType.FTP,
+                        isImperial = false
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertIsDisplayed()
+    }
 }

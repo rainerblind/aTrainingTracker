@@ -301,43 +301,43 @@ class AthleteMetricsRepository(
         val latest = dataSource.getLatestEntry(metricType)
         when (metricType) {
             AthleteMetricType.WEIGHT_KG -> {
-                settingsDataStore.setAthleteWeightKg(latest?.value?.toFloat() ?: 0.0f)
+                settingsDataStore.setAthleteWeightKg(latest?.value?.takeIf { it.isFinite() }?.toFloat() ?: 0.0f)
             }
             AthleteMetricType.HR_REST_BPM -> {
-                settingsDataStore.setHrRest(latest?.value?.roundToInt())
+                settingsDataStore.setHrRest(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.FTP_WATTS -> {
                 settingsDataStore.setFtp(
-                    ftp = latest?.value?.roundToInt(),
+                    ftp = latest?.value?.takeIf { it.isFinite() }?.roundToInt(),
                     updatedAtMillis = latest?.timestampMs ?: 0L
                 )
             }
             AthleteMetricType.CP_WATTS -> {
-                settingsDataStore.setCpWatts(latest?.value?.roundToInt())
+                settingsDataStore.setCpWatts(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.W_PRIME_KJ -> {
-                settingsDataStore.setWPrimeKj(latest?.value?.toFloat())
+                settingsDataStore.setWPrimeKj(latest?.value?.takeIf { it.isFinite() }?.toFloat())
             }
             AthleteMetricType.HR_MAX_RUN_BPM -> {
-                settingsDataStore.setHrMaxRun(latest?.value?.roundToInt())
+                settingsDataStore.setHrMaxRun(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.HR_MAX_BIKE_BPM -> {
-                settingsDataStore.setHrMaxBike(latest?.value?.roundToInt())
+                settingsDataStore.setHrMaxBike(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.LTHR_RUN_BPM -> {
-                settingsDataStore.setLthrRun(latest?.value?.roundToInt())
+                settingsDataStore.setLthrRun(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.LTHR_BIKE_BPM -> {
-                settingsDataStore.setLthrBike(latest?.value?.roundToInt())
+                settingsDataStore.setLthrBike(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.LT1_HR_RUN_BPM -> {
-                settingsDataStore.setLt1HrRun(latest?.value?.roundToInt())
+                settingsDataStore.setLt1HrRun(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.LT1_HR_BIKE_BPM -> {
-                settingsDataStore.setLt1HrBike(latest?.value?.roundToInt())
+                settingsDataStore.setLt1HrBike(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
             AthleteMetricType.LT1_PWR_BIKE_WATTS -> {
-                settingsDataStore.setLt1PwrBike(latest?.value?.roundToInt())
+                settingsDataStore.setLt1PwrBike(latest?.value?.takeIf { it.isFinite() }?.roundToInt())
             }
         }
     }
@@ -353,10 +353,12 @@ class AthleteMetricsRepository(
         timestampMs: Long
     ): EffectivePhysiologicalThresholds {
         fun effectiveInt(type: AthleteMetricType): Int? =
-            dataSource.getEntryEffectiveAt(type, timestampMs)?.value?.roundToInt()?.takeIf { it > 0 }
+            dataSource.getEntryEffectiveAt(type, timestampMs)
+                ?.value?.takeIf { it.isFinite() }?.roundToInt()?.takeIf { it > 0 }
 
         fun effectiveFloat(type: AthleteMetricType): Float? =
-            dataSource.getEntryEffectiveAt(type, timestampMs)?.value?.toFloat()?.takeIf { it > 0.0f }
+            dataSource.getEntryEffectiveAt(type, timestampMs)
+                ?.value?.takeIf { it.isFinite() }?.toFloat()?.takeIf { it > 0.0f }
 
         val hrRest = effectiveInt(AthleteMetricType.HR_REST_BPM) ?: settingsDataStore.getHrRestSync()
         val hrMax = when (sportType) {
@@ -401,7 +403,17 @@ class AthleteMetricsRepository(
         )
     }
 
-    // --- ZONE HISTORY PERSISTENCE & RESOLUTION (REQ-SET-082) ---
+    // --- ZONE HISTORY PERSISTENCE & RESOLUTION (REQ-SET-082, REQ-UI-2825.3) ---
+
+    // Deadlock-free lock hierarchy: coroutine `mutex` -> `synchronized(zoneReadLock)` -> `dbManager.@Synchronized`.
+    // Never invoke suspend calls inside `zoneReadLock`.
+    private val zoneReadLock = Any()
+
+    @Volatile
+    private var zoneHistoryCache: Map<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>> = emptyMap()
+
+    @Volatile
+    private var zoneHistoryCacheLoaded: Boolean = false
 
     private val _zoneHistoryFlow = MutableStateFlow<Map<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>>(emptyMap())
     val zoneHistoryFlow: StateFlow<Map<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>> = _zoneHistoryFlow.asStateFlow()
@@ -413,9 +425,16 @@ class AthleteMetricsRepository(
     }
 
     private fun refreshZoneHistoryLocked() {
-        val map = mutableMapOf<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>()
-        for (type in SettingsDataStore.ZoneType.entries) {
-            map[type] = dataSource.getZoneHistory(type)
+        val map = synchronized(zoneReadLock) {
+            val loaded = LinkedHashMap<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>(
+                SettingsDataStore.ZoneType.entries.size
+            )
+            for (type in SettingsDataStore.ZoneType.entries) {
+                loaded[type] = dataSource.getZoneHistory(type)
+            }
+            zoneHistoryCache = loaded
+            zoneHistoryCacheLoaded = true
+            loaded
         }
         _zoneHistoryFlow.value = map
     }
@@ -428,9 +447,10 @@ class AthleteMetricsRepository(
     }
 
     private suspend fun ensureZoneHistorySeededLocked(nowMs: Long) {
+        if (settingsDataStore.zoneHistorySeededFlow.first()) return
         val candidates = mutableListOf<ZoneSnapshotEntry>()
         for (type in SettingsDataStore.ZoneType.entries) {
-            val existing = dataSource.getLatestZoneSnapshot(type)
+            val existing = synchronized(zoneReadLock) { dataSource.getLatestZoneSnapshot(type) }
             if (existing == null) {
                 val profile = settingsDataStore.loadZoneProfile(type)
                 val bounds = profile.toBoundariesList()
@@ -446,8 +466,11 @@ class AthleteMetricsRepository(
             }
         }
         if (candidates.isNotEmpty()) {
-            dataSource.seedZoneSnapshotsInTransaction(candidates)
+            synchronized(zoneReadLock) {
+                dataSource.seedZoneSnapshotsInTransaction(candidates)
+            }
         }
+        settingsDataStore.setZoneHistorySeeded(true)
     }
 
     suspend fun saveZoneSnapshot(
@@ -457,7 +480,7 @@ class AthleteMetricsRepository(
     ): Long = withContext(ioDispatcher) {
         mutex.withLock {
             ensureZoneHistorySeededLocked(timestampMs)
-            val id = dataSource.insertZoneSnapshot(timestampMs, zoneType, boundaries)
+            val id = synchronized(zoneReadLock) { dataSource.insertZoneSnapshot(timestampMs, zoneType, boundaries) }
             syncLatestZoneSnapshotToDataStoreLocked(zoneType)
             refreshZoneHistoryLocked()
             id
@@ -471,39 +494,74 @@ class AthleteMetricsRepository(
         timestampMs: Long
     ) = withContext(ioDispatcher) {
         mutex.withLock {
-            dataSource.updateZoneSnapshot(id, timestampMs, zoneType, boundaries)
+            synchronized(zoneReadLock) { dataSource.updateZoneSnapshot(id, timestampMs, zoneType, boundaries) }
             syncLatestZoneSnapshotToDataStoreLocked(zoneType)
             refreshZoneHistoryLocked()
         }
     }
 
-    suspend fun deleteZoneSnapshot(
-        id: Long,
-        zoneType: SettingsDataStore.ZoneType
-    ) = withContext(ioDispatcher) {
+    suspend fun deleteZoneSnapshot(id: Long, zoneType: SettingsDataStore.ZoneType) = withContext(ioDispatcher) {
         mutex.withLock {
-            dataSource.deleteZoneSnapshot(id)
+            synchronized(zoneReadLock) { dataSource.deleteZoneSnapshot(id) }
+            settingsDataStore.setZoneHistorySeeded(true)
             syncLatestZoneSnapshotToDataStoreLocked(zoneType)
             refreshZoneHistoryLocked()
         }
     }
 
-    fun getEffectiveZoneBoundaries(
+    /** Off-Main resolver for effective zone boundaries at [timestampMs] (`REQ-UI-2825.3`). */
+    suspend fun getEffectiveZoneBoundariesAsync(
         zoneType: SettingsDataStore.ZoneType,
         timestampMs: Long
-    ): List<Int> {
-        val snapshot = dataSource.getEffectiveZoneSnapshot(zoneType, timestampMs)
-        if (snapshot != null && snapshot.boundaries.size == zoneType.boundaryCount) {
-            return snapshot.boundaries
+    ): List<Int> = withContext(ioDispatcher) {
+        mutex.withLock {
+            if (!zoneHistoryCacheLoaded) refreshZoneHistoryLocked()
+            resolveEffectiveZoneBoundariesFromCache(zoneType, timestampMs)
         }
-        val count = zoneType.boundaryCount
-        return (1..count).map { idx -> settingsDataStore.getZoneMaxSync(zoneType, idx) }
     }
 
+    /** Thread-safe effective zone boundaries lookup (`REQ-SET-082.3`, `REQ-UI-2825.3`). */
+    fun getEffectiveZoneBoundaries(zoneType: SettingsDataStore.ZoneType, timestampMs: Long): List<Int> = when {
+        zoneHistoryCacheLoaded -> resolveEffectiveZoneBoundariesFromCache(zoneType, timestampMs)
+        isOnAndroidMainThread() -> loadDataStoreFallbackBoundaries(zoneType)
+        else -> synchronized(zoneReadLock) { dataSource.getEffectiveZoneSnapshot(zoneType, timestampMs) }
+            ?.boundaries?.takeIf { it.size == zoneType.boundaryCount }
+            ?: loadDataStoreFallbackBoundaries(zoneType)
+    }
+
+    private fun resolveEffectiveZoneBoundariesFromCache(
+        zoneType: SettingsDataStore.ZoneType,
+        timestampMs: Long
+    ): List<Int> = resolveEffectiveSnapshotInMemory(zoneHistoryCache[zoneType].orEmpty(), timestampMs)
+        ?.boundaries?.takeIf { it.size == zoneType.boundaryCount }
+        ?: loadDataStoreFallbackBoundaries(zoneType)
+
+    private fun resolveEffectiveSnapshotInMemory(
+        history: List<ZoneSnapshotEntry>,
+        timestampMs: Long
+    ): ZoneSnapshotEntry? {
+        val comparator = compareBy<ZoneSnapshotEntry> { it.timestampMs }.thenBy { it.id }
+        val effective = if (timestampMs > 0L) {
+            history.filter { it.timestampMs <= timestampMs }.maxWithOrNull(comparator)
+        } else {
+            null
+        }
+        return effective ?: history.minWithOrNull(comparator)
+    }
+
+    private fun loadDataStoreFallbackBoundaries(zoneType: SettingsDataStore.ZoneType): List<Int> =
+        (1..zoneType.boundaryCount).map { idx -> settingsDataStore.getZoneMaxSync(zoneType, idx) }
+
+    private fun isOnAndroidMainThread(): Boolean = runCatching {
+        android.os.Looper.getMainLooper()?.thread === Thread.currentThread()
+    }.getOrDefault(false)
+
     private suspend fun syncLatestZoneSnapshotToDataStoreLocked(zoneType: SettingsDataStore.ZoneType) {
-        val latest = dataSource.getLatestZoneSnapshot(zoneType)
+        val latest = synchronized(zoneReadLock) { dataSource.getLatestZoneSnapshot(zoneType) }
         if (latest != null && latest.boundaries.size == zoneType.boundaryCount) {
             settingsDataStore.applyLatestZoneBoundaries(zoneType, latest.boundaries)
+        } else {
+            settingsDataStore.resetToDefaults(zoneType)
         }
     }
 

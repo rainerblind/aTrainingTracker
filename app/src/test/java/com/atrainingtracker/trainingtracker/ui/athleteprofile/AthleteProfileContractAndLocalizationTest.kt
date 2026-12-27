@@ -266,11 +266,17 @@ class AthleteProfileContractAndLocalizationTest {
                 source.contains("R.string.fitness_tab_mmp") &&
                 source.contains("R.string.fitness_tab_cardio_power")
         )
+        val collectorsFile = File(
+            resolveModuleRoot(),
+            "src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileTabCollectors.kt"
+        )
+        assertTrue("AthleteProfileTabCollectors.kt must exist", collectorsFile.exists())
+        val combinedHubSource = source + "\n" + collectorsFile.readText()
         assertTrue(
             "AthleteProfileContent must embed HrvReadinessTrendCard and Morning HRV measurement CTA (REQ-UI-513.4)",
-            source.contains("HrvReadinessTrendCard(") &&
-                source.contains("R.string.hrv_measure_morning_cta") &&
-                source.contains("R.string.hrv_empty_onboarding_title")
+            combinedHubSource.contains("HrvReadinessTrendCard(") &&
+                combinedHubSource.contains("R.string.hrv_measure_morning_cta") &&
+                combinedHubSource.contains("R.string.hrv_empty_onboarding_title")
         )
         val zonesFile = File(
             resolveModuleRoot(),
@@ -542,21 +548,22 @@ class AthleteProfileContractAndLocalizationTest {
         // Pager state must preserve active tab identity and clamp dynamically on tab contraction
         assertTrue(
             "AthleteProfileContent must safely preserve/clamp pagerState.currentPage on tabTitleResIds change",
-            source.contains("LaunchedEffect(tabTitleResIds)") &&
-                source.contains("pagerState.currentPage > tabTitleResIds.lastIndex") &&
-                source.contains("pagerState.scrollToPage(tabTitleResIds.lastIndex)")
+            source.contains("LaunchedEffect(tabRequestKey, tabTitleResIds)") &&
+                source.contains("currentPage > tabTitleResIds.lastIndex") &&
+                source.contains("tabTitleResIds.lastIndex") &&
+                source.contains("scrollToPageIfChanged(")
         )
 
         // Selected tab index in PrimaryScrollableTabRow must be coerced to avoid IndexOutOfBoundsException during dynamic contraction
         assertTrue(
             "PrimaryScrollableTabRow must clamp selectedTabIndex to valid tab bounds",
-            source.contains("selectedTabIndex = pagerState.currentPage.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0))")
+            source.contains("currentPage.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0))")
         )
 
         // Add action button shown when viewing bodyTabIndex
         assertTrue(
             "Add action button must be conditioned on pagerState.currentPage == bodyTabIndex",
-            source.contains("if (pagerState.currentPage == bodyTabIndex)")
+            source.contains("showAddWeightButton = pagerState.currentPage == bodyTabIndex")
         )
 
         // Dead pmc_disabled_guidance fallback card removed from HorizontalPager

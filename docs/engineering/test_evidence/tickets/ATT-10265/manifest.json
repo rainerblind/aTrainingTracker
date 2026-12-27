@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "05345a382f07e5f6a3233412ad658b83dd74d887",
+  "files": {
+    "evidence_summary.json": "b70e772165f6d106234330c0517f8dd4e8dd575fd5257d1bf4f775c8cd113890",
+    "junit_summary.json": "e66a16a7385c2eacc72b1ff88939646d59ddc64c36485368069a3b42f8b13a20",
+    "screenshots/ATT-10265_cardio_de_360dp_130pct_light_amoled.png": "a743f3b12bf335de6b1149209bea787899bd486587619902263ff4543876b8f5",
+    "screenshots/ATT-10265_cardio_narrow_220dp_130pct.png": "44c28468151a57c33e1165028cef2e0265c14107bdd3e246f6deba522645c6b7",
+    "screenshots/ATT-10265_cardio_pl_360dp_130pct.png": "4784e851a10e61e749bcab363e47987b4a21f7e384f41c51a675662a0eb4f91d",
+    "screenshots/ATT-10265_emulator_athlete_profile.png": "ff3cc237cbe0b159a46e66171d97283f57aff446987ba4733670cb3325a910bb"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "6f2c2785bd261741022b290f3b137f2662f6e3e3",
+  "integrated_source_tree_sha": "5dcbd63274b4cbcb4d32b2c6f10555ee0686fbabcb1226766caf375b97f1ee55",
+  "integrated_sprint": "sprint/2026-12-27_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "05345a382f07e5f6a3233412ad658b83dd74d887",
+  "run_started_utc": "2026-12-27T19:56:10.628110+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10265"
+}
