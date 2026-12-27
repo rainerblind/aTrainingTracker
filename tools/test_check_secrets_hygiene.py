@@ -166,6 +166,38 @@ class TestAtt10281SecretsHygieneHardening(unittest.TestCase):
         )
         self.assertEqual(csh.scan_text("app/src/main/Client.kt", prose_and_interp), [])
 
+    @tst("TST-PRO-188.4")
+    def test_prefilter_mechanical_equivalence_and_monkeypatch_guard(self):
+        """ATT-10282: Mechanically derived prefilter matches every SECRET_PATTERNS rule and respects monkeypatched patterns."""
+        from unittest.mock import patch
+
+        self.assertEqual(len(csh._PREFILTER_ENTRIES), len(csh.SECRET_PATTERNS))
+        self.assertFalse(hasattr(csh, "_COMBINED_PREFILTER_RE"), "Dead _COMBINED_PREFILTER_RE should be removed")
+        sample_per_rule = [
+            ("GOOGLE_API_KEY", "AIza" + "SyB9xKm2Pq7Lw4Vn8Rt3Yz6Hj1Bc5Df0Ga2"),
+            ("AWS_ACCESS_KEY_ID", "AKIA" + "9XKM2PQ7LW4VN8RT"),
+            ("GITHUB_TOKEN", "ghp_" + "9xKm2Pq7Lw4Vn8Rt3Yz6Hj1Bc5Df0Ga2Ue7S"),
+            ("SLACK_TOKEN", "xoxb-" + "9283746510-1928374650123"),
+            ("ATLASSIAN_API_TOKEN", "ATATT3xFfGF0" + "9xKm2Pq7Lw4Vn8Rt3Yz6Hj1Bc5Df0Ga"),
+            ("ANTHROPIC_API_KEY", "sk-ant-" + "9xKm2Pq7Lw4Vn8Rt3Yz6Hj1B"),
+            ("OPENAI_API_KEY", "sk-" + "9xKm2Pq7Lw4Vn8Rt3Yz6Hj1Bc5Df"),
+            ("PEM_PRIVATE_KEY", "-----BEGIN " + "RSA PRIVATE KEY-----"),
+            ("BASIC_AUTH_HEADER", "Basic " + "dXNlcjpwYXNzMTIzNDU2Nzg5MA=="),
+            ("BEARER_TOKEN", "Authorization: Bearer " + "9xKm2Pq7Lw4Vn8Rt3Yz6Hj1Bc5Df0G"),
+            ("CREDENTIAL_ASSIGNMENT", "JIRA_API_TOKEN" + " = " + "9xKm2Pq7Lw4Vn8Rt3Yz6"),
+        ]
+        self.assertEqual({r for r, _ in sample_per_rule}, {r for r, _ in csh.SECRET_PATTERNS})
+        for expected_rule, s in sample_per_rule:
+            hits = csh.scan_text("app/src/main/Sample.kt", s)
+            self.assertIn(expected_rule, {h["rule"] for h in hits}, f"Prefilter missed {expected_rule}: {hits}")
+
+        # Monkeypatch guard: replacing SECRET_PATTERNS bypasses stale prefilter cache cleanly
+        custom_pat = [("Custom Mock Secret", csh.re.compile(r"CUSTOM_SECRET_[0-9]{8}"))]
+        with patch.object(csh, "SECRET_PATTERNS", custom_pat):
+            hits = csh.scan_text("app/src/main/Custom.kt", "token = CUSTOM_SECRET_12345678")
+            self.assertEqual(len(hits), 1)
+            self.assertEqual(hits[0]["rule"], "Custom Mock Secret")
+
 
 if __name__ == "__main__":
     unittest.main()

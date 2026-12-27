@@ -1,0 +1,208 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "cache_reused_xml_count": 0,
+    "details": "67 Android unit tests passed (5 JUnit XML, 1 batch(es), 5 stale re-run).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 67,
+    "reused_xml_count": 0,
+    "stale_reasons": {
+      "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest": "predates HEAD commit timestamp"
+    },
+    "stale_xml_rejected_count": 5
+  },
+  "author_conv_id": "37038848-ab05-48ea-ae46-493c7547ba10",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "auto_escalated_to_tier_a": true,
+  "checks": [
+    {
+      "details": "Auto-escalated 'tier-b' -> 'tier-a' for second-vendor Stage 6 Cold Review: tools/_governance/__init__.py, tools/_governance/cli.py, tools/_governance/commit_hygiene.py, tools/_governance/diagnostics.py, tools/_governance/diff_archaeology.py, tools/_governance/evidence_bundles.py, tools/_governance/gate_and_audit_checks.py, tools/_governance/living_docs_and_orphans.py, tools/_governance/req_quality.py, tools/_governance/shard_maintenance.py, tools/_governance/tripwires_and_sys.py, tools/_governance/tst_evidence_extract.py, tools/_governance/tst_evidence_verify.py, tools/_governance/work_products.py, tools/_jira/__init__.py, tools/_jira/cli.py, tools/_jira/diagnostics.py, tools/_jira/issues_and_releases.py, tools/_jira/metrics_and_evidence.py, tools/_jira/qa_audit.py, tools/_jira/reservations.py, tools/_jira/risk_tier.py, tools/_jira/sprint_packing.py, tools/_jira/stage_gates.py, tools/_jira/stage_transitions.py, tools/_jira/weekly_pillars_tail.py, tools/_jira/weekly_retro.py, tools/_jira/weekly_reviews.py, tools/auto_gate.py, tools/jira_util.py (ACTOR_PROVENANCE_LINE_RE, ALLOWED_STAGE6_FALLBACK_REASONS, ALLOWED_STAGE6_VENDORS, CANONICAL_STAGE6_MODELS, FINAL_REVIEW_BOUNCE_RE, FINAL_REVIEW_ESCALATED_RE, FINAL_REVIEW_ESCALATED_TAG, FINAL_REVIEW_PASS_RE, FINAL_REVIEW_PASS_TAG, FINAL_REVIEW_VERDICT, KNOWN_PLAN_MODEL_METADATA, KNOWN_STAGE6_PLAN_MODEL_VENDORS, KNOWN_STAGE6_PROVENANCE_KEYS, MAX_STAGE6_BOUNCES, STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES, STAGE6_OUTAGE_PROBE_STALL_MINUTES, STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS, STAGE6_PROBE_CONTEXT_TOKEN_RE, STAGE6_PROBE_CONV_TOKEN_RE, STAGE6_PROBE_TRUNCATED_UUID_RE, STAGE6_PROBE_UUID_RE, STAGE6_PROVENANCE_KEY_BOUNDARY_RE, STAGE6_PROVENANCE_LINE_RE, _die_stage6, _enforce_auto_gate_before_stage6, _evaluate_auto_gate_status, _evaluate_qa_gate_progression, _has_non_fix_bug_resolution, _has_verified_ticket_evidence_bundle, _normalize_probe_id, _require_agent2_role, _resolve_auto_escalated_origin_tier, _resolve_auto_gate_repo_root, _resolve_bounce_stage_ids, _sanitize_provenance_token, _validate_stage6_probe_window_and_reuse, _verify_bug_stage5_fix_evidence, _verify_stage_subtask_has_agent2_pass, append_post_hoc_rereview_queue_row, check_gate, count_final_review_bounces, extract_stage6_probe_ids, final-review-verdict, final_review_verdict, gate-verdict, gate_verdict, get_stage6_provenance, infer_vendor_for_model, insert_post_hoc_rereview_queue_row_lines, normalize_stage6_quota_probe, parse_actor_provenance_from_comments, parse_final_review_verdict_cli_args, parse_stage6_provenance_fields, parse_stage6_provenance_from_comments, resolve_actor_agentapi_metadata, resolve_agentapi_conversation_provenance, validate_clean_review_text, validate_gate_verdict_content, validate_stage6_review_structure, verify_stage2_id_reservations, verify_stage6_pass_verdict), tools/verify_requirement_governance.py",
+      "name": "control_plane_tier_escalation",
+      "passed": true
+    },
+    {
+      "details": "Jira tier verified: 'tier-a' (customfield_10206; previously auto-escalated from 'tier-b' via ATT-10509, CLI '--tier tier-a' allowed).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 67 Android unit tests passed (5 JUnit XML, 1 batch(es), 5 stale re-run). | Python: 955 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 1 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 7241 <ID> entries (limit=7241, base=7241, ceiling=7241). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 58 <ID> entries (limit=58, base=58, ceiling=58).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (0 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "Semicolon-packing check passed (0 production Kotlin/Java file(s) modified).",
+      "name": "semicolon_packing",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14316 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "0 governed PNG(s) in diff.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "6f556d0199ffc4aa99d10be3186cf930a114eaf2",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "control_plane_matches": [
+    "tools/_governance/__init__.py",
+    "tools/_governance/cli.py",
+    "tools/_governance/commit_hygiene.py",
+    "tools/_governance/diagnostics.py",
+    "tools/_governance/diff_archaeology.py",
+    "tools/_governance/evidence_bundles.py",
+    "tools/_governance/gate_and_audit_checks.py",
+    "tools/_governance/living_docs_and_orphans.py",
+    "tools/_governance/req_quality.py",
+    "tools/_governance/shard_maintenance.py",
+    "tools/_governance/tripwires_and_sys.py",
+    "tools/_governance/tst_evidence_extract.py",
+    "tools/_governance/tst_evidence_verify.py",
+    "tools/_governance/work_products.py",
+    "tools/_jira/__init__.py",
+    "tools/_jira/cli.py",
+    "tools/_jira/diagnostics.py",
+    "tools/_jira/issues_and_releases.py",
+    "tools/_jira/metrics_and_evidence.py",
+    "tools/_jira/qa_audit.py",
+    "tools/_jira/reservations.py",
+    "tools/_jira/risk_tier.py",
+    "tools/_jira/sprint_packing.py",
+    "tools/_jira/stage_gates.py",
+    "tools/_jira/stage_transitions.py",
+    "tools/_jira/weekly_pillars_tail.py",
+    "tools/_jira/weekly_retro.py",
+    "tools/_jira/weekly_reviews.py",
+    "tools/auto_gate.py",
+    "tools/jira_util.py",
+    "tools/verify_requirement_governance.py"
+  ],
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 1 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 5,
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "bc808eee9083439e1bc28e7593e00e58c441af0a",
+  "integrated_source_tree_sha": "149176a34333d26063339a3b3c38b8011348a88bd1d491b84a1af2d879b90b57",
+  "integrated_sprint": "sprint/2026-12-27_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 5,
+    "suites": 5,
+    "tests": 67,
+    "time_seconds": 7.727
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "original_risk_tier": "tier-b",
+  "overall_status": "PASS",
+  "pre_squash_commit": "6f556d0199ffc4aa99d10be3186cf930a114eaf2",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": true,
+  "python_test_summary": {
+    "details": "955 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 955,
+    "ran": 955,
+    "skipped": 0,
+    "time_seconds": 208.951644
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 955,
+    "skipped": 0,
+    "suites": 21,
+    "tests": 955,
+    "time_seconds": 206.322145
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-27T07:09:46.779204+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [],
+  "suites_capped": false,
+  "ticket_key": "ATT-10282",
+  "tier0_count": 5,
+  "tier1_count": 0,
+  "tier2_selected_count": 0,
+  "transitive_only_candidates_count": 0,
+  "transitive_suites_capped": false,
+  "ui_touching": false,
+  "verdict": "PASS"
+}

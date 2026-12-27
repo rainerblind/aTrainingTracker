@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.140  
+**Version**: 1.0.142  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 67
+**Total Requirements**: 68
 **Total Requirements**: 52
 
 ---
@@ -1820,6 +1820,29 @@
 
 ---
 
+### REQ-PRO-188: Governance Tooling Modularization, Drift Reconciliation & Python Test Suite Stabilization (`ATT-10282`, Findings `G-09`/`G-10`/`G-11`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-188`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/jira_util.py`, `tools/_jira/`, `tools/verify_requirement_governance.py`, `tools/_governance/`, `tools/check_secrets_hygiene.py`, `tools/review_agent.py`, `tools/jira_created_vs_resolved.py`, `tools/auto_gate.py`, `tools/archive/repair_requirement_shards.py`, `tools/archive/resample_high_density_drawables.py`
+- **Localization Parity**: `N/A - Python tooling and unit tests only`
+- **Rationale**: KW50 Dual-Vendor Code Review of `tools/` (`ATT-10174`, Findings `G-09`/`G-10`/`G-11`) and live Stage 1 forensic benchmarking identified uncontrolled monolith growth (`jira_util.py` `13,510` LoC / `67` silent `except: pass`; `verify_requirement_governance.py` `13,587` LoC / `37` silent `except: pass`), broken `tools/archive/` relative paths, stale `tools/review_agent.py` metadata, unwired `tools/hoechstmass/tools/` unit tests, a live wall-clock flake in `test_flock_serialization.py`, `14` unpinned `datetime.now()` clocks, and `4` Python test modules exceeding `60s` (`test_verify_requirement_governance.py` `> 300s`, `test_check_secrets_hygiene.py` `125.95s`, `test_method_scorecard.py` `~106s`, `test_aspice_swe_audit.py` `69.63s`).
+- **Description**: Decompose governance monoliths behind backward-compatible facades with zero silent exception swallowing, reconcile tooling drift, eliminate Python test flakes and unpinned clocks, and bring every individual Python test module under `60s`.
+  1. *Modular `tools/_jira/` & `tools/_governance/` Facades & Zero Silent `except: pass` (`REQ-PRO-188.1`)*: `tools/jira_util.py` and `tools/verify_requirement_governance.py` SHALL decompose cohesive internal subsystems into `tools/_jira/` and `tools/_governance/` packages (each new submodule `<= 1,500` LoC; `tools/_governance/` strictly Python standard-library only), preserve `100%` backward-compatible imports, CLI flags, stdout/JSON outputs, and `patch("jira_util.*")` interception via facade-bound lookups, and replace every silent `except ...: pass` handler with explicit structured diagnostics (`0` AST `ExceptHandler` nodes with `[Pass()]`).
+  2. *`tools/hoechstmass/`, `tools/archive/` & `tools/review_agent.py` Reconciliation (`REQ-PRO-188.2`)*: Tooling SHALL preserve `tools/hoechstmass/` as a standalone project-agnostic `AAA+` distribution while wiring its `64` unit tests (`tools/hoechstmass/tools/test_*.py`) into `tools/auto_gate.py` discovery and `docs/management/tooling_and_doc_inventory.md`, repair relative import/resource paths in `tools/archive/repair_requirement_shards.py` and `tools/archive/resample_high_density_drawables.py`, and align `tools/review_agent.py` `GATE_DEFINITIONS` and deprecation notice to `Rule 7.1`/`Rule 7.2` while preserving `AUDITOR_ROLE == "agent2"`, keys `"Gate 1".."Gate 5"`, and CLI exit code `1`.
+  3. *Deterministic `flock` Synchronization & Pinned Test Clocks (`REQ-PRO-188.3`)*: The Python tooling test suites SHALL replace brittle `time.sleep` startup barriers and the hardcoded `< 0.15s` wall-clock wake threshold in `tools/test_flock_serialization.py` (`test_fair_blocking_flock_prevents_poll_starvation`) with deterministic readiness handshakes and fairness assertions, pin all `14` `datetime.now()` test clocks in `tools/test_jira_accounts.py` (`11`) and `tools/test_jira_util.py` (`3`) to fixed timestamps, and preserve `ATT-10208` 3-tier coverage-matrix verification.
+  4. *Python Test Bottleneck & Hot-Path Optimization `< 60s` per Module (`REQ-PRO-188.4`)*: `tools/check_secrets_hygiene.py`, `tools/_governance/`, `tools/test_verify_requirement_governance.py`, `tools/test_method_scorecard.py`, and `tools/test_aspice_swe_audit.py` SHALL eliminate whole-repo line-by-line regex scanning, catastrophic regex backtracking, O(N) per-token line counting, and redundant live-repo scans on synthetic tests so every individual `tools/test_*.py` module completes in `< 60s` with `0` weakened security, governance, or live-repo assertions.
+  5. *Minor Tooling Polish & Stdlib `unittest` Standardization (`REQ-PRO-188.5`)*: Tooling and test fixtures SHALL compute `active_wip` in `tools/jira_created_vs_resolved.py` in a single pass over `("In Arbeit", "In Progress")`, replace hardcoded `/home/rainer/...` fixture paths in `tools/test_auto_gate.py` with portable synthetic paths, and keep `tools/` + `.agents/` free of uninstalled `pytest` invocations in favor of stdlib `python3 -m unittest discover -s tools -p 'test_*.py'`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the refactored `tools/jira_util.py`, `tools/_jira/*.py`, `tools/verify_requirement_governance.py`, and `tools/_governance/*.py`, *When* AST audits and existing test suites execute, *Then* `0` silent `except: pass` blocks exist, every new submodule is `<= 1,500` LoC, `tools/_governance/` imports strictly stdlib + `_governance`, all `60+` `patch("jira_util.*")` targets intercept cleanly, and `100%` of existing tests pass.
+  • *Given* `tools/hoechstmass/`, `tools/archive/`, `tools/review_agent.py`, `tools/jira_created_vs_resolved.py`, and `tools/test_auto_gate.py`, *When* dependency selection, imports, and unit tests run, *Then* `64/64` Höchstmaß tests are wired and pass, both archive scripts resolve paths cleanly, `review_agent.py` matches `Rule 7.1`/`Rule 7.2`, `active_wip` handles mixed locales in one pass, and `0` `/home/rainer/` or `pytest` paths remain.
+  • *Given* all `tools/test_*.py` modules executed individually and under parallel load, *When* timed and AST-audited, *Then* `0` wall-clock flakes or unpinned `datetime.now()` clocks occur in the remediated tests and every individual `tools/test_*.py` module finishes in `< 60s`.
+- **Invariants**: Zero `app/` edits; zero `ANT-Android-SDKs` edits; `100%` CLI flag/exit-code/stdout/JSON backward compatibility; `100%` `patch("jira_util.*")` interception compatibility; `tools/_governance/` strictly stdlib-only; `0` weakened governance or secret-scan checks.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1830,6 +1853,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.142` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Promoted `REQ-PRO-188` (`REQ-PRO-188.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10973`) PASS, `tools/jira_util.py` (`13,510 -> 1,586` LoC + `13` `_jira/` modules `<= 1,456` LoC) & `tools/verify_requirement_governance.py` (`13,587 -> 803` LoC + `13` stdlib `_governance/` modules `<= 1,380` LoC) modularization with `0` silent `except: pass`, `42/42` `tools/test_*.py` modules (`1,234` tests, all `< 60s`) + `64/64` `tools/hoechstmass/tools/test_*.py` PASS, and `verify_requirement_governance.py` + `auto_gate.py` PASS. |
+| `1.0.141` | 2026-12-26 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Added `[Planned]` `REQ-PRO-188` (`REQ-PRO-188.1`–`.5`, `G-09`/`G-10`/`G-11`) for `tools/_jira/` & `tools/_governance/` monolith modularization with zero silent `except: pass`, `hoechstmass`/`archive`/`review_agent` reconciliation, deterministic `flock` & pinned clocks, `< 60s` per-module Python test performance, and minor tooling polish. |
 | `1.0.140` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Promoted `REQ-STB-057` (`.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10970`) PASS, `96/96` Tier-1 targeted unit/Compose/contract tests PASS across `19` suites (`@Tst("TST-STB-057.1"`–`.5")`), all `10` production file LoC caps met, `:app:assemblePlayDebug` PASS, and live `emulator-5554` smoke on `248`/`629`-recording clusters (`0` crashes + `Rule 8.5` PNGs). |
 | `1.0.139` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Added `[Planned]` `REQ-STB-057` (`REQ-STB-057.1`–`.5`, single-`SHALL` Q2 atomic, `ATT-10175` Findings `G-03`/`G-04`) for `ui/clusters/` (and sister `ClusterOnMapSheet`) bounded `<= 5` marker descriptor caching, off-Main metadata/equipment/candidate dialog loading (`REQ-NFR-018`), guaranteed loading resets & malformed-polyline resilience, tracked cancellable split-preview loading & cancellation propagation, and reactive tuning/filter/sport/navigation state hydration preserving `REQ-UI-467`. |
 | `1.0.138` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Promoted `REQ-PRO-187` (`REQ-PRO-187.1`–`.6`) to `[Verified]` after `28/28` Python unit tests PASS (`test_lint_cursor_safety.py`, `test_lint_lifecycle_safety.py`, `test_lint_safe_enum.py`, `test_verify_skills.py`, `test_check_secrets_hygiene.py`, `test_check_static_analysis_baselines.py`), all `6/6` hardened linters exit `0` on `HEAD`, and `verify_requirement_governance.py` PASS. |

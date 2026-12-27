@@ -39,6 +39,33 @@ def _repo_path(rel_path: str) -> str:
 class TestAspiceSweAudit(unittest.TestCase):
     """ASPICE SWE.1/2/4/5/6 audit hardening contract suite."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._main_sources_cache = []
+        cls._flavor_sources_cache = []
+        cls._all_basenames_cache = set()
+        cls._all_names_no_ext_cache = set()
+        for base_rel in ("app/src/main", "app/src/play", "app/src/opensource", "app/src/test", "app/src/testPlay", "app/src/testOpensource"):
+            base_abs = _repo_path(base_rel)
+            if not os.path.isdir(base_abs):
+                continue
+            for root, _, files in os.walk(base_abs):
+                for fn in files:
+                    if fn.endswith((".kt", ".java")):
+                        cls._all_basenames_cache.add(fn)
+                        cls._all_names_no_ext_cache.add(os.path.splitext(fn)[0])
+                        if base_rel in ("app/src/main", "app/src/play", "app/src/opensource"):
+                            with open(os.path.join(root, fn), "r", encoding="utf-8", errors="ignore") as fh:
+                                txt = fh.read()
+                            cls._flavor_sources_cache.append(txt)
+                            if base_rel == "app/src/main":
+                                cls._main_sources_cache.append(txt)
+        for fn in os.listdir(_repo_path("tools")):
+            if os.path.isfile(_repo_path(os.path.join("tools", fn))):
+                cls._all_basenames_cache.add(fn)
+                cls._all_names_no_ext_cache.add(os.path.splitext(fn)[0])
+
     def test_architecture_document_fulfills_aspice_swe2(self):
         """TST-PRO-034.2: Architecture layers, 9 shards, Mermaid models, threading & DB invariants."""
         content = _read_repo_file("docs/architecture.md")
@@ -400,25 +427,9 @@ class TestAspiceSweAudit(unittest.TestCase):
             "LatLng", "ProGuard", "OkHttpClient",
         }
 
-        all_basenames = set()
-        all_names_no_ext = set()
-        main_source_texts = []
-        for base_rel in ("app/src/main", "app/src/play", "app/src/opensource", "app/src/test", "app/src/testPlay", "app/src/testOpensource"):
-            base_abs = _repo_path(base_rel)
-            if not os.path.isdir(base_abs):
-                continue
-            for root, _, files in os.walk(base_abs):
-                for fn in files:
-                    if fn.endswith((".kt", ".java")):
-                        all_basenames.add(fn)
-                        all_names_no_ext.add(os.path.splitext(fn)[0])
-                        if base_rel in ("app/src/main", "app/src/play", "app/src/opensource"):
-                            with open(os.path.join(root, fn), "r", encoding="utf-8", errors="ignore") as fh:
-                                main_source_texts.append(fh.read())
-        for fn in os.listdir(_repo_path("tools")):
-            if os.path.isfile(_repo_path(os.path.join("tools", fn))):
-                all_basenames.add(fn)
-                all_names_no_ext.add(os.path.splitext(fn)[0])
+        all_basenames = self._all_basenames_cache
+        all_names_no_ext = self._all_names_no_ext_cache
+        main_source_texts = self._flavor_sources_cache
 
         to_validate = (allocated_components | interface_types) - framework_allowlist
         self.assertTrue(to_validate)
@@ -427,7 +438,7 @@ class TestAspiceSweAudit(unittest.TestCase):
             if comp in all_basenames or comp in all_names_no_ext:
                 continue
             decl_re = re.compile(rf"\b(?:class|interface|enum\s+class|enum|object|typealias|fun)\s+{re.escape(comp)}\b")
-            if not any(decl_re.search(src) for src in main_source_texts):
+            if not any(comp in src and decl_re.search(src) for src in main_source_texts):
                 ungrounded.append(comp)
         self.assertEqual([], ungrounded, f"Ungrounded components in architecture docs: {ungrounded}")
 
@@ -464,12 +475,7 @@ class TestAspiceSweAudit(unittest.TestCase):
         self.assertNotRegex(interfaces_content, r"\bAftermathViewModel\b")
         self.assertNotRegex(arch_content, r"\bAftermathViewModel\b")
 
-        all_sources = []
-        for root, _, files in os.walk(_repo_path("app/src/main")):
-            for fn in files:
-                if fn.endswith((".kt", ".java")):
-                    with open(os.path.join(root, fn), "r", encoding="utf-8", errors="ignore") as fh:
-                        all_sources.append(fh.read())
+        all_sources = self._main_sources_cache
         self.assertTrue(all_sources)
 
         extracted_methods = set(re.findall(r"\bfun\s+([a-zA-Z0-9_]+)\s*\(", interfaces_content))
@@ -477,9 +483,9 @@ class TestAspiceSweAudit(unittest.TestCase):
         ungrounded_methods = []
         for method_name in sorted(extracted_methods):
             m_re = re.compile(
-                rf"\b(?:fun\s+{re.escape(method_name)}\s*[\(<]|(?:public|protected|private|static)\s+[\w<>,\s\[\]]+\s+{re.escape(method_name)}\s*\()"
+                rf"\b(?:fun\s+{re.escape(method_name)}\s*[\(<]|(?:public|protected|private|static)\s+[^\n;{{}}()]+?\s+{re.escape(method_name)}\s*\()"
             )
-            if not any(m_re.search(src) for src in all_sources):
+            if not any(method_name in src and m_re.search(src) for src in all_sources):
                 ungrounded_methods.append(method_name)
         self.assertEqual([], ungrounded_methods, f"Ungrounded interface methods: {ungrounded_methods}")
 
@@ -503,7 +509,7 @@ class TestAspiceSweAudit(unittest.TestCase):
         ungrounded_types = []
         for tp in sorted(extracted_types):
             t_re = re.compile(rf"\b(?:class|interface|enum\s+class|object|typealias|fun)\s+{re.escape(tp)}\b")
-            if not any(t_re.search(src) for src in all_sources):
+            if not any(tp in src and t_re.search(src) for src in all_sources):
                 ungrounded_types.append(tp)
         self.assertEqual([], ungrounded_types, f"Ungrounded interface types: {ungrounded_types}")
 

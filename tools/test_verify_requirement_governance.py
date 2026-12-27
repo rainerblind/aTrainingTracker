@@ -114,6 +114,101 @@ from tools.verify_requirement_governance import (
 # Linked test specs: TST-PRO-085, TST-PRO-086
 class TestRequirementGovernance(unittest.TestCase):
 
+    @classmethod
+    def setUpClass(cls):
+        cls._synth_repo_tmp = tempfile.TemporaryDirectory()
+        root = cls._synth_repo_tmp.name
+        os.makedirs(os.path.join(root, "docs", "requirements"), exist_ok=True)
+        os.makedirs(os.path.join(root, "docs", "tests"), exist_ok=True)
+        os.makedirs(os.path.join(root, "docs", "system"), exist_ok=True)
+        os.makedirs(os.path.join(root, "docs", "engineering", "test_evidence"), exist_ok=True)
+        os.makedirs(os.path.join(root, "app", "src", "main", "java", "com", "example", "ui"), exist_ok=True)
+        os.makedirs(os.path.join(root, "app", "src", "main", "java", "com", "example", "data"), exist_ok=True)
+        _wp_hdr = (
+            "**Document ID**: `DOC-SYNTH-001`  \n"
+            "**Version**: 1.0.0  \n"
+            "**Status**: Reviewed  \n"
+            "**Approver**: Pending PO Sign-Off  \n\n"
+        )
+        _wp_ch = "\n## Change History\n| Version | Date | Author | Ticket | Summary |\n| :--- | :--- | :--- | :--- | :--- |\n| `1.0.0` | 2026-12-01 | Test | `ATT-100` | Init |\n"
+        with open(os.path.join(root, "docs", "engineering", "test_evidence", "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Test Evidence\n")
+        with open(os.path.join(root, "docs", "architecture.md"), "w", encoding="utf-8") as f:
+            f.write("# Architecture\n\n" + _wp_hdr + "## System Components\n- SampleScreen\n- SampleRepository\n" + _wp_ch)
+        with open(os.path.join(root, "docs", "system", "sysreq_core.md"), "w", encoding="utf-8") as f:
+            f.write("# System Requirements\n\n" + _wp_hdr + "### SYSREQ-TRK-001: Core Telemetry\n" + _wp_ch)
+        with open(os.path.join(root, "docs", "system", "system_architecture.md"), "w", encoding="utf-8") as f:
+            f.write("# System Architecture\n\n" + _wp_hdr + "Allocates `SYSREQ-TRK-001` to Core.\n" + _wp_ch)
+        with open(os.path.join(root, "docs", "requirements", "req_sample.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "# Sample Requirements\n\n"
+                "**Document ID**: `DOC-REQ-SAMPLE`  \n"
+                "**Version**: 1.0.0  \n"
+                "**Status**: Reviewed  \n"
+                "**Approver**: Pending PO Sign-Off  \n\n"
+                "**Total Requirements**: 1\n\n"
+                "### REQ-TRK-001: Sample Telemetry (`ATT-100`) [Planned]\n"
+                "- **Priority**: High\n"
+                "- **Type**: Functional\n"
+                "- **Verification Method**: Unit\n"
+                "- **System Requirement(s)**: `SYSREQ-TRK-001`\n"
+                "- **Tests**: `TST-TRK-001`\n"
+                "- **Description**: The tracker SHALL sample telemetry deterministically.\n"
+                + _wp_ch
+            )
+        with open(os.path.join(root, "docs", "tests", "tst_sample.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "# Sample Tests\n\n"
+                "**Document ID**: `DOC-TST-SAMPLE`  \n"
+                "**Version**: 1.0.0  \n"
+                "**Status**: Reviewed  \n"
+                "**Approver**: Pending PO Sign-Off  \n\n"
+                "**Total Tests**: 1\n\n"
+                "### TST-TRK-001: Sample Telemetry Test (`ATT-100`) [Planned]\n"
+                "- **Requirement(s)**: `REQ-TRK-001`\n"
+                "- **Given-When-Then**: Given a sample, when recorded, then persisted.\n\n"
+                "## Change History\n| Version | Date | Author | Ticket | Summary |\n| :--- | :--- | :--- | :--- | :--- |\n| `1.0.0` | 2026-12-01 | Test | `ATT-100` | Init |\n"
+            )
+        with open(os.path.join(root, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "# Master Requirements\n\n"
+                "**Document ID**: `DOC-REQ-IDX`  \n"
+                "**Version**: 1.0.0  \n"
+                "**Status**: Reviewed  \n"
+                "**Approver**: Pending PO Sign-Off  \n\n"
+                "This master index links to the 1 domain-sharded requirement file under `docs/requirements/`.\n\n"
+                "| Domain Shard | Prefixes | Total | Verified | Implemented | Planned / Open |\n"
+                "| :--- | :--- | :---: | :---: | :---: | :---: |\n"
+                "| [Sample](requirements/req_sample.md) | `TRK` | 1 | 0 | 0 | 1 |\n"
+                "| **Total** | | **1** | **0** | **0** | **1** |\n\n"
+                "**Total Living Requirements**: 1 across 1 domain shards.\n\n"
+                "## Change History\n| Version | Date | Author | Ticket | Summary |\n| :--- | :--- | :--- | :--- | :--- |\n| `1.0.0` | 2026-12-01 | Test | `ATT-100` | Init |\n"
+            )
+        with open(os.path.join(root, "docs", "tests.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "# Master Tests\n\n"
+                "**Document ID**: `DOC-TST-IDX`  \n"
+                "**Version**: 1.0.0  \n"
+                "**Status**: Reviewed  \n"
+                "**Approver**: Pending PO Sign-Off  \n\n"
+                "This master index links to the 1 domain-sharded test file under `docs/tests/`.\n\n"
+                "| Domain Shard | Prefixes | Total | Verified | Implemented | Planned / Open |\n"
+                "| :--- | :--- | :---: | :---: | :---: | :---: |\n"
+                "| [Sample](tests/tst_sample.md) | `TRK` | 1 | 0 | 0 | 1 |\n"
+                "| **Total** | | **1** | **0** | **0** | **1** |\n\n"
+                "**Total Living Tests**: 1 across 1 domain shards.\n\n"
+                "## Change History\n| Version | Date | Author | Ticket | Summary |\n| :--- | :--- | :--- | :--- | :--- |\n| `1.0.0` | 2026-12-01 | Test | `ATT-100` | Init |\n"
+            )
+        with open(os.path.join(root, "app", "src", "main", "java", "com", "example", "ui", "SampleScreen.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example.ui\n@Composable\nfun SampleScreen() {}\n")
+        with open(os.path.join(root, "app", "src", "main", "java", "com", "example", "data", "SampleRepository.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example.data\nclass SampleRepository\n")
+        cls._synth_repo_dir = root
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._synth_repo_tmp.cleanup()
+
     def setUp(self):
         self.valid_archaeology_markdown = """
 ## Stage 2: Test Specification & Requirements
@@ -195,6 +290,7 @@ index 1234567..89abcdef 100644
         success, diagnostics = verify_governance(
             deliverable_text="Net new requirement without archaeology",
             diff_text=diff_net_new,
+            repo_root=self._synth_repo_dir,
         )
         self.assertTrue(success)
         self.assertTrue(any("Net-new requirement" in d for d in diagnostics))
@@ -219,6 +315,7 @@ index 1234567..89abcdef 100644
         success_fail, diag_fail = verify_governance(
             deliverable_text="Some deliverable lacking archaeology",
             diff_text=diff_modified,
+            repo_root=self._synth_repo_dir,
         )
         self.assertFalse(success_fail)
         self.assertTrue(any("Modified/Altered existing requirement" in d for d in diag_fail))
@@ -227,37 +324,46 @@ index 1234567..89abcdef 100644
         success_pass, diag_pass = verify_governance(
             deliverable_text=self.valid_archaeology_markdown,
             diff_text=diff_modified,
+            repo_root=self._synth_repo_dir,
         )
         self.assertTrue(success_pass)
 
     def test_scenario_5_standard_library_footprint_invariant(self):
-        """Scenario 5: Verify tools/verify_requirement_governance.py uses only standard library."""
+        """Scenario 5: Verify tools/verify_requirement_governance.py and tools/_governance/*.py use only standard library + internal _governance."""
         import ast
+        import glob
 
-        script_path = os.path.join(
-            os.path.dirname(__file__),
-            "verify_requirement_governance.py",
+        tools_dir = os.path.dirname(__file__)
+        targets = [os.path.join(tools_dir, "verify_requirement_governance.py")] + sorted(
+            glob.glob(os.path.join(tools_dir, "_governance", "*.py"))
         )
-        with open(script_path, "r", encoding="utf-8") as f:
-            tree = ast.parse(f.read(), filename=script_path)
+        self.assertGreater(len(targets), 1, "Expected modularized tools/_governance/*.py files")
 
-        imported_modules = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    imported_modules.add(alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom):
-                if node.module:
-                    imported_modules.add(node.module.split(".")[0])
+        # Allowed standard library modules + internal _governance package
+        std_lib_modules = {
+            "ast", "bisect", "contextlib", "csv", "datetime", "hashlib",
+            "logging", "os", "sys", "re", "subprocess", "argparse",
+            "unittest", "json", "math", "xml", "zipfile", "_governance",
+        }
+        for script_path in targets:
+            with open(script_path, "r", encoding="utf-8") as f:
+                tree = ast.parse(f.read(), filename=script_path)
 
-        # Allowed standard library modules
-        std_lib_modules = {"ast", "csv", "datetime", "hashlib", "os", "sys", "re", "subprocess", "argparse", "unittest", "json", "math", "xml", "zipfile"}
-        for mod in imported_modules:
-            self.assertIn(
-                mod,
-                std_lib_modules,
-                f"Prohibited third-party or non-standard module imported: {mod}",
-            )
+            imported_modules = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        imported_modules.add(alias.name.split(".")[0])
+                elif isinstance(node, ast.ImportFrom):
+                    if node.module:
+                        imported_modules.add(node.module.split(".")[0])
+
+            for mod in imported_modules:
+                self.assertIn(
+                    mod,
+                    std_lib_modules,
+                    f"Prohibited third-party or non-standard module '{mod}' imported in {script_path}",
+                )
 
     def test_scenario_6_multiline_markdown_heading_diff(self):
         """Scenario 6: Accurately identifies net-new and modified requirements in multi-line heading format."""
@@ -528,6 +634,7 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         success, diag = verify_governance(
             deliverable_text=self.valid_archaeology_markdown,
             diff_text=diff_clean,
+            repo_root=self._synth_repo_dir,
         )
         self.assertTrue(success)
         self.assertTrue(any("Composable islands detected" in d for d in diag))
@@ -2496,6 +2603,7 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
                 )
             }
             ok, diag = verify_verified_test_evidence(
+                repo_root=tmpdir,
                 results_dir=tmpdir,
                 tst_shards=synthetic_tsts,
             )
@@ -2513,6 +2621,7 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         }
         empty_results = {"testcases": [], "summary": {}, "by_tst": {}}
         ok_leg, diag_leg = verify_verified_test_evidence(
+            repo_root=self._synth_repo_dir,
             test_results=empty_results,
             code_tags={},
             baseline_allowlist=frozenset({"TST-BUG-001"}),
@@ -2529,6 +2638,7 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
             )
         }
         ok_nov, diag_nov = verify_verified_test_evidence(
+            repo_root=self._synth_repo_dir,
             test_results=empty_results,
             code_tags={},
             baseline_allowlist=frozenset({"TST-BUG-001"}),
@@ -2545,11 +2655,23 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
                 "- **Requirement(s)**: `REQ-PRO-099`\n"
             )
         }
-        ok, diag = verify_verified_test_evidence(
-            results_dir="/path/that/does/not/exist/in/clean/worktree",
-            tst_shards=clean_shard,
-        )
-        self.assertTrue(ok, "Clean worktree without build outputs must not crash or fail unexpectedly")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tools_dir = os.path.join(tmpdir, "tools")
+            os.makedirs(tools_dir, exist_ok=True)
+            with open(os.path.join(tools_dir, "test_clean_stub.py"), "w", encoding="utf-8") as f:
+                f.write(
+                    "import unittest\n"
+                    "class CleanStub(unittest.TestCase):\n"
+                    "    @tst('TST-PRO-099')\n"
+                    "    def test_clean_worktree(self):\n"
+                    "        pass\n"
+                )
+            ok, diag = verify_verified_test_evidence(
+                repo_root=tmpdir,
+                results_dir="/path/that/does/not/exist/in/clean/worktree",
+                tst_shards=clean_shard,
+            )
+            self.assertTrue(ok, f"Clean worktree without build outputs must not crash or fail unexpectedly: {diag}")
 
     def test_scenario_62_tst_pro_100_verify_test_evidence(self):
         """TST-PRO-100.2: Verify verify_test_evidence validates test evidence records and rejects failures (REQ-PRO-100.4)."""
@@ -5809,13 +5931,15 @@ class TestMethodLevelTstLinkageAndBaselineBinding(unittest.TestCase):
             "@@ -1,2 +1,2 @@\n"
             "+### TST-TRK-777: Legacy Comment Only [Verified]\n"
         )
-        ok, diag = verify_verified_test_evidence(
-            test_results={"testcases": [], "summary": {}, "by_tst": {}},
-            code_tags={},
-            baseline_allowlist=frozenset({"TST-TRK-777"}),
-            tst_shards=synthetic_tsts,
-            diff_text=diff_text,
-        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ok, diag = verify_verified_test_evidence(
+                repo_root=tmpdir,
+                test_results={"testcases": [], "summary": {}, "by_tst": {}},
+                code_tags={},
+                baseline_allowlist=frozenset({"TST-TRK-777"}),
+                tst_shards=synthetic_tsts,
+                diff_text=diff_text,
+            )
         self.assertFalse(ok, f"Diff-modified [Verified] TST without method-level link must hard-fail: {diag}")
         self.assertTrue(any("ratchet exemption prohibited" in m for m in diag), diag)
 
@@ -10361,7 +10485,11 @@ class TestAtt10279SubprocessTimeoutAudit(unittest.TestCase):
             "tools/verify_requirement_governance.py",
             "tools/auto_gate.py",
             "tools/review_tool.py",
-        ]
+        ] + sorted(
+            str(p.relative_to(repo_root))
+            for sub in ("_jira", "_governance")
+            for p in (repo_root / "tools" / sub).glob("*.py")
+        )
         unbounded_subproc = []
         unbounded_urlopen = []
         for rel in audited:
@@ -10403,6 +10531,91 @@ class TestAtt10279SubprocessTimeoutAudit(unittest.TestCase):
                 any("Invalid JSON" in str(e) or "JSON" in str(e) for e in errors),
                 f"Expected strict JSONL error from verify_sprint_metrics, got ok={ok} errors={errors}",
             )
+
+
+class TestAtt10282GovernanceModularization(unittest.TestCase):
+    """ATT-10282 / TST-PRO-188.1 & TST-PRO-188.4: Governance LoC budgets, zero silent except: pass, dual-alias facade, and bisect line accuracy."""
+
+    @tst("TST-PRO-188.1")
+    def test_governance_modularization_loc_zero_silent_except_and_dual_alias(self):
+        import ast
+        import glob
+        from unittest.mock import patch
+        import tools.verify_requirement_governance as pkg_vrg
+
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        facade_path = os.path.join(tools_dir, "verify_requirement_governance.py")
+        submodules = sorted(glob.glob(os.path.join(tools_dir, "_governance", "*.py")))
+        self.assertGreaterEqual(len(submodules), 8)
+        with open(facade_path, encoding="utf-8") as fh:
+            facade_loc = len(fh.read().splitlines())
+        self.assertLessEqual(facade_loc, 2500, f"verify_requirement_governance.py LoC {facade_loc} > 2500")
+
+        silent = []
+        for path in [facade_path] + submodules:
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+            if path != facade_path:
+                self.assertLessEqual(len(lines), 1500, f"{path} LoC {len(lines)} > 1500")
+            tree = ast.parse("\n".join(lines), filename=path)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ExceptHandler) and len(node.body) == 1 and isinstance(node.body[0], (ast.Pass, ast.Continue)):
+                    silent.append(f"{os.path.basename(path)}:{node.lineno}")
+        self.assertEqual(silent, [], f"Silent except: pass/continue found in governance package: {silent}")
+
+        with patch.object(pkg_vrg, "verify_conflict_markers", return_value=(True, ["DUAL_ALIAS_OK"])):
+            from _governance.diagnostics import gov as _gov_proxy
+            self.assertEqual(_gov_proxy.verify_conflict_markers()[1], ["DUAL_ALIAS_OK"])
+
+        # Visible WARNING diagnostic to stderr (never silent no-op debug with zero handlers)
+        from _governance.diagnostics import _log_swallowed_exception as _gov_log
+        err_buf = io.StringIO()
+        with patch("sys.stderr", err_buf):
+            _gov_log("audit_test", RuntimeError("unreadable audit file"))
+        self.assertIn("WARNING", err_buf.getvalue())
+        self.assertIn("unreadable audit file", err_buf.getvalue())
+
+        # Synthetic exec facade must never leak into canonical verify_requirement_governance lookups
+        import importlib.util
+        from _governance import diagnostics as gov_diag
+
+        spec = importlib.util.spec_from_file_location("vrg_leak_probe_mod", facade_path)
+        syn_vrg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(syn_vrg)
+        try:
+            leaked = lambda *a, **kw: (False, ["LEAKED"])
+            syn_vrg.verify_conflict_markers = leaked
+            self.assertIsNot(gov_diag._facade_attr("verify_conflict_markers"), leaked)
+            with gov_diag.active_facade(syn_vrg.__dict__):
+                self.assertIs(gov_diag._facade_attr("verify_conflict_markers"), leaked)
+            self.assertIsNot(gov_diag._facade_attr("verify_conflict_markers"), leaked)
+        finally:
+            gov_diag.unregister_facade(syn_vrg.__dict__)
+        remaining = [id(object.__getattribute__(r, "_mapping")) for r in gov_diag._REGISTERED_FACADES]
+        self.assertNotIn(id(syn_vrg.__dict__), remaining)
+
+    @tst("TST-PRO-188.4")
+    def test_cursor_kt_extractor_and_bisect_line_numbers_exact_parity(self):
+        from _governance.tst_evidence_extract import _extract_kt_java_method_tst_links
+
+        kt_src = (
+            "package com.example.perf\n"
+            "// Comment mentioning TST-PRO-999 must be ignored\n"
+            "class SamplePerfTest {\n"
+            '    @Tst("TST-PRO-188.4")\n'
+            "    fun testBisectLineAccuracy() {\n"
+            '        val bodyStr = "TST-PRO-998 { not a real brace }"\n'
+            "        if (true) { val nested = 1 }\n"
+            "    }\n"
+            "    fun testName_TST_PRO_188_5() {\n"
+            "        assert(true)\n"
+            "    }\n"
+            "}\n"
+        )
+        rows = _extract_kt_java_method_tst_links("app/src/test/SamplePerfTest.kt", kt_src)
+        self.assertEqual(len(rows), 2, rows)
+        self.assertEqual((rows[0]["method"], rows[0]["line"], rows[0]["raw_tag"]), ("testBisectLineAccuracy", 4, "TST-PRO-188.4"))
+        self.assertEqual((rows[1]["method"], rows[1]["line"], rows[1]["base_id"]), ("testName_TST_PRO_188_5", 9, "TST-PRO-188"))
 
 
 if __name__ == "__main__":

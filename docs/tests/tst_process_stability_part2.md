@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.264  
+**Version**: 1.0.267  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 184
+**Total Tests**: 185
 **Total Tests**: 169
 
 ---
@@ -3410,10 +3410,35 @@
 
 ---
 
+### TST-PRO-188: **Governance Tooling Modularization, Drift Reconciliation & Python Test Suite Stabilization Suite (`ATT-10282`, Findings `G-09`/`G-10`/`G-11`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-188` (`REQ-PRO-188.1`, `REQ-PRO-188.2`, `REQ-PRO-188.3`, `REQ-PRO-188.4`, `REQ-PRO-188.5`)
+- **Component**: `tools/jira_util.py`, `tools/_jira/`, `tools/verify_requirement_governance.py`, `tools/_governance/`, `tools/check_secrets_hygiene.py`, `tools/review_agent.py`, `tools/jira_created_vs_resolved.py`, `tools/auto_gate.py`, `tools/archive/repair_requirement_shards.py`, `tools/archive/resample_high_density_drawables.py`, `tools/test_jira_util.py`, `tools/test_verify_requirement_governance.py`, `tools/test_flock_serialization.py`, `tools/test_jira_accounts.py`, `tools/test_check_secrets_hygiene.py`, `tools/test_aspice_swe_audit.py`, `tools/test_method_scorecard.py`, `tools/test_auto_gate.py`, `tools/test_jira_created_vs_resolved.py`
+- **Jira**: `ATT-10282`
+- **Test Description**:
+  1. *Modular Facades, Zero Silent `except: pass`, Control-Plane & Stdlib Purity (`TST-PRO-188.1`, `tools/test_jira_util.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify AST audit reports `0` silent `except ...: pass` blocks across `tools/jira_util.py`, `tools/_jira/*.py`, `tools/verify_requirement_governance.py`, and `tools/_governance/*.py`, every new submodule is `<= 1,500` LoC, `tools/_governance/*.py` imports strictly stdlib + `_governance`, `TST-PRO-181.3` recursively audits `tools/_jira/*.py` & `tools/_governance/*.py` timeouts, dual-alias `_facade()` + `_facade_file()` + synthetic `__main__` (`test_host_memory_hygiene.py:619`) pass `100%`, `auto_gate` escalates `tools/_jira/{stage_gates,qa_audit,cli,diagnostics}.py` + `tools/_governance/` and traverses 2-hop internal deps, and `test_auto_gate.py:5499,5817` + `TST-PRO-180.2` (`:10304`) pass unmodified. Tag `@tst("TST-PRO-188.1")`.
+  2. *`hoechstmass`, `archive` & `review_agent` Reconciliation (`TST-PRO-188.2`, `tools/test_auto_gate.py`, `tools/test_jira_accounts.py`)*:
+     • Verify `auto_gate.select_dependent_tests()` discovers all `tools/hoechstmass/tools/test_*.py` (`64/64` PASS) for any `tools/hoechstmass/**` change (including `hoechstmass_config.json`, `locked_build_merge.py`, `docs/`), both `tools/archive/*.py` scripts resolve `shard_living_docs` and `app/src/main/res` cleanly, and `review_agent.py` aligns `GATE_DEFINITIONS["Gate 3"]` & deprecation notice to `Rule 7.1`/`Rule 7.2` while preserving `AUDITOR_ROLE == "agent2"`, `"Gate 1".."Gate 5"`, and CLI exit code `1`. Tag `@tst("TST-PRO-188.2")`.
+  3. *Deterministic `flock` Synchronization & Pinned Test Clocks (`TST-PRO-188.3`, `tools/test_flock_serialization.py`, `tools/test_jira_accounts.py`, `tools/test_jira_util.py`)*:
+     • Verify `test_fair_blocking_flock_prevents_poll_starvation` uses deterministic readiness synchronization without brittle `< 0.15s` wall-clock thresholds (passing `>= 5` consecutive runs under parallel load), `0` unpinned `datetime.now()` calls remain in `test_jira_accounts.py` (`11` sites) and `test_jira_util.py` (`3` sites), and `test_live_coverage_matrix_full_package_coverage_and_no_overlaps` passes `ATT-10208` 3-tier assertions. Tag `@tst("TST-PRO-188.3")`.
+  4. *Python Test Bottleneck & Hot-Path Optimization (`TST-PRO-188.4`, `tools/test_check_secrets_hygiene.py`, `tools/test_aspice_swe_audit.py`, `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify mechanically derived `SECRET_PATTERNS` `_COMBINED_PREFILTER_RE` equivalence (all 11 rules + monkeypatch identity fallback + full live-repo scan), `test_aspice_swe_audit.py` non-backtracking regex & cached-source parity, O(log N) `_line_of` & isolated synthetic fixtures in `test_method_scorecard.py` (retaining `test_live_repo_flake_register_parses_q49_06_and_s02_entries` + live `REPO_ROOT` ratchet-burndown test) and `test_verify_requirement_governance.py` (retaining `test_scenario_64`/`_75`), and measured `< 60s` wall-clock runtime for every individual `tools/test_*.py` module. Tag `@tst("TST-PRO-188.4")`.
+  5. *Minor Tooling Polish & Stdlib `unittest` Contract (`TST-PRO-188.5`, `tools/test_jira_created_vs_resolved.py`, `tools/test_auto_gate.py`, `tools/test_jira_util.py`)*:
+     • Verify `jira_created_vs_resolved.build_summary()` counts mixed `"In Arbeit"` + `"In Progress"` WIP issues in a single pass, `0` `/home/rainer/` paths exist in `tools/test_auto_gate.py`, and `0` `pytest` commands appear in `tools/` or `.agents/`. Tag `@tst("TST-PRO-188.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.267` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Promoted `TST-PRO-188` (`TST-PRO-188.1`–`.5`, `@tst`-linked across `test_jira_util.py`, `test_verify_requirement_governance.py`, `test_auto_gate.py`, `test_jira_accounts.py`, `test_flock_serialization.py`, `test_check_secrets_hygiene.py`, `test_method_scorecard.py`, `test_jira_created_vs_resolved.py`) to `[Verified]` after `42/42` `tools/test_*.py` modules (`1,234` tests, all `< 60s`) + `64/64` `tools/hoechstmass/tools/test_*.py` PASS and `auto_gate.py` SHA-256 bundle PASS. |
+| `1.0.266` | 2026-12-26 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Gate 3 (`ATT-10973`) Rev 1 hardening of `[Planned]` `TST-PRO-188` (`.1`, `.2`, `.4`): added control-plane & 2-hop reverse-dep selection coverage, dual-alias `_facade()` + `_facade_file()` + `test_host_memory_hygiene.py:619` CLI exec + `TST-PRO-181.3` recursive timeout audit, `test_auto_gate.py:5499,5817` & `TST-PRO-180.2` preservation, mechanical `SECRET_PATTERNS` `_COMBINED_PREFILTER_RE` equivalence, retained live-repo `test_method_scorecard` coverage, and full `tools/hoechstmass/**` discovery. |
+| `1.0.265` | 2026-12-26 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Added `[Planned]` `TST-PRO-188` (`TST-PRO-188.1`–`.5`) covering modular `_jira/` & `_governance/` facades with zero silent `except: pass`, `hoechstmass`/`archive`/`review_agent` parity, deterministic `flock` & pinned clocks, `< 60s` per-module test performance, and minor tooling polish (`G-09`/`G-10`/`G-11`). |
 | `1.0.263` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Promoted `TST-STB-057` (`TST-STB-057.1`–`.5`, `@Tst`-linked in `WorkoutClusterHeatmapMarkerCacheTest`, `WorkoutClustersViewModelTest`, `WorkoutClustersScreenStateTest`) to `[Verified]` after `96/96` Tier-1 tests PASS across `19` suites, `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes, `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10274/`. |
 | `1.0.262` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Added `[Planned]` `TST-STB-057` (`TST-STB-057.1`–`.5`) verifying `ui/clusters/` (and sister `ClusterOnMapSheet`) `<= 5` marker descriptor caching, off-Main metadata/equipment/candidate dialog loading, guaranteed loading resets & malformed-polyline resilience, tracked cancellable split-preview loading & cancellation propagation, and reactive tuning/filter/sport/navigation state hydration preserving `REQ-UI-467`. |
 | `1.0.261` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Promoted `TST-PRO-187` (`TST-PRO-187.1`–`.6`, `@tst`-linked across all 6 Python linter suites) to `[Verified]` after `28/28` Python tests PASS and all `6/6` hardened linters exit `0` on `HEAD`. |

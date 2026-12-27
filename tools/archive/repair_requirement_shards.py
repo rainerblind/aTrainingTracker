@@ -15,8 +15,8 @@ import re
 import subprocess
 import sys
 
-# Ensure tools/ is on python path to import split_markdown_table_row
-tools_dir = os.path.dirname(os.path.abspath(__file__))
+# Ensure parent tools/ directory is on python path to import split_markdown_table_row
+tools_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if tools_dir not in sys.path:
     sys.path.insert(0, tools_dir)
 from shard_living_docs import split_markdown_table_row

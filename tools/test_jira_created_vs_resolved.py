@@ -12,6 +12,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 import jira_created_vs_resolved as jcr  # noqa: E402
+from verify_requirement_governance import tst  # noqa: E402
 
 
 def _make_raw(
@@ -134,6 +135,19 @@ class TestJiraCreatedVsResolved(unittest.TestCase):
         # Confirm payload JSON shape is present
         self.assertIn('"total_created": 4', rendered)
         self.assertIn('"Bug"', rendered)
+
+    @tst("TST-PRO-188.5")
+    def test_summary_single_pass_active_wip_counts_german_and_english_categories(self) -> None:
+        mixed = jcr.normalize_issues([
+            _make_raw("ATT-10", "2026-11-10T09:00:00.000+0100", None, "Bug", "Implementation", "In Arbeit", 2.0),
+            _make_raw("ATT-11", "2026-11-10T10:00:00.000+0100", None, "Feature", "Analysis", "In Progress", 3.0),
+            _make_raw("ATT-12", "2026-11-10T11:00:00.000+0100", None, "Verbesserung", "Zu erledigen", "Zu erledigen", 1.0),
+            _make_raw("ATT-13", "2026-11-10T12:00:00.000+0100", "2026-11-11T12:00:00.000+0100", "Bug", "Erledigt", "Fertig", 1.0),
+        ])
+        summary = jcr.build_summary(mixed, today_str="2026-11-12")
+        self.assertEqual(summary["active_wip"], 2)
+        self.assertEqual(summary["todo_open"], 1)
+        self.assertEqual(summary["total_open"], 3)
 
 
 if __name__ == "__main__":

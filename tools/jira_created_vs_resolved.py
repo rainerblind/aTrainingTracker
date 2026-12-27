@@ -168,16 +168,11 @@ def build_summary(issues: list[NormalizedIssue], today_str: str) -> dict[str, An
     total_resolved = sum(1 for i in issues if i.resolved_date is not None)
     total_open = total_created - total_resolved
     active_wip = sum(
-        1 for i in issues if i.resolved_date is None and i.status_category == "In Arbeit"
+        1
+        for i in issues
+        if i.resolved_date is None
+        and i.status_category in ("In Arbeit", "In Progress")
     )
-    # Fallback for English Jira sites where statusCategory is "In Progress"
-    if active_wip == 0:
-        active_wip = sum(
-            1
-            for i in issues
-            if i.resolved_date is None
-            and i.status_category in ("In Arbeit", "In Progress")
-        )
     todo_open = total_open - active_wip
 
     created_today = sum(1 for i in issues if i.created_date == today_str)

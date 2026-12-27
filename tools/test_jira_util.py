@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -1086,11 +1086,19 @@ class TestATT9516BaselineGateAndAutoRevert(unittest.TestCase):
                     )
 
             _seed_docs()
-            recent_iso = datetime.now().strftime("%Y-%m-%dT10:00:00.000+0000")
+            fixed_now_utc = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+
+            class _PinnedDateTime(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return fixed_now_utc if tz is not None else fixed_now_utc.replace(tzinfo=None)
+
+            recent_iso = "2026-06-15T10:00:00.000+0000"
             stale_iso = "2025-01-01T10:00:00.000+0000"
 
             # 1. Minor follow-up bug does NOT revert [Verified]
-            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+            with patch("jira_util.datetime", _PinnedDateTime), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
                  patch("jira_util.jira_request", side_effect=[{"key": "ATT-9960"}, {}]), \
                  patch("jira_util.rank_at_top_of_backlog"), \
                  patch("jira_util.add_comment"):
@@ -1102,7 +1110,8 @@ class TestATT9516BaselineGateAndAutoRevert(unittest.TestCase):
                 self.assertIn("[Verified]", f.read())
 
             # 2. Stale (>14d) accepted ticket is NOT auto-reverted
-            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+            with patch("jira_util.datetime", _PinnedDateTime), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
                  patch("jira_util.jira_request", side_effect=[
                      {"key": "ATT-9961"}, {}, {"key": "ATT-9100", "fields": {"status": {"name": "Erledigt"}, "resolutiondate": stale_iso}}
                  ]), \
@@ -1116,7 +1125,8 @@ class TestATT9516BaselineGateAndAutoRevert(unittest.TestCase):
                 self.assertIn("[Verified]", f.read())
 
             # 3. Major follow-up bug within 14 days DOES auto-revert REQ & TST + sync master indexes
-            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+            with patch("jira_util.datetime", _PinnedDateTime), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
                  patch("jira_util.jira_request", side_effect=[
                      {"key": "ATT-9962"}, {}, {"key": "ATT-9100", "fields": {"status": {"name": "Erledigt"}, "resolutiondate": recent_iso}}
                  ]), \
@@ -1212,7 +1222,14 @@ class TestATT9516BaselineGateAndAutoRevert(unittest.TestCase):
             with patch("jira_util.has_verified_test_evidence", return_value=(True, "mocked pass")):
                 jira_util.auto_verify_living_docs_on_stage5("ATT-9200", repo_root=tmpdir)
             events = []
-            recent_iso = datetime.now().strftime("%Y-%m-%dT10:00:00.000+0000")
+            fixed_now_utc = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+
+            class _PinnedDateTime2(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return fixed_now_utc if tz is not None else fixed_now_utc.replace(tzinfo=None)
+
+            recent_iso = "2026-06-15T10:00:00.000+0000"
 
             def fake_req(url, method="GET", payload=None, role="agent1"):
                 if method == "POST" and url.endswith("/rest/api/2/issue"):
@@ -1230,7 +1247,8 @@ class TestATT9516BaselineGateAndAutoRevert(unittest.TestCase):
                 events.append(("comment", text[:16]))
                 return {}
 
-            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+            with patch("jira_util.datetime", _PinnedDateTime2), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
                  patch("jira_util.jira_request", side_effect=fake_req), \
                  patch("jira_util.rank_at_top_of_backlog"), \
                  patch("jira_util.add_comment", side_effect=fake_comment):
@@ -3954,16 +3972,19 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
 class TestATT10562ExportTestEvidenceTier2Guard(unittest.TestCase):
     """ATT-10562 / TST-PRO-162.5: Guard export-test-evidence against executing full suites in Fast Merge-Safety Gate mode."""
 
-    @staticmethod
-    def _init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2):
-        import datetime as dt
+    _FIXED_NOW_UTC = datetime(2026, 12, 14, 12, 0, 0, tzinfo=timezone.utc)
+    _FIXED_NOW_ISO = "2026-12-14T12:00:00Z"
+
+    @classmethod
+    def _init_temp_repo_with_daily_baseline(cls, tmpdir, hours_ago=2):
         env = dict(os.environ)
         env["GIT_AUTHOR_NAME"] = "Test"
         env["GIT_AUTHOR_EMAIL"] = "test@example.com"
         env["GIT_COMMITTER_NAME"] = "Test"
         env["GIT_COMMITTER_EMAIL"] = "test@example.com"
+        env["ATT_TEST_NOW_UTC"] = cls._FIXED_NOW_ISO
         subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        gen_dt = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        gen_dt = cls._FIXED_NOW_UTC - timedelta(hours=hours_ago)
         gen_iso = gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
         base_tag = "sprint/2026-12-13_02_Spät"
         manifest_dir = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-13_02_Spät")
@@ -4026,6 +4047,7 @@ class TestATT10562ExportTestEvidenceTier2Guard(unittest.TestCase):
                     skip_kover=True,
                     min_tests=1,
                     repo_root=tmpdir,
+                    now_utc=self._FIXED_NOW_UTC,
                 )
             self.assertIsNone(md_path)
             self.assertIsNone(json_path)
@@ -4046,6 +4068,7 @@ class TestATT10562ExportTestEvidenceTier2Guard(unittest.TestCase):
                     "--repo-root", tmpdir,
                     "--no-kover", "--min-tests", "1",
                 ],
+                env=env,
                 capture_output=True, text=True, check=False,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
@@ -6525,6 +6548,164 @@ class TestATT10507RetroExtractionAndCeremonyHygiene(unittest.TestCase):
         out = mock_stdout.getvalue()
         self.assertIn("Exempt: Ceremony ticket", out)
         self.assertNotIn("WARNING: Mandatory field missing", out)
+
+
+class TestAtt10282JiraModularizationAndHygiene(unittest.TestCase):
+    """ATT-10282 / TST-PRO-188.1, .3, .5: LoC budgets, zero silent except: pass, dual-alias facade, pinned clocks, zero pytest."""
+
+    @tst("TST-PRO-188.1")
+    def test_jira_modularization_loc_zero_silent_except_and_dual_alias_facade(self):
+        import ast
+        import glob
+        import tools.jira_util as pkg_jira_util
+
+        facade_path = os.path.join(TOOLS_DIR, "jira_util.py")
+        submodules = sorted(glob.glob(os.path.join(TOOLS_DIR, "_jira", "*.py")))
+        self.assertGreaterEqual(len(submodules), 8)
+        with open(facade_path, encoding="utf-8") as fh:
+            facade_loc = len(fh.read().splitlines())
+        self.assertLessEqual(facade_loc, 4500, f"tools/jira_util.py LoC {facade_loc} > 4500")
+
+        silent = []
+        for path in [facade_path] + submodules:
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+            if path != facade_path:
+                self.assertLessEqual(len(lines), 1500, f"{path} LoC {len(lines)} > 1500")
+            tree = ast.parse("\n".join(lines), filename=path)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ExceptHandler) and len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                    silent.append(f"{os.path.basename(path)}:{node.lineno}")
+        self.assertEqual(silent, [], f"Silent except: pass found: {silent}")
+
+        # Dual-alias patch symmetry: patching tools.jira_util.get_config intercepts jira_util submodules
+        with patch.object(pkg_jira_util, "get_config", return_value={"JIRA_URL": "https://dual-alias.test"}):
+            from _jira.diagnostics import ju as _ju_proxy
+            self.assertEqual(_ju_proxy.get_config()["JIRA_URL"], "https://dual-alias.test")
+
+        # Visible WARNING diagnostics to stderr (never silent no-op debug with zero handlers)
+        from _jira.diagnostics import _log_swallowed_exception as _ju_log
+        err_buf = io.StringIO()
+        with patch("sys.stderr", err_buf):
+            _ju_log("test_ctx", RuntimeError("synthetic boom"))
+        self.assertIn("WARNING", err_buf.getvalue())
+        self.assertIn("synthetic boom", err_buf.getvalue())
+
+        # Fresh-interpreter standalone test of synthetic jira_util exec (test_host_memory_hygiene AC2)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "tools.test_host_memory_hygiene.TestHostMemoryHygiene.test_ac2_notify_po_jira_ticket_cli_args_parse_in_real_jira_util",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"Standalone synthetic jira_util CLI exec failed:\n{proc.stderr}")
+
+    @tst("TST-PRO-188.1")
+    def test_synthetic_facade_never_leaks_into_real_jira_util_across_modules(self):
+        """Regression test (ATT-10282): synthetic exec facade mutations must never leak into real jira_util lookups."""
+        import importlib.util
+        from _jira import diagnostics as jira_diag
+
+        jira_util_path = os.path.join(TOOLS_DIR, "jira_util.py")
+        spec = importlib.util.spec_from_file_location("jira_util_leak_probe_mod", jira_util_path)
+        syn_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(syn_mod)
+        try:
+            leaked_fn = lambda *a, **kw: "ATT-10999"
+            syn_mod.create_issue = leaked_fn
+
+            # Even WITHOUT calling unregister_facade, canonical sys.modules['jira_util'] wins over _REGISTERED_FACADES.
+            self.assertIsNot(jira_diag._facade_attr("create_issue"), leaked_fn)
+            self.assertIs(jira_diag._facade_attr("create_issue"), jira_util.create_issue)
+
+            # Explicit active_facade still honors the synthetic module strictly inside its context manager.
+            with jira_diag.active_facade(syn_mod.__dict__):
+                self.assertIs(jira_diag._facade_attr("create_issue"), leaked_fn)
+            self.assertIs(jira_diag._facade_attr("create_issue"), jira_util.create_issue)
+
+            # Explicit patch on canonical jira_util still intercepts ju.create_issue cleanly.
+            patched_fn = lambda *a, **kw: "ATT-PATCHED"
+            with patch.object(jira_util, "create_issue", patched_fn):
+                self.assertIs(jira_diag.ju.create_issue, patched_fn)
+            self.assertIs(jira_diag.ju.create_issue, jira_util.create_issue)
+        finally:
+            jira_diag.unregister_facade(syn_mod.__dict__)
+        remaining_ids = [id(object.__getattribute__(r, "_mapping")) for r in jira_diag._REGISTERED_FACADES]
+        self.assertNotIn(id(syn_mod.__dict__), remaining_ids)
+
+        # Cross-module same-process execution: test_host_memory_hygiene followed by create_issue tests in
+        # test_jira_accounts and test_jira_util must execute with zero leaked ATT-10999 stubs.
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "tools.test_host_memory_hygiene.TestHostMemoryHygiene.test_ac2_notify_po_jira_ticket_cli_args_parse_in_real_jira_util",
+                "tools.test_jira_accounts.TestSup9ProblemResolution.test_tst_pro_121_4_process_escape_bug_deduplication_and_revision_hook",
+                "tools.test_jira_util.TestWeeklyPlayStoreBetaOptionA.test_weekly_play_store_beta_ticket_omits_human_execution_and_uses_option_a_runbook",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        # Note: if either downstream test name ever renames, fall back check is explicit in assertEqual.
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Same-process cross-module unittest failed (facade leak regression):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
+
+    @tst("TST-PRO-188.3")
+    def test_zero_unpinned_datetime_now_in_jira_test_suites(self):
+        import ast
+
+        offenders = []
+        for rel in ("tools/test_jira_util.py", "tools/test_jira_accounts.py"):
+            path = os.path.join(REPO_ROOT, rel)
+            with open(path, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), filename=path)
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "now"
+                    and (
+                        (isinstance(node.func.value, ast.Name) and node.func.value.id == "datetime")
+                        or (isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "datetime")
+                    )
+                ):
+                    offenders.append(f"{rel}:{node.lineno}")
+        self.assertEqual(offenders, [], f"Unpinned datetime.now() calls found: {offenders}")
+
+    @tst("TST-PRO-188.5")
+    def test_zero_pytest_invocations_in_tools_and_agent_skills(self):
+        import glob
+
+        pytest_word = "py" + "test"
+        hits = []
+        scan_files = sorted(glob.glob(os.path.join(TOOLS_DIR, "*.py")))
+        for root_dir in (os.path.join(REPO_ROOT, ".agents", "skills"), os.path.join(REPO_ROOT, ".agents", "rules")):
+            for dirpath, _, filenames in os.walk(root_dir):
+                for fn in filenames:
+                    if fn.endswith(".md"):
+                        scan_files.append(os.path.join(dirpath, fn))
+        for path in scan_files:
+            if os.path.basename(path).startswith("test_"):
+                continue
+            with open(path, encoding="utf-8") as fh:
+                txt = fh.read()
+            if re.search(rf"\b{pytest_word}\b", txt):
+                hits.append(os.path.relpath(path, REPO_ROOT))
+        self.assertEqual(hits, [], f"Unexpected {pytest_word} references found: {hits}")
 
 
 if __name__ == "__main__":

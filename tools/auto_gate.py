@@ -287,6 +287,10 @@ CONTROL_PLANE_EXACT_PATHS = (
     "tools/verify_requirement_governance.py",
     ".agents/rules/aspice_governance.md",
 )
+CONTROL_PLANE_PATH_PREFIXES = (
+    "tools/_governance/",
+    "tools/_jira/",
+)
 CONTROL_PLANE_JIRA_UTIL_PATH = "tools/jira_util.py"
 CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS = frozenset({
     "_require_agent2_role",
@@ -521,6 +525,9 @@ def _jvm_source_matches_spec(text, meta, spec):
     return False
 
 
+_PY_FILE_IMPORTS_CACHE = {}
+
+
 def _build_python_reverse_dep_graph(repo_root):
     """Build module-alias -> repo_rel map and reverse import adjacency list across tools/*.py."""
     tools_root = os.path.join(repo_root, "tools")
@@ -555,45 +562,54 @@ def _build_python_reverse_dep_graph(repo_root):
     reverse_edges = {}
     for rel, full in py_files:
         try:
-            with open(full, "r", encoding="utf-8", errors="replace") as fh:
-                src = fh.read()
+            st = os.stat(full)
+            cache_key = (full, st.st_size, st.st_mtime_ns)
         except OSError:
             continue
-        imported_mods = set()
-        try:
-            tree = ast.parse(src, filename=rel)
-            rel_dir_parts = os.path.dirname(os.path.relpath(full, tools_root)).replace(os.sep, "/").split("/")
-            rel_dir_parts = [p for p in rel_dir_parts if p and p != "."]
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        name = alias.name
-                        imported_mods.add(name)
-                        if "." in name:
-                            imported_mods.add(name.rsplit(".", 1)[0])
-                elif isinstance(node, ast.ImportFrom):
-                    base = node.module or ""
-                    if node.level and node.level > 0:
-                        up = node.level - 1
-                        prefix_parts = rel_dir_parts[: max(0, len(rel_dir_parts) - up)]
-                        base = ".".join(prefix_parts + ([base] if base else []))
-                    # Ignore marker-only `from verify_requirement_governance import tst` imports
-                    if base in ("verify_requirement_governance", "tools.verify_requirement_governance") and node.names and all(
-                        a.name == "tst" for a in node.names
-                    ):
-                        continue
-                    if base:
-                        imported_mods.add(base)
+        imported_mods = _PY_FILE_IMPORTS_CACHE.get(cache_key)
+        if imported_mods is None:
+            try:
+                with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                    src = fh.read()
+            except OSError:
+                continue
+            imported_mods = set()
+            try:
+                tree = ast.parse(src, filename=rel)
+                rel_dir_parts = os.path.dirname(os.path.relpath(full, tools_root)).replace(os.sep, "/").split("/")
+                rel_dir_parts = [p for p in rel_dir_parts if p and p != "."]
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
                         for alias in node.names:
-                            if alias.name != "*":
-                                imported_mods.add(f"{base}.{alias.name}")
-                    else:
-                        for alias in node.names:
-                            if alias.name != "*":
-                                imported_mods.add(alias.name)
-        except SyntaxError:
-            for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z0-9_.]+)", src, re.MULTILINE):
-                imported_mods.add(m.group(1))
+                            name = alias.name
+                            imported_mods.add(name)
+                            if "." in name:
+                                imported_mods.add(name.rsplit(".", 1)[0])
+                    elif isinstance(node, ast.ImportFrom):
+                        base = node.module or ""
+                        if node.level and node.level > 0:
+                            up = node.level - 1
+                            prefix_parts = rel_dir_parts[: max(0, len(rel_dir_parts) - up)]
+                            base = ".".join(prefix_parts + ([base] if base else []))
+                        # Ignore marker-only `from verify_requirement_governance import tst` imports
+                        if base in ("verify_requirement_governance", "tools.verify_requirement_governance") and node.names and all(
+                            a.name == "tst" for a in node.names
+                        ):
+                            continue
+                        if base:
+                            imported_mods.add(base)
+                            for alias in node.names:
+                                if alias.name != "*":
+                                    imported_mods.add(f"{base}.{alias.name}")
+                        else:
+                            for alias in node.names:
+                                if alias.name != "*":
+                                    imported_mods.add(alias.name)
+            except SyntaxError:
+                for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z0-9_.]+)", src, re.MULTILINE):
+                    imported_mods.add(m.group(1))
+            if len(_PY_FILE_IMPORTS_CACHE) < 2048:
+                _PY_FILE_IMPORTS_CACHE[cache_key] = frozenset(imported_mods)
 
         local_map = dir_local_aliases.get(os.path.dirname(rel), {})
         is_hoechstmass = rel.startswith("tools/hoechstmass/")
@@ -625,6 +641,18 @@ def _discover_python_reverse_dependencies(changed_py_files, repo_root, max_non_t
             norm_changed.add(rel)
             visited.add(rel)
             queue.append((rel, 0))
+            if rel.startswith("tools/_jira/") and os.path.isfile(os.path.join(repo_root, "tools/jira_util.py")):
+                norm_changed.add("tools/jira_util.py")
+                if "tools/jira_util.py" not in visited:
+                    visited.add("tools/jira_util.py")
+                    queue.append(("tools/jira_util.py", 0))
+            elif rel.startswith("tools/_governance/") and os.path.isfile(
+                os.path.join(repo_root, "tools/verify_requirement_governance.py")
+            ):
+                norm_changed.add("tools/verify_requirement_governance.py")
+                if "tools/verify_requirement_governance.py" not in visited:
+                    visited.add("tools/verify_requirement_governance.py")
+                    queue.append(("tools/verify_requirement_governance.py", 0))
 
     while queue:
         curr, depth = queue.popleft()
@@ -812,6 +840,15 @@ def select_dependent_tests(
         elif f.startswith("tools/") and f.endswith(".py"):
             if os.path.isfile(os.path.join(repo_root, f)):
                 changed_py_files.add(f)
+
+        if f.startswith("tools/hoechstmass/"):
+            hm_tools_dir = os.path.join(repo_root, "tools", "hoechstmass", "tools")
+            if os.path.isdir(hm_tools_dir):
+                for hm_fn in sorted(os.listdir(hm_tools_dir)):
+                    if hm_fn.startswith("test_") and hm_fn.endswith(".py"):
+                        hm_rel = f"tools/hoechstmass/tools/{hm_fn}"
+                        if os.path.isfile(os.path.join(repo_root, hm_rel)):
+                            python_tests.add(hm_rel)
 
     if changed_py_files:
         python_tests.update(_discover_python_reverse_dependencies(changed_py_files, repo_root))
@@ -4072,7 +4109,7 @@ def detect_control_plane_touches(
         norm = _normalize_repo_rel_path(raw_path, repo_root=repo_root)
         if not norm or norm in seen_paths:
             continue
-        if norm in exact_set:
+        if norm in exact_set or norm.startswith(CONTROL_PLANE_PATH_PREFIXES):
             seen_paths.add(norm)
             matched_paths.append(norm)
             reasons.append(norm)

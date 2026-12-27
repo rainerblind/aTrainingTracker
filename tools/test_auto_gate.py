@@ -1110,7 +1110,7 @@ class TestAutoGate(unittest.TestCase):
                 xfh.write(
                     '<?xml version="1.0" encoding="UTF-8"?>\n'
                     '<checkstyle version="4.3">\n'
-                    '<file name="/home/rainer/AndroidStudioProjects/other_worktree/app/src/main/java/com/example/WorktreeFile.kt">\n'
+                    '<file name="/tmp/att_other_worktree/app/src/main/java/com/example/WorktreeFile.kt">\n'
                     '  <error line="7" column="3" severity="warning" message="Too long" source="detekt.LongMethod" />\n'
                     "</file>\n"
                     '<file name="C:\\repo\\app\\src\\test\\java\\com\\example\\WorktreeFileTest.kt">\n'
@@ -6251,6 +6251,84 @@ class TestAtt10656SemicolonPackingGuard(unittest.TestCase):
             self.assertEqual(len(semi_checks), 1)
             self.assertFalse(semi_checks[0]["passed"])
             self.assertEqual(res["verdict"], "FAIL")
+
+
+class TestAtt10282ControlPlaneAndDiscoveryHardening(unittest.TestCase):
+    """ATT-10282 / TST-PRO-188.1, .2, .5: Control-plane parity, 2-hop reverse-dep selection, Hoechstmass discovery, and portable paths."""
+
+    @tst("TST-PRO-188.1")
+    def test_extracted_control_plane_modules_escalate_and_select_tests(self):
+        import ast
+        import glob
+
+        # AST-based parity: EVERY tools/_jira/*.py file defining any CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS
+        # or CONTROL_PLANE_JIRA_VERDICT_CONSTANTS (including reservations, issues_and_releases, weekly_reviews)
+        # MUST trigger tier-a control-plane escalation.
+        verdict_syms = set(auto_gate.CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS) | set(
+            auto_gate.CONTROL_PLANE_JIRA_VERDICT_CONSTANTS
+        )
+        verdict_defining_files = set()
+        for abs_fp in sorted(glob.glob(os.path.join(REPO_ROOT, "tools", "_jira", "*.py"))):
+            rel = os.path.relpath(abs_fp, REPO_ROOT).replace(os.sep, "/")
+            with open(abs_fp, "r", encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), filename=rel)
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in verdict_syms:
+                    verdict_defining_files.add(rel)
+                elif isinstance(node, ast.Assign):
+                    for tgt in node.targets:
+                        if isinstance(tgt, ast.Name) and tgt.id in verdict_syms:
+                            verdict_defining_files.add(rel)
+
+        for expected_rel in (
+            "tools/_jira/reservations.py",
+            "tools/_jira/issues_and_releases.py",
+            "tools/_jira/weekly_reviews.py",
+            "tools/_jira/stage_gates.py",
+        ):
+            self.assertIn(expected_rel, verdict_defining_files, f"Expected verdict symbol in {expected_rel}")
+
+        for rel in sorted(verdict_defining_files) + [
+            "tools/_jira/stage_transitions.py",
+            "tools/_jira/qa_audit.py",
+            "tools/_jira/cli.py",
+            "tools/_jira/diagnostics.py",
+            "tools/_governance/diagnostics.py",
+            "tools/_governance/tst_evidence_verify.py",
+        ]:
+            cp = auto_gate.detect_control_plane_touches([rel], repo_root=REPO_ROOT)
+            self.assertTrue(cp["matched"], f"Expected control-plane escalation for {rel}: {cp}")
+
+        jira_sel = auto_gate.select_dependent_tests(["tools/_jira/diagnostics.py"], repo_root=REPO_ROOT)
+        self.assertIn("tools/test_jira_util.py", jira_sel["python_tests"])
+        self.assertIn("tools/test_jira_accounts.py", jira_sel["python_tests"])
+
+        gov_sel = auto_gate.select_dependent_tests(["tools/_governance/diagnostics.py"], repo_root=REPO_ROOT)
+        self.assertIn("tools/test_verify_requirement_governance.py", gov_sel["python_tests"])
+
+    @tst("TST-PRO-188.2")
+    def test_hoechstmass_any_path_selects_all_hoechstmass_tests(self):
+        expected = {
+            "tools/hoechstmass/tools/test_hoechstmass_tools.py",
+            "tools/hoechstmass/tools/test_review_tool.py",
+            "tools/hoechstmass/tools/test_sprint_metrics.py",
+        }
+        for changed in (
+            "tools/hoechstmass/hoechstmass_config.json",
+            "tools/hoechstmass/docs/project_protocol.md",
+            "tools/hoechstmass/tools/locked_build_merge.py",
+        ):
+            sel = auto_gate.select_dependent_tests([changed], repo_root=REPO_ROOT)
+            self.assertTrue(
+                expected.issubset(set(sel["python_tests"])),
+                f"Expected all Hoechstmass test suites for {changed}, got {sel['python_tests']}",
+            )
+
+    @tst("TST-PRO-188.5")
+    def test_no_hardcoded_developer_home_path_in_test_auto_gate(self):
+        with open(os.path.abspath(__file__), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("/home/" + "rainer/", src)
 
 
 if __name__ == "__main__":

@@ -138,6 +138,21 @@ SECRET_PATTERNS = (
 )
 
 
+def _build_prefilter_regex(pattern: re.Pattern) -> re.Pattern:
+    """Mechanically derives a strict-superset prefilter regex (stripping leading `\\b` so CPython uses prefix skip)."""
+    raw = pattern.pattern
+    if raw.startswith(r"\b"):
+        return re.compile(raw[2:], pattern.flags)
+    return pattern
+
+
+_PREFILTER_ENTRIES = tuple(
+    (rule_name, _build_prefilter_regex(pattern), pattern)
+    for rule_name, pattern in SECRET_PATTERNS
+)
+_PREFILTER_PATTERNS_SNAPSHOT = SECRET_PATTERNS
+
+
 def _default_repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
@@ -159,10 +174,26 @@ def _is_benign_assignment(rule_name: str, full_match: str, captured: str) -> boo
 
 def scan_text(rel_path: str, text: str) -> list[dict]:
     """Scans a single file's text and returns non-allowlisted secret findings."""
+    if not text:
+        return []
+    if SECRET_PATTERNS is _PREFILTER_PATTERNS_SNAPSHOT:
+        matched_rules = [
+            (rule_name, pattern)
+            for rule_name, prefilter, pattern in _PREFILTER_ENTRIES
+            if prefilter.search(text)
+        ]
+    else:
+        matched_rules = [
+            (rule_name, pattern)
+            for rule_name, pattern in SECRET_PATTERNS
+            if pattern.search(text)
+        ]
+    if not matched_rules:
+        return []
     findings = []
     norm_path = rel_path.replace("\\", "/")
     for lineno, line in enumerate(text.splitlines(), start=1):
-        for rule_name, pattern in SECRET_PATTERNS:
+        for rule_name, pattern in matched_rules:
             for match in pattern.finditer(line):
                 token = match.group(0)
                 captured = match.group(1) if match.lastindex else token
