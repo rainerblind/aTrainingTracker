@@ -117,6 +117,9 @@ class TestGenerateTestEvidence(unittest.TestCase):
             for sub_id in ("segments", "climbs"):
                 self.assertIn(sub_id, crit)
                 self.assertIn(sub_id, CRITICAL_SUBSYSTEMS)
+            # ATT-10947 / REQ-UI-2824.3: ui_map registered in CRITICAL_SUBSYSTEMS
+            self.assertIn("ui_map", crit)
+            self.assertIn("ui_map", CRITICAL_SUBSYSTEMS)
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
@@ -152,6 +155,41 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertEqual(crit["climbs"]["line_status"], "PASS")
             self.assertEqual(crit["climbs"]["branch_percent"], 70.0)
             self.assertEqual(crit["climbs"]["branch_status"], "PASS")
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_parse_kover_xml_report_tracks_ui_map_package_and_subpackages(self):
+        """TST-UI-2824.3 (ATT-10947): Verify Kover critical_packages tracks ui_map line/branch floors."""
+        xml = """<?xml version="1.0" ?>
+<report name="Kover">
+    <counter type="LINE" missed="20" covered="80"/>
+    <counter type="BRANCH" missed="30" covered="70"/>
+    <package name="com/atrainingtracker/trainingtracker/ui/map">
+        <counter type="LINE" missed="16" covered="84"/>
+        <counter type="BRANCH" missed="41" covered="59"/>
+    </package>
+    <package name="com/atrainingtracker/trainingtracker/ui/map/offline">
+        <counter type="LINE" missed="20" covered="80"/>
+        <counter type="BRANCH" missed="50" covered="50"/>
+    </package>
+</report>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
+            f.write(xml)
+            tmp_path = f.name
+        try:
+            res = parse_kover_xml_report(tmp_path)
+            self.assertTrue(res["measured"])
+            crit = res["critical_packages"]
+            self.assertIn("ui_map", crit)
+            self.assertEqual(crit["ui_map"]["packages"], ["com.atrainingtracker.trainingtracker.ui.map"])
+            self.assertEqual(crit["ui_map"]["line_percent"], 82.0)
+            self.assertEqual(crit["ui_map"]["line_floor"], 60.0)
+            self.assertEqual(crit["ui_map"]["line_status"], "PASS")
+            self.assertEqual(crit["ui_map"]["branch_percent"], 54.5)
+            self.assertEqual(crit["ui_map"]["branch_floor"], 45.0)
+            self.assertEqual(crit["ui_map"]["branch_status"], "PASS")
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)

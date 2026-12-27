@@ -18,63 +18,133 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.app.Application
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.down
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.moveBy
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.up
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Architectural and contract tests verifying that MapDetailLayout, ATrainingTrackerMap,
- * ScrubMarkerLayer, ScrubberController, and TelemetryMetricGraph correctly propagate
- * and synchronize activeScrubPoint across time and distance domains (REQ-MAP-032 / TST-MAP-034).
+ * Behavioral Robolectric Compose UI & unit tests verifying synchronized scrub propagation
+ * across [MapDetailLayout], [ElevationProfile], [TelemetryChartStack], [ScrubbingTelemetryBadge],
+ * [interpolateScrubAltitude], and multi-sensor overlay target/header resolution
+ * (REQ-MAP-032 / TST-MAP-034; REQ-UI-2824.1).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class MapDetailLayoutScrubSynchronizationTest {
 
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun sampleTelemetryPath(): List<PathPoint> = listOf(
+        PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.0), altitude = 500.0, timeSec = 0L, hr = 132, speedMps = 6.5),
+        PathPoint(distance = 200.0, latLng = LatLng(48.002, 11.002), altitude = 520.0, timeSec = 30L, hr = 152, speedMps = 7.2),
+        PathPoint(distance = 400.0, latLng = LatLng(48.004, 11.004), altitude = 540.0, timeSec = 60L, hr = 164, speedMps = 7.8)
+    )
+
     @Test
-    fun scrubMarkerLayerAcceptsActiveScrubPointParameter() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapLayersKt")
-        assertNotNull("MapLayersKt should exist", clazz)
-        val methods = clazz.declaredMethods.filter { it.name.startsWith("ScrubMarkerLayer") }
-        assertTrue("ScrubMarkerLayer composable methods must exist", methods.isNotEmpty())
+    @Tst("TST-UI-2824.1")
+    fun mapDetailLayout_synchronizesExternalAndTouchScrubbingAcrossProfileAndBadge() {
+        val path = sampleTelemetryPath()
+        var externalScrub by mutableStateOf<Double?>(null)
+        val reportedScrubs = mutableListOf<Double?>()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                MapDetailLayout(
+                    bSportType = BSportType.BIKE,
+                    zoomFocus = MapZoomFocus.FIT_PRIMARY,
+                    activeScrubPath = path,
+                    displayOptions = MapDetailDisplayOptions(
+                        useStatusBarsPadding = false,
+                        showHeader = false,
+                        showMap = false,
+                        showElevationProfile = true,
+                        showZoomControls = true,
+                        showTelemetryCharts = true
+                    ),
+                    analyticsOptions = MapDetailAnalyticsOptions(externalScrubDistance = externalScrub),
+                    callbacks = MapDetailInteractionCallbacks(
+                        onScrubDistanceChange = { reportedScrubs.add(it) }
+                    ),
+                    header = { Text("Sync Header") }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially no scrub selected -> badge absent
+        composeRule.onNodeWithTag("scrubbing_telemetry_badge").assertDoesNotExist()
+
+        // External scrub selection displays synchronized badge with interpolated point data
+        composeRule.runOnUiThread { externalScrub = 200.0 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("scrubbing_telemetry_badge").assertIsDisplayed()
+        composeRule.onNode(
+            hasText("152 bpm", substring = true) and hasAnyAncestor(hasTestTag("scrubbing_telemetry_badge"))
+        ).assertIsDisplayed()
+
+        // Horizontally scrubbing across the ElevationProfile canvas dispatches updated distance via callback
+        composeRule.onNodeWithTag("elevation_profile_canvas_container").performTouchInput {
+            down(Offset(width * 0.15f, height * 0.5f))
+            moveBy(Offset(width * 0.40f, 0f))
+            moveBy(Offset(width * 0.40f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue(
+            "Touch scrubbing on ElevationProfile must emit non-null distance via onScrubDistanceChange (got $reportedScrubs)",
+            reportedScrubs.any { it != null && it > 200.0 }
+        )
     }
 
     @Test
-    fun scrubberControllerAcceptsActiveScrubPointParameter() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapBehaviorsKt")
-        assertNotNull("MapBehaviorsKt should exist", clazz)
-        val methods = clazz.declaredMethods.filter { it.name.startsWith("ScrubberController") }
-        assertTrue("ScrubberController composable methods must exist", methods.isNotEmpty())
+    @Tst("TST-UI-2824.1")
+    fun interpolateScrubAltitude_interpolatesLinearlyInDistanceAndTimeDomains() {
+        val gpsPath = sampleTelemetryPath()
+        val midGpsAlt = interpolateScrubAltitude(selectedDistance = 100.0, path = gpsPath, isTrackless = false)
+        assertNotNull(midGpsAlt)
+        assertEquals(510.0, midGpsAlt ?: Double.NaN, 1e-6)
+
+        val tracklessPath = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(0.0, 0.0), altitude = 400.0, timeSec = 0L, hr = 120),
+            PathPoint(distance = 0.0, latLng = LatLng(0.0, 0.0), altitude = 460.0, timeSec = 60L, hr = 140)
+        )
+        val midTimeAlt = interpolateScrubAltitude(selectedDistance = 30.0, path = tracklessPath, isTrackless = true)
+        assertNotNull(midTimeAlt)
+        assertEquals(430.0, midTimeAlt ?: Double.NaN, 1e-6)
     }
 
     @Test
-    fun aTrainingTrackerMapForwardsActiveScrubPoint() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMapKt")
-        assertNotNull("ATrainingTrackerMapKt should exist", clazz)
-        val methods = clazz.declaredMethods.filter { it.name.startsWith("ATrainingTrackerMap") }
-        assertTrue("ATrainingTrackerMap composable methods must exist", methods.isNotEmpty())
-    }
-
-    @Test
-    fun telemetryMetricGraphSupportsOnPointSelectedCallback() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphKt")
-        assertNotNull("TelemetryMetricGraphKt should exist", clazz)
-        val methods = clazz.declaredMethods.filter { it.name.startsWith("TelemetryMetricGraph") }
-        assertTrue("TelemetryMetricGraph composable methods must exist", methods.isNotEmpty())
-    }
-
-    @Test
-    fun mapDetailLayoutWiresOnPointSelectedAndPassesActiveScrubPoint() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
-        assertNotNull("MapDetailLayoutKt should exist", clazz)
-        val methods = clazz.declaredMethods.filter { it.name.startsWith("MapDetailLayout") }
-        assertTrue("MapDetailLayout composable methods must exist", methods.isNotEmpty())
-    }
-
-    @Test
+    @Tst("TST-UI-2824.1")
     fun overlayScrubTarget_resolvesBothDistanceAndTimeDomains_gpsAndTrackless() {
-        // TST-PER-050.4
         val origin = LatLng(48.0, 11.0)
         val pathPoints = listOf(
             PathPoint(distance = 0.0, latLng = origin, timeSec = 0L, hr = 120),
@@ -85,24 +155,24 @@ class MapDetailLayoutScrubSynchronizationTest {
         assertNull(resolveOverlayScrubTarget(pathPoints, null, isTimeDomain = false, isTrackless = false))
         assertEquals(
             100.0,
-            resolveOverlayScrubTarget(pathPoints, 100.0, isTimeDomain = false, isTrackless = false)!!,
+            resolveOverlayScrubTarget(pathPoints, 100.0, isTimeDomain = false, isTrackless = false) ?: Double.NaN,
             1e-6
         )
         assertEquals(
             20.0,
-            resolveOverlayScrubTarget(pathPoints, 100.0, isTimeDomain = true, isTrackless = false)!!,
+            resolveOverlayScrubTarget(pathPoints, 100.0, isTimeDomain = true, isTrackless = false) ?: Double.NaN,
             1e-6
         )
         assertEquals(
             45.0,
-            resolveOverlayScrubTarget(pathPoints, 45.0, isTimeDomain = true, isTrackless = true)!!,
+            resolveOverlayScrubTarget(pathPoints, 45.0, isTimeDomain = true, isTrackless = true) ?: Double.NaN,
             1e-6
         )
     }
 
     @Test
+    @Tst("TST-UI-2824.1")
     fun telemetryHeaderFormatting_appendsActiveOverlayValuesOnlyWhenOverlaysActive() {
-        // TST-PER-050.4
         val series = listOf(
             TelemetrySourceSeries(
                 metricType = TelemetryMetricType.HEART_RATE,

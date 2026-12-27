@@ -18,30 +18,41 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.segments.SegmentSummary
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropWorkoutPreviewMath
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and architectural contract tests verifying Google Maps polyline memory stability,
- * referential identity (`===`) of coordinate/pattern lists, static layer flow decoupling,
- * keyed layer composition, and bounded preview downsampling (ATT-3690 / REQ-MAP-051 / TST-MAP-053).
+ * Unit and behavioral tests verifying Google Maps polyline memory stability, referential identity
+ * (`===`) of coordinate/pattern lists, [MapContentScopeImpl] synchronous collection without
+ * Compose snapshot churn, zoom quantization, and bounded preview downsampling
+ * (ATT-3690 / REQ-MAP-051 / TST-MAP-053; REQ-UI-2824.2).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class MapPolylineMemoryStabilityTest {
 
     @Test
+    @Tst("TST-UI-2824.2")
     fun patternItemLists_areReferentiallyIdenticalSingletons() {
         val samplePath = listOf(
             PathPoint(0.0, LatLng(48.0, 11.0), 500.0),
@@ -101,6 +112,7 @@ class MapPolylineMemoryStabilityTest {
     }
 
     @Test
+    @Tst("TST-UI-2824.2")
     fun routeWithPathAndSegmentWithPath_shareReferentiallyIdenticalLatLngsAcrossConversions() {
         val samplePath = listOf(
             PathPoint(0.0, LatLng(48.1, 11.1), 500.0),
@@ -172,6 +184,7 @@ class MapPolylineMemoryStabilityTest {
     }
 
     @Test
+    @Tst("TST-UI-2824.2")
     fun cropWorkoutPreviewDownsampling_capsLargePathsAndPreservesExactEndpoints() {
         val largePoints = (0 until 10_000).map { idx ->
             PathPoint(
@@ -193,12 +206,41 @@ class MapPolylineMemoryStabilityTest {
     }
 
     @Test
-    fun architecturalContracts_verifyKeyedLayersStableScopeAndDecoupledFlows() {
-        val mapContentScopeClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapContentScope")
-        assertNotNull("MapContentScope must exist", mapContentScopeClass)
-        val mapClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMapKt")
-        assertNotNull("ATrainingTrackerMapKt must exist", mapClass)
-        val trackingVmClass = Class.forName("com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModel")
-        assertNotNull("TrackingViewModel must exist", trackingVmClass)
+    @Tst("TST-UI-2824.2")
+    fun mapContentScopeAndZoomQuantization_preventCompositionChurn() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = MapContentScopeImpl(
+            zoomFocus = MapZoomFocus.TRACK_AND_MARKERS,
+            primaryColor = Color.Blue,
+            context = context,
+            directionIcons = Triple(null, null, null),
+            bSportType = BSportType.BIKE
+        )
+        val samplePath = listOf(
+            PathPoint(0.0, LatLng(48.0, 11.0), 500.0),
+            PathPoint(100.0, LatLng(48.001, 11.001), 505.0)
+        )
+        val track = MapTrack(id = 1L, type = TrackType.BEST, bSportType = BSportType.BIKE, path = samplePath)
+
+        val rev1 = scope.collect {
+            path(track)
+            liveTrack(listOf(LatLng(48.0, 11.0), LatLng(48.001, 11.001)))
+        }
+        assertEquals(1L, rev1)
+        assertEquals(1, scope.tracks.size)
+        assertEquals(1, scope.currentTracks.size)
+
+        // Second collect clears prior collection cleanly without accumulating stale items
+        val rev2 = scope.collect {
+            path(track)
+        }
+        assertEquals(2L, rev2)
+        assertEquals(1, scope.tracks.size)
+        assertTrue(scope.currentTracks.isEmpty())
+
+        // Zoom quantization coalesces micro-zoom steps into 0.25f buckets
+        assertEquals(14.0f, quantizeMapZoomForLayers(14.12f), 1e-6f)
+        assertEquals(14.25f, quantizeMapZoomForLayers(14.38f), 1e-6f)
+        assertEquals(0f, quantizeMapZoomForLayers(Float.NaN), 1e-6f)
     }
 }

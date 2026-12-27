@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.111  
+**Version**: 1.0.114  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 119
+**Total Tests**: 120
 
 ---
 
@@ -2244,6 +2244,17 @@
 
 ---
 
+### TST-UI-2824: **Behavioral `ui/map/` MapDetailLayout & Map-Layer Test Modernization (`§5.4` / `REQ-PRO-132`), Untested Layer Suites & Kover Gating (`ATT-10947`)** [Verified]
+- **Verifies**: `REQ-UI-2824` (`REQ-UI-2824.1`–`.4`)
+- **Type**: Unit
+- **Test Cases**:
+  1. *9 `MapDetailLayout*` Behavioral Compose & JVM Suites (`TST-UI-2824.1`)*: Migrate `MapDetailLayoutCollapsingHeaderContractTest`, `MapDetailLayoutDynamicViewportContractTest`, `MapDetailLayoutMetadataSlotContractTest`, `MapDetailLayoutNavigationBarsPaddingTest`, `MapDetailLayoutScrubSynchronizationTest`, `MapDetailLayoutScrubbingBadgeContractTest`, `MapDetailLayoutSheetChromeContractTest`, `MapDetailLayoutTest`, and `MapDetailLayoutZoomContractTest` to `@RunWith(RobolectricTestRunner::class)` + `v2.createComposeRule()` behavioral assertions (`0` `Class.forName("...Kt")`, `0` `declaredMethods`, `0` `readText()`, `0` tautologies, `@Tst("TST-UI-2824.1")`).
+  2. *12 Map-Layer, Behavior & Screen Behavioral Suites (`TST-UI-2824.2`)*: Migrate `DarkMapAntiFlashOverlayTest`, `FavoriteLocationSheetContractTest`, `FollowMePaddingContractTest`, `FollowMeUnifiedAnchorContractTest`, `GeneralMapLayersContractTest`, `MapBehaviorsTest`, `MapPolylineMemoryStabilityTest`, `MapPreviewLiteModeTest`, `MapScreenWithTrackTest`, `SplitPaneDividerVisualContractTest`, `TrackOnMapScreenMetadataRoutingContractTest`, and `WaypointBadgeMarkerTest` to behavioral Robolectric `v2.createComposeRule()` & JVM assertions (`@Tst("TST-UI-2824.2")`).
+  3. *Baseline Ratchets, Audit Contracts & Kover `CRITICAL_SUBSYSTEMS` (`TST-UI-2824.3`)*: Verify `UiReflectionOnlyTestAuditContractTest` (`app/ui-reflection-baseline.txt` `-21` entries `127 -> 106`; `0` `ui/map/` entries), `SourceTextReadingAuditContractTest`, `StaticTestHygieneContractTest` (`app/tst-annotation-baseline.txt` `-21` entries), `:app:detekt` (`0` issues), `check_static_analysis_baselines.py --require-pmd`, and `tools/test_generate_test_evidence.py` covering `ui_map` in `CRITICAL_SUBSYSTEMS` (`@Tst("TST-UI-2824.3")` / `@tst("TST-UI-2824.3")`).
+  4. *Dedicated Untested Map-Layer Suites (`TST-UI-2824.4`)*: Add `WorkoutPauseMapLayerTest.kt` (covering `resolvePauseAccentColor`, `resolvePauseTypeIcon`, `WorkoutPausePillIconCache` LRU caching/eviction/bitmap rendering, `WorkoutPauseCalloutCard` light/dark/dismissal/null-distance formatting, and `rememberWorkoutDetailPauses` mutation reload) and `WorkoutMapLayerModelsTest.kt` (covering `WorkoutMapSpatialLayer.DEFAULT_ENABLED`, `WorkoutBaseMapType.defaultForTheme`, `WorkoutMapLayerConfig.hasCustomOverrides`, `resolveOptionalTechnicalTrackTypes`, and `resolveFullscreenWorkoutMapContent`) with `@Tst("TST-UI-2824.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2353,3 +2364,6 @@
 | `1.0.109` | 2026-12-27 | Lane 3 Author (`ATT-10948`, `--as agent1`) | `ATT-10948` | Added `[Planned]` `TST-UI-2823` (`.1`–`.4`, symmetric with `REQ-UI-2823` `v1.0.85`) covering behavioral `v2.createComposeRule()` & JVM modernization of all `20` reflection-only `ElevationProfile*` / `TelemetryMetricGraph*` / `ScrubbingBadge*` / `TracklessAftermath*` files, new `ElevationProfileDrawHelpersTest` & `ElevationProfileOverlayComponentsTest` suites, `app/ui-reflection-baseline.txt` `-20` ratchet, audit contracts, and `:app:detekt`. |
 | `1.0.110` | 2026-12-27 | Lane 3 Author (`ATT-10948`, `--as agent1`) | `ATT-10948` | Promoted `TST-UI-2823` (`.1`–`.4`, symmetric with `REQ-UI-2823` `v1.0.86`) to `[Verified]` with verbatim test evidence (`91/91` PASS across `25` PlayDebug unit/Compose/audit suites, `0` fail/err/skip, `:app:detekt` `0` weighted issues, `check_static_analysis_baselines.py --require-pmd` PASS, `-20` `ui-reflection-baseline.txt` & `-20` `tst-annotation-baseline.txt`). |
 | `1.0.111` | 2026-12-27 | Lane 3 Author (`ATT-10948`, `--as agent1`) | `ATT-10948` | Stage 6 Bounce 1/5 heal on `TST-UI-2823` (`.1`–`.4`, symmetric with `REQ-UI-2823` `v1.0.87`): eliminated local-copy math assertions in favor of production helpers (`ElevationProfileZoomMath`, `TelemetryChartSearch`, `TelemetryZoneMath.mapTelemetryValueToY`, `computeMarginalBarVerticalBounds`), restored `ATT-5311` out-of-domain & empty-bin coverage (`TelemetryMetricGraphMarginalBarsContractTest 5/5`, `92/92` PASS), verified Light+Dark pixels, `scrollState.value > 0`, pixel-level 72%/28% histogram gating & `50dp` start-padding parity with `ElevationProfile` (`0` production edits), and `0` new compiler warnings (`21` `v2.createComposeRule()` migrations + `0` `!!`). |
+| `1.0.112` | 2026-12-27 | Lane 2 Author (`ATT-10947`, `--as agent1`) | `ATT-10947` | Added `[Planned]` `TST-UI-2824` (`.1`–`.4`, symmetric with `REQ-UI-2824` `v1.0.88`) covering behavioral `v2.createComposeRule()` & JVM modernization of the remaining `21` reflection-only `ui/map/` `MapDetailLayout*` & map-layer/screen files, new `WorkoutPauseMapLayerTest` & `WorkoutMapLayerModelsTest` suites, `ui-reflection-baseline.txt` `-21` & `tst-annotation-baseline.txt` `-21` ratchets, audit contracts, `:app:detekt`, and Kover `CRITICAL_SUBSYSTEMS` (`ui_map`) gating in `tools/generate_test_evidence.py`. |
+| `1.0.113` | 2026-12-27 | Lane 2 Author (`ATT-10947`, `--as agent1`) | `ATT-10947` | Promoted `TST-UI-2824` (`.1`–`.4`, symmetric with `REQ-UI-2824` `v1.0.89`) to `[Verified]` with verbatim verification results: `91/91` PASS across all `26` PlayDebug unit/Compose/audit suites (`0` fail/err/skip), `30/30` PASS in `tools/test_generate_test_evidence.py`, `:app:detekt` `0` issues, `check_static_analysis_baselines.py --require-pmd` PASS, `app/ui-reflection-baseline.txt` `127 -> 106` (`0` `ui/map/` remaining), `app/tst-annotation-baseline.txt` `993 -> 972`, and Kover `ui_map` floor `60.0%` line / `45.0%` branch (`84.21%` / `59.22%` measured in `ui/map`). |
+| `1.0.114` | 2026-12-27 | Lane 2 Author (`ATT-10947`, `--as agent1`) | `ATT-10947` | Stage 6 Bounce 1/5 heal on `TST-UI-2824`: restored full `SharedPreferences` `putStringSet`/`apply` verifications in `GeneralMapLayersContractTest`, tested production `MapScreenWithTrackContent` `confirmValueChange` lock without `scaffoldStateOverride` in `FavoriteLocationSheetContractTest`, verified `overridePauses = null` `mutationEvents` subscription & `WorkoutPauseRepository` reload in `WorkoutPauseMapLayerTest`, replaced vacuous `LocalInspectionMode`/no-op `waitForIdle()` blocks with authentic assertions in `FollowMePaddingContractTest`/`FollowMeUnifiedAnchorContractTest`/`MapBehaviorsTest`, replaced `Color.White` self-equality tautology with real heart/halo pixel checks in `MapScreenWithTrackTest`, added `mapStyleOptions` & `createWaypointBadgeMarker` checks, and clarified top-level `ui/map/` (`84.21% / 59.22%`) vs combined `ui.map.*` (`60.0% / 45.0%` floor pending full Weekly Kover verification). |

@@ -18,24 +18,56 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.maps.android.compose.MapType
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit tests and architectural compliance checks for DarkMapAntiFlashOverlay.
- *
- * Requirements: REQ-MAP-021
- * Test Spec: TST-MAP-023.1, TST-MAP-023.2, TST-MAP-023.3
+ * Behavioral Robolectric Compose UI & unit tests for [DarkMapAntiFlashOverlay] and
+ * [DarkMapStyle] verifying dark map background color, conditional anti-flash pixel masking,
+ * and theme-aware map property resolution (REQ-MAP-021, TST-MAP-023.1–.3; REQ-UI-2824.2).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w200dp-h200dp-mdpi")
 class DarkMapAntiFlashOverlayTest {
 
+    @get:Rule
+    val composeRule = createComposeRule()
+
     @Test
+    @Tst("TST-UI-2824.2")
     fun testDarkMapBackgroundColorConstant() {
-        // TST-MAP-023.2: Verify DarkMapStyle.DARK_MAP_BACKGROUND_COLOR matches #121212
         assertEquals(
             "Default dark map background color must be #121212",
             Color(0xFF121212),
@@ -44,57 +76,87 @@ class DarkMapAntiFlashOverlayTest {
     }
 
     @Test
-    fun testDarkMapAntiFlashOverlayVisibilityLogic() {
-        // TST-MAP-023.3: Verify overlay visibility condition: active only when isDark && !isMapLoaded
-        fun shouldShowOverlay(isDark: Boolean, isMapLoaded: Boolean): Boolean {
-            return isDark && !isMapLoaded
+    @Tst("TST-UI-2824.2")
+    fun testDarkMapAntiFlashOverlay_rendersDarkMaskOnlyWhenDarkAndNotLoaded() {
+        var isDark by mutableStateOf(true)
+        var isMapLoaded by mutableStateOf(false)
+        val sentinelColor = Color.Red
+
+        composeRule.setContent {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .background(sentinelColor)
+                    .testTag("anti_flash_host")
+            ) {
+                DarkMapAntiFlashOverlay(
+                    isMapLoaded = isMapLoaded,
+                    isDark = isDark
+                )
+            }
         }
+        composeRule.waitForIdle()
 
-        // Dark mode, map initializing -> Overlay ACTIVE (obscures bright flash)
-        assertTrue(
-            "Anti-flash overlay must be visible in dark mode before map has loaded",
-            shouldShowOverlay(isDark = true, isMapLoaded = false)
+        // 1. Dark mode, map initializing -> overlay active (#121212 obscures red sentinel)
+        val darkLoadingBmp = composeRule.onNodeWithTag("anti_flash_host").captureToImage().asAndroidBitmap()
+        assertEquals(
+            DarkMapStyle.DARK_MAP_BACKGROUND_COLOR.toArgb(),
+            darkLoadingBmp.getPixel(darkLoadingBmp.width / 2, darkLoadingBmp.height / 2)
         )
 
-        // Dark mode, map loaded -> Overlay INACTIVE (reveals styled dark map)
-        assertFalse(
-            "Anti-flash overlay must be hidden once map has finished loading",
-            shouldShowOverlay(isDark = true, isMapLoaded = true)
+        // 2. Dark mode, map loaded -> overlay removed (underlying sentinel visible)
+        composeRule.runOnUiThread { isMapLoaded = true }
+        composeRule.waitForIdle()
+        val darkLoadedBmp = composeRule.onNodeWithTag("anti_flash_host").captureToImage().asAndroidBitmap()
+        assertEquals(
+            sentinelColor.toArgb(),
+            darkLoadedBmp.getPixel(darkLoadedBmp.width / 2, darkLoadedBmp.height / 2)
         )
 
-        // Light mode, map initializing -> Overlay INACTIVE (never masks light mode tiles)
-        assertFalse(
-            "Anti-flash overlay must never be shown in light mode during initialization",
-            shouldShowOverlay(isDark = false, isMapLoaded = false)
-        )
-
-        // Light mode, map loaded -> Overlay INACTIVE
-        assertFalse(
-            "Anti-flash overlay must never be shown in light mode after loading",
-            shouldShowOverlay(isDark = false, isMapLoaded = true)
+        // 3. Light mode, map initializing -> overlay never masks light mode tiles
+        composeRule.runOnUiThread {
+            isDark = false
+            isMapLoaded = false
+        }
+        composeRule.waitForIdle()
+        val lightLoadingBmp = composeRule.onNodeWithTag("anti_flash_host").captureToImage().asAndroidBitmap()
+        assertEquals(
+            sentinelColor.toArgb(),
+            lightLoadingBmp.getPixel(lightLoadingBmp.width / 2, lightLoadingBmp.height / 2)
         )
     }
 
     @Test
-    fun testStaticAuditOverlayPresentInAllTargetMapComponents() {
-        // TST-MAP-023.1: Verify target map surfaces exist and DarkMapAntiFlashOverlay composable exists
-        val overlayClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.DarkMapStyleKt")
-        assertTrue(
-            "DarkMapStyleKt must declare DarkMapAntiFlashOverlay composable",
-            overlayClass.declaredMethods.any { it.name.startsWith("DarkMapAntiFlashOverlay") }
-        )
+    @Tst("TST-UI-2824.2")
+    fun testDarkMapStyle_andPathPreviewMapUseDarkCanvasInDarkTheme() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        DarkMapStyle.clearCache()
 
-        val targetClasses = listOf(
-            "com.atrainingtracker.trainingtracker.ui.map.PathPreviewMapKt",
-            "com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodSummaryCardKt",
-            "com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterComponentsKt",
-            "com.atrainingtracker.trainingtracker.ui.clusters.ManualClusterScreenKt",
-            "com.atrainingtracker.trainingtracker.ui.components.workoutlaps.LapEditBottomSheetKt",
-            "com.atrainingtracker.trainingtracker.ui.knownlocations.EditKnownLocationDialogKt"
-        )
-        for (className in targetClasses) {
-            val clazz = Class.forName(className)
-            assertNotNull("Map component class must exist: $className", clazz)
+        val darkProps = DarkMapStyle.resolveMapProperties(isDark = true, context = context)
+        assertEquals(MapType.NORMAL, darkProps.mapType)
+        assertNotNull("Dark mode must resolve MapStyleOptions from R.raw.map_style_dark", darkProps.mapStyleOptions)
+
+        val lightProps = DarkMapStyle.resolveMapProperties(isDark = false, context = context)
+        assertEquals(MapType.TERRAIN, lightProps.mapType)
+        assertNull(lightProps.mapStyleOptions)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, amoled = false, setWindowColors = false) {
+                CompositionLocalProvider(LocalInspectionMode provides true) {
+                    PathPreviewMap(
+                        modifier = Modifier
+                            .size(120.dp)
+                            .testTag("dark_preview_map")
+                    )
+                }
+            }
         }
+        composeRule.waitForIdle()
+        val previewBmp = composeRule.onNodeWithTag("dark_preview_map").captureToImage().asAndroidBitmap()
+        // Sample off the 4-step inspection grid lines (at 0.25/0.50/0.75) to assert DarkMapCanvas background
+        assertEquals(
+            DarkMapStyle.DARK_MAP_BACKGROUND_COLOR.toArgb(),
+            previewBmp.getPixel(4, 4)
+        )
     }
 }

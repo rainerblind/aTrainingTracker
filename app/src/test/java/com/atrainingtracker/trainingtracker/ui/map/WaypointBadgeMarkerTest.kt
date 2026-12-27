@@ -18,25 +18,36 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.routes.WaypointType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Automated unit and contract tests verifying category color mapping, Maki icon resource linkage,
- * high-contrast badge marker generation, and 22 dp marker size scaling for waypoints
- * (REQ-MAP-033, TST-MAP-035, ATT-2461; REQ-MAP-037, TST-MAP-039 / ATT-2628).
+ * Behavioral unit and Robolectric bitmap tests verifying category color mapping, Maki icon
+ * resource linkage, 22.dp marker size scaling, and pixel-level waypoint badge generation
+ * ([createWaypointBadgeBitmap], [createWaypointBadgeMarker])
+ * (REQ-MAP-033, TST-MAP-035, ATT-2461; REQ-MAP-037, TST-MAP-039 / ATT-2628; REQ-UI-2824.2).
  */
-// Linked test specs: TST-PRO-081
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class)
 class WaypointBadgeMarkerTest {
 
     @Test
+    @Tst("TST-UI-2824.2")
     fun testResolveWaypointCategoryColor_allTypesCoveredWithDistinctVibrantColors() {
-        @Suppress("DEPRECATION")
-        for (type in WaypointType.values()) {
+        for (type in WaypointType.entries) {
             val color = resolveWaypointCategoryColor(type)
             assertNotEquals("Color for $type must not be 0", 0, color)
         }
@@ -56,22 +67,38 @@ class WaypointBadgeMarkerTest {
     }
 
     @Test
+    @Tst("TST-UI-2824.2")
     fun testWaypointType_allTypesHaveValidIconResource() {
-        @Suppress("DEPRECATION")
-        for (type in WaypointType.values()) {
+        for (type in WaypointType.entries) {
             assertTrue("WaypointType $type must define a positive iconResId", type.iconResId > 0)
         }
     }
 
     @Test
+    @Tst("TST-UI-2824.2")
     fun testMapUtils_defaultMarkerSizeConstant_is22Dp() {
         assertEquals("DEFAULT_WAYPOINT_MARKER_SIZE_DP must be 22", 22, DEFAULT_WAYPOINT_MARKER_SIZE_DP)
     }
 
     @Test
-    fun testMapUtils_createWaypointBadgeMarkerContract() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapUtilsKt")
-        val methods = clazz.declaredMethods.filter { it.name.startsWith("createWaypointBadgeMarker") }
-        assertTrue("createWaypointBadgeMarker method must exist", methods.isNotEmpty())
+    @Tst("TST-UI-2824.2")
+    fun testMapUtils_createWaypointBadgeBitmap_renders22DpSquareBadgesForAllTypes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val density = context.resources.displayMetrics.density
+        val expectedSizePx = (DEFAULT_WAYPOINT_MARKER_SIZE_DP * density).toInt().coerceAtLeast(1)
+
+        for (type in WaypointType.entries) {
+            val bitmap = createWaypointBadgeBitmap(context, type, DEFAULT_WAYPOINT_MARKER_SIZE_DP)
+            assertEquals("Bitmap width for $type must match 22dp*density", expectedSizePx, bitmap.width)
+            assertEquals("Bitmap height for $type must match 22dp*density", expectedSizePx, bitmap.height)
+
+            val centerAlpha = android.graphics.Color.alpha(bitmap.getPixel(bitmap.width / 2, bitmap.height / 2))
+            assertTrue("Center pixel for $type badge must be painted (alpha=$centerAlpha)", centerAlpha > 0)
+            bitmap.recycle()
+
+            // Safe descriptor wrapper handles uninitialized BitmapDescriptorFactory cleanly without throwing
+            val marker = createWaypointBadgeMarker(context, type, DEFAULT_WAYPOINT_MARKER_SIZE_DP)
+            assertNull("Uninitialized BitmapDescriptorFactory returns null safely for $type", marker)
+        }
     }
 }
