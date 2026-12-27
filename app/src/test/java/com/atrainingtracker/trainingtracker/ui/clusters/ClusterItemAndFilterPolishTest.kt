@@ -90,12 +90,11 @@ class ClusterItemAndFilterPolishTest {
             totalDistanceMeters = 75000.0
         )
         val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
-            every { getSportName(1L) } returns "Road Bike"
-            every { getBSportType(1L) } returns BSportType.BIKE
-            every { getLinkedEquipment(1L) } returns listOf("Canyon Endurace")
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to ClusterSportMetadata("Road Bike", BSportType.BIKE, listOf("Canyon Endurace")))
+            )
+            every { clusterLocationNames } returns MutableStateFlow(mapOf(10L to ("Home" to "Office")))
             every { clusterStats } returns MutableStateFlow(mapOf(10L to stats))
-            every { getLocationName(48.10, 11.50) } returns "Home"
-            every { getLocationName(48.15, 11.60) } returns "Office"
         }
 
         composeTestRule.setContent {
@@ -126,11 +125,11 @@ class ClusterItemAndFilterPolishTest {
             hitCount = 3
         )
         val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
-            every { getSportName(1L) } returns "Road Bike"
-            every { getBSportType(1L) } returns BSportType.BIKE
-            every { getLinkedEquipment(1L) } returns emptyList()
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to ClusterSportMetadata("Road Bike", BSportType.BIKE, emptyList()))
+            )
+            every { clusterLocationNames } returns MutableStateFlow(mapOf(11L to ("Home" to "Home")))
             every { clusterStats } returns MutableStateFlow(emptyMap())
-            every { getLocationName(48.10, 11.50) } returns "Home"
         }
 
         composeTestRule.setContent {

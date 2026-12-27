@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
@@ -71,12 +72,22 @@ fun AntMissingAdapterDialog(
         },
         confirmButton = {
             Button(onClick = onViewStatus) {
-                Text(text = stringResource(id = R.string.ant_dialog_view_status))
+                Text(
+                    text = stringResource(id = R.string.ant_dialog_view_status),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = stringResource(id = R.string.ant_dialog_dismiss))
+                Text(
+                    text = stringResource(id = R.string.ant_dialog_dismiss),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         },
         shape = AlertDialogDefaults.shape,
@@ -124,12 +135,22 @@ fun AntMissingDependencyDialog(
         },
         confirmButton = {
             Button(onClick = onGoToStore) {
-                Text(text = stringResource(id = R.string.go_to_store))
+                Text(
+                    text = stringResource(id = R.string.go_to_store),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = stringResource(id = R.string.cancel))
+                Text(
+                    text = stringResource(id = R.string.cancel),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         },
         shape = AlertDialogDefaults.shape,

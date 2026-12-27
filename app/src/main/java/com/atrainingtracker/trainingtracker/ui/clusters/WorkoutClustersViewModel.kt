@@ -41,6 +41,8 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataWithTrack
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -48,10 +50,13 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapsho
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.toMapTrack
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -65,37 +70,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * Encapsulates the UI state for the cluster detail map (ATT-359).
- * Pre-calculating this in the background prevents main-thread jank.
- */
-data class ClusterMapState(
-    val tracks: List<MapTrack> = emptyList(),
-    val heatmapPaths: List<List<LatLng>> = emptyList(),
-    val memberMarkers: List<ClusterPeakMarker> = emptyList(),
-    val isLoading: Boolean = false
-)
+private val DEFAULT_CLUSTER_FILTER_CRITERIA = ClusterFilterCriteria(minHitCount = 5)
 
-/**
- * Manages the UI state and background processing for the Favorite Tracks (Workout Clusters) hub.
- *
- * This ViewModel orchestrates the discovery and organization of recurring route families.
- * It features a selection-driven loading model that pre-calculates exhaustive map data
- * (Tracks, Heatmaps, Markers) in the background to ensure a fluid user experience.
- *
- * Architectural Role: Presentation layer for recurring spatial patterns.
- */
 /**
  * Manages the UI state and background processing for the Favorite Tracks (Workout Clusters) hub.
  *
@@ -108,7 +100,8 @@ data class ClusterMapState(
  */
 class WorkoutClustersViewModel @JvmOverloads constructor(
     application: Application,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : BaseMappableListViewModel<WorkoutCluster, ClusterSortOrder>(
     application = application,
     initialSortOrder = ClusterSortOrder.RECORDINGS,
@@ -121,23 +114,81 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     private val discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(application)
     private val preferenceManager = MyPreferenceManager.getInstance(application)
     private val knownLocationsRepo = KnownLocationsRepository.getInstance(application)
+    private val tuningPreferencesDataStore = TuningPreferencesDataStore.getInstance(application)
 
     val allClusters: StateFlow<List<WorkoutCluster>> = repository.allClusters
     val knownLocations: StateFlow<List<KnownLocationItem>> = knownLocationsRepo.locationsFlow
     val currentLocation: StateFlow<LatLng?> = banalRepository.currentLocation
 
-    val linkedEquipmentBySport: StateFlow<Map<Long, Set<String>>> = allClusters
-        .map { clusters ->
-            val sportIds = clusters.map { it.probableSportId }.toSet()
-            sportIds.associateWith { sportId ->
-                val sportName = repository.getSportName(sportId)
-                discoveryManager.getEquipmentNamesForSport(sportName)
-            }
+    private val _selectedCluster = MutableStateFlow<WorkoutCluster?>(null)
+    val selectedCluster: StateFlow<WorkoutCluster?> = _selectedCluster.asStateFlow()
+
+    val sportMetadataById: StateFlow<Map<Long, ClusterSportMetadata>> = combine(
+        allClusters,
+        _selectedCluster,
+        merge(flowOf(Unit), SportTypesRepository.sportTypesChanged)
+    ) { clusters, selected, _ ->
+        val sportIds = buildSet {
+            clusters.forEach { add(it.probableSportId) }
+            selected?.let { add(it.probableSportId) }
         }
+        sportIds.associateWith { sportId ->
+            val sportName = repository.getSportName(sportId)
+            val bSportType = repository.getBSportType(sportId)
+            val linkedEquipment = discoveryManager.getEquipmentNamesForSport(sportName).sorted()
+            ClusterSportMetadata(
+                sportName = sportName,
+                bSportType = bSportType,
+                linkedEquipment = linkedEquipment
+            )
+        }
+    }
         .flowOn(ioDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
+            initialValue = emptyMap()
+        )
+
+    val linkedEquipmentBySport: StateFlow<Map<Long, Set<String>>> = sportMetadataById
+        .map { metadata -> metadata.mapValues { it.value.linkedEquipment.toSet() } }
+        .flowOn(ioDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap()
+        )
+
+    val clusterLocationNames: StateFlow<Map<Long, Pair<String?, String?>>> = combine(
+        allClusters,
+        _selectedCluster,
+        knownLocations
+    ) { clusters, selected, locations ->
+        if (locations.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap {
+                clusters.forEach { cluster ->
+                    put(
+                        cluster.id,
+                        resolveLocationNameFromKnownLocations(cluster.startLat, cluster.startLng, locations) to
+                            resolveLocationNameFromKnownLocations(cluster.endLat, cluster.endLng, locations)
+                    )
+                }
+                if (selected != null && !containsKey(selected.id)) {
+                    put(
+                        selected.id,
+                        resolveLocationNameFromKnownLocations(selected.startLat, selected.startLng, locations) to
+                            resolveLocationNameFromKnownLocations(selected.endLat, selected.endLng, locations)
+                    )
+                }
+            }
+        }
+    }
+        .flowOn(ioDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyMap()
         )
 
@@ -150,15 +201,13 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     val unclusteredWorkouts: StateFlow<List<WorkoutData>> = _unclusteredWorkouts.asStateFlow()
 
     private var selectionJob: Job? = null
+    private var selectionGeneration: Long = 0L
 
     private val _linkedRoute = MutableStateFlow<RouteWithPath?>(null)
     val linkedRoute: StateFlow<RouteWithPath?> = _linkedRoute.asStateFlow()
 
     private val _mapState = MutableStateFlow(ClusterMapState())
     val mapState: StateFlow<ClusterMapState> = _mapState.asStateFlow()
-
-    private val _selectedCluster = MutableStateFlow<WorkoutCluster?>(null)
-    val selectedCluster: StateFlow<WorkoutCluster?> = _selectedCluster.asStateFlow()
 
     val clusterStats: StateFlow<Map<Long, WorkoutClusterStats>> = repository.clusterStats
 
@@ -180,8 +229,15 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ClusterMarkerType.entries.toSet())
 
-    private val _filterCriteria = MutableStateFlow(ClusterFilterCriteria(minHitCount = 5))
+    private val _filterCriteria = MutableStateFlow(DEFAULT_CLUSTER_FILTER_CRITERIA)
     val filterCriteria: StateFlow<ClusterFilterCriteria> = _filterCriteria.asStateFlow()
+
+    private val filterPersistMutex = Mutex()
+    private val unackedFilterWrites = ArrayDeque<ClusterFilterCriteria>()
+    private var hasReceivedInitialFilter = false
+    private var hasLocalFilterEdit = false
+    private var inFlightFilterWrites = 0
+    private var lastObservedPersistedFilter: ClusterFilterCriteria? = null
 
     // --- SPLIT CLUSTER STATE (REQ-SET-096, ATT-5900) ---
     private val _splitCorridorThreshold = MutableStateFlow(500.0)
@@ -259,29 +315,97 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     }
 
 
-    val availableEquipment: StateFlow<List<String>> = allClusters
-        .map { clusters ->
-            clusters.flatMap { cluster ->
-                getLinkedEquipment(cluster.probableSportId)
-            }.distinct().sorted()
+    val availableEquipment: StateFlow<List<String>> = sportMetadataById
+        .map { metadata ->
+            metadata.values.flatMap { it.linkedEquipment }.distinct().sorted()
         }
+        .flowOn(ioDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
+    @Suppress("TooGenericExceptionCaught")
     fun setFilterCriteria(criteria: ClusterFilterCriteria) {
+        hasLocalFilterEdit = true
         _filterCriteria.value = criteria
+        val expectedLatestPersisted = unackedFilterWrites.lastOrNull() ?: lastObservedPersistedFilter
+        if (expectedLatestPersisted != criteria) {
+            unackedFilterWrites.addLast(criteria)
+        }
+        inFlightFilterWrites++
+        viewModelScope.launch {
+            try {
+                filterPersistMutex.withLock {
+                    withContext(ioDispatcher) {
+                        preferenceManager.setClusterFilterCriteria(criteria)
+                    }
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { android.util.Log.w("WorkoutClustersVM", "Failed to persist cluster filter criteria", e) }
+            } finally {
+                inFlightFilterWrites = (inFlightFilterWrites - 1).coerceAtLeast(0)
+            }
+        }
     }
 
     fun clearFilterCriteria() {
-        _filterCriteria.value = ClusterFilterCriteria()
+        setFilterCriteria(ClusterFilterCriteria())
     }
 
     fun updateFilterCriteria(transform: (ClusterFilterCriteria) -> ClusterFilterCriteria) {
         val newCriteria = transform(filterCriteria.value)
         setFilterCriteria(newCriteria)
+    }
+
+    private fun observeFilterCriteria() {
+        viewModelScope.launch {
+            preferenceManager.clusterFilterCriteriaFlow
+                .distinctUntilChanged()
+                .collect { persisted ->
+                    lastObservedPersistedFilter = persisted
+                    if (!hasReceivedInitialFilter) {
+                        hasReceivedInitialFilter = true
+                        if (!hasLocalFilterEdit && persisted.isNotEmpty) {
+                            _filterCriteria.value = persisted
+                        }
+                        return@collect
+                    }
+                    val matchedIdx = unackedFilterWrites.indexOfFirst { it == persisted }
+                    if (matchedIdx >= 0) {
+                        repeat(matchedIdx + 1) { unackedFilterWrites.removeFirst() }
+                        return@collect
+                    }
+                    if (inFlightFilterWrites == 0) {
+                        unackedFilterWrites.clear()
+                        _filterCriteria.value = if (persisted.isEmpty) DEFAULT_CLUSTER_FILTER_CRITERIA else persisted
+                    }
+                }
+        }
+        viewModelScope.launch {
+            preferenceManager.clusterFilterResetEvents.collect {
+                unackedFilterWrites.clear()
+                hasLocalFilterEdit = false
+                lastObservedPersistedFilter = ClusterFilterCriteria()
+                _filterCriteria.value = DEFAULT_CLUSTER_FILTER_CRITERIA
+            }
+        }
+    }
+
+    private fun observeTuningPreferences() {
+        viewModelScope.launch {
+            tuningPreferencesDataStore.tuningConfigFlow.collect { config ->
+                endpointTolerance = config.clusterTolEndpoints
+                apexTolerance = config.clusterTolApex
+                distanceTolerance = config.clusterTolDistance
+                altitudePositionTolerance = config.clusterTolAltitudePos
+                useSportTypeForClustering = config.clusterUseSportType
+                useAltitudePosForClustering = config.clusterUseAltitudePos
+                clusterScoreThreshold = config.clusterScoreThreshold
+            }
+        }
     }
 
     fun toggleMarkerType(type: ClusterMarkerType) {
@@ -403,7 +527,7 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
         }
         val peekedWorkout = _peekedWorkoutDataWithTrack.value?.workoutData
         if (peekedWorkout != null && peekedWorkout.id in affectedSet) {
-            val updatedWorkout = runCatching {
+            val updatedWorkout = runCatchingCancellable {
                 WorkoutRepository.getInstance(getApplication())
                     .allWorkouts.value
                     .find { it.id == peekedWorkout.id }
@@ -426,29 +550,50 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     }
 
     suspend fun saveTuningParameters() {
-        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
-            .getInstance(getApplication())
-            .updateClusterTuning(
-                endpointTol = endpointTolerance,
-                apexTol = apexTolerance,
-                distTol = distanceTolerance,
-                altPosTol = altitudePositionTolerance,
-                useSport = useSportTypeForClustering,
-                useAlt = useAltitudePosForClustering,
-                scoreThreshold = clusterScoreThreshold
-            )
+        tuningPreferencesDataStore.updateClusterTuning(
+            endpointTol = endpointTolerance,
+            apexTol = apexTolerance,
+            distTol = distanceTolerance,
+            altPosTol = altitudePositionTolerance,
+            useSport = useSportTypeForClustering,
+            useAlt = useAltitudePosForClustering,
+            scoreThreshold = clusterScoreThreshold
+        )
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun recalculateClusters() {
-        viewModelScope.launch {
-            _isRecalculating.value = true
-            
-            saveTuningParameters()
-
-            repository.recalculateClustersWithProgress()
-            
+        if (!_isRecalculating.compareAndSet(false, true)) return
+        var started = false
+        val job = try {
+            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                started = true
+                var succeeded = false
+                try {
+                    saveTuningParameters()
+                    repository.recalculateClustersWithProgress()
+                    succeeded = true
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    runCatching { android.util.Log.w("WorkoutClustersVM", "Failed to recalculate clusters", e) }
+                } finally {
+                    _isRecalculating.value = false
+                }
+                if (succeeded) {
+                    _recalculationFinished.emit(Unit)
+                }
+            }
+        } catch (t: Throwable) {
             _isRecalculating.value = false
-            _recalculationFinished.emit(Unit)
+            throw t
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                _isRecalculating.value = false
+            }
+        }
+        if (!started && job.isCompleted) {
+            _isRecalculating.value = false
         }
     }
 
@@ -467,44 +612,32 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun selectCluster(cluster: WorkoutCluster?) {
+        val generation = ++selectionGeneration
         selectionJob?.cancel()
         _selectedCluster.value = cluster
 
         if (cluster != null) {
             selectionJob = viewModelScope.launch {
                 _mapState.update { it.copy(isLoading = true) }
-                val workouts = repository.getWorkoutsForCluster(cluster.id)
-                _clusterWorkouts.value = workouts
-                ensureActive()
+                try {
+                    val workouts = repository.getWorkoutsForCluster(cluster.id)
+                    _clusterWorkouts.value = workouts
+                    ensureActive()
 
-                val route = routesRepository.getRouteByClusterId(cluster.id)
-                _linkedRoute.value = route
-                
-                // --- ATT-359: Background Map Processing ---
-                withContext(Dispatchers.Default) {
-                    val tracks = workouts.map { 
-                        ensureActive()
-                        it.toMapTrack().copy(isVisible = true) 
+                    _linkedRoute.value = routesRepository.getRouteByClusterId(cluster.id)
+                    val nextMapState = buildClusterMapState(workouts)
+                    if (selectionGeneration == generation) {
+                        _mapState.value = nextMapState
                     }
-                    val heatmapPaths = workouts.mapNotNull { 
-                        ensureActive()
-                        if (it.mapPolyline.isNotEmpty()) PolyUtil.decode(it.mapPolyline) else null 
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    runCatching { android.util.Log.w("WorkoutClustersVM", "Failed to load cluster ${cluster.id}", e) }
+                } finally {
+                    if (selectionGeneration == generation) {
+                        _mapState.update { it.copy(isLoading = false) }
                     }
-
-                    // Pre-calculate markers to avoid UI jank (SCRUM-199)
-                    val application = getApplication<Application>()
-                    val markers = workouts.flatMap { w ->
-                        ensureActive()
-                        buildWorkoutPeakMarkers(application, w)
-                    }
-
-                    _mapState.value = ClusterMapState(
-                        tracks = tracks,
-                        heatmapPaths = heatmapPaths,
-                        memberMarkers = markers,
-                        isLoading = false
-                    )
                 }
             }
         } else {
@@ -514,6 +647,28 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
             clearPeekSelection()
         }
     }
+
+    private suspend fun buildClusterMapState(workouts: List<WorkoutData>): ClusterMapState =
+        withContext(defaultDispatcher) {
+            val tracks = workouts.map {
+                ensureActive()
+                it.toMapTrack().copy(isVisible = true)
+            }
+            val heatmapPaths = workouts.mapNotNull {
+                ensureActive()
+                if (it.mapPolyline.isEmpty()) null else try {
+                    PolyUtil.decode(it.mapPolyline)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val application = getApplication<Application>()
+            val markers = workouts.flatMap { w ->
+                ensureActive()
+                buildWorkoutPeakMarkers(application, w)
+            }
+            ClusterMapState(tracks = tracks, heatmapPaths = heatmapPaths, memberMarkers = markers, isLoading = false)
+        }
 
     // --- PEEK / BOTTOM SHEET STATE (SCRUM-196) ---
     private var peekJob: Job? = null
@@ -596,6 +751,14 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     }
 
     /**
+     * Asynchronously scores merge candidates for [source] off the Main thread (`REQ-STB-057.2`).
+     */
+    suspend fun loadCandidateClustersForCluster(source: WorkoutCluster): List<Pair<WorkoutCluster, Double>> =
+        withContext(ioDispatcher) {
+            getCandidateClustersForCluster(source)
+        }
+
+    /**
      * Merges source cluster into target cluster in background coroutine (ATT-5666 / REQ-SET-089.4).
      */
     fun mergeClusters(source: WorkoutCluster, target: WorkoutCluster) {
@@ -613,11 +776,19 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
         return repository.getCandidateClustersForWorkout(workout)
     }
 
+    /**
+     * Asynchronously scores move/assignment candidates for [workout] off the Main thread (`REQ-STB-057.2`).
+     */
+    suspend fun loadCandidateClustersForWorkout(workout: WorkoutData): List<Pair<WorkoutCluster, Double>> =
+        withContext(ioDispatcher) {
+            getCandidateClustersForWorkout(workout)
+        }
+
     fun moveWorkout(workout: WorkoutData, newClusterId: Long) {
         val currentClusterId = workout.clusterId
         if (currentClusterId == newClusterId) return
 
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             val engine = WorkoutClusterEngine.getInstance(getApplication())
             if (repository.hasSpatialFingerprint(workout)) {
                 engine.moveWorkoutToCluster(getApplication(), workout.id, currentClusterId, newClusterId)
@@ -647,7 +818,7 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
      * Unassigns a workout from its current favorite route and refreshes cluster state (ATT-7754 / REQ-SET-059).
      */
     fun unassignWorkout(workout: WorkoutData) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             val job = WorkoutRepository.getInstance(getApplication()).unassignClusterFromWorkout(workout.id)
             job.join()
             repository.refreshClusters()
@@ -664,7 +835,7 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
      * (ATT-7754 / REQ-SET-059).
      */
     fun createNewClusterFromWorkout(workout: WorkoutData) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             WorkoutClusterEngine.getInstance(getApplication())
                 .createNewClusterFromWorkout(getApplication(), workout.toClusterWorkoutSnapshot())
             repository.refreshClusters()
@@ -735,30 +906,39 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Resolves the recognized location name for given coordinates (REQ-UI-493.2, ATT-5846).
+     * Resolves the recognized location name for given coordinates from in-memory [knownLocations]
+     * without executing SQLite queries on the caller thread (`REQ-UI-493.2`, `REQ-STB-057.2`).
      */
-    fun getLocationName(lat: Double, lng: Double): String? {
-        return try {
-            val loc = knownLocationsRepo.getMyLocation(LatLng(lat, lng))
-            loc?.name
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun getLocationName(lat: Double, lng: Double): String? =
+        resolveLocationNameFromKnownLocations(lat, lng, knownLocations.value)
 
-    // --- SPLIT CLUSTER ACTIONS (REQ-SET-096, ATT-5900, REQ-UI-505) ---
+    // --- SPLIT CLUSTER ACTIONS (REQ-SET-096, ATT-5900, REQ-UI-505, REQ-STB-057.4) ---
     private var corridorJob: Job? = null
+    private var splitLoadJob: Job? = null
     private var splitTargetCluster: WorkoutCluster? = null
     private var splitWorkouts: List<WorkoutData>? = null
 
     fun openSplitPreview(cluster: WorkoutCluster? = null) {
+        splitLoadJob?.cancel()
+        splitLoadJob = null
+        corridorJob?.cancel()
+        corridorJob = null
         _isSplitPreviewActive.value = true
         if (cluster != null) {
             splitTargetCluster = cluster
-            viewModelScope.launch {
-                val workouts = repository.getWorkoutsForCluster(cluster.id)
-                splitWorkouts = workouts
+            if (_selectedCluster.value?.id == cluster.id && _clusterWorkouts.value.isNotEmpty()) {
+                splitWorkouts = _clusterWorkouts.value
                 recalculateSplitCorridors()
+            } else {
+                splitLoadJob = viewModelScope.launch(ioDispatcher) {
+                    val workouts = repository.getWorkoutsForCluster(cluster.id)
+                    ensureActive()
+                    if (!_isSplitPreviewActive.value || splitTargetCluster?.id != cluster.id) {
+                        return@launch
+                    }
+                    splitWorkouts = workouts
+                    recalculateSplitCorridors()
+                }
             }
         } else {
             recalculateSplitCorridors()
@@ -766,7 +946,10 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     }
 
     fun closeSplitPreview() {
+        splitLoadJob?.cancel()
+        splitLoadJob = null
         corridorJob?.cancel()
+        corridorJob = null
         _isSplitPreviewActive.value = false
         _detectedVariants.value = emptyList()
         splitTargetCluster = null
@@ -783,14 +966,17 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
         val cluster = splitTargetCluster ?: _selectedCluster.value ?: return
         val threshold = _splitCorridorThreshold.value
 
-        corridorJob = viewModelScope.launch(Dispatchers.Default) {
+        corridorJob = viewModelScope.launch(defaultDispatcher) {
             val workouts = splitWorkouts ?: _clusterWorkouts.value
             val variants = WorkoutClusterCorridorDetector.detectCorridors(
                 workouts = workouts,
                 baseClusterName = cluster.name,
                 corridorThresholdMeters = threshold
             )
-            _detectedVariants.value = variants
+            ensureActive()
+            if (_isSplitPreviewActive.value) {
+                _detectedVariants.value = variants
+            }
         }
     }
 
@@ -825,49 +1011,7 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     init {
         refresh()
         observeClusterMutations()
-    }
-}
-
-private fun buildWorkoutPeakMarkers(
-    application: Application,
-    w: WorkoutData
-): List<ClusterPeakMarker> = buildList {
-    w.startLatLng?.let {
-        add(
-            ClusterPeakMarker(
-                w.id, it, R.drawable.control_start,
-                application.getString(R.string.start), ClusterMarkerType.START
-            )
-        )
-    }
-    w.endLatLng?.let {
-        add(
-            ClusterPeakMarker(
-                w.id, it, R.drawable.control_stop,
-                application.getString(R.string.end), ClusterMarkerType.END
-            )
-        )
-    }
-    w.maxDisplacementLatLng?.let {
-        val apexTitle = application.getString(
-            if (w.isPointToPoint) R.string.route_apex else R.string.max_line_distance
-        )
-        add(ClusterPeakMarker(w.id, it, R.drawable.ic_distance, apexTitle, ClusterMarkerType.DISTANCE))
-    }
-    w.minAltitudeLatLng?.let {
-        add(
-            ClusterPeakMarker(
-                w.id, it, R.drawable.ic_altitude_min,
-                application.getString(R.string.marker_min_altitude), ClusterMarkerType.ALTITUDE_MIN
-            )
-        )
-    }
-    w.maxAltitudeLatLng?.let {
-        add(
-            ClusterPeakMarker(
-                w.id, it, R.drawable.ic_altitude_max,
-                application.getString(R.string.marker_max_altitude), ClusterMarkerType.ALTITUDE_MAX
-            )
-        )
+        observeFilterCriteria()
+        observeTuningPreferences()
     }
 }

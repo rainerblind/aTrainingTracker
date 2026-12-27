@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator
@@ -133,7 +134,8 @@ fun DeleteLapConfirmationDialog(
                             SegmentedButton(
                                 selected = mergeDirection == MergeDirection.PREVIOUS,
                                 onClick = { mergeDirection = MergeDirection.PREVIOUS },
-                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                icon = {}
                             ) {
                                 Text(
                                     text = stringResource(
@@ -141,13 +143,17 @@ fun DeleteLapConfirmationDialog(
                                         currentLapNr - 1L,
                                         currentLapNr
                                     ),
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             SegmentedButton(
                                 selected = mergeDirection == MergeDirection.NEXT,
                                 onClick = { mergeDirection = MergeDirection.NEXT },
-                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                icon = {}
                             ) {
                                 Text(
                                     text = stringResource(
@@ -155,7 +161,10 @@ fun DeleteLapConfirmationDialog(
                                         currentLapNr,
                                         currentLapNr + 1L
                                     ),
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -250,7 +259,12 @@ fun DeleteLapConfirmationDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
+                Text(
+                    text = stringResource(R.string.cancel),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     )

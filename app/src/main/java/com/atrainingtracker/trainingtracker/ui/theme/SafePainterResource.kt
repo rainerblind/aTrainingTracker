@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
@@ -51,7 +52,8 @@ fun safePainterResource(
     fallback: ImageVector? = null
 ): Painter {
     val context = LocalContext.current
-    val drawable = remember(id, context) {
+    val configuration = LocalConfiguration.current
+    val drawable = remember(id, context, configuration) {
         if (id <= 0) null
         else {
             try {

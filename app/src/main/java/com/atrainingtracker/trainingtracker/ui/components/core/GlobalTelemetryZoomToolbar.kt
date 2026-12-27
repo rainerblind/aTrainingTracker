@@ -19,12 +19,16 @@
 package com.atrainingtracker.trainingtracker.ui.components.core
 
 import android.content.res.Configuration
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,9 +62,10 @@ import java.util.Locale
  */
 object GlobalTelemetryZoomToolbarDefaults {
     /**
-     * Standard vertical height allocated to the sticky global zoom toolbar.
+     * Standard vertical height allocated to the sticky global zoom toolbar
+     * (`>= 48.dp` WCAG touch target, `REQ-UI-2820.4`).
      */
-    val TOOLBAR_HEIGHT: Dp = 36.dp
+    val TOOLBAR_HEIGHT: Dp = 48.dp
 }
 
 /**
@@ -101,7 +106,7 @@ fun GlobalTelemetryZoomToolbar(
         modifier = (if (isLandscape) {
             modifier
                 .wrapContentSize()
-                .height(28.dp)
+                .height(GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT)
         } else {
             modifier
                 .fillMaxWidth()
@@ -135,7 +140,7 @@ fun GlobalTelemetryZoomToolbar(
                     onZoomChanged(newZoom, newStart)
                 },
                 enabled = canZoomOut,
-                modifier = Modifier.size(if (isLandscape) 24.dp else 28.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Remove,
@@ -159,7 +164,7 @@ fun GlobalTelemetryZoomToolbar(
                     onZoomChanged(newZoom, newStart)
                 },
                 enabled = canZoomIn,
-                modifier = Modifier.size(if (isLandscape) 24.dp else 28.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
@@ -173,7 +178,7 @@ fun GlobalTelemetryZoomToolbar(
             if (onPanModeToggle != null) {
                 IconButton(
                     onClick = onPanModeToggle,
-                    modifier = Modifier.size(if (isLandscape) 24.dp else 28.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = if (isPanMode) Icons.Default.PanTool else Icons.Default.TouchApp,
@@ -184,32 +189,38 @@ fun GlobalTelemetryZoomToolbar(
                 }
             }
 
-            // Current Zoom Indicator / Reset Pill
+            // Current Zoom Indicator / Reset Pill (>= 48.dp accessible hit target wrapping compact pill)
             if (isZoomed) {
-                Surface(
-                    onClick = {
-                        onZoomChanged(1.0f, 0.0)
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = colorScheme.primaryContainer,
-                    modifier = Modifier.height(if (isLandscape) 20.dp else 24.dp)
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
+                        .clickable { onZoomChanged(1.0f, 0.0) }
+                        .testTag("global_telemetry_zoom_reset_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = if (isLandscape) 6.dp else 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colorScheme.primaryContainer,
+                        modifier = Modifier.height(if (isLandscape) 22.dp else 24.dp)
                     ) {
-                        Text(
-                            text = String.format(Locale.US, "%.1fx", zoomScale),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onPrimaryContainer
-                        )
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = stringResource(R.string.zoom_reset),
-                            modifier = Modifier.size(if (isLandscape) 12.dp else 14.dp),
-                            tint = colorScheme.onPrimaryContainer
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = if (isLandscape) 6.dp else 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%.1fx", zoomScale),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onPrimaryContainer
+                            )
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = stringResource(R.string.zoom_reset),
+                                modifier = Modifier.size(if (isLandscape) 12.dp else 14.dp),
+                                tint = colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }

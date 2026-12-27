@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -54,7 +55,7 @@ fun EmptyStatePlaceholder(
                 val painter = if (icon != null) {
                     androidx.compose.ui.graphics.vector.rememberVectorPainter(icon)
                 } else {
-                    androidx.compose.ui.res.painterResource(iconRes!!)
+                    safePainterResource(iconRes!!)
                 }
                 Icon(
                     painter = painter,

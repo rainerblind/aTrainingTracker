@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,14 +65,18 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +88,7 @@ import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.LightPrimary
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 
@@ -424,7 +430,7 @@ fun DrawerHeader() {
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = stringResource(id = R.string.TrainingTracker),
-                color = colorResource(id = R.color.my_blue),
+                color = LightPrimary,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -452,31 +458,16 @@ fun DrawerGroupView(
         }
     }
 
-    val headerColor = colorResource(id = R.color.color_primary)
+    val headerColor = MaterialTheme.colorScheme.primary
 
     Column {
         if (group.collapsible) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(id = group.titleRes),
-                    color = headerColor,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Icon(
-                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = headerColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            DrawerCollapsibleGroupHeader(
+                title = stringResource(id = group.titleRes),
+                isExpanded = isExpanded,
+                headerColor = headerColor,
+                onToggle = { isExpanded = !isExpanded }
+            )
         } else {
             Text(
                 text = stringResource(id = group.titleRes),
@@ -498,6 +489,48 @@ fun DrawerGroupView(
     }
 }
 
+@Composable
+private fun DrawerCollapsibleGroupHeader(
+    title: String,
+    isExpanded: Boolean,
+    headerColor: Color,
+    onToggle: () -> Unit
+) {
+    val stateDesc = stringResource(
+        id = if (isExpanded) {
+            R.string.accessibility_state_expanded
+        } else {
+            R.string.accessibility_state_collapsed
+        }
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                stateDescription = stateDesc
+            }
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            color = headerColor,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Icon(
+            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = null,
+            tint = headerColor,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
 /**
  * Single navigation item row configured for compact density (ATT-243: 40dp height).
  */
@@ -507,8 +540,8 @@ fun DrawerItemView(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val selectedColor = colorResource(id = R.color.color_primary)
-    val unselectedColor = colorResource(id = R.color.color_on_surface)
+    val selectedColor = MaterialTheme.colorScheme.primary
+    val unselectedColor = MaterialTheme.colorScheme.onSurface
     val contentColor = if (isSelected) selectedColor else unselectedColor
     val backgroundColor = if (isSelected) selectedColor.copy(alpha = 0.12f) else Color.Transparent
 
@@ -522,7 +555,8 @@ fun DrawerItemView(
         verticalAlignment = Alignment.CenterVertically
     ) {
         val context = LocalContext.current
-        val drawable = remember(item.iconRes, context) {
+        val configuration = LocalConfiguration.current
+        val drawable = remember(item.iconRes, context, configuration) {
             try {
                 if (item.iconRes != 0) {
                     ContextCompat.getDrawable(context, item.iconRes)

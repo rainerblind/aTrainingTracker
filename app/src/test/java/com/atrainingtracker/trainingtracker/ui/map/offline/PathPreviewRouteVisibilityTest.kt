@@ -636,6 +636,10 @@ class PathPreviewRouteVisibilityTest {
             )
         )
         return mockk(relaxed = true) {
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to com.atrainingtracker.trainingtracker.ui.clusters.ClusterSportMetadata("Road Bike", BSportType.BIKE, listOf("Canyon Aeroad")))
+            )
+            every { clusterLocationNames } returns MutableStateFlow(mapOf(1L to ("Monaco" to "Monaco")))
             every { getBSportType(any()) } returns BSportType.BIKE
             every { getSportName(any()) } returns "Road Bike"
             every { getLinkedEquipment(any()) } returns listOf("Canyon Aeroad")

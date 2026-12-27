@@ -98,6 +98,10 @@ class UnifiedCardSpacingUiTest {
             previewPaths = emptyList()
         )
         val mockClustersVm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to com.atrainingtracker.trainingtracker.ui.clusters.ClusterSportMetadata("Running", BSportType.RUN, emptyList()))
+            )
+            every { clusterLocationNames } returns MutableStateFlow(emptyMap())
             every { getBSportType(any()) } returns BSportType.RUN
             every { getSportName(any()) } returns "Running"
             every { getLinkedEquipment(any()) } returns emptyList()

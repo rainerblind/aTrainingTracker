@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +55,7 @@ import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.routes.ReturnNavigationState
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import java.util.Locale
 
 /**
@@ -112,7 +112,7 @@ fun RouteSelectionButton(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_route),
+                        painter = safePainterResource(id = R.drawable.ic_route),
                         contentDescription = null,
                         tint = TTColor.RouteSelected,
                         modifier = Modifier.size(20.dp)
@@ -169,7 +169,7 @@ fun RouteSelectionButton(
             if (activeRoute != null && onClearRoute != null) {
                 IconButton(
                     onClick = onClearRoute,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,

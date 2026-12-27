@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.138  
+**Version**: 1.0.140  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 66
+**Total Requirements**: 67
 **Total Requirements**: 52
 
 ---
@@ -673,6 +673,37 @@
   • *Given* diagnostic bundle creation or `FileProvider`/`startActivity` fails or cancels in `SensorDiagnosticShareSheet`, *When* the user taps Share, *Then* `isPackaging` always resets to `false`, a localized Toast in all 9 locales is shown for errors, and the sheet stays open for retry without crashing.
   • *Given* `WorkoutHeader` opens its overflow menu or `ManualClusterScreen`/`EditWorkoutClusterIdentityDialog` composes, *When* checking sidecar availability or loading sport types, *Then* zero disk/SQLite calls occur on the Main Thread, both complete on `Dispatchers.IO`, and callers hydrate their default sport selection upon load.
 - **Invariants**: `ATrainingTrackerApp.kt <= 1,280 / 1,500` LoC; `WorkoutHeader.kt <= 1,120 / 1,500` LoC; zero `android.net.Uri.encode` plain-JVM crashes (`§5.1`); `TranslationParityTest` `100%` PASS across all 9 locales; zero SQLite schema changes.
+
+---
+
+### REQ-STB-057: `ui/clusters/` Bounded Marker Descriptor Caching, Off-Main Metadata & Dialog Scoring, Loading/Split-Load Concurrency Safety & Reactive State Hydration (`ATT-10274`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-057`
+- **System Requirement(s)**: Derived (SW-only) — Hardens `ui/clusters/` map marker caching, off-main database metadata/dialog resolution, loading/split-load concurrency safety, and reactive tuning/filter/sport state hydration within existing `SYSREQ-TRK-009` boundaries without altering external sensors, RF protocols, HALs, permissions, foreground services, or SQLite schemas.
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `ClusterData.kt`, `WorkoutClustersViewModel.kt`, `MyPreferenceManager.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `WorkoutClusterComponents.kt`, `WorkoutClustersScreen.kt`, `WorkoutClusterSplitSheet.kt`, `ManualClusterScreen.kt`, `WorkoutClusterDialogs.kt`, `MapScreenWithTrack.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Weekly Dual-Vendor Code & Architecture Review `ATT-10175` (`ui/routes, clusters, segments & locations`, Findings `G-03`–`G-04`) identified per-member `createSensorMarker` invocations (`5 × N` workouts) in `WorkoutClusterHeatmapScreen` (duplicated in `ClusterOnMapSheet`), synchronous Main-thread SQLite queries across `availableEquipment`, cluster list/header/dashboard rendering, and merge/move candidate dialogs (`REQ-NFR-018`), permanently stuck `_isRecalculating`/`_mapState.isLoading` states on failure, untracked split-load coroutines & duplicate `openSplitPreview` invocation, swallowed `CancellationException`, hardcoded dispatchers, static one-shot tuning reads (`§1.5`), unwired `MyPreferenceManager.clusterFilterCriteriaFlow`, unkeyed dialog/screen `remember` state, and unconditional post-edit peek triggering.
+- **Description**:
+  1. *Bounded Per-Type Cluster Member Marker Descriptor Caching (`REQ-STB-057.1`)*: Favorite-route detail and map-sheet overlays SHALL resolve and reuse at most one cached map marker descriptor per enabled `ClusterMarkerType` (`<= 5` descriptors per screen) strictly once the map SDK is ready so null descriptors are never cached before map readiness.
+  2. *Off-Main Cluster Metadata, Equipment & Candidate Dialog Loading (`REQ-STB-057.2`)*: Favorite-route list items, detail headers, analytics dashboards, equipment filter discovery, and merge or move candidate dialogs SHALL resolve sport names, sport categories, linked equipment, known-location badges, and candidate cluster scores asynchronously off the main UI thread or from preloaded in-memory state with zero synchronous database queries during UI rendering.
+  3. *Guaranteed Loading Reset & Malformed-Polyline Resilience (`REQ-STB-057.3`)*: Cluster recalculation and cluster detail selection SHALL guard against concurrent recalculation re-entrancy, recover from malformed encoded workout polylines without aborting sibling tracks, and unconditionally clear active loading indicators upon completion, failure, or non-superseded cancellation.
+  4. *Tracked Cancellable Split-Preview Loading & Cancellation Propagation (`REQ-STB-057.4`)*: Split-corridor preview initialization SHALL run once per dialog opening using a tracked cancellable background task cancelled immediately on preview dismissal so stale variant detections cannot repopulate after closing, while cluster mutation and manual-creation background tasks propagate coroutine cancellation without swallowing `CancellationException` and execute I/O on the injected background dispatcher.
+  5. *Reactive Tuning/Filter Observation, Keyed Sport/Navigation State & Scoped Post-Edit Peek (`REQ-STB-057.5`)*: Favorite-route management SHALL reactively synchronize clustering tuning tolerances and persisted filter criteria while preserving the default `>= 5` recordings filter on fresh or externally cleared sessions (`REQ-UI-467.1`) and explicit empty clear (`REQ-UI-467.2`), key identity-dialog and direct-navigation states to their active target identifiers with reactive sport-list hydration, and refresh the workout peek sheet after workout editing only when that workout was already open in peek view.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  - *Original Requirement ID & Target*: Hardens `[Verified]` `REQ-UI-467` (`REQ-UI-467.1`–`.2`, `ATT-5822`), `REQ-NFR-018`, `REQ-SET-096`, `REQ-UI-505`, `REQ-PER-040`, `REQ-PER-043.2`, and `REQ-STB-056.5` (`ATT-10259`) via net-new `REQ-STB-057` (`.1`–`.5`).
+  - *Historical Origin & Commit Trace*: `d0761e3c` (`ATT-5822`), `02ebc435` (`ATT-10259`), `3d7db355` (`ATT-10277`).
+  - *Root Reason for Existing Formulation*: `ATT-5822` disconnected `WorkoutClustersViewModel` from `clusterFilterCriteriaFlow` so fresh sessions default to `minHitCount = 5` rather than `null`, leaving Drawer `clearClusterFilterCriteria()` ineffective on the Activity-scoped ViewModel.
+  - *Preservation of Core Invariants*: Preserves `REQ-UI-467.1` (`minHitCount = 5` default on entry/external clear), `REQ-UI-467.2` (local clear -> `minHitCount = null`), `REQ-SET-096`/`REQ-UI-505` split workflow, `REQ-PER-043.2` init order, `@JvmOverloads` ViewModel constructors (`§3.5`), and zero UI string or schema changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `50` member workouts (`250` peak markers across 5 types), *When* `WorkoutClusterHeatmapScreen` or `ClusterOnMapSheet` prepares member markers, *Then* at most `5` marker descriptors are created and reused per `ClusterMarkerType`.
+  • *Given* cluster list cards, heatmap header/dashboard, `availableEquipment`, and merge/move candidate dialogs, *When* rendered, *Then* zero synchronous SQLite queries execute on the Main thread and metadata/candidates hydrate from off-Main flows/loaders.
+  • *Given* duplicate `recalculateClusters()` calls, DB/decode failures in `recalculateClusters()` or `selectCluster()`, or corrupt `mapPolyline`s, *When* executed, *Then* re-entrancy is ignored, loading flags reset cleanly without clobbering superseding selections, and valid sibling tracks still render.
+  • *Given* `closeSplitPreview()` during in-flight load, opening `WorkoutClusterSplitSheet`, cancelled coroutines in `handleClusterSplitEvent`/`ManualClusterScreen`, or cluster move/unassign/create mutations, *Then* split loading cancels cleanly with single invocation per open, `CancellationException` propagates, and DB work uses injected `ioDispatcher`.
+  • *Given* external tuning/filter DataStore updates, async sport loading/cluster switching in `EditWorkoutClusterIdentityDialog`/`ManualClusterScreen`, changing `initialClusterId`, or returning from `EditWorkoutScreen` opened from `WorkoutList`, *Then* tuning/filter stay synchronized (preserving `REQ-UI-467`), sport/navigation states hydrate accurately, and no unintended peek sheet triggers.
+- **Invariants**: All modified files strictly `<= 1,500` LoC; `@JvmOverloads` reflective constructors preserved (`§3.5`); `init {}` after all property declarations (`REQ-PER-043.2`); `0` `strings*.xml` edits; `0` SQLite schema changes.
 
 ---
 
@@ -1799,6 +1830,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.140` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Promoted `REQ-STB-057` (`.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10970`) PASS, `96/96` Tier-1 targeted unit/Compose/contract tests PASS across `19` suites (`@Tst("TST-STB-057.1"`–`.5")`), all `10` production file LoC caps met, `:app:assemblePlayDebug` PASS, and live `emulator-5554` smoke on `248`/`629`-recording clusters (`0` crashes + `Rule 8.5` PNGs). |
+| `1.0.139` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Added `[Planned]` `REQ-STB-057` (`REQ-STB-057.1`–`.5`, single-`SHALL` Q2 atomic, `ATT-10175` Findings `G-03`/`G-04`) for `ui/clusters/` (and sister `ClusterOnMapSheet`) bounded `<= 5` marker descriptor caching, off-Main metadata/equipment/candidate dialog loading (`REQ-NFR-018`), guaranteed loading resets & malformed-polyline resilience, tracked cancellable split-preview loading & cancellation propagation, and reactive tuning/filter/sport/navigation state hydration preserving `REQ-UI-467`. |
 | `1.0.138` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Promoted `REQ-PRO-187` (`REQ-PRO-187.1`–`.6`) to `[Verified]` after `28/28` Python unit tests PASS (`test_lint_cursor_safety.py`, `test_lint_lifecycle_safety.py`, `test_lint_safe_enum.py`, `test_verify_skills.py`, `test_check_secrets_hygiene.py`, `test_check_static_analysis_baselines.py`), all `6/6` hardened linters exit `0` on `HEAD`, and `verify_requirement_governance.py` PASS. |
 | `1.0.137` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Added `[Planned]` `REQ-PRO-187` (`REQ-PRO-187.1`–`.6`) closing static-linter, `verify_skills.py`, `check_secrets_hygiene.py`, and `check_static_analysis_baselines.py` blind spots (`G-08`). |
 | `1.0.136` | 2026-12-26 | Lane 2 Author (`ATT-10505`, `--as agent1`) | `ATT-10505` | Added and promoted `[Verified]` `REQ-PRO-186` (`REQ-PRO-186.1`–`.3`, single-`SHALL` Q2 atomic, `Q50-06`) for audit-time / post-week-close `resolved` + `Final Review (Human)` QA sample frame, `is_ceremony_retro_ticket()` exclusion from product strata with separate ceremony tracking, and full candidate pool persistence within `tools/jira_util.py <= 13,540` LoC. |

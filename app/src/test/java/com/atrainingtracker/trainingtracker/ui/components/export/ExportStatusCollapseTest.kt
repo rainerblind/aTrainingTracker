@@ -100,7 +100,7 @@ class ExportStatusCollapseTest {
         // Case 1: All active export groups succeeded -> 1-line summary, zero attention groups
         val allSucceeded = listOf(fileOk, dropboxOk, communitiesOk)
         assertEquals(
-            "✅ File, Dropbox, Communities",
+            "File, Dropbox, Communities",
             formatCollapsedSucceededSummary(allSucceeded)
         )
         assertTrue(filterAttentionGroups(allSucceeded).isEmpty())
@@ -113,7 +113,7 @@ class ExportStatusCollapseTest {
         )
         val mixedList = listOf(fileOk, dropboxOk, communitiesFailed)
         assertEquals(
-            "✅ File, Dropbox",
+            "File, Dropbox",
             formatCollapsedSucceededSummary(mixedList)
         )
         val attention = filterAttentionGroups(mixedList)

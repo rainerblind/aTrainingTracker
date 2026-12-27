@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +37,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.core.BadgeBox
 import com.atrainingtracker.trainingtracker.ui.components.core.withBottomBaselineAlignment
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 private const val EXTREMA_LABEL_COLUMN_WEIGHT = 4.3f
 private const val EXTREMA_VALUE_COLUMN_WEIGHT = 1.9f
@@ -163,7 +163,7 @@ private fun ExtremaRow(
         BadgeBox(contentAlignment = Alignment.BottomStart) {
             if (iconResId != null && !isHeader) {
                 Icon(
-                    painter = painterResource(id = iconResId),
+                    painter = safePainterResource(id = iconResId),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -192,7 +192,8 @@ private fun ExtremaRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

@@ -96,9 +96,9 @@ class WorkoutClusterSplitDialogContractTest {
     }
 
     private fun mockVm(): WorkoutClustersViewModel = mockk(relaxed = true) {
-        every { getBSportType(any()) } returns BSportType.BIKE
-        every { getSportName(any()) } returns "Road Bike"
-        every { getLinkedEquipment(any()) } returns emptyList()
+        every { sportMetadataById } returns MutableStateFlow(
+            mapOf(1L to ClusterSportMetadata("Road Bike", BSportType.BIKE, emptyList()))
+        )
         every { clusterStats } returns MutableStateFlow(emptyMap())
     }
 

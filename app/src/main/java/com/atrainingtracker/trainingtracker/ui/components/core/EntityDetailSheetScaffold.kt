@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -72,7 +73,11 @@ fun EntityDetailSheetScaffold(
         dragHandle = null,
         modifier = modifier.fillMaxHeight()
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+        ) {
             content()
 
             // Top-right dismiss close button
@@ -90,7 +95,7 @@ fun EntityDetailSheetScaffold(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.Cancel),
+                        contentDescription = stringResource(R.string.close),
                         modifier = Modifier.padding(6.dp)
                     )
                 }

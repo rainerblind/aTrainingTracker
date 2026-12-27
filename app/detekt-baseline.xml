@@ -144,12 +144,6 @@
     <ID>ComplexCondition:TCXFileWriter.kt$TCXFileWriter$!indoorTrainerSession &amp;&amp; haveGeo &amp;&amp; sample.latitude != null &amp;&amp; sample.longitude != null</ID>
     <ID>ComplexCondition:TelemetryChartCanvasHelpers.kt$plotWidth &lt;= 0f || !plotWidth.isFinite() || !plotStartX.isFinite() || !avgY.isFinite()</ID>
     <ID>ComplexCondition:TelemetryChartCanvasHelpers.kt$step &lt;= 0.0 || visibleSpan &lt;= 0.0 || !step.isFinite() || !visibleSpan.isFinite() || !startValue.isFinite()</ID>
-    <ID>ComplexCondition:TelemetryMetricGraph.kt$metricType == TelemetryMetricType.HEART_RATE &amp;&amp; canRenderFreshModelOverlay &amp;&amp; effectiveShowFreshModel &amp;&amp; freshHrTrajectory.isNotEmpty()</ID>
-    <ID>ComplexCondition:TelemetryZoneMath.kt$TelemetryZoneMath$!dataMin.isFinite() || !dataMax.isFinite() || dataMax &lt;= dataMin || !t1.isFinite() || !t2.isFinite()</ID>
-    <ID>ComplexCondition:TelemetryZoneMath.kt$TelemetryZoneMath$!dataMin.isFinite() || !dataMax.isFinite() || dataMax &lt;= dataMin || maxTickCount &lt;= 0</ID>
-    <ID>ComplexCondition:TelemetryZoneMath.kt$TelemetryZoneMath$z1 &gt; 0 &amp;&amp; z2 &gt; z1 &amp;&amp; z3 &gt; z2 &amp;&amp; z4 &gt; z3</ID>
-    <ID>ComplexCondition:TelemetryZoneMath.kt$TelemetryZoneMath$z1 &gt; 0 &amp;&amp; z2 &gt; z1 &amp;&amp; z3 &gt; z2 &amp;&amp; z4 &gt; z3 &amp;&amp; z5 &gt; z4 &amp;&amp; z6 &gt; z5</ID>
-    <ID>ComplexCondition:TelemetryZoneMath.kt$TelemetryZoneMath$zoneBands.isEmpty() || !dataMin.isFinite() || !dataMax.isFinite() || dataMax &lt;= dataMin</ID>
     <ID>ComplexCondition:TrackingSparklineResolver.kt$TrackingSparklineResolver$field.wPrimeBatteryState != updatedBattery || field.zoneColor != updatedZoneColor || field.sparklineZoneThresholds != updatedThresholds || field.sparklineYAxisMin != yMin || field.sparklineYAxisMax != yMax</ID>
     <ID>ComplexCondition:TrackingTabsScreen.kt$(!lastTurnApproaching &amp;&amp; navState.isApproaching) || (!lastOffRoute &amp;&amp; navState.isOffRoute)</ID>
     <ID>ComplexCondition:TrackingTabsScreen.kt$speed &gt; tuningConfig.slopeMinSpeedMps &amp;&amp; rawSlope != null &amp;&amp; !rawSlope.isNaN() &amp;&amp; !rawSlope.isInfinite()</ID>
@@ -485,19 +479,10 @@
     <ID>CyclomaticComplexMethod:StreamSummaryCalculator.kt$StreamSummaryCalculator$@JvmStatic @JvmOverloads fun subsampleWithAltitudeInterpolation( altitudes: List&lt;Double?&gt;, distances: List&lt;Double&gt;, distanceOrigin: Double = 0.0, stepSize: Int = DEFAULT_ENCODING_STEP_SIZE ): InterpolatedAltitudeDistanceStreams</ID>
     <ID>CyclomaticComplexMethod:TCXFileWriter.kt$TCXFileWriter$@Throws(IOException::class, ParseException::class) public override fun doExport(exportInfo: ExportInfo): ExportResult</ID>
     <ID>CyclomaticComplexMethod:TcxParser.kt$TcxParser$fun parseStreaming(inputStream: InputStream, listener: TcxStreamListener): Result&lt;Unit&gt;</ID>
-    <ID>CyclomaticComplexMethod:TelemetryChartCacheHelpers.kt$internal fun buildCachedElevationCurveGeometry( segments: List&lt;ElevationSegment&gt;, isTimeDomain: Boolean, currentStartDist: Double, visibleSpan: Double, minAlt: Double, altRange: Double, width: Float, height: Float, densityPxPerDp: Float, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt; ): CachedElevationCurveGeometry</ID>
-    <ID>CyclomaticComplexMethod:TelemetryChartCacheHelpers.kt$internal fun buildCachedTelemetryCurveGeometry( pathPoints: List&lt;PathPoint&gt;, rawValues: List&lt;Double?&gt;, metricType: TelemetryMetricType, isTimeDomain: Boolean, startDist: Double, visibleSpan: Double, dataMin: Double, dataMax: Double, startPaddingPx: Float, topPaddingPx: Float, chartWidthPx: Float, chartHeightPx: Float, densityPxPerDp: Float, accentColor: Color, useZoneColoredCurve: Boolean, zoneStrokeStops: List&lt;Pair&lt;Float, Color&gt;&gt;, zoneFillStops: List&lt;Pair&lt;Float, Color&gt;&gt;, effectiveHrThresholds: HeartRateZoneThresholds?, effectivePowerThresholds: PowerZoneThresholds?, dfaA1ThresholdT1: Float, dfaA1ThresholdT2: Float, isDarkSurface: Boolean, canRenderFreshModelOverlay: Boolean, effectiveShowFreshModel: Boolean, freshHrTrajectory: List&lt;Double?&gt;, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt;, unit: MyUnits, paceCeilingMinKm: Float ): CachedTelemetryCurveGeometry</ID>
-    <ID>CyclomaticComplexMethod:TelemetryChartCacheHelpers.kt$internal fun downsampleSegmentMinMax( segment: List&lt;TelemetryPlotPoint&gt;, plotStartX: Float, plotEndX: Float, maxBuckets: Int ): List&lt;TelemetryPlotPoint&gt;</ID>
     <ID>CyclomaticComplexMethod:TelemetryChartGestures.kt$@Composable fun Modifier.telemetryChartGestures( enabled: Boolean, totalSpan: Double, isTimeDomain: Boolean, isTrackless: Boolean = false, isPanMode: Boolean, startPadding: Dp, endPadding: Dp, zoomScale: Float, startDist: Double, pathPoints: List&lt;PathPoint&gt;, indexSemantics: ChartScrubIndexSemantics, onZoomChanged: ((zoomScale: Float, startDist: Double) -&gt; Unit)?, onDistanceSelected: (Double?) -&gt; Unit, onPointSelected: ((PathPoint?) -&gt; Unit)? = null, clearSelectionOnDragEnd: Boolean = true, doubleTapTimeoutMs: Long = 350L, clockMs: () -&gt; Long = System::currentTimeMillis ): Modifier</ID>
     <ID>CyclomaticComplexMethod:TelemetryChartStack.kt$@Composable fun TelemetryChartStack( path: List&lt;PathPoint&gt;, bSportType: BSportType, tuningConfig: TuningConfig, selectedDistance: Double?, onDistanceSelected: (Double?) -&gt; Unit, activeTelemetryDomain: ProfileXAxisDomain, isTrackless: Boolean, zoomScale: Float, startDist: Double, isPanMode: Boolean, onZoomChanged: (Float, Double) -&gt; Unit, chartModifier: Modifier, modifier: Modifier = Modifier, enableGestures: Boolean = true, showVisibilitySelector: Boolean = true, hiddenCharts: Set&lt;TelemetryChartKind&gt; = emptySet(), onToggleChartVisibility: ((TelemetryChartKind) -&gt; Unit)? = null, chartOrder: List&lt;TelemetryChartKind&gt; = DEFAULT_TELEMETRY_CHART_ORDER, onChartOrderChange: ((List&lt;TelemetryChartKind&gt;) -&gt; Unit)? = null, onResetChartOrder: (() -&gt; Unit)? = null, hrThresholds: HeartRateZoneThresholds? = null, powerThresholds: PowerZoneThresholds? = null, hrZoneDistribution: ZoneDistributionData? = null, powerZoneDistribution: ZoneDistributionData? = null, hrZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, powerZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, cardioPowerDynamics: CardioPowerDynamicsRecord? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), showChartHeader: Boolean = true )</ID>
     <ID>CyclomaticComplexMethod:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun computeLinearMarginalHistogram( values: List&lt;Double?&gt;, timestamps: List&lt;Long&gt;? = null, dataMin: Double, dataMax: Double, numBins: Int = 20, color: Color ): List&lt;LinearHistogramBin&gt;</ID>
     <ID>CyclomaticComplexMethod:TelemetryHistogramChart.kt$@Composable fun TelemetryHistogramChart( histogram: TelemetryHistogramData?, unit: String, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:TelemetryMetricGraph.kt$@Composable fun AlignedMarginalZoneDistribution( zoneDistribution: ZoneDistributionData, zoneDisplayMode: ZoneCardDisplayMode, zoneBands: List&lt;TelemetryZoneBand&gt;, dataMin: Double, dataMax: Double, metricType: TelemetryMetricType, modifier: Modifier = Modifier, thresholdDashes: List&lt;Double&gt; = emptyList(), topPadding: Dp = 8.dp, bottomPadding: Dp = 24.dp )</ID>
-    <ID>CyclomaticComplexMethod:TelemetryMetricGraph.kt$@Composable fun TelemetryMetricGraph( pathPoints: List&lt;PathPoint&gt;, metricType: TelemetryMetricType, currentDistance: Double?, onDistanceSelected: (Double?) -&gt; Unit, modifier: Modifier = Modifier, onPointSelected: (PathPoint?) -&gt; Unit = {}, xAxisDomain: ProfileXAxisDomain = ProfileXAxisDomain.DISTANCE, bSportType: BSportType = BSportType.UNKNOWN, zoomScale: Float = 1.0f, startDist: Double = 0.0, isPanMode: Boolean = false, onZoomChanged: ((Float, Double) -&gt; Unit)? = null, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, enableGestures: Boolean = true, zoneDistribution: ZoneDistributionData? = null, zoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.FIVE_ZONES, cardioPowerDynamics: CardioPowerDynamicsRecord? = null, enableCardioPowerDynamics: Boolean = true, showFreshModelOverlay: Boolean? = null, onShowFreshModelOverlayChange: ((Boolean) -&gt; Unit)? = null, dfaA1ThresholdT1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1, dfaA1ThresholdT2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2, overlaySeries: List&lt;TelemetrySourceSeries&gt; = emptyList(), enabledOverlayIds: Set&lt;String&gt; = emptySet(), onToggleOverlay: ((String) -&gt; Unit)? = null, clearSelectionOnDragEnd: Boolean = true, headerTitle: String? = null )</ID>
-    <ID>CyclomaticComplexMethod:TelemetryMetricUtils.kt$TelemetryMetricUtils$fun computeWorkoutAverage( points: List&lt;PathPoint&gt;, metricType: TelemetryMetricType, unit: MyUnits = MyUnits.METRIC ): Double?</ID>
-    <ID>CyclomaticComplexMethod:TelemetryMetricUtils.kt$TelemetryMetricUtils$fun formatValue( value: Double?, metricType: TelemetryMetricType, unit: MyUnits, speedFormatter: SpeedFormatter, paceFormatter: PaceFormatter, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, dfaA1ThresholdT1: Float? = null, dfaA1ThresholdT2: Float? = null, locale: Locale = Locale.getDefault() ): String</ID>
-    <ID>CyclomaticComplexMethod:TelemetryOverlayComponents.kt$internal fun formatOverlayScalarWithUnit( rawValue: Double, metricType: TelemetryMetricType, unit: MyUnits, paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, locale: Locale = Locale.getDefault(), altitudeFormatter: AltitudeFormatter? = null, speedFormatter: SpeedFormatter? = null ): String</ID>
-    <ID>CyclomaticComplexMethod:TelemetryZoneMath.kt$TelemetryZoneMath$fun buildHrvDfaA1VerticalGradientStops( t1: Float, t2: Float, dataMin: Double, dataMax: Double, topAlpha: Float = 1f, bottomAlpha: Float = 1f ): List&lt;Pair&lt;Float, Color&gt;&gt;</ID>
     <ID>CyclomaticComplexMethod:TrackOnMapAftermathViewModel.kt$TrackOnMapAftermathViewModel$fun loadAftermathData(workoutData: WorkoutData)</ID>
     <ID>CyclomaticComplexMethod:TrackOnMapAftermathViewModel.kt$TrackOnMapAftermathViewModel$fun updateHrZones( newHrvt1: Int, newHrvt2: Int, recalculateZones: Boolean = true )</ID>
     <ID>CyclomaticComplexMethod:TrackOnMapScreen.kt$@Composable fun TrackOnMapScreen( workoutData: WorkoutData, modifier: Modifier = Modifier, tracks: List&lt;MapTrack&gt; = emptyList(), availableTrackTypes: Set&lt;TrackType&gt; = setOf(TrackType.BEST), segments: List&lt;MapSegment&gt; = emptyList(), routes: List&lt;MapRoute&gt; = emptyList(), markers: List&lt;LocationMarker&gt; = emptyList(), climbs: List&lt;Climb&gt; = emptyList(), knownLocations: List&lt;KnownLocationItem&gt; = emptyList(), enabledTrackTypes: Set&lt;TrackType&gt; = setOf(TrackType.BEST), onToggleTrackType: (TrackType) -&gt; Unit = {}, showTechnicalTracks: Boolean = false, useStatusBarsPadding: Boolean = true, showMap: Boolean = true, onClusterClick: ((Long) -&gt; Unit)? = null, onEditWorkout: ((Long) -&gt; Unit)? = null, onChangeCluster: (() -&gt; Unit)? = null, headerActions: @Composable RowScope.() -&gt; Unit = {}, hrZoneDistribution: ZoneDistributionData? = null, powerZoneDistribution: ZoneDistributionData? = null, gradeZoneDistribution: ZoneDistributionData? = null, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, telemetryPath: List&lt;PathPoint&gt; = emptyList(), detailPreferences: WorkoutDetailPreferences? = null, tabsConfig: List&lt;WorkoutDetailTabConfig&gt;? = null, onSaveTabsConfig: ((List&lt;WorkoutDetailTabConfig&gt;) -&gt; Unit)? = null, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, initialAutoShareSnapshot: Boolean = false, onSnapshotComplete: (() -&gt; Unit)? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), activityCarriageTimeline: ActivityCarriageTimeline? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, onToggleExcludeFromPrs: ((Long, Boolean) -&gt; Unit)? = null, initialSection: WorkoutDetailSectionType? = null, isAftermathLoading: Boolean = false )</ID>
@@ -1059,17 +1044,12 @@
     <ID>LongMethod:TcxParser.kt$TcxParser$fun parseStreaming(inputStream: InputStream, listener: TcxStreamListener): Result&lt;Unit&gt;</ID>
     <ID>LongMethod:TcxWorkoutParser.kt$TcxWorkoutParser$override fun parse(stream: InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>LongMethod:TcxWorkoutParser.kt$TcxWorkoutParser.&lt;no name provided&gt;$override fun onTrackpoint( inCourse: Boolean, ownerIndex: Int, inLap: Boolean, lapIndex: Int, time: String, lat: Double?, lng: Double?, altitudeMeters: Double?, distanceMeters: Double?, heartRateBpm: Int?, cadence: Int?, speed: Double?, watts: Int?, runCadence: Int? )</ID>
-    <ID>LongMethod:TelemetryChartCacheHelpers.kt$internal fun buildCachedElevationCurveGeometry( segments: List&lt;ElevationSegment&gt;, isTimeDomain: Boolean, currentStartDist: Double, visibleSpan: Double, minAlt: Double, altRange: Double, width: Float, height: Float, densityPxPerDp: Float, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt; ): CachedElevationCurveGeometry</ID>
-    <ID>LongMethod:TelemetryChartCacheHelpers.kt$internal fun buildCachedTelemetryCurveGeometry( pathPoints: List&lt;PathPoint&gt;, rawValues: List&lt;Double?&gt;, metricType: TelemetryMetricType, isTimeDomain: Boolean, startDist: Double, visibleSpan: Double, dataMin: Double, dataMax: Double, startPaddingPx: Float, topPaddingPx: Float, chartWidthPx: Float, chartHeightPx: Float, densityPxPerDp: Float, accentColor: Color, useZoneColoredCurve: Boolean, zoneStrokeStops: List&lt;Pair&lt;Float, Color&gt;&gt;, zoneFillStops: List&lt;Pair&lt;Float, Color&gt;&gt;, effectiveHrThresholds: HeartRateZoneThresholds?, effectivePowerThresholds: PowerZoneThresholds?, dfaA1ThresholdT1: Float, dfaA1ThresholdT2: Float, isDarkSurface: Boolean, canRenderFreshModelOverlay: Boolean, effectiveShowFreshModel: Boolean, freshHrTrajectory: List&lt;Double?&gt;, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt;, unit: MyUnits, paceCeilingMinKm: Float ): CachedTelemetryCurveGeometry</ID>
-    <ID>LongMethod:TelemetryChartCacheHelpers.kt$internal fun downsampleSegmentMinMax( segment: List&lt;TelemetryPlotPoint&gt;, plotStartX: Float, plotEndX: Float, maxBuckets: Int ): List&lt;TelemetryPlotPoint&gt;</ID>
     <ID>LongMethod:TelemetryChartGestures.kt$@Composable fun Modifier.telemetryChartGestures( enabled: Boolean, totalSpan: Double, isTimeDomain: Boolean, isTrackless: Boolean = false, isPanMode: Boolean, startPadding: Dp, endPadding: Dp, zoomScale: Float, startDist: Double, pathPoints: List&lt;PathPoint&gt;, indexSemantics: ChartScrubIndexSemantics, onZoomChanged: ((zoomScale: Float, startDist: Double) -&gt; Unit)?, onDistanceSelected: (Double?) -&gt; Unit, onPointSelected: ((PathPoint?) -&gt; Unit)? = null, clearSelectionOnDragEnd: Boolean = true, doubleTapTimeoutMs: Long = 350L, clockMs: () -&gt; Long = System::currentTimeMillis ): Modifier</ID>
     <ID>LongMethod:TelemetryChartStack.kt$@Composable fun TelemetryChartStack( path: List&lt;PathPoint&gt;, bSportType: BSportType, tuningConfig: TuningConfig, selectedDistance: Double?, onDistanceSelected: (Double?) -&gt; Unit, activeTelemetryDomain: ProfileXAxisDomain, isTrackless: Boolean, zoomScale: Float, startDist: Double, isPanMode: Boolean, onZoomChanged: (Float, Double) -&gt; Unit, chartModifier: Modifier, modifier: Modifier = Modifier, enableGestures: Boolean = true, showVisibilitySelector: Boolean = true, hiddenCharts: Set&lt;TelemetryChartKind&gt; = emptySet(), onToggleChartVisibility: ((TelemetryChartKind) -&gt; Unit)? = null, chartOrder: List&lt;TelemetryChartKind&gt; = DEFAULT_TELEMETRY_CHART_ORDER, onChartOrderChange: ((List&lt;TelemetryChartKind&gt;) -&gt; Unit)? = null, onResetChartOrder: (() -&gt; Unit)? = null, hrThresholds: HeartRateZoneThresholds? = null, powerThresholds: PowerZoneThresholds? = null, hrZoneDistribution: ZoneDistributionData? = null, powerZoneDistribution: ZoneDistributionData? = null, hrZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, powerZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, cardioPowerDynamics: CardioPowerDynamicsRecord? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), showChartHeader: Boolean = true )</ID>
     <ID>LongMethod:TelemetryChartStack.kt$@Composable private fun OverlayTelemetryChartSection( viewport: TelemetryChartViewport, metricType: TelemetryMetricType, headingRes: Int, overlaySeries: List&lt;TelemetrySourceSeries&gt;, showTopSpacer: Boolean = true, paceCeilingMinKm: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, unit: MyUnits = MyUnits.METRIC, speedFormatter: SpeedFormatter? = null, paceFormatter: PaceFormatter? = null, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, zoneDistribution: ZoneDistributionData? = null, zoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, cardioPowerDynamics: CardioPowerDynamicsRecord? = null, enableCardioPowerDynamics: Boolean = true )</ID>
     <ID>LongMethod:TelemetryChartsConfigSheet.kt$@Composable private fun TelemetryChartsConfigSheetBody( availableKinds: List&lt;TelemetryChartKind&gt;, chartOrder: List&lt;TelemetryChartKind&gt;, hiddenCharts: Set&lt;TelemetryChartKind&gt;, isRunning: Boolean, onToggleChartVisibility: (TelemetryChartKind) -&gt; Unit, onChartOrderChange: (List&lt;TelemetryChartKind&gt;) -&gt; Unit, onResetOrder: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun calculatePowerHistogram( samples: List&lt;ZoneSample&gt;, thresholds: PowerZoneThresholds, binWidth: Int = DEFAULT_POWER_BIN_WIDTH ): TelemetryHistogramData?</ID>
     <ID>LongMethod:TelemetryHistogramChart.kt$@Composable fun TelemetryHistogramChart( histogram: TelemetryHistogramData?, unit: String, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:TelemetryMetricGraph.kt$@Composable fun AlignedMarginalZoneDistribution( zoneDistribution: ZoneDistributionData, zoneDisplayMode: ZoneCardDisplayMode, zoneBands: List&lt;TelemetryZoneBand&gt;, dataMin: Double, dataMax: Double, metricType: TelemetryMetricType, modifier: Modifier = Modifier, thresholdDashes: List&lt;Double&gt; = emptyList(), topPadding: Dp = 8.dp, bottomPadding: Dp = 24.dp )</ID>
-    <ID>LongMethod:TelemetryMetricGraph.kt$@Composable fun TelemetryMetricGraph( pathPoints: List&lt;PathPoint&gt;, metricType: TelemetryMetricType, currentDistance: Double?, onDistanceSelected: (Double?) -&gt; Unit, modifier: Modifier = Modifier, onPointSelected: (PathPoint?) -&gt; Unit = {}, xAxisDomain: ProfileXAxisDomain = ProfileXAxisDomain.DISTANCE, bSportType: BSportType = BSportType.UNKNOWN, zoomScale: Float = 1.0f, startDist: Double = 0.0, isPanMode: Boolean = false, onZoomChanged: ((Float, Double) -&gt; Unit)? = null, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, enableGestures: Boolean = true, zoneDistribution: ZoneDistributionData? = null, zoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.FIVE_ZONES, cardioPowerDynamics: CardioPowerDynamicsRecord? = null, enableCardioPowerDynamics: Boolean = true, showFreshModelOverlay: Boolean? = null, onShowFreshModelOverlayChange: ((Boolean) -&gt; Unit)? = null, dfaA1ThresholdT1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1, dfaA1ThresholdT2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2, overlaySeries: List&lt;TelemetrySourceSeries&gt; = emptyList(), enabledOverlayIds: Set&lt;String&gt; = emptySet(), onToggleOverlay: ((String) -&gt; Unit)? = null, clearSelectionOnDragEnd: Boolean = true, headerTitle: String? = null )</ID>
     <ID>LongMethod:TipsGuideScreen.kt$@Composable fun TipCard( tip: TipItemConfig, onActionClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:TrackOnMapAftermathViewModel.kt$TrackOnMapAftermathViewModel$fun loadAftermathData(workoutData: WorkoutData)</ID>
     <ID>LongMethod:TrackOnMapScreen.kt$@Composable fun TrackOnMapScreen( workoutData: WorkoutData, modifier: Modifier = Modifier, tracks: List&lt;MapTrack&gt; = emptyList(), availableTrackTypes: Set&lt;TrackType&gt; = setOf(TrackType.BEST), segments: List&lt;MapSegment&gt; = emptyList(), routes: List&lt;MapRoute&gt; = emptyList(), markers: List&lt;LocationMarker&gt; = emptyList(), climbs: List&lt;Climb&gt; = emptyList(), knownLocations: List&lt;KnownLocationItem&gt; = emptyList(), enabledTrackTypes: Set&lt;TrackType&gt; = setOf(TrackType.BEST), onToggleTrackType: (TrackType) -&gt; Unit = {}, showTechnicalTracks: Boolean = false, useStatusBarsPadding: Boolean = true, showMap: Boolean = true, onClusterClick: ((Long) -&gt; Unit)? = null, onEditWorkout: ((Long) -&gt; Unit)? = null, onChangeCluster: (() -&gt; Unit)? = null, headerActions: @Composable RowScope.() -&gt; Unit = {}, hrZoneDistribution: ZoneDistributionData? = null, powerZoneDistribution: ZoneDistributionData? = null, gradeZoneDistribution: ZoneDistributionData? = null, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, telemetryPath: List&lt;PathPoint&gt; = emptyList(), detailPreferences: WorkoutDetailPreferences? = null, tabsConfig: List&lt;WorkoutDetailTabConfig&gt;? = null, onSaveTabsConfig: ((List&lt;WorkoutDetailTabConfig&gt;) -&gt; Unit)? = null, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, initialAutoShareSnapshot: Boolean = false, onSnapshotComplete: (() -&gt; Unit)? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), activityCarriageTimeline: ActivityCarriageTimeline? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, onToggleExcludeFromPrs: ((Long, Boolean) -&gt; Unit)? = null, initialSection: WorkoutDetailSectionType? = null, isAftermathLoading: Boolean = false )</ID>
@@ -1213,12 +1193,8 @@
     <ID>LongParameterList:SmartphoneRawTelemetryRecorder.kt$SmartphoneRawTelemetryRecorder.Companion$( elapsedNs: Long, epochMs: Long, latDeg: Double, lonDeg: Double, altM: Double, speedMps: Double, bearingDeg: Double, accuracyM: Double, channel: PhoneRawChannel = PhoneRawChannel.GNSS )</ID>
     <ID>LongParameterList:TcxParser.kt$TcxStreamListener$( inCourse: Boolean, ownerIndex: Int, inLap: Boolean, lapIndex: Int, time: String, lat: Double?, lng: Double?, altitudeMeters: Double?, distanceMeters: Double?, heartRateBpm: Int?, cadence: Int?, speed: Double?, watts: Int?, runCadence: Int? )</ID>
     <ID>LongParameterList:TcxParser.kt$TcxStreamListener$( inCourse: Boolean, ownerIndex: Int, lapIndex: Int, startTime: String, totalTimeSeconds: Double, distanceMeters: Double, maximumSpeed: Double?, calories: Int?, averageHeartRateBpm: Int?, maximumHeartRateBpm: Int?, intensity: String?, cadence: Int?, triggerMethod: String?, notes: String?, extensions: TcxLapExtensions? )</ID>
-    <ID>LongParameterList:TelemetryChartCacheHelpers.kt$( pathPoints: List&lt;PathPoint&gt;, rawValues: List&lt;Double?&gt;, metricType: TelemetryMetricType, isTimeDomain: Boolean, startDist: Double, visibleSpan: Double, dataMin: Double, dataMax: Double, startPaddingPx: Float, topPaddingPx: Float, chartWidthPx: Float, chartHeightPx: Float, densityPxPerDp: Float, accentColor: Color, useZoneColoredCurve: Boolean, zoneStrokeStops: List&lt;Pair&lt;Float, Color&gt;&gt;, zoneFillStops: List&lt;Pair&lt;Float, Color&gt;&gt;, effectiveHrThresholds: HeartRateZoneThresholds?, effectivePowerThresholds: PowerZoneThresholds?, dfaA1ThresholdT1: Float, dfaA1ThresholdT2: Float, isDarkSurface: Boolean, canRenderFreshModelOverlay: Boolean, effectiveShowFreshModel: Boolean, freshHrTrajectory: List&lt;Double?&gt;, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt;, unit: MyUnits, paceCeilingMinKm: Float )</ID>
-    <ID>LongParameterList:TelemetryChartCacheHelpers.kt$( segments: List&lt;ElevationSegment&gt;, isTimeDomain: Boolean, currentStartDist: Double, visibleSpan: Double, minAlt: Double, altRange: Double, width: Float, height: Float, densityPxPerDp: Float, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt; )</ID>
     <ID>LongParameterList:TelemetryChartCanvasHelpers.kt$( bins: List&lt;T&gt;, dataMin: Double, dataMax: Double, stripStartPx: Float, stripWidthPx: Float, noinline valueToY: (Double) -&gt; Float, rangeMinOf: (T) -&gt; Double, rangeMaxOf: (T) -&gt; Double, durationSecOf: (T) -&gt; Long, percentageOf: (T) -&gt; Float, colorOf: (T) -&gt; Color, cornerRadiusPx: Float = 0f, backgroundAlpha: Float = MARGINAL_HISTOGRAM_BG_ALPHA, foregroundAlpha: Float = 1f, minBarHeightPx: Float = 0f, onBinDrawn: (DrawScope.(bin: T, rectTop: Float, rectHeight: Float) -&gt; Unit) = { _, _, _ -&gt; } )</ID>
     <ID>LongParameterList:TelemetryChartCanvasHelpers.kt$( startValue: Double, visibleSpan: Double, step: Double, plotStartX: Float, plotWidth: Float, paint: Paint, labelY: Float, initialLastDrawnRightX: Float, formatLabel: (Double) -&gt; String, shouldRenderLabel: (labelLeft: Float, labelRight: Float, lastDrawnRightX: Float) -&gt; Boolean, onTickInBounds: (DrawScope.(tickX: Float) -&gt; Unit)? = null, onLabelRendered: DrawScope.(tickX: Float, label: String, labelLeft: Float, labelY: Float) -&gt; Unit )</ID>
-    <ID>LongParameterList:TelemetryOverlayComponents.kt$( overlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt;, targetValue: Double, isTimeDomain: Boolean, cursorX: Float, metricType: TelemetryMetricType, unit: MyUnits, paceCeilingMinKm: Float, valueToY: (Double) -&gt; Float, isDarkSurface: Boolean = false, avoidZoneColors: Boolean = false )</ID>
-    <ID>LongParameterList:TelemetryZoneMath.kt$TelemetryZoneMath$( metricType: TelemetryMetricType, zoneBands: List&lt;TelemetryZoneBand&gt;, hrThresholds: HeartRateZoneThresholds?, powerThresholds: PowerZoneThresholds?, dfaA1ThresholdT1: Float, dfaA1ThresholdT2: Float, dataMin: Double, dataMax: Double, isDarkSurface: Boolean, topAlpha: Float, bottomAlpha: Float )</ID>
     <ID>LongParameterList:TrackingSparklineResolver.kt$TrackingSparklineResolver$( sensorType: SensorType?, sportType: BSportType, graphColor: String?, tuningConfig: TuningConfig, signalQuality: HrvSignalQualityStatus?, totalWPrimeKj: Double, zoneTypeResolver: (SensorType, BSportType) -&gt; SettingsDataStore.ZoneType?, zoneCutoffsResolver: (SettingsDataStore.ZoneType) -&gt; List&lt;Int&gt; )</ID>
     <ID>LongParameterList:TrackingViewsRepository.kt$TrackingViewsRepository$( tabViewId: Long, rowNr: Int, colNr: Int, newSensorType: SensorType, newViewSize: ViewSize, newSourceDeviceId: Long?, newSourceDeviceName: String?, newFilterType: FilterType, newFilterConstant: Double, showValue: Boolean = true, showBar: Boolean = false, colWeight: Float = 1.0f, showGraph: Boolean = false, graphHorizonSeconds: Int = 300, graphColor: String = "GLOBAL_DEFAULT" )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, baseFileName: String, firstTime: String? = null, minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null )</ID>
@@ -1271,10 +1247,8 @@
     <ID>LoopWithTooManyJumpStatements:SafDirectoryScanner.kt$SafDirectoryScanner$for</ID>
     <ID>LoopWithTooManyJumpStatements:StravaActivityData.kt$StravaActivityParser$for</ID>
     <ID>LoopWithTooManyJumpStatements:StravaUploader.kt$StravaUploader$for</ID>
-    <ID>LoopWithTooManyJumpStatements:TelemetryChartCacheHelpers.kt$for</ID>
     <ID>LoopWithTooManyJumpStatements:TelemetryChartGestures.kt$while</ID>
     <ID>LoopWithTooManyJumpStatements:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$for</ID>
-    <ID>LoopWithTooManyJumpStatements:TelemetryOverlayComponents.kt$for</ID>
     <ID>LoopWithTooManyJumpStatements:TrackpointModels.kt$while</ID>
     <ID>LoopWithTooManyJumpStatements:WorkoutClusterEngine.kt$WorkoutClusterEngine$for</ID>
     <ID>LoopWithTooManyJumpStatements:WorkoutClusterRepository.kt$WorkoutClusterRepository$for</ID>
@@ -2993,21 +2967,6 @@
     <ID>MagicNumber:TcxParser.kt$TcxParser$9</ID>
     <ID>MagicNumber:TcxSerializer.kt$TcxSerializer$500.0</ID>
     <ID>MagicNumber:TcxSerializer.kt$TcxSerializer$9000.0</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$0.01f</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$0.5f</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$10f</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$3300.0</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$3300L</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$3f</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$4</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$400</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$480.0</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$480L</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$4f</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$5.0</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$5f</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$64</ID>
-    <ID>MagicNumber:TelemetryChartCacheHelpers.kt$6f</ID>
     <ID>MagicNumber:TelemetryChartCanvasHelpers.kt$1000.0</ID>
     <ID>MagicNumber:TelemetryChartCanvasHelpers.kt$1500.0</ID>
     <ID>MagicNumber:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$100f</ID>
@@ -3019,83 +2978,6 @@
     <ID>MagicNumber:TelemetryHistogramChart.kt$0.45f</ID>
     <ID>MagicNumber:TelemetryHistogramChart.kt$0.5f</ID>
     <ID>MagicNumber:TelemetryHistogramChart.kt$0.90f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.05</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.1</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.12f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.2</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.28f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.5</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.55f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.72f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.80f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$0.95</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$1.01f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$1.05</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$1.1</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$1.15</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$1.4</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$10.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$100.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$1000.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$100f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$10f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$120.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$1200L</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$120L</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$140.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$14f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$15f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$160.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$16f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$180.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$180L</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$20.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$200.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$20f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$24f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$28f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$3</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$30.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$30f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$360L</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$4</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$40f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$480L</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$4f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$5</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$5.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$50.0</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$5f</ID>
-    <ID>MagicNumber:TelemetryMetricGraph.kt$60L</ID>
-    <ID>MagicNumber:TelemetryMetricUtils.kt$TelemetryMetricUtils$0.55</ID>
-    <ID>MagicNumber:TelemetryMetricUtils.kt$TelemetryMetricUtils$1000.0</ID>
-    <ID>MagicNumber:TelemetryMetricUtils.kt$TelemetryMetricUtils$1500</ID>
-    <ID>MagicNumber:TelemetryMetricUtils.kt$TelemetryMetricUtils$20.0</ID>
-    <ID>MagicNumber:TelemetryMetricUtils.kt$TelemetryMetricUtils$5.0</ID>
-    <ID>MagicNumber:TelemetryMetricUtils.kt$TelemetryMetricUtils$60</ID>
-    <ID>MagicNumber:TelemetryMetricUtils.kt$TelemetryMetricUtils$60.0</ID>
-    <ID>MagicNumber:TelemetryOverlayComponents.kt$4</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$0.001f</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$0.95</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$1.15</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$10.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$100.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$1e-5</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$1e-6</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$1e-9</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$20.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$200.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$25.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$250.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$3</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$4</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$5</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$5.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$50.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$500.0</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$6</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$7</ID>
-    <ID>MagicNumber:TelemetryZoneMath.kt$TelemetryZoneMath$9e18</ID>
     <ID>MagicNumber:ThermalColorLut.kt$ThermalColorLut$0xFF</ID>
     <ID>MagicNumber:ThermalColorLut.kt$ThermalColorLut$16</ID>
     <ID>MagicNumber:ThermalColorLut.kt$ThermalColorLut$24</ID>
@@ -5213,31 +5095,12 @@
     <ID>MaxLineLength:TcxParser.kt$TcxParser$if (currentLapCustomName.isNullOrBlank() &amp;&amp; n.isNotBlank()) currentLapCustomName = n</ID>
     <ID>MaxLineLength:TcxParser.kt$TcxParser$val</ID>
     <ID>MaxLineLength:TcxSerializer.kt$TcxSerializer$"xsi:schemaLocation=\"http://www.garmin.com/xmlschemas/ActivityExtension/v2 http://www.garmin.com/xmlschemas/ActivityExtensionv2.xsd http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd\"&gt;\n"</ID>
-    <ID>MaxLineLength:TelemetryChartCacheHelpers.kt$startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(pt3300.distance, startDist, visibleSpan, chartWidthPx)</ID>
-    <ID>MaxLineLength:TelemetryChartCacheHelpers.kt$startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(pt480.distance, startDist, visibleSpan, chartWidthPx)</ID>
-    <ID>MaxLineLength:TelemetryChartCacheHelpers.kt$val color = overlayStrokeColor(colorIdx, isDarkSurface = isDarkSurface, avoidZoneColors = useZoneColoredCurve)</ID>
-    <ID>MaxLineLength:TelemetryChartCacheHelpers.kt$val x = startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(xSpan, startDist, visibleSpan, chartWidthPx)</ID>
     <ID>MaxLineLength:TelemetryChartStack.kt$color = if (isCustomized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant</ID>
     <ID>MaxLineLength:TelemetryChartStack.kt$paceCeilingMinKm: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM</ID>
     <ID>MaxLineLength:TelemetryChartStack.kt$tint = if (isCustomized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant</ID>
     <ID>MaxLineLength:TelemetryChartStack.kt$val effectiveChartOrder = if (onChartOrderChange != null) normalizeTelemetryChartOrder(chartOrder) else localChartOrder</ID>
     <ID>MaxLineLength:TelemetryChartStack.kt$valueFormatter = { pt -&gt; pt.wPrimeBalKj?.let { String.format(currentLocale, "%.1f kJ", it) } }</ID>
     <ID>MaxLineLength:TelemetryChartsConfigSheet.kt$TelemetryChartKind.SPEED_PACE -&gt; stringResource(if (isRunning) R.string.graph_heading_pace else R.string.graph_heading_speed)</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$*</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$// 2. Draw horizontal threshold / fallback nice tick / zero-reference boundary guidelines (REQ-UI-230, REQ-UI-2798.3)</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$// Draw Y-axis labels with priority-based collision avoidance (Ø &gt; zone/threshold/nice ticks &gt; extrema; REQ-HRV-046.3, REQ-UI-2797.2, REQ-UI-2798.3)</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$// Draw right-hand secondary zone axis label (Z1-Z5) only if marginal bars/histograms are not rendered</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$if</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$val</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$val avgLabel = TelemetryMetricUtils.formatAverageYAxisLabel(visibleAverageValue, metricType, currentLocale)</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$val isHrvMetric = metricType == TelemetryMetricType.HRV_DFA_A1 || metricType == TelemetryMetricType.HRV_RMSSD</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$val metricVal = TelemetryMetricUtils.extractMetricValue(nearestPoint, metricType, unit, paceCeilingMinKm)</ID>
-    <ID>MaxLineLength:TelemetryMetricGraph.kt$}</ID>
-    <ID>MaxLineLength:TelemetryMetricUtils.kt$TelemetryMetricUtils$*</ID>
-    <ID>MaxLineLength:TelemetryOverlayComponents.kt$.</ID>
-    <ID>MaxLineLength:TelemetryOverlayComponents.kt$val valueStr = formatOverlayScalarWithUnit(meanValue, metricType, unit, paceCeilingMinKm, locale = currentLocale)</ID>
-    <ID>MaxLineLength:TelemetryZoneMath.kt$TelemetryZoneMath$TelemetryMetricType.HEART_RATE</ID>
-    <ID>MaxLineLength:TelemetryZoneMath.kt$TelemetryZoneMath$TelemetryMetricType.POWER</ID>
     <ID>MaxLineLength:ThermalColorLut.kt$ThermalColorLut$*</ID>
     <ID>MaxLineLength:ThermalColorLut.kt$ThermalColorLut.Companion$*</ID>
     <ID>MaxLineLength:TrackOnMapAftermathViewModel.kt$TrackOnMapAftermathViewModel$if</ID>
@@ -6149,9 +6012,7 @@
     <ID>NestedBlockDepth:StreamSummaryCalculator.kt$StreamSummaryCalculator$@JvmStatic @JvmOverloads fun subsampleWithAltitudeInterpolation( altitudes: List&lt;Double?&gt;, distances: List&lt;Double&gt;, distanceOrigin: Double = 0.0, stepSize: Int = DEFAULT_ENCODING_STEP_SIZE ): InterpolatedAltitudeDistanceStreams</ID>
     <ID>NestedBlockDepth:TcxParser.kt$TcxParser$fun parseStreaming(inputStream: InputStream, listener: TcxStreamListener): Result&lt;Unit&gt;</ID>
     <ID>NestedBlockDepth:TcxWorkoutParser.kt$TcxWorkoutParser$override fun parse(stream: InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
-    <ID>NestedBlockDepth:TelemetryChartCacheHelpers.kt$internal fun buildCachedTelemetryCurveGeometry( pathPoints: List&lt;PathPoint&gt;, rawValues: List&lt;Double?&gt;, metricType: TelemetryMetricType, isTimeDomain: Boolean, startDist: Double, visibleSpan: Double, dataMin: Double, dataMax: Double, startPaddingPx: Float, topPaddingPx: Float, chartWidthPx: Float, chartHeightPx: Float, densityPxPerDp: Float, accentColor: Color, useZoneColoredCurve: Boolean, zoneStrokeStops: List&lt;Pair&lt;Float, Color&gt;&gt;, zoneFillStops: List&lt;Pair&lt;Float, Color&gt;&gt;, effectiveHrThresholds: HeartRateZoneThresholds?, effectivePowerThresholds: PowerZoneThresholds?, dfaA1ThresholdT1: Float, dfaA1ThresholdT2: Float, isDarkSurface: Boolean, canRenderFreshModelOverlay: Boolean, effectiveShowFreshModel: Boolean, freshHrTrajectory: List&lt;Double?&gt;, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt;, unit: MyUnits, paceCeilingMinKm: Float ): CachedTelemetryCurveGeometry</ID>
     <ID>NestedBlockDepth:TelemetryChartCanvasHelpers.kt$internal inline fun &lt;T&gt; DrawScope.drawMarginalHistogramBars( bins: List&lt;T&gt;, dataMin: Double, dataMax: Double, stripStartPx: Float, stripWidthPx: Float, noinline valueToY: (Double) -&gt; Float, rangeMinOf: (T) -&gt; Double, rangeMaxOf: (T) -&gt; Double, durationSecOf: (T) -&gt; Long, percentageOf: (T) -&gt; Float, colorOf: (T) -&gt; Color, cornerRadiusPx: Float = 0f, backgroundAlpha: Float = MARGINAL_HISTOGRAM_BG_ALPHA, foregroundAlpha: Float = 1f, minBarHeightPx: Float = 0f, onBinDrawn: (DrawScope.(bin: T, rectTop: Float, rectHeight: Float) -&gt; Unit) = { _, _, _ -&gt; } )</ID>
-    <ID>NestedBlockDepth:TelemetryMetricUtils.kt$TelemetryMetricUtils$fun computeWorkoutAverage( points: List&lt;PathPoint&gt;, metricType: TelemetryMetricType, unit: MyUnits = MyUnits.METRIC ): Double?</ID>
     <ID>NestedBlockDepth:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
     <ID>NestedBlockDepth:TrackingViewsRepository.kt$TrackingViewsRepository$private fun fetchSensorFieldConfigs(tabViewId: Long): List&lt;SensorFieldConfig&gt;</ID>
     <ID>NestedBlockDepth:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$@Suppress("DEPRECATION") @VisibleForTesting internal fun migrateLegacyRadarLightPreferences(prefs: MutablePreferences)</ID>
@@ -6704,7 +6565,6 @@
     <ID>ReturnCount:TcxCourseParser.kt$TcxCourseParser$fun parse(inputStream: InputStream, defaultExternalId: String = "tcx_course"): Result&lt;RouteImportResult&gt;</ID>
     <ID>ReturnCount:TcxCourseParser.kt$TcxCourseParser$private fun stripBracketedPrefix(notes: String?, name: String?): String?</ID>
     <ID>ReturnCount:TcxWorkoutParser.kt$TcxWorkoutParser$override fun parse(stream: InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
-    <ID>ReturnCount:TelemetryChartCacheHelpers.kt$internal fun downsampleSegmentMinMax( segment: List&lt;TelemetryPlotPoint&gt;, plotStartX: Float, plotEndX: Float, maxBuckets: Int ): List&lt;TelemetryPlotPoint&gt;</ID>
     <ID>ReturnCount:TelemetryChartCanvasHelpers.kt$internal fun computeFittedGutterTextSize( baseTextSizePx: Float, measuredTextWidthPx: Float, maxGutterWidthPx: Float, minTextSizePx: Float = 14f ): Float</ID>
     <ID>ReturnCount:TelemetryChartCanvasHelpers.kt$internal fun computeMarginalBarVerticalBounds( binRangeMin: Double, binRangeMax: Double, dataMin: Double, dataMax: Double, valueToY: (Double) -&gt; Float, minBarHeightPx: Float = 0f ): MarginalBarVerticalBounds?</ID>
     <ID>ReturnCount:TelemetryChartCanvasHelpers.kt$internal fun resolveVisibleAverageValue( averageValue: Double?, dataMin: Double, dataMax: Double ): Double?</ID>
@@ -6716,12 +6576,6 @@
     <ID>ReturnCount:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun calculateTailCutoff( bins: List&lt;TelemetryHistogramBin&gt;, totalDuration: Long, thresholds: PowerZoneThresholds, binWidth: Int, dataMax: Int ): Int?</ID>
     <ID>ReturnCount:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun computeLinearMarginalHistogram( values: List&lt;Double?&gt;, timestamps: List&lt;Long&gt;? = null, dataMin: Double, dataMax: Double, numBins: Int = 20, color: Color ): List&lt;LinearHistogramBin&gt;</ID>
     <ID>ReturnCount:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$private inline fun calculateHistogram( samples: List&lt;ZoneSample&gt;, binWidth: Int, getZoneForValue: (Int) -&gt; Int ): TelemetryHistogramData?</ID>
-    <ID>ReturnCount:TelemetryMetricUtils.kt$TelemetryMetricUtils$fun computeWorkoutAverage( points: List&lt;PathPoint&gt;, metricType: TelemetryMetricType, unit: MyUnits = MyUnits.METRIC ): Double?</ID>
-    <ID>ReturnCount:TelemetryMetricUtils.kt$TelemetryMetricUtils$fun findNearestPoint( points: List&lt;PathPoint&gt;, targetValue: Double, isTimeDomain: Boolean = false ): PathPoint?</ID>
-    <ID>ReturnCount:TelemetryOverlayComponents.kt$internal fun formatOverlayScalarWithUnit( rawValue: Double, metricType: TelemetryMetricType, unit: MyUnits, paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, locale: Locale = Locale.getDefault(), altitudeFormatter: AltitudeFormatter? = null, speedFormatter: SpeedFormatter? = null ): String</ID>
-    <ID>ReturnCount:TelemetryOverlayComponents.kt$internal fun formatPrimaryActiveValueText( activePoint: PathPoint?, metricType: TelemetryMetricType, hrZoneThresholds: HeartRateZoneThresholds?, powerZoneThresholds: PowerZoneThresholds?, unit: MyUnits = MyUnits.METRIC, paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, speedFormatter: SpeedFormatter? = null, paceFormatter: PaceFormatter? = null, locale: Locale = Locale.getDefault(), altitudeFormatter: AltitudeFormatter? = null ): String?</ID>
-    <ID>ReturnCount:TelemetryZoneMath.kt$TelemetryZoneMath$fun buildZoneBandsVerticalGradientStops( zoneBands: List&lt;TelemetryZoneBand&gt;, dataMin: Double, dataMax: Double, isDarkSurface: Boolean, topAlpha: Float = 1f, bottomAlpha: Float = 1f ): List&lt;Pair&lt;Float, Color&gt;&gt;</ID>
-    <ID>ReturnCount:TelemetryZoneMath.kt$TelemetryZoneMath$fun calculateNiceIntermediateTicks( metricType: TelemetryMetricType, dataMin: Double, dataMax: Double, maxTickCount: Int = 4 ): List&lt;Double&gt;</ID>
     <ID>ReturnCount:TrackingElevationProfileResolver.kt$TrackingElevationProfileResolver$fun resolve( activeNavigatedRoute: MapRoute?, recordedPathPoints: List&lt;PathPoint&gt;, currentLocation: LatLng?, scope: ElevationProfileScope = ElevationProfileScope.FULL_ROUTE, lookaheadDistanceMeters: Int = 2000, lastSegmentIndex: Int? = null ): ResolvedElevationProfileData</ID>
     <ID>ReturnCount:TrackingElevationProfileResolver.kt$TrackingElevationProfileResolver$fun slicePath(path: List&lt;PathPoint&gt;, startDist: Double, endDist: Double): List&lt;PathPoint&gt;</ID>
     <ID>ReturnCount:TrackingSparklineResolver.kt$TrackingSparklineResolver$fun resolveSparklineYAxisBoundsForField( sensorType: SensorType?, showGraph: Boolean, totalWPrimeKj: Double ): Pair&lt;Float?, Float?&gt;</ID>

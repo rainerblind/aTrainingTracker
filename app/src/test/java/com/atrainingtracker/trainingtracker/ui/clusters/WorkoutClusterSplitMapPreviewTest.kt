@@ -112,6 +112,10 @@ class WorkoutClusterSplitMapPreviewTest {
     fun testClusterItem_contextMenuExposesMergeAndDeleteWithoutSplit() {
         val cluster = sampleCluster()
         val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to ClusterSportMetadata("Road Bike", BSportType.BIKE, emptyList()))
+            )
+            every { clusterLocationNames } returns MutableStateFlow(emptyMap())
             every { getBSportType(any()) } returns BSportType.BIKE
             every { getSportName(any()) } returns "Road Bike"
             every { getLinkedEquipment(any()) } returns emptyList()

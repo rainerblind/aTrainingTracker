@@ -157,6 +157,14 @@ class WorkoutClustersTabsUiTest {
             every { isLocationAvailable } returns MutableStateFlow(false)
             every { knownLocations } returns MutableStateFlow(emptyList())
             every { clusterStats } returns MutableStateFlow(statsMap)
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(
+                    1L to ClusterSportMetadata("Road Bike", BSportType.BIKE, listOf("Canyon Aeroad")),
+                    2L to ClusterSportMetadata("Running", BSportType.RUN, emptyList()),
+                    0L to ClusterSportMetadata("Other", BSportType.UNKNOWN, emptyList())
+                )
+            )
+            every { clusterLocationNames } returns MutableStateFlow(emptyMap())
             every { linkedEquipmentBySport } returns MutableStateFlow(mapOf(1L to setOf("Canyon Aeroad")))
             every { getBSportType(1L) } returns BSportType.BIKE
             every { getBSportType(2L) } returns BSportType.RUN

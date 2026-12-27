@@ -22,4 +22,9 @@
     <string name="diagnostic_bundle_create_failed">Kan diagnosepakket niet maken: %1$s</string>
     <string name="diagnostic_bundle_create_failed_generic">Kan diagnosepakket niet maken.</string>
     <string name="diagnostic_bundle_share_failed">Kan diagnosepakket niet delen.</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="strava_kom_short">KOM</string>
+    <string name="strava_rank_format">Rang #%1$d</string>
+    <string name="strava_pr_rank_format">PR #%1$d</string>
+    <string name="strava_powered_by">Mogelijk gemaakt door Strava</string>
 </resources>

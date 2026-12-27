@@ -149,7 +149,9 @@ class WorkoutClusterTrendLayoutAndVisibilityTest {
             hitCount = 2
         )
         val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
-            every { getBSportType(any()) } returns BSportType.BIKE
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to ClusterSportMetadata("Radfahren", BSportType.BIKE, emptyList()))
+            )
             every { clusterStats } returns MutableStateFlow(mapOf(5L to WorkoutClusterStats.EMPTY))
             every { clusterWorkouts } returns MutableStateFlow(
                 listOf(

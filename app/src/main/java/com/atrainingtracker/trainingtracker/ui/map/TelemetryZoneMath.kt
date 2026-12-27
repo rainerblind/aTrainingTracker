@@ -47,10 +47,44 @@ data class TelemetryZoneBand(
 )
 
 /**
- * Pure calculation engine for partitioning telemetry plot areas into 5 training zones,
+ * Pure calculation engine for partitioning telemetry plot areas into training zones,
  * determining threshold guideline positions, and evaluating label clearance. (REQ-UI-230 / ATT-1839)
  */
 object TelemetryZoneMath {
+
+    private const val ZONE_1 = 1
+    private const val ZONE_2 = 2
+    private const val ZONE_3 = 3
+    private const val ZONE_4 = 4
+    private const val ZONE_5 = 5
+    private const val ZONE_6 = 6
+    private const val ZONE_7 = 7
+    private const val BOUND_IDX_Z3 = 2
+    private const val BOUND_IDX_Z4 = 3
+    private const val BOUND_IDX_Z5 = 4
+    private const val BOUND_IDX_Z6 = 5
+    private const val DEFAULT_MIN_LABEL_HEIGHT_PX = 28f
+    private const val GRADIENT_STOP_EPS = 0.001f
+    private const val BOUNDARY_EPS = 1e-5
+    private const val RANGE_EPS = 1e-6
+    private const val ZERO_SNAP_EPS = 1e-9
+    private const val MAX_EXACT_LONG_DOUBLE = 9e18
+    private const val RMSSD_MIN_P95_SAMPLE_COUNT = 5
+    private const val RMSSD_P95_FRACTION = 0.95
+    private const val RMSSD_HEADROOM_SCALE = 1.15
+    private const val RMSSD_STEP_1 = 1.0
+    private const val RMSSD_STEP_2 = 2.0
+    private const val RMSSD_STEP_5 = 5.0
+    private const val RMSSD_STEP_10 = 10.0
+    private const val RMSSD_STEP_20 = 20.0
+    private const val RMSSD_TIER_10 = 10.0
+    private const val RMSSD_TIER_20 = 20.0
+    private const val RMSSD_TIER_50 = 50.0
+    private const val RMSSD_TIER_100 = 100.0
+    private const val MAX_NICE_TICK_CAP = 64
+    private const val DEFAULT_MAX_TICK_COUNT = 4
+    private val HR_NICE_STEPS = listOf(10.0, 20.0, 25.0, 50.0, 100.0)
+    private val POWER_NICE_STEPS = listOf(25.0, 50.0, 100.0, 200.0, 250.0, 500.0)
 
     /**
      * Standard training zone colors matching TTColor palette (Z1..Z7).
@@ -71,6 +105,44 @@ object TelemetryZoneMath {
     const val ZONE_BAND_ALPHA = 0.10f
 
     /**
+     * Minimum Y-axis upper bound (ms) for `HRV_RMSSD` graphs so empty, all-zero, or ultra-low
+     * streams remain well-formed (`REQ-HRV-047.1`).
+     */
+    const val MIN_HRV_RMSSD_Y_CEILING = 5.0
+
+    private fun hasValidRange(dataMin: Double, dataMax: Double): Boolean =
+        dataMin.isFinite() && dataMax.isFinite() && dataMax > dataMin
+
+    private fun isStrictlyAscendingPositive(vararg values: Int): Boolean {
+        var prev = 0
+        for (v in values) {
+            if (v <= prev) return false
+            prev = v
+        }
+        return values.isNotEmpty()
+    }
+
+    private fun clampZoneBands(
+        rawBands: List<Triple<Int, Double, Double>>,
+        dataMin: Double,
+        dataMax: Double
+    ): List<TelemetryZoneBand> = rawBands.mapNotNull { (zoneIndex, rawMin, rawMax) ->
+        val clampedMin = maxOf(dataMin, rawMin)
+        val clampedMax = minOf(dataMax, rawMax)
+        if (clampedMin < clampedMax) {
+            TelemetryZoneBand(
+                zoneIndex = zoneIndex,
+                minVal = clampedMin,
+                maxVal = clampedMax,
+                color = ZONE_COLORS[zoneIndex - 1],
+                label = "Z$zoneIndex"
+            )
+        } else {
+            null
+        }
+    }
+
+    /**
      * Calculates the 5 horizontal zone bands for a given heart rate data range.
      * Each band's [minVal, maxVal] interval is clamped to [dataMin, dataMax].
      */
@@ -79,31 +151,15 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<TelemetryZoneBand> {
-        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) return emptyList()
-
+        if (!hasValidRange(dataMin, dataMax)) return emptyList()
         val rawBands = listOf(
-            Triple(1, dataMin, thresholds.z1Max.toDouble()),
-            Triple(2, thresholds.z1Max.toDouble(), thresholds.z2Max.toDouble()),
-            Triple(3, thresholds.z2Max.toDouble(), thresholds.z3Max.toDouble()),
-            Triple(4, thresholds.z3Max.toDouble(), thresholds.z4Max.toDouble()),
-            Triple(5, thresholds.z4Max.toDouble(), dataMax)
+            Triple(ZONE_1, dataMin, thresholds.z1Max.toDouble()),
+            Triple(ZONE_2, thresholds.z1Max.toDouble(), thresholds.z2Max.toDouble()),
+            Triple(ZONE_3, thresholds.z2Max.toDouble(), thresholds.z3Max.toDouble()),
+            Triple(ZONE_4, thresholds.z3Max.toDouble(), thresholds.z4Max.toDouble()),
+            Triple(ZONE_5, thresholds.z4Max.toDouble(), dataMax)
         )
-
-        return rawBands.mapNotNull { (zoneIndex, rawMin, rawMax) ->
-            val clampedMin = maxOf(dataMin, rawMin)
-            val clampedMax = minOf(dataMax, rawMax)
-            if (clampedMin < clampedMax) {
-                TelemetryZoneBand(
-                    zoneIndex = zoneIndex,
-                    minVal = clampedMin,
-                    maxVal = clampedMax,
-                    color = ZONE_COLORS[zoneIndex - 1],
-                    label = "Z$zoneIndex"
-                )
-            } else {
-                null
-            }
-        }
+        return clampZoneBands(rawBands, dataMin, dataMax)
     }
 
     /**
@@ -115,33 +171,17 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<TelemetryZoneBand> {
-        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) return emptyList()
-
+        if (!hasValidRange(dataMin, dataMax)) return emptyList()
         val rawBands = listOf(
-            Triple(1, dataMin, thresholds.z1Max.toDouble()),
-            Triple(2, thresholds.z1Max.toDouble(), thresholds.z2Max.toDouble()),
-            Triple(3, thresholds.z2Max.toDouble(), thresholds.z3Max.toDouble()),
-            Triple(4, thresholds.z3Max.toDouble(), thresholds.z4Max.toDouble()),
-            Triple(5, thresholds.z4Max.toDouble(), thresholds.z5Max.toDouble()),
-            Triple(6, thresholds.z5Max.toDouble(), thresholds.z6Max.toDouble()),
-            Triple(7, thresholds.z6Max.toDouble(), dataMax)
+            Triple(ZONE_1, dataMin, thresholds.z1Max.toDouble()),
+            Triple(ZONE_2, thresholds.z1Max.toDouble(), thresholds.z2Max.toDouble()),
+            Triple(ZONE_3, thresholds.z2Max.toDouble(), thresholds.z3Max.toDouble()),
+            Triple(ZONE_4, thresholds.z3Max.toDouble(), thresholds.z4Max.toDouble()),
+            Triple(ZONE_5, thresholds.z4Max.toDouble(), thresholds.z5Max.toDouble()),
+            Triple(ZONE_6, thresholds.z5Max.toDouble(), thresholds.z6Max.toDouble()),
+            Triple(ZONE_7, thresholds.z6Max.toDouble(), dataMax)
         )
-
-        return rawBands.mapNotNull { (zoneIndex, rawMin, rawMax) ->
-            val clampedMin = maxOf(dataMin, rawMin)
-            val clampedMax = minOf(dataMax, rawMax)
-            if (clampedMin < clampedMax) {
-                TelemetryZoneBand(
-                    zoneIndex = zoneIndex,
-                    minVal = clampedMin,
-                    maxVal = clampedMax,
-                    color = ZONE_COLORS[zoneIndex - 1],
-                    label = "Z$zoneIndex"
-                )
-            } else {
-                null
-            }
-        }
+        return clampZoneBands(rawBands, dataMin, dataMax)
     }
 
     /**
@@ -165,11 +205,9 @@ object TelemetryZoneMath {
         z4Max: Int,
         dataMin: Double,
         dataMax: Double
-    ): List<Double> {
-        return listOf(z1Max, z2Max, z3Max, z4Max)
-            .map { it.toDouble() }
-            .filter { it > dataMin && it < dataMax }
-    }
+    ): List<Double> = listOf(z1Max, z2Max, z3Max, z4Max)
+        .map { it.toDouble() }
+        .filter { it > dataMin && it < dataMax }
 
     /**
      * Returns valid threshold boundary guidelines for cycling power (Z1..Z6 upper limits)
@@ -179,119 +217,104 @@ object TelemetryZoneMath {
         thresholds: PowerZoneThresholds,
         dataMin: Double,
         dataMax: Double
-    ): List<Double> {
-        return listOf(
-            thresholds.z1Max,
-            thresholds.z2Max,
-            thresholds.z3Max,
-            thresholds.z4Max,
-            thresholds.z5Max,
-            thresholds.z6Max
-        )
-            .map { it.toDouble() }
-            .filter { it > dataMin && it < dataMax }
-    }
+    ): List<Double> = listOf(
+        thresholds.z1Max,
+        thresholds.z2Max,
+        thresholds.z3Max,
+        thresholds.z4Max,
+        thresholds.z5Max,
+        thresholds.z6Max
+    )
+        .map { it.toDouble() }
+        .filter { it > dataMin && it < dataMax }
 
     /**
      * Determines whether a zone band has sufficient vertical height clearance to render its label.
      */
-    fun shouldRenderZoneLabel(bandHeightPx: Float, minHeightPx: Float = 28f): Boolean {
-        return bandHeightPx >= minHeightPx
-    }
+    fun shouldRenderZoneLabel(
+        bandHeightPx: Float,
+        minHeightPx: Float = DEFAULT_MIN_LABEL_HEIGHT_PX
+    ): Boolean = bandHeightPx >= minHeightPx
 
     /**
      * Maps an instantaneous heart rate value to a 1-indexed zone (1..5).
      */
-    fun determineHeartRateZone(hr: Double, thresholds: HeartRateZoneThresholds): Int {
-        return when {
-            hr <= thresholds.z1Max -> 1
-            hr <= thresholds.z2Max -> 2
-            hr <= thresholds.z3Max -> 3
-            hr <= thresholds.z4Max -> 4
-            else -> 5
-        }
+    fun determineHeartRateZone(hr: Double, thresholds: HeartRateZoneThresholds): Int = when {
+        hr <= thresholds.z1Max -> ZONE_1
+        hr <= thresholds.z2Max -> ZONE_2
+        hr <= thresholds.z3Max -> ZONE_3
+        hr <= thresholds.z4Max -> ZONE_4
+        else -> ZONE_5
     }
 
     /**
      * Maps an instantaneous cycling power value (Watts) to a 1-indexed zone (1..7).
      * For all values <= z1Max (including 0 and negative values), returns 1 safely.
      */
-    fun determinePowerZone(power: Double, thresholds: PowerZoneThresholds): Int {
-        return when {
-            power <= thresholds.z1Max -> 1
-            power <= thresholds.z2Max -> 2
-            power <= thresholds.z3Max -> 3
-            power <= thresholds.z4Max -> 4
-            power <= thresholds.z5Max -> 5
-            power <= thresholds.z6Max -> 6
-            else -> 7
-        }
+    fun determinePowerZone(power: Double, thresholds: PowerZoneThresholds): Int = when {
+        power <= thresholds.z1Max -> ZONE_1
+        power <= thresholds.z2Max -> ZONE_2
+        power <= thresholds.z3Max -> ZONE_3
+        power <= thresholds.z4Max -> ZONE_4
+        power <= thresholds.z5Max -> ZONE_5
+        power <= thresholds.z6Max -> ZONE_6
+        else -> ZONE_7
     }
 
-    /**
-     * Standardized factory method to load heart rate training zone thresholds from user preferences
-     * for the given [bSportType] (REQ-UI-260 / ATT-2031).
-     *
-     * Validates that thresholds are strictly ascending and positive (z1 > 0 && z2 > z1 && z3 > z2 && z4 > z3).
-     * Returns null if unconfigured or invalid.
-     */
     /**
      * Standardized factory method to load heart rate zone thresholds for a sport type
      * (REQ-UI-260 / ATT-2031 / REQ-UI-370), resolving effective historical boundaries
      * at [workoutStartTimeMs] when provided (REQ-SET-082.3).
      *
-     * Validates that thresholds are strictly ascending and positive:
-     * (z1 > 0 && z2 > z1 && z3 > z2 && z4 > z3). Returns null if unconfigured or invalid.
+     * Validates that thresholds are strictly ascending and positive. Returns null if invalid.
      */
     fun loadHeartRateThresholds(
         context: Context,
         bSportType: BSportType,
         workoutStartTimeMs: Long = 0L
-    ): HeartRateZoneThresholds? {
-        return runCatching {
-            val zoneType = if (bSportType == BSportType.BIKE) {
-                SettingsDataStore.ZoneType.HR_BIKE
-            } else {
-                SettingsDataStore.ZoneType.HR_RUN
-            }
-            val bounds = SettingsDataStoreJavaHelper.getEffectiveZoneBoundaries(context, zoneType, workoutStartTimeMs)
-            val z1 = bounds.getOrElse(0) { 0 }
-            val z2 = bounds.getOrElse(1) { 0 }
-            val z3 = bounds.getOrElse(2) { 0 }
-            val z4 = bounds.getOrElse(3) { 0 }
-            if (z1 > 0 && z2 > z1 && z3 > z2 && z4 > z3) {
-                HeartRateZoneThresholds(z1, z2, z3, z4)
-            } else null
-        }.getOrNull()
-    }
+    ): HeartRateZoneThresholds? = runCatching {
+        val zoneType = if (bSportType == BSportType.BIKE) {
+            SettingsDataStore.ZoneType.HR_BIKE
+        } else {
+            SettingsDataStore.ZoneType.HR_RUN
+        }
+        val bounds = SettingsDataStoreJavaHelper.getEffectiveZoneBoundaries(context, zoneType, workoutStartTimeMs)
+        val z1 = bounds.getOrElse(0) { 0 }
+        val z2 = bounds.getOrElse(1) { 0 }
+        val z3 = bounds.getOrElse(BOUND_IDX_Z3) { 0 }
+        val z4 = bounds.getOrElse(BOUND_IDX_Z4) { 0 }
+        if (isStrictlyAscendingPositive(z1, z2, z3, z4)) {
+            HeartRateZoneThresholds(z1, z2, z3, z4)
+        } else {
+            null
+        }
+    }.getOrNull()
 
     /**
      * Standardized factory method to load cycling power zone thresholds from user preferences
      * (REQ-UI-260 / ATT-2031 / REQ-UI-370), resolving effective historical boundaries
      * at [workoutStartTimeMs] when provided (REQ-SET-082.3).
      *
-     * Validates that thresholds are strictly ascending and positive:
-     * (z1 > 0 && z2 > z1 && z3 > z2 && z4 > z3 && z5 > z4 && z6 > z5).
-     * Returns null if unconfigured or invalid.
+     * Validates that thresholds are strictly ascending and positive. Returns null if invalid.
      */
     fun loadPowerThresholds(
         context: Context,
         workoutStartTimeMs: Long = 0L
-    ): PowerZoneThresholds? {
-        return runCatching {
-            val zoneType = SettingsDataStore.ZoneType.PWR_BIKE
-            val bounds = SettingsDataStoreJavaHelper.getEffectiveZoneBoundaries(context, zoneType, workoutStartTimeMs)
-            val z1 = bounds.getOrElse(0) { 0 }
-            val z2 = bounds.getOrElse(1) { 0 }
-            val z3 = bounds.getOrElse(2) { 0 }
-            val z4 = bounds.getOrElse(3) { 0 }
-            val z5 = bounds.getOrElse(4) { 0 }
-            val z6 = bounds.getOrElse(5) { 0 }
-            if (z1 > 0 && z2 > z1 && z3 > z2 && z4 > z3 && z5 > z4 && z6 > z5) {
-                PowerZoneThresholds(z1, z2, z3, z4, z5, z6)
-            } else null
-        }.getOrNull()
-    }
+    ): PowerZoneThresholds? = runCatching {
+        val zoneType = SettingsDataStore.ZoneType.PWR_BIKE
+        val bounds = SettingsDataStoreJavaHelper.getEffectiveZoneBoundaries(context, zoneType, workoutStartTimeMs)
+        val z1 = bounds.getOrElse(0) { 0 }
+        val z2 = bounds.getOrElse(1) { 0 }
+        val z3 = bounds.getOrElse(BOUND_IDX_Z3) { 0 }
+        val z4 = bounds.getOrElse(BOUND_IDX_Z4) { 0 }
+        val z5 = bounds.getOrElse(BOUND_IDX_Z5) { 0 }
+        val z6 = bounds.getOrElse(BOUND_IDX_Z6) { 0 }
+        if (isStrictlyAscendingPositive(z1, z2, z3, z4, z5, z6)) {
+            PowerZoneThresholds(z1, z2, z3, z4, z5, z6)
+        } else {
+            null
+        }
+    }.getOrNull()
 
     /**
      * Maps an instantaneous DFA alpha 1 value to an inverted 3-zone index (1..3) matching
@@ -309,10 +332,10 @@ object TelemetryZoneMath {
         val effT2 = minOf(t1, t2)
         val effT1 = maxOf(t1, t2)
         return when {
-            !alpha1.isFinite() -> 2
-            alpha1 > effT1 -> 1
-            alpha1 >= effT2 -> 2
-            else -> 3
+            !alpha1.isFinite() -> ZONE_2
+            alpha1 > effT1 -> ZONE_1
+            alpha1 >= effT2 -> ZONE_2
+            else -> ZONE_3
         }
     }
 
@@ -324,12 +347,10 @@ object TelemetryZoneMath {
         alpha1: Double,
         t1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
         t2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
-    ): Color {
-        return when (determineHrvDfaA1Zone(alpha1, t1, t2)) {
-            1 -> TTColor.Zone2
-            2 -> TTColor.Zone3
-            else -> TTColor.Zone4
-        }
+    ): Color = when (determineHrvDfaA1Zone(alpha1, t1, t2)) {
+        ZONE_1 -> TTColor.Zone2
+        ZONE_2 -> TTColor.Zone3
+        else -> TTColor.Zone4
     }
 
     /**
@@ -345,15 +366,14 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<TelemetryZoneBand> {
-        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin || !t1.isFinite() || !t2.isFinite()) {
-            return emptyList()
-        }
+        val validThresholds = t1.isFinite() && t2.isFinite()
+        if (!hasValidRange(dataMin, dataMax) || !validThresholds) return emptyList()
         val effT2 = minOf(t1, t2).toDouble()
         val effT1 = maxOf(t1, t2).toDouble()
         val rawBands = listOf(
-            Triple(3, dataMin to effT2, TTColor.Zone4),
-            Triple(2, effT2 to effT1, TTColor.Zone3),
-            Triple(1, effT1 to dataMax, TTColor.Zone2)
+            Triple(ZONE_3, dataMin to effT2, TTColor.Zone4),
+            Triple(ZONE_2, effT2 to effT1, TTColor.Zone3),
+            Triple(ZONE_1, effT1 to dataMax, TTColor.Zone2)
         )
         return rawBands.mapNotNull { (zoneIndex, bounds, color) ->
             val clampedMin = maxOf(dataMin, bounds.first)
@@ -383,12 +403,9 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<Double> {
-        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) {
-            return emptyList()
-        }
-        val boundaryEps = 1e-5
+        if (!hasValidRange(dataMin, dataMax)) return emptyList()
         return listOf(t2.toDouble(), t1.toDouble())
-            .filter { it.isFinite() && it > dataMin + boundaryEps && it < dataMax - boundaryEps }
+            .filter { it.isFinite() && it > dataMin + BOUNDARY_EPS && it < dataMax - BOUNDARY_EPS }
             .distinct()
     }
 
@@ -396,9 +413,8 @@ object TelemetryZoneMath {
      * Returns true when smaller numeric values represent higher physiological effort and should be
      * plotted toward the top of the chart (`PACE` and `HRV_DFA_A1`) (`REQ-HRV-046.1`).
      */
-    fun isInvertedTelemetryYAxis(metricType: TelemetryMetricType?): Boolean {
-        return metricType == TelemetryMetricType.PACE || metricType == TelemetryMetricType.HRV_DFA_A1
-    }
+    fun isInvertedTelemetryYAxis(metricType: TelemetryMetricType?): Boolean =
+        metricType == TelemetryMetricType.PACE || metricType == TelemetryMetricType.HRV_DFA_A1
 
     /**
      * Maps a metric [value] within `[dataMin, dataMax]` onto canvas Y coordinates in
@@ -421,12 +437,12 @@ object TelemetryZoneMath {
         val safeHeight = chartHeightPx.coerceAtLeast(0f)
         val rawRange = dataMax - dataMin
         val boundsFinite = dataMin.isFinite() && dataMax.isFinite()
-        val valRange = if (boundsFinite && rawRange.isFinite() && rawRange > 1e-6) {
+        val valRange = if (boundsFinite && rawRange.isFinite() && rawRange > RANGE_EPS) {
             rawRange
         } else {
             1.0
         }
-        val ratio = if (!dataMin.isFinite() || !dataMax.isFinite() || value.isNaN()) {
+        val ratio = if (!boundsFinite || value.isNaN()) {
             0.0
         } else {
             val rawRatio = (value - dataMin) / valRange
@@ -437,6 +453,38 @@ object TelemetryZoneMath {
         } else {
             (topPaddingPx + (1.0 - ratio) * safeHeight).toFloat()
         }
+    }
+
+    private fun interpolateAlpha(topAlpha: Float, bottomAlpha: Float, fraction: Float): Float =
+        (topAlpha + (bottomAlpha - topAlpha) * fraction).coerceIn(0f, 1f)
+
+    private fun appendHardTransition(
+        stops: MutableList<Pair<Float, Color>>,
+        lastStop: Float,
+        frac: Float,
+        upperColor: Color,
+        lowerColor: Color,
+        topAlpha: Float,
+        bottomAlpha: Float
+    ): Float {
+        val upperStop = (frac - GRADIENT_STOP_EPS).coerceIn(lastStop, 1f)
+        val lowerStop = (frac + GRADIENT_STOP_EPS).coerceIn(upperStop, 1f)
+        stops.add(upperStop to upperColor.copy(alpha = interpolateAlpha(topAlpha, bottomAlpha, upperStop)))
+        stops.add(lowerStop to lowerColor.copy(alpha = interpolateAlpha(topAlpha, bottomAlpha, lowerStop)))
+        return lowerStop
+    }
+
+    private fun resolveDfaA1EdgeColor(
+        edgeValue: Double,
+        effT1: Double,
+        effT2: Double,
+        isTopEdge: Boolean
+    ): Color = when {
+        isTopEdge && effT2 > edgeValue + BOUNDARY_EPS -> TTColor.Zone4
+        isTopEdge && effT1 > edgeValue + BOUNDARY_EPS -> TTColor.Zone3
+        !isTopEdge && effT2 >= edgeValue - BOUNDARY_EPS -> TTColor.Zone4
+        !isTopEdge && effT1 >= edgeValue - BOUNDARY_EPS -> TTColor.Zone3
+        else -> TTColor.Zone2
     }
 
     /**
@@ -453,71 +501,38 @@ object TelemetryZoneMath {
         topAlpha: Float = 1f,
         bottomAlpha: Float = 1f
     ): List<Pair<Float, Color>> {
-        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin || !t1.isFinite() || !t2.isFinite()) {
-            return emptyList()
-        }
+        val validThresholds = t1.isFinite() && t2.isFinite()
+        if (!hasValidRange(dataMin, dataMax) || !validThresholds) return emptyList()
         val effT2 = minOf(t1, t2).toDouble()
         val effT1 = maxOf(t1, t2).toDouble()
         val range = dataMax - dataMin
-        val eps = 0.001f
-        val boundaryEps = 1e-5
-
-        fun alphaAt(fraction: Float): Float {
-            return (topAlpha + (bottomAlpha - topAlpha) * fraction).coerceIn(0f, 1f)
-        }
-
-        val topBaseColor = when {
-            effT2 > dataMin + boundaryEps -> TTColor.Zone4
-            effT1 > dataMin + boundaryEps -> TTColor.Zone3
-            else -> TTColor.Zone2
-        }
-        val bottomBaseColor = when {
-            effT2 >= dataMax - boundaryEps -> TTColor.Zone4
-            effT1 >= dataMax - boundaryEps -> TTColor.Zone3
-            else -> TTColor.Zone2
-        }
+        val topBaseColor = resolveDfaA1EdgeColor(dataMin, effT1, effT2, isTopEdge = true)
+        val bottomBaseColor = resolveDfaA1EdgeColor(dataMax, effT1, effT2, isTopEdge = false)
 
         val stops = mutableListOf<Pair<Float, Color>>()
-        stops.add(0f to topBaseColor.copy(alpha = alphaAt(0f)))
+        stops.add(0f to topBaseColor.copy(alpha = interpolateAlpha(topAlpha, bottomAlpha, 0f)))
         var lastStop = 0f
 
-        if (effT2 > dataMin + boundaryEps && effT2 < dataMax - boundaryEps) {
+        if (effT2 > dataMin + BOUNDARY_EPS && effT2 < dataMax - BOUNDARY_EPS) {
             val frac = ((effT2 - dataMin) / range).toFloat().coerceIn(0f, 1f)
-            val upperStop = (frac - eps).coerceIn(lastStop, 1f)
-            val lowerStop = (frac + eps).coerceIn(upperStop, 1f)
-            val belowColor = if (effT2 < effT1 - boundaryEps) TTColor.Zone3 else TTColor.Zone2
-            stops.add(upperStop to TTColor.Zone4.copy(alpha = alphaAt(upperStop)))
-            stops.add(lowerStop to belowColor.copy(alpha = alphaAt(lowerStop)))
-            lastStop = lowerStop
+            val belowColor = if (effT2 < effT1 - BOUNDARY_EPS) TTColor.Zone3 else TTColor.Zone2
+            lastStop = appendHardTransition(stops, lastStop, frac, TTColor.Zone4, belowColor, topAlpha, bottomAlpha)
         }
-
-        if (effT1 > dataMin + boundaryEps && effT1 < dataMax - boundaryEps && effT1 > effT2 + boundaryEps) {
+        val hasDistinctT1 = effT1 > dataMin + BOUNDARY_EPS &&
+            effT1 < dataMax - BOUNDARY_EPS &&
+            effT1 > effT2 + BOUNDARY_EPS
+        if (hasDistinctT1) {
             val frac = ((effT1 - dataMin) / range).toFloat().coerceIn(0f, 1f)
-            val upperStop = (frac - eps).coerceIn(lastStop, 1f)
-            val lowerStop = (frac + eps).coerceIn(upperStop, 1f)
-            stops.add(upperStop to TTColor.Zone3.copy(alpha = alphaAt(upperStop)))
-            stops.add(lowerStop to TTColor.Zone2.copy(alpha = alphaAt(lowerStop)))
+            appendHardTransition(stops, lastStop, frac, TTColor.Zone3, TTColor.Zone2, topAlpha, bottomAlpha)
         }
 
-        stops.add(1f to bottomBaseColor.copy(alpha = alphaAt(1f)))
+        stops.add(1f to bottomBaseColor.copy(alpha = interpolateAlpha(topAlpha, bottomAlpha, 1f)))
         return stops
     }
 
     /**
-     * Minimum Y-axis upper bound (ms) for `HRV_RMSSD` graphs so empty, all-zero, or ultra-low
-     * streams remain well-formed (`REQ-HRV-047.1`).
-     */
-    const val MIN_HRV_RMSSD_Y_CEILING = 5.0
-
-    /**
      * Computes dynamic, outlier-resilient `(dataMin, dataMax)` Y-axis bounds for `HRV_RMSSD`
      * telemetry graphs (`REQ-HRV-047.1` / `ATT-9171`).
-     *
-     * Filters finite values `>= 0.0` (returning `0.0 to 5.0` when empty), applies a nearest-rank
-     * `P95` spike-ratio guard when `N >= 5 && p95 > 0.0 && max > p95 * 2.0` so transient warmup or
-     * artifact spikes do not flatten steady-state exercise traces, preserves `>= max * 1.15` (zero
-     * clipping) on genuine non-spike recordings (`40..180+ ms`), guards against extreme `Double`
-     * overflow, and rounds upward to clean nice steps (`1/2/5/10/20`).
      */
     fun calculateHrvRmssdYAxisBounds(values: List<Double>): Pair<Double, Double> {
         val finiteValues = values.filter { it.isFinite() && it >= 0.0 }
@@ -525,22 +540,22 @@ object TelemetryZoneMath {
 
         val sorted = finiteValues.sorted()
         val max = sorted.last()
-        val base = if (sorted.size >= 5) {
-            val p95Index = floor(0.95 * (sorted.size - 1)).toInt().coerceIn(0, sorted.lastIndex)
+        val base = if (sorted.size >= RMSSD_MIN_P95_SAMPLE_COUNT) {
+            val p95Index = floor(RMSSD_P95_FRACTION * (sorted.size - 1)).toInt().coerceIn(0, sorted.lastIndex)
             val p95 = sorted[p95Index]
             if (p95 > 0.0 && max > p95 * 2.0) p95 else max
         } else {
             max
         }
 
-        val scaled = base * 1.15
+        val scaled = base * RMSSD_HEADROOM_SCALE
         val rawUpper = (if (scaled.isFinite()) scaled else base).coerceAtLeast(MIN_HRV_RMSSD_Y_CEILING)
         val step = when {
-            rawUpper <= 10.0 -> 1.0
-            rawUpper <= 20.0 -> 2.0
-            rawUpper <= 50.0 -> 5.0
-            rawUpper <= 100.0 -> 10.0
-            else -> 20.0
+            rawUpper <= RMSSD_TIER_10 -> RMSSD_STEP_1
+            rawUpper <= RMSSD_TIER_20 -> RMSSD_STEP_2
+            rawUpper <= RMSSD_TIER_50 -> RMSSD_STEP_5
+            rawUpper <= RMSSD_TIER_100 -> RMSSD_STEP_10
+            else -> RMSSD_STEP_20
         }
         val rounded = ceil(rawUpper / step) * step
         val niceCeiling = if (rounded.isFinite()) rounded else rawUpper
@@ -551,21 +566,20 @@ object TelemetryZoneMath {
      * Validates that heart rate zone thresholds are strictly ascending and positive (`REQ-UI-2798.1`).
      */
     fun isValidHeartRateThresholds(thresholds: HeartRateZoneThresholds): Boolean =
-        thresholds.z1Max > 0 &&
-            thresholds.z2Max > thresholds.z1Max &&
-            thresholds.z3Max > thresholds.z2Max &&
-            thresholds.z4Max > thresholds.z3Max
+        isStrictlyAscendingPositive(thresholds.z1Max, thresholds.z2Max, thresholds.z3Max, thresholds.z4Max)
 
     /**
      * Validates that cycling power zone thresholds are strictly ascending and positive (`REQ-UI-2798.1`).
      */
     fun isValidPowerThresholds(thresholds: PowerZoneThresholds): Boolean =
-        thresholds.z1Max > 0 &&
-            thresholds.z2Max > thresholds.z1Max &&
-            thresholds.z3Max > thresholds.z2Max &&
-            thresholds.z4Max > thresholds.z3Max &&
-            thresholds.z5Max > thresholds.z4Max &&
-            thresholds.z6Max > thresholds.z5Max
+        isStrictlyAscendingPositive(
+            thresholds.z1Max,
+            thresholds.z2Max,
+            thresholds.z3Max,
+            thresholds.z4Max,
+            thresholds.z5Max,
+            thresholds.z6Max
+        )
 
     /**
      * Builds monotonically non-decreasing `[0f, 1f]` hard-stepped vertical gradient color stops
@@ -586,11 +600,7 @@ object TelemetryZoneMath {
         bottomAlpha: Float = 1f,
         bandColorResolver: (Int, Boolean) -> Color = TTColor::resolveCanonicalZoneColor
     ): List<Pair<Float, Color>> {
-        val hasInvalidBounds = zoneBands.isEmpty() ||
-            !dataMin.isFinite() ||
-            !dataMax.isFinite() ||
-            dataMax <= dataMin
-        val orderedTopToBottom = if (hasInvalidBounds) {
+        val orderedTopToBottom = if (zoneBands.isEmpty() || !hasValidRange(dataMin, dataMax)) {
             emptyList()
         } else {
             zoneBands
@@ -601,33 +611,26 @@ object TelemetryZoneMath {
                 }
                 .sortedByDescending { it.maxVal }
         }
-        if (orderedTopToBottom.isEmpty()) return emptyList()
+        return if (orderedTopToBottom.isEmpty()) {
+            emptyList()
+        } else {
+            val range = dataMax - dataMin
+            val stops = mutableListOf<Pair<Float, Color>>()
+            var prevColor = bandColorResolver(orderedTopToBottom.first().zoneIndex, isDarkSurface)
+            stops.add(0f to prevColor.copy(alpha = interpolateAlpha(topAlpha, bottomAlpha, 0f)))
+            var lastStop = 0f
 
-        val range = dataMax - dataMin
-        val eps = 0.001f
+            for (i in 1 until orderedTopToBottom.size) {
+                val band = orderedTopToBottom[i]
+                val currColor = bandColorResolver(band.zoneIndex, isDarkSurface)
+                val frac = ((dataMax - band.maxVal) / range).toFloat().coerceIn(0f, 1f)
+                lastStop = appendHardTransition(stops, lastStop, frac, prevColor, currColor, topAlpha, bottomAlpha)
+                prevColor = currColor
+            }
 
-        fun alphaAt(fraction: Float): Float =
-            (topAlpha + (bottomAlpha - topAlpha) * fraction).coerceIn(0f, 1f)
-
-        val stops = mutableListOf<Pair<Float, Color>>()
-        var prevColor = bandColorResolver(orderedTopToBottom.first().zoneIndex, isDarkSurface)
-        stops.add(0f to prevColor.copy(alpha = alphaAt(0f)))
-        var lastStop = 0f
-
-        for (i in 1 until orderedTopToBottom.size) {
-            val band = orderedTopToBottom[i]
-            val currColor = bandColorResolver(band.zoneIndex, isDarkSurface)
-            val frac = ((dataMax - band.maxVal) / range).toFloat().coerceIn(0f, 1f)
-            val upperStop = (frac - eps).coerceIn(lastStop, 1f)
-            val lowerStop = (frac + eps).coerceIn(upperStop, 1f)
-            stops.add(upperStop to prevColor.copy(alpha = alphaAt(upperStop)))
-            stops.add(lowerStop to currColor.copy(alpha = alphaAt(lowerStop)))
-            lastStop = lowerStop
-            prevColor = currColor
+            stops.add(1f to prevColor.copy(alpha = interpolateAlpha(topAlpha, bottomAlpha, 1f)))
+            stops
         }
-
-        stops.add(1f to prevColor.copy(alpha = alphaAt(1f)))
-        return stops
     }
 
     /**
@@ -658,12 +661,22 @@ object TelemetryZoneMath {
             topAlpha = topAlpha,
             bottomAlpha = bottomAlpha
         )
-        TelemetryMetricType.HEART_RATE -> if (hrThresholds != null && isValidHeartRateThresholds(hrThresholds) && zoneBands.isNotEmpty()) {
-            buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
-        } else emptyList()
-        TelemetryMetricType.POWER -> if (powerThresholds != null && isValidPowerThresholds(powerThresholds) && zoneBands.isNotEmpty()) {
-            buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
-        } else emptyList()
+        TelemetryMetricType.HEART_RATE -> {
+            val valid = hrThresholds != null && isValidHeartRateThresholds(hrThresholds) && zoneBands.isNotEmpty()
+            if (valid) {
+                buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
+            } else {
+                emptyList()
+            }
+        }
+        TelemetryMetricType.POWER -> {
+            val valid = powerThresholds != null && isValidPowerThresholds(powerThresholds) && zoneBands.isNotEmpty()
+            if (valid) {
+                buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
+            } else {
+                emptyList()
+            }
+        }
         TelemetryMetricType.VERTICAL_OSCILLATION,
         TelemetryMetricType.GROUND_CONTACT_TIME,
         TelemetryMetricType.VERTICAL_RATIO -> if (!hasCustomColorOverride && zoneBands.isNotEmpty()) {
@@ -676,7 +689,9 @@ object TelemetryZoneMath {
                 bottomAlpha = bottomAlpha,
                 bandColorResolver = TTColor::runningFormBandColor
             )
-        } else emptyList()
+        } else {
+            emptyList()
+        }
         else -> emptyList()
     }
 
@@ -713,23 +728,27 @@ object TelemetryZoneMath {
                 unit = unit,
                 isDarkTheme = isDarkSurface
             )
-        } else null
+        } else {
+            null
+        }
         TelemetryMetricType.GROUND_CONTACT_TIME -> if (!hasCustomColorOverride) {
             RunningDynamicsChartMath.resolveGroundContactTimeFormColor(
                 gctMs = value,
                 isDarkTheme = isDarkSurface
             )
-        } else null
+        } else {
+            null
+        }
         TelemetryMetricType.VERTICAL_RATIO -> if (!hasCustomColorOverride) {
             RunningDynamicsChartMath.resolveVerticalRatioFormColor(
                 ratioPct = value,
                 isDarkTheme = isDarkSurface
             )
-        } else null
+        } else {
+            null
+        }
         else -> null
     }
-
-    private const val MAX_NICE_TICK_CAP = 64
 
     /**
      * Computes clean intermediate round-number Y-axis tick values strictly inside `(dataMin, dataMax)`
@@ -740,17 +759,17 @@ object TelemetryZoneMath {
         metricType: TelemetryMetricType,
         dataMin: Double,
         dataMax: Double,
-        maxTickCount: Int = 4
+        maxTickCount: Int = DEFAULT_MAX_TICK_COUNT
     ): List<Double> {
         val candidateSteps = when (metricType) {
-            TelemetryMetricType.HEART_RATE -> listOf(10.0, 20.0, 25.0, 50.0, 100.0)
-            TelemetryMetricType.POWER -> listOf(25.0, 50.0, 100.0, 200.0, 250.0, 500.0)
+            TelemetryMetricType.HEART_RATE -> HR_NICE_STEPS
+            TelemetryMetricType.POWER -> POWER_NICE_STEPS
             else -> emptyList()
         }
         val span = dataMax - dataMin
-        val boundsFinite = dataMin.isFinite() && dataMax.isFinite() && span.isFinite()
-        val valid = candidateSteps.isNotEmpty() && maxTickCount > 0 && boundsFinite
-        return if (!valid || span <= 0.0) {
+        val validRange = hasValidRange(dataMin, dataMax) && span.isFinite()
+        val valid = candidateSteps.isNotEmpty() && maxTickCount > 0 && validRange
+        return if (!valid) {
             emptyList()
         } else {
             val hardCap = maxTickCount.coerceAtMost(MAX_NICE_TICK_CAP)
@@ -761,17 +780,20 @@ object TelemetryZoneMath {
     }
 
     private fun buildNiceTicksForStep(
-        dataMin: Double, dataMax: Double, span: Double, step: Double, hardCap: Int
+        dataMin: Double,
+        dataMax: Double,
+        span: Double,
+        step: Double,
+        hardCap: Int
     ): List<Double>? {
         val estimatedCount = span / step
         val validStep = step.isFinite() && step > 0.0 && estimatedCount.isFinite()
         return if (!validStep || estimatedCount > hardCap + 2.0) {
             null
         } else {
-            val boundaryEps = 1e-6
             val result = mutableListOf<Double>()
-            var v = ceil((dataMin + boundaryEps) / step) * step
-            while (v < dataMax - boundaryEps && result.size <= hardCap) {
+            var v = ceil((dataMin + RANGE_EPS) / step) * step
+            while (v < dataMax - RANGE_EPS && result.size <= hardCap) {
                 result.add(v)
                 val nextV = v + step
                 if (!nextV.isFinite() || nextV <= v) break
@@ -782,19 +804,28 @@ object TelemetryZoneMath {
     }
 
     private fun findScaledNiceTicks(
-        dataMin: Double, dataMax: Double, span: Double, initialStep: Double, maxTickCount: Int, hardCap: Int
+        dataMin: Double,
+        dataMax: Double,
+        span: Double,
+        initialStep: Double,
+        maxTickCount: Int,
+        hardCap: Int
     ): List<Double> {
         var scaledStep = initialStep
         var iterations = 0
-        while (iterations < MAX_NICE_TICK_CAP) {
+        var resolved: List<Double>? = null
+        while (resolved == null && iterations < MAX_NICE_TICK_CAP) {
             val ticks = buildNiceTicksForStep(dataMin, dataMax, span, scaledStep, hardCap)
-            if (ticks != null && ticks.size <= maxTickCount) return ticks
-            val nextStep = scaledStep * 2.0
-            if (!nextStep.isFinite() || nextStep <= scaledStep) break
-            scaledStep = nextStep
-            iterations++
+            if (ticks != null && ticks.size <= maxTickCount) {
+                resolved = ticks
+            } else {
+                val nextStep = scaledStep * 2.0
+                if (!nextStep.isFinite() || nextStep <= scaledStep) break
+                scaledStep = nextStep
+                iterations++
+            }
         }
-        return emptyList()
+        return resolved.orEmpty()
     }
 
     /**
@@ -803,11 +834,11 @@ object TelemetryZoneMath {
      */
     fun formatHrvRmssdAxisLabel(value: Double, locale: Locale = Locale.getDefault()): String {
         if (!value.isFinite()) return "0"
-        val clean = if (abs(value) < 1e-9) 0.0 else value
+        val clean = if (abs(value) < ZERO_SNAP_EPS) 0.0 else value
         val nearestInt = round(clean)
         return when {
-            abs(clean - nearestInt) < 1e-6 && abs(nearestInt) < 9e18 -> "${nearestInt.toLong()}"
-            abs(clean - nearestInt) < 1e-6 -> String.format(locale, "%.0f", clean)
+            abs(clean - nearestInt) < RANGE_EPS && abs(nearestInt) < MAX_EXACT_LONG_DOUBLE -> "${nearestInt.toLong()}"
+            abs(clean - nearestInt) < RANGE_EPS -> String.format(locale, "%.0f", clean)
             else -> String.format(locale, "%.1f", clean)
         }
     }

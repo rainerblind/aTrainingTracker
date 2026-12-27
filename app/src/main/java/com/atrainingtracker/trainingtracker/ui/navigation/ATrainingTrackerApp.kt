@@ -346,7 +346,7 @@ fun ATrainingTrackerApp(
             ModalDrawerSheet(
                 modifier = Modifier.width(300.dp),
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
-                windowInsets = WindowInsets.statusBars
+                windowInsets = WindowInsets(0)
             ) {
                 AppNavigationDrawer(
                     selectedItemId = drawerController.selectedItemId,

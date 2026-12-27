@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Upload
@@ -139,6 +141,14 @@ private fun ExportStatusHeaderRow(
             color = MaterialTheme.colorScheme.onSurface
         )
         if (!isExpanded && succeededSummary != null) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(start = 12.dp, end = 4.dp)
+                    .size(16.dp)
+            )
             Text(
                 text = succeededSummary,
                 style = MaterialTheme.typography.bodyMedium,
@@ -147,7 +157,7 @@ private fun ExportStatusHeaderRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp, end = 4.dp)
+                    .padding(end = 4.dp)
             )
         } else {
             Spacer(modifier = Modifier.weight(1f))

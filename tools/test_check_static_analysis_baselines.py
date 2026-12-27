@@ -80,19 +80,19 @@ class TestCheckStaticAnalysisBaselines(unittest.TestCase):
         self.assertLessEqual(details["detekt_baseline_count"], DEFAULT_DETEKT_CEILING)
         self.assertEqual(details["lint_baseline_count"], DEFAULT_LINT_CEILING)
         self.assertEqual(details["lint_recycle_count"], 0)
-        self.assertLessEqual(DEFAULT_DETEKT_CEILING, 7387)
+        self.assertLessEqual(DEFAULT_DETEKT_CEILING, 7241)
         self.assertLessEqual(DEFAULT_LINT_CEILING, 128)
         self.assertLessEqual(DEFAULT_PMD_CEILING, 58)
 
     @tst("TST-PRO-149.3")
     def test_ratcheted_detekt_and_pruned_lint_ceilings_c49_09(self):
-        """TST-PRO-149.3 (ATT-10125 / C49-09, ratcheted ATT-10251): Ratcheted Detekt (7387), Lint (128) and PMD (58) ceilings hold on live repo."""
-        self.assertEqual(DEFAULT_DETEKT_CEILING, 7387)
+        """TST-PRO-149.3 (ATT-10125 / C49-09, ratcheted ATT-10238): Ratcheted Detekt (7241), Lint (128) and PMD (58) ceilings hold on live repo."""
+        self.assertEqual(DEFAULT_DETEKT_CEILING, 7241)
         self.assertEqual(DEFAULT_LINT_CEILING, 128)
         self.assertEqual(DEFAULT_PMD_CEILING, 58)
         passed, details, messages = check_baseline_ratchet(require_pmd=True)
         self.assertTrue(passed, messages)
-        self.assertEqual(details["detekt_baseline_count"], 7387)
+        self.assertEqual(details["detekt_baseline_count"], 7241)
         self.assertEqual(details["lint_baseline_count"], 128)
         self.assertEqual(details["lint_recycle_count"], 0)
         self.assertEqual(details["pmd_baseline_count"], 58)

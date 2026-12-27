@@ -72,4 +72,10 @@
     <string name="filter_always_show_manual_locations">手動で追加した場所を常に表示</string>
     <string name="filter_always_show_manual_locations_desc">最小開始回数未満でも手動で追加した場所を表示します</string>
     <string name="filter_always_show_manual_chip">手動を常に表示</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="filter_remove_chip_desc">フィルター「%1$s」を削除</string>
+    <string name="filter_unit_km">km</string>
+    <string name="filter_unit_mi">mi</string>
+    <string name="filter_unit_m">m</string>
+    <string name="filter_unit_ft">ft</string>
 </resources>

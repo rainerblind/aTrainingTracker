@@ -18,23 +18,20 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.stats
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,42 +41,31 @@ fun RichStatsSheet(
     onDismiss: () -> Unit,
     onStatsClick: (StatsData) -> Unit
 ) {
-    ModalBottomSheet(
+    AppModalBottomSheet(
+        title = title,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
-        modifier = Modifier.fillMaxHeight() // Prevent an oscillation when the sheet is expanded
+        scrollable = false,
+        modifier = Modifier.fillMaxHeight()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
+        // Scrollable list of periods
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Header: Equipment Name
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
-
-            // Scrollable list of periods
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(periodStats) { stats ->
-                    OutlinedCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        StatsSummaryBlock(
-                            stats = stats,
-                            modifier = Modifier.padding(16.dp),
-                            onStatsClick = {
-                                onDismiss() // Close sheet first
-                                onStatsClick(it)
-                            }
-                        )
-                    }
+            items(periodStats) { stats ->
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    StatsSummaryBlock(
+                        stats = stats,
+                        modifier = Modifier.padding(16.dp),
+                        onStatsClick = {
+                            onDismiss() // Close sheet first
+                            onStatsClick(it)
+                        }
+                    )
                 }
             }
         }

@@ -84,7 +84,8 @@ fun WorkoutClusterIdentityRow(
     viewModel: WorkoutClustersViewModel,
     modifier: Modifier = Modifier
 ) {
-    val bSportType = remember(cluster.probableSportId) { viewModel.getBSportType(cluster.probableSportId) }
+    val sportMetadataById by viewModel.sportMetadataById.collectAsStateWithLifecycle()
+    val bSportType = sportMetadataById[cluster.probableSportId]?.bSportType ?: cluster.bSportType
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -121,16 +122,14 @@ fun WorkoutClusterMetadataBlock(
 ) {
     val distanceFormatter = remember { DistanceFormatter() }
     val timeFormatter = remember { TimeFormatter() }
-    val sportName = remember(cluster.probableSportId) { viewModel.getSportName(cluster.probableSportId) }
-    val linkedEquipment = remember(cluster.probableSportId) { viewModel.getLinkedEquipment(cluster.probableSportId) }
+    val sportMetadataById by viewModel.sportMetadataById.collectAsStateWithLifecycle()
+    val sportMetadata = sportMetadataById[cluster.probableSportId]
+    val sportName = sportMetadata?.sportName.orEmpty()
+    val linkedEquipment = sportMetadata?.linkedEquipment.orEmpty()
     val statsMap by viewModel.clusterStats.collectAsStateWithLifecycle()
     val stats = statsMap[cluster.id]
-    val startLocationName = remember(cluster.startLat, cluster.startLng) {
-        viewModel.getLocationName(cluster.startLat, cluster.startLng)
-    }
-    val endLocationName = remember(cluster.endLat, cluster.endLng) {
-        viewModel.getLocationName(cluster.endLat, cluster.endLng)
-    }
+    val locationNamesByCluster by viewModel.clusterLocationNames.collectAsStateWithLifecycle()
+    val (startLocationName, endLocationName) = locationNamesByCluster[cluster.id] ?: (null to null)
 
     Column(modifier = modifier) {
         Row(

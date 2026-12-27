@@ -33,7 +33,7 @@ class SplitPaneDividerVisualContractTest {
 
     @Test
     fun testSplitPaneDivider_definesPillGripAndTouchTarget() {
-        assertEquals(24.dp, SplitPaneMath.DIVIDER_TOUCH_HEIGHT)
+        assertEquals(48.dp, SplitPaneMath.DIVIDER_TOUCH_HEIGHT)
         assertEquals(32.dp, SplitPaneMath.GRIP_WIDTH)
         assertEquals(4.dp, SplitPaneMath.GRIP_HEIGHT)
         val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.SplitPaneDividerKt")

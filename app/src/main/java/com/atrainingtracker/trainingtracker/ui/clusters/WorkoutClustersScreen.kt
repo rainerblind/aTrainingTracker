@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
@@ -95,6 +97,7 @@ fun WorkoutClustersScreen(
     val selectedCluster by viewModel.selectedCluster.collectAsState()
     val allClusters by viewModel.allClusters.collectAsStateWithLifecycle()
     val currentClusterWorkouts by viewModel.clusterWorkouts.collectAsStateWithLifecycle()
+    val sportMetadataById by viewModel.sportMetadataById.collectAsStateWithLifecycle()
     var viewingWorkoutsForCluster by remember { mutableStateOf<WorkoutCluster?>(null) }
     var inspectedWorkout by remember { mutableStateOf<WorkoutData?>(null) }
     var editedWorkoutId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -133,7 +136,7 @@ fun WorkoutClustersScreen(
 
     var clusterToDelete by remember { mutableStateOf<WorkoutCluster?>(null) }
 
-    val targetClusterId = remember { initialClusterId?.takeIf { it > 0 } }
+    val targetClusterId = remember(initialClusterId) { initialClusterId?.takeIf { it > 0 } }
     LaunchedEffect(targetClusterId) {
         if (targetClusterId != null) {
             viewModel.selectClusterById(targetClusterId)
@@ -223,32 +226,37 @@ fun WorkoutClustersScreen(
             }
 
             if (workoutToCluster != null) {
-                val candidates = remember(workoutToCluster) {
-                    viewModel.getCandidateClustersForWorkout(workoutToCluster!!)
+                val targetWorkout = workoutToCluster!!
+                val candidates by produceState<List<Pair<WorkoutCluster, Double>>?>(
+                    initialValue = null,
+                    key1 = targetWorkout
+                ) {
+                    value = viewModel.loadCandidateClustersForWorkout(targetWorkout)
                 }
                 WorkoutClusterSelectionDialog(
                     title = stringResource(R.string.cluster_move_workout_title),
-                    candidates = candidates,
+                    candidates = candidates.orEmpty(),
+                    isLoadingCandidates = candidates == null,
                     onSelect = { target ->
-                        viewModel.moveWorkout(workoutToCluster!!, target.id)
+                        viewModel.moveWorkout(targetWorkout, target.id)
                         workoutToCluster = null
                         inspectedWorkout = null
                         viewModel.clearPeekSelection()
                     },
                     onDismiss = { workoutToCluster = null },
-                    sportNameResolver = { viewModel.getSportName(it) },
-                    bSportTypeResolver = { viewModel.getBSportType(it) },
-                    onCreateNew = if (workoutToCluster!!.startLatLng != null && workoutToCluster!!.endLatLng != null) {
+                    sportNameResolver = { sportMetadataById[it]?.sportName.orEmpty() },
+                    bSportTypeResolver = { sportMetadataById[it]?.bSportType ?: BSportType.UNKNOWN },
+                    onCreateNew = if (targetWorkout.startLatLng != null && targetWorkout.endLatLng != null) {
                         {
-                            viewModel.createNewClusterFromWorkout(workoutToCluster!!)
+                            viewModel.createNewClusterFromWorkout(targetWorkout)
                             workoutToCluster = null
                             inspectedWorkout = null
                             viewModel.clearPeekSelection()
                         }
                     } else null,
-                    onUnassign = if (workoutToCluster!!.clusterId > 0) {
+                    onUnassign = if (targetWorkout.clusterId > 0) {
                         {
-                            viewModel.unassignWorkout(workoutToCluster!!)
+                            viewModel.unassignWorkout(targetWorkout)
                             workoutToCluster = null
                             inspectedWorkout = null
                             viewModel.clearPeekSelection()
@@ -393,18 +401,22 @@ fun WorkoutClustersScreen(
 
             if (clusterToMerge != null && pendingMergePair == null) {
                 val source = clusterToMerge!!
-                val candidates = remember(clusterToMerge) {
-                    viewModel.getCandidateClustersForCluster(source)
+                val candidates by produceState<List<Pair<WorkoutCluster, Double>>?>(
+                    initialValue = null,
+                    key1 = source
+                ) {
+                    value = viewModel.loadCandidateClustersForCluster(source)
                 }
                 WorkoutClusterSelectionDialog(
                     title = stringResource(R.string.cluster_menu_merge),
-                    candidates = candidates,
+                    candidates = candidates.orEmpty(),
+                    isLoadingCandidates = candidates == null,
                     onSelect = { target ->
                         pendingMergePair = source to target
                     },
                     onDismiss = { clusterToMerge = null },
-                    sportNameResolver = { viewModel.getSportName(it) },
-                    bSportTypeResolver = { viewModel.getBSportType(it) }
+                    sportNameResolver = { sportMetadataById[it]?.sportName.orEmpty() },
+                    bSportTypeResolver = { sportMetadataById[it]?.bSportType ?: BSportType.UNKNOWN }
                 )
             }
 
@@ -450,15 +462,20 @@ fun WorkoutClustersScreen(
             }
 
             if (workoutToCluster != null) {
-                val candidates = remember(workoutToCluster) {
-                    viewModel.getCandidateClustersForWorkout(workoutToCluster!!)
+                val targetWorkout = workoutToCluster!!
+                val candidates by produceState<List<Pair<WorkoutCluster, Double>>?>(
+                    initialValue = null,
+                    key1 = targetWorkout
+                ) {
+                    value = viewModel.loadCandidateClustersForWorkout(targetWorkout)
                 }
                 WorkoutClusterSelectionDialog(
                     title = stringResource(R.string.cluster_move_workout_title),
-                    candidates = candidates,
+                    candidates = candidates.orEmpty(),
+                    isLoadingCandidates = candidates == null,
                     onSelect = { target ->
-                        viewModel.moveWorkout(workoutToCluster!!, target.id)
-                        if (inspectedWorkout?.id == workoutToCluster!!.id) {
+                        viewModel.moveWorkout(targetWorkout, target.id)
+                        if (inspectedWorkout?.id == targetWorkout.id) {
                             inspectedWorkout = inspectedWorkout?.copy(
                                 clusterId = target.id,
                                 clusterName = target.name
@@ -467,18 +484,18 @@ fun WorkoutClustersScreen(
                         workoutToCluster = null
                     },
                     onDismiss = { workoutToCluster = null },
-                    sportNameResolver = { viewModel.getSportName(it) },
-                    bSportTypeResolver = { viewModel.getBSportType(it) },
-                    onCreateNew = if (workoutToCluster!!.startLatLng != null && workoutToCluster!!.endLatLng != null) {
+                    sportNameResolver = { sportMetadataById[it]?.sportName.orEmpty() },
+                    bSportTypeResolver = { sportMetadataById[it]?.bSportType ?: BSportType.UNKNOWN },
+                    onCreateNew = if (targetWorkout.startLatLng != null && targetWorkout.endLatLng != null) {
                         {
-                            viewModel.createNewClusterFromWorkout(workoutToCluster!!)
+                            viewModel.createNewClusterFromWorkout(targetWorkout)
                             workoutToCluster = null
                         }
                     } else null,
-                    onUnassign = if (workoutToCluster!!.clusterId > 0) {
+                    onUnassign = if (targetWorkout.clusterId > 0) {
                         {
-                            viewModel.unassignWorkout(workoutToCluster!!)
-                            if (inspectedWorkout?.id == workoutToCluster!!.id) {
+                            viewModel.unassignWorkout(targetWorkout)
+                            if (inspectedWorkout?.id == targetWorkout.id) {
                                 inspectedWorkout = inspectedWorkout?.copy(
                                     clusterId = -1L,
                                     clusterName = null
@@ -509,7 +526,9 @@ fun WorkoutClustersScreen(
                     if (updated != null && inspectedWorkout?.id == id) {
                         inspectedWorkout = updated
                     }
-                    viewModel.selectWorkoutForPeek(id)
+                    if (viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.id == id) {
+                        viewModel.selectWorkoutForPeek(id)
+                    }
                 }
             }
         )

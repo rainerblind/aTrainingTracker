@@ -64,7 +64,7 @@ fun FilterSearchField(
                 IconButton(onClick = { onQueryChange("") }) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.Cancel)
+                        contentDescription = stringResource(R.string.clear)
                     )
                 }
             }

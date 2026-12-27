@@ -49,7 +49,7 @@ object SplitPaneMath {
     const val DEFAULT_SPLIT_FRACTION: Float = 0.50f
     val MIN_MAP_HEIGHT: Dp = 120.dp
     val MIN_LOWER_HEIGHT: Dp = 160.dp
-    val DIVIDER_TOUCH_HEIGHT: Dp = 24.dp
+    val DIVIDER_TOUCH_HEIGHT: Dp = 48.dp
     val GRIP_WIDTH: Dp = 32.dp
     val GRIP_HEIGHT: Dp = 4.dp
 

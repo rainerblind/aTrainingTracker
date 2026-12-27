@@ -327,7 +327,7 @@ class MapPeekSelectionSaverAndUiComposeTest {
         assertEquals(
             "MapScreenWithTrack must not open modal EntityDetailSheetScaffold close button for Climb peek",
             0,
-            composeRule.onAllNodesWithContentDescription(context.getString(R.string.Cancel)).fetchSemanticsNodes().size
+            composeRule.onAllNodesWithContentDescription(context.getString(R.string.close)).fetchSemanticsNodes().size
         )
     }
 

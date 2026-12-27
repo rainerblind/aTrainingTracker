@@ -72,4 +72,10 @@
     <string name="filter_always_show_manual_locations">Manuell hinzugefügte Orte immer anzeigen</string>
     <string name="filter_always_show_manual_locations_desc">Zeigt manuelle Orte auch unterhalb der Mindestanzahl Starts</string>
     <string name="filter_always_show_manual_chip">Manuelle immer anzeigen</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="filter_remove_chip_desc">Filter „%1$s“ entfernen</string>
+    <string name="filter_unit_km">km</string>
+    <string name="filter_unit_mi">mi</string>
+    <string name="filter_unit_m">m</string>
+    <string name="filter_unit_ft">ft</string>
 </resources>

@@ -26,7 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +47,7 @@ import com.atrainingtracker.trainingtracker.ui.components.core.BadgeSpacer
 import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitCalculator
 import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitChartData
 import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitVisualizer
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.trainingtracker.ui.util.MetricFormatterContext
 
@@ -108,24 +108,23 @@ fun WorkoutLaps(
                 if (onMoveBoundaryClick != null && lapRows.size >= 2) {
                     IconButton(
                         onClick = { onMoveBoundaryClick(1L) },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_lap_move_boundary),
+                            painter = safePainterResource(R.drawable.ic_lap_move_boundary),
                             contentDescription = stringResource(R.string.move_lap_boundary_action),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
                 }
                 if (onSplitLapClick != null) {
                     IconButton(
                         onClick = onSplitLapClick,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_lap_split_scissors),
+                            painter = safePainterResource(R.drawable.ic_lap_split_scissors),
                             contentDescription = stringResource(R.string.split_lap_action),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)

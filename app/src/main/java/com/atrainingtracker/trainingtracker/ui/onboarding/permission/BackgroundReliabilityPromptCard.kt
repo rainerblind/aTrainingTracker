@@ -684,7 +684,7 @@ fun BackgroundReliabilityPromptCard(
                     IconButton(
                         onClick = onDismissClick,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(48.dp)
                             .testTag("BackgroundReliabilityPromptDismissIcon")
                     ) {
                         Icon(

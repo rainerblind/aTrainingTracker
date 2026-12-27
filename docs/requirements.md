@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.522  
+**Version**: 1.0.525  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -28,14 +28,14 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 3)](requirements/req_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 75 | 74 | 1 | 0 |
 | [UI Components & Design System (Part 4)](requirements/req_ui_design_system_part4.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 78 | 78 | 0 | 0 |
 | [UI Components & Design System (Part 5)](requirements/req_ui_design_system_part5.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 56 | 56 | 0 | 0 |
-| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 63 | 63 | 0 | 0 |
+| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 65 | 65 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 111 | 85 | 26 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 117 | 114 | 1 | 1 |
-| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 66 | 66 | 0 | 0 |
+| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 67 | 67 | 0 | 0 |
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 28 | 28 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1686 across 20 domain shards.
+**Total Living Requirements**: 1689 across 20 domain shards.
 
 ---
 
@@ -186,3 +186,6 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.510` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Synchronized master index for verified `REQ-PRO-183` (`.1`–`.3`) in `req_process_stability_part3.md` (`v1.0.131`, `Total=1673`, `Verified=1535`). |
 | `1.0.511` | 2026-12-25 | Lane 3 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Synchronized master index for verified `REQ-UI-2816` (`.1`–`.4`) in `req_ui_design_system_part6.md` (`v1.0.71`, `Part6=60/60/0/0`, `Total=1675`). |
 | `1.0.518` | 2026-12-26 | Lane 2 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Synchronized master index for verified `REQ-SPT-011` (`.1`–`.3`) in `req_aftermath_periods.md` (`v1.0.144`, `Aftermath=96/86/9/0`, `Total=1682`). |
+| `1.0.522` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Synchronized master index for `[Planned]` `REQ-STB-057` (`.1`–`.5`) in `req_process_stability_part3.md` (`v1.0.137`, `Part3=66/65/0/1`, `Total=1686`). |
+| `1.0.523` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Promoted `REQ-STB-057` (`.1`–`.5`) to `[Verified]` in `req_process_stability_part3.md` (`v1.0.138`, `Part3=66/66/0/0`, `Total=1686`). |
+| `1.0.525` | 2026-12-26 | Lane 3 Author (`ATT-10261`, `--as agent1`) | `ATT-10261` | Synchronized master index for verified `REQ-UI-2820` (`.1`–`.4`) in `req_ui_design_system_part6.md` (`v1.0.82`, `Part6=65/65/0/0`, `Total=1689`). |

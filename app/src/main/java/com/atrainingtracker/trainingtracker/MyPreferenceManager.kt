@@ -48,6 +48,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -664,6 +667,14 @@ class MyPreferenceManager private constructor(
         }
     }
 
+    private val _clusterFilterResetEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+    /**
+     * Emits whenever an external caller invokes [clearClusterFilterCriteria] (e.g., Drawer/Back exit),
+     * even if [CLUSTER_FILTER_CRITERIA_JSON] was already absent in DataStore (`REQ-STB-057.5`, `REQ-UI-467.1`).
+     */
+    val clusterFilterResetEvents: SharedFlow<Unit> = _clusterFilterResetEvents.asSharedFlow()
+
     val clusterFilterCriteriaFlow: Flow<ClusterFilterCriteria> = dataStore.data.map { preferences ->
         ClusterFilterCriteria.fromJson(preferences[CLUSTER_FILTER_CRITERIA_JSON])
     }
@@ -679,6 +690,7 @@ class MyPreferenceManager private constructor(
     }
 
     fun clearClusterFilterCriteria() {
+        _clusterFilterResetEvents.tryEmit(Unit)
         appScope.launch {
             dataStore.edit { preferences ->
                 preferences.remove(CLUSTER_FILTER_CRITERIA_JSON)

@@ -22,4 +22,9 @@
     <string name="diagnostic_bundle_create_failed">Nie udało się utworzyć pakietu diagnostycznego: %1$s</string>
     <string name="diagnostic_bundle_create_failed_generic">Nie udało się utworzyć pakietu diagnostycznego.</string>
     <string name="diagnostic_bundle_share_failed">Nie udało się udostępnić pakietu diagnostycznego.</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="strava_kom_short">KOM</string>
+    <string name="strava_rank_format">Miejsce #%1$d</string>
+    <string name="strava_pr_rank_format">Rekord #%1$d</string>
+    <string name="strava_powered_by">Obsługiwane przez Strava</string>
 </resources>

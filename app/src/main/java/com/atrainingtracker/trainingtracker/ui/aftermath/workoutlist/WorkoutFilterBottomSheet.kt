@@ -526,8 +526,8 @@ fun WorkoutFilterBottomSheet(
         // 6. Distance Interval (REQ-UI-157, REQ-UI-508.3, REQ-UI-509.2)
         NumericIntervalFilterSection(
             title = stringResource(R.string.filter_section_distance),
-            unit = FilterFormattingUtils.getDistanceUnit(isImperial),
-            presets = remember(isImperial) { FilterFormattingUtils.getDistancePresets(isImperial) },
+            unit = FilterFormattingUtils.localizedDistanceUnit(isImperial),
+            presets = FilterFormattingUtils.localizedDistancePresets(isImperial),
             minMeters = draft.minDistanceMeters,
             maxMeters = draft.maxDistanceMeters,
             minText = minDistanceText,
@@ -613,8 +613,8 @@ fun WorkoutFilterBottomSheet(
         // 7b. Elevation Gain Interval (REQ-UI-425, REQ-UI-508.3, REQ-UI-509.2)
         NumericIntervalFilterSection(
             title = stringResource(R.string.sort_elevation_gain),
-            unit = FilterFormattingUtils.getElevationUnit(isImperial),
-            presets = remember(isImperial) { FilterFormattingUtils.getElevationPresets(isImperial) },
+            unit = FilterFormattingUtils.localizedElevationUnit(isImperial),
+            presets = FilterFormattingUtils.localizedElevationPresets(isImperial),
             minMeters = draft.minElevationGainMeters,
             maxMeters = draft.maxElevationGainMeters,
             minText = minElevationText,

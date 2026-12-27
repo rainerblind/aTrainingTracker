@@ -86,6 +86,12 @@ class WorkoutClustersViewModelTest {
     private val allClustersFlow = MutableStateFlow<List<WorkoutCluster>>(emptyList())
     private val clusterMutationEventsFlow = MutableSharedFlow<ClusterMutationEvent>(extraBufferCapacity = 16)
     private val currentLocationFlow = MutableStateFlow<LatLng?>(null)
+    private val knownLocationsFlow = MutableStateFlow<List<com.atrainingtracker.trainingtracker.repositories.KnownLocationItem>>(emptyList())
+    private val clusterFilterCriteriaFlow = MutableStateFlow(ClusterFilterCriteria())
+    private val clusterFilterResetEventsFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val tuningConfigFlow = MutableSharedFlow<com.atrainingtracker.trainingtracker.settings.TuningConfig>(extraBufferCapacity = 4)
+    private lateinit var mockPrefManager: MyPreferenceManager
+    private lateinit var mockTuningDataStore: com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 
     private fun createWorkout(id: Long, clusterId: Long): WorkoutData {
         return WorkoutData(
@@ -192,14 +198,18 @@ class WorkoutClustersViewModelTest {
 
         mockkObject(KnownLocationsRepository.Companion)
         every { KnownLocationsRepository.getInstance(any()) } returns mockKnownLocationsRepo
-        every { mockKnownLocationsRepo.locationsFlow } returns MutableStateFlow(emptyList())
+        knownLocationsFlow.value = emptyList()
+        every { mockKnownLocationsRepo.locationsFlow } returns knownLocationsFlow
 
-        val mockPrefManager = mockk<MyPreferenceManager>(relaxed = true)
+        clusterFilterCriteriaFlow.value = ClusterFilterCriteria()
+        mockPrefManager = mockk<MyPreferenceManager>(relaxed = true)
         every { mockPrefManager.enabledClusterMarkerTypesFlow } returns MutableStateFlow(emptySet())
-        every { mockPrefManager.clusterFilterCriteriaFlow } returns MutableStateFlow(ClusterFilterCriteria())
+        every { mockPrefManager.clusterFilterCriteriaFlow } returns clusterFilterCriteriaFlow
+        every { mockPrefManager.clusterFilterResetEvents } returns clusterFilterResetEventsFlow
         MyPreferenceManager.setInstanceForTesting(mockPrefManager)
 
-        val mockTuningDataStore = mockk<com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore>(relaxed = true)
+        mockTuningDataStore = mockk<com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuningDataStore.tuningConfigFlow } returns tuningConfigFlow
         com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
 
         every { mockClusterRepo.allClusters } returns allClustersFlow
@@ -844,5 +854,236 @@ class WorkoutClustersViewModelTest {
         assertTrue(viewModel.shouldScrollToTop(ClusterSortOrder.DISTANCE_TO_USER))
         locJob.cancel()
     }
+
+    @Tst("TST-STB-057.2")
+    @Test
+    fun sportMetadataAvailableEquipmentAndLocations_resolveOffMainWithoutSyncSqlite_TST_STB_057_2() =
+        runTest(testDispatcher) {
+            val cluster1 = createCluster(101L, "Isar Trail").copy(probableSportId = 2L, startLat = 48.10, startLng = 11.50, endLat = 48.15, endLng = 11.60)
+            val deepLinked = createCluster(202L, "Deep Link Loop").copy(probableSportId = 3L, startLat = 48.10, startLng = 11.50, endLat = 48.10, endLng = 11.50)
+            allClustersFlow.value = listOf(cluster1)
+            knownLocationsFlow.value = listOf(
+                com.atrainingtracker.trainingtracker.repositories.KnownLocationItem(
+                    id = 1L,
+                    name = "Home",
+                    altitude = 520.0,
+                    radius = 250,
+                    latLng = LatLng(48.10, 11.50),
+                    hitCount = 12,
+                    isLocked = false,
+                    source = com.atrainingtracker.trainingtracker.elevation.ElevationSource.AUTO_LEARNED
+                ),
+                com.atrainingtracker.trainingtracker.repositories.KnownLocationItem(
+                    id = 2L,
+                    name = "Office",
+                    altitude = 515.0,
+                    radius = 250,
+                    latLng = LatLng(48.15, 11.60),
+                    hitCount = 8,
+                    isLocked = false,
+                    source = com.atrainingtracker.trainingtracker.elevation.ElevationSource.AUTO_LEARNED
+                )
+            )
+            every { mockClusterRepo.getSportName(2L) } returns "Running"
+            every { mockClusterRepo.getBSportType(2L) } returns BSportType.RUN
+            every { mockClusterRepo.getSportName(3L) } returns "Road Bike"
+            every { mockClusterRepo.getBSportType(3L) } returns BSportType.BIKE
+            every { mockDiscovery.getEquipmentNamesForSport("Running") } returns setOf("Pegasus")
+            every { mockDiscovery.getEquipmentNamesForSport("Road Bike") } returns setOf("Aeroad")
+            coEvery { mockClusterRepo.getWorkoutsForCluster(202L) } returns emptyList()
+            coEvery { mockRoutesRepo.getRouteByClusterId(202L) } returns null
+
+            val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher, testDispatcher)
+            activeViewModel = viewModel
+            val equipJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.availableEquipment.collect()
+            }
+            val locJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.clusterLocationNames.collect()
+            }
+            advanceUntilIdle()
+
+            assertEquals(listOf("Pegasus"), viewModel.availableEquipment.value)
+            assertEquals("Running", viewModel.sportMetadataById.value[2L]?.sportName)
+            assertEquals(BSportType.RUN, viewModel.sportMetadataById.value[2L]?.bSportType)
+            assertEquals("Home" to "Office", viewModel.clusterLocationNames.value[101L])
+
+            // Selecting a deep-linked cluster not in allClusters still hydrates both sportMetadataById and clusterLocationNames
+            viewModel.selectCluster(deepLinked)
+            advanceUntilIdle()
+            assertEquals("Road Bike", viewModel.sportMetadataById.value[3L]?.sportName)
+            assertEquals("Home" to "Home", viewModel.clusterLocationNames.value[202L])
+            assertEquals(listOf("Aeroad", "Pegasus"), viewModel.availableEquipment.value)
+
+            // Pure in-memory getLocationName executes zero SQLite calls on KnownLocationsRepository.getMyLocation
+            assertEquals("Home", viewModel.getLocationName(48.10, 11.50))
+            verify(exactly = 0) { mockKnownLocationsRepo.getMyLocation(any()) }
+
+            // Async candidate loaders run on injected ioDispatcher
+            val workout = createWorkout(5L, 101L)
+            every { mockClusterRepo.getCandidateClustersForWorkout(workout) } returns listOf(cluster1 to 0.25)
+            val workoutCandidates = viewModel.loadCandidateClustersForWorkout(workout)
+            assertEquals(1, workoutCandidates.size)
+            assertEquals(101L, workoutCandidates.first().first.id)
+
+            equipJob.cancel()
+            locJob.cancel()
+        }
+
+    @Tst("TST-STB-057.3")
+    @Test
+    fun recalculateAndSelectCluster_recoverFromErrorsMalformedPolylinesAndCancelledScope_TST_STB_057_3() =
+        runTest(testDispatcher) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var recalcCalls = 0
+            coEvery { mockClusterRepo.recalculateClustersWithProgress() } coAnswers {
+                recalcCalls++
+                gate.await()
+                throw IllegalStateException("DB failure")
+            }
+
+            val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher, testDispatcher)
+            activeViewModel = viewModel
+            advanceUntilIdle()
+
+            // Re-entrancy guard blocks concurrent second call
+            viewModel.recalculateClusters()
+            assertTrue(viewModel.isRecalculating.value)
+            viewModel.recalculateClusters()
+            testScheduler.runCurrent()
+            assertEquals(1, recalcCalls)
+
+            // Exception resets _isRecalculating cleanly via finally
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse("_isRecalculating must reset to false on exception", viewModel.isRecalculating.value)
+
+            // selectCluster resets isLoading on DB failure
+            val failingCluster = createCluster(50L, "Failing")
+            coEvery { mockClusterRepo.getWorkoutsForCluster(50L) } throws RuntimeException("SQLite error")
+            viewModel.selectCluster(failingCluster)
+            advanceUntilIdle()
+            assertFalse("_mapState.isLoading must reset on DB failure", viewModel.mapState.value.isLoading)
+
+            // Malformed polyline skips only the bad track while sibling tracks decode
+            val mixedCluster = createCluster(51L, "Mixed")
+            val validWorkout = createWorkout(1L, 51L)
+            val corruptWorkout = createWorkout(2L, 51L).copy(mapPolyline = "~~~corrupt_polyline_data~~~")
+            coEvery { mockClusterRepo.getWorkoutsForCluster(51L) } returns listOf(validWorkout, corruptWorkout)
+            coEvery { mockRoutesRepo.getRouteByClusterId(51L) } returns null
+            viewModel.selectCluster(mixedCluster)
+            advanceUntilIdle()
+            assertFalse(viewModel.mapState.value.isLoading)
+            assertEquals(2, viewModel.mapState.value.tracks.size)
+            assertTrue("Valid sibling polyline must still decode", viewModel.mapState.value.heatmapPaths.isNotEmpty())
+
+            // selectCluster(null) increments selectionGeneration and clears state cleanly
+            val slowCluster = createCluster(52L, "Slow")
+            val slowGate = kotlinx.coroutines.CompletableDeferred<List<WorkoutData>>()
+            coEvery { mockClusterRepo.getWorkoutsForCluster(52L) } coAnswers { slowGate.await() }
+            viewModel.selectCluster(slowCluster)
+            testScheduler.runCurrent()
+            assertTrue(viewModel.mapState.value.isLoading)
+            viewModel.selectCluster(null)
+            slowGate.cancel()
+            advanceUntilIdle()
+            assertFalse(viewModel.mapState.value.isLoading)
+            assertNull(viewModel.selectedCluster.value)
+
+            // Calling recalculateClusters after viewModelScope is cancelled must not strand isRecalculating = true
+            viewModel.viewModelScope.cancel()
+            viewModel.recalculateClusters()
+            assertFalse("_isRecalculating must never strand true on cancelled scope", viewModel.isRecalculating.value)
+        }
+
+    @Tst("TST-STB-057.4")
+    @Test
+    fun splitPreviewCancel_preventsStaleRepopulation_andMutationsUseInjectedDispatcher_TST_STB_057_4() =
+        runTest(testDispatcher) {
+            val cluster = createCluster(70L, "Split Loop")
+            val loadGate = kotlinx.coroutines.CompletableDeferred<List<WorkoutData>>()
+            coEvery { mockClusterRepo.getWorkoutsForCluster(70L) } coAnswers { loadGate.await() }
+
+            val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher, testDispatcher)
+            activeViewModel = viewModel
+            advanceUntilIdle()
+
+            viewModel.openSplitPreview(cluster)
+            testScheduler.runCurrent()
+            assertTrue(viewModel.isSplitPreviewActive.value)
+
+            // Close split preview before async load finishes -> must cancel splitLoadJob
+            viewModel.closeSplitPreview()
+            loadGate.complete(listOf(createWorkout(1L, 70L), createWorkout(2L, 70L)))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.isSplitPreviewActive.value)
+            assertTrue(
+                "Dismissed split preview must never repopulate detectedVariants",
+                viewModel.detectedVariants.value.isEmpty()
+            )
+
+            // Verify moveWorkout runs on injected ioDispatcher (completes deterministically via advanceUntilIdle)
+            val w = createWorkout(88L, 10L)
+            every { mockClusterRepo.hasSpatialFingerprint(w) } returns true
+            viewModel.moveWorkout(w, 20L)
+            advanceUntilIdle()
+            verify(exactly = 1) { mockClusterEngine.moveWorkoutToCluster(mockApplication, 88L, 10L, 20L) }
+        }
+
+    @Tst("TST-STB-057.5")
+    @Test
+    fun reactiveTuningAndFilterSync_resetsOnDrawerClearAndAvoidsEchoPoisoning_TST_STB_057_5() =
+        runTest(testDispatcher) {
+            val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher, testDispatcher)
+            activeViewModel = viewModel
+            advanceUntilIdle()
+
+            // Initial empty store preserves REQ-UI-467.1 default minHitCount = 5
+            assertEquals(5, viewModel.filterCriteria.value.minHitCount)
+
+            // Reactive TuningPreferencesDataStore updates all 7 properties
+            tuningConfigFlow.emit(
+                com.atrainingtracker.trainingtracker.settings.TuningConfig(
+                    clusterTolEndpoints = 125f,
+                    clusterTolApex = 310f,
+                    clusterTolDistance = 0.12f,
+                    clusterTolAltitudePos = 275f,
+                    clusterUseSportType = false,
+                    clusterUseAltitudePos = true,
+                    clusterScoreThreshold = 1.6f
+                )
+            )
+            advanceUntilIdle()
+            assertEquals(125f, viewModel.endpointTolerance, 0.001f)
+            assertEquals(310f, viewModel.apexTolerance, 0.001f)
+            assertEquals(0.12f, viewModel.distanceTolerance, 0.001f)
+            assertEquals(275f, viewModel.altitudePositionTolerance, 0.001f)
+            assertFalse(viewModel.useSportTypeForClustering)
+            assertTrue(viewModel.useAltitudePosForClustering)
+            assertEquals(1.6f, viewModel.clusterScoreThreshold, 0.001f)
+
+            // Local clearFilterCriteria sets minHitCount = null without poisoning unackedFilterWrites
+            viewModel.clearFilterCriteria()
+            advanceUntilIdle()
+            assertNull(viewModel.filterCriteria.value.minHitCount)
+            coVerify(atLeast = 1) { mockPrefManager.setClusterFilterCriteria(ClusterFilterCriteria()) }
+
+            // External non-empty filter emission is adopted cleanly (proving no poisoned echo suppression)
+            val externalFilter = ClusterFilterCriteria(query = "Alps", minHitCount = 3)
+            clusterFilterCriteriaFlow.value = externalFilter
+            advanceUntilIdle()
+            assertEquals(externalFilter, viewModel.filterCriteria.value)
+
+            // External Drawer/Back reset event restores REQ-UI-467.1 default minHitCount = 5 even when key was absent
+            viewModel.clearFilterCriteria()
+            advanceUntilIdle()
+            assertNull(viewModel.filterCriteria.value.minHitCount)
+
+            clusterFilterResetEventsFlow.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(5, viewModel.filterCriteria.value.minHitCount)
+            assertEquals("", viewModel.filterCriteria.value.query)
+        }
 }
 

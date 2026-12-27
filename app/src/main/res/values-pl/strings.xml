@@ -2556,4 +2556,8 @@
     <string name="settings_app_language_title">Język aplikacji</string>
     <string name="settings_app_language_subtitle">Wybierz preferowany język dla tej aplikacji</string>
     <string name="settings_app_language_unavailable">Ustawienia języka dla aplikacji nie są dostępne na tym urządzeniu</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="workout_diagnostic_no_email_app">Nie znaleziono aplikacji pocztowej do wysłania raportu.</string>
+    <string name="accessibility_state_expanded">Rozwinięte</string>
+    <string name="accessibility_state_collapsed">Zwinięte</string>
 </resources>

@@ -132,12 +132,17 @@ class ClusterItemThumbnailComposeTest {
             )
         )
         return mockk<WorkoutClustersViewModel>(relaxed = true).apply {
-            every { getBSportType(any()) } returns BSportType.BIKE
-            every { getSportName(any()) } returns "Road Bike"
-            every { getLinkedEquipment(any()) } returns listOf("Canyon Aeroad CF SLX", "Garmin Vector 3")
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(
+                    SAMPLE_SPORT_ID to ClusterSportMetadata(
+                        sportName = "Road Bike",
+                        bSportType = BSportType.BIKE,
+                        linkedEquipment = listOf("Canyon Aeroad CF SLX", "Garmin Vector 3")
+                    )
+                )
+            )
+            every { clusterLocationNames } returns MutableStateFlow(mapOf(clusterId to ("Home" to "Home")))
             every { clusterStats } returns statsFlow
-            every { getLocationName(SAMPLE_LAT_START, SAMPLE_LNG_START) } returns "Home"
-            every { getLocationName(SAMPLE_LAT_END, SAMPLE_LNG_END) } returns "Home"
         }
     }
 

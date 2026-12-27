@@ -248,7 +248,7 @@ private fun AppBottomSheetBody(
                     IconButton(onClick = onDismissRequest) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.Cancel)
+                            contentDescription = stringResource(R.string.close)
                         )
                     }
                 }
@@ -274,6 +274,7 @@ private fun AppBottomSheetBody(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (actions != null) Modifier.weight(1f, fill = false) else Modifier)
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
