@@ -258,6 +258,7 @@
     <string name="hrv_test_con_step_3min">Temps d\'adaptation plus court (60 s) avant la fenêtre d\'évaluation de 120 s que dans le protocole de 4 min.</string>
     <string name="hrv_test_pro_ramp">Durée totale plus courte (~20–25 min) et progression continue et fluide sans à-coups.</string>
     <string name="hrv_test_con_ramp">La fréquence cardiaque et la HRV accusent un retard d\'environ 45 s sur la puissance (temps de réponse moyen), corrigé mathématiquement (-11 W à +15 W/min).</string>
+    <string name="hrv_test_con_ramp_running">La fréquence cardiaque et la HRV accusent un retard d\'environ 45 s sur les variations d\'allure (temps de réponse moyen), corrigé mathématiquement selon la pente.</string>
 
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Comparaison des zones d\'entraînement</string>
@@ -520,4 +521,12 @@
     <string name="hrv_value_placeholder_bpm">-- bpm</string>
     <string name="wellness_axis_hours_int_fmt">%1$dh</string>
     <string name="wellness_axis_hours_decimal_fmt">%1$.1fh</string>
+
+    <!-- Guided DFA α1 Threshold Test Finished & Abort Confirmation (ATT-10263 / REQ-STB-059) -->
+    <string name="hrv_test_finished_title">Test terminé</string>
+    <string name="hrv_test_btn_done">Terminé</string>
+    <string name="hrv_test_exit_confirm_title">Interrompre le test en cours ?</string>
+    <string name="hrv_test_exit_confirm_message">Quitter maintenant annulera le test guidé et arrêtera l\'enregistrement actif de la séance.</string>
+    <string name="hrv_test_exit_confirm_abort">Interrompre</string>
+    <string name="hrv_test_exit_confirm_stay">Continuer</string>
 </resources>

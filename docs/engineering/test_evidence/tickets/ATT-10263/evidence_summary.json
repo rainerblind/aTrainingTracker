@@ -1,0 +1,185 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "cache_reused_xml_count": 0,
+    "details": "71 Android unit tests passed (9 JUnit XML, 1 batch(es), 9 stale re-run).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 71,
+    "reused_xml_count": 0,
+    "stale_reasons": {
+      "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.localization.TranslationParityTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenComposeTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenScreenshotTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerAppNavigationTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.navigation.LegacyPackageDecommissioningTest": "predates HEAD commit timestamp"
+    },
+    "stale_xml_rejected_count": 9
+  },
+  "author_conv_id": "540def26-d31c-42be-ac99-d6e9aba32783",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-a' matches Jira ATT-10263 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 71 Android unit tests passed (9 JUnit XML, 1 batch(es), 9 stale re-run). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 10 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 6591 <ID> entries (limit=6591, base=6591, ceiling=6591). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 58 <ID> entries (limit=58, base=58, ceiling=58).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (9 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "Semicolon-packing check passed (6 modified production file(s) clean).",
+      "name": "semicolon_packing",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14369 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 2 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "8 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "a1a5949c6976666a0c825c5cb9712b3a4de985bd",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 10 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestActiveCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestConfig.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestPreviews.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestStateMachine.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestViewModel.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreenComposeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreenScreenshotTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreenTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestViewModelTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 8,
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "5e0251b9e3773323d697f18704907db5136c08e9",
+  "integrated_source_tree_sha": "c5eb4ffd1470594ecab6e7509f4798117bbbb022eed33f106a2f8fcbcd282cc3",
+  "integrated_sprint": "sprint/2026-12-27_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 9,
+    "suites": 9,
+    "tests": 71,
+    "time_seconds": 40.812
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "a1a5949c6976666a0c825c5cb9712b3a4de985bd",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-27T12:16:26.081176+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10263_hrv_ramp_config.png",
+    "screenshots/ATT-10263_hrv_ramp_running.png",
+    "screenshots/ATT-10263_active_running_en_de.png",
+    "screenshots/ATT-10263_exit_dialog_de.png",
+    "screenshots/ATT-10263_finished_en_de.png",
+    "screenshots/ATT-10263_config_running_de.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10263",
+  "tier0_count": 7,
+  "tier1_count": 0,
+  "tier2_selected_count": 2,
+  "transitive_only_candidates_count": 1,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

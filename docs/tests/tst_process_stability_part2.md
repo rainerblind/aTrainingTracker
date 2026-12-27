@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.270  
+**Version**: 1.0.273  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 186
+**Total Tests**: 187
 **Total Tests**: 169
 
 ---
@@ -2792,6 +2792,29 @@
 
 ---
 
+### TST-STB-059: **`HrvRampTestViewModel` & `HrvRampTestScreen` Concurrency, Physics, Leaks & UI Hardening Suite (`ATT-10263`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-059` (`REQ-STB-059.1`–`REQ-STB-059.4`)
+- **Component**: `HrvRampTestViewModel.kt`, `HrvRampTestConfig.kt`, `HrvRampTestStateMachine.kt`, `HrvRampTestScreen.kt`, `HrvRampTestActiveCard.kt`, `HrvRampTestPreviews.kt`, `HrvRampTestViewModelTest.kt`, `HrvRampTestScreenTest.kt`, `HrvRampTestScreenComposeTest.kt`, `HrvRampTestScreenScreenshotTest.kt`, `values*/strings_hrv.xml`
+- **Jira**: `ATT-10263`
+- **Verification Evidence**: Tier-1 targeted & contract PASS `72/72` (`HrvRampTestViewModelTest 23/23` `@Tst("TST-STB-059.1"`–`.3")`, `HrvRampTestScreenTest 6/6`, `HrvRampTestScreenComposeTest 7/7` incl. `de`/`pl` `StressLocaleComposeTestHelper` & observable locale recomposition `@Tst("TST-STB-059.4")`, `HrvRampTestScreenScreenshotTest 4/4` `@Tst("TST-STB-059.4")`, `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 18/18`, `GoldenScreenshotOutputContractTest 2/2`), `:app:detekt` `0` unbaselined issues, `0` `Locale.getDefault()` in `ui/hrv/HrvRampTest*.kt`, live `emulator-5554` smoke (`0` crashes) + `Rule 8.5` EN/DE PNGs inspected via `read_file`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10263/`.
+- **Test Description**:
+  1. *Off-Main Workout Tagging, Pure CAS Transitions & Running Ramp Physics (`TST-STB-059.1`, `HrvRampTestViewModelTest.kt`)*:
+     • Verify `tagActiveWorkoutWithProtocol()` executes `updateWorkoutSummary`/`updateWorkoutName` strictly on injected `ioDispatcher` (zero execution on Main `dispatcher`), deduplicates overlapping 1-Hz ticks, and completes pending tag writes before dispatching `REQUEST_STOP_TRACKING` on `finishTest()` and `COOLDOWN -> FINISHED` when `workoutId > 0`.
+     • Verify `processTick()` dispatches `REQUEST_NEW_LAP`/`REQUEST_STOP_TRACKING` strictly once outside `_uiState.update` and ramps `HrvTestSport.RUNNING` `GUIDED_RAMP` target at `+0.25 km/h/min` (`8.0 -> 8.25 -> 8.50 km/h` over 2 min) while `CYCLING` retains `+15.0 W/min`. Tag `@Tst("TST-STB-059.1")`.
+  2. *ViewModel Lifecycle Cleanup & Authentic Smoothed-Stream Pre-Flight Gating (`TST-STB-059.2`, `HrvRampTestViewModelTest.kt`)*:
+     • Verify `onCleared()` cancels `tuningJob` (stopping `dfaA1ThresholdT2Flow` collection) alongside `timerJob`, `telemetryJob`, `rrBeatListener` removal, and `unbindFromBANALService()` (`TST-STB-054.1`).
+     • Verify `SMOOTHED_STREAM` and `QUANTIZED_SYNTHETIC` from `BANALServiceRepository.resolveHrvDeviceStatus(null)` AND from `>= 30` synthetic quantized `RrBeatEvent`s resolve to `SensorQualityTier.UNSUITABLE` with `canStartTest = false`, while valid physiological ECG beats yield `HIGH` and `canStartTest = true`. Tag `@Tst("TST-STB-059.2")`.
+  3. *Clean Cancel Teardown, Synchronized Bounded RR Buffer, Disconnect Telemetry Clearing & Canonical Speed Conversion (`TST-STB-059.3`, `HrvRampTestViewModelTest.kt`)*:
+     • Verify `cancelTest()` during active phases broadcasts `REQUEST_STOP_TRACKING` when tracking, clears `bufferedBeats`, and resets `isWorkoutTagged = false` and step/elapsed counters.
+     • Verify concurrent multi-thread `rrBeatListener` bursts exceeding `180` beats remain synchronized and bounded `<= 180` without exceptions; verify sensor disconnect (`emptyList()`) clears `currentHr`, `currentPower`, `currentSpeedMps`, `currentSpeedKmh`, `currentDfaA1`, and `currentArtifactRate` to `null` and reverts `CONFIG` to `UNSUITABLE`; verify canonical `MyHelper.mps2userUnit()` conversion. Tag `@Tst("TST-STB-059.3")`.
+  4. *Behavioral Compose UI, Back Confirmation, Finished Copy, Touch Targets, Unit/Locale Formatting & 9-Locale Parity (`TST-STB-059.4`, `HrvRampTestScreenComposeTest.kt`, `HrvRampTestScreenTest.kt`, `TranslationParityTest.kt`)*:
+     • Render `HrvRampTestContent` via Robolectric `createComposeRule()` verifying: active-phase Back (top-bar & `BackHandler`) opens the `AppDialogActions.DestructiveConfirmButton` confirmation dialog (Abort invokes `cancelTest` + `onNavigateBack`; Stay dismisses without cancelling), while `CONFIG`/`FINISHED` Back navigates directly; `ProtocolFinishedCard` displays `hrv_test_finished_title` & `hrv_test_btn_done`; all 6 action buttons measure `>= 48.dp`; `SegmentedButton` labels render single-line (`softWrap = false`) in DE `360.dp`; Imperial mode renders `mph` via `SpeedFormatter`; Light/Dark/AMOLED `@Preview`s render cleanly; `TranslationParityTest` passes 100% across all 9 locales with zero CE/EU MDR/FDA/"medical-grade"/diagnostic terms. Tag `@Tst("TST-STB-059.4")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3460,6 +3483,9 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.273` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Stage 6 Bounce 1/5 heal on `TST-STB-059` (`.4`, symmetric with `REQ-STB-059` `v1.0.148`): added observable `LocalConfiguration` recomposition & sport-aware `hrv_test_con_ramp_running` assertions, `StressLocaleComposeTestHelper` (`de`/`pl`, `360.dp`) overflow/uniform-height assertions across `SegmentedButton`s, active pacing buttons, exit-confirmation dialog, and Finished card, plus `HrvRampTestScreenScreenshotTest` (`4/4` EN/DE Light/Dark/AMOLED PNGs inspected via `read_file`) and `0` `Locale.getDefault()` in `ui/hrv/HrvRampTest*.kt` (`72/72` PASS). |
+| `1.0.272` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Promoted `TST-STB-059` (`TST-STB-059.1`–`.4`, `@Tst`-linked across `HrvRampTestViewModelTest` & `HrvRampTestScreenComposeTest`, symmetric with `REQ-STB-059` `v1.0.147` & `TST-TRK-072` `v1.0.314`) to `[Verified]` following `64/64` Tier-1 targeted/Compose/contract PASS (`HrvRampTestViewModelTest 23/23`, `HrvRampTestScreenTest 6/6`, `HrvRampTestScreenComposeTest 5/5`, `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 18/18`), `:app:detekt` (`0`), live `emulator-5554` smoke (`0` crashes + `2` `Rule 8.5` PNGs inspected via `read_file`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10263/` (`9/9` locales). |
+| `1.0.271` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Added `[Planned]` `TST-STB-059` (`TST-STB-059.1`–`.4`) verifying `HrvRampTestViewModel` off-Main tagging (`REQ-NFR-018`), pure CAS transitions, `+0.25 km/h/min` running ramp physics, `tuningJob` cancellation & authentic smoothed-stream gating (`REQ-TRK-072.3`), clean `cancelTest()` stop/buffer/tag reset, synchronized bounded `ArrayDeque`, disconnect telemetry clearing, canonical `MyHelper`/`SpeedFormatter` formatting, and `createComposeRule()` behavioral UI tests for Back confirmation (`REQ-UI-2807`), localized Finished/Done copy (9 locales), `>= 48.dp` buttons, `softWrap = false`, and Light/Dark/AMOLED `@Preview`s. |
 | `1.0.270` | 2026-12-27 | Lane 3 Author (`ATT-10275`, `--as agent1`) | `ATT-10275` | Promoted `TST-STB-058` (`TST-STB-058.1`–`.5`, `@Tst`-linked across `SafeLatLngBoundsAndNumericSafetyTest`, `ManualClusterValidationTest`, `TurnPromptAndLiveClimbSafetyTest`, `KnownLocationsUnitConversionTest`, `KnownLocationsFilterUiTest`, `KnownLocationsViewModelTest`, `KnownLocationsScreenTest`, `EditKnownLocationSheetComposeTest`, `KnownLocationZoomMathTest`, `WorkoutClusterTrendMathTest`, `RouteProximityRankerTest`) to `[Verified]` after Stage 6 Bounce 1–2 healing (snapshot-safe `LaunchedEffect`, legacy Null-Island edit + VM map-pick E2E tests, `LiveClimbSheet` KDoc fix, `TurnPromptBanner` non-deprecated alpha fallback), `:app:detekt` `0` issues, live `emulator-5554` smoke (`0` crashes, `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10275/`. |
 | `1.0.269` | 2026-12-27 | Lane 3 Author (`ATT-10275`, `--as agent1`) | `ATT-10275` | Gate 3 (`ATT-10974`) Rev 1 hardening of `[Planned]` `TST-STB-058`: removed `PathPreviewMap.kt`/`MapScreenWithTrack.kt` from scope (`ATT-10950` cross-lane isolation), added create-mode `selectedLatLng`/offline-map-empty-targets, linearizable `UiInputs`, bounds box-to-points fallback, and `safeCoerceIn`/TrendMath overflow assertions. |
 | `1.0.268` | 2026-12-27 | Lane 3 Author (`ATT-10275`, `--as agent1`) | `ATT-10275` | Added `[Planned]` `TST-STB-058` (`TST-STB-058.1`–`.5`) verifying KnownLocations imperial altitude bounds, non-finite formatting, Clear-All `minStarts = null`, Null-Island-free interactive creation, Frame-0 loading state, single-projection reactive ViewModel with off-Main merge discovery, keyed 9-locale `EditKnownLocationDialog`, shared validated `LatLngBounds` across 6 map builders, non-finite math guards (ZoomMath, TrendMath, LiveClimb, ProximityRanker, ManualCluster, ClusterTuning), and finite-safe `.roundToInt()` / climb telemetry guards. |

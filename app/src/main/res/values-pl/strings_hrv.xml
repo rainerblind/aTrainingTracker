@@ -258,6 +258,7 @@
     <string name="hrv_test_con_step_3min">Krótszy czas stabilizacji (60 s) przed 120-sekundowym oknem pomiarowym niż w protokole 4-minutowym.</string>
     <string name="hrv_test_pro_ramp">Krótszy całkowity czas trwania (~20–25 min) i płynne, ciągłe przejście obciążenia bez skoków stopni.</string>
     <string name="hrv_test_con_ramp">Tętno i HRV opóźniają się względem obciążenia o ok. 45 s (średni czas odpowiedzi) i są korygowane matematycznie (-11 W przy +15 W/min).</string>
+    <string name="hrv_test_con_ramp_running">Tętno i HRV opóźniają się względem zmian prędkości o ok. 45 s (średni czas odpowiedzi) i są korygowane matematycznie dla nachylenia rampy.</string>
 
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Porównanie stref treningowych</string>
@@ -520,4 +521,12 @@
     <string name="hrv_value_placeholder_bpm">-- bpm</string>
     <string name="wellness_axis_hours_int_fmt">%1$dh</string>
     <string name="wellness_axis_hours_decimal_fmt">%1$.1fh</string>
+
+    <!-- Guided DFA α1 Threshold Test Finished & Abort Confirmation (ATT-10263 / REQ-STB-059) -->
+    <string name="hrv_test_finished_title">Test zakończony</string>
+    <string name="hrv_test_btn_done">Gotowe</string>
+    <string name="hrv_test_exit_confirm_title">Przerwać aktywny test?</string>
+    <string name="hrv_test_exit_confirm_message">Wyjście teraz anuluje test z przewodnikiem i zatrzyma aktywne rejestrowanie treningu.</string>
+    <string name="hrv_test_exit_confirm_abort">Przerwij test</string>
+    <string name="hrv_test_exit_confirm_stay">Kontynuuj</string>
 </resources>

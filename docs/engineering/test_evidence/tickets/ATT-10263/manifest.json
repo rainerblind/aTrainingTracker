@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a1a5949c6976666a0c825c5cb9712b3a4de985bd",
+  "files": {
+    "evidence_summary.json": "78298c214f1bebacb99d3392a8fdc51007c75c234b8ebb7f068694bdf37b055f",
+    "junit_summary.json": "2dd710ef1575b0b8e35367c193e21dec377af07438765dbe0c3f16120d288fc5",
+    "screenshots/ATT-10263_active_running_en_de.png": "3846624f5d1821c372920955c0d3d8aac40c878542b895db676d9b59d5c0ef8c",
+    "screenshots/ATT-10263_config_running_de.png": "b1af88c8b2eadc692092ad2cba1d9dd01d309930adba172deff2fa0a405d1b8d",
+    "screenshots/ATT-10263_exit_dialog_de.png": "604b5ae8adb950268c1d4d4cd2461b1370e3669304bf7dd04c07244313a9df14",
+    "screenshots/ATT-10263_finished_en_de.png": "45ee1ed5975dcd86a4b662e26a1e4b529036a3371594421c203f441146d26ebb",
+    "screenshots/ATT-10263_hrv_ramp_config.png": "f94ff08222d520ec4d74c63a7bdaf9b4ac63de81e059aae909a8b9e5f5fc67b1",
+    "screenshots/ATT-10263_hrv_ramp_running.png": "5e72e0157ff849467f2bff36d99d545a97061ff15fdeda06b64a42290ede3bdb"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "5e0251b9e3773323d697f18704907db5136c08e9",
+  "integrated_source_tree_sha": "c5eb4ffd1470594ecab6e7509f4798117bbbb022eed33f106a2f8fcbcd282cc3",
+  "integrated_sprint": "sprint/2026-12-27_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "a1a5949c6976666a0c825c5cb9712b3a4de985bd",
+  "run_started_utc": "2026-12-27T12:16:26.081176+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10263"
+}

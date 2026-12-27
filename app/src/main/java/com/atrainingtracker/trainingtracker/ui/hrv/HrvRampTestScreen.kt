@@ -18,73 +18,88 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import java.util.Locale
+
+private val MIN_TOUCH_TARGET_HEIGHT = 48.dp
+private val SEGMENTED_BUTTON_PADDING = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+private const val SEGMENTED_LABEL_MIN_SP = 9f
+private const val SEGMENTED_LABEL_MAX_SP = 13f
+private const val SEGMENTED_LABEL_STEP_SP = 0.5f
+private const val SECONDS_PER_MINUTE = 60
+private const val STEP_DURATION_4_MIN_SEC = 240
+private const val STEP_DURATION_3_MIN_SEC = 180
 
 /**
- * Guided DFA a1 Progressive Step and Continuous Ramp Test Protocol Screen (`REQ-TRK-072`).
+ * Guided DFA a1 Progressive Step and Continuous Ramp Test Protocol Screen (`REQ-TRK-072`, `REQ-STB-059`).
  *
  * Implements:
- * 1. Pre-flight sensor validation ensuring beat-to-beat RR streaming and artifact rate <= 3.0% (`REQ-TRK-072.3`).
- * 2. Real-time step target intensity and countdown timer (`REQ-TRK-072.1`, `REQ-TRK-072.4`).
- * 3. Live DFA a1, artifact rate %, and HR display (`REQ-TRK-072.4`).
- * 4. Sub-exhaustion early completion detection banner alerting when a1 < 0.45 (`REQ-TRK-072.5`).
+ * 1. Pre-flight sensor validation ensuring beat-to-beat unsmoothed RR streaming and artifact rate <= 3.0%.
+ * 2. Real-time step and continuous ramp target intensity and countdown timer.
+ * 3. Live DFA a1, artifact rate %, HR, power, and unit-safe speed display (`SpeedFormatter`).
+ * 4. Sub-exhaustion early completion detection banner alerting when a1 drops below cutoff for >= 60 s.
+ * 5. Active-test Back navigation confirmation dialog (`AppDialogActions.DestructiveConfirmButton`).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HrvRampTestScreen(
     viewModel: HrvRampTestViewModel,
@@ -92,80 +107,242 @@ fun HrvRampTestScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val displayUnit = runCatching { TrainingApplication.getUnit() }.getOrDefault(MyUnits.METRIC)
+
+    HrvRampTestContent(
+        uiState = uiState,
+        unit = displayUnit,
+        onNavigateBack = onNavigateBack,
+        onSportSelected = { viewModel.setSport(it) },
+        onProtocolTypeSelected = { viewModel.setProtocolType(it) },
+        onStepDurationSelected = { viewModel.setStepDurationSec(it) },
+        onStartTest = { viewModel.startProtocol() },
+        onTransitionCooldown = { viewModel.transitionToCooldown() },
+        onFinishTest = { viewModel.finishTest() },
+        onCancelTest = { viewModel.cancelTest() },
+        modifier = modifier
+    )
+}
+
+/**
+ * Stateless content container for [HrvRampTestScreen], enabling deterministic Compose UI testing
+ * and multi-theme previews (`REQ-STB-059.4`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HrvRampTestContent(
+    uiState: HrvRampTestUiState,
+    unit: MyUnits = MyUnits.METRIC,
+    onNavigateBack: () -> Unit,
+    onSportSelected: (HrvTestSport) -> Unit,
+    onProtocolTypeSelected: (HrvTestProtocolType) -> Unit,
+    onStepDurationSelected: (Int) -> Unit,
+    onStartTest: () -> Unit,
+    onTransitionCooldown: () -> Unit,
+    onFinishTest: () -> Unit,
+    onCancelTest: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isActivePhase = HrvRampTestStateMachine.isActivePhase(uiState.phase)
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isActivePhase) {
+        if (!isActivePhase) {
+            showExitConfirmDialog = false
+        }
+    }
+
+    BackHandler(enabled = isActivePhase) {
+        showExitConfirmDialog = true
+    }
+
+    val handleBackRequest: () -> Unit = {
+        if (isActivePhase) {
+            showExitConfirmDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.hrv_test_title),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("hrv_test_title")
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.hrv_test_btn_cancel)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
+        topBar = { HrvRampTestTopBar(onBackClick = handleBackRequest) }
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Subtitle Card
-            Text(
-                text = stringResource(R.string.hrv_test_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            when (uiState.phase) {
-                HrvTestPhase.CONFIG -> {
-                    ProtocolConfigurationCard(
-                        uiState = uiState,
-                        onSportSelected = { viewModel.setSport(it) },
-                        onProtocolTypeSelected = { viewModel.setProtocolType(it) },
-                        onStepDurationSelected = { viewModel.setStepDurationSec(it) },
-                        onStartTest = { viewModel.startProtocol() }
-                    )
-                }
-                HrvTestPhase.WARMUP,
-                HrvTestPhase.TESTING,
-                HrvTestPhase.EARLY_COMPLETION,
-                HrvTestPhase.COOLDOWN -> {
-                    ActivePacingGuidanceCard(
-                        uiState = uiState,
-                        onTransitionCooldown = { viewModel.transitionToCooldown() },
-                        onFinishTest = { viewModel.finishTest() },
-                        onCancelTest = { viewModel.cancelTest() }
-                    )
-                }
-                HrvTestPhase.FINISHED -> {
-                    ProtocolFinishedCard(
-                        onDone = onNavigateBack
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-        }
+        HrvRampTestPhaseBody(
+            uiState = uiState,
+            unit = unit,
+            innerPadding = innerPadding,
+            onNavigateBack = onNavigateBack,
+            onSportSelected = onSportSelected,
+            onProtocolTypeSelected = onProtocolTypeSelected,
+            onStepDurationSelected = onStepDurationSelected,
+            onStartTest = onStartTest,
+            onTransitionCooldown = onTransitionCooldown,
+            onFinishTest = onFinishTest,
+            onCancelTest = onCancelTest
+        )
     }
+
+    if (showExitConfirmDialog) {
+        ActiveTestExitConfirmationDialog(
+            onDismiss = { showExitConfirmDialog = false },
+            onConfirmAbort = {
+                showExitConfirmDialog = false
+                onCancelTest()
+                onNavigateBack()
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HrvRampTestTopBar(onBackClick: () -> Unit) {
+    TopAppBar(
+        title = {
+            Text(
+                text = stringResource(R.string.hrv_test_title),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("hrv_test_title")
+            )
+        },
+        navigationIcon = {
+            IconButton(
+                onClick = onBackClick,
+                modifier = Modifier.testTag("hrv_test_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.hrv_test_btn_cancel)
+                )
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    )
+}
+
+@Composable
+private fun HrvRampTestPhaseBody(
+    uiState: HrvRampTestUiState,
+    unit: MyUnits,
+    innerPadding: PaddingValues,
+    onNavigateBack: () -> Unit,
+    onSportSelected: (HrvTestSport) -> Unit,
+    onProtocolTypeSelected: (HrvTestProtocolType) -> Unit,
+    onStepDurationSelected: (Int) -> Unit,
+    onStartTest: () -> Unit,
+    onTransitionCooldown: () -> Unit,
+    onFinishTest: () -> Unit,
+    onCancelTest: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .padding(horizontal = 16.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = stringResource(R.string.hrv_test_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        when (uiState.phase) {
+            HrvTestPhase.CONFIG -> {
+                ProtocolConfigurationCard(
+                    uiState = uiState,
+                    onSportSelected = onSportSelected,
+                    onProtocolTypeSelected = onProtocolTypeSelected,
+                    onStepDurationSelected = onStepDurationSelected,
+                    onStartTest = onStartTest
+                )
+            }
+            HrvTestPhase.WARMUP,
+            HrvTestPhase.TESTING,
+            HrvTestPhase.EARLY_COMPLETION,
+            HrvTestPhase.COOLDOWN -> {
+                ActivePacingGuidanceCard(
+                    uiState = uiState,
+                    unit = unit,
+                    onTransitionCooldown = onTransitionCooldown,
+                    onFinishTest = onFinishTest,
+                    onCancelTest = onCancelTest
+                )
+            }
+            HrvTestPhase.FINISHED -> {
+                ProtocolFinishedCard(onDone = onNavigateBack)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun ActiveTestExitConfirmationDialog(
+    onDismiss: () -> Unit,
+    onConfirmAbort: () -> Unit
+) {
+    // Resolve localized strings in caller's LocalContext/LocalConfiguration before entering Dialog sub-composition
+    val titleText = stringResource(R.string.hrv_test_exit_confirm_title)
+    val messageText = stringResource(R.string.hrv_test_exit_confirm_message)
+    val abortText = stringResource(R.string.hrv_test_exit_confirm_abort)
+    val stayText = stringResource(R.string.hrv_test_exit_confirm_stay)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("hrv_test_exit_confirm_dialog"),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
+        },
+        title = {
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = messageText,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            AppDialogActions.DestructiveConfirmButton(
+                onClick = onConfirmAbort,
+                text = abortText,
+                modifier = Modifier.testTag("hrv_test_exit_confirm_abort_button")
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("hrv_test_exit_confirm_stay_button")
+            ) {
+                Text(
+                    text = stayText,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -204,25 +381,21 @@ private fun ProtocolConfigurationCard(
                     selected = config.sport == HrvTestSport.CYCLING,
                     onClick = { onSportSelected(HrvTestSport.CYCLING) },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = {}
+                    contentPadding = SEGMENTED_BUTTON_PADDING,
+                    icon = {},
+                    modifier = Modifier.testTag("hrv_test_sport_cycling_btn")
                 ) {
-                    Text(
-                        text = stringResource(R.string.hrv_test_sport_cycling),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    SegmentedButtonLabel(text = stringResource(R.string.hrv_test_sport_cycling))
                 }
                 SegmentedButton(
                     selected = config.sport == HrvTestSport.RUNNING,
                     onClick = { onSportSelected(HrvTestSport.RUNNING) },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {}
+                    contentPadding = SEGMENTED_BUTTON_PADDING,
+                    icon = {},
+                    modifier = Modifier.testTag("hrv_test_sport_running_btn")
                 ) {
-                    Text(
-                        text = stringResource(R.string.hrv_test_sport_running),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    SegmentedButtonLabel(text = stringResource(R.string.hrv_test_sport_running))
                 }
             }
 
@@ -241,25 +414,21 @@ private fun ProtocolConfigurationCard(
                     selected = config.protocolType == HrvTestProtocolType.GUIDED_STEP,
                     onClick = { onProtocolTypeSelected(HrvTestProtocolType.GUIDED_STEP) },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = {}
+                    contentPadding = SEGMENTED_BUTTON_PADDING,
+                    icon = {},
+                    modifier = Modifier.testTag("hrv_test_protocol_step_btn")
                 ) {
-                    Text(
-                        text = stringResource(R.string.hrv_test_protocol_step),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    SegmentedButtonLabel(text = stringResource(R.string.hrv_test_protocol_step))
                 }
                 SegmentedButton(
                     selected = config.protocolType == HrvTestProtocolType.GUIDED_RAMP,
                     onClick = { onProtocolTypeSelected(HrvTestProtocolType.GUIDED_RAMP) },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {}
+                    contentPadding = SEGMENTED_BUTTON_PADDING,
+                    icon = {},
+                    modifier = Modifier.testTag("hrv_test_protocol_ramp_btn")
                 ) {
-                    Text(
-                        text = stringResource(R.string.hrv_test_protocol_ramp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    SegmentedButtonLabel(text = stringResource(R.string.hrv_test_protocol_ramp))
                 }
             }
 
@@ -271,31 +440,29 @@ private fun ProtocolConfigurationCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("hrv_test_step_duration_selector")
                 ) {
                     SegmentedButton(
-                        selected = config.stepDurationSec == 240,
-                        onClick = { onStepDurationSelected(240) },
+                        selected = config.stepDurationSec == STEP_DURATION_4_MIN_SEC,
+                        onClick = { onStepDurationSelected(STEP_DURATION_4_MIN_SEC) },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        icon = {}
+                        contentPadding = SEGMENTED_BUTTON_PADDING,
+                        icon = {},
+                        modifier = Modifier.testTag("hrv_test_step_4min_btn")
                     ) {
-                        Text(
-                            text = stringResource(R.string.hrv_test_step_duration_4min),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        SegmentedButtonLabel(text = stringResource(R.string.hrv_test_step_duration_4min))
                     }
                     SegmentedButton(
-                        selected = config.stepDurationSec == 180,
-                        onClick = { onStepDurationSelected(180) },
+                        selected = config.stepDurationSec == STEP_DURATION_3_MIN_SEC,
+                        onClick = { onStepDurationSelected(STEP_DURATION_3_MIN_SEC) },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        icon = {}
+                        contentPadding = SEGMENTED_BUTTON_PADDING,
+                        icon = {},
+                        modifier = Modifier.testTag("hrv_test_step_3min_btn")
                     ) {
-                        Text(
-                            text = stringResource(R.string.hrv_test_step_duration_3min),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        SegmentedButtonLabel(text = stringResource(R.string.hrv_test_step_duration_3min))
                     }
                 }
             }
@@ -311,7 +478,7 @@ private fun ProtocolConfigurationCard(
                 onClick = onStartTest,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = MIN_TOUCH_TARGET_HEIGHT)
                     .testTag("hrv_test_start_button"),
                 enabled = uiState.canStartTest,
                 shape = RoundedCornerShape(8.dp)
@@ -319,6 +486,7 @@ private fun ProtocolConfigurationCard(
                 Text(
                     text = stringResource(R.string.hrv_test_btn_start),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -340,14 +508,14 @@ private fun ProtocolInfoCard(config: HrvRampTestConfig) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val titleText = if (config.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                val durMin = config.stepDurationSec / 60
+                val durMin = config.stepDurationSec / SECONDS_PER_MINUTE
                 stringResource(R.string.hrv_test_title_step_fmt, durMin)
             } else {
                 stringResource(R.string.hrv_test_title_ramp)
             }
 
             val badgeText = if (config.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                if (config.stepDurationSec == 240) {
+                if (config.stepDurationSec == STEP_DURATION_4_MIN_SEC) {
                     stringResource(R.string.hrv_test_badge_step_4min)
                 } else {
                     stringResource(R.string.hrv_test_badge_step_3min)
@@ -356,19 +524,16 @@ private fun ProtocolInfoCard(config: HrvRampTestConfig) {
                 stringResource(R.string.hrv_test_badge_ramp)
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = titleText,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f, fill = false)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer
@@ -396,23 +561,11 @@ private fun ProtocolInfoCard(config: HrvRampTestConfig) {
             } else {
                 stringResource(R.string.hrv_test_step1_warmup_running)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "1.",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = step1Text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            ProtocolProcedureStepRow(stepLabel = "1.", text = step1Text)
 
             // Step 2: Progression
             val step2Text = if (config.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                val durMin = config.stepDurationSec / 60
+                val durMin = config.stepDurationSec / SECONDS_PER_MINUTE
                 if (config.sport == HrvTestSport.CYCLING) {
                     stringResource(R.string.hrv_test_step2_step_cycling_fmt, durMin)
                 } else {
@@ -425,38 +578,17 @@ private fun ProtocolInfoCard(config: HrvRampTestConfig) {
                     stringResource(R.string.hrv_test_step2_ramp_running)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "2.",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = step2Text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            ProtocolProcedureStepRow(stepLabel = "2.", text = step2Text)
 
             // Step 3: Submaximal End
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "3.",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = stringResource(R.string.hrv_test_step3_completion),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            ProtocolProcedureStepRow(
+                stepLabel = "3.",
+                text = stringResource(R.string.hrv_test_step3_completion)
+            )
 
             // Pros and Cons
             val proText = if (config.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                if (config.stepDurationSec == 240) {
+                if (config.stepDurationSec == STEP_DURATION_4_MIN_SEC) {
                     stringResource(R.string.hrv_test_pro_step_4min)
                 } else {
                     stringResource(R.string.hrv_test_pro_step_3min)
@@ -466,13 +598,15 @@ private fun ProtocolInfoCard(config: HrvRampTestConfig) {
             }
 
             val conText = if (config.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                if (config.stepDurationSec == 240) {
+                if (config.stepDurationSec == STEP_DURATION_4_MIN_SEC) {
                     stringResource(R.string.hrv_test_con_step_4min)
                 } else {
                     stringResource(R.string.hrv_test_con_step_3min)
                 }
-            } else {
+            } else if (config.sport == HrvTestSport.CYCLING) {
                 stringResource(R.string.hrv_test_con_ramp)
+            } else {
+                stringResource(R.string.hrv_test_con_ramp_running)
             }
 
             Surface(
@@ -516,11 +650,51 @@ private fun ProtocolInfoCard(config: HrvRampTestConfig) {
                     Text(
                         text = "${stringResource(R.string.hrv_test_con_label)} $conText",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("hrv_test_protocol_con_text")
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SegmentedButtonLabel(text: String) {
+    val contentColor = LocalContentColor.current
+    val baseStyle = MaterialTheme.typography.labelMedium
+    val autoSize = remember {
+        TextAutoSize.StepBased(
+            minFontSize = SEGMENTED_LABEL_MIN_SP.sp,
+            maxFontSize = SEGMENTED_LABEL_MAX_SP.sp,
+            stepSize = SEGMENTED_LABEL_STEP_SP.sp
+        )
+    }
+    BasicText(
+        text = text,
+        style = baseStyle,
+        color = { contentColor },
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = autoSize
+    )
+}
+
+@Composable
+private fun ProtocolProcedureStepRow(stepLabel: String, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stepLabel,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
@@ -606,319 +780,13 @@ private fun InlineSensorStatusCard(uiState: HrvRampTestUiState) {
 }
 
 @Composable
-private fun ActivePacingGuidanceCard(
-    uiState: HrvRampTestUiState,
-    onTransitionCooldown: () -> Unit,
-    onFinishTest: () -> Unit,
-    onCancelTest: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("hrv_test_active_card"),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Phase Badge
-            val phaseText = when (uiState.phase) {
-                HrvTestPhase.WARMUP -> stringResource(R.string.hrv_test_phase_warmup)
-                HrvTestPhase.TESTING, HrvTestPhase.EARLY_COMPLETION -> {
-                    if (uiState.config.protocolType == HrvTestProtocolType.GUIDED_STEP) {
-                        stringResource(R.string.hrv_test_phase_step, uiState.currentStepNumber)
-                    } else {
-                        stringResource(R.string.hrv_test_phase_ramp)
-                    }
-                }
-                HrvTestPhase.COOLDOWN -> stringResource(R.string.hrv_test_phase_cooldown)
-                else -> ""
-            }
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Text(
-                    text = phaseText,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-
-            // Prominent Side-by-Side Ziel vs. Aktuell Comparison Block (REQ-TRK-072.4a)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("hrv_test_pacing_comparison_card"),
-                shape = RoundedCornerShape(8.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Target (Ziel) Column
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.hrv_test_pacing_target_header),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val targetValueStr = if (uiState.config.sport == HrvTestSport.CYCLING) {
-                            "${uiState.targetIntensity.toInt()} W"
-                        } else {
-                            String.format(Locale.US, "%.1f km/h", uiState.targetIntensity)
-                        }
-                        Text(
-                            text = targetValueStr,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("hrv_test_target_intensity")
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(48.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant)
-                    )
-
-                    // Actual (Aktuell / Ist) Column
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.hrv_test_pacing_actual_header),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val actualValueStr = if (uiState.config.sport == HrvTestSport.CYCLING) {
-                            uiState.currentPower?.let { "${it.toInt()} W" } ?: "--"
-                        } else {
-                            uiState.currentSpeedKmh?.let { String.format(Locale.US, "%.1f km/h", it) } ?: "--"
-                        }
-                        Text(
-                            text = actualValueStr,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.testTag("hrv_test_actual_intensity")
-                        )
-                    }
-                }
-            }
-
-            // Step Countdown Timer
-            val timeStr = formatTimer(uiState.stepRemainingSec)
-            Text(
-                text = stringResource(R.string.hrv_test_time_remaining, timeStr),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("hrv_test_timer")
-            )
-
-            // Live Telemetry Row (REQ-TRK-072.4a)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                // Live Heart Rate
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.Favorite,
-                        contentDescription = null,
-                        tint = TTColor.HrvHeartRateRed,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Text(
-                        text = uiState.currentHr?.let { "$it bpm" } ?: "--",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("hrv_test_live_hr")
-                    )
-                }
-
-                // Live Cycling Power
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = stringResource(R.string.graph_heading_power),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = uiState.currentPower?.let { "${it.toInt()} W" } ?: "--",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("hrv_test_live_power")
-                    )
-                }
-
-                // Live Speed (REQ-TRK-072.4a)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = stringResource(R.string.graph_heading_speed),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = uiState.currentSpeedKmh?.let { String.format(Locale.US, "%.1f km/h", it) } ?: "--",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("hrv_test_live_speed")
-                    )
-                }
-
-                // Live DFA a1
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = stringResource(R.string.hrv_dfa_a1),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = uiState.currentDfaA1?.let { String.format(Locale.US, "%.2f", it) } ?: "--",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("hrv_test_live_a1")
-                    )
-                }
-
-                // Live Artifacts
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = stringResource(R.string.hrv_artifact_rate_short),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = uiState.currentArtifactRate?.let { String.format(Locale.US, "%.1f%%", it) } ?: "--",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("hrv_test_live_artifacts")
-                    )
-                }
-            }
-
-            // Early Completion Banner (REQ-TRK-072.5)
-            AnimatedVisibility(
-                visible = uiState.phase == HrvTestPhase.EARLY_COMPLETION || uiState.earlyCompletionDetected
-            ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("hrv_test_early_complete_banner"),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = TTColor.HrvSuccessGreen.copy(alpha = 0.15f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.hrv_test_early_complete_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TTColor.HrvSuccessGreen
-                        )
-                        Text(
-                            text = stringResource(R.string.hrv_test_early_complete_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Button(
-                            onClick = onTransitionCooldown,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .testTag("hrv_test_cooldown_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = TTColor.HrvSuccessGreen)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.hrv_test_btn_cooldown),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Pacing Action Controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (uiState.phase != HrvTestPhase.COOLDOWN) {
-                    OutlinedButton(
-                        onClick = onTransitionCooldown,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.hrv_test_btn_cooldown),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Button(
-                    onClick = onFinishTest,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .testTag("hrv_test_finish_button")
-                ) {
-                    Text(
-                        text = stringResource(R.string.hrv_test_btn_finish),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            OutlinedButton(
-                onClick = onCancelTest,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.hrv_test_btn_cancel),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun ProtocolFinishedCard(
     onDone: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hrv_test_finished_card"),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
@@ -942,30 +810,27 @@ private fun ProtocolFinishedCard(
             }
 
             Text(
-                text = stringResource(R.string.hrv_test_early_complete_title),
+                text = stringResource(R.string.hrv_test_finished_title),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("hrv_test_finished_title")
             )
 
             Button(
                 onClick = onDone,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp),
+                    .heightIn(min = MIN_TOUCH_TARGET_HEIGHT)
+                    .testTag("hrv_test_done_button"),
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.morning_hrv_btn_saved),
+                    text = stringResource(R.string.hrv_test_btn_done),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
-}
-
-private fun formatTimer(seconds: Int): String {
-    val m = seconds / 60
-    val s = seconds % 60
-    return String.format(Locale.US, "%02d:%02d", m, s)
 }
