@@ -53,6 +53,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1344,5 +1345,57 @@ class MyBTLEDeviceLifecycleTest {
         while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
         assertTrue("Multi-service power device must reach CONNECTED_WITH_SERVICE", powerDev.isReceivingData)
         assertTrue("Multi-service cadence device must reach CONNECTED_WITH_SERVICE", cadenceDev.isReceivingData)
+    }
+
+    @Test
+    @Tst("TST-CON-086.1")
+    fun batteryCharacteristic_preservesServiceAttachedRefAcrossSnapshots_andNullNotifyLogsOncePerSession_tstCon086_1() {
+        val device = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.BIKE_POWER, 861L, "C1:22:33:44:55:86") {
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {}
+            fun setServiceBatteryChar(ch: BluetoothGattCharacteristic?) { mBatteryCharacteristic = ch }
+            fun getCurrentBatteryChar(): BluetoothGattCharacteristic? = mBatteryCharacteristic
+        }
+        device.setBluetoothGattForTesting(mockGatt)
+
+        val serviceAttachedChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { serviceAttachedChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        device.setServiceBatteryChar(serviceAttachedChar)
+
+        val detachedSnapshot = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { detachedSnapshot.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        every { detachedSnapshot.value } returns byteArrayOf(86)
+        every { detachedSnapshot.getValue() } returns byteArrayOf(86)
+
+        // Updating via detached snapshot must persist 86% WITHOUT clobbering service-attached mBatteryCharacteristic
+        device.characteristicUpdateForTesting(mockGatt, detachedSnapshot)
+        assertEquals(86, device.batteryPercentage)
+        assertSame(
+            "Service-attached mBatteryCharacteristic must not be overwritten by detached snapshot",
+            serviceAttachedChar,
+            device.getCurrentBatteryChar()
+        )
+
+        // Null-payload 0x2A19 notification logs once per session without mutating battery percentage
+        io.mockk.clearStaticMockk(Log::class, answers = false, recordedCalls = true)
+        val nullNotifyChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { nullNotifyChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        every { nullNotifyChar.value } returns null
+        every { nullNotifyChar.getValue() } returns null
+
+        device.gattCallbackForTesting.onCharacteristicChanged(mockGatt, nullNotifyChar)
+        device.gattCallbackForTesting.onCharacteristicChanged(mockGatt, nullNotifyChar)
+        assertEquals(86, device.batteryPercentage)
+        verify(exactly = 1) {
+            Log.w(any<String>(), match<String> { it.contains("0x2A19") && it.contains("null payload") })
+        }
+
+        // disconnectFromGatt() invokes clearGattTrackingLocked() resetting the diagnostic latch for the next session
+        device.disconnectFromGatt()
+        device.setBluetoothGattForTesting(mockGatt)
+        device.gattCallbackForTesting.onCharacteristicChanged(mockGatt, nullNotifyChar)
+        verify(exactly = 2) {
+            Log.w(any<String>(), match<String> { it.contains("0x2A19") && it.contains("null payload") })
+        }
     }
 }

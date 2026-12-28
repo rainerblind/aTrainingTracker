@@ -801,4 +801,66 @@ class DevicesDatabaseManagerTest {
             com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore.resetForTesting()
         }
     }
+
+    @Test
+    @Tst("TST-CON-086.3")
+    fun setBatteryPercentage_andInserts_enforceStrict0To100GuardsAndNormalizeInvalidToMinusOne_tstCon086_3() {
+        val notified = mutableListOf<Pair<Long, Int>>()
+        DevicesDatabaseManager.setBatteryUpdateListener { id, pct -> notified.add(id to pct) }
+        try {
+            val manager = object : DevicesDatabaseManager(mockContext) {
+                override val database: SQLiteDatabase get() = mockDb
+            }
+            for (invalid in listOf(-5, -1, 101, 255)) {
+                manager.setBatteryPercentage(42L, invalid)
+            }
+            verify(exactly = 0) { mockDb.update(any(), any(), any(), any()) }
+            assertTrue("Invalid percentages must not notify BatteryUpdateListener", notified.isEmpty())
+
+            manager.setBatteryPercentage(42L, 0)
+            manager.setBatteryPercentage(42L, 100)
+            verify(exactly = 2) { mockDb.update(eq(DevicesDatabaseManager.DevicesDbHelper.DEVICES), any(), any(), any()) }
+            assertEquals(listOf(42L to 0, 42L to 100), notified)
+        } finally {
+            DevicesDatabaseManager.setBatteryUpdateListener(null)
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-086.4")
+    fun getCriticalBatteryDevices_rejectsNegativeThresholdAndClampsUpperBoundTo100_tstCon086_4() {
+        val manager = object : DevicesDatabaseManager(mockContext) {
+            override val database: SQLiteDatabase get() = mockDb
+        }
+
+        // Negative threshold short-circuits without querying SQLite
+        assertTrue(manager.getCriticalBatteryDevices(-1).isEmpty())
+        verify(exactly = 0) { mockDb.query(any(), any(), any(), any(), any(), any(), any()) }
+
+        // Threshold > 100 is clamped to "100" so legacy out-of-range rows (e.g. 255) are never returned
+        val argsSlot = slot<Array<String>>()
+        val emptyCursor = MockCursorFactory.create(
+            columns = listOf(
+                DevicesDatabaseManager.DevicesDbHelper.C_ID,
+                DevicesDatabaseManager.DevicesDbHelper.NAME,
+                DevicesDatabaseManager.DevicesDbHelper.LAST_BATTERY_PERCENTAGE
+            ),
+            rows = emptyList()
+        )
+        every {
+            mockDb.query(
+                eq(DevicesDatabaseManager.DevicesDbHelper.DEVICES),
+                isNull(),
+                any<String>(),
+                capture(argsSlot),
+                isNull(),
+                isNull(),
+                isNull()
+            )
+        } returns emptyCursor
+
+        manager.getCriticalBatteryDevices(255)
+        assertEquals("100", argsSlot.captured[0])
+        verify(exactly = 1) { emptyCursor.close() }
+    }
 }

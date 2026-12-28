@@ -42,6 +42,9 @@ import android.os.Handler;
 import android.os.ParcelUuid;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
@@ -50,6 +53,7 @@ import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.devices.SearchForNewDevicesInterface;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikePowerDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleAddressTypeStore;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryDiagnosticLatch;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants;
@@ -66,6 +70,7 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Asynchronous Bluetooth Low Energy (BLE) peripheral discovery engine.
@@ -93,6 +98,7 @@ public class BTSearchForNewDevicesEngine
     protected Map<String, String> mNameMap = new HashMap<String, String>();
     protected Map<String, String> mManufacturerMap = new HashMap<String, String>();
     protected Map<String, Integer> mBatteryPercentage = new HashMap<String, Integer>();
+    private final Map<String, BleBatteryDiagnosticLatch> mBatteryDiagnosticsByAddress = new ConcurrentHashMap<String, BleBatteryDiagnosticLatch>();
     protected Map<String, Queue<BluetoothGattCharacteristic>> mReadCharacteristicQueue = new HashMap<String, Queue<BluetoothGattCharacteristic>>();
     protected Set<String> mConnectedGattProbes = new HashSet<String>();
     protected final Set<String> mHandledAddresses = new HashSet<String>();
@@ -210,14 +216,23 @@ public class BTSearchForNewDevicesEngine
             });
         }
 
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        @Override
+        public void onCharacteristicRead(@NonNull final BluetoothGatt gatt, @NonNull final BluetoothGattCharacteristic characteristic, @NonNull final byte[] value, final int status) {
+            handleCharacteristicRead(gatt, characteristic, value, status);
+        }
+
         @SuppressLint("LongLogTag")
         @Override
-        public void onCharacteristicRead(final BluetoothGatt gatt,
-                                         final BluetoothGattCharacteristic characteristic,
-                                         final int status) {
-            final UUID charUuid = (characteristic != null) ? characteristic.getUuid() : null;
+        public void onCharacteristicRead(final BluetoothGatt gatt, final BluetoothGattCharacteristic characteristic, final int status) {
             final byte[] rawVal = (status == BluetoothGatt.GATT_SUCCESS && characteristic != null) ? characteristic.getValue() : null;
-            final byte[] clonedVal = (rawVal != null) ? rawVal.clone() : null;
+            handleCharacteristicRead(gatt, characteristic, rawVal, status);
+        }
+
+        @SuppressLint("LongLogTag")
+        private void handleCharacteristicRead(@Nullable final BluetoothGatt gatt, @Nullable final BluetoothGattCharacteristic characteristic, @Nullable final byte[] rawVal, final int status) {
+            final UUID charUuid = (characteristic != null) ? characteristic.getUuid() : null;
+            final byte[] clonedVal = (status == BluetoothGatt.GATT_SUCCESS && rawVal != null) ? rawVal.clone() : null;
             if (DEBUG) Log.i(TAG, "onCharacteristicRead: " + charUuid);
             mHandler.post(() -> {
                 if (gatt == null || gatt.getDevice() == null || characteristic == null) return;
@@ -228,9 +243,8 @@ public class BTSearchForNewDevicesEngine
                 }
                 if (status == BluetoothGatt.GATT_SUCCESS && clonedVal != null) {
                     if (BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL.equals(charUuid)) {
-                        Integer batteryPercentage = (clonedVal.length >= 1)
-                                ? (clonedVal[0] & 0xFF)
-                                : characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0);
+                        Integer batteryPercentage = getBatteryDiagnosticLatch(address)
+                                .parseAndDiagnose(TAG, address, clonedVal);
                         if (batteryPercentage != null) {
                             if (DEBUG) Log.d(TAG, "got battery percentage: " + batteryPercentage);
                             synchronized (BTSearchForNewDevicesEngine.this) { mBatteryPercentage.put(address, batteryPercentage); }
@@ -286,8 +300,11 @@ public class BTSearchForNewDevicesEngine
                     } else {
                         Log.d(TAG, "unknown characteristic: " + charUuid);
                     }
-                } else if (DEBUG) {
-                    Log.w(TAG, "onCharacteristicRead failed for " + charUuid + " status: " + status);
+                } else {
+                    getBatteryDiagnosticLatch(address).onReadRejected(TAG, address, charUuid, status, clonedVal == null);
+                    if (DEBUG) {
+                        Log.w(TAG, "onCharacteristicRead failed for " + charUuid + " status: " + status);
+                    }
                 }
                 readNextCharacteristic(address);
             });
@@ -371,6 +388,16 @@ public class BTSearchForNewDevicesEngine
         }
     }
 
+    private BleBatteryDiagnosticLatch getBatteryDiagnosticLatch(@NonNull String address) {
+        BleBatteryDiagnosticLatch latch = mBatteryDiagnosticsByAddress.get(address);
+        if (latch == null) {
+            BleBatteryDiagnosticLatch created = new BleBatteryDiagnosticLatch();
+            BleBatteryDiagnosticLatch existing = mBatteryDiagnosticsByAddress.putIfAbsent(address, created);
+            latch = (existing != null) ? existing : created;
+        }
+        return latch;
+    }
+
     /**
      * Resets and clears all internal connection, discovery, and peripheral metadata maps (REQ-CON-018, REQ-CON-068).
      */
@@ -388,6 +415,7 @@ public class BTSearchForNewDevicesEngine
             mNameMap.clear();
             mManufacturerMap.clear();
             mBatteryPercentage.clear();
+            mBatteryDiagnosticsByAddress.clear();
             mHandledAddresses.clear();
             mMatchedCscDevices.clear();
             mBikePowerFeatureMap.clear();

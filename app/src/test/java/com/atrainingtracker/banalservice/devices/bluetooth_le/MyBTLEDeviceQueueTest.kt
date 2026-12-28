@@ -405,4 +405,69 @@ class MyBTLEDeviceQueueTest {
         io.mockk.verify(exactly = 0) { mockGatt.writeDescriptor(desc2) }
         assertEquals(null, testDevice.lastWriteCompletedCharacteristic)
     }
+
+    @Suppress("DEPRECATION")
+    @Test
+    @Tst("TST-CON-086.1")
+    fun onCharacteristicRead_failedStatusOrInvalid0x2A19_skipsUpdatePersistsOnlyValid0To100AndDrainsQueue_tstCon086_1() {
+        val dbMgr = DevicesDatabaseManager.getInstance(mockContext)
+        io.mockk.clearMocks(dbMgr, answers = false, recordedCalls = true)
+
+        val batteryChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { batteryChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        every { batteryChar.getUuid() } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        every { mockGatt.readCharacteristic(any()) } returns true
+
+        // 1. Legacy 3-arg failed read (GATT_READ_NOT_PERMITTED) with zeroed {0x00} buffer must NOT persist 0% and MUST drain queue
+        every { batteryChar.value } returns byteArrayOf(0x00)
+        every { batteryChar.getValue() } returns byteArrayOf(0x00)
+        testDevice.enqueueReadCharacteristic(batteryChar)
+        assertTrue(testDevice.isGattOperationPendingForTesting)
+        testDevice.gattCallbackForTesting.onCharacteristicRead(mockGatt, batteryChar, BluetoothGatt.GATT_READ_NOT_PERMITTED)
+        assertFalse("Queue must drain on failed 3-arg read", testDevice.isGattOperationPendingForTesting)
+        assertEquals(-1, testDevice.batteryPercentage)
+        io.mockk.verify(exactly = 0) { dbMgr.setBatteryPercentage(any(), any()) }
+
+        // 2. API 33 4-arg failed read (GATT_FAILURE) with {0x00} must NOT persist 0% and MUST drain queue
+        testDevice.enqueueReadCharacteristic(batteryChar)
+        assertTrue(testDevice.isGattOperationPendingForTesting)
+        testDevice.gattCallbackForTesting.onCharacteristicRead(mockGatt, batteryChar, byteArrayOf(0x00), BluetoothGatt.GATT_FAILURE)
+        assertFalse("Queue must drain on failed 4-arg read", testDevice.isGattOperationPendingForTesting)
+        assertEquals(-1, testDevice.batteryPercentage)
+        io.mockk.verify(exactly = 0) { dbMgr.setBatteryPercentage(any(), any()) }
+
+        // 3. GATT_SUCCESS with null payload, empty array, and 0xFF (255) must NOT persist
+        every { batteryChar.value } returns null
+        every { batteryChar.getValue() } returns null
+        testDevice.enqueueReadCharacteristic(batteryChar)
+        testDevice.gattCallbackForTesting.onCharacteristicRead(mockGatt, batteryChar, BluetoothGatt.GATT_SUCCESS)
+        assertFalse(testDevice.isGattOperationPendingForTesting)
+
+        every { anyConstructed<BluetoothGattCharacteristic>().value } returns byteArrayOf()
+        every { anyConstructed<BluetoothGattCharacteristic>().getValue() } returns byteArrayOf()
+        testDevice.enqueueReadCharacteristic(batteryChar)
+        testDevice.gattCallbackForTesting.onCharacteristicRead(mockGatt, batteryChar, byteArrayOf(), BluetoothGatt.GATT_SUCCESS)
+        assertFalse(testDevice.isGattOperationPendingForTesting)
+
+        val invalid255 = byteArrayOf(0xFF.toByte())
+        every { anyConstructed<BluetoothGattCharacteristic>().value } returns invalid255
+        every { anyConstructed<BluetoothGattCharacteristic>().getValue() } returns invalid255
+        testDevice.enqueueReadCharacteristic(batteryChar)
+        testDevice.gattCallbackForTesting.onCharacteristicRead(mockGatt, batteryChar, invalid255, BluetoothGatt.GATT_SUCCESS)
+        assertFalse(testDevice.isGattOperationPendingForTesting)
+        assertEquals(-1, testDevice.batteryPercentage)
+        io.mockk.verify(exactly = 0) { dbMgr.setBatteryPercentage(any(), any()) }
+
+        // 4. GATT_SUCCESS with valid 0..100 values (0, 1, 86, 100) persists cleanly
+        for (validLevel in listOf(0, 1, 86, 100)) {
+            val payload = byteArrayOf(validLevel.toByte())
+            every { anyConstructed<BluetoothGattCharacteristic>().value } returns payload
+            every { anyConstructed<BluetoothGattCharacteristic>().getValue() } returns payload
+            testDevice.enqueueReadCharacteristic(batteryChar)
+            testDevice.gattCallbackForTesting.onCharacteristicRead(mockGatt, batteryChar, payload, BluetoothGatt.GATT_SUCCESS)
+            assertFalse(testDevice.isGattOperationPendingForTesting)
+            assertEquals(validLevel, testDevice.batteryPercentage)
+            io.mockk.verify(exactly = 1) { dbMgr.setBatteryPercentage(1L, validLevel) }
+        }
+    }
 }
