@@ -24,6 +24,7 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
@@ -92,7 +93,9 @@ class RawDeviceDataProvider(
             protocol = protocol,
             deviceType = deviceType,
             lastSeen = getSafeString(cursor, DevicesDbHelper.LAST_ACTIVE),
-            batteryPercentage = getSafeInt(cursor, DevicesDbHelper.LAST_BATTERY_PERCENTAGE),
+            batteryPercentage = BleBatteryLevelValidator.normalizeBatteryPercentage(
+                getSafeInt(cursor, DevicesDbHelper.LAST_BATTERY_PERCENTAGE)
+            ),
             manufacturer = BleDisStringSanitizer.sanitize(rawMfr) ?: "",
             deviceName = BleDisStringSanitizer.sanitize(getSafeString(cursor, DevicesDbHelper.NAME)) ?: "",
             isPaired = getSafeInt(cursor, DevicesDbHelper.PAIRED) == 1,
@@ -259,6 +262,6 @@ class RawDeviceDataProvider(
 
     private fun getSafeInt(cursor: Cursor, columnName: String): Int {
         val idx = cursor.getColumnIndex(columnName)
-        return if (idx != -1) cursor.getInt(idx) else -1
+        return if (idx != -1 && !cursor.isNull(idx)) cursor.getInt(idx) else -1
     }
 }

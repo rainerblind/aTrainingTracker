@@ -21,6 +21,7 @@ package com.atrainingtracker.banalservice.ui.devices.devicelist
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -186,5 +187,22 @@ class DeviceFilterCriteriaTest {
 
         val nullRestored = DeviceFilterCriteria.fromJson(null)
         assertTrue(nullRestored.isEmpty)
+    }
+
+    @Test
+    @Tst("TST-CON-086.6")
+    fun matches_batteryFilter_rejectsOutOfRangeValuesAbove100_tstCon086_6() {
+        val battery100 = createDevice(batteryPercentage = 100)
+        val battery101 = createDevice(batteryPercentage = 101)
+        val battery255 = createDevice(batteryPercentage = 255)
+
+        val normalCriteria = DeviceFilterCriteria(batteryFilter = BatteryFilter.NORMAL)
+        assertTrue(normalCriteria.matches(battery100))
+        assertFalse(normalCriteria.matches(battery101))
+        assertFalse(normalCriteria.matches(battery255))
+
+        val criticalCriteria = DeviceFilterCriteria(batteryFilter = BatteryFilter.CRITICAL_ONLY)
+        assertFalse(criticalCriteria.matches(battery101))
+        assertFalse(criticalCriteria.matches(battery255))
     }
 }

@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.banalservice.ui.devices.devicedata.getBatteryStatusIconRes
 
 /**
  * A reusable technical row that displays battery status and connection/last seen information.
@@ -49,16 +51,21 @@ fun DeviceStatusRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
     ) {
-        // 1. Battery Identity
+        // 1. Battery Identity (derived strictly from batteryPercentage for 0..100 icon/text parity)
+        val isValidBattery = BleBatteryLevelValidator.isValidBatteryPercentage(device.batteryPercentage)
         Icon(
-            painter = painterResource(id = device.batteryStatusIconRes),
+            painter = painterResource(id = getBatteryStatusIconRes(device.batteryPercentage)),
             contentDescription = null,
             modifier = Modifier.size(iconSize),
             tint = Color.Unspecified
         )
         Spacer(modifier = Modifier.width(4.dp))
 
-        val batteryText = if (device.batteryPercentage >= 0) "${device.batteryPercentage}%" else stringResource(R.string.devices_unknown)
+        val batteryText = if (isValidBattery) {
+            "${device.batteryPercentage}%"
+        } else {
+            stringResource(R.string.devices_unknown)
+        }
 
         // 2. State Information in Brackets
         val relativeTime = getRelativeLastSeen(device.lastSeen)

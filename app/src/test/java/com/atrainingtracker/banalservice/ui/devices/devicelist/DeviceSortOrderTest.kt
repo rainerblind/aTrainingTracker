@@ -21,6 +21,7 @@ package com.atrainingtracker.banalservice.ui.devices.devicelist
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.*
 import org.junit.Test
 import java.text.DateFormat
@@ -164,5 +165,19 @@ class DeviceSortOrderTest {
         // 4. Unknown Alpha (id 4)
         // 5. Unknown Zulu (id 5)
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L), sorted.map { it.id })
+    }
+
+    @Test
+    @Tst("TST-CON-086.6")
+    fun batteryLevelComparator_treatsOutOfRangeAbove100AsUnknown_tstCon086_6() {
+        val devZero = createDevice(id = 1L, name = "Zero Pct", batteryPercentage = 0)
+        val devFull = createDevice(id = 2L, name = "Full 100%", batteryPercentage = 100)
+        val devBogus = createDevice(id = 3L, name = "Alpha Bogus 255", batteryPercentage = 255)
+        val devUnknown = createDevice(id = 4L, name = "Zulu Unknown", batteryPercentage = -1)
+
+        val sorted = listOf(devUnknown, devFull, devBogus, devZero)
+            .sortedWith(DeviceSortOrder.getComparator(DeviceSortOrder.BATTERY_LEVEL))
+
+        assertEquals(listOf(1L, 2L, 3L, 4L), sorted.map { it.id })
     }
 }

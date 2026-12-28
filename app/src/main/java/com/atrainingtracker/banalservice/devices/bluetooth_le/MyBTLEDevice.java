@@ -76,6 +76,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     protected volatile BluetoothGattCharacteristic mBatteryCharacteristic;
     protected volatile boolean mIsShutDown = false;
     private final BleGattTeardownCoordinator mTeardownCoordinator = new BleGattTeardownCoordinator();
+    private final BleBatteryDiagnosticLatch mBatteryDiagnostics = new BleBatteryDiagnosticLatch();
     private volatile boolean mIsGattPaused = false;
     private volatile long mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
     private volatile boolean mIsScanning = false;
@@ -504,6 +505,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                         mGattQueue.clear();
                         mGattOperationPending = false;
                         mBatteryCharacteristic = null;
+                        mBatteryDiagnostics.reset();
                         mReadCharacteristicQueue.clear();
                         mIsBackgroundReconnecting = false;
                         if (mHandler != null) {
@@ -640,31 +642,36 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             });
         }
 
-        @Override
-        public void onCharacteristicRead(BluetoothGatt gatt,
-                                         BluetoothGattCharacteristic characteristic,
-                                         int status) {
-            if (!isActiveGattCallback(gatt)) return;
-            if (DEBUG) Log.i(TAG, "onCharacteristicRead: " + (characteristic != null ? characteristic.getUuid() : "null"));
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU) @Override
+        public void onCharacteristicRead(@NonNull BluetoothGatt gatt, @NonNull BluetoothGattCharacteristic characteristic, @NonNull byte[] value, int status) {
+            handleCharacteristicRead(gatt, characteristic, value, status);
+        }
 
-            if (status == BluetoothGatt.GATT_SUCCESS && characteristic != null && characteristic.getValue() != null) {
-                byte[] cloned = characteristic.getValue().clone();
-                BluetoothGattCharacteristic snapshot = obtainSnapshotCharacteristic(characteristic, cloned);
+        @Override
+        public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic, int status) {
+            handleCharacteristicRead(gatt, characteristic, characteristic != null ? characteristic.getValue() : null, status);
+        }
+
+        private void handleCharacteristicRead(BluetoothGatt gatt, @Nullable BluetoothGattCharacteristic characteristic, @Nullable byte[] value, int status) {
+            if (!isActiveGattCallback(gatt)) return;
+            if (status == BluetoothGatt.GATT_SUCCESS && characteristic != null && value != null) {
+                BluetoothGattCharacteristic snapshot = obtainSnapshotCharacteristic(characteristic, value.clone());
                 if (snapshot != null) {
                     BleDisReconnectBackfillHelper.onDisCharacteristicRead(MyBTLEDevice.this, gatt, snapshot);
                     characteristicUpdate(gatt, snapshot);
                 }
-            } else if (characteristic != null) {
-                characteristicUpdate(gatt, characteristic);
+            } else {
+                UUID uuid = characteristic != null ? characteristic.getUuid() : null;
+                mBatteryDiagnostics.onReadRejected(TAG, mAddress, uuid, status, value == null);
+                if (characteristic != null && (BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL.equals(uuid) || characteristic == mBatteryCharacteristic)) {
+                    scheduleNextBatteryRead(gatt, characteristic);
+                }
             }
             onGattOperationCompleted();
         }
 
-        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-        @Override
-        public void onCharacteristicChanged(@NonNull BluetoothGatt gatt,
-                                            @NonNull BluetoothGattCharacteristic characteristic,
-                                            @NonNull byte[] value) {
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU) @Override
+        public void onCharacteristicChanged(@NonNull BluetoothGatt gatt, @NonNull BluetoothGattCharacteristic characteristic, @NonNull byte[] value) {
             handleCharacteristicChanged(gatt, characteristic, value);
         }
 
@@ -679,7 +686,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             if (DEBUG) Log.i(TAG, "handleCharacteristicChanged: " + characteristic.getUuid());
             byte[] rawBytes = value != null ? value : characteristic.getValue();
             if (rawBytes == null) {
-                if (DEBUG) Log.w(TAG, "characteristic value is null for " + characteristic.getUuid());
+                mBatteryDiagnostics.onNotifyNullPayload(TAG, mAddress, characteristic.getUuid());
                 return;
             }
             BluetoothGattCharacteristic snapshot = obtainSnapshotCharacteristic(characteristic, rawBytes.clone());
@@ -715,21 +722,26 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
     };
 
-    /**
-     * constructor
-     */
+    /** Constructs a BLE device wrapper bound to the application main-looper handler. */
     public MyBTLEDevice(Context context, MySensorManager mySensorManager, DeviceType deviceType, long deviceId, String address) {
         super(context, mySensorManager, deviceType, deviceId);
-
         mAddress = address;
         mHandler = new Handler(mContext.getMainLooper());
     }
 
     @Override
-    public Protocol getProtocol() {
-        return Protocol.BLUETOOTH_LE;
-    }
+    public Protocol getProtocol() { return Protocol.BLUETOOTH_LE; }
 
+    private void scheduleNextBatteryRead(@Nullable BluetoothGatt gatt, @Nullable BluetoothGattCharacteristic characteristic) {
+        synchronized (mGattLock) {
+            if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || gatt != mBluetoothGatt) return;
+            if (mBatteryCharacteristic == null && characteristic != null) mBatteryCharacteristic = characteristic;
+            if (mHandler != null) {
+                mHandler.removeCallbacks(mBatteryReadRunnable);
+                mHandler.postDelayed(mBatteryReadRunnable, READ_BATTERY_PERCENTAGE_PERIOD);
+            }
+        }
+    }
 
     private boolean isActiveGattCallback(@Nullable BluetoothGatt gatt) {
         synchronized (mGattLock) { return !mIsShutDown && !mIsGattPaused && mBluetoothGatt != null && gatt == mBluetoothGatt; }
@@ -742,6 +754,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         mConfiguredGatt = null;
         mCurrentGattAutoConnect = false;
         mBatteryCharacteristic = null;
+        mBatteryDiagnostics.reset();
     }
 
     /** Subclass hook invoked strictly outside {@code mGattLock} after GATT/sensor teardown ({@code REQ-CON-071.4}). */
@@ -1193,14 +1206,9 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             });
         }
         if (BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL.equals(characteristic.getUuid())) {
-            Integer batteryPercentage = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0);
-            if (batteryPercentage != null) {
-                if (DEBUG) Log.i(TAG, "got battery percentage: " + batteryPercentage);
-                setBatteryPercentage(batteryPercentage);
-            }
-            mBatteryCharacteristic = characteristic;
-            mHandler.removeCallbacks(mBatteryReadRunnable);
-            mHandler.postDelayed(mBatteryReadRunnable, READ_BATTERY_PERCENTAGE_PERIOD);
+            Integer batteryPercentage = mBatteryDiagnostics.parseAndDiagnose(TAG, mAddress, characteristic.getValue());
+            if (batteryPercentage != null) setBatteryPercentage(batteryPercentage);
+            scheduleNextBatteryRead(gatt, characteristic);
         } else {
             onOtherCharacteristicUpdate(gatt, characteristic);
         }

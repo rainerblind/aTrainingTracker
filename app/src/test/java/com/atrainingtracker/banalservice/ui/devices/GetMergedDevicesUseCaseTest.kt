@@ -19,12 +19,14 @@
 package com.atrainingtracker.banalservice.ui.devices
 
 import android.app.Application
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.DeviceTelemetry
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -178,5 +180,38 @@ class GetMergedDevicesUseCaseTest {
 
         assertEquals(1, result.size)
         assertEquals("Static db battery percentage must be retained when telemetry is -1", 75, result[0].batteryPercentage)
+    }
+
+    @Test
+    @Tst("TST-CON-086.6")
+    fun liveBatteryMerging_syncsIconResAndRejectsOutOfRangeTelemetry_tstCon086_6() = runTest {
+        val device = createDevice(id = 303L, name = "ZW73-59847")
+            .copy(batteryPercentage = -1, batteryStatusIconRes = R.drawable.stat_sys_battery_unknown)
+
+        allDevicesFlow.value = listOf(device)
+        // Out-of-range telemetry (255) must be ignored, preserving unknown (-1) and unknown icon
+        telemetryFlow.value = listOf(
+            DeviceTelemetry(deviceId = 303L, mainValue = null, allValues = emptyList(), batteryPercentage = 255)
+        )
+        val useCase = GetMergedDevicesUseCase(mockDbRepo, mockServiceRepo, mockApplication)
+        val invalidResult = useCase.mergedDevices.first()
+        assertEquals(-1, invalidResult[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_unknown, invalidResult[0].batteryStatusIconRes)
+
+        // Valid genuine 0% updates both percentage and icon to stat_sys_battery_10
+        telemetryFlow.value = listOf(
+            DeviceTelemetry(deviceId = 303L, mainValue = null, allValues = emptyList(), batteryPercentage = 0)
+        )
+        val zeroResult = useCase.mergedDevices.first()
+        assertEquals(0, zeroResult[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_10, zeroResult[0].batteryStatusIconRes)
+
+        // Valid 86% updates both percentage and icon to stat_sys_battery_80
+        telemetryFlow.value = listOf(
+            DeviceTelemetry(deviceId = 303L, mainValue = null, allValues = emptyList(), batteryPercentage = 86)
+        )
+        val healthyResult = useCase.mergedDevices.first()
+        assertEquals(86, healthyResult[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_80, healthyResult[0].batteryStatusIconRes)
     }
 }
