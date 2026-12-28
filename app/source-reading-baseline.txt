@@ -16,7 +16,6 @@ com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStoreAutoPaus
 com/atrainingtracker/trainingtracker/ui/ant/AntAlertDialogContractTest.kt
 com/atrainingtracker/trainingtracker/ui/ant/AntDialogLocalizationTest.kt
 com/atrainingtracker/trainingtracker/ui/ant/AntMissingAdapterDialogSuppressionTest.kt
-com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileContractAndLocalizationTest.kt
 com/atrainingtracker/trainingtracker/ui/branding/AppIconAdaptiveContractTest.kt
 com/atrainingtracker/trainingtracker/ui/branding/SupporterBadgeContractTest.kt
 com/atrainingtracker/trainingtracker/ui/common/filters/ActiveFilterChipsRowClearAllContractTest.kt
@@ -60,7 +59,6 @@ com/atrainingtracker/trainingtracker/ui/theme/DarkThemeVisualContractTest.kt
 com/atrainingtracker/trainingtracker/ui/theme/SafePainterResourceContractTest.kt
 com/atrainingtracker/trainingtracker/ui/util/MetricFormatterContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutClassificationLayoutContractTest.kt
-com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreenTest.kt
 com/atrainingtracker/trainingtracker/ui/navigation/SecondaryTabbedHeadersContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/PhysiologyModelsVisibilityContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/TuningDesignGuidelinesContractTest.kt

@@ -41,6 +41,7 @@ import com.atrainingtracker.banalservice.devices.DeviceRegistryGateway
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.PairedRemoteDeviceRecord
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
 import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
@@ -494,13 +495,22 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                 devicesDatabaseManager.updateDeviceFields(finalState.id, values)
             }
 
-            val storedUiState = if (preserveRunSpeedFallbackFactor && finalState.deviceType == DeviceType.RUN_SPEED) {
+            val updatedPowerFlags = persistBlePowerBalanceScaleIfChanged(originalState, finalState)
+            val baseStoredState = if (preserveRunSpeedFallbackFactor && finalState.deviceType == DeviceType.RUN_SPEED) {
                 finalState.copy(
                     calibrationFactor = originalState.calibrationFactor,
                     crankLengthMm = originalState.crankLengthMm
                 )
             } else {
                 finalState.copy(crankLengthMm = originalState.crankLengthMm)
+            }
+            val storedUiState = if (updatedPowerFlags != null) {
+                baseStoredState.copy(
+                    powerFeaturesFlags = updatedPowerFlags,
+                    powerFeatures = BikePowerFeatures.fromFeatureFlags(updatedPowerFlags)
+                )
+            } else {
+                baseStoredState
             }
             _allDevices.update { currentList ->
                 currentList.map { if (it.id == finalState.id) storedUiState else it }
@@ -509,10 +519,28 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             val equipmentLinksModified = persistEquipmentLinksForUpdate(originalState, finalState)
             dispatchDeviceUpdateBroadcasts(
                 originalState,
-                finalState,
+                storedUiState,
                 preserveRunSpeedFallbackFactor,
                 equipmentLinksModified
             )
+        }
+    }
+
+    private fun persistBlePowerBalanceScaleIfChanged(
+        originalState: DeviceUiData,
+        finalState: DeviceUiData
+    ): Int? {
+        val isBlePower = finalState.protocol == Protocol.BLUETOOTH_LE &&
+            finalState.deviceType == DeviceType.BIKE_POWER
+        val oldMode = originalState.powerFeatures?.powerBalanceScaleMode ?: BlePowerBalanceScaleMode.AUTO
+        val newMode = finalState.powerFeatures?.powerBalanceScaleMode ?: BlePowerBalanceScaleMode.AUTO
+        return if (isBlePower && oldMode != newMode) {
+            val freshFlags = devicesDatabaseManager.getBikePowerSensorFlags(finalState.id)
+            val mergedFlags = BikePowerSensorsHelper.withPowerBalanceScaleMode(freshFlags, newMode)
+            devicesDatabaseManager.putBikePowerSensorFlags(finalState.id, mergedFlags)
+            mergedFlags
+        } else {
+            null
         }
     }
 
@@ -575,6 +603,15 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     ) {
         if (originalState.wheelCircumference != finalState.wheelCircumference) {
             sendCalibrationChangedBroadcast(finalState.id, finalState.wheelCircumference?.div(1000.0))
+        }
+        if (finalState.protocol == Protocol.BLUETOOTH_LE &&
+            finalState.deviceType == DeviceType.BIKE_POWER &&
+            originalState.powerFeatures?.powerBalanceScaleMode != finalState.powerFeatures?.powerBalanceScaleMode
+        ) {
+            sendPowerBalanceScaleChangedBroadcast(
+                finalState.id,
+                finalState.powerFeatures?.powerBalanceScaleMode ?: BlePowerBalanceScaleMode.AUTO
+            )
         }
         dispatchRunSpeedSyncIfNeeded(originalState, finalState, preserveRunSpeedFallbackFactor, equipmentLinksModified)
         handleItpmsAndPairingBroadcasts(originalState, finalState)
@@ -897,6 +934,18 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             .putExtra(BANALService.DEVICE_ID, deviceId)
             .putExtra(BANALService.POLAR_LIVE_IMU_ENABLED, enabled)
             .putExtra(BANALService.POLAR_PPI_ENABLED, ppiEnabled)
+            .setPackage(application.getPackageName())
+        application.sendBroadcast(intent)
+    }
+
+    /**
+     * Notifies an active `BTLEBikePowerDevice` instance that the persisted per-device pedal power
+     * balance scaling mode changed so live `0x2A63` decoding updates immediately (`REQ-CON-084.3`).
+     */
+    fun sendPowerBalanceScaleChangedBroadcast(deviceId: Long, mode: BlePowerBalanceScaleMode) {
+        val intent = Intent(BikePowerSensorsHelper.ACTION_POWER_BALANCE_SCALE_CHANGED)
+            .putExtra(BANALService.DEVICE_ID, deviceId)
+            .putExtra(BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE, mode.storageCode)
             .setPackage(application.getPackageName())
         application.sendBroadcast(intent)
     }

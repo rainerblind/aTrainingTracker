@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -77,6 +79,7 @@ class MorningHrvAutoStartAndProgressUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testStabilizingPinnedLayout_editsPostureDurationUpdatesUnifiedCountdownAndLocksInMeasuring_AC4_AC5() {
         var phase by mutableStateOf(MorningHrvPhase.STABILIZING)
         var posture by mutableStateOf(HrvPosture.SUPINE)
@@ -145,6 +148,7 @@ class MorningHrvAutoStartAndProgressUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testStabilizingAndMeasuringNonWellnessLayout_showsEditableControlsUnifiedCountdownAndProgressBar_AC4_AC5() {
         var phase by mutableStateOf(MorningHrvPhase.STABILIZING)
         var posture by mutableStateOf(HrvPosture.SUPINE)
@@ -201,6 +205,7 @@ class MorningHrvAutoStartAndProgressUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testExtendingBothLayouts_displayEstimatedRemainingEtaAndProportionalAmberProgress_AC6() {
         var wellnessEnabled by mutableStateOf(true)
         composeTestRule.setContent {
@@ -243,6 +248,7 @@ class MorningHrvAutoStartAndProgressUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testStabilizingPinnedWithExpandedControls_stressLocales_360dp_fontScale1_3_zeroMidWordWrap_Rule8_5() {
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeTestRule,
@@ -294,6 +300,7 @@ class MorningHrvAutoStartAndProgressUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h900dp-xhdpi")
     fun testCaptureStabilizingPinnedDeLightDarkScreenshot_ATT_10096() {
         val state = MorningHrvUiState(
@@ -328,6 +335,7 @@ class MorningHrvAutoStartAndProgressUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h900dp-xhdpi")
     fun testCaptureMeasuringAndExtendingUnifiedProgressDeLightDarkScreenshot_ATT_10096() {
         val measuringPacingState = MorningHrvUiState(

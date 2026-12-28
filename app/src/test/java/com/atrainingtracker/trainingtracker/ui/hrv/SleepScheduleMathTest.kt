@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalTime
@@ -29,6 +31,7 @@ import java.util.Locale
 class SleepScheduleMathTest {
 
     @Test
+    @Tst("TST-HRV-055.1")
     fun testComputeDurationMinutes_midnightWrapAndEqualTime_TST_HRV_055_1() {
         // AC 2: 23:15 -> 06:40 = 445m (7h 25m)
         assertEquals(445, SleepScheduleMath.computeDurationMinutes(23 * 60 + 15, 6 * 60 + 40))
@@ -43,6 +46,7 @@ class SleepScheduleMathTest {
     }
 
     @Test
+    @Tst("TST-HRV-055.1")
     fun testStepMinutes_wrapsCleanlyAcrossMidnight_TST_HRV_055_1() {
         assertEquals(0, SleepScheduleMath.stepMinutes(23 * 60 + 55, 5))
         assertEquals(23 * 60 + 55, SleepScheduleMath.stepMinutes(0, -5))
@@ -51,6 +55,7 @@ class SleepScheduleMathTest {
     }
 
     @Test
+    @Tst("TST-HRV-055.1")
     fun testRoundToNearest5Minutes_roundsAndWraps2358To0000_TST_HRV_055_1() {
         // AC 3: 06:32 -> 06:30
         assertEquals(6 * 60 + 30, SleepScheduleMath.roundToNearest5Minutes(6, 32))
@@ -62,6 +67,7 @@ class SleepScheduleMathTest {
     }
 
     @Test
+    @Tst("TST-HRV-055.1")
     fun testResolveSmartDefaultWakeMin_cutoff14hAndZeroGuards_TST_HRV_055_1() {
         val bed2245 = 22 * 60 + 45
         val fallbackWake0615 = 6 * 60 + 15
@@ -121,6 +127,7 @@ class SleepScheduleMathTest {
     }
 
     @Test
+    @Tst("TST-HRV-055.1")
     fun testFormatters_hhmmDurationAndRange_TST_HRV_055_1() {
         assertEquals("23:05", SleepScheduleMath.formatTimeHHMM(23 * 60 + 5, Locale.US))
         assertEquals("06:35", SleepScheduleMath.formatTimeHHMM(6 * 60 + 35, Locale.US))

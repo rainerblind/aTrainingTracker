@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -69,6 +71,7 @@ class MorningHrvAdaptiveExtensionUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testExtendingHrvOnlyMode_showsExtendingBadgeTimerArtifactRateAndCancelFinishButtons_TST_PER_040_1() {
         var cancelClicks = 0
         var finishNowClicks = 0
@@ -125,6 +128,7 @@ class MorningHrvAdaptiveExtensionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testExtendingPinnedLiveBarMode_showsExtendingBannerArtifactRateButtonsAndScrollsWellness_TST_PER_040_1() {
         var cancelClicks = 0
         var finishNowClicks = 0
@@ -194,6 +198,7 @@ class MorningHrvAdaptiveExtensionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testExtendingControls_stressLocales_360dp_fontScale1_3_zeroMidWordWrap_TST_PER_040_6() {
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeTestRule,
@@ -244,6 +249,7 @@ class MorningHrvAdaptiveExtensionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testExtendingPacingCardButtons_stressLocales_360dp_fontScale1_3_zeroMidWordWrap_TST_PER_040_6() {
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeTestRule,
@@ -282,6 +288,7 @@ class MorningHrvAdaptiveExtensionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h900dp-xhdpi")
     fun testCaptureExtendingPacingCardDeLightDarkScreenshot_ATT_10004() {
         val extendingState = MorningHrvUiState(
@@ -313,6 +320,7 @@ class MorningHrvAdaptiveExtensionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h900dp-xhdpi")
     fun testCaptureExtendingPinnedBarDeLightDarkScreenshot_ATT_10004() {
         val extendingPinnedState = MorningHrvUiState(

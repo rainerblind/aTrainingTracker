@@ -45,6 +45,11 @@ private const val CURSOR_LINE_ALPHA = 0.70f
 private const val CURSOR_DASH_ON_PX = 6f
 private const val CURSOR_DASH_OFF_PX = 4f
 
+internal class CardioTrendDrawBuffers {
+    val strokePath = Path()
+    val cursorDashEffect = PathEffect.dashPathEffect(floatArrayOf(CURSOR_DASH_ON_PX, CURSOR_DASH_OFF_PX), 0f)
+}
+
 internal data class CardioTrendCanvasPalette(
     val pointColor: Color,
     val trendLineColor: Color,
@@ -189,17 +194,16 @@ internal fun DrawScope.drawCardioScatterPoints(
 internal fun DrawScope.drawCardioRollingCurve(
     layout: CardioTrendPlotLayout,
     rollingPoints: List<CardioPlotPoint>,
-    trendLineColor: Color
+    trendLineColor: Color,
+    strokePath: Path
 ) {
     if (rollingPoints.size < 2) return
-    val canvasTrendPoints = rollingPoints.map { pt ->
-        Offset(layout.xFor(pt.timestampMs), layout.yFor(pt.value))
-    }
-    val strokePath = Path().apply {
-        moveTo(canvasTrendPoints.first().x, canvasTrendPoints.first().y)
-        for (i in 1 until canvasTrendPoints.size) {
-            lineTo(canvasTrendPoints[i].x, canvasTrendPoints[i].y)
-        }
+    strokePath.reset()
+    val first = rollingPoints.first()
+    strokePath.moveTo(layout.xFor(first.timestampMs), layout.yFor(first.value))
+    for (i in 1 until rollingPoints.size) {
+        val pt = rollingPoints[i]
+        strokePath.lineTo(layout.xFor(pt.timestampMs), layout.yFor(pt.value))
     }
     drawPath(
         path = strokePath,
@@ -248,7 +252,9 @@ internal fun DrawScope.drawCardioScrubTooltip(
     layout: CardioTrendPlotLayout,
     activeScrub: CardioPlotPoint,
     metric: CardioTrendMetric,
-    palette: CardioTrendCanvasPalette
+    palette: CardioTrendCanvasPalette,
+    tooltipPaint: android.graphics.Paint,
+    cursorDashEffect: PathEffect
 ) {
     val cursorX = layout.xFor(activeScrub.timestampMs)
     val cursorY = layout.yFor(activeScrub.value)
@@ -257,19 +263,13 @@ internal fun DrawScope.drawCardioScrubTooltip(
         start = Offset(cursorX, layout.topPad),
         end = Offset(cursorX, layout.topPad + layout.plotH),
         strokeWidth = 1.5.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(CURSOR_DASH_ON_PX, CURSOR_DASH_OFF_PX), 0f)
+        pathEffect = cursorDashEffect
     )
     drawCircle(color = palette.scrubHighlightColor, radius = 5.dp.toPx(), center = Offset(cursorX, cursorY))
 
     val dateStr = CardioPowerTrendsPlotMath.formatAxisDate(activeScrub.timestampMs, layout.tsSpan)
     val valStr = CardioPowerTrendsPlotMath.formatYAxisValue(activeScrub.value, metric)
     val tooltipText = "$dateStr: $valStr"
-    val tooltipPaint = android.graphics.Paint().apply {
-        isAntiAlias = true
-        color = palette.labelColor.toArgb()
-        textSize = 10.sp.toPx()
-        isFakeBoldText = true
-    }
     val tooltipW = tooltipPaint.measureText(tooltipText)
     val maxTooltipX = (layout.leftPad + layout.plotW - tooltipW).coerceAtLeast(layout.leftPad)
     val tooltipX = (cursorX - tooltipW * HALF).coerceIn(layout.leftPad, maxTooltipX)

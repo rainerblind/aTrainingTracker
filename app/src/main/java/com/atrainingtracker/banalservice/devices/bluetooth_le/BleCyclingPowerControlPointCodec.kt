@@ -300,7 +300,7 @@ class BleCyclingPowerControlPointController @JvmOverloads constructor(
         }
         snapshot = snapshot.copy(
             isConnected = true,
-            offsetCompensationSupported = hasControlPoint && enablingCccd,
+            offsetCompensationSupported = false,
             crankLengthSupport = initialCrankSupport,
             operationState = PowerMeterOperationState.Idle
         )
@@ -595,7 +595,8 @@ class BleCyclingPowerControlPointController @JvmOverloads constructor(
         val caps = features
         val controlPointUsable = cccdState == CccdState.READY || cccdState == CccdState.ENABLING
         val offsetSupported = controlPointUsable &&
-            (caps == null || caps.offsetCompensationSupported || caps.enhancedOffsetCompensationSupported)
+            caps != null &&
+            (caps.offsetCompensationSupported || caps.enhancedOffsetCompensationSupported)
         val crankSupport = when {
             !controlPointUsable -> CrankLengthSupport.UNSUPPORTED
             caps == null -> CrankLengthSupport.UNKNOWN

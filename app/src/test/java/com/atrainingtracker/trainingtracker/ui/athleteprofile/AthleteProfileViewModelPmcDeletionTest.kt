@@ -18,6 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.BSportType
@@ -140,6 +144,7 @@ class AthleteProfileViewModelPmcDeletionTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testUnhydratedAllWorkouts_deletedEventClearsPmcPeakAndCardioPoint() = runTest(testDispatcher) {
         val nowMs = System.currentTimeMillis()
         val simulatorPeak = WorkoutTrainingLoadSample(
@@ -213,6 +218,7 @@ class AthleteProfileViewModelPmcDeletionTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testBulkDeletedEvent_recalculatesPmcImmediately() = runTest(testDispatcher) {
         val nowMs = System.currentTimeMillis()
         var activeLoadRecords = listOf(
@@ -238,6 +244,7 @@ class AthleteProfileViewModelPmcDeletionTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testUnfinishedLiveWorkoutUpdates_triggerZeroHistoricalDbRequeries() = runTest(testDispatcher) {
         every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns emptyList()
         every { mockWorkoutRepo.getCardioPowerDynamicsFitnessTrendSamples(0.50) } returns emptyList()
@@ -271,6 +278,7 @@ class AthleteProfileViewModelPmcDeletionTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testEquipmentViewModel_reloadsStatsOnWorkoutDeletedEvent() = runTest(testDispatcher) {
         val mockEquipRepo = mockk<EquipmentRepository>(relaxed = true)
         val mockSportRepo = mockk<SportTypesRepository>(relaxed = true)
@@ -313,6 +321,7 @@ class AthleteProfileViewModelPmcDeletionTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testSportingJourneyViewModel_reloadsOnWorkoutDeletedEvent() = runTest(testDispatcher) {
         val mockJourneyRepo = mockk<SportingJourneyRepository>()
         coEvery { mockJourneyRepo.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL) } returnsMany listOf(
@@ -336,6 +345,7 @@ class AthleteProfileViewModelPmcDeletionTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testColdStartHydration_withRealMultiThreadedIoDispatcher_neverDropsInitialTrigger() = kotlinx.coroutines.runBlocking {
         // Regression test (Stage 6 Bounce 1): Channel.CONFLATED must retain the initial refresh token
         // even when allWorkouts emits on a different Dispatchers.IO thread before the consumer subscribes.
@@ -434,6 +444,7 @@ class AthleteProfileViewModelPmcDeletionTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testExcludeFromPrsToggleOnFinishedWorkout_triggersMmpBenchmarkReload_ATT9911() = runTest(testDispatcher) {
         val benchmarkBefore = listOf(
             com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark(1200, 480.0, 77L, "Excluded Ride", 1_780_000_000_000L)

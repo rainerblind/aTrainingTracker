@@ -1,0 +1,31 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e1cf520200c045885a39e698a8470751b2cc7dd2",
+  "files": {
+    "evidence_summary.json": "8383264201f4042f8f8e2282429558b98b4a968b91c5dfc9aa2e4da6c7a74f15",
+    "junit_summary.json": "4dce5066d101c29159b05acf354d957775880532aad1a56fa9037455f96954ec",
+    "python_junit_summary.json": "f82664caf0d47bf9f23604bc3c1701a5fbdcf2afe0547a66ee44bbfda01e5da7",
+    "screenshots/ATT-10267_body_timeseries_scrub_amoled.png": "a7a95aa37f863835deeee4bae321730fa056e84991088849019f794a4ddc832f",
+    "screenshots/ATT-10267_emulator_body_thresholds_dark.png": "2e42e241194ded4386988586e5bfbedcc55acb373a0b99cc66a5ed3157b224cc",
+    "screenshots/ATT-10267_emulator_body_thresholds_light.png": "f44cc4d8b07997fd872279288d429f794740a29d63048a7fd01e074971f5a02b",
+    "screenshots/ATT-10267_emulator_hrv_readiness_dark.png": "86c20f61f703365f9afe60c960fae2a8288f5d453e7916ec61de6036c973289b",
+    "screenshots/ATT-10267_emulator_hrv_readiness_light.png": "aa7a1849ea2efb069a56c5400f8e4637fc3854b12574c355df365fed7714309f",
+    "screenshots/ATT-10267_emulator_mmp_curve_light.png": "3c77a474c574d57ff5d4f0b958c5f6cdde2179ec46b02701b3161fb3f718db91",
+    "screenshots/ATT-10267_emulator_morning_hrv_dark.png": "1b96fb6c909a61fc8123c1243e5eb370d6b33c257510a5cdb55d4c19b25650ef",
+    "screenshots/ATT-10267_emulator_morning_hrv_light.png": "8c3d7cd9d0b02641cabfac8a305416b0ad6525e1cf5be1360256113bff37aab2",
+    "screenshots/ATT-10267_pmc_scrub_light.png": "6a2905f3d6221e87f0ec47a3cb00ef0b9d1be092708cb40faafcc250b5375711"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "a5a0fe145b9f6e0e4df2de389103e207aaf98085",
+  "integrated_source_tree_sha": "6a1dba9f62a7972f011c2bafb2064627c322321b16e83018b4e77af8423deae6",
+  "integrated_sprint": "sprint/2026-12-27_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "e1cf520200c045885a39e698a8470751b2cc7dd2",
+  "run_started_utc": "2026-12-28T00:54:30.813366+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10267"
+}

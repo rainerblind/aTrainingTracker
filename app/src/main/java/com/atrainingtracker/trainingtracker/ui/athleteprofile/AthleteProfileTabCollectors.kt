@@ -411,7 +411,13 @@ internal fun HrvTabPageContent(
     navBarBottomPadding: Dp
 ) {
     val sortedHrvHistory = remember(hrvState.hrvReadinessEntries) {
-        sortHrvHistoryNewestFirst(hrvState.hrvReadinessEntries)
+        val entries = hrvState.hrvReadinessEntries
+        val alreadySorted = (1 until entries.size).all { i ->
+            val prev = entries[i - 1]
+            val curr = entries[i]
+            prev.timestampMs > curr.timestampMs || (prev.timestampMs == curr.timestampMs && prev.id >= curr.id)
+        }
+        if (alreadySorted) entries else sortHrvHistoryNewestFirst(entries)
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

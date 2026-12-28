@@ -32,7 +32,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 import com.atrainingtracker.trainingtracker.settings.ZoneProfileState
-import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsDraft
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget
 import kotlinx.coroutines.CoroutineDispatcher

@@ -228,13 +228,13 @@ class TrackOnMapAftermathViewModelTest {
     @Test
     fun updateFtp_persistsPowerZonesAndUpdatesUiState() = runTest(testDispatcher) {
         val mockSettingsDataStore = mockk<com.atrainingtracker.trainingtracker.settings.SettingsDataStore>(relaxed = true)
-        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository>(relaxed = true)
+        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository>(relaxed = true)
 
         mockkObject(com.atrainingtracker.trainingtracker.settings.SettingsDataStore.Companion)
         every { com.atrainingtracker.trainingtracker.settings.SettingsDataStore.getInstance(any()) } returns mockSettingsDataStore
 
-        mockkObject(com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.Companion)
-        every { com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
+        mockkObject(com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.Companion)
+        every { com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
 
         val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
 
@@ -259,12 +259,12 @@ class TrackOnMapAftermathViewModelTest {
     @Test
     fun updateHrZones_persistsHeartRateZonesAndUpdatesUiState() = runTest(testDispatcher) {
         val mockSettingsDataStore = mockk<com.atrainingtracker.trainingtracker.settings.SettingsDataStore>(relaxed = true)
-        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository>(relaxed = true)
+        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository>(relaxed = true)
 
         mockkObject(com.atrainingtracker.trainingtracker.settings.SettingsDataStore.Companion)
         every { com.atrainingtracker.trainingtracker.settings.SettingsDataStore.getInstance(any()) } returns mockSettingsDataStore
-        mockkObject(com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.Companion)
-        every { com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
+        mockkObject(com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.Companion)
+        every { com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
 
         val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
 
@@ -301,12 +301,12 @@ class TrackOnMapAftermathViewModelTest {
     @Test
     fun updateHrZonesAndFtp_persistSportSpecificHrvThresholdsAndOptionalZoneRecalc_TST_SET_135_4() = runTest(testDispatcher) {
         val mockSettingsDataStore = mockk<com.atrainingtracker.trainingtracker.settings.SettingsDataStore>(relaxed = true)
-        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository>(relaxed = true)
+        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository>(relaxed = true)
 
         mockkObject(com.atrainingtracker.trainingtracker.settings.SettingsDataStore.Companion)
         every { com.atrainingtracker.trainingtracker.settings.SettingsDataStore.getInstance(any()) } returns mockSettingsDataStore
-        mockkObject(com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.Companion)
-        every { com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
+        mockkObject(com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.Companion)
+        every { com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
 
         val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
 
@@ -371,7 +371,7 @@ class TrackOnMapAftermathViewModelTest {
     @Test
     fun updateHrZones_whenHrvt2ExceedsConfiguredHrMax_persistsAutoBumpedHrMaxToRepository() = runTest(testDispatcher) {
         val mockSettingsDataStore = mockk<com.atrainingtracker.trainingtracker.settings.SettingsDataStore>(relaxed = true)
-        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository>(relaxed = true)
+        val mockAthleteMetricsRepo = mockk<com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository>(relaxed = true)
 
         every { mockSettingsDataStore.hrMaxBikeFlow } returns kotlinx.coroutines.flow.flowOf(170)
         every { mockSettingsDataStore.hrMaxFlow } returns kotlinx.coroutines.flow.flowOf(170)
@@ -379,8 +379,8 @@ class TrackOnMapAftermathViewModelTest {
 
         mockkObject(com.atrainingtracker.trainingtracker.settings.SettingsDataStore.Companion)
         every { com.atrainingtracker.trainingtracker.settings.SettingsDataStore.getInstance(any()) } returns mockSettingsDataStore
-        mockkObject(com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.Companion)
-        every { com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
+        mockkObject(com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.Companion)
+        every { com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.getInstance(any()) } returns mockAthleteMetricsRepo
 
         val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
         viewModel.loadAftermathData(createWorkout(403L).copy(bSportType = BSportType.BIKE))
@@ -894,11 +894,11 @@ class TrackOnMapAftermathViewModelTest {
         climbsFlow.value = listOf(hydratedClimb)
         advanceUntilIdle()
         val mockSettings = mockk<com.atrainingtracker.trainingtracker.settings.SettingsDataStore>(relaxed = true)
-        val mockMetrics = mockk<com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository>(relaxed = true)
+        val mockMetrics = mockk<com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository>(relaxed = true)
         mockkObject(com.atrainingtracker.trainingtracker.settings.SettingsDataStore.Companion)
         every { com.atrainingtracker.trainingtracker.settings.SettingsDataStore.getInstance(any()) } returns mockSettings
-        mockkObject(com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.Companion)
-        every { com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.getInstance(any()) } returns mockMetrics
+        mockkObject(com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.Companion)
+        every { com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository.getInstance(any()) } returns mockMetrics
         viewModel.updateFtp(290)
         viewModel.updateHrZones(145, 172)
         advanceUntilIdle()

@@ -53,6 +53,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
 import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.devices.radar.RadarBluetoothBondingHelper
 import com.atrainingtracker.banalservice.devices.radar.RadarBondActionResult
@@ -61,8 +62,10 @@ import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.ui.devices.DeviceStatusRow
+import com.atrainingtracker.banalservice.ui.devices.devicedata.BikePowerFeatures
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.banalservice.ui.devices.devicedata.PowerFeatureDisplay
 import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
 import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
@@ -197,15 +200,15 @@ fun EditDeviceDialog(
                 // 3. Specialized Calibration
                 CalibrationSection(data, wheelCircumferenceHistory, footPodCalibrationHistory, footPodScope, viewModel)
 
-                // 4. Power Meter Calibration, Conditional Crank Length & Features (REQ-UI-2813.1)
+                // 4. Power Meter Calibration, Conditional Crank Length & Features (REQ-UI-2813.1, ATT-10992)
                 if (data.deviceType == DeviceType.BIKE_POWER) {
                     val powerMeterControl by viewModel.powerMeterControlState.collectAsStateWithLifecycle()
                     PowerMeterCalibrationSection(
                         isConnected = isConnected,
-                        snapshot = powerMeterControl ?: PowerMeterControlSnapshot(
-                            deviceId = data.id,
+                        snapshot = resolvePowerMeterControlSnapshot(
+                            data = data,
                             isConnected = isConnected,
-                            offsetCompensationSupported = isConnected
+                            liveSnapshot = powerMeterControl
                         ),
                         persistedCrankLengthMm = data.crankLengthMm,
                         onCalibrateClick = { viewModel.calibratePowerMeter() },
@@ -294,6 +297,36 @@ fun EditDeviceDialog(
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+}
+
+/**
+ * Resolves the effective [PowerMeterControlSnapshot] for [PowerMeterCalibrationSection]
+ * (`REQ-UI-2813.1`, `ATT-10992`).
+ *
+ * When connected with a live driver snapshot, trusts the live snapshot exclusively so BLE power meters
+ * without confirmed `0x2A65` Bit 9 / Bit 19 never render zero-offset calibration. When disconnected or
+ * before a live snapshot arrives, checks persisted [DeviceUiData.powerFeatures] (or ANT+ protocol)
+ * instead of hardcoding `offsetCompensationSupported = isConnected`.
+ */
+internal fun resolvePowerMeterControlSnapshot(
+    data: DeviceUiData,
+    isConnected: Boolean,
+    liveSnapshot: PowerMeterControlSnapshot?
+): PowerMeterControlSnapshot {
+    val persistedOffsetSupported =
+        data.powerFeatures?.offsetCompensationSupported == true ||
+            data.powerFeatures?.enhancedOffsetCompensationSupported == true
+    val fallbackOffsetSupported = persistedOffsetSupported || data.protocol == Protocol.ANT_PLUS
+    return when {
+        liveSnapshot == null -> PowerMeterControlSnapshot(
+            deviceId = data.id,
+            isConnected = isConnected,
+            offsetCompensationSupported = fallbackOffsetSupported
+        )
+        !liveSnapshot.isConnected && !liveSnapshot.offsetCompensationSupported && fallbackOffsetSupported ->
+            liveSnapshot.copy(offsetCompensationSupported = true)
+        else -> liveSnapshot
     }
 }
 
@@ -801,28 +834,56 @@ private fun CorrectCalibrationDialog(
 @Composable
 private fun PowerMeterSection(data: DeviceUiData, viewModel: EditDeviceViewModel) {
     data.powerFeatures?.let { features ->
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PowerMeterSectionContent(
+            protocol = data.protocol,
+            features = features,
+            displayFeatures = viewModel.getPowerFeaturesForDisplay(features),
+            onPowerBalanceScaleModeSelected = viewModel::onPowerBalanceScaleModeChanged
+        )
+    }
+}
+
+/**
+ * Stateless content for [PowerMeterSection] (`REQ-CON-084.5`).
+ * Renders supported hardware capabilities and, strictly for BLE power meters supporting pedal
+ * power balance, the Material 3 [PowerMeterBalanceScaleSection] segmented selector.
+ */
+@Composable
+internal fun PowerMeterSectionContent(
+    protocol: Protocol,
+    features: BikePowerFeatures,
+    displayFeatures: List<PowerFeatureDisplay>,
+    onPowerBalanceScaleModeSelected: (BlePowerBalanceScaleMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.bike_power__features),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // List of supported features
+        displayFeatures.forEach { feature ->
             Text(
-                text = stringResource(R.string.bike_power__features),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = feature.name,
+                style = if (feature.isDeemphasized)
+                    MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic)
+                else
+                    MaterialTheme.typography.bodyMedium,
+                color = if (feature.isDeemphasized)
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                else
+                    MaterialTheme.colorScheme.onSurface
             )
-            
-            // List of supported features
-            viewModel.getPowerFeaturesForDisplay(features).forEach { feature ->
-                Text(
-                    text = feature.name,
-                    style = if (feature.isDeemphasized) 
-                        MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic)
-                    else 
-                        MaterialTheme.typography.bodyMedium,
-                    color = if (feature.isDeemphasized) 
-                        MaterialTheme.colorScheme.onSurfaceVariant 
-                    else 
-                        MaterialTheme.colorScheme.onSurface
-                )
-            }
+        }
+
+        if (protocol == Protocol.BLUETOOTH_LE && features.pedalPowerBalanceSupported) {
+            PowerMeterBalanceScaleSection(
+                selectedMode = features.powerBalanceScaleMode,
+                onModeSelected = onPowerBalanceScaleModeSelected
+            )
         }
     }
 }

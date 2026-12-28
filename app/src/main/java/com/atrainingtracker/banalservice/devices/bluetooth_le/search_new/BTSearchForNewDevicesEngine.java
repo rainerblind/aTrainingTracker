@@ -874,8 +874,9 @@ public class BTSearchForNewDevicesEngine
                     if (powerFeature != null && mDevicesDatabaseManager != null) {
                         long deviceId = mDevicesDatabaseManager.getDeviceId(DeviceType.BIKE_POWER, address);
                         if (deviceId > 0) {
-                            mDevicesDatabaseManager.putBikePowerSensorFlags(
-                                    deviceId, BTLEBikePowerDevice.btFeature2BikePowerSensorFlags(powerFeature));
+                            int mergedFlags = mDevicesDatabaseManager.getBikePowerSensorFlags(deviceId)
+                                    | BTLEBikePowerDevice.btFeature2BikePowerSensorFlags(powerFeature);
+                            mDevicesDatabaseManager.putBikePowerSensorFlags(deviceId, mergedFlags);
                         }
                     }
                 }

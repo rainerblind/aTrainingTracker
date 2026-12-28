@@ -24,7 +24,7 @@ import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
-import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
 
 /**
  * A helper object to allow synchronous, non-blocking access to DataStore values from Java code.
@@ -48,7 +48,7 @@ object SettingsDataStoreJavaHelper {
 
     /**
      * Resolves effective zone boundaries for [zoneType] at [workoutStartTimeMs] (`REQ-SET-082.3`, `REQ-UI-2825.3`).
-     * Routes historical lookups through [com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository]'s
+     * Routes historical lookups through [com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository]'s
      * synchronized in-memory cache so Main-thread UI callers never block on synchronous SQLite queries,
      * falling back to current DataStore zone settings if uncached on Main or if no snapshot exists.
      */

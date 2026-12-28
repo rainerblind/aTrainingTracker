@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences
 import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
 import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.devices.radar.RadarHardwareThreatFlashPolicy
 import com.atrainingtracker.banalservice.devices.radar.RadarLightAtomicSaveLatch
@@ -728,6 +729,17 @@ class EditDeviceViewModel internal constructor(
 
     fun onWheelCircumferenceChanged(wheelCircumference: Int) {
         updateState { it.copy(wheelCircumference = wheelCircumference) }
+    }
+
+    /**
+     * Stages a per-device BLE pedal power balance scaling override in draft state without writing
+     * to `Devices.db` or broadcasting until [saveChanges] is called (`REQ-CON-084.5`, `REQ-UI-2799.2`).
+     */
+    fun onPowerBalanceScaleModeChanged(mode: BlePowerBalanceScaleMode) {
+        updateState { current ->
+            val currentFeatures = current.powerFeatures ?: return@updateState current
+            current.copy(powerFeatures = currentFeatures.copy(powerBalanceScaleMode = mode))
+        }
     }
 
     fun onPolarH10OfflineRecordingChanged(enabled: Boolean) {

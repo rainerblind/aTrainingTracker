@@ -45,7 +45,6 @@ com/atrainingtracker/trainingtracker/ui/components/workoutlaps/MoveLapBoundaryOn
 com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixWheelPositionTest.kt
 com/atrainingtracker/trainingtracker/ui/equipment/WheelCircumferenceHistoryChartTest.kt
 com/atrainingtracker/trainingtracker/ui/equipment/WheelPositionDialogsTest.kt
-com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreenTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseRetirementContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseTabsScreenContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/cloud/CloudSettingsComponentContractTest.kt

@@ -264,6 +264,11 @@
     <string name="bike_power__pedal_smoothness">&#8226; Suavidade de pedal</string>
     <string name="bike_power__torque_effectiveness">&#8226; Eficácia de torque</string>
     <string name="bike_power__torque_data">&#8226; Torque</string>
+    <string name="bike_power__balance_scale_title">Escala do equilíbrio de potência</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto usa 0,5% (padrão BLE) e 1% para sensores antigos conhecidos como Team Zwatt / Sensitivus.</string>
+    <string name="bike_power__balance_scale_auto">Auto</string>
+    <string name="bike_power__balance_scale_half_percent" formatted="false">0,5%</string>
+    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
 
     <!-- Labels -->
     <string name="PebbleConfigActivityLabel">Editar vista Pebble</string>

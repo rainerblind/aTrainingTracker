@@ -401,7 +401,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
      * Loads persisted context tags and structured `Injured`/`Sick` details directly from an
      * existing [entry] without triggering multi-day carry-over (`REQ-HRV-054`, `ATT-9978`).
      */
-    fun loadExistingEntryContextTags(entry: HrvReadinessEntry) =
+    @androidx.annotation.VisibleForTesting
+    internal fun loadExistingEntryContextTags(entry: HrvReadinessEntry) =
         contextTagCoordinator.loadExistingEntryContextTags(entry)
 
     /**
@@ -656,44 +657,6 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 }
             }
         }
-    }
-
-    /**
-     * Resets the screen state back to READY after completion or discard, deleting any persisted
-     * session HRV row asynchronously and preserving user-edited wellness (`REQ-PER-032.5`, `REQ-HRV-040`).
-     */
-    fun resetMeasurement() {
-        val previousState = clearMeasurementStateAtomically(clearPersistedWellnessIfCombined = true)
-        val idToDelete = previousState.savedEntryId
-        val isHydratedStandalone = idToDelete != null && hydratedStandaloneWellnessEntryId == idToDelete
-        val preserveWellness = wellnessPersistence.shouldPreserveWellnessOnDiscard(
-            previousState = previousState,
-            idToDelete = idToDelete,
-            isHydratedStandaloneRow = isHydratedStandalone
-        )
-        if (idToDelete != null || preserveWellness) {
-            viewModelScope.launch(dispatcher) {
-                executeResetPersistence(previousState, idToDelete, preserveWellness)
-            }
-        }
-    }
-
-    private suspend fun executeResetPersistence(
-        previousState: MorningHrvUiState,
-        idToDelete: Long?,
-        preserveWellness: Boolean
-    ) = withContext(NonCancellable) {
-        var persistedWellnessState: MorningHrvUiState? = null
-        persistenceMutex.withLock {
-            if (idToDelete != null) hrvReadinessRepository.deleteEntry(idToDelete)
-            if (preserveWellness) {
-                persistedWellnessState = persistResilientStandaloneWellnessLocked(
-                    sourceState = previousState,
-                    existingRowId = if (idToDelete != null) null else previousState.savedWellnessEntryId
-                )
-            }
-        }
-        persistedWellnessState?.let { persistLastSleepTimesOnIo(it) }
     }
 
     private fun clearMeasurementStateAtomically(

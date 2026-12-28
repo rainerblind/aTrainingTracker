@@ -28,6 +28,7 @@ import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.Manufacturer
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
 import com.atrainingtracker.banalservice.sensor.HrModality
 import com.atrainingtracker.banalservice.sensor.PrimaryHrSensorArbitrator
 import com.atrainingtracker.trainingtracker.database.WheelPosition
@@ -307,7 +308,8 @@ data class BikePowerFeatures(
     val torqueEffectivenessSupported: Boolean = false,
     val offsetCompensationSupported: Boolean = false,
     val crankLengthAdjustmentSupported: Boolean = false,
-    val enhancedOffsetCompensationSupported: Boolean = false
+    val enhancedOffsetCompensationSupported: Boolean = false,
+    val powerBalanceScaleMode: BlePowerBalanceScaleMode = BlePowerBalanceScaleMode.AUTO
 ) {
     /**
      * A companion object to hold the logic for creating an instance
@@ -340,7 +342,8 @@ data class BikePowerFeatures(
                 offsetCompensationSupported = BikePowerSensorsHelper.isOffsetCompensationSupported(featureFlags),
                 crankLengthAdjustmentSupported = BikePowerSensorsHelper.isCrankLengthAdjustmentSupported(featureFlags),
                 enhancedOffsetCompensationSupported =
-                    BikePowerSensorsHelper.isEnhancedOffsetCompensationSupported(featureFlags)
+                    BikePowerSensorsHelper.isEnhancedOffsetCompensationSupported(featureFlags),
+                powerBalanceScaleMode = BikePowerSensorsHelper.getPowerBalanceScaleMode(featureFlags)
             )
         }
     }

@@ -18,6 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsDataSource
+
 import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
@@ -162,6 +167,7 @@ class AthleteMetricsRepositorySyncTest {
     val tmpFolder = TemporaryFolder()
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `ensureSeededFromDataStore seeds existing positive baselines once and is idempotent`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -202,6 +208,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `add, backdated add, edit, and delete state machine projects chronological latest to SettingsDataStore`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -269,6 +276,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `zone snapshot sync projects latest to DataStore and respects historical backdating`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -317,6 +325,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `legacy KEY_HR_MAX seeds HR_MAX_RUN and HR_MAX_BIKE idempotently even when athlete_metrics_seeded is true (TST-SET-135_1)`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -364,6 +373,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `all 7 sport threshold types sync atomically to DataStore and resolve historically via getEffectiveThresholdsAt (TST-SET-135_2)`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -446,6 +456,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `upgraded user saving HR_BIKE before first profile open preserves legacy HR_MAX_RUN without duplicate HR_MAX_BIKE rows`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -487,6 +498,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `fresh install saving HR_BIKE creates zero HR_MAX_RUN rows and single HR_MAX_BIKE row`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -522,6 +534,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-UI-354.2")
     fun `fresh install calling saveCalculatedHeartRateZones before ensureSeeded never fabricates other sport HRmax`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -554,7 +567,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.3")
+    @Tst("TST-UI-354.2", "TST-UI-2825.3")
     fun `deleting last zone snapshot resets DataStore to defaults and prevents re-seeding on subsequent saves (TST-UI-2825_3)`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())
@@ -619,7 +632,7 @@ class AthleteMetricsRepositorySyncTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.3")
+    @Tst("TST-UI-354.2", "TST-UI-2825.3")
     fun `getEffectiveZoneBoundariesAsync and cached lookups resolve historically and guard non-finite thresholds (TST-UI-2825_3)`() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val dataStoreScope = TestScope(testDispatcher + Job())

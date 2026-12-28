@@ -2,8 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$w != null &amp;&amp; w &gt; 0.0 &amp;&amp; f != null &amp;&amp; f &gt; 0.0</ID>
-    <ID>ComplexCondition:AthleteProfileScreen.kt$p1 != null &amp;&amp; t1 != null &amp;&amp; p2 != null &amp;&amp; t2 != null</ID>
     <ID>ComplexCondition:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$!eastM.isFinite() || !northM.isFinite() || !accuracyMeters.isFinite() || accuracyMeters &lt;= 0.0</ID>
     <ID>ComplexCondition:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$bearingDeg != null &amp;&amp; bearingDeg.isFinite() &amp;&amp; speedTrustedFinite &amp;&amp; gpsSpeedMps &gt;= MIN_BEARING_SEED_SPEED_MPS &amp;&amp; consecutiveMotionFixes &gt;= MIN_CONSECUTIVE_MOTION_FIXES &amp;&amp; netDist &gt;= MIN_BEARING_SEED_NET_DISPLACEMENT_METERS &amp;&amp; straightness &gt;= MIN_DIRECTED_STRAIGHTNESS_RATIO</ID>
     <ID>ComplexCondition:BANALServiceRepository.kt$BANALServiceRepository$TrainingApplication.getTrackingMode() == TrackingMode.TRACKING &amp;&amp; location != null &amp;&amp; (locationChanged || distanceChanged)</ID>
@@ -165,18 +163,8 @@
     <ID>CyclomaticComplexMethod:ATrainingTrackerApp.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ATrainingTrackerApp( activity: MainActivityWithNavigation, drawerController: NavigationDrawerController, modifier: Modifier = Modifier, navController: NavHostController = rememberNavController() )</ID>
     <ID>CyclomaticComplexMethod:ActiveFilterChipsRow.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ActiveFilterChipsRow( criteria: WorkoutFilterCriteria, onRemoveQuery: () -&gt; Unit, onRemoveYear: () -&gt; Unit, onRemoveMonth: () -&gt; Unit, onRemoveDateRange: () -&gt; Unit, onRemoveBSportType: () -&gt; Unit = {}, onRemoveSport: () -&gt; Unit, onRemoveEquipment: () -&gt; Unit, onRemoveCommute: () -&gt; Unit, onRemoveTrainer: () -&gt; Unit, onRemoveRace: () -&gt; Unit = {}, onRemoveEpic: () -&gt; Unit = {}, onRemoveSource: () -&gt; Unit = {}, onRemoveGpsTrack: () -&gt; Unit, onRemoveDistanceRange: () -&gt; Unit = {}, onRemoveDurationRange: () -&gt; Unit = {}, onRemoveElevationRange: () -&gt; Unit = {}, onRemoveStartLocation: () -&gt; Unit = {}, onRemoveCluster: () -&gt; Unit = {}, onClearAll: () -&gt; Unit, sportName: String? = null, equipmentName: String? = null, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:AdvancedTuningScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AdvancedTuningScreen( onNavigateBack: () -&gt; Unit, onOpenDrawer: (() -&gt; Unit)? = null, onSettingsChanged: (() -&gt; Unit)? = null )</ID>
-    <ID>CyclomaticComplexMethod:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$fun computePmcYAxisScale(rawMin: Float, rawMax: Float): PmcYAxisScale</ID>
-    <ID>CyclomaticComplexMethod:AthleteMetricsRepository.kt$AthleteMetricsRepository$fun getEffectiveThresholdsAt( sportType: BSportType, timestampMs: Long ): EffectivePhysiologicalThresholds</ID>
-    <ID>CyclomaticComplexMethod:AthleteMetricsRepository.kt$AthleteMetricsRepository$private suspend fun ensureSeededLocked( nowMs: Long, excludeSportHrMaxType: AthleteMetricType? = null )</ID>
-    <ID>CyclomaticComplexMethod:AthleteMetricsRepository.kt$AthleteMetricsRepository$private suspend fun syncLatestToDataStoreLocked(metricType: AthleteMetricType)</ID>
     <ID>CyclomaticComplexMethod:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$fun queryBenchmarks( db: SQLiteDatabase, window: MmpTimeWindow, nowMs: Long = System.currentTimeMillis(), zoneId: ZoneId = ZoneId.systemDefault() ): List&lt;AthleteMmpBenchmark&gt;</ID>
     <ID>CyclomaticComplexMethod:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$fun queryPeakDistributions( db: SQLiteDatabase, window: MmpTimeWindow, nowMs: Long = System.currentTimeMillis(), zoneId: ZoneId = ZoneId.systemDefault() ): Map&lt;Int, List&lt;Double&gt;&gt;</ID>
-    <ID>CyclomaticComplexMethod:AthleteMmpCurveCard.kt$@Composable private fun AthleteMmpCurveCanvas( selectedBenchmarks: List&lt;AthleteMmpBenchmark&gt;, allTimeBenchmarks: List&lt;AthleteMmpBenchmark&gt;, showAllTimeDashedOverlay: Boolean, enableCriticalPowerModel: Boolean, cpWatts: Double?, wPrimeKj: Double?, densityGrid: MmpDensityGrid?, showDensityHeatmap: Boolean, isDarkSurface: Boolean, medianLineColor: Color, scrubReadout: AthleteMmpScrubReadout?, onScrubDurationChange: (Double?) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:AthleteMmpCurveCard.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun AthleteMmpCurveCard( selectedWindow: MmpTimeWindow, selectedBenchmarks: List&lt;AthleteMmpBenchmark&gt;, allTimeBenchmarks: List&lt;AthleteMmpBenchmark&gt;, athleteWeightKg: Double?, enableCriticalPowerModel: Boolean, cpWatts: Double?, wPrimeKj: Double?, onSelectWindow: (MmpTimeWindow) -&gt; Unit, onBenchmarkClick: (Long) -&gt; Unit, modifier: Modifier = Modifier, densityGrid: MmpDensityGrid? = null, showDensityHeatmap: Boolean? = null, onShowDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null )</ID>
-    <ID>CyclomaticComplexMethod:AthleteMmpCurveCard.kt$AthleteMmpMath$fun resolveScrubReadout( durationSec: Double, selectedBenchmarks: List&lt;AthleteMmpBenchmark&gt;, densityGrid: MmpDensityGrid?, athleteWeightKg: Double?, includeMedian: Boolean ): AthleteMmpScrubReadout?</ID>
-    <ID>CyclomaticComplexMethod:AthleteProfileScreen.kt$@Composable fun AthleteMetricTimeSeriesChart( points: List&lt;MetricPlotPoint&gt;, metricType: PlotMetricType, isImperial: Boolean, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:AthleteProfileScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AthleteMetricEntryDialog( isEditMode: Boolean, initialMetricType: AthleteMetricType, initialCanonicalValue: Double?, initialTimestampMs: Long, isImperial: Boolean, enableCriticalPowerModel: Boolean = false, onDismiss: () -&gt; Unit, onSave: (AthleteMetricType, Double, Long) -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:AthleteProfileScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun AthleteProfileContent( uiState: AthleteProfileUiState, onSelectPlotMetric: (PlotMetricType) -&gt; Unit, onSelectTimeRange: (MetricsTimeRange) -&gt; Unit, onSelectPmcTimeRange: (MetricsTimeRange) -&gt; Unit = onSelectTimeRange, onSelectCardioMetric: (CardioTrendMetric) -&gt; Unit = {}, onSelectCardioTimeRange: (MetricsTimeRange) -&gt; Unit = onSelectTimeRange, onSelectMmpTimeWindow: (MmpTimeWindow) -&gt; Unit = {}, onToggleMmpDensityHeatmap: (Boolean) -&gt; Unit = {}, onSelectHistoryFilter: (AthleteMetricType?) -&gt; Unit, onAddEntry: (AthleteMetricType, Double, Long) -&gt; Unit, onUpdateEntry: (Long, AthleteMetricType, Double, Long) -&gt; Unit, onDeleteEntry: (Long, AthleteMetricType) -&gt; Unit, onSelectHrvPosture: (HrvPosture) -&gt; Unit = {}, onSelectHrvMetricMode: (HrvTrendMetricMode) -&gt; Unit = {}, onToggleHrvTrainingLoad: (Boolean) -&gt; Unit = {}, onDeleteHrvReading: (Long) -&gt; Unit = {}, onOpenDrawer: (() -&gt; Unit)? = null, onNavigateToMorningHrv: (() -&gt; Unit)? = null, onNavigateToZones: ((Int) -&gt; Unit)? = null, onNavigateToWorkoutDetail: ((Long) -&gt; Unit)? = null, initialTab: Int = 0, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$@Synchronized fun evaluateStep( eastM: Double, northM: Double, accuracyMeters: Double, timestampMs: Long, hasTrustedGpsSpeed: Boolean, gpsSpeedMps: Double, bearingDeg: Double?, isWheelMoving: Boolean, isStationary: Boolean, isStationaryByClassifier: Boolean, activeMotionModeOrSteps: Boolean ): ColdStartDecision</ID>
     <ID>CyclomaticComplexMethod:AttFusedTimestampNormalizer.kt$AttFusedTimestampNormalizer$fun resolveSensorEventTimestampMs(sensorType: Int, sensorTimestampNs: Long): Long</ID>
     <ID>CyclomaticComplexMethod:AutoImportManager.kt$AutoImportManager$private suspend fun processCloudEntries( context: Context, sourceLabel: String, entries: List&lt;CloudFileItem&gt;, existingSnapshot: ExistingWorkoutsSnapshot, tempDir: File, format: String, syncHealthConnect: Boolean, uploadToStrava: Boolean, counters: SyncCounters, downloader: suspend (Context, CloudFileItem, File) -&gt; Boolean )</ID>
@@ -195,8 +183,6 @@
     <ID>CyclomaticComplexMethod:BatterySaverStateMachine.kt$BatterySaverStateMachine$fun evaluateRawLevel(snapshot: TelemetrySnapshot): DimmingLevel</ID>
     <ID>CyclomaticComplexMethod:BikeBellButton.kt$@Composable fun BikeBellButton( modifier: Modifier = Modifier, trackingMode: TrackingMode = TrackingMode.TRACKING, onSingleRing: () -&gt; Unit, onContinuousRingStart: () -&gt; Unit = {}, onContinuousRingStop: () -&gt; Unit = {} )</ID>
     <ID>CyclomaticComplexMethod:BleDisStringSanitizer.kt$BleDisStringSanitizer$@JvmStatic fun sanitizeExistingDevicesTable(db: SQLiteDatabase): Int</ID>
-    <ID>CyclomaticComplexMethod:CardioPowerTrendsCard.kt$@Composable private fun CardioPowerTrendCanvas( points: List&lt;CardioPlotPoint&gt;, rollingPoints: List&lt;CardioPlotPoint&gt;, metric: CardioTrendMetric, yDomain: Pair&lt;Double, Double&gt;, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$fun computeOutlierResilientDomain( values: List&lt;Double&gt;, metric: CardioTrendMetric ): Pair&lt;Double, Double&gt;</ID>
     <ID>CyclomaticComplexMethod:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$fun deserializePathPoints(str: String): List&lt;PathPoint&gt;</ID>
     <ID>CyclomaticComplexMethod:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$private fun parseDoubleRange(str: String, start: Int, end: Int): Double?</ID>
     <ID>CyclomaticComplexMethod:ClusterFilterCriteria.kt$ClusterFilterCriteria$fun matches( cluster: WorkoutCluster, linkedEquipment: Set&lt;String&gt; = emptySet(), elevationGainMeters: Double? = null ): Boolean</ID>
@@ -265,8 +251,6 @@
     <ID>CyclomaticComplexMethod:HrvDurabilityCalculator.kt$HrvDurabilityCalculator$fun calculateDurability(points: List&lt;PathPoint&gt;): HrvDurabilityResult</ID>
     <ID>CyclomaticComplexMethod:HrvDurabilityCard.kt$@Composable fun HrvDurabilityCard( points: List&lt;PathPoint&gt;, freshBaseline: Double? = null, lateMean: Double? = null, durabilityDriftPct: Double? = null, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$suspend fun recomputeWorkout( context: Context, workoutId: Long, artifactGateThresholdPercent: Double? = null ): Boolean</ID>
-    <ID>CyclomaticComplexMethod:HrvRampTestScreen.kt$@Composable private fun ActivePacingGuidanceCard( uiState: HrvRampTestUiState, onTransitionCooldown: () -&gt; Unit, onFinishTest: () -&gt; Unit, onCancelTest: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:HrvRampTestViewModel.kt$HrvRampTestViewModel$fun processTick( injectedDfaA1: Double? = null, injectedHr: Int? = null, injectedArtifactRate: Double? = null )</ID>
     <ID>CyclomaticComplexMethod:HrvReadinessCalculator.kt$HrvReadinessCalculator$@JvmStatic @JvmOverloads fun calculateReadiness( targetDateIso: String, posture: HrvPosture, entries: List&lt;HrvReadinessEntry&gt;, sensorModality: HrvSensorModality = HrvSensorModality.ECG ): HrvReadinessResult</ID>
     <ID>CyclomaticComplexMethod:HrvReadinessEntry.kt$HrvReadinessEntry$fun toContentValues(): ContentValues</ID>
     <ID>CyclomaticComplexMethod:HrvReadinessEntry.kt$HrvReadinessEntry.Companion$@JvmStatic fun fromCursor(cursor: Cursor): HrvReadinessEntry</ID>
@@ -327,7 +311,6 @@
     <ID>CyclomaticComplexMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$@JvmOverloads fun parseWorkInfos( workInfos: List&lt;WorkInfo&gt;, queueSnapshot: OfflineMapDownloadQueueSnapshot = OfflineMapDownloadQueueSnapshot() ): Map&lt;String, OfflineMapDownloadState&gt;</ID>
     <ID>CyclomaticComplexMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun executeDownloadCoreWithRange( url: String, rawFileName: String, expectedBytes: Long, mapsDir: File, availableBytesProvider: (File) -&gt; Long = OfflineMapStorage::getAvailableBytes, streamOpener: (OfflineMapDownloadRequest) -&gt; OfflineMapDownloadStream, onProgress: (bytesDownloaded: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; }, isExplicitlyCancelled: () -&gt; Boolean = { false }, isStopped: () -&gt; Boolean = { false }, onAtomicInstall: (partFile: File, targetFile: File) -&gt; Boolean = OfflineMapRepository::atomicReplaceFile ): OfflineMapDownloadOutcome</ID>
     <ID>CyclomaticComplexMethod:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$fun scanForOrphans(context: Context): OrphanReport</ID>
-    <ID>CyclomaticComplexMethod:PerformanceManagementChartCard.kt$@Composable fun PerformanceManagementChartCanvas( points: List&lt;PmcDailyPoint&gt;, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:PeriodBarGraph.kt$@Composable fun PeriodBarGraph( periods: List&lt;PeriodSummary&gt;, currentScrollState: LazyListState, onBarClick: (Int) -&gt; Unit, modifier: Modifier = Modifier, selectedMetric: PeriodBarMetric? = null, onMetricSelect: ((PeriodBarMetric) -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:PeriodMapScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun PeriodMapScreen( summary: PeriodSummary, mapState: PeriodMapState, // ATT-440: Adoption of discrete MapState enabledMarkerTypes: Set&lt;PeriodMarkerType&gt;, onToggleMarkerType: (PeriodMarkerType) -&gt; Unit, onWorkoutClick: (Long) -&gt; Unit, peekedWorkoutDataWithTrack: WorkoutDataWithTrack?, clearPeekSelection: () -&gt; Unit, onBack: () -&gt; Unit, onEditWorkout: ((Long) -&gt; Unit)? = null, onSelectRegion: ((String?) -&gt; Unit)? = null, trackOnMapViewModel: TrackOnMapAftermathViewModel? = null )</ID>
     <ID>CyclomaticComplexMethod:PeriodMapUtils.kt$fun prepareCardMapPreviewSync( summary: PeriodSummary, context: Context? = null ): PeriodCardMapState</ID>
@@ -599,18 +582,7 @@
     <ID>LongMethod:AppModalBottomSheet.kt$@Composable private fun AppBottomSheetBody( title: String, onDismissRequest: () -&gt; Unit, icon: ImageVector? = null, iconPainter: Painter? = null, iconTint: Color = MaterialTheme.colorScheme.primary, scrollable: Boolean = true, headerActions: (@Composable RowScope.() -&gt; Unit)? = null, actions: (@Composable RowScope.() -&gt; Unit)? = null, showCloseButton: Boolean = (actions == null), content: @Composable ColumnScope.() -&gt; Unit )</ID>
     <ID>LongMethod:AppNavigationDrawer.kt$@Composable fun DrawerHeader()</ID>
     <ID>LongMethod:AppNavigationDrawer.kt$@VisibleForTesting fun createDrawerGroups( startTrackingTitleRes: Int, isDebug: Boolean = BuildConfig.DEBUG ): List&lt;DrawerGroup&gt;</ID>
-    <ID>LongMethod:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$fun filterAndConvertSeries( entries: List&lt;AthleteMetricEntry&gt;, metricType: PlotMetricType, timeRange: MetricsTimeRange, nowMs: Long, isImperial: Boolean = false ): List&lt;MetricPlotPoint&gt;</ID>
-    <ID>LongMethod:AthleteMetricsRepository.kt$AthleteMetricsRepository$private suspend fun ensureSeededLocked( nowMs: Long, excludeSportHrMaxType: AthleteMetricType? = null )</ID>
     <ID>LongMethod:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$fun queryBenchmarks( db: SQLiteDatabase, window: MmpTimeWindow, nowMs: Long = System.currentTimeMillis(), zoneId: ZoneId = ZoneId.systemDefault() ): List&lt;AthleteMmpBenchmark&gt;</ID>
-    <ID>LongMethod:AthleteMmpCurveCard.kt$@Composable private fun AthleteMmpCurveCanvas( selectedBenchmarks: List&lt;AthleteMmpBenchmark&gt;, allTimeBenchmarks: List&lt;AthleteMmpBenchmark&gt;, showAllTimeDashedOverlay: Boolean, enableCriticalPowerModel: Boolean, cpWatts: Double?, wPrimeKj: Double?, densityGrid: MmpDensityGrid?, showDensityHeatmap: Boolean, isDarkSurface: Boolean, medianLineColor: Color, scrubReadout: AthleteMmpScrubReadout?, onScrubDurationChange: (Double?) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:AthleteMmpCurveCard.kt$@Composable private fun MmpBenchmarkTile( durationLabel: String, benchmark: AthleteMmpBenchmark?, athleteWeightKg: Double?, locale: Locale, onClick: (() -&gt; Unit)?, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:AthleteMmpCurveCard.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun AthleteMmpCurveCard( selectedWindow: MmpTimeWindow, selectedBenchmarks: List&lt;AthleteMmpBenchmark&gt;, allTimeBenchmarks: List&lt;AthleteMmpBenchmark&gt;, athleteWeightKg: Double?, enableCriticalPowerModel: Boolean, cpWatts: Double?, wPrimeKj: Double?, onSelectWindow: (MmpTimeWindow) -&gt; Unit, onBenchmarkClick: (Long) -&gt; Unit, modifier: Modifier = Modifier, densityGrid: MmpDensityGrid? = null, showDensityHeatmap: Boolean? = null, onShowDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null )</ID>
-    <ID>LongMethod:AthleteMmpCurveCard.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun AthleteMmpScrubReadoutBar( readout: AthleteMmpScrubReadout, maxColor: Color, medianColor: Color, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:AthleteProfileScreen.kt$@Composable fun AthleteMetricTimeSeriesChart( points: List&lt;MetricPlotPoint&gt;, metricType: PlotMetricType, isImperial: Boolean, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:AthleteProfileScreen.kt$@Composable private fun HrvHistoryEntryRow( entry: HrvReadinessEntry, onDeleteClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:AthleteProfileScreen.kt$@Composable private fun MetricSummaryCard( title: String, valueText: String, dateText: String, isSelected: Boolean, onCardClick: () -&gt; Unit, onAddClick: (() -&gt; Unit)?, onEditInZonesClick: (() -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:AthleteProfileScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AthleteMetricEntryDialog( isEditMode: Boolean, initialMetricType: AthleteMetricType, initialCanonicalValue: Double?, initialTimestampMs: Long, isImperial: Boolean, enableCriticalPowerModel: Boolean = false, onDismiss: () -&gt; Unit, onSave: (AthleteMetricType, Double, Long) -&gt; Unit )</ID>
-    <ID>LongMethod:AthleteProfileScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun AthleteProfileContent( uiState: AthleteProfileUiState, onSelectPlotMetric: (PlotMetricType) -&gt; Unit, onSelectTimeRange: (MetricsTimeRange) -&gt; Unit, onSelectPmcTimeRange: (MetricsTimeRange) -&gt; Unit = onSelectTimeRange, onSelectCardioMetric: (CardioTrendMetric) -&gt; Unit = {}, onSelectCardioTimeRange: (MetricsTimeRange) -&gt; Unit = onSelectTimeRange, onSelectMmpTimeWindow: (MmpTimeWindow) -&gt; Unit = {}, onToggleMmpDensityHeatmap: (Boolean) -&gt; Unit = {}, onSelectHistoryFilter: (AthleteMetricType?) -&gt; Unit, onAddEntry: (AthleteMetricType, Double, Long) -&gt; Unit, onUpdateEntry: (Long, AthleteMetricType, Double, Long) -&gt; Unit, onDeleteEntry: (Long, AthleteMetricType) -&gt; Unit, onSelectHrvPosture: (HrvPosture) -&gt; Unit = {}, onSelectHrvMetricMode: (HrvTrendMetricMode) -&gt; Unit = {}, onToggleHrvTrainingLoad: (Boolean) -&gt; Unit = {}, onDeleteHrvReading: (Long) -&gt; Unit = {}, onOpenDrawer: (() -&gt; Unit)? = null, onNavigateToMorningHrv: (() -&gt; Unit)? = null, onNavigateToZones: ((Int) -&gt; Unit)? = null, onNavigateToWorkoutDetail: ((Long) -&gt; Unit)? = null, initialTab: Int = 0, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:AthleteWeightDialog.kt$@Composable fun AthleteWeightDialog( initialWeightKg: Float, onDismiss: () -&gt; Unit, onSaveWeightKg: (Float) -&gt; Unit )</ID>
     <ID>LongMethod:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$@Synchronized fun evaluateStep( eastM: Double, northM: Double, accuracyMeters: Double, timestampMs: Long, hasTrustedGpsSpeed: Boolean, gpsSpeedMps: Double, bearingDeg: Double?, isWheelMoving: Boolean, isStationary: Boolean, isStationaryByClassifier: Boolean, activeMotionModeOrSteps: Boolean ): ColdStartDecision</ID>
     <ID>LongMethod:AttFusedDeviceSections.kt$@Composable internal fun AttFusedAltitudeSourcesCard( draft: AttFusedAltitudeDraftConfig, baroAvailable: Boolean, demAvailable: Boolean, gpsAvailable: Boolean, speedAvailable: Boolean, onBaroChanged: (Boolean) -&gt; Unit, onDemChanged: (Boolean) -&gt; Unit, onGpsChanged: (Boolean) -&gt; Unit, onSpeedChanged: (Boolean) -&gt; Unit, modifier: Modifier = Modifier, onAltitudeFusionChanged: (Boolean) -&gt; Unit = {} )</ID>
@@ -637,8 +609,6 @@
     <ID>LongMethod:BleDisStringSanitizer.kt$BleDisStringSanitizer$@JvmStatic fun sanitizeExistingDevicesTable(db: SQLiteDatabase): Int</ID>
     <ID>LongMethod:CardioPowerDynamicsCard.kt$@Composable fun CardioPowerDynamicsCard( record: CardioPowerDynamicsRecord?, modifier: Modifier = Modifier, onInfoClick: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:CardioPowerDynamicsRow.kt$@Composable internal fun CardioPowerDynamicsRow( data: WorkoutDetailsData, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:CardioPowerTrendsCard.kt$@Composable fun CardioPowerTrendsCard( points: List&lt;CardioPlotPoint&gt;, rollingPoints: List&lt;CardioPlotPoint&gt;, selectedMetric: CardioTrendMetric, selectedTimeRange: MetricsTimeRange, yDomain: Pair&lt;Double, Double&gt;, onSelectMetric: (CardioTrendMetric) -&gt; Unit, onSelectTimeRange: (MetricsTimeRange) -&gt; Unit, onInfoClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:CardioPowerTrendsCard.kt$@Composable private fun CardioPowerTrendCanvas( points: List&lt;CardioPlotPoint&gt;, rollingPoints: List&lt;CardioPlotPoint&gt;, metric: CardioTrendMetric, yDomain: Pair&lt;Double, Double&gt;, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:ClimbOnMapScreen.kt$@Composable fun ClimbDetails( climb: Climb, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:ClimbOnMapScreen.kt$@Composable fun ClimbHeader( climb: Climb, modifier: Modifier = Modifier, routeIndex: Int? = null, totalRouteClimbs: Int? = null, bSportType: BSportType = BSportType.BIKE )</ID>
     <ID>LongMethod:ClimbOnMapScreen.kt$@Composable fun ClimbOnMapScreen( climb: Climb, modifier: Modifier = Modifier, routeIndex: Int? = null, totalRouteClimbs: Int? = null, bSportType: BSportType = BSportType.BIKE, useStatusBarsPadding: Boolean = false, showMap: Boolean = true, onHeaderHeightMeasured: ((Dp) -&gt; Unit)? = null )</ID>
@@ -740,12 +710,6 @@
     <ID>LongMethod:HrvDurabilityCalculator.kt$HrvDurabilityCalculator$fun calculateDurability(points: List&lt;PathPoint&gt;): HrvDurabilityResult</ID>
     <ID>LongMethod:HrvDurabilityCard.kt$@Composable fun HrvDurabilityCard( points: List&lt;PathPoint&gt;, freshBaseline: Double? = null, lateMean: Double? = null, durabilityDriftPct: Double? = null, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$suspend fun recomputeWorkout( context: Context, workoutId: Long, artifactGateThresholdPercent: Double? = null ): Boolean</ID>
-    <ID>LongMethod:HrvRampTestScreen.kt$@Composable private fun ActivePacingGuidanceCard( uiState: HrvRampTestUiState, onTransitionCooldown: () -&gt; Unit, onFinishTest: () -&gt; Unit, onCancelTest: () -&gt; Unit )</ID>
-    <ID>LongMethod:HrvRampTestScreen.kt$@Composable private fun InlineSensorStatusCard(uiState: HrvRampTestUiState)</ID>
-    <ID>LongMethod:HrvRampTestScreen.kt$@Composable private fun ProtocolInfoCard(config: HrvRampTestConfig)</ID>
-    <ID>LongMethod:HrvRampTestScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun HrvRampTestScreen( viewModel: HrvRampTestViewModel, onNavigateBack: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:HrvRampTestScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable private fun ProtocolConfigurationCard( uiState: HrvRampTestUiState, onSportSelected: (HrvTestSport) -&gt; Unit, onProtocolTypeSelected: (HrvTestProtocolType) -&gt; Unit, onStepDurationSelected: (Int) -&gt; Unit, onStartTest: () -&gt; Unit )</ID>
-    <ID>LongMethod:HrvRampTestViewModel.kt$HrvRampTestViewModel$fun processTick( injectedDfaA1: Double? = null, injectedHr: Int? = null, injectedArtifactRate: Double? = null )</ID>
     <ID>LongMethod:HrvReadinessCalculator.kt$HrvReadinessCalculator$@JvmStatic @JvmOverloads fun calculateReadiness( targetDateIso: String, posture: HrvPosture, entries: List&lt;HrvReadinessEntry&gt;, sensorModality: HrvSensorModality = HrvSensorModality.ECG ): HrvReadinessResult</ID>
     <ID>LongMethod:HrvReadinessDatabaseManager.kt$HrvReadinessDatabaseManager$private fun recomputePrimaryForDayInternal( db: SQLiteDatabase, dateIso: String, posture: HrvPosture, sensorModality: HrvSensorModality, pinnedId: Long? )</ID>
     <ID>LongMethod:HrvReadinessEntry.kt$HrvReadinessEntry$fun toContentValues(): ContentValues</ID>
@@ -795,9 +759,6 @@
     <ID>LongMethod:MilestoneShowcaseComponents.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun MilestoneHallOfFameCard( tab: MilestoneTab, stats: MilestoneAggregateStats, modifier: Modifier = Modifier, officialStats: RaceHallOfFameOfficialStats = RaceHallOfFameOfficialStats() )</ID>
     <ID>LongMethod:MilestoneShowcaseComponents.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun MilestoneWorkoutCard( workout: WorkoutData, tab: MilestoneTab, isPlayServiceAvailable: Boolean, onClick: () -&gt; Unit, modifier: Modifier = Modifier, raceResult: RaceResult? = null, photos: List&lt;WorkoutPhotoEntry&gt; = emptyList() )</ID>
     <ID>LongMethod:MorningCheckSection.kt$@Composable fun MorningCheckSection( enableMorningSleepAndWellness: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS, onEnableMorningSleepAndWellnessChange: (Boolean) -&gt; Unit = {}, enableSleepDurationAndQuality: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY, onEnableSleepDurationAndQualityChange: (Boolean) -&gt; Unit = {}, enableMorningEnergy: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY, onEnableMorningEnergyChange: (Boolean) -&gt; Unit = {}, enableMuscleSoreness: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MUSCLE_SORENESS, onEnableMuscleSorenessChange: (Boolean) -&gt; Unit = {}, enableContextTags: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CONTEXT_TAGS, onEnableContextTagsChange: (Boolean) -&gt; Unit = {}, showMorningCheckOnStartScreen: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_MORNING_CHECK_ON_START_SCREEN, onShowMorningCheckOnStartScreenChange: (Boolean) -&gt; Unit = {}, morningCheckCutoffHour: Int = TuningPreferencesDefaults.DEFAULT_MORNING_CHECK_CUTOFF_HOUR, onMorningCheckCutoffHourChange: (Int) -&gt; Unit = {} )</ID>
-    <ID>LongMethod:MorningHrvCheckScreen.kt$@Composable private fun PostureAndDurationCard( selectedPosture: HrvPosture, selectedDurationSec: Int, onPostureSelected: (HrvPosture) -&gt; Unit, onDurationSelected: (Int) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:MorningHrvCheckViewModel.kt$MorningHrvCheckViewModel$suspend fun completeMeasurement()</ID>
-    <ID>LongMethod:MorningHrvContextComponents.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun MorningWellnessInputCard( uiState: MorningHrvUiState, onSleepDurationChange: (Int) -&gt; Unit, onSleepQualityChange: (Int) -&gt; Unit, onMorningEnergyChange: (Int) -&gt; Unit, onMuscleSorenessChange: (Int) -&gt; Unit, onToggleContextTag: (String) -&gt; Unit, onAlcoholPortionsChange: (Int) -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:MoveLapBoundaryOnMapSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MoveLapBoundaryOnMapSheet( workoutId: Long, boundaryLapNr: Long = 1L, bSportType: BSportType = BSportType.UNKNOWN, onDismiss: () -&gt; Unit, onBoundaryMoved: (boundaryLapNr: Long, newBoundarySampleIndex: Int) -&gt; Unit, repository: WorkoutRepository? = null, providedSamples: List&lt;CropSamplePoint&gt;? = null, existingLaps: List&lt;LapData&gt; = emptyList(), modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:MultisportLapCoordinator.kt$MultisportLapCoordinator$@Synchronized @JvmOverloads fun planAndCommitAnchorTransition( context: Context?, event: MultisportTransitionEvent, oldLapNr: Int, baseFileName: String? = null ): RetroactiveLapPlan</ID>
     <ID>LongMethod:MultisportLapCoordinator.kt$MultisportLapCoordinator$private fun applyTransitionWindowsToTable( db: SQLiteDatabase, table: String, windows: List&lt;CommittedTransitionWindow&gt; )</ID>
@@ -813,8 +774,6 @@
     <ID>LongMethod:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun executeDownloadCoreWithRange( url: String, rawFileName: String, expectedBytes: Long, mapsDir: File, availableBytesProvider: (File) -&gt; Long = OfflineMapStorage::getAvailableBytes, streamOpener: (OfflineMapDownloadRequest) -&gt; OfflineMapDownloadStream, onProgress: (bytesDownloaded: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; }, isExplicitlyCancelled: () -&gt; Boolean = { false }, isStopped: () -&gt; Boolean = { false }, onAtomicInstall: (partFile: File, targetFile: File) -&gt; Boolean = OfflineMapRepository::atomicReplaceFile ): OfflineMapDownloadOutcome</ID>
     <ID>LongMethod:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$fun scanForOrphans(context: Context): OrphanReport</ID>
     <ID>LongMethod:PedalPowerBalanceBar.kt$@Composable fun PedalPowerBalanceBar( state: PedalBalanceState, modifier: Modifier = Modifier, trackHeight: Dp = 8.dp )</ID>
-    <ID>LongMethod:PerformanceManagementChartCard.kt$@Composable fun PerformanceManagementChartCanvas( points: List&lt;PmcDailyPoint&gt;, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:PerformanceManagementChartCard.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun PerformanceManagementChartCard( pmcSummary: PmcSummaryResult, pmcPlotPoints: List&lt;PmcDailyPoint&gt;, selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.SIX_MONTHS, onSelectPmcTimeRange: (MetricsTimeRange) -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:PeriodBarGraph.kt$@Composable fun PeriodBarGraph( periods: List&lt;PeriodSummary&gt;, currentScrollState: LazyListState, onBarClick: (Int) -&gt; Unit, modifier: Modifier = Modifier, selectedMetric: PeriodBarMetric? = null, onMetricSelect: ((PeriodBarMetric) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:PeriodMapScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun PeriodMapScreen( summary: PeriodSummary, mapState: PeriodMapState, // ATT-440: Adoption of discrete MapState enabledMarkerTypes: Set&lt;PeriodMarkerType&gt;, onToggleMarkerType: (PeriodMarkerType) -&gt; Unit, onWorkoutClick: (Long) -&gt; Unit, peekedWorkoutDataWithTrack: WorkoutDataWithTrack?, clearPeekSelection: () -&gt; Unit, onBack: () -&gt; Unit, onEditWorkout: ((Long) -&gt; Unit)? = null, onSelectRegion: ((String?) -&gt; Unit)? = null, trackOnMapViewModel: TrackOnMapAftermathViewModel? = null )</ID>
     <ID>LongMethod:PeriodMapUtils.kt$fun prepareCardMapPreviewSync( summary: PeriodSummary, context: Context? = null ): PeriodCardMapState</ID>
@@ -1203,119 +1162,9 @@
     <ID>MagicNumber:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$100</ID>
     <ID>MagicNumber:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$1000f</ID>
     <ID>MagicNumber:AppNavigationDrawer.kt$1.81f</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$1.01f</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$10f</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$1e-4f</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$4f</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$5f</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$6</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$MetricsTimeRange.ONE_MONTH$30</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$MetricsTimeRange.ONE_YEAR$365</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$MetricsTimeRange.SIX_MONTHS$180</ID>
-    <ID>MagicNumber:AthleteMetricsPlotMath.kt$MetricsTimeRange.THREE_MONTHS$90</ID>
     <ID>MagicNumber:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$1000L</ID>
     <ID>MagicNumber:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$12</ID>
     <ID>MagicNumber:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$4</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$0.5f</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$101L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$102L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$103L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$104L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$10f</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1200</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_775_000_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_778_000_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_780_000_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_782_000_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_789_000_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_789_500_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_790_000_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$1_790_500_000_000L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$205.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$210.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$212.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$215.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$218.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$220.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$222.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$225.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$232.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$236.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$238.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$240.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$242.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$244.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$246.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$248.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$250.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$255.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$282.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$295.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$3</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$300</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$310.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$325.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$330.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$335.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$340.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$345.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$350.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$360.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$375.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$395.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$425.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$460.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$5</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$51L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$520.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$52L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$53L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$540.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$545.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$54L</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$550.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$555.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$560.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$570.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$590.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$5f</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$60</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$620.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$650.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$6f</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$710.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$780.0</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$7f</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$8f</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$AthleteMmpMath$0.03</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$AthleteMmpMath$0.97</ID>
-    <ID>MagicNumber:AthleteMmpCurveCard.kt$AthleteMmpMath$1e-6</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$0.15</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$0.25</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$0.5f</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$10.0</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$14</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$1_760_000_000_000L</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$1e-3</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$285.0</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$3</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$3.0</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$30</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$3L</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$48.0</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$7</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$71.8</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$72.4</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$73.2</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$86_400_000L</ID>
-    <ID>MagicNumber:AthleteProfileScreen.kt$9</ID>
-    <ID>MagicNumber:AthleteProfileViewModel.kt$AthleteCardioTabUiState$110.0</ID>
-    <ID>MagicNumber:AthleteProfileViewModel.kt$AthleteCardioTabUiState$170.0</ID>
-    <ID>MagicNumber:AthleteProfileViewModel.kt$AthleteProfileUiState$110.0</ID>
-    <ID>MagicNumber:AthleteProfileViewModel.kt$AthleteProfileUiState$170.0</ID>
-    <ID>MagicNumber:AthleteProfileViewModel.kt$AthleteProfileViewModel$0.50</ID>
-    <ID>MagicNumber:AthleteProfileViewModel.kt$AthleteProfileViewModel$3600.0</ID>
-    <ID>MagicNumber:AthleteProfileViewModel.kt$AthleteProfileViewModel$50.0</ID>
     <ID>MagicNumber:AutoPauseManager.kt$DefaultAutoPauseAudioNotifier$200</ID>
     <ID>MagicNumber:AutoPauseManager.kt$DefaultAutoPauseAudioNotifier$80</ID>
     <ID>MagicNumber:BANALServiceRepository.kt$BANALServiceRepository$0.001</ID>
@@ -1354,41 +1203,6 @@
     <ID>MagicNumber:BikeTypeSelector.kt$3</ID>
     <ID>MagicNumber:BikeTypeSelector.kt$4</ID>
     <ID>MagicNumber:CardioPowerDynamicsRecord.kt$CardioPowerDynamicsRecord$200.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$0.5f</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$10</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$131.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$135.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$138.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$142.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$148.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$1700000000000L</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$1e-3</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$25</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$3</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$3L</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$40</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$4L</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$4f</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$5L</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$60</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$60L</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$6f</ID>
-    <ID>MagicNumber:CardioPowerTrendsCard.kt$86_400_000L</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$0.1</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$0.25</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$0.5</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$0.75</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$1.5</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$110.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$170.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$180L</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$1e-3</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$20.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$3.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$4</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$5.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$8.0</ID>
-    <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$80.0</ID>
     <ID>MagicNumber:ClimbOnMapScreen.kt$1000.0</ID>
     <ID>MagicNumber:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$10L</ID>
     <ID>MagicNumber:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$15</ID>
@@ -1717,23 +1531,6 @@
     <ID>MagicNumber:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$3</ID>
     <ID>MagicNumber:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$4</ID>
     <ID>MagicNumber:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$5000L</ID>
-    <ID>MagicNumber:HrvRampTestScreen.kt$180</ID>
-    <ID>MagicNumber:HrvRampTestScreen.kt$240</ID>
-    <ID>MagicNumber:HrvRampTestScreen.kt$60</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$0.05f</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$0.25f</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$0.5</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$10</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$100.0</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$1000L</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$15.0</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$180</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$3.0</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$3.6</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$5.0</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$60</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$60.0</ID>
-    <ID>MagicNumber:HrvRampTestViewModel.kt$HrvRampTestViewModel$8.0</ID>
     <ID>MagicNumber:HrvReadinessCalculator.kt$HrvReadinessCalculator$0.5</ID>
     <ID>MagicNumber:HrvReadinessCalculator.kt$HrvReadinessCalculator$59</ID>
     <ID>MagicNumber:HrvReadinessCalculator.kt$HrvReadinessCalculator$6</ID>
@@ -1928,14 +1725,6 @@
     <ID>MagicNumber:MmpSensorFilterHelper.kt$MmpSensorFilterHelper$300</ID>
     <ID>MagicNumber:MmpSensorFilterHelper.kt$MmpSensorFilterHelper$5</ID>
     <ID>MagicNumber:MmpSensorFilterHelper.kt$MmpSensorFilterHelper$60</ID>
-    <ID>MagicNumber:MorningHrvCheckViewModel.kt$MorningHrvCheckViewModel$100.0</ID>
-    <ID>MagicNumber:MorningHrvCheckViewModel.kt$MorningHrvCheckViewModel$1000.0</ID>
-    <ID>MagicNumber:MorningHrvCheckViewModel.kt$MorningHrvCheckViewModel$1000L</ID>
-    <ID>MagicNumber:MorningHrvCheckViewModel.kt$MorningHrvCheckViewModel$20.0</ID>
-    <ID>MagicNumber:MorningHrvCheckViewModel.kt$MorningHrvCheckViewModel$60</ID>
-    <ID>MagicNumber:MorningHrvCheckViewModel.kt$MorningHrvCheckViewModel$60000.0</ID>
-    <ID>MagicNumber:MorningHrvContextComponents.kt$5</ID>
-    <ID>MagicNumber:MorningHrvContextComponents.kt$60</ID>
     <ID>MagicNumber:MoveLapBoundaryOnMapSheet.kt$0.001</ID>
     <ID>MagicNumber:NavigationAudioAlertManager.kt$NavigationAudioAlertManager$150</ID>
     <ID>MagicNumber:NavigationAudioAlertManager.kt$NavigationAudioAlertManager$200</ID>
@@ -1963,24 +1752,6 @@
     <ID>MagicNumber:PedalPowerBalanceMath.kt$PedalPowerBalanceMath$100.0f</ID>
     <ID>MagicNumber:PedalPowerBalanceMath.kt$PedalPowerBalanceMath$5</ID>
     <ID>MagicNumber:PedalPowerBalanceMath.kt$PedalPowerBalanceMath$50</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$0.55</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$0.5f</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$1.8f</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$150.0</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$1_787_443_200_000L</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$1e-4f</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$2.1</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$2.5f</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$21.4</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$3.0</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$3.6</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$40.0</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$42.0</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$50</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$7.0</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$80</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$86_400_000L</ID>
-    <ID>MagicNumber:PerformanceManagementChartCard.kt$90</ID>
     <ID>MagicNumber:PeriodBarGraph.kt$0.01f</ID>
     <ID>MagicNumber:PeriodBarGraph.kt$0.08f</ID>
     <ID>MagicNumber:PeriodBarGraph.kt$0.1</ID>
@@ -3017,7 +2788,6 @@
     <ID>MatchingDeclarationName:FullScreenWorkoutMapScrubberPanel.kt$FullScreenWorkoutScrubberTestTags</ID>
     <ID>MatchingDeclarationName:GlobalTelemetryZoomToolbar.kt$GlobalTelemetryZoomToolbarDefaults</ID>
     <ID>MatchingDeclarationName:MetricItem.kt$MetricLayout</ID>
-    <ID>MatchingDeclarationName:MorningHrvContextComponents.kt$HrvContextTagFormatter</ID>
     <ID>MatchingDeclarationName:OfficialRaceResultFormCard.kt$OfficialRaceResultFormTestTags</ID>
     <ID>MatchingDeclarationName:OfficialRaceResultSummaryCard.kt$OfficialRaceResultSummaryTestTags</ID>
     <ID>MatchingDeclarationName:PermissionOnboardingSheet.kt$OnboardingStep</ID>
@@ -3210,67 +2980,11 @@
     <ID>MaxLineLength:AppNavigationDrawer.kt$add(DrawerItemConfig(R.id.drawer_tracking_layouts, R.drawable.ic_table_edit, R.string.prefsConfigureDisplaysTitle))</ID>
     <ID>MaxLineLength:AthleteMetricsDatabaseManager.kt$AthleteMetricType$*</ID>
     <ID>MaxLineLength:AthleteMetricsDatabaseManager.kt$AthleteMetricsDatabaseManager$put(AthleteMetricsDbHelper.BOUNDARIES, ZoneSnapshotEntry.serializeBoundaries(candidate.boundaries))</ID>
-    <ID>MaxLineLength:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$* Pure math and canonical formatting utilities for Athlete Profile time-series plots and derived `W/kg` (`REQ-UI-391.4`, `REQ-UI-399.1`).</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsDataSource$fun updateZoneSnapshot(id: Long, timestampMs: Long, zoneType: SettingsDataStore.ZoneType, boundaries: List&lt;Int&gt;): Int</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsRepository$* Loads all entries from SQLite, seeding initial entries once inside a transaction if not yet seeded (`REQ-UI-391.3`).</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsRepository$private val _zoneHistoryFlow = MutableStateFlow&lt;Map&lt;SettingsDataStore.ZoneType, List&lt;ZoneSnapshotEntry&gt;&gt;&gt;(emptyMap())</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsRepository$val cp = if (includeCyclingPower) effectiveInt(AthleteMetricType.CP_WATTS) ?: settingsDataStore.getCpWattsSync() else null</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsRepository$val ftp = if (includeCyclingPower) effectiveInt(AthleteMetricType.FTP_WATTS) ?: settingsDataStore.getFtpSync() else null</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsRepository$val lt1Pwr = if (includeCyclingPower) effectiveInt(AthleteMetricType.LT1_PWR_BIKE_WATTS) ?: settingsDataStore.getLt1PwrBikeSync() else null</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsRepository$val wPrime = if (includeCyclingPower) effectiveFloat(AthleteMetricType.W_PRIME_KJ) ?: settingsDataStore.getWPrimeKjSync() else null</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$AthleteMetricsRepository$val zoneHistoryFlow: StateFlow&lt;Map&lt;SettingsDataStore.ZoneType, List&lt;ZoneSnapshotEntry&gt;&gt;&gt; = _zoneHistoryFlow.asStateFlow()</ID>
-    <ID>MaxLineLength:AthleteMetricsRepository.kt$SqliteAthleteMetricsDataSource$override</ID>
     <ID>MaxLineLength:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$.</ID>
     <ID>MaxLineLength:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$/** Minimum number of distinct valid power workouts required per duration before rendering longitudinal density (`REQ-SET-140.1`). */</ID>
     <ID>MaxLineLength:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$val sensorName = if (sensorIdx &gt;= 0 &amp;&amp; !cursor.isNull(sensorIdx)) cursor.getString(sensorIdx) else continue</ID>
     <ID>MaxLineLength:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$val workoutId = if (workoutIdIdx &gt;= 0 &amp;&amp; !cursor.isNull(workoutIdIdx)) cursor.getLong(workoutIdIdx) else -1L</ID>
     <ID>MaxLineLength:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$val workoutName = if (workoutNameIdx &gt;= 0 &amp;&amp; !cursor.isNull(workoutNameIdx)) cursor.getString(workoutNameIdx) else ""</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$"${AthleteMetricsPlotMath.formatWeightValue(entry.value, isImperial)} ${AthleteMetricsPlotMath.weightUnitLabel(isImperial)}"</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$"${AthleteMetricsPlotMath.formatWeightValue(it.value, uiState.isImperial)} ${AthleteMetricsPlotMath.weightUnitLabel(uiState.isImperial)}"</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$*</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$// Metric Selector Pills (Rule 38: compact non-wrapping single-line pills, aligned with card order)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$AthleteMetricType.LT1_PWR_BIKE_WATTS</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$AthleteMetricType.WEIGHT_KG -&gt; AthleteMetricsPlotMath.formatWeightValue(initialCanonicalValue, isImperial)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$AthleteMetricType.W_PRIME_KJ -&gt; uiState.latestWPrimeEntry?.value ?: SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$PlotMetricType.HR_MAX_BIKE -&gt; stringResource(R.string.athlete_profile_metric_hr_max_bike)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$PlotMetricType.HR_MAX_RUN -&gt; stringResource(R.string.athlete_profile_metric_hr_max_run)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$PlotMetricType.HR_REST -&gt; stringResource(R.string.athlete_profile_metric_hr_rest)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$PlotMetricType.LTHR_BIKE -&gt; stringResource(R.string.athlete_profile_metric_lthr_bike)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$PlotMetricType.LTHR_RUN -&gt; stringResource(R.string.athlete_profile_metric_lthr_run)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$PlotMetricType.POWER_TO_WEIGHT -&gt; stringResource(R.string.athlete_profile_metric_w_per_kg)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$PlotMetricType.W_PRIME -&gt; stringResource(R.string.athlete_profile_metric_w_prime)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$add(AthleteMetricType.CP_WATTS to stringResource(R.string.athlete_profile_metric_cp))</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$add(AthleteMetricType.HR_REST_BPM to stringResource(R.string.athlete_profile_metric_hr_rest))</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$add(AthleteMetricType.WEIGHT_KG to stringResource(R.string.athlete_profile_metric_weight))</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$add(AthleteMetricType.W_PRIME_KJ to stringResource(R.string.athlete_profile_metric_w_prime))</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.estimateCpAndWPrime(p1, t1, p2, t2)</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$dateText = uiState.latestHrMaxBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: ""</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$dateText = uiState.latestHrMaxRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: ""</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$dateText = uiState.latestLthrBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: ""</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$dateText = uiState.latestLthrRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: ""</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$if</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$keyboardType</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$selectedTabIndex = pagerState.currentPage.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0))</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$text = "${metricDisplayName(entry.metricType)} • ${AthleteMetricsPlotMath.formatMediumDate(entry.timestampMs)}"</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$text = "${stringResource(R.string.athlete_profile_date_label)}: ${AthleteMetricsPlotMath.formatMediumDate(selectedTimestampMs)}"</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$val</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$valueText</ID>
-    <ID>MaxLineLength:AthleteProfileScreen.kt$}</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$*</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileUiState$val enableCardioPowerDynamics: Boolean = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileUiState$val enableCriticalPowerModel: Boolean = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileUiState$val enablePmcModel: Boolean = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_PMC_MODEL</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$*</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$/** Isolated MMP Curve state flow (`REQ-SET-138`, `REQ-SET-140`, `REQ-UI-2803.3`) — switching windows or density toggles triggers zero PMC recomputation. */</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$// Banister PMC summary strictly observes physiological load &amp; threshold inputs (incl. reactive _hrMaxBpm per Rule 39, REQ-SET-135.3).</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$Triple(emptyList(), emptyList(), CardioPowerTrendsPlotMath.computeOutlierResilientDomain(emptyList(), cardioMetric))</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$val</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$val load = sample.powerTss ?: if (sample.activeTimeSeconds &gt; 0) (sample.activeTimeSeconds / 3600.0 * 50.0) else 0.0</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$val powerShortLabel = runCatching { SensorType.POWER.getShortName(getApplication&lt;Application&gt;()) }.getOrNull()</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$AthleteProfileViewModel$val yDomain = CardioPowerTrendsPlotMath.computeOutlierResilientDomain(filteredPts.map { it.value }, cardioMetric)</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$BSportType.BIKE -&gt; resolveEffectiveMetricAtInMemory(entries, AthleteMetricType.HR_MAX_BIKE_BPM, timestampMs) ?: fallbackHrMaxBpm</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$BSportType.RUN -&gt; resolveEffectiveMetricAtInMemory(entries, AthleteMetricType.HR_MAX_RUN_BPM, timestampMs) ?: fallbackHrMaxBpm</ID>
-    <ID>MaxLineLength:AthleteProfileViewModel.kt$if</ID>
     <ID>MaxLineLength:AthleteWeightDialog.kt$text = "${stringResource(R.string.athlete_weight_invalid)} (${minAllowed.toInt()} - ${maxAllowed.toInt()} $unitLabel)"</ID>
     <ID>MaxLineLength:AthleteWeightDialog.kt$val maxAllowed = if (isImperial) SettingsDataStore.MAX_ATHLETE_WEIGHT_LBS else SettingsDataStore.MAX_ATHLETE_WEIGHT_KG</ID>
     <ID>MaxLineLength:AthleteWeightDialog.kt$val minAllowed = if (isImperial) SettingsDataStore.MIN_ATHLETE_WEIGHT_LBS else SettingsDataStore.MIN_ATHLETE_WEIGHT_KG</ID>
@@ -3346,7 +3060,6 @@
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for route detail peeks without description framing RouteSummaryHeader and visibility switch. */</ID>
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for segment detail peeks framing SegmentHeader and full 3-row SegmentDetails without cut-offs. */</ID>
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for single workout detail peeks in analytical map screens (Heatmap &amp; Period Map) cleanly framing WorkoutHeader. */</ID>
-    <ID>MaxLineLength:CardioPowerTrendsCard.kt$val initialPoint = CardioPowerTrendsPlotMath.findNearestPoint(down.position.x, leftPad, plotW, currentPointsState)</ID>
     <ID>MaxLineLength:ClimbsDatabaseManager.kt$ClimbsDatabaseManager$*</ID>
     <ID>MaxLineLength:ClimbsDatabaseManager.kt$ClimbsDbHelper$db.execSQL("CREATE INDEX IF NOT EXISTS idx_climbs_start ON $TABLE_CLIMBS ($COLUMN_START_LAT, $COLUMN_START_LNG)")</ID>
     <ID>MaxLineLength:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$Log.e(TAG, "Error continuing Dropbox folder listing for $path, keeping ${allEntries.size} entries", e)</ID>
@@ -3710,10 +3423,6 @@
     <ID>MaxLineLength:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$summariesDbManager.updateExtremaValue(workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_FRESH_BASELINE, it, null)</ID>
     <ID>MaxLineLength:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$summariesDbManager.updateExtremaValue(workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_LATE_MEAN, it, null)</ID>
     <ID>MaxLineLength:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$val parsedTs = parseTimestampMs(timeStr) ?: (if (prevTs &gt; 0) prevTs + 1000L else beats.first().beatTimestampMs)</ID>
-    <ID>MaxLineLength:HrvRampTestViewModel.kt$HrvRampTestViewModel$*</ID>
-    <ID>MaxLineLength:HrvRampTestViewModel.kt$HrvRampTestViewModel$Log.i("HrvRampTestViewModel", "Tagged active workout $workoutId with protocol ${values.getAsString("method")} and name $workoutTitle")</ID>
-    <ID>MaxLineLength:HrvRampTestViewModel.kt$HrvRampTestViewModel$private val tuningPreferencesDataStore: TuningPreferencesDataStore = TuningPreferencesDataStore.getInstance(application)</ID>
-    <ID>MaxLineLength:HrvRampTestViewModel.kt$HrvRampTestViewModel$val protocolTag = if (currentConfig.protocolType == HrvTestProtocolType.GUIDED_STEP) "GUIDED_STEP" else "GUIDED_RAMP"</ID>
     <ID>MaxLineLength:HrvReadinessCalculator.kt$HrvReadinessCalculator$// 1. Filter by posture, sensor modality (REQ-HRV-049.4), valid artifact rate (&lt;= 5.0% or null), and presence of HRV metrics</ID>
     <ID>MaxLineLength:HrvReadinessDatabaseManager.kt$HrvReadinessDatabaseManager$"UPDATE ${HrvReadinessDbHelper.TABLE_HRV_READINESS} SET ${HrvReadinessDbHelper.COLUMN_IS_PRIMARY_FOR_DAY} = 0 WHERE ${HrvReadinessDbHelper.COLUMN_ID} = ?"</ID>
     <ID>MaxLineLength:HrvReadinessDatabaseManager.kt$HrvReadinessDatabaseManager$*</ID>
@@ -3982,8 +3691,6 @@
     <ID>MaxLineLength:PairingProtocolBottomSheet.kt$painter = safePainterResource(id = Protocol.BLUETOOTH_LE.iconId, fallback = Icons.Default.Bluetooth)</ID>
     <ID>MaxLineLength:PedalPowerBalanceBar.kt$val clampedCenterX = (needleFraction * totalWidthPx).coerceIn(halfNeedleWidth, totalWidthPx - halfNeedleWidth)</ID>
     <ID>MaxLineLength:PedalPowerBalanceMath.kt$PedalPowerBalanceMath$*</ID>
-    <ID>MaxLineLength:PerformanceManagementChartCard.kt$// Row 1: Plotted curves — uniform all-around colored borders anchored to curve colors (REQ-UI-2791.1, ATT-9558)</ID>
-    <ID>MaxLineLength:PerformanceManagementChartCard.kt$// Row 2: Derived non-plotted KPIs — neutral borders avoid colliding with curve colors (REQ-UI-2791.1, .5; REQ-UI-2792.1)</ID>
     <ID>MaxLineLength:PeriodBarGraph.kt$* Formats metric values into compact top-bar labels with sub-hour precision (REQ-PER-018.2, REQ-PER-023, REQ-PER-028.3).</ID>
     <ID>MaxLineLength:PeriodBarGraph.kt$color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Medium)</ID>
     <ID>MaxLineLength:PeriodBarGraph.kt$color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Medium)</ID>
@@ -5338,7 +5045,6 @@
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT = "SELECTED_FRAGMENT"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT_ID = "SELECTED_FRAGMENT_ID"</ID>
     <ID>MayBeConst:SportTypesRepository.kt$SportTypesRepository.Companion$private val TAG = "SportTypesRepository"</ID>
-    <ID>NestedBlockDepth:AthleteProfileViewModel.kt$AthleteProfileViewModel$private fun buildDailyTrainingLoadsMap(workoutSamples: List&lt;WorkoutTrainingLoadSample&gt;): Map&lt;String, Double&gt;</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeAfterRestore(context: Context)</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeStagedPreferencesDirectory(stagingPrefsDir: File)</ID>
     <ID>NestedBlockDepth:AutoImportManager.kt$AutoImportManager$private suspend fun processCloudEntries( context: Context, sourceLabel: String, entries: List&lt;CloudFileItem&gt;, existingSnapshot: ExistingWorkoutsSnapshot, tempDir: File, format: String, syncHealthConnect: Boolean, uploadToStrava: Boolean, counters: SyncCounters, downloader: suspend (Context, CloudFileItem, File) -&gt; Boolean )</ID>
@@ -5558,14 +5264,7 @@
     <ID>ReturnCount:AntChannelHelper.kt$AntChannelHelper$@JvmStatic fun extractExtendedDeviceAndRssi( messageType: MessageFromAntType, messageParcel: AntMessageParcel ): ExtendedDeviceInfo?</ID>
     <ID>ReturnCount:AntChannelHelper.kt$AntChannelHelper.AsyncAcquisitionSession$fun start()</ID>
     <ID>ReturnCount:AthleteMetricsDatabaseManager.kt$AthleteMetricsDatabaseManager$@Synchronized fun getEffectiveZoneSnapshot( zoneType: SettingsDataStore.ZoneType, timestampMs: Long ): ZoneSnapshotEntry?</ID>
-    <ID>ReturnCount:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$fun computeCurrentPowerToWeight(latestFtpWatts: Double?, latestWeightKg: Double?): Double?</ID>
-    <ID>ReturnCount:AthleteMetricsPlotMath.kt$AthleteMetricsPlotMath$fun computePmcYAxisScale(rawMin: Float, rawMax: Float): PmcYAxisScale</ID>
     <ID>ReturnCount:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$internal fun resolveTimestampMs(epochSec: Long, timeStartStr: String?): Long</ID>
-    <ID>ReturnCount:AthleteMmpCurveCard.kt$AthleteMmpMath$fun computeBenchmarkWPerKg(watts: Double, athleteWeightKg: Double?): Double?</ID>
-    <ID>ReturnCount:AthleteMmpCurveCard.kt$AthleteMmpMath$fun computeCpHyperbolaWatts( durationSeconds: Double, cpWatts: Double, wPrimeKj: Double ): Double?</ID>
-    <ID>ReturnCount:AthleteMmpCurveCard.kt$AthleteMmpMath$fun resolveScrubReadout( durationSec: Double, selectedBenchmarks: List&lt;AthleteMmpBenchmark&gt;, densityGrid: MmpDensityGrid?, athleteWeightKg: Double?, includeMedian: Boolean ): AthleteMmpScrubReadout?</ID>
-    <ID>ReturnCount:AthleteMmpCurveCard.kt$AthleteMmpMath$fun sampleCpHyperbolaCurve( bounds: MmpXAxisBounds, cpWatts: Double?, wPrimeKj: Double?, enableCriticalPowerModel: Boolean, sampleCount: Int = DEFAULT_HYPERBOLA_SAMPLES ): List&lt;Pair&lt;Float, Double&gt;&gt;</ID>
-    <ID>ReturnCount:AthleteMmpCurveCard.kt$AthleteMmpMath$private fun interpolateBenchmarksInLogSpace( sortedBenchmarks: List&lt;AthleteMmpBenchmark&gt;, durationSec: Double ): Pair&lt;Int, Double&gt;</ID>
     <ID>ReturnCount:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$@Synchronized fun evaluateStep( eastM: Double, northM: Double, accuracyMeters: Double, timestampMs: Long, hasTrustedGpsSpeed: Boolean, gpsSpeedMps: Double, bearingDeg: Double?, isWheelMoving: Boolean, isStationary: Boolean, isStationaryByClassifier: Boolean, activeMotionModeOrSteps: Boolean ): ColdStartDecision</ID>
     <ID>ReturnCount:AttFusedColdStartHelper.kt$AttFusedColdStartHelper.Companion$@JvmStatic fun calibratedDopplerSpeedVariance(accuracyMeters: Double): Double</ID>
     <ID>ReturnCount:AttFusedDeviceSections.kt$internal fun splitToggleTitleAndSubtitle(rawLabel: String): Pair&lt;String, String?&gt;</ID>
@@ -5595,8 +5294,6 @@
     <ID>ReturnCount:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$@JvmStatic fun isCharacteristicReadQueued( queue: Queue&lt;MyBTLEDevice.GattOperation&gt;?, charUuid: UUID ): Boolean</ID>
     <ID>ReturnCount:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$@JvmStatic fun needsManufacturerBackfill(currentManufacturerName: String?): Boolean</ID>
     <ID>ReturnCount:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$@JvmStatic fun onDisCharacteristicRead( device: MyBTLEDevice, gatt: BluetoothGatt?, snapshot: BluetoothGattCharacteristic? ): Boolean</ID>
-    <ID>ReturnCount:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$fun computeOutlierResilientDomain( values: List&lt;Double&gt;, metric: CardioTrendMetric ): Pair&lt;Double, Double&gt;</ID>
-    <ID>ReturnCount:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$fun findNearestPoint( touchX: Float, leftPad: Float, plotW: Float, points: List&lt;CardioPlotPoint&gt; ): CardioPlotPoint?</ID>
     <ID>ReturnCount:ClimbsDatabaseManager.kt$ClimbsDatabaseManager$private fun findDuplicateMatch( db: SQLiteDatabase, candMeta: ClimbMetadata, candidates: List&lt;ClimbMetadata&gt;, thresholdMeters: Float, pathCache: MutableMap&lt;Long, List&lt;PathPoint&gt;&gt; ): ClimbMetadata?</ID>
     <ID>ReturnCount:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$private fun parseDoubleRange(str: String, start: Int, end: Int): Double?</ID>
     <ID>ReturnCount:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$suspend fun downloadDropboxWithRetry( dbxClient: DbxClientV2, pathLower: String, targetFile: File, maxRetries: Int = 3, delayFn: suspend (Long) -&gt; Unit = ::delay ): Boolean</ID>
@@ -6123,7 +5820,6 @@
     <ID>TooGenericExceptionCaught:AntChannelHelper.kt$AntChannelHelper.AsyncAcquisitionSession$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AppNavigationDrawer.kt$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:AthleteMetricsDatabaseManager.kt$AthleteMetricsDatabaseManager$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:AthleteProfileViewModel.kt$AthleteProfileViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AuthCredentialsStore.kt$AuthCredentialsStore$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AuthCredentialsStore.kt$AuthCredentialsStore$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:AutoImportManager.kt$AutoImportManager$e: Exception</ID>
@@ -6188,7 +5884,6 @@
     <ID>TooGenericExceptionCaught:HealthConnectWorkoutSyncWorker.kt$HealthConnectWorkoutSyncWorker.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HomeLocationResolver.kt$HomeLocationResolver$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:HrvRampTestViewModel.kt$HrvRampTestViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ImportBackupTabsScreen.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ImportEngine.kt$ImportEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ImportFileValidator.kt$ImportFileValidator$e: Exception</ID>
@@ -6315,7 +6010,6 @@
     <ID>UnusedParameter:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$context: Context? = null</ID>
     <ID>UnusedParameter:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$editPrefs: EditWorkoutFieldPreferences</ID>
     <ID>UnusedParameter:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$useSportTypeForClustering: Boolean</ID>
-    <ID>UnusedParameter:AthleteProfileScreen.kt$isImperial: Boolean</ID>
     <ID>UnusedParameter:BackupManager.kt$BackupManager$listener: ProgressListener?</ID>
     <ID>UnusedParameter:BackupWorker.kt$BackupWorker.Companion$context: Context</ID>
     <ID>UnusedParameter:BatterySaverController.kt$BatterySaverController$currentTimeMs: Long = System.currentTimeMillis()</ID>

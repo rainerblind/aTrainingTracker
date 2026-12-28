@@ -995,7 +995,7 @@ fun ZoneProfileTabContent(
                 scope.launch(Dispatchers.IO) {
                     try {
                         com.atrainingtracker.trainingtracker.zones.ZoneValidator.validatePowerZoneStack(cutoffs)
-                        com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
+                        com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
                             .getInstance(context)
                             .addEntry(
                                 metricType = com.atrainingtracker.trainingtracker.database.AthleteMetricType.FTP_WATTS,
@@ -1041,7 +1041,7 @@ fun ZoneProfileTabContent(
                                 is com.atrainingtracker.trainingtracker.zones.ValidationResult.Valid
                         ) { "Invalid HR baselines: hrMax=$hrMax, hrRest=$hrRest" }
                         com.atrainingtracker.trainingtracker.zones.ZoneValidator.validateHeartRateZoneStack(cutoffs)
-                        val metricsRepo = com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
+                        val metricsRepo = com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
                             .getInstance(context)
                         val hrMaxMetric = if (zType == ZoneType.HR_RUN) {
                             com.atrainingtracker.trainingtracker.database.AthleteMetricType.HR_MAX_RUN_BPM

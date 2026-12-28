@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -189,6 +191,7 @@ class MorningWellnessTrendUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `Wellness tab renders in AthleteProfileContent and switches 7d, 14d, 28d cleanly (TST-HRV-056_1, TST-HRV-056_2)`() {
         val entries = buildRichPureWellnessEntries()
         var activeRange by mutableStateOf(WellnessTimeRange.DAYS_14)
@@ -250,6 +253,7 @@ class MorningWellnessTrendUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `tap and scrub updates day readout header with bedtime-wake range, scores, and context tags (TST-HRV-056_4)`() {
         val entries = buildRichPureWellnessEntries()
         val series = MorningWellnessTrendProjector.buildSeries(entries, WellnessTimeRange.DAYS_7, allEnabled, endDate)
@@ -288,6 +292,7 @@ class MorningWellnessTrendUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `settings filtering hides disabled lanes and sparse pure-wellness renders cleanly without HRV (TST-HRV-056_3)`() {
         val sparseEntry = listOf(
             HrvReadinessEntry(
@@ -343,6 +348,7 @@ class MorningWellnessTrendUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `stress locales de, pl, es, fr at 360dp and 1_3x font scale have zero mid-word wrapping (TST-HRV-056_5)`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val entries = buildRichPureWellnessEntries()
@@ -412,6 +418,7 @@ class MorningWellnessTrendUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `dark theme 28d capture verifies high-contrast dark palette on 360dp portrait (TST-HRV-056_5)`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val deContext = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "de", 1.0f)
@@ -447,6 +454,7 @@ class MorningWellnessTrendUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `wellness trend card displays Muscle Feel 5_5 for soreness 1 and 1_5 for soreness 5 (ATT-10009, TST-HRV-056_4)`() {
         val entries = listOf(
             HrvReadinessEntry(
@@ -507,7 +515,7 @@ class MorningWellnessTrendUiTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-060.4")
+    @Tst("TST-HRV-056.1", "TST-HRV-060.4")
     fun `wellness chart renders Injured tag icon, 4-tag compact dots, and localized Injured legend (TST-HRV-060_4)`() {
         val entries = listOf(
             HrvReadinessEntry(

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.Column
@@ -67,6 +69,7 @@ class MorningWellnessScaleAndAnchorsUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-HRV-040")
     fun morningWellnessInputCard_displaysAnchorLabelsAndUnifiedMuscleFeelDefault5_Criterion1_TST_HRV_040() {
         var selectedMuscleFeel = 5
         composeRule.setContent {
@@ -117,6 +120,7 @@ class MorningWellnessScaleAndAnchorsUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-040")
     fun all9Locales_at360dpAnd1_3xFontScale_renderAnchorsSingleLineWithoutOverlapOrClipping_Rule8_5_TST_HRV_040() {
         val allLocales = listOf("en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
         StressLocaleComposeTestHelper.runAcrossStressLocales(
@@ -197,6 +201,7 @@ class MorningWellnessScaleAndAnchorsUiTest {
     }
 
     @Test
+    @Tst("TST-HRV-040")
     fun expertSettingsMorningCheckSection_displaysUpdatedMuscleFeelWordingAndPreservesToggle_Criterion4_TST_HRV_040() {
         var toggledState = true
         StressLocaleComposeTestHelper.runAcrossStressLocales(

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark
 import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
@@ -37,6 +39,7 @@ import kotlin.math.pow
 class AthleteMmpMathTest {
 
     @Test
+    @Tst("TST-SET-138.2")
     fun computeCpHyperbolaWatts_usesKilojoulesToJoulesConversion_TST_SET_138_2() {
         // P(t) = CP + (W'_kJ * 1000) / t with CP = 280 W, W' = 20.0 kJ (= 20,000 J)
         assertEquals(4280.0, AthleteMmpMath.computeCpHyperbolaWatts(5.0, 280.0, 20.0)!!, 1e-6)
@@ -54,6 +57,7 @@ class AthleteMmpMathTest {
     }
 
     @Test
+    @Tst("TST-SET-138.2")
     fun sampleCpHyperbolaCurve_omitsWhenDisabledOrUnset_andSamplesMonotonicallyWhenValid_TST_SET_138_2() {
         val bounds = MmpXAxisBounds(minDurationSec = 5, maxDurationSec = 1200)
 
@@ -78,6 +82,7 @@ class AthleteMmpMathTest {
     }
 
     @Test
+    @Tst("TST-SET-138.2")
     fun computeBenchmarkWPerKg_andAllTimeOverlayGuard_TST_SET_138_2() {
         assertEquals(288.0 / 72.0, AthleteMmpMath.computeBenchmarkWPerKg(288.0, 72.0)!!, 1e-6)
         assertNull(AthleteMmpMath.computeBenchmarkWPerKg(288.0, null))
@@ -94,6 +99,7 @@ class AthleteMmpMathTest {
     }
 
     @Test
+    @Tst("TST-SET-138.2")
     fun navRoutesWorkouts_preservesBackwardsCompatibilityAndEncodesWorkoutId_TST_SET_138_4() {
         assertEquals("workouts", NavRoutes.workouts(pushed = false))
         assertEquals("workouts?pushed=true", NavRoutes.workouts(pushed = true))
@@ -104,6 +110,7 @@ class AthleteMmpMathTest {
     }
 
     @Test
+    @Tst("TST-SET-138.2")
     fun resolveScrubReadout_anchorSnapZoneReturnsExactAnchorMaxMedianAndSampleCount_TST_SET_140_2() {
         val benchmarks = listOf(
             AthleteMmpBenchmark(5, 892.0, 1L, "Sprint", 1_790_000_000_000L),
@@ -157,6 +164,7 @@ class AthleteMmpMathTest {
     }
 
     @Test
+    @Tst("TST-SET-138.2")
     fun resolveNextTapDuration_selectsNewDurationAndTogglesOffOnRepeatTap_TST_SET_140_2() {
         val bounds = MmpXAxisBounds(minDurationSec = 5, maxDurationSec = 1200)
 

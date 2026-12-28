@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -103,6 +105,20 @@ private data class WellnessLaneBounds(
     val xAxisTop: Float
 )
 
+private class WellnessDrawBuffers(
+    val axisPaint: Paint,
+    val laneHeaderPaint: Paint,
+    val targetPaint: Paint,
+    val alcoholPaint: Paint,
+    val alcoholNormalTextPx: Float,
+    val alcoholSelectedTextPx: Float,
+    val xAxisDateFormatter: DateTimeFormatter
+) {
+    val reusablePath = Path()
+    val cursorDashEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f)
+    val targetDashEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 5f), 0f)
+}
+
 private data class WellnessCanvasStyle(
     val palette: TTColor.WellnessChartPalette,
     val surfaceColor: Color,
@@ -115,7 +131,8 @@ private data class WellnessCanvasStyle(
     val tagsLaneLabel: String,
     val sleepAxisHoursIntFmt: String,
     val sleepAxisHoursDecimalFmt: String,
-    val locale: Locale
+    val locale: Locale,
+    val buffers: WellnessDrawBuffers
 )
 
 private enum class RatingMarkerShape {
@@ -192,21 +209,53 @@ fun MorningWellnessTrendCanvas(
 
 @Composable
 private fun rememberWellnessCanvasStyle(): WellnessCanvasStyle {
+    val density = LocalDensity.current
     val locale = LocalConfiguration.current.safePrimaryLocale()
     val isDarkTheme = TTColor.relativeLuminance(MaterialTheme.colorScheme.surface) < DARK_LUMINANCE_THRESHOLD
+    val palette = TTColor.resolveWellnessPalette(isDarkTheme)
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val buffers = remember(density, locale, labelColor, palette.sleepTargetLine) {
+        WellnessDrawBuffers(
+            axisPaint = Paint().apply {
+                isAntiAlias = true
+                color = labelColor.toArgb()
+                textSize = with(density) { 9.5f.sp.toPx() }
+            },
+            laneHeaderPaint = Paint().apply {
+                isAntiAlias = true
+                color = labelColor.toArgb()
+                textSize = with(density) { 9.5f.sp.toPx() }
+                isFakeBoldText = true
+            },
+            targetPaint = Paint().apply {
+                isAntiAlias = true
+                color = palette.sleepTargetLine.toArgb()
+                textSize = with(density) { 9f.sp.toPx() }
+            },
+            alcoholPaint = Paint().apply {
+                isAntiAlias = true
+                isFakeBoldText = true
+                textAlign = Paint.Align.CENTER
+            },
+            alcoholNormalTextPx = with(density) { 9f.sp.toPx() },
+            alcoholSelectedTextPx = with(density) { 9.5f.sp.toPx() },
+            xAxisDateFormatter = DateTimeFormatter.ofPattern("d MMM", locale)
+        )
+    }
     return WellnessCanvasStyle(
-        palette = TTColor.resolveWellnessPalette(isDarkTheme),
+        palette = palette,
         surfaceColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         primaryColor = MaterialTheme.colorScheme.primary,
         gridColor = MaterialTheme.colorScheme.outlineVariant,
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        labelColor = labelColor,
         cursorColor = MaterialTheme.colorScheme.onSurface,
         sleepLaneLabel = stringResource(R.string.wellness_lane_sleep),
         ratingsLaneLabel = stringResource(R.string.wellness_lane_ratings),
         tagsLaneLabel = stringResource(R.string.wellness_lane_tags),
         sleepAxisHoursIntFmt = stringResource(R.string.wellness_axis_hours_int_fmt),
         sleepAxisHoursDecimalFmt = stringResource(R.string.wellness_axis_hours_decimal_fmt),
-        locale = locale
+        locale = locale,
+        buffers = buffers
     )
 }
 
@@ -342,7 +391,7 @@ private fun DrawScope.drawSelectedColumnHighlight(
         start = Offset(centerX, topY),
         end = Offset(centerX, bottomY),
         strokeWidth = 1.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f)
+        pathEffect = style.buffers.cursorDashEffect
     )
 }
 
@@ -356,8 +405,8 @@ private fun DrawScope.drawSleepDurationLane(
 ) {
     val laneH = (bottomY - topY).coerceAtLeast(1f)
     val maxH = series.sleepMaxHours.coerceAtLeast(1f)
-    val axisPaint = createAxisLabelPaint(style.labelColor, 9.5f)
-    val headerPaint = createLaneHeaderPaint(style.labelColor)
+    val axisPaint = style.buffers.axisPaint
+    val headerPaint = style.buffers.laneHeaderPaint
 
     drawContext.canvas.nativeCanvas.drawText(style.sleepLaneLabel, layout.leftPad, topY - 4.dp.toPx(), headerPaint)
 
@@ -373,7 +422,16 @@ private fun DrawScope.drawSleepDurationLane(
         drawContext.canvas.nativeCanvas.drawText(hourLabel, 2.dp.toPx(), y + 3.dp.toPx(), axisPaint)
     }
 
-    drawSleepBars(series, selectedDayIndex, layout, bottomY, laneH, maxH, style.palette.sleepBar)
+    drawSleepBars(
+        series = series,
+        selectedDayIndex = selectedDayIndex,
+        layout = layout,
+        bottomY = bottomY,
+        laneH = laneH,
+        maxH = maxH,
+        barColor = style.palette.sleepBar,
+        barPath = style.buffers.reusablePath
+    )
     drawSleepTargetLine(series.sleepTargetHours, maxH, layout, bottomY, laneH, style)
 }
 
@@ -391,9 +449,9 @@ private fun DrawScope.drawSleepTargetLine(
         start = Offset(layout.leftPad, targetY),
         end = Offset(layout.leftPad + layout.plotW, targetY),
         strokeWidth = 1.2.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 5f), 0f)
+        pathEffect = style.buffers.targetDashEffect
     )
-    val targetPaint = createAxisLabelPaint(style.palette.sleepTargetLine, 9f)
+    val targetPaint = style.buffers.targetPaint
     val targetLabel = String.format(style.locale, style.sleepAxisHoursDecimalFmt, targetHours)
     val textW = targetPaint.measureText(targetLabel)
     val textH = targetPaint.descent() - targetPaint.ascent()
@@ -410,6 +468,7 @@ private fun DrawScope.drawSleepTargetLine(
     drawContext.canvas.nativeCanvas.drawText(targetLabel, labelX, baselineY, targetPaint)
 }
 
+@Suppress("LongParameterList")
 private fun DrawScope.drawSleepBars(
     series: MorningWellnessTrendSeries,
     selectedDayIndex: Int?,
@@ -417,7 +476,8 @@ private fun DrawScope.drawSleepBars(
     bottomY: Float,
     laneH: Float,
     maxH: Float,
-    barColor: Color
+    barColor: Color,
+    barPath: Path
 ) {
     val barW = (layout.slotW * 0.62f).coerceIn(4.dp.toPx(), 20.dp.toPx())
     val topRadiusPx = if (series.timeRange == WellnessTimeRange.WEEKS_4) 2.dp.toPx() else 3.dp.toPx()
@@ -428,18 +488,17 @@ private fun DrawScope.drawSleepBars(
         val barLeft = layout.centerX(idx) - barW * HALF
         val barTop = bottomY - barH
         val alpha = if (idx == selectedDayIndex) 1f else 0.86f
-        val path = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    rect = Rect(barLeft, barTop, barLeft + barW, bottomY),
-                    topLeft = CornerRadius(topRadiusPx, topRadiusPx),
-                    topRight = CornerRadius(topRadiusPx, topRadiusPx),
-                    bottomLeft = CornerRadius.Zero,
-                    bottomRight = CornerRadius.Zero
-                )
+        barPath.reset()
+        barPath.addRoundRect(
+            RoundRect(
+                rect = Rect(barLeft, barTop, barLeft + barW, bottomY),
+                topLeft = CornerRadius(topRadiusPx, topRadiusPx),
+                topRight = CornerRadius(topRadiusPx, topRadiusPx),
+                bottomLeft = CornerRadius.Zero,
+                bottomRight = CornerRadius.Zero
             )
-        }
-        drawPath(path = path, color = barColor.copy(alpha = alpha))
+        )
+        drawPath(path = barPath, color = barColor.copy(alpha = alpha))
     }
 }
 
@@ -452,8 +511,8 @@ private fun DrawScope.drawSubjectiveRatingsLane(
     style: WellnessCanvasStyle
 ) {
     val laneH = (bottomY - topY).coerceAtLeast(1f)
-    val axisPaint = createAxisLabelPaint(style.labelColor, 9.5f)
-    val headerPaint = createLaneHeaderPaint(style.labelColor)
+    val axisPaint = style.buffers.axisPaint
+    val headerPaint = style.buffers.laneHeaderPaint
 
     drawContext.canvas.nativeCanvas.drawText(style.ratingsLaneLabel, layout.leftPad, topY - 4.dp.toPx(), headerPaint)
 
@@ -473,7 +532,16 @@ private fun DrawScope.drawSubjectiveRatingsLane(
 
     val specs = buildActiveRatingSpecs(series.visibility, style.palette)
     for (spec in specs) {
-        drawRatingMetricSeries(series, spec, selectedDayIndex, layout, bottomY, laneH, style.surfaceColor)
+        drawRatingMetricSeries(
+            series = series,
+            spec = spec,
+            selectedDayIndex = selectedDayIndex,
+            layout = layout,
+            bottomY = bottomY,
+            laneH = laneH,
+            surfaceColor = style.surfaceColor,
+            reusablePath = style.buffers.reusablePath
+        )
     }
 }
 
@@ -492,6 +560,7 @@ private fun buildActiveRatingSpecs(
     }
 }
 
+@Suppress("LongParameterList")
 private fun DrawScope.drawRatingMetricSeries(
     series: MorningWellnessTrendSeries,
     spec: RatingSeriesRenderSpec,
@@ -499,7 +568,8 @@ private fun DrawScope.drawRatingMetricSeries(
     layout: WellnessPlotLayout,
     bottomY: Float,
     laneH: Float,
-    surfaceColor: Color
+    surfaceColor: Color,
+    reusablePath: Path
 ) {
     val indexedPoints = ArrayList<Pair<Int, Offset>>()
     series.days.forEachIndexed { idx, day ->
@@ -511,7 +581,7 @@ private fun DrawScope.drawRatingMetricSeries(
 
     val isCompact = series.timeRange == WellnessTimeRange.WEEKS_4
     val strokeW = if (isCompact) 1.8.dp.toPx() else 2.2.dp.toPx()
-    drawSmoothGappedPath(indexedPoints = indexedPoints, color = spec.color, strokeWidth = strokeW)
+    drawSmoothGappedPath(indexedPoints = indexedPoints, color = spec.color, strokeWidth = strokeW, path = reusablePath)
 
     val baseRadius = if (isCompact) 2.5.dp.toPx() else 3.4.dp.toPx()
     for ((idx, pt) in indexedPoints) {
@@ -520,16 +590,24 @@ private fun DrawScope.drawRatingMetricSeries(
         if (isSelected) {
             drawCircle(color = spec.color.copy(alpha = 0.28f), radius = r + 3.dp.toPx(), center = pt)
         }
-        drawRatingMarker(center = pt, radius = r, color = spec.color, surfaceColor = surfaceColor, shape = spec.shape)
+        drawRatingMarker(
+            center = pt,
+            radius = r,
+            color = spec.color,
+            surfaceColor = surfaceColor,
+            shape = spec.shape,
+            diamondPath = reusablePath
+        )
     }
 }
 
 private fun DrawScope.drawSmoothGappedPath(
     indexedPoints: List<Pair<Int, Offset>>,
     color: Color,
-    strokeWidth: Float
+    strokeWidth: Float,
+    path: Path
 ) {
-    val path = Path()
+    path.reset()
     var prevIdx = -2
     var prevPt: Offset? = null
     for ((idx, pt) in indexedPoints) {
@@ -555,7 +633,8 @@ private fun DrawScope.drawRatingMarker(
     radius: Float,
     color: Color,
     surfaceColor: Color,
-    shape: RatingMarkerShape
+    shape: RatingMarkerShape,
+    diamondPath: Path
 ) {
     when (shape) {
         RatingMarkerShape.SOLID_CIRCLE -> {
@@ -568,15 +647,14 @@ private fun DrawScope.drawRatingMarker(
         }
         RatingMarkerShape.DIAMOND -> {
             val d = radius * 1.15f
-            val diamond = Path().apply {
-                moveTo(center.x, center.y - d)
-                lineTo(center.x + d, center.y)
-                lineTo(center.x, center.y + d)
-                lineTo(center.x - d, center.y)
-                close()
-            }
-            drawPath(path = diamond, color = color)
-            drawPath(path = diamond, color = surfaceColor, style = Stroke(width = 0.8.dp.toPx()))
+            diamondPath.reset()
+            diamondPath.moveTo(center.x, center.y - d)
+            diamondPath.lineTo(center.x + d, center.y)
+            diamondPath.lineTo(center.x, center.y + d)
+            diamondPath.lineTo(center.x - d, center.y)
+            diamondPath.close()
+            drawPath(path = diamondPath, color = color)
+            drawPath(path = diamondPath, color = surfaceColor, style = Stroke(width = 0.8.dp.toPx()))
         }
     }
 }
@@ -589,7 +667,7 @@ private fun DrawScope.drawContextTagsLane(
     bottomY: Float,
     style: WellnessCanvasStyle
 ) {
-    val headerPaint = createLaneHeaderPaint(style.labelColor)
+    val headerPaint = style.buffers.laneHeaderPaint
     drawContext.canvas.nativeCanvas.drawText(style.tagsLaneLabel, layout.leftPad, topY - 4.dp.toPx(), headerPaint)
     drawLine(
         color = style.gridColor.copy(alpha = 0.45f),
@@ -620,13 +698,24 @@ private fun DrawScope.drawContextTagsLane(
                 rowTopToHeight = alcoholTop to alcoholH,
                 isCompact = isCompact,
                 isSelected = idx == selectedDayIndex,
-                palette = style.palette
+                palette = style.palette,
+                buffers = style.buffers
             )
         }
-        drawContextIcons(day, cx, layout.slotW, iconTop, iconBottom, isCompact, style.palette)
+        drawContextIcons(
+            day = day,
+            cx = cx,
+            slotW = layout.slotW,
+            rowTop = iconTop,
+            rowBottom = iconBottom,
+            isCompact = isCompact,
+            palette = style.palette,
+            reusablePath = style.buffers.reusablePath
+        )
     }
 }
 
+@Suppress("LongParameterList")
 private fun DrawScope.drawAlcoholIndicator(
     day: MorningWellnessDayPoint,
     cx: Float,
@@ -634,7 +723,8 @@ private fun DrawScope.drawAlcoholIndicator(
     rowTopToHeight: Pair<Float, Float>,
     isCompact: Boolean,
     isSelected: Boolean,
-    palette: TTColor.WellnessChartPalette
+    palette: TTColor.WellnessChartPalette,
+    buffers: WellnessDrawBuffers
 ) {
     val (rowTop, rowHeight) = rowTopToHeight
     val (bgColor, textColor) = when (day.alcoholIntensity) {
@@ -668,18 +758,15 @@ private fun DrawScope.drawAlcoholIndicator(
             cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
         )
         val label = day.alcoholBadgeLabel ?: return
-        val textPaint = Paint().apply {
-            isAntiAlias = true
-            color = textColor.toArgb()
-            textSize = (if (isSelected) 9.5f else 9f).sp.toPx()
-            isFakeBoldText = true
-            textAlign = Paint.Align.CENTER
-        }
+        val textPaint = buffers.alcoholPaint
+        textPaint.color = textColor.toArgb()
+        textPaint.textSize = if (isSelected) buffers.alcoholSelectedTextPx else buffers.alcoholNormalTextPx
         val baseline = pillTop + pillH * HALF - (textPaint.descent() + textPaint.ascent()) * HALF
         drawContext.canvas.nativeCanvas.drawText(label, cx, baseline, textPaint)
     }
 }
 
+@Suppress("LongParameterList")
 private fun DrawScope.drawContextIcons(
     day: MorningWellnessDayPoint,
     cx: Float,
@@ -687,7 +774,8 @@ private fun DrawScope.drawContextIcons(
     rowTop: Float,
     rowBottom: Float,
     isCompact: Boolean,
-    palette: TTColor.WellnessChartPalette
+    palette: TTColor.WellnessChartPalette,
+    reusablePath: Path
 ) {
     val activeTags = buildList {
         if (day.hasSick) add(TAG_KIND_SICK to palette.tagSick)
@@ -706,7 +794,13 @@ private fun DrawScope.drawContextIcons(
         val spacing = (glyphSize + 2.dp.toPx()).coerceAtMost(slotW / activeTags.size)
         val startX = cx - (activeTags.size - 1) * spacing * HALF
         activeTags.forEachIndexed { idx, (kind, color) ->
-            drawTagGlyph(kind = kind, center = Offset(startX + idx * spacing, midY), size = glyphSize, color = color)
+            drawTagGlyph(
+                kind = kind,
+                center = Offset(startX + idx * spacing, midY),
+                size = glyphSize,
+                color = color,
+                travelPath = reusablePath
+            )
         }
     }
 }
@@ -741,7 +835,7 @@ private fun DrawScope.drawCompactTagDots(
     }
 }
 
-private fun DrawScope.drawTagGlyph(kind: Int, center: Offset, size: Float, color: Color) {
+private fun DrawScope.drawTagGlyph(kind: Int, center: Offset, size: Float, color: Color, travelPath: Path) {
     val r = size * HALF
     when (kind) {
         TAG_KIND_SICK -> {
@@ -769,14 +863,13 @@ private fun DrawScope.drawTagGlyph(kind: Int, center: Offset, size: Float, color
             )
         }
         TAG_KIND_TRAVEL -> {
-            val path = Path().apply {
-                moveTo(center.x + r, center.y)
-                lineTo(center.x - r, center.y - r * 0.85f)
-                lineTo(center.x - r * 0.35f, center.y)
-                lineTo(center.x - r, center.y + r * 0.85f)
-                close()
-            }
-            drawPath(path = path, color = color)
+            travelPath.reset()
+            travelPath.moveTo(center.x + r, center.y)
+            travelPath.lineTo(center.x - r, center.y - r * 0.85f)
+            travelPath.lineTo(center.x - r * 0.35f, center.y)
+            travelPath.lineTo(center.x - r, center.y + r * 0.85f)
+            travelPath.close()
+            drawPath(path = travelPath, color = color)
         }
         else -> {
             val barW = (size * 0.28f).coerceAtLeast(1.4.dp.toPx())
@@ -807,8 +900,8 @@ private fun DrawScope.drawSharedCalendarXAxis(
     style: WellnessCanvasStyle
 ) {
     val tickIndices = MorningWellnessTrendProjector.resolveXAxisTickIndices(series.timeRange, series.days.size)
-    val axisPaint = createAxisLabelPaint(style.labelColor, 9.5f)
-    val formatter = DateTimeFormatter.ofPattern("d MMM", style.locale)
+    val axisPaint = style.buffers.axisPaint
+    val formatter = style.buffers.xAxisDateFormatter
     val baselineY = axisTopY + 15.dp.toPx()
 
     for (idx in tickIndices) {
@@ -828,17 +921,4 @@ private fun buildSleepAxisTicks(maxHours: Int): List<Int> = buildList {
         h += SLEEP_TICK_STEP
     }
     if (lastOrNull() != maxHours) add(maxHours)
-}
-
-private fun DrawScope.createAxisLabelPaint(color: Color, sizeSp: Float): Paint = Paint().apply {
-    isAntiAlias = true
-    this.color = color.toArgb()
-    textSize = sizeSp.sp.toPx()
-}
-
-private fun DrawScope.createLaneHeaderPaint(color: Color): Paint = Paint().apply {
-    isAntiAlias = true
-    this.color = color.toArgb()
-    textSize = 9.5f.sp.toPx()
-    isFakeBoldText = true
 }

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import org.junit.Assert.assertEquals
@@ -74,6 +76,7 @@ class MorningWellnessTrendProjectorTest {
     )
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `buildSeries generates exact 7d, 14d, and 28d calendar slots with sparse gaps (TST-HRV-056_2, TST-HRV-056_3)`() {
         val entries = listOf(
             pureWellnessEntry(id = 1L, date = endDate.minusDays(5), sleepMin = 420, energy = 3),
@@ -99,6 +102,7 @@ class MorningWellnessTrendProjectorTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `pure wellness entries without HRV sensor fields are projected and detected (TST-HRV-056_3)`() {
         val entry = pureWellnessEntry(
             id = 10L,
@@ -130,6 +134,7 @@ class MorningWellnessTrendProjectorTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `settings visibility filters disabled lanes and metrics out cleanly (TST-HRV-056_3)`() {
         val entry = pureWellnessEntry(
             date = endDate,
@@ -167,6 +172,7 @@ class MorningWellnessTrendProjectorTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `daily deduplication prefers primary wellness entry over HRV-only stub on same day (TST-HRV-056_3)`() {
         val hrvOnlyPrimary = HrvReadinessEntry(
             id = 1L,
@@ -202,6 +208,7 @@ class MorningWellnessTrendProjectorTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `alcohol portion counts 1 to 4+ and legacy Alcohol map to mild, moderate, high tiers (TST-HRV-056_4)`() {
         val entries = listOf(
             pureWellnessEntry(id = 1L, date = endDate.minusDays(4), contextTags = "Alcohol"),
@@ -245,6 +252,7 @@ class MorningWellnessTrendProjectorTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `slot hit-testing, X-axis ticks, and dynamic sleep Y-axis ceiling behave cleanly (TST-HRV-056_2, TST-HRV-056_4)`() {
         assertEquals(0, MorningWellnessTrendProjector.findSlotIndexForX(touchX = 0f, leftPad = 40f, plotWidth = 280f, dayCount = 7))
         assertEquals(0, MorningWellnessTrendProjector.findSlotIndexForX(touchX = 45f, leftPad = 40f, plotWidth = 280f, dayCount = 7))
@@ -262,6 +270,7 @@ class MorningWellnessTrendProjectorTest {
     }
 
     @Test
+    @Tst("TST-HRV-056.1")
     fun `muscleFeel projects upward-is-better with legacy soreness inversion (TST-HRV-056_3, TST-HRV-056_4)`() {
         // ATT-10009 Criterion 2 & 3: muscle_soreness_1_5 = 1 (no soreness) -> muscleFeel1To5 = 5 (top),
         // muscle_soreness_1_5 = 5 (severe soreness) -> muscleFeel1To5 = 1 (bottom).
@@ -297,7 +306,7 @@ class MorningWellnessTrendProjectorTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-060.4")
+    @Tst("TST-HRV-056.1", "TST-HRV-060.4")
     fun `structured Injured tag projects hasInjured and hasAnyContextTag including Injured-only days (TST-HRV-060_4)`() {
         val injuredOnly = pureWellnessEntry(
             id = 201L,

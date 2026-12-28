@@ -18,11 +18,30 @@
 
 package com.atrainingtracker.banalservice.devices;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode;
+
 /**
  * Created by rainer on 29.01.18.
  */
 
 public class BikePowerSensorsHelper {
+
+    /**
+     * Package-scoped local broadcast dispatched when a BLE power meter's per-device pedal power
+     * balance scaling mode changes in persistence (`REQ-CON-084.3`).
+     */
+    public static final String ACTION_POWER_BALANCE_SCALE_CHANGED =
+            "com.atrainingtracker.banalservice.POWER_BALANCE_SCALE_CHANGED";
+
+    /**
+     * Integer extra carrying [BlePowerBalanceScaleMode.storageCode] on
+     * {@link #ACTION_POWER_BALANCE_SCALE_CHANGED}.
+     */
+    public static final String EXTRA_POWER_BALANCE_SCALE_MODE =
+            "com.atrainingtracker.banalservice.POWER_BALANCE_SCALE_MODE";
 
     private static final int POWER_BALANCE = 1;
     private static final int WHEEL_REVOLUTION_DATA = 1 << 1;
@@ -41,6 +60,8 @@ public class BikePowerSensorsHelper {
     private static final int OFFSET_COMPENSATION = 1 << 13;
     private static final int CRANK_LENGTH_ADJUSTMENT = 1 << 14;
     private static final int ENHANCED_OFFSET_COMPENSATION = 1 << 15;
+    private static final int POWER_BALANCE_SCALE_SHIFT = 16;
+    private static final int POWER_BALANCE_SCALE_MASK = 3 << POWER_BALANCE_SCALE_SHIFT;
 
     private static boolean isSensorSupported(int sensorFlags, int mask) {
         return (sensorFlags & mask) != 0;
@@ -176,5 +197,25 @@ public class BikePowerSensorsHelper {
 
     public static int addEnhancedOffsetCompensationFlag(int sensorFlags) {
         return addSensorFlags(sensorFlags, ENHANCED_OFFSET_COMPENSATION);
+    }
+
+    /**
+     * Decodes the persisted per-device BLE pedal power balance scaling mode from bits `16..17`
+     * without disturbing hardware capability bits `0..15` (`REQ-CON-084.2`).
+     */
+    @NonNull
+    public static BlePowerBalanceScaleMode getPowerBalanceScaleMode(int sensorFlags) {
+        int code = (sensorFlags & POWER_BALANCE_SCALE_MASK) >>> POWER_BALANCE_SCALE_SHIFT;
+        return BlePowerBalanceScaleMode.fromStorageCode(code);
+    }
+
+    /**
+     * Returns [sensorFlags] with bits `16..17` updated to [mode] while preserving all other bits
+     * (including hardware capability bits `0..15` such as `ATT-6077` bits `13..15`) (`REQ-CON-084.2`).
+     */
+    public static int withPowerBalanceScaleMode(int sensorFlags, @Nullable BlePowerBalanceScaleMode mode) {
+        BlePowerBalanceScaleMode resolved = (mode != null) ? mode : BlePowerBalanceScaleMode.AUTO;
+        int cleared = sensorFlags & ~POWER_BALANCE_SCALE_MASK;
+        return cleared | ((resolved.getStorageCode() << POWER_BALANCE_SCALE_SHIFT) & POWER_BALANCE_SCALE_MASK);
     }
 }

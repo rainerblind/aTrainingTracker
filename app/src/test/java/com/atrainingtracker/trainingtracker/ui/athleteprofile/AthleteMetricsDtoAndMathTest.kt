@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.testutil.MockCursorFactory
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
@@ -40,6 +42,7 @@ import java.util.Locale
 class AthleteMetricsDtoAndMathTest {
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `fromCursor and fromCursorBatch map columns symmetrically without closing cursor`() {
         val columns = listOf(
             AthleteMetricsDbHelper.C_ID,
@@ -73,6 +76,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `ZoneSnapshotEntry fromCursor and fromCursorBatch map columns symmetrically without closing cursor`() {
         val columns = listOf(
             AthleteMetricsDbHelper.C_ID,
@@ -106,6 +110,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `ZoneSnapshotEntry validates monotonic boundaries and counts`() {
         // Valid HR_RUN (4 boundaries, strictly ascending)
         val validHr = ZoneSnapshotEntry(1L, 1000L, SettingsDataStore.ZoneType.HR_RUN, listOf(120, 140, 160, 175))
@@ -139,6 +144,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `AthleteMetricType validates canonical bounds`() {
         assertTrue(AthleteMetricType.WEIGHT_KG.isValidMetricValue(30.0))
         assertTrue(AthleteMetricType.WEIGHT_KG.isValidMetricValue(72.5))
@@ -172,6 +178,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `computeDerivedPowerToWeightSeries pairs active FTP and Weight chronologically and formats to 2 decimals`() {
         val t1 = 1_700_000_000_000L
         val t2 = t1 + 86_400_000L
@@ -207,6 +214,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `filterAndConvertSeries filters by MetricsTimeRange and converts weight for Imperial units`() {
         val dayMs = 86_400_000L
         val nowMs = 1_760_000_000_000L
@@ -270,6 +278,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `format functions use default locale and support German comma and US dot (REQ-UI-495_2, TST-UI-495_2)`() {
         // Test German comma formatting
         assertEquals("80,0", AthleteMetricsPlotMath.formatWeightValue(80.0, isImperial = false, locale = Locale.GERMANY))
@@ -299,6 +308,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `computePmcYAxisScale produces clean rounded ticks including single explicit zero across ranges (TST-UI-2791_1)`() {
         // 1. Pixel 10 zero-CTL / negative-TSB spanning range (-21..+25) -> clean multiples with single 0
         val pixelScale = AthleteMetricsPlotMath.computePmcYAxisScale(-21f, 25f)
@@ -338,6 +348,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `computePmcYAxisScale synchronizes yMin and yMax with tick bounds for narrow ranges (TST-UI-2791_1)`() {
         val narrowCases = listOf(
             Triple(0f, 2.86f, true),
@@ -366,6 +377,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `computePmcZeroBaselineY clamps CTL area baseline to zeroY or plot bounds (TST-UI-2791_1)`() {
         val topPad = 12f
         val plotH = 160f
@@ -386,6 +398,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `computeAcwrPlotY and computePmcYAxisScale with chronicLoad28d obey bounds and ticks (TST-UI-2814_1)`() {
         assertEquals(listOf(0.8f, 1.3f, 1.5f, 2.0f), AthleteMetricsPlotMath.ACWR_CHART_Y_TICKS)
 
@@ -430,6 +443,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    @Tst("TST-UI-354.1")
     fun `sport-specific AthleteMetricType bounds and unknown token batch skip (TST-SET-135_1)`() {
         assertTrue(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(80.0))
         assertTrue(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(240.0))
@@ -475,7 +489,7 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    @Tst("TST-UI-354.1", "TST-UI-2825.2")
     fun `formatters and derived math safely guard NaN and Infinity without throwing (TST-UI-2825_2)`() {
         val nonFinite = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
         for (v in nonFinite) {
@@ -497,5 +511,31 @@ class AthleteMetricsDtoAndMathTest {
             )
         )
         assertTrue(series.isEmpty())
+    }
+
+    @Test
+    @Tst("TST-UI-2826.2")
+    fun `cached formatShortDate and formatMediumDate react to locale and default timezone changes`() {
+        // 2026-06-15T02:00:00Z -> June 15 in UTC vs June 14 in Pacific/Honolulu (UTC-10)
+        val tsMs = 1_781_488_800_000L
+        val originalTz = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            val shortUtcUs = AthleteMetricsPlotMath.formatShortDate(tsMs, Locale.US)
+            val shortUtcDe = AthleteMetricsPlotMath.formatShortDate(tsMs, Locale.GERMANY)
+            val medUtcUs = AthleteMetricsPlotMath.formatMediumDate(tsMs, Locale.US)
+            assertTrue("Expected June 15 in UTC US short date: $shortUtcUs", shortUtcUs.contains("15"))
+            assertTrue("Expected June 15 in UTC DE short date: $shortUtcDe", shortUtcDe.contains("15"))
+            assertTrue("Expected June 15 in UTC US medium date: $medUtcUs", medUtcUs.contains("15"))
+            assertTrue("Locale US vs DE must format differently: $shortUtcUs vs $shortUtcDe", shortUtcUs != shortUtcDe)
+
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Honolulu"))
+            val shortHstUs = AthleteMetricsPlotMath.formatShortDate(tsMs, Locale.US)
+            val medHstUs = AthleteMetricsPlotMath.formatMediumDate(tsMs, Locale.US)
+            assertTrue("Expected June 14 in HST US short date: $shortHstUs", shortHstUs.contains("14"))
+            assertTrue("Expected June 14 in HST US medium date: $medHstUs", medHstUs.contains("14"))
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+        }
     }
 }

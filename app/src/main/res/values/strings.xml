@@ -345,6 +345,11 @@
     <string name="bike_power__pedal_smoothness">&#8226; Pedal Smoothness</string>
     <string name="bike_power__torque_effectiveness">&#8226; Torque Effectiveness</string>
     <string name="bike_power__torque_data">&#8226; Torque</string>
+    <string name="bike_power__balance_scale_title">Pedal power balance scaling</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto uses 0.5% (BLE standard) and 1% for known legacy sensors such as Team Zwatt / Sensitivus.</string>
+    <string name="bike_power__balance_scale_auto">Auto</string>
+    <string name="bike_power__balance_scale_half_percent" formatted="false">0.5%</string>
+    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
 
     <!-- Manifest -->
     <string name="app_name" translatable="false">a Training Tracker</string>

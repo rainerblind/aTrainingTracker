@@ -23,6 +23,7 @@ import android.content.SharedPreferences
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
@@ -86,20 +87,26 @@ internal fun WorkoutData.toFinishedSyncKey(
         cardioHr200End = cpd?.hr200End,
         cardioR2End = cpd?.r2End,
         cardioRmseEnd = cpd?.rmseEnd,
-        hrAvg = rows.findExtremaAvg(R.drawable.ic_heart_rate, "HR", hrShortLabel),
-        powerAvg = rows.findExtremaAvg(R.drawable.ic_power, "Power", powerShortLabel)
+        hrAvg = rows.findExtremaAvg(SensorType.HR, R.drawable.ic_heart_rate, "HR", hrShortLabel),
+        powerAvg = rows.findExtremaAvg(SensorType.POWER, R.drawable.ic_power, "Power", powerShortLabel)
     )
 }
 
 private fun List<ExtremaDataRow>.findExtremaAvg(
+    expectedSensorType: SensorType,
     iconResId: Int,
     canonicalFallbackLabel: String,
     localizedLabel: String?
-): String? = firstOrNull { row ->
-    row.iconResId == iconResId ||
-        row.sensorLabel.equals(canonicalFallbackLabel, ignoreCase = true) ||
-        (!localizedLabel.isNullOrEmpty() && row.sensorLabel == localizedLabel)
-}?.avgValue
+): String? {
+    firstOrNull { it.sensorType == expectedSensorType }?.let { return it.avgValue }
+    return firstOrNull { row ->
+        row.sensorType == null && (
+            row.iconResId == iconResId ||
+                row.sensorLabel.equals(canonicalFallbackLabel, ignoreCase = true) ||
+                (!localizedLabel.isNullOrEmpty() && row.sensorLabel == localizedLabel)
+            )
+    }?.avgValue
+}
 
 internal data class FinishedWorkoutSyncKey(
     val id: Long,

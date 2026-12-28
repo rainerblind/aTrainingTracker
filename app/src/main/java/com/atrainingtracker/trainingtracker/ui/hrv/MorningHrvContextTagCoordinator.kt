@@ -229,7 +229,8 @@ internal class MorningHrvContextTagCoordinator(
      * Loads persisted context tags and structured `Injured`/`Sick` details directly from an
      * existing [entry] (disabling prior-day carry-over for this edit session).
      */
-    fun loadExistingEntryContextTags(entry: HrvReadinessEntry) {
+    @androidx.annotation.VisibleForTesting
+    internal fun loadExistingEntryContextTags(entry: HrvReadinessEntry) {
         val snapshot = parsePersistedContextTags(entry.contextTags)
 
         synchronized(lock) {

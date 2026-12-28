@@ -1,7 +1,7 @@
 # Software Architecture: aTrainingTracker (ASPICE 4.0 SWE.2)
 
 **Document ID**: `DOC-ARC-MAIN`  
-**Version**: 1.0.134  
+**Version**: 1.0.135  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -559,3 +559,4 @@ In accordance with **ASPICE SUP.8 (Configuration and Release Management)**, **SW
 | `1.0.132` | 2026-12-24 | Lane 3 Author (`ATT-10926`, `--as agent1`) | `ATT-10926` | Registered pure-Kotlin `RadarPresenceEnvelopeSession` (`ui/tracking/radar/`) in §2 (`Tracking & Live Sensor Cockpit`) for draw-phase `~2.5 s` radar vehicle presence fade-in/out (`0.25f -> 1.0f`, `TTC`/proximity compression down to `200 ms`, frozen fade-out past `500 ms` hold, same-ID & spatial new-ID ghost absorption, smooth `0.45f -> 0.0f` standstill-resume decay, zero-idle `withFrameNanos`, and strict UI-only isolation; `REQ-TRK-112`, `Rule 8.7`, `Rule 8.8`). |
 | `1.0.133` | 2026-12-26 | Lane 3 Author (`ATT-10238`, `--as agent1`) | `ATT-10238` | Decomposed `TelemetryMetricGraph` (`1,882 -> 725` LoC) by registering `MetricChartSpec` (polymorphic 16-metric `MetricChartSpecRegistry`), `TelemetryMetricGraphState`, `TelemetryMetricGraphRenderer`, and `TelemetryMarginalZoneRenderer` (`ui/map/`) in §2 (`UI Components & Design System`), unifying portrait/landscape marginal zone bar rendering, burning down all `146` chart Detekt baseline entries to `0`, and preserving `ATT-10831` canonical `Z1..Z6` palette parity and `REQ-UI-2803.2` zero-rebuild 60-Hz scrubbing (`REQ-UI-2821`, `Rule 8.8`). |
 | `1.0.134` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Documented modularized `tools/_jira/` (`13` facade-bound modules behind `tools/jira_util.py`) and stdlib-only `tools/_governance/` (`13` modules behind `tools/verify_requirement_governance.py`) internal tooling packages in §1.2 with `<= 1,500` LoC per submodule, zero silent `except: pass`, and `auto_gate.py` control-plane escalation parity (`REQ-PRO-188`, `Rule 8.8`). |
+| `1.0.135` | 2026-12-27 | Lane 2 Author (`ATT-10267`, `--as agent1`) | `ATT-10267` | Relocated `AthleteMetricsRepository` from `ui/athleteprofile/` to `repositories/` (`§2.5`), ratcheted `BASELINE_ALLOWED_UI_DB_CALLERS` (`17 -> 16`), and decomposed `ui/athleteprofile` & `ui/hrv` monoliths below `1,500` LoC (`REQ-UI-2826`, `Rule 8.8`). |

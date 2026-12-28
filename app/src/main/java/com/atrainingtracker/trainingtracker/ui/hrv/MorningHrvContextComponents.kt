@@ -398,6 +398,8 @@ private fun MorningSleepInputBlock(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+private const val RATING_SCALE_MAX = 5
+
 @Composable
 private fun MorningRatingSegmentedRow(
     label: String,
@@ -421,12 +423,12 @@ private fun MorningRatingSegmentedRow(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
         ) {
-            (1..5).forEachIndexed { index, score ->
+            (1..RATING_SCALE_MAX).forEachIndexed { index, score ->
                 val isSelected = selectedScore == score
                 SegmentedButton(
                     selected = isSelected,
                     onClick = { onScoreSelected(score) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 5),
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = RATING_SCALE_MAX),
                     icon = {},
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     modifier = Modifier

@@ -18,6 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
@@ -182,6 +186,7 @@ class AthleteProfileTabFlowIsolationTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testNonPmcChipToggles_triggerZeroPmcRecomputations_andHrMaxFlowUpdatesReactively_tstUi2803_3() =
         runTest(testDispatcher) {
             mockkStatic(PowerPhysiologyCalculator::class)
@@ -276,6 +281,7 @@ class AthleteProfileTabFlowIsolationTest {
         }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testLthrAndSportHrMaxEntries_reactivelyRecomputePmc_whileWeightRemainsIsolated_tstSet135_3() =
         runTest(testDispatcher) {
             val now = System.currentTimeMillis()
@@ -349,6 +355,7 @@ class AthleteProfileTabFlowIsolationTest {
         }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testResolveWorkoutThresholdsInMemory_enforcesHistoricalPrecedenceAndRunFtpExclusion_tstSet135_3() {
         val tOct1 = 1_700_000_000_000L
         val tOct15 = 1_701_200_000_000L
@@ -397,6 +404,7 @@ class AthleteProfileTabFlowIsolationTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testAthleteProfileContent_pmcTimeRangeClickInvokesCallbackOnceWithoutDoubleMutation_tstUi2803_3() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val range3mLabel = context.getString(R.string.athlete_profile_range_3m)
@@ -449,7 +457,7 @@ class AthleteProfileTabFlowIsolationTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.1")
+    @Tst("TST-UI-2825.1")
     fun testAnalyticsFlows_executeOnDefaultDispatcher_andReactiveUnitsUpdateBodyUiState_tstUi2825_1() =
         runTest(testDispatcher) {
             val realApp = ApplicationProvider.getApplicationContext<Application>()
@@ -519,7 +527,7 @@ class AthleteProfileTabFlowIsolationTest {
         }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.1")
+    @Tst("TST-UI-2825.1")
     fun testAthleteProfileScreen_wiresIsolatedPmcRangeCallback_withoutMutatingBodyOrCardio_tstUi2825_1() =
         runTest(testDispatcher) {
             val context = ApplicationProvider.getApplicationContext<Context>()

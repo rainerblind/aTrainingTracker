@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -96,7 +98,8 @@ fun resolveFitnessHubTabs(
 }
 
 /**
- * Pure helper resolving which [PlotMetricType] pills are visible in [AthleteProfileScreen] (`REQ-UI-403`, `REQ-SET-136.4`).
+ * Pure helper resolving which [PlotMetricType] pills are visible in [AthleteProfileScreen]
+ * (`REQ-UI-403`, `REQ-SET-136.4`).
  * Ordered to match the cohesive physiological summary-card layout: Body/HR (`WEIGHT`, `HR_REST`),
  * then Power (`FTP`, `POWER_TO_WEIGHT`, and conditional `CP`, `W_PRIME`).
  */
@@ -173,8 +176,12 @@ internal fun resolveWorkoutThresholdsInMemory(
     }
     val hrRest = resolveEffectiveMetricAtInMemory(entries, AthleteMetricType.HR_REST_BPM, timestampMs)
     val hrMax = when (sportType) {
-        BSportType.RUN -> resolveEffectiveMetricAtInMemory(entries, AthleteMetricType.HR_MAX_RUN_BPM, timestampMs) ?: fallbackHrMaxBpm
-        BSportType.BIKE -> resolveEffectiveMetricAtInMemory(entries, AthleteMetricType.HR_MAX_BIKE_BPM, timestampMs) ?: fallbackHrMaxBpm
+        BSportType.RUN -> resolveEffectiveMetricAtInMemory(
+            entries, AthleteMetricType.HR_MAX_RUN_BPM, timestampMs
+        ) ?: fallbackHrMaxBpm
+        BSportType.BIKE -> resolveEffectiveMetricAtInMemory(
+            entries, AthleteMetricType.HR_MAX_BIKE_BPM, timestampMs
+        ) ?: fallbackHrMaxBpm
         else -> listOfNotNull(
             resolveEffectiveMetricAtInMemory(entries, AthleteMetricType.HR_MAX_RUN_BPM, timestampMs),
             resolveEffectiveMetricAtInMemory(entries, AthleteMetricType.HR_MAX_BIKE_BPM, timestampMs)
@@ -217,12 +224,10 @@ fun resolveVisibleHistoryFilterMetrics(enableCriticalPowerModel: Boolean): List<
 fun resolveEffectiveHistoryFilter(
     selected: AthleteMetricType?,
     enableCriticalPowerModel: Boolean
-): AthleteMetricType? =
-    if (!enableCriticalPowerModel && (selected == AthleteMetricType.CP_WATTS || selected == AthleteMetricType.W_PRIME_KJ)) {
-        null
-    } else {
-        selected
-    }
+): AthleteMetricType? {
+    val isCpMetric = selected == AthleteMetricType.CP_WATTS || selected == AthleteMetricType.W_PRIME_KJ
+    return if (!enableCriticalPowerModel && isCpMetric) null else selected
+}
 
 /**
  * Immutable UI state for [AthleteProfileScreen] (`REQ-UI-391.5`, `REQ-UI-401.3`, `REQ-UI-403`).
@@ -249,14 +254,17 @@ data class AthleteProfileUiState(
     val historyFilterMetric: AthleteMetricType? = null,
     val filteredHistory: List<AthleteMetricEntry> = emptyList(),
     val isImperial: Boolean = false,
-    val enablePmcModel: Boolean = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_PMC_MODEL,
-    val enableCriticalPowerModel: Boolean = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL,
-    val enableCardioPowerDynamics: Boolean = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS,
+    val enablePmcModel: Boolean =
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_PMC_MODEL,
+    val enableCriticalPowerModel: Boolean =
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL,
+    val enableCardioPowerDynamics: Boolean =
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS,
     val selectedCardioTrendMetric: CardioTrendMetric = CardioTrendMetric.HR_200W,
     val selectedCardioTimeRange: MetricsTimeRange = MetricsTimeRange.ALL,
     val cardioTrendPoints: List<CardioPlotPoint> = emptyList(),
     val cardioTrendRollingPoints: List<CardioPlotPoint> = emptyList(),
-    val cardioTrendYDomain: Pair<Double, Double> = 110.0 to 170.0,
+    val cardioTrendYDomain: Pair<Double, Double> = DEFAULT_CARDIO_Y_DOMAIN,
     val hrvReadinessEntries: List<HrvReadinessEntry> = emptyList(),
     val hrvTrendSeries: HrvTrendSeries? = null,
     val selectedHrvPosture: HrvPosture = HrvPosture.SUPINE,
@@ -374,8 +382,11 @@ data class AthleteCardioTabUiState(
     val selectedCardioTimeRange: MetricsTimeRange = MetricsTimeRange.ALL,
     val cardioTrendPoints: List<CardioPlotPoint> = emptyList(),
     val cardioTrendRollingPoints: List<CardioPlotPoint> = emptyList(),
-    val cardioTrendYDomain: Pair<Double, Double> = 110.0 to 170.0
+    val cardioTrendYDomain: Pair<Double, Double> = DEFAULT_CARDIO_Y_DOMAIN
 )
+
+private val DEFAULT_CARDIO_Y_DOMAIN: Pair<Double, Double> = 110.0 to 170.0
+private const val CARDIO_TREND_MIN_R2 = 0.50
 
 /**
  * Isolated UI state for the Fitness & Physiology Interactive MMP Curve Card (`REQ-SET-138`, `REQ-UI-2803.3`).
@@ -416,7 +427,8 @@ data class AthleteHubTabStructureState(
 )
 
 /**
- * ViewModel driving [AthleteProfileScreen] (`REQ-UI-391.5`, `REQ-UI-399.1`, `REQ-UI-401.3`, `REQ-UI-403`, `REQ-REV-011`, `REQ-UI-2803.3`, `REQ-SET-138`, `REQ-HRV-056`, `REQ-UI-2825.1`).
+ * ViewModel driving [AthleteProfileScreen] (`REQ-UI-391.5`, `REQ-UI-399.1`, `REQ-UI-401.3`,
+ * `REQ-UI-403`, `REQ-REV-011`, `REQ-UI-2803.3`, `REQ-SET-138`, `REQ-HRV-056`, `REQ-UI-2825.1`).
  *
  * Exposes 6 independent tab-specific [StateFlow]s ([bodyUiState], [pmcUiState], [hrvUiState],
  * [cardioUiState], [mmpUiState], [wellnessUiState]) plus lightweight [hubTabStructureState],
@@ -654,7 +666,8 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         morningCheckEditConfigFlow
     ) { hrvEntries, filter, dailyLoads, editConfig ->
         val (defaultPosture, availablePostures) = HrvReadinessTrendMath.resolveAvailablePostures(hrvEntries)
-        val postureToUse = if (filter.selectedPosture != null && (availablePostures.isEmpty() || availablePostures.contains(filter.selectedPosture))) {
+        val postureAvailable = availablePostures.isEmpty() || availablePostures.contains(filter.selectedPosture)
+        val postureToUse = if (filter.selectedPosture != null && postureAvailable) {
             filter.selectedPosture
         } else {
             defaultPosture
@@ -708,10 +721,14 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             val allRollingPts = CardioPowerTrendsPlotMath.computeRollingTrend(allPts, windowDays = 30)
             val filteredPts = CardioPowerTrendsPlotMath.filterPointsByTimeRange(allPts, cardioRange, nowMs)
             val rollingPts = CardioPowerTrendsPlotMath.filterPointsByTimeRange(allRollingPts, cardioRange, nowMs)
-            val yDomain = CardioPowerTrendsPlotMath.computeOutlierResilientDomain(filteredPts.map { it.value }, cardioMetric)
+            val yDomain = CardioPowerTrendsPlotMath.computeOutlierResilientDomain(
+                filteredPts.map { it.value },
+                cardioMetric
+            )
             Triple(filteredPts, rollingPts, yDomain)
         } else {
-            Triple(emptyList(), emptyList(), CardioPowerTrendsPlotMath.computeOutlierResilientDomain(emptyList(), cardioMetric))
+            val emptyDomain = CardioPowerTrendsPlotMath.computeOutlierResilientDomain(emptyList(), cardioMetric)
+            Triple(emptyList(), emptyList(), emptyDomain)
         }
         AthleteCardioTabUiState(
             enableCardioPowerDynamics = enableCardio,
@@ -728,7 +745,10 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             initialValue = AthleteCardioTabUiState()
         )
 
-    /** Isolated MMP Curve state flow (`REQ-SET-138`, `REQ-SET-140`, `REQ-UI-2803.3`) — switching windows or density toggles triggers zero PMC recomputation. */
+    /**
+     * Isolated MMP Curve state flow (`REQ-SET-138`, `REQ-SET-140`, `REQ-UI-2803.3`) — switching
+     * windows or density toggles triggers zero PMC recomputation.
+     */
     val mmpUiState: StateFlow<AthleteMmpUiState> = combine(
         _selectedMmpTimeWindow,
         _mmpBenchmarksByWindow,
@@ -869,7 +889,9 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             // Tracks post-finish analytics/backfill fields (rpe, tss, normalizedPowerWatts, polarSyncPending,
             // cardioPowerDynamics scalars, HR/POWER AVG extrema) in addition to core workout identity/totals.
             val hrShortLabel = runCatching { SensorType.HR.getShortName(getApplication<Application>()) }.getOrNull()
-            val powerShortLabel = runCatching { SensorType.POWER.getShortName(getApplication<Application>()) }.getOrNull()
+            val powerShortLabel = runCatching {
+                SensorType.POWER.getShortName(getApplication<Application>())
+            }.getOrNull()
             workoutRepository.allWorkouts
                 .map { workouts ->
                     workouts.filter { it.finished }.map { workout ->
@@ -921,7 +943,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         if (enableCardioPowerDynamics) {
             skippedCardioQuery = false
             _cardioTrendSamples.value = runCatchingNonCancellation(emptyList()) {
-                workoutRepository.getCardioPowerDynamicsFitnessTrendSamples(0.50)
+                workoutRepository.getCardioPowerDynamicsFitnessTrendSamples(CARDIO_TREND_MIN_R2)
             }
         } else {
             skippedCardioQuery = true
@@ -989,11 +1011,8 @@ class AthleteProfileViewModel @JvmOverloads constructor(
                 .filter { it.rmssdMs != null && it.lnRmssd != null }
                 .map { it.id }
                 .toHashSet()
-            val entries = try {
-                hrvReadinessRepo.getAllEntries()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
+            val entries = runCatching { hrvReadinessRepo.getAllEntries() }.getOrElse { e ->
+                if (e is CancellationException) throw e
                 runCatching { android.util.Log.w("AthleteProfileVM", "Local HRV reload failed: ${e.message}") }
                 return@withLock
             }
@@ -1026,15 +1045,14 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             com.atrainingtracker.trainingtracker.TrainingApplication.isHealthConnectHrvImportEnabled()
         }
         if (!enabled) return
-        try {
+        runCatching {
             com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter.importRecentHrv(
                 context = getApplication(),
                 daysBack = 14,
                 repository = hrvReadinessRepo
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
             runCatching {
                 android.util.Log.w("AthleteProfileVM", "Background Health Connect HRV refresh failed: ${e.message}")
             }
