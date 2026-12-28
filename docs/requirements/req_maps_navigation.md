@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-REQ-MAPS`  
 **Version**: 1.0.85  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Reviewed (delta since d05af810)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
+**Working-Tip-State**: Clean  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  

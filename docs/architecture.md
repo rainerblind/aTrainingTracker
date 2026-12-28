@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-ARC-MAIN`  
 **Version**: 1.0.135  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Reviewed (delta since d05af810)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
+**Working-Tip-State**: Clean  
 
 This document establishes the comprehensive software architectural design and component interfaces of **aTrainingTracker**, fulfilling the **Automotive SPICE (ASPICE v4.0) SWE.2** standard across Base Practices `BP1` through `BP5`.
 

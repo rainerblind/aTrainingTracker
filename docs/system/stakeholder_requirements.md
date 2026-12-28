@@ -9,7 +9,7 @@
 **Author**: Antigravity Autonomous Engineering Pair (`ATT-9521`)  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
 **Working-Tip-State**: Clean  
 
 ---

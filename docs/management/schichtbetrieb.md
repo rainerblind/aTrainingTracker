@@ -6,8 +6,8 @@
 **Target Release**: `V5.0.0` | **Version**: 1.2.0  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Reviewed (delta since d05af810)  
+**Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
+**Working-Tip-State**: Clean  
 **Governing Rules & Skills**: [`.agents/rules/aspice_governance.md`](../.agents/rules/aspice_governance.md) (`Rule 2`, `Rule 7`, `Rule 9`), [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agents/skills/schicht-orchestrator/SKILL.md), [`.agents/skills/sprint-planner/SKILL.md`](../.agents/skills/sprint-planner/SKILL.md), and [`docs/project_protocol.md`](../project_protocol.md)
 
 ---

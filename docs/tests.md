@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-TST-INDEX`  
 **Version**: 1.0.538  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Reviewed (delta since d05af810)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
+**Working-Tip-State**: Clean  
 
 This master index links to the 14 domain-sharded test specification files under `docs/tests/`.
 Living test specifications use multi-line Markdown headings (`### TST-XXX: Title [Status]`) (ATT-4594, `REQ-PRO-028`) and adhere to the `<= 4,000`-line shard cap (`REQ-PRO-093.3`, `REQ-PRO-127.3`).

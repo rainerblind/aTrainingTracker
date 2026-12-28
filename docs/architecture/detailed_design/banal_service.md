@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-BANAL`  
 **Version**: 1.0.61  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Reviewed (delta since d05af810)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
+**Working-Tip-State**: Clean  
 
 **Units**: `BANALService` (`app/src/main/java/com/atrainingtracker/banalservice/BANALService.java`, 1,498 LOC), `DeviceManager` (`app/src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java`, 1,700 LOC), `PairedDeviceSearchQueuePlanner` (`PairedDeviceSearchQueuePlanner.kt`, 138 LOC), `DeviceRegistryGateway` / `DevicesDbRegistryAdapter`, `SensorOrdering`, `MySensorManager` (`MySensorManager.java`, 1,035 LOC), `ProxySensor` (`ProxySensor.java`, 196 LOC), `FilterManager` (`FilterManager.kt`, 389 LOC), `MyDevice` (`MyDevice.java`, 326 LOC), `MyRemoteDevice` (`MyRemoteDevice.java`, 210 LOC), `MyANTDevice` (`MyANTDevice.java`, 520 LOC), `ANTBikePowerDevice` (`ANTBikePowerDevice.java`, 479 LOC), `AntBikePowerCalibrationCoordinator` (`AntBikePowerCalibrationCoordinator.kt`, 757 LOC), `PowerMeterCalibrationClient` (`PowerMeterCalibrationClient.kt`, 181 LOC), `PowerMeterControlBridge` (`PowerMeterControlBridge.kt`, 246 LOC), `AntAdapterAvailabilityTracker` (`AntAdapterAvailabilityTracker.kt`, 154 LOC), `ClockDevice` (`ClockDevice.java`), `DeviceSearchPeriodicRetryCoordinator` (`DeviceSearchPeriodicRetryCoordinator.kt`, 353 LOC), `BTSearchForNewDevicesEngine` (`BTSearchForNewDevicesEngine.java`, 919 LOC)  
 **Collaborators**: `SportTypesRepository`, `BANALServiceComm`, `BanalServiceLifecycleCoordinator`, `PowerMeterControlRepository`, `PrimaryHrSensorArbitrator`, `ClockTickSnapshot`, `ClockTickListener`, `SensorReconnectBackoffPolicy`, `BleScanCoordinator`, `BleAddressTypeStore`, `BluetoothAdapterStateMonitor`, `KinematicSportTypeDiscriminator`, `MovingSpeedSummary`, `MultisportTransitionDetector`, `MultisportTransitionBridge`, `VehicleDrivingDetector`, `VehicleDrivingBridge`, `ItpmsLocationBridge`, `WheelDistanceSynchronizer`, `ItpmsCalibrationCarryOverStore`, `FootPodCalibrator`, `RawFootPodDistanceProvider`, `FootPodCalibrationSessionCoordinator`, `AttFusedDevice`, `AttFusedRunningDynamicsController`, `AttFusedStepLengthController`  

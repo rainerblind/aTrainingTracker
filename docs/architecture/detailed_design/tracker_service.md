@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-TRK`  
 **Version**: 1.0.32  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Reviewed (delta since d05af810)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
+**Working-Tip-State**: Clean  
 
 **Unit**: `TrackerService` (`app/src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerService.java`, 3,199 LOC)  
 **Collaborators**: `TrackingMode` (`TrackingMode.kt`), `TrackerSessionContext` (`TrackerSessionContext.kt`), `RunningDynamicsMath` (`RunningDynamicsMath.kt`), `AutoPauseManager` / `AutoPauseState` (`AutoPauseManager.kt`), `AutoPauseBroadcastCoordinator` (`AutoPauseBroadcastCoordinator.kt`), `NonCausalAutoPauseController` (`NonCausalAutoPauseController.kt`), `NonCausalAutoPauseSampleStore` (`NonCausalAutoPauseSampleStore.kt`), `WorkoutPauseRecorder` (`WorkoutPauseRecorder.kt`), `SampleClockSynchronizer` (`SampleClockSynchronizer.kt`), `ClockTickSnapshot` / `ClockTickListener` (`ClockTickSnapshot.kt`), `LiveWorkoutBroadcastTracker` (`LiveWorkoutBroadcastTracker.kt`), `TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`, `DebugHeapWatchdog` (`DebugHeapWatchdog.kt`), `MultisportLapCoordinator` (`MultisportLapCoordinator.kt`), `LapTelemetryExtractor` (`LapTelemetryExtractor.kt`), `PostWorkoutFinalizer` (`PostWorkoutFinalizer.kt`), `PostWorkoutPhysiologyRecomputer` (`PostWorkoutPhysiologyRecomputer.kt`), `PostProcessingPendingStore` (`PostProcessingPendingStore.kt`), `TrackerServiceLifecycleHelper` (`TrackerServiceLifecycleHelper.kt`), `WorkoutPostProcessingCoordinator` (`WorkoutPostProcessingCoordinator.kt`), `WorkoutPostProcessingService` (`WorkoutPostProcessingService.kt`), `WorkoutPostProcessingNotificationManager` (`WorkoutPostProcessingNotificationManager.kt`), `RawSidecarFinalizationBatch` / `DetachedRawSidecarHandle` (`RawSidecarFinalizationHandle.kt`), `StoppingWorkoutStateCoordinator` (`StoppingWorkoutStateCoordinator.kt`), `VehicleDrivingAlertManager` (`VehicleDrivingAlertManager.kt`), `VehicleDrivingAlertPlatformHelper` (`VehicleDrivingAlertPlatformHelper.kt`), `VehicleDrivingStopTrimCoordinator` (`VehicleDrivingStopTrimCoordinator.kt`), `RadarLightController` (`RadarLightController.kt`), `TrainingApplication`, `BANALServiceComm`, `LiveWorkoutSession`, `WorkoutRepository`  
