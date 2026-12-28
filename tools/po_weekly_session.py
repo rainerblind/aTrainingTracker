@@ -232,6 +232,83 @@ def collect_open_review_deviations(
     )
 
 
+PO_AGENDA_MARKERS = (
+    "[PO-AGENDA]",
+    "PO Decision Session Agenda Item",
+    "PO Session Agenda Note",
+    "PO Process Note",
+    "PO Review Follow-Up",
+    "PO Review Note",
+    "Agenda Item Added",
+)
+_PO_AGENDA_SKIP_PREFIXES = (
+    "[Schicht-Scorecard-Rollup:",
+    "[Schicht-Retro-Rollup:",
+    "[Schicht-Handoff:",
+    "### Weekly Method Scorecard",
+    "### V5.0.0 Release Burn-Up",
+    "*Weekly PO Decision Session Approved",
+)
+
+
+def extract_po_agenda_items_from_comments(comments):
+    """Extract canonical [PO-AGENDA] and PO note items from rolling Wochen Review & Retro comments (ATT-10812)."""
+    items = []
+    for c in (comments or []):
+        raw_body = c.get("body", "") if isinstance(c, dict) else str(c)
+        if isinstance(raw_body, dict):
+            try:
+                import jira_util as ju
+                body = ju.extract_text_from_comment_body(raw_body)
+            except Exception:
+                body = str(raw_body)
+        else:
+            body = str(raw_body or "")
+        lines = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("[Automated")]
+        if not lines:
+            continue
+        header_probe = "\n".join(lines[:3])
+        if any(skip in header_probe for skip in _PO_AGENDA_SKIP_PREFIXES):
+            continue
+        if any(marker.lower() in body.lower() for marker in PO_AGENDA_MARKERS):
+            created = str((c.get("created") or "")[:10]) if isinstance(c, dict) else ""
+            title = lines[0].lstrip("#*h1234. ").strip()
+            if len(title) > 140:
+                title = title[:137] + "..."
+            items.append({"date": created or "n/a", "title": title})
+    return items
+
+
+def collect_po_agenda_items(iso_week, query_jira=False, comments=None):
+    """Fetch and extract PO agenda items for iso_week from Jira rolling Wochen Review & Retro (ATT-10812)."""
+    if comments is not None:
+        return extract_po_agenda_items_from_comments(comments)
+    if not query_jira:
+        return []
+    try:
+        import jira_util as ju
+        weekly_key = ju.find_weekly_retro_ticket(iso_week, role="coordinator")
+        if not weekly_key:
+            return []
+        config = ju.get_config(role="coordinator")
+        base = config["JIRA_URL"].rstrip("/")
+        fetched = []
+        start = 0
+        while True:
+            res = ju.jira_request(
+                f"{base}/rest/api/2/issue/{weekly_key}/comment?startAt={start}&maxResults=100",
+                role="coordinator",
+            )
+            batch = (res or {}).get("comments") or []
+            fetched.extend(batch)
+            if len(fetched) >= (res or {}).get("total", 0) or not batch:
+                break
+            start += len(batch)
+        return extract_po_agenda_items_from_comments(fetched)
+    except Exception:
+        return []
+
+
 def generate_weekly_digest(
     iso_week,
     repo_root=REPO_ROOT,
@@ -254,6 +331,7 @@ def generate_weekly_digest(
         po_sessions_path=po_sessions_path,
         reviews_dir=out_dir,
     )
+    po_agenda_items = collect_po_agenda_items(week_label, query_jira=query_jira)
     card = method_scorecard.compute_scorecard(
         iso_week=week_label,
         repo_root=repo_root,
@@ -271,8 +349,19 @@ def generate_weekly_digest(
         f"* **Candidate Baseline**: `{target_ref} @ {candidate_sha}`",
         "* **Target PO Session Duration**: 30–60 minutes (`ATT-9545`)",
         "",
-        "## 1. New / Changed Requirements (`REQ-*` & `SYSREQ-*`)",
+        "## 0. PO Agenda Items (`[PO-AGENDA]`)",
     ]
+    if po_agenda_items:
+        for item in po_agenda_items:
+            lines.append(f"* **[{item['date']}]** {item['title']}")
+    elif query_jira:
+        lines.append("* None logged on the rolling `Wochen Review & Retro` ticket.")
+    else:
+        lines.append("* *(Run with `--with-jira` to auto-extract `[PO-AGENDA]` items from `Wochen Review & Retro`.)*")
+    lines.extend([
+        "",
+        "## 1. New / Changed Requirements (`REQ-*` & `SYSREQ-*`)",
+    ])
     if req_changes:
         for h in req_changes[:30]:
             lines.append(f"* `{h}`")

@@ -31,11 +31,15 @@ This skill acts as a **Product & Architectural Ideation Partner & Requirements E
      | **Milestone Epics** | Scoped, outcome-oriented multi-sprint initiatives with a defined completion boundary. Can be closed once all child tickets are `Erledigt`. | `Periods 2.0` (`ATT-4474`), `Cycling Power Dynamics` (`ATT-6075`), `Structured Workouts & Training Plan` (`ATT-6064`), `Cycling Rearview Radar` (`ATT-1286`), `Mader-Heck Metabolic Model` (`ATT-4786`) |
    - **Guided Epic Creation Workflow**: During discovery, if an initiative represents a cohesive multi-sprint capability requiring a dedicated Epic, the agent may formulate the Epic summary and scope.
    - **Human Confirmation Gate**: Agents MUST NEVER create an Epic autonomously without explicit human confirmation.
-   - Upon receiving explicit human approval, create the Epic ranked at the bottom of the backlog:
-     ```bash
-     python3 tools/jira_util.py create-issue "<Epic Summary>" "@scratch/epic_desc.txt" Epic --bottom
-     ```
-   - *Strict Invariant*: Report the new Epic key and STOP immediately. Creating an Epic must NEVER trigger implementation.
+   - Upon receiving explicit human approval, execute the **4-Step Milestone / Feature Epic Creation Checklist (`ATT-10812`)**:
+     1. **Create Epic with Distinct Color (`customfield_10017`)**: Pick a distinct Jira Epic color contrasting with neighboring Epics (e.g., `purple`, `dark_teal`, `blue`, `green`, `orange`) and pass `--color=<color>` when creating the Epic:
+        ```bash
+        python3 tools/jira_util.py create-issue "<Epic Summary>" "@scratch/epic_desc.txt" Epic --bottom --color=<color>
+        ```
+     2. **Wait for Jira Automation's Closing Ticket**: Wait ~3–5 seconds and query `parent = <EPIC_KEY>` until Jira automation has created the `"Final review and closing of <Epic Summary>"` ticket.
+     3. **Contiguous Block Ordering Before Closing Ticket**: Create the Epic's atomic child tickets and rank them in execution order *directly before* the auto-created `"Final review and closing of ..."` ticket so the closing ticket always sits last in the Epic's contiguous block.
+     4. **Target Release Marker Placement in Product Backlog**: Discuss with the PO where in the Product Backlog release roadmap (e.g., directly above `-- Release V5.1 --` / `-- Release V5.2 --`, respecting upstream Epic dependencies and **never** touching `Vom PO Freigegeben` `447`) the contiguous Epic block should be ranked instead of leaving it stranded at the bottom of the backlog.
+   - *Strict Invariant*: Report the new Epic key (and child keys, if created) and STOP immediately. Creating an Epic must NEVER trigger implementation.
 4. **Automated Jira Backlog Ticket Creation & Complexity Estimation (`REQ-PRO-029`)**:
    - Propose an initial Story Point estimate using strictly canonical **Fibonacci** numbers **`{0, 1, 2, 3, 5, 8, 13, 21}`** (`Rule 8.3`).
      - **`0–5 SP`**: Standard atomic tickets — ready to create directly.

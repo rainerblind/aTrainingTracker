@@ -67,7 +67,7 @@ USAGE_TEXT = (
     "                                                        Record agent2 gate verdict, close/advance on PASS or reopen on REVISION\n"
     "  resolve-bug KEY <rejected|duplicate|cannot-reproduce|fixed> [--duplicate-of=KEY] [--reason=TEXT]\n"
     "                                                        Record SUP.9 bug resolution label/field and audit comment (Human Gate preserved)\n"
-    "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-8138]\n"
+    "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-232]\n"
     "                                                        Create or deduplicate a process-escape Bug (10006) via Cloud v3 JQL\n"
     "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--sonnet-probe-conv-id=ID] [--opus-probe-conv-id=ID] [--probe-ts=ISO_UTC] [--circuit-breaker] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
     "                                                        Record Stage 6 Cold review verdict & provenance on parent ticket\n"
@@ -460,7 +460,7 @@ def main(argv=None, facade=None):
                 ju.resolve_bug(remaining_argv[1], remaining_argv[2], duplicate_of=opts["--duplicate-of"], reason=opts["--reason"], role=active_role, advance_to_human=(not opts["--no-advance"]))
             elif cmd in ("file-process-escape", "file_process_escape") and len(remaining_argv) >= 3:
                 opts, _ = _parse_cli_opts(remaining_argv[3:], ("--severity", "--source", "--ticket", "--parent"))
-                ju.create_process_escape_bug(remaining_argv[1], remaining_argv[2], severity=opts["--severity"] or "major", source=opts["--source"] or "tier2", ticket_key=opts["--ticket"], parent_epic=opts["--parent"] or "ATT-8138", role=active_role)
+                ju.create_process_escape_bug(remaining_argv[1], remaining_argv[2], severity=opts["--severity"] or "major", source=opts["--source"] or "tier2", ticket_key=opts["--ticket"], parent_epic=opts["--parent"] or "ATT-232", role=active_role)
             elif cmd in ("final-review-verdict", "final_review_verdict") and len(remaining_argv) >= 4:
                 ju._require_agent2_role(active_role, "issuing Stage 6 verdicts via final-review-verdict")
                 ju.final_review_verdict(role=active_role, **ju.parse_final_review_verdict_cli_args(remaining_argv))
@@ -530,6 +530,7 @@ def main(argv=None, facade=None):
                 points_arg = None
                 severity_arg = None
                 tier_arg = None
+                color_arg = None
                 follow_up_arg = None
                 beifang_arg = None
                 window_days_arg = ju.DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS
@@ -573,6 +574,11 @@ def main(argv=None, facade=None):
                         tier_arg = arg.split("=", 1)[1]
                     elif arg == "--tier" and idx + 1 < len(remaining_argv):
                         tier_arg = remaining_argv[idx + 1]
+                        idx += 1
+                    elif arg.startswith("--color="):
+                        color_arg = arg.split("=", 1)[1]
+                    elif arg == "--color" and idx + 1 < len(remaining_argv):
+                        color_arg = remaining_argv[idx + 1]
                         idx += 1
                     elif arg.startswith("--summary="):
                         explicit_summary = arg.split("=", 1)[1]
@@ -629,7 +635,7 @@ def main(argv=None, facade=None):
                 pos_offset = (0 if explicit_summary else 1) + (0 if explicit_desc else 1)
                 type_id = explicit_type if explicit_type else (filtered_args[pos_offset] if len(filtered_args) > pos_offset else "10008")
                 parent = explicit_parent if explicit_parent else (filtered_args[pos_offset + 1] if len(filtered_args) > pos_offset + 1 else None)
-                ju.create_issue(summary, desc, type_id, parent, role=active_role, add_to_sprint=add_sprint, fix_version=fix_ver, priority=priority_arg, labels=labels_arg, rank_top=rank_top, points=points_arg, severity=severity_arg, follow_up_of=follow_up_arg, beifang_of=beifang_arg, acceptance_window_days=window_days_arg, tier=tier_arg)
+                ju.create_issue(summary, desc, type_id, parent, role=active_role, add_to_sprint=add_sprint, fix_version=fix_ver, priority=priority_arg, labels=labels_arg, rank_top=rank_top, points=points_arg, severity=severity_arg, follow_up_of=follow_up_arg, beifang_of=beifang_arg, acceptance_window_days=window_days_arg, tier=tier_arg, epic_color=color_arg)
             elif cmd in ("recalculate-living-docs", "recalc-docs"):
                 ju.recalculate_master_index_tables()
             elif cmd in ("sprint-metrics", "sprint_metrics"):

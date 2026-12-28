@@ -6330,6 +6330,27 @@ class TestAtt10282ControlPlaneAndDiscoveryHardening(unittest.TestCase):
             src = fh.read()
         self.assertNotIn("/home/" + "rainer/", src)
 
+    def test_banalservice_core_auto_escalates_tier_a_and_excludes_ui(self):
+        core = auto_gate.detect_control_plane_touches([
+            "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/CscRevolutionTracker.kt",
+        ])
+        self.assertTrue(core["matched"])
+        self.assertTrue(any("banalservice core -> tier-a" in r for r in core["reasons"]))
+
+        ui_only = auto_gate.detect_control_plane_touches([
+            "app/src/main/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDeviceScreen.kt",
+            "app/src/main/java/com/atrainingtracker/banalservice/helpers/UIHelper.java",
+        ])
+        self.assertFalse(ui_only["matched"])
+
+        replay_sel = auto_gate.select_dependent_tests([
+            "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/BTLEBikeDevice.java",
+        ], repo_root=REPO_ROOT)
+        self.assertIn(
+            "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest",
+            replay_sel["android_tests"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

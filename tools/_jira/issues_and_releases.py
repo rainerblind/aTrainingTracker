@@ -709,7 +709,7 @@ def _split_priority_and_process_escape_core(summary):
     return priority_prefix, core
 
 
-def create_process_escape_bug(summary, description, severity="major", source="tier2", ticket_key=None, parent_epic="ATT-8138", role="agent2"):
+def create_process_escape_bug(summary, description, severity="major", source="tier2", ticket_key=None, parent_epic="ATT-232", role="agent2"):
     """
     REQ-PRO-121.4: Creates (or deduplicates via Cloud v3 paged_jql_search) a Bug (10006)
     labeled 'process-escape' for gate REVISIONs or Tier-2 CI failures (Rule 5 compliant).
@@ -1081,7 +1081,7 @@ def check_release_acceptance(
     return passed, report
 
 
-def create_issue(summary, description, issuetype_id="10007", parent_key=None, role="agent1", add_to_sprint=False, fix_version=None, priority=None, labels=None, rank_top=True, points=None, severity=None, follow_up_of=None, beifang_of=None, acceptance_window_days=DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS, repo_root=None, tier=None):
+def create_issue(summary, description, issuetype_id="10007", parent_key=None, role="agent1", add_to_sprint=False, fix_version=None, priority=None, labels=None, rank_top=True, points=None, severity=None, follow_up_of=None, beifang_of=None, acceptance_window_days=DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS, repo_root=None, tier=None, epic_color=None):
     if follow_up_of and beifang_of:
         print(
             "Error: --follow-up-of and --beifang-of are mutually exclusive; specify only one.",
@@ -1192,6 +1192,8 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
         if isinstance(labels, str):
             labels = [l.strip() for l in labels.split(",") if l.strip()]
         fields["labels"] = labels
+    if epic_color and str(issuetype_id) == "10001":
+        fields["customfield_10017"] = str(epic_color).strip()
     if points is not None:
         val, _ = ju.validate_story_points(points)
         if val is not None:

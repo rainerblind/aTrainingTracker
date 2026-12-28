@@ -636,6 +636,18 @@ class TestInteractivePoCommitHelper(unittest.TestCase):
                 self.assertEqual(rec_np["status"], "NOT_PERFORMED")
                 self.assertTrue(spy_rec.called)
 
+    def test_extract_po_agenda_items_ignores_rollups_and_picks_canonical_marker(self):
+        comments = [
+            {"created": "2026-12-21T15:20:00Z", "body": "[Automated comment]\n\nh3. [Schicht-Scorecard-Rollup: 2026-12-21_01_Früh]"},
+            {"created": "2026-12-22T09:00:00Z", "body": "[PO-AGENDA] Enforce banalservice tier-a gate\n- Context: ATT-10833"},
+            {"created": "2026-12-23T06:25:00Z", "body": "PO Session Agenda Note (2026-12-23):\nPull Pixel 10 raw sidecars automatically."},
+            {"created": "2026-12-28T21:19:00Z", "body": "*Weekly PO Decision Session Approved (2026-KW52)*"},
+        ]
+        items = po_weekly_session.extract_po_agenda_items_from_comments(comments)
+        self.assertEqual(len(items), 2)
+        self.assertIn("Enforce banalservice tier-a gate", items[0]["title"])
+        self.assertIn("PO Session Agenda Note", items[1]["title"])
+
 
 if __name__ == "__main__":
     unittest.main()

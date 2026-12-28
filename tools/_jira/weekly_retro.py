@@ -922,7 +922,13 @@ def close_retro_ticket(
     assignee = fields.get("assignee") or {}
     if not (assignee.get("accountId") or assignee.get("name")):
         ju.assign_issue(retro_key, role, role=role)
-    ju.transition_issue(retro_key, "erledigt", role=role, inject_context=False, allow_retro_close=True)
+    closed_ok = ju.transition_issue(retro_key, "erledigt", role=role, inject_context=False, allow_retro_close=True)
+    if closed_ok is False:
+        print(
+            f"ERROR: Failed to transition per-Schicht Review & Retro '{retro_key}' to terminal status 'Erledigt'.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     print(f"Per-Schicht Review & Retro '{retro_key}' ({summary.strip()}) verified against {weekly_key} and closed.")
     return True
 

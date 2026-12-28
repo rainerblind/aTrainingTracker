@@ -7049,6 +7049,72 @@ class TestAtt10278GovernanceGateHardening(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("gate-verdict", res.stderr)
 
+    def test_att10812_process_escape_defaults_to_att232_and_epic_color(self):
+        captured = {}
+        def fake_create_issue(**kwargs):
+            captured.update(kwargs)
+            return "ATT-99999"
+
+        with patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://example.atlassian.net", "JIRA_USER": "u", "JIRA_API_TOKEN": "t"}), \
+             patch.object(jira_util, "paged_jql_search", return_value=[]), \
+             patch.object(jira_util, "create_issue", side_effect=fake_create_issue):
+            key, created = jira_util.create_process_escape_bug("Lint escape", "Details", role="coordinator")
+        self.assertTrue(created)
+        self.assertEqual(key, "ATT-99999")
+        self.assertEqual(captured.get("parent_key"), "ATT-232")
+
+        # Verify epic_color attaches customfield_10017 strictly on Epic (10001)
+        posted = {}
+        def fake_req(url, method="GET", payload=None, role="agent1"):
+            if method == "POST" and url.endswith("/rest/api/2/issue"):
+                posted.update(payload or {})
+                return {"key": "ATT-99998"}
+            return {}
+
+        with patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://example.atlassian.net", "JIRA_USER": "u", "JIRA_API_TOKEN": "t"}), \
+             patch.object(jira_util, "jira_request", side_effect=fake_req):
+            ek = jira_util.create_issue("New Milestone", "Scope", issuetype_id="Epic", rank_top=False, epic_color="purple")
+        self.assertEqual(ek, "ATT-99998")
+        self.assertEqual(posted["fields"].get("customfield_10017"), "purple")
+
+    def test_att10812_close_retro_two_hop_and_fail_closed(self):
+        transitions_posted = []
+        state = {"status": "Zu erledigen"}
+
+        def fake_req(url, method="GET", payload=None, role="coordinator"):
+            if "/transitions" in url and method == "GET":
+                if state["status"] == "Zu erledigen":
+                    return {"transitions": [{"id": "11", "name": "Cancel", "to": {"name": "Final Review (Human)"}}]}
+                return {"transitions": [{"id": "31", "name": "I.O.", "to": {"name": "Erledigt"}}]}
+            if "/transitions" in url and method == "POST":
+                tid = (payload or {}).get("transition", {}).get("id")
+                transitions_posted.append(tid)
+                if tid == "11":
+                    state["status"] = "Final Review (Human)"
+                elif tid == "31":
+                    state["status"] = "Erledigt"
+                return {}
+            if "/rest/api/2/issue/ATT-10824" in url:
+                return {
+                    "key": "ATT-10824",
+                    "fields": {
+                        "summary": "Review & Retro - Schicht 2026-12-21_02_Spät",
+                        "issuetype": {"name": "Feature", "subtask": False},
+                        "status": {"name": state["status"]},
+                        "labels": ["ceremony"],
+                        "parent": {},
+                        "comment": {"comments": []},
+                    },
+                }
+            return {}
+
+        with patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://example.atlassian.net", "JIRA_USER": "u", "JIRA_API_TOKEN": "t"}), \
+             patch.object(jira_util, "jira_request", side_effect=fake_req), \
+             patch.object(jira_util, "assign_issue"):
+            jira_util.transition_issue("ATT-10824", "erledigt", role="coordinator", inject_context=False, allow_retro_close=True)
+        self.assertEqual(transitions_posted, ["11", "31"])
+        self.assertEqual(state["status"], "Erledigt")
+
 
 if __name__ == "__main__":
     unittest.main()

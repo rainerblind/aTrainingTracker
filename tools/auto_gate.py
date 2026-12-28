@@ -259,10 +259,21 @@ ODOMETRY_REPLAY_SUITES = (
 _ODOMETRY_REPLAY_PATH_RE = re.compile(
     r"^app/src/(?:main|play|opensource)/(?:java|kotlin)/com/atrainingtracker/banalservice/"
     r"(?:odometry/|devices/raw/(?:PhoneRaw|SmartphoneRaw|RawSidecar|RawSensorSidecarFiles)|"
+    r"devices/bluetooth_le/(?:BTLEBikeDevice|CscRevolutionTracker)|"
     r"devices/bluetooth_le/polar/(?:PolarRaw|RawTelemetryRow|PolarH10RunningDynamicsEstimator|PolarLiveRunningCadenceEstimator)|"
     r"devices/(?:AttFused|BarometricAltitudeFilter))|"
     r"^app/src/test/(?:java|kotlin)/com/atrainingtracker/banalservice/replay/"
     r"(?:OfflineTelemetryReplayHarness|OfflineReplayModels|OfflineReplayGroundTruth)\.kt$"
+)
+# ATT-10812 (Option A, ATT-10718 -> ATT-10833): Core banalservice/ paths (excluding pure UI packages)
+# mechanically auto-escalate to tier-a so BLE/ANT+/sensor/odometry/filter/DB diffs always receive
+# Gate 3 architectural review and second-vendor Stage 6 Cold Review.
+_BANALSERVICE_TIER_A_PATH_RE = re.compile(
+    r"^app/src/(?:main|play|opensource)/(?:java|kotlin)/com/atrainingtracker/banalservice/"
+)
+_BANALSERVICE_UI_EXCLUSION_RE = re.compile(
+    r"^app/src/(?:main|play|opensource)/(?:java|kotlin)/com/atrainingtracker/banalservice/"
+    r"(?:ui/|helpers/UIHelper\.java$)"
 )
 BUILD_CONFIG_FILES = frozenset({
     "app/build.gradle",
@@ -4113,6 +4124,10 @@ def detect_control_plane_touches(
             seen_paths.add(norm)
             matched_paths.append(norm)
             reasons.append(norm)
+        elif _BANALSERVICE_TIER_A_PATH_RE.search(norm) and not _BANALSERVICE_UI_EXCLUSION_RE.search(norm):
+            seen_paths.add(norm)
+            matched_paths.append(norm)
+            reasons.append(f"{norm} (banalservice core -> tier-a)")
         elif norm == CONTROL_PLANE_JIRA_UTIL_PATH:
             seen_paths.add(norm)
             diff_txt = jira_util_diff_text

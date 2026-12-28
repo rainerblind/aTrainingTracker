@@ -142,3 +142,20 @@ The tooling supports both **Jira Cloud** (default) and enterprise on-premise **J
 * **Assignee Dispatch**: Data Center assignment emits `{"name": "<username>"}` (via `JIRA_<ROLE>_NAME` or username) instead of `{"accountId": "..."}`.
 * **Epic Link Custom Field**: In Data Center mode, top-level issues link to Epics via custom field (default `customfield_10014`, configurable via `JIRA_EPIC_LINK_FIELD`), while sub-tasks strictly retain `fields.parent`.
 * **JQL Search Routing**: Automatically queries `/rest/api/2/search` in Data Center mode vs `/rest/api/3/search/jql` in Cloud mode.
+
+## Canonical "Put on the Agenda of the Next PO Session" Procedure (`ATT-10812`, `Rule 3.1.3`)
+Whenever the PO asks to *"put X on the agenda of the next PO session"*, *"add to PO agenda"*, or *"discuss in the weekly PO session"*:
+1. Ensure the current week's rolling `Wochen Review & Retro - <YYYY>-KW<ww>` ticket exists:
+   ```bash
+   python3 tools/jira_util.py --as coordinator ensure-weekly-retro
+   ```
+2. Post a structured comment beginning with the canonical **`[PO-AGENDA]`** marker (via single-quoted heredoc or `@file` per `ATT-9519`):
+   ```bash
+   python3 tools/jira_util.py --as coordinator comment <WEEKLY_RETRO_KEY> - <<'EOF'
+   [PO-AGENDA] <Concise Agenda Title>
+   - Context: <origin ticket / observation>
+   - Decision / Action Requested: <concrete options or fix>
+   EOF
+   ```
+3. `python3 tools/po_weekly_session.py generate-digest --week <YYYY>-KW<ww> --with-jira` automatically extracts all `[PO-AGENDA]` items into **Section `0. PO Agenda Items`** of `docs/engineering/reviews/po_digest_<WEEK>.md` so nothing is buried under 21 Schicht rollups.
+4. **Stop-After-Logging Invariant (`Rule 1.4` / `Rule 5.1`)**: Report `<WEEKLY_RETRO_KEY>` and STOP immediately — logging a PO agenda item must never trigger implementation.

@@ -308,6 +308,41 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
                     )
                 return
 
+    # Narrow 2-hop auto-step for guarded per-Schicht Review & Retro closure (ATT-10812 / ATT-10824):
+    # Feature ceremony tickets in 'Zu erledigen' lack a direct transition to 'Erledigt' and must step
+    # through 'Final Review (Human)' before closing to 'Erledigt'.
+    if (
+        not chosen_trans
+        and is_allowed_retro_close
+        and normalized_target == "erledigt"
+        and current_status_lower != "final review (human)"
+    ):
+        has_human_review_hop = any(
+            t.get("to", {}).get("name", "").lower() == "final review (human)"
+            for t in available_transitions
+        )
+        if has_human_review_hop:
+            ju.transition_issue(
+                issue_key,
+                "final review (human)",
+                role=role,
+                inject_context=False,
+                allow_retro_close=True,
+                allow_direct_human_review=True,
+                repo_root=repo_root,
+                force=force,
+            )
+            return ju.transition_issue(
+                issue_key,
+                "erledigt",
+                role=role,
+                inject_context=False,
+                allow_retro_close=True,
+                allow_direct_human_review=True,
+                repo_root=repo_root,
+                force=force,
+            )
+
     # Pass 3: substring match on target status name
     if not chosen_trans:
         for t in available_transitions:
