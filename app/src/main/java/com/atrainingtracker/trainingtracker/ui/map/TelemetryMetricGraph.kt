@@ -103,6 +103,7 @@ enum class TelemetryMetricType {
     SPEED,
     PACE,
     POWER,
+    PEDAL_POWER_BALANCE,
     CADENCE,
     SLOPE,
     ALTITUDE,
@@ -283,8 +284,19 @@ fun TelemetryMetricGraph(
     }
 
     // Extract scalar values
-    val rawValues = remember(pathPoints, metricType, unit, paceCeilingMinKm) {
-        pathPoints.map { TelemetryMetricUtils.extractMetricValue(it, metricType, unit, paceCeilingMinKm) }
+    val hasPowerChannelForBalance = remember(pathPoints, metricType) {
+        metricType == TelemetryMetricType.PEDAL_POWER_BALANCE && pathPoints.any { it.power != null }
+    }
+    val rawValues = remember(pathPoints, metricType, unit, paceCeilingMinKm, hasPowerChannelForBalance) {
+        pathPoints.map {
+            TelemetryMetricUtils.extractMetricValue(
+                it,
+                metricType,
+                unit,
+                paceCeilingMinKm,
+                hasPowerChannel = hasPowerChannelForBalance
+            )
+        }
     }
 
     val validValues = remember(rawValues) { rawValues.filterNotNull() }
@@ -405,6 +417,9 @@ fun TelemetryMetricGraph(
             TelemetryMetricType.GROUND_CONTACT_BALANCE -> {
                 RunningDynamicsChartMath.calculateGroundContactBalanceYAxisBounds(effectiveValues)
             }
+            TelemetryMetricType.PEDAL_POWER_BALANCE -> {
+                PedalPowerBalanceChartMath.calculateYAxisBounds(effectiveValues)
+            }
             TelemetryMetricType.TEMPERATURE -> {
                 RunningDynamicsChartMath.calculateTemperatureYAxisBounds(effectiveValues, unit)
             }
@@ -482,6 +497,12 @@ fun TelemetryMetricGraph(
                     dataMax = dataMax,
                     isDarkTheme = isDarkSurface
                 )
+            TelemetryMetricType.PEDAL_POWER_BALANCE ->
+                PedalPowerBalanceChartMath.calculateSymmetryBands(
+                    dataMin = dataMin,
+                    dataMax = dataMax,
+                    isDarkTheme = isDarkSurface
+                )
             else -> emptyList()
         }
     }
@@ -553,6 +574,11 @@ fun TelemetryMetricGraph(
                 )
             TelemetryMetricType.GROUND_CONTACT_BALANCE ->
                 RunningDynamicsChartMath.calculateGroundContactBalanceThresholdDashes(
+                    dataMin = dataMin,
+                    dataMax = dataMax
+                )
+            TelemetryMetricType.PEDAL_POWER_BALANCE ->
+                PedalPowerBalanceChartMath.calculateThresholdDashes(
                     dataMin = dataMin,
                     dataMax = dataMax
                 )
@@ -941,7 +967,8 @@ fun TelemetryMetricGraph(
                         metricType == TelemetryMetricType.VERTICAL_OSCILLATION ||
                         metricType == TelemetryMetricType.GROUND_CONTACT_TIME ||
                         metricType == TelemetryMetricType.VERTICAL_RATIO ||
-                        metricType == TelemetryMetricType.GROUND_CONTACT_BALANCE ->
+                        metricType == TelemetryMetricType.GROUND_CONTACT_BALANCE ||
+                        metricType == TelemetryMetricType.PEDAL_POWER_BALANCE ->
                         if (thresholdDashes.isNotEmpty()) thresholdDashes else fallbackNiceTicks
                     else -> emptyList()
                 }
@@ -1258,7 +1285,13 @@ fun TelemetryMetricGraph(
                             isTimeDomain = isTrackless && isTimeDomain
                         )
                         if (nearestPoint != null) {
-                            val metricVal = TelemetryMetricUtils.extractMetricValue(nearestPoint, metricType, unit, paceCeilingMinKm)
+                            val metricVal = TelemetryMetricUtils.extractMetricValue(
+                                nearestPoint,
+                                metricType,
+                                unit,
+                                paceCeilingMinKm,
+                                hasPowerChannel = hasPowerChannelForBalance
+                            )
                             if (metricVal != null) {
                                 val cursorY = valueToY(metricVal)
                                 val cursorColor = TelemetryZoneMath.resolveMetricZoneStrokeColor(

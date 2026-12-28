@@ -31,6 +31,7 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import java.util.Locale
 import kotlin.math.abs
 
@@ -330,6 +331,21 @@ object TelemetryMetricUtils {
     }
 
     /**
+     * Checks whether [path] contains valid non-coasting L/R Pedal Power Balance telemetry (`REQ-REV-030.3`).
+     */
+    fun hasPedalPowerBalanceData(path: List<PathPoint>?): Boolean {
+        if (path.isNullOrEmpty()) return false
+        val hasPowerChannel = path.any { it.power != null }
+        return path.any {
+            PedalPowerBalanceMath.isValidActiveBalanceSample(
+                balancePct = it.pedalPowerBalancePct,
+                powerWatts = it.power?.toDouble(),
+                hasPowerChannel = hasPowerChannel
+            )
+        }
+    }
+
+    /**
      * Extracts scalar value for a given [PathPoint] according to [metricType] and [unit].
      * Returns null if sample is invalid or unrecorded.
      */
@@ -337,36 +353,37 @@ object TelemetryMetricUtils {
         point: PathPoint,
         metricType: TelemetryMetricType,
         unit: MyUnits,
-        paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM
-    ): Double? {
-        return when (metricType) {
-            TelemetryMetricType.HEART_RATE -> point.hr?.takeIf { it > 0 }?.toDouble()
-            TelemetryMetricType.SPEED -> point.speedMps?.takeIf { it.isFinite() && it > 0.0 }?.let {
-                MyHelper.mps2userUnit(it, unit)
-            }
-            TelemetryMetricType.PACE -> point.speedMps?.let {
-                convertSpeedMpsToPaceMinutes(it, unit, paceCeilingMinKm)
-            }
-            TelemetryMetricType.POWER -> point.power?.takeIf { it >= 0 }?.toDouble()
-            TelemetryMetricType.CADENCE -> point.cadence?.takeIf { it > 0 }?.toDouble()
-            TelemetryMetricType.SLOPE -> point.slope?.takeIf { it.isFinite() }
-            TelemetryMetricType.ALTITUDE -> point.altitude?.takeIf { it.isFinite() }
-            TelemetryMetricType.W_PRIME_BAL -> point.wPrimeBalKj?.takeIf { it.isFinite() && it >= 0.0 }
-            TelemetryMetricType.HRV_DFA_A1 -> point.hrvDfaA1?.takeIf { it.isFinite() }
-            TelemetryMetricType.HRV_RMSSD -> point.hrvRmssd?.takeIf { it.isFinite() && it >= 0.0 }
-            TelemetryMetricType.VERTICAL_OSCILLATION,
-            TelemetryMetricType.GROUND_CONTACT_TIME,
-            TelemetryMetricType.STEP_LENGTH,
-            TelemetryMetricType.VERTICAL_RATIO,
-            TelemetryMetricType.GROUND_CONTACT_BALANCE,
-            TelemetryMetricType.TEMPERATURE -> extractExtendedMetricValue(point, metricType, unit)
+        paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+        hasPowerChannel: Boolean = point.power != null
+    ): Double? = when (metricType) {
+        TelemetryMetricType.HEART_RATE -> point.hr?.takeIf { it > 0 }?.toDouble()
+        TelemetryMetricType.SPEED -> point.speedMps?.takeIf { it.isFinite() && it > 0.0 }?.let {
+            MyHelper.mps2userUnit(it, unit)
         }
+        TelemetryMetricType.PACE -> point.speedMps?.let {
+            convertSpeedMpsToPaceMinutes(it, unit, paceCeilingMinKm)
+        }
+        TelemetryMetricType.POWER -> point.power?.takeIf { it >= 0 }?.toDouble()
+        TelemetryMetricType.CADENCE -> point.cadence?.takeIf { it > 0 }?.toDouble()
+        TelemetryMetricType.SLOPE -> point.slope?.takeIf { it.isFinite() }
+        TelemetryMetricType.ALTITUDE -> point.altitude?.takeIf { it.isFinite() }
+        TelemetryMetricType.W_PRIME_BAL -> point.wPrimeBalKj?.takeIf { it.isFinite() && it >= 0.0 }
+        TelemetryMetricType.HRV_DFA_A1 -> point.hrvDfaA1?.takeIf { it.isFinite() }
+        TelemetryMetricType.HRV_RMSSD -> point.hrvRmssd?.takeIf { it.isFinite() && it >= 0.0 }
+        TelemetryMetricType.VERTICAL_OSCILLATION,
+        TelemetryMetricType.GROUND_CONTACT_TIME,
+        TelemetryMetricType.STEP_LENGTH,
+        TelemetryMetricType.VERTICAL_RATIO,
+        TelemetryMetricType.GROUND_CONTACT_BALANCE,
+        TelemetryMetricType.PEDAL_POWER_BALANCE,
+        TelemetryMetricType.TEMPERATURE -> extractExtendedMetricValue(point, metricType, unit, hasPowerChannel)
     }
 
     private fun extractExtendedMetricValue(
         point: PathPoint,
         metricType: TelemetryMetricType,
-        unit: MyUnits
+        unit: MyUnits,
+        hasPowerChannel: Boolean = point.power != null
     ): Double? = when (metricType) {
         TelemetryMetricType.VERTICAL_OSCILLATION -> point.verticalOscillationCm
             ?.takeIf { it.isFinite() && it > 0.0 }
@@ -378,6 +395,13 @@ object TelemetryMetricUtils {
         TelemetryMetricType.VERTICAL_RATIO -> point.verticalRatioPct?.takeIf { it.isFinite() && it > 0.0 }
         TelemetryMetricType.GROUND_CONTACT_BALANCE -> point.groundContactBalancePct?.takeIf {
             it.isFinite() && it > 0.0 && it <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT
+        }
+        TelemetryMetricType.PEDAL_POWER_BALANCE -> point.pedalPowerBalancePct?.takeIf {
+            PedalPowerBalanceMath.isValidActiveBalanceSample(
+                balancePct = it,
+                powerWatts = point.power?.toDouble(),
+                hasPowerChannel = hasPowerChannel
+            )
         }
         TelemetryMetricType.TEMPERATURE -> point.temperatureC
             ?.takeIf { it.isFinite() }
@@ -408,64 +432,92 @@ object TelemetryMetricUtils {
         points: List<PathPoint>,
         metricType: TelemetryMetricType,
         unit: MyUnits = MyUnits.METRIC
-    ): Double? {
-        if (points.isEmpty()) return null
-        return when (metricType) {
-            TelemetryMetricType.PACE -> {
-                var speedSum = 0.0
-                var speedCount = 0
-                for (pt in points) {
-                    val mps = pt.speedMps
-                    if (mps != null && mps.isFinite() && mps > 0.0) {
-                        speedSum += mps
-                        speedCount++
-                    }
-                }
-                if (speedCount == 0) return null
-                val meanSpeedMps = speedSum / speedCount
-                if (!meanSpeedMps.isFinite() || meanSpeedMps <= 0.0) return null
-                val unitMeters = if (unit == MyUnits.METRIC) 1000.0 else BANALService.METER_PER_MILE
-                val paceMinutes = (unitMeters / meanSpeedMps) / 60.0
-                paceMinutes.takeIf { it.isFinite() && it > 0.0 }
-            }
-            TelemetryMetricType.HRV_DFA_A1, TelemetryMetricType.HRV_RMSSD -> {
-                var cleanSum = 0.0
-                var cleanCount = 0
-                var allSum = 0.0
-                var allCount = 0
-                for (pt in points) {
-                    val value = extractMetricValue(pt, metricType, unit)
-                    if (value != null && value.isFinite()) {
-                        allSum += value
-                        allCount++
-                        val artifactRate = pt.hrvArtifactRate
-                        if (artifactRate == null || artifactRate <= 5.0) {
-                            cleanSum += value
-                            cleanCount++
-                        }
-                    }
-                }
-                val mean = when {
-                    cleanCount > 0 -> cleanSum / cleanCount
-                    allCount > 0 -> allSum / allCount
-                    else -> return null
-                }
-                mean.takeIf { it.isFinite() }
-            }
-            else -> {
-                var sum = 0.0
-                var count = 0
-                for (pt in points) {
-                    val value = extractMetricValue(pt, metricType, unit)
-                    if (value != null && value.isFinite()) {
-                        sum += value
-                        count++
-                    }
-                }
-                if (count == 0) return null
-                (sum / count).takeIf { it.isFinite() }
+    ): Double? = when {
+        points.isEmpty() -> null
+        metricType == TelemetryMetricType.PACE -> computePaceWorkoutAverage(points, unit)
+        metricType == TelemetryMetricType.HRV_DFA_A1 ||
+            metricType == TelemetryMetricType.HRV_RMSSD -> computeHrvWorkoutAverage(points, metricType, unit)
+        metricType == TelemetryMetricType.PEDAL_POWER_BALANCE -> computePedalBalanceWorkoutAverage(points)
+        else -> computeArithmeticWorkoutAverage(points, metricType, unit)
+    }
+
+    private fun computePaceWorkoutAverage(points: List<PathPoint>, unit: MyUnits): Double? {
+        var speedSum = 0.0
+        var speedCount = 0
+        for (pt in points) {
+            val mps = pt.speedMps
+            if (mps != null && mps.isFinite() && mps > 0.0) {
+                speedSum += mps
+                speedCount++
             }
         }
+        val meanSpeedMps = if (speedCount > 0) speedSum / speedCount else 0.0
+        return if (!meanSpeedMps.isFinite() || meanSpeedMps <= 0.0) {
+            null
+        } else {
+            val unitMeters = if (unit == MyUnits.METRIC) 1000.0 else BANALService.METER_PER_MILE
+            ((unitMeters / meanSpeedMps) / 60.0).takeIf { it.isFinite() && it > 0.0 }
+        }
+    }
+
+    private fun computeHrvWorkoutAverage(
+        points: List<PathPoint>,
+        metricType: TelemetryMetricType,
+        unit: MyUnits
+    ): Double? {
+        var cleanSum = 0.0
+        var cleanCount = 0
+        var allSum = 0.0
+        var allCount = 0
+        for (pt in points) {
+            val value = extractMetricValue(pt, metricType, unit)
+            if (value != null && value.isFinite()) {
+                allSum += value
+                allCount++
+                val artifactRate = pt.hrvArtifactRate
+                if (artifactRate == null || artifactRate <= 5.0) {
+                    cleanSum += value
+                    cleanCount++
+                }
+            }
+        }
+        val mean = when {
+            cleanCount > 0 -> cleanSum / cleanCount
+            allCount > 0 -> allSum / allCount
+            else -> null
+        }
+        return mean?.takeIf { it.isFinite() }
+    }
+
+    private fun computePedalBalanceWorkoutAverage(points: List<PathPoint>): Double? {
+        val hasPowerChannel = points.any { it.power != null }
+        var sum = 0.0
+        var count = 0
+        for (pt in points) {
+            val bal = pt.pedalPowerBalancePct
+            if (PedalPowerBalanceMath.isValidActiveBalanceSample(bal, pt.power?.toDouble(), hasPowerChannel)) {
+                sum += bal!!
+                count++
+            }
+        }
+        return if (count == 0) null else (sum / count).takeIf { it.isFinite() }
+    }
+
+    private fun computeArithmeticWorkoutAverage(
+        points: List<PathPoint>,
+        metricType: TelemetryMetricType,
+        unit: MyUnits
+    ): Double? {
+        var sum = 0.0
+        var count = 0
+        for (pt in points) {
+            val value = extractMetricValue(pt, metricType, unit)
+            if (value != null && value.isFinite()) {
+                sum += value
+                count++
+            }
+        }
+        return if (count == 0) null else (sum / count).takeIf { it.isFinite() }
     }
 
     /**
@@ -488,6 +540,7 @@ object TelemetryMetricUtils {
             TelemetryMetricType.STEP_LENGTH -> String.format(locale, "%.2f", value)
             TelemetryMetricType.VERTICAL_RATIO -> String.format(locale, "%.1f", value)
             TelemetryMetricType.GROUND_CONTACT_BALANCE -> String.format(locale, "%.1f%%", value)
+            TelemetryMetricType.PEDAL_POWER_BALANCE -> PedalPowerBalanceMath.formatCompactSplit(value)
             TelemetryMetricType.TEMPERATURE -> formatTemperatureYAxisValue(value, locale, roundIntegerMetrics)
             TelemetryMetricType.SLOPE -> "${kotlin.math.round(value).toInt()}%"
             else -> if (roundIntegerMetrics) "${kotlin.math.round(value).toInt()}" else "${value.toInt()}"
@@ -606,6 +659,8 @@ object TelemetryMetricUtils {
         TelemetryMetricType.VERTICAL_RATIO -> VerticalRatioFormatter().formatWithUnits(value, locale)
         TelemetryMetricType.GROUND_CONTACT_BALANCE ->
             GroundContactBalanceFormatter().format(value, locale, gctLeftLabel, gctRightLabel)
+        TelemetryMetricType.PEDAL_POWER_BALANCE ->
+            PedalPowerBalanceMath.formatLeftRightPair(value, gctLeftLabel, gctRightLabel)
         TelemetryMetricType.TEMPERATURE -> formatTemperatureDisplayValue(value, unit, locale)
         else -> "--"
     }

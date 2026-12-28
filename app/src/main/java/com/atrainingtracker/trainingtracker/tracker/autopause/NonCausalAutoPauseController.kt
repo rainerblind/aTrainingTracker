@@ -1336,14 +1336,17 @@ internal class NonCausalAutoPauseController {
 
         private fun resolveTrackedValue(banalService: BANALServiceComm, sensorType: SensorType): Double? {
             val best = extractBestDouble(banalService, sensorType)
-            return if (sensorType == SensorType.VERTICAL_RATIO) {
-                RunningDynamicsMath.resolveVerticalRatioPct(
+            return when (sensorType) {
+                SensorType.VERTICAL_RATIO -> RunningDynamicsMath.resolveVerticalRatioPct(
                     best,
                     extractBestDouble(banalService, SensorType.VERTICAL_OSCILLATION),
                     extractBestDouble(banalService, SensorType.STEP_LENGTH)
                 )
-            } else {
-                best
+                SensorType.PEDAL_POWER_BALANCE -> best?.takeIf {
+                    com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+                        .isValidActiveBalanceSample(it, extractBestDouble(banalService, SensorType.POWER), true)
+                }
+                else -> best
             }
         }
 

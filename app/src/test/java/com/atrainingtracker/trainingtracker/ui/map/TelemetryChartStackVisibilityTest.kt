@@ -205,6 +205,7 @@ class TelemetryChartStackVisibilityTest {
             TelemetryChartKind.SLOPE,
             TelemetryChartKind.CADENCE,
             TelemetryChartKind.POWER,
+            TelemetryChartKind.PEDAL_POWER_BALANCE,
             TelemetryChartKind.HEART_RATE,
             TelemetryChartKind.W_PRIME_BAL,
             TelemetryChartKind.HRV_DFA_A1,
@@ -228,6 +229,7 @@ class TelemetryChartStackVisibilityTest {
                 stepLengthM = 1.08 + idx * 0.004,
                 verticalRatioPct = 7.8 + idx * 0.03,
                 groundContactBalancePct = 49.6 + (idx % 5) * 0.2,
+                pedalPowerBalancePct = 51.0 + (idx % 3),
                 temperatureC = 14.5 + idx * 0.05
             )
         }
@@ -238,7 +240,9 @@ class TelemetryChartStackVisibilityTest {
 
         // Absent metrics are cleanly omitted without altering relative ordering
         // (W'bal is power-derived and is also omitted when power is absent)
-        val noCadenceNoPower = fullPath.map { it.copy(cadence = null, power = null) }
+        val noCadenceNoPower = fullPath.map {
+            it.copy(cadence = null, power = null, pedalPowerBalancePct = null)
+        }
         assertEquals(
             listOf(
                 TelemetryChartKind.SPEED_PACE,

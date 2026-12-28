@@ -57,6 +57,7 @@ object WorkoutMultiSourceSampleDiscovery {
         SensorType.SLOPE to TelemetryMetricType.SLOPE,
         SensorType.HR to TelemetryMetricType.HEART_RATE,
         SensorType.POWER to TelemetryMetricType.POWER,
+        SensorType.PEDAL_POWER_BALANCE to TelemetryMetricType.PEDAL_POWER_BALANCE,
         SensorType.CADENCE to TelemetryMetricType.CADENCE,
         SensorType.VERTICAL_OSCILLATION to TelemetryMetricType.VERTICAL_OSCILLATION,
         SensorType.GROUND_CONTACT_TIME to TelemetryMetricType.GROUND_CONTACT_TIME,
@@ -256,6 +257,8 @@ object WorkoutMultiSourceSampleDiscovery {
             TelemetryMetricType.POWER -> raw >= 0.0
             TelemetryMetricType.GROUND_CONTACT_BALANCE ->
                 raw > 0.0 && raw <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT
+            TelemetryMetricType.PEDAL_POWER_BALANCE ->
+                com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath.isValidBalancePct(raw)
             else -> raw > 0.0
         }
     }

@@ -439,7 +439,8 @@ data class PathPoint @JvmOverloads constructor(
     val stepLengthM: Double? = null,
     val verticalRatioPct: Double? = null,
     val groundContactBalancePct: Double? = null,
-    val temperatureC: Double? = null
+    val temperatureC: Double? = null,
+    val pedalPowerBalancePct: Double? = null
 )
 
 /**
@@ -453,6 +454,7 @@ enum class TelemetryChartKind {
     SLOPE,
     CADENCE,
     POWER,
+    PEDAL_POWER_BALANCE,
     HEART_RATE,
     W_PRIME_BAL,
     HRV_DFA_A1,

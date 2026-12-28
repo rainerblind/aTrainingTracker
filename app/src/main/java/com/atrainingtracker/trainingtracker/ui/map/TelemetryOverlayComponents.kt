@@ -267,6 +267,9 @@ private fun formatOverlayExtendedScalar(
     TelemetryMetricType.VERTICAL_RATIO -> VerticalRatioFormatter().formatWithUnits(rawValue, locale)
     TelemetryMetricType.GROUND_CONTACT_BALANCE ->
         GroundContactBalanceFormatter().format(rawValue, locale, gctLeftLabel, gctRightLabel)
+    TelemetryMetricType.PEDAL_POWER_BALANCE ->
+        com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+            .formatLeftRightPair(rawValue, gctLeftLabel, gctRightLabel)
     TelemetryMetricType.TEMPERATURE -> RunningDynamicsChartMath.formatTemperatureWithUnits(rawValue, unit, locale)
     else -> "--"
 }

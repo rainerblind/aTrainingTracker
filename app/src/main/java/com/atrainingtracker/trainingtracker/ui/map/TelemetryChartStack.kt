@@ -66,6 +66,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThre
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
+import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -83,6 +84,9 @@ private val TELEMETRY_CHART_KIND_PREDICATES:
     TelemetryChartKind.SLOPE to { path, _ -> TelemetryMetricUtils.hasSlopeData(path) },
     TelemetryChartKind.CADENCE to { path, _ -> TelemetryMetricUtils.hasCadenceData(path) },
     TelemetryChartKind.POWER to { path, _ -> TelemetryMetricUtils.hasPowerData(path) },
+    TelemetryChartKind.PEDAL_POWER_BALANCE to { path, _ ->
+        TelemetryMetricUtils.hasPedalPowerBalanceData(path)
+    },
     TelemetryChartKind.HEART_RATE to { path, _ -> TelemetryMetricUtils.hasHeartRateData(path) },
     TelemetryChartKind.W_PRIME_BAL to { path, cpEnabled ->
         cpEnabled && TelemetryMetricUtils.hasWPrimeBalData(path)
@@ -266,6 +270,9 @@ fun TelemetryChartStack(
     )
     val gctLeftShort = stringResource(R.string.gct_balance_left_short)
     val gctRightShort = stringResource(R.string.gct_balance_right_short)
+    val pedalLeftShort = stringResource(R.string.pedal_balance_left_marker)
+    val pedalRightShort = stringResource(R.string.pedal_balance_right_marker)
+    val hasPowerChannelForBalance = remember(path) { path.any { it.power != null } }
     val configuration = LocalConfiguration.current
     val currentLocale = remember(configuration) {
         configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
@@ -483,6 +490,28 @@ fun TelemetryChartStack(
                                     }
                                     ?.let {
                                         gctBalanceFormatter.format(it, currentLocale, gctLeftShort, gctRightShort)
+                                    }
+                            }
+                        )
+                        TelemetryChartKind.PEDAL_POWER_BALANCE -> StandardScalarChartSection(
+                            viewport = viewport,
+                            metricType = TelemetryMetricType.PEDAL_POWER_BALANCE,
+                            heading = stringResource(R.string.graph_heading_pedal_power_balance),
+                            idleUnitSuffix = percentUnitLabel,
+                            showTopSpacer = showTopSpacer,
+                            unit = unit,
+                            overlaySeries = multiSensorOverlays[TelemetryMetricType.PEDAL_POWER_BALANCE].orEmpty(),
+                            valueFormatter = { pt ->
+                                pt.pedalPowerBalancePct
+                                    ?.takeIf {
+                                        PedalPowerBalanceMath.isValidActiveBalanceSample(
+                                            balancePct = it,
+                                            powerWatts = pt.power?.toDouble(),
+                                            hasPowerChannel = hasPowerChannelForBalance
+                                        )
+                                    }
+                                    ?.let {
+                                        PedalPowerBalanceMath.formatLeftRightPair(it, pedalLeftShort, pedalRightShort)
                                     }
                             }
                         )

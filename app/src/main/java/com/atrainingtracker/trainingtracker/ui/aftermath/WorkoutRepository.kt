@@ -1611,7 +1611,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             SensorType.HR, SensorType.CADENCE, SensorType.POWER, SensorType.SPEED_mps,
             SensorType.ALTITUDE, SensorType.TEMPERATURE,
             SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_TIME,
-            SensorType.GROUND_CONTACT_BALANCE, SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO
+            SensorType.GROUND_CONTACT_BALANCE, SensorType.STEP_LENGTH,
+            SensorType.VERTICAL_RATIO, SensorType.PEDAL_POWER_BALANCE
         )
         if (hasRadarData(workoutId, baseFileName)) {
             sensorsToCalculate.addAll(
@@ -2567,6 +2568,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             SensorType.STEP_LENGTH.name in existingColumns ||
             SensorType.VERTICAL_RATIO.name in existingColumns ||
             SensorType.GROUND_CONTACT_BALANCE.name in existingColumns ||
+            SensorType.PEDAL_POWER_BALANCE.name in existingColumns ||
             SensorType.TEMPERATURE.name in existingColumns
         val hasCarriageMode = SensorType.ACTIVITY_AND_CARRIAGE_MODE.name in existingColumns
         val overlayColumnsByMetric = discoverMultiSourceOverlayColumns(existingColumns)

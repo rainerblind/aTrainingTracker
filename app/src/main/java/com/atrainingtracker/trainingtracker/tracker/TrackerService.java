@@ -154,12 +154,11 @@ public class TrackerService extends Service {
     @VisibleForTesting
     static final HashSet<SensorType> IMPORTANT_SENSOR_TYPES = new HashSet<>(SensorType.CORE_METRICS);
     static {
-        IMPORTANT_SENSOR_TYPES.add(SensorType.W_PRIME_BAL);
-        IMPORTANT_SENSOR_TYPES.add(SensorType.VERTICAL_OSCILLATION);
-        IMPORTANT_SENSOR_TYPES.add(SensorType.GROUND_CONTACT_TIME);
-        IMPORTANT_SENSOR_TYPES.add(SensorType.GROUND_CONTACT_BALANCE);
-        IMPORTANT_SENSOR_TYPES.add(SensorType.STEP_LENGTH);
-        IMPORTANT_SENSOR_TYPES.add(SensorType.VERTICAL_RATIO);
+        java.util.Collections.addAll(
+                IMPORTANT_SENSOR_TYPES,
+                SensorType.W_PRIME_BAL, SensorType.PEDAL_POWER_BALANCE,
+                SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_TIME,
+                SensorType.GROUND_CONTACT_BALANCE, SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO);
     }
 
     // Sensors to track for Min/Max and used for average if in IMPORTANT_SENSOR_TYPES
@@ -2750,17 +2749,18 @@ public class TrackerService extends Service {
                             (slData != null && slData.getValue() != null) ? slData.getValue().doubleValue() : null
                     );
                 }
+                if (sensorType == SensorType.PEDAL_POWER_BALANCE) {
+                    SensorData<Number> pwrData = banalService.getBestSensorData(SensorType.POWER);
+                    Double pwrVal = (pwrData != null && pwrData.getValue() != null) ? pwrData.getValue().doubleValue() : null;
+                    if (!com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath.isValidActiveBalanceSample(sampleValObj, pwrVal, true)) continue;
+                }
                 if (sampleValObj == null) continue;
-
                 double sampleVal = sampleValObj;
-                // REQ-MAP-020 (ATT-528): Authoritative dynamic line distance anchored to session start
                 if (sensorType == SensorType.LINE_DISTANCE_m && currentPos != null && activeLiveSession.getStartLatLng() != null) {
                     sampleVal = WorkoutClusterEngine.Companion.distanceBetween(activeLiveSession.getStartLatLng(), currentPos);
                 }
-
                 int changed = activeLiveSession.addSample(sensorType, sampleVal, currentPos);
                 activeLiveSession.addLapRunningDynamicsSample(sensorType, sampleVal);
-
                 if (changed != 0 && !suppressExtremaWrites) {
                     LiveWorkoutSession.RunningStats stats = activeLiveSession.getSensorStatsSnapshot(sensorType);
                     if (stats == null) continue;
