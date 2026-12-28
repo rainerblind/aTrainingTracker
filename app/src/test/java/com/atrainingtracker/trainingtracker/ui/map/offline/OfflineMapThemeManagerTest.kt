@@ -67,6 +67,7 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
+import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
@@ -91,6 +92,7 @@ class OfflineMapThemeManagerTest {
             .commit()
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
+        OfflineMapThemeManager.documentBuilderFactoryProvider = { DocumentBuilderFactory.newInstance() }
         OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)?.deleteRecursively()
     }
 
@@ -98,6 +100,7 @@ class OfflineMapThemeManagerTest {
     fun tearDown() {
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
+        OfflineMapThemeManager.documentBuilderFactoryProvider = { DocumentBuilderFactory.newInstance() }
         OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)?.deleteRecursively()
     }
 
@@ -1107,5 +1110,96 @@ class OfflineMapThemeManagerTest {
         }
 
         emptyStore.close()
+    }
+
+    @Tst("TST-MAP-076.6")
+    @Test
+    fun validateThemeXml_toleratesLibcoreUnsupportedXInclude_andPreservesXxeProtection() {
+        val xIncludeCalls = mutableListOf<Boolean>()
+        val appliedFeatures = mutableListOf<Pair<String, Boolean>>()
+        val delegateRef = arrayOfNulls<DocumentBuilderFactory>(1)
+        var throwOnXInclude = true
+
+        fun createSimulatedFactory(): DocumentBuilderFactory {
+            val delegate = DocumentBuilderFactory.newInstance()
+            delegateRef[0] = delegate
+            return object : DocumentBuilderFactory() {
+                override fun setNamespaceAware(awareness: Boolean) {
+                    delegate.isNamespaceAware = awareness
+                }
+                override fun isNamespaceAware(): Boolean = delegate.isNamespaceAware
+                override fun setExpandEntityReferences(expandEntityRef: Boolean) {
+                    delegate.isExpandEntityReferences = expandEntityRef
+                }
+                override fun isExpandEntityReferences(): Boolean = delegate.isExpandEntityReferences
+                override fun setXIncludeAware(state: Boolean) {
+                    xIncludeCalls.add(state)
+                    if (throwOnXInclude) {
+                        throw UnsupportedOperationException(
+                            "This parser does not support specification \"Unknown\" version \"0.0\""
+                        )
+                    }
+                    delegate.isXIncludeAware = state
+                }
+                override fun isXIncludeAware(): Boolean = delegate.isXIncludeAware
+                override fun newDocumentBuilder(): DocumentBuilder = delegate.newDocumentBuilder()
+                override fun setAttribute(name: String, value: Any?) = delegate.setAttribute(name, value)
+                override fun getAttribute(name: String): Any? = delegate.getAttribute(name)
+                override fun setFeature(name: String, value: Boolean) {
+                    appliedFeatures.add(name to value)
+                    delegate.setFeature(name, value)
+                }
+                override fun getFeature(name: String): Boolean = delegate.getFeature(name)
+            }
+        }
+
+        val validThemeXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5" map-background="#ffffff">
+                <rule e="way" k="highway" v="*"/>
+            </rendertheme>
+        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
+        val xxeThemeXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE rendertheme [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+            <rendertheme version="5"><rule e="way" k="highway" v="&xxe;"/></rendertheme>
+        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
+
+        OfflineMapThemeManager.documentBuilderFactoryProvider = { createSimulatedFactory() }
+        try {
+            // 1. Simulated Android libcore: setXIncludeAware(false) throws UnsupportedOperationException
+            assertTrue(
+                "Valid <rendertheme> XML must validate true even when setXIncludeAware throws",
+                OfflineMapThemeManager.validateThemeXml(validThemeXml)
+            )
+            assertEquals("setXIncludeAware(false) must be attempted", listOf(false), xIncludeCalls)
+            assertTrue(
+                "All 4 XXE setFeature flags must still be applied after setXIncludeAware throws",
+                appliedFeatures.containsAll(
+                    listOf(
+                        "http://apache.org/xml/features/disallow-doctype-decl" to true,
+                        "http://xml.org/sax/features/external-general-entities" to false,
+                        "http://xml.org/sax/features/external-parameter-entities" to false,
+                        "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false
+                    )
+                )
+            )
+            assertFalse(
+                "XXE DOCTYPE/ENTITY theme XML must still be rejected as false",
+                OfflineMapThemeManager.validateThemeXml(xxeThemeXml)
+            )
+
+            // 2. Supporting parser (Xerces) still receives isXIncludeAware = false
+            xIncludeCalls.clear()
+            throwOnXInclude = false
+            assertTrue(
+                "Valid <rendertheme> XML must validate true on supporting parser",
+                OfflineMapThemeManager.validateThemeXml(validThemeXml)
+            )
+            assertEquals("Supporting parser must receive setXIncludeAware(false)", listOf(false), xIncludeCalls)
+            assertFalse("Delegate factory must have isXIncludeAware == false", delegateRef[0]!!.isXIncludeAware)
+        } finally {
+            OfflineMapThemeManager.documentBuilderFactoryProvider = { DocumentBuilderFactory.newInstance() }
+        }
     }
 }
