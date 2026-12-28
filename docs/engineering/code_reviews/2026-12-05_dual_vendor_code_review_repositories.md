@@ -1,27 +1,28 @@
-# Dual-Vendor Holistic Code & Architecture Review: `repositories/` (2026-KW49)
+# Dual-Vendor Holistic Code & Architecture Review: `repositories/` (2026-KW49 / KW52 Claude-Completion)
 
-**Date**: 2026-12-05  
-**Jira Ticket**: [ATT-10092](https://rainerblind.atlassian.net/browse/ATT-10092)  
+**Date**: 2026-12-05 *(Pass A)* · 2026-12-28 *(Pass B Claude-Completion)*  
+**Jira Tickets**: [ATT-10092](https://rainerblind.atlassian.net/browse/ATT-10092) *(KW49 Pass A)* · [ATT-10984](https://rainerblind.atlassian.net/browse/ATT-10984) *(KW52 Claude-Completion Pass B)*  
 **Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`  
-**Requirement**: `REQ-PRO-095` (`ATT-8213`, `ATT-8426`, `ATT-10095`, `Rule 3.5`)  
+**Requirement**: `REQ-PRO-095` (`ATT-8213`, `ATT-8426`, `ATT-10095`, `ATT-10516`, `Rule 3.5`)  
 **Target Subsystem**: `app/src/main/java/com/atrainingtracker/trainingtracker/repositories/`  
 **Target Test Suite**: `app/src/test/java/com/atrainingtracker/trainingtracker/repositories/`  
-**Audited Baseline Commit**: `d09cf20cf01ce868e2196b951ea3249738832c20` (`sprint/2026-12-05_02_Spät`)  
-**Scope Size**: 16 production files (6,746 LoC) + 18 unit test files (6,383 LoC; 118 test methods)  
-**Review Status**: `AUDITED_GEMINI_ONLY` *(Rule 3.5 / `ATT-10095` quota-verified fallback — Claude revisit queued automatically by `get_next_review_subsystem()`)*
+**Audited Baseline Commit**: `d09cf20cf01ce868e2196b951ea3249738832c20` (`sprint/2026-12-05_02_Spät`) *(with post-`d09cf20c` HEAD delta verified at `f1bff78a`, `sprint/2026-12-28_01_Früh`)*  
+**Scope Size**: 16 production files (6,746 LoC) + 18 unit test files (6,383 LoC; 118 test methods) at `d09cf20c` *(grew to 25 production files / 10,512 LoC + 27 unit test files / 12,350 LoC at `f1bff78a`)*  
+**Review Status**: **`AUDITED`** *(True blind dual-vendor evaluation completed via `ATT-10984` Claude-Completion at `d09cf20c` + `f1bff78a` HEAD delta verification)*
 
 ---
 
-## 1. Dual-Vendor Provenance & Blind Isolation Record (`REQ-PRO-095.1`, `ATT-8426`, `ATT-10095`)
+## 1. Dual-Vendor Provenance & Blind Isolation Record (`REQ-PRO-095.1`, `ATT-8426`, `ATT-10516`)
 
 | Role | Vendor & Model | Provenance / Verification | Outcome |
 | :--- | :--- | :--- | :--- |
-| **Pass A (Independent Blind Audit)** | Google `Gemini 4 Neon High` (`gemini-4-neon-high`) | Lane 3 Author (`--as agent1`, conv `27ba7e7f-e335-46fc-891d-2865f50494cb`); audited all 16/16 production files and all 18/18 unit test files + static/baseline/KW49 scans; finding list `G-01`–`G-11` frozen **before** inspecting Pass B state | **COMPLETED** (11 consolidated findings: 3 Critical, 7 Major, 1 Minor) |
-| **Pass B (Independent Blind Audit)** | Anthropic `Claude Opus 5.5 High` (`SKIPPED (claude_quota_exhausted)`) | Top-level read-only conversation spawned via `agentapi new-conversation --model=claude-opus-5-5-high` (`conv_id = 9569db15-5ca7-493c-9874-d3b34d9e7365`, `createdAt = 2026-12-05T19:41:31.588906627Z`, verified `planModel = MODEL_PLACEHOLDER_M402` via `agentapi get-conversation-metadata`), confirming ongoing Anthropic third-party quota exhaustion recorded 24 minutes earlier at `2026-12-05T19:17:14Z` in `34a7208d-8b05-453f-9ade-4ad47eaa112c/.system_generated/tasks/task-17.log` (`RESOURCE_EXHAUSTED (code 429): Third-party quota reached. ... Resets in 4h16m50s.`, i.e., `~2026-12-05T23:34Z`) | **SKIPPED (`claude_quota_exhausted`)** — halted at Step 0 (`USER_INPUT` only, 0 model output, `/tmp/att10092_claude_review.md` absent after 5 min) |
+| **Pass A (Independent Blind Audit)** | Google `Gemini 4 Neon High` (`gemini-4-neon-high`) | Lane 3 Author (`--as agent1`, conv `27ba7e7f-e335-46fc-891d-2865f50494cb`); audited all 16/16 production files and all 18/18 unit test files + static/baseline/KW49 scans at `d09cf20c`; finding list `G-01`–`G-11` frozen **before** inspecting Pass B state | **COMPLETED** (11 consolidated findings: 3 Critical, 7 Major, 1 Minor) |
+| **Pass B (KW49 Initial Attempt)** | Anthropic `Claude Opus 5.5 High` (`MODEL_PLACEHOLDER_M402`) | Top-level read-only conversation (`conv_id = 9569db15-5ca7-493c-9874-d3b34d9e7365`, `createdAt = 2026-12-05T19:41:31Z`) | **SKIPPED (`claude_quota_exhausted`)** in KW49 — queued for Claude-Completion |
+| **Pass B (KW52 Blind Claude-Completion)** | Anthropic `Claude Sonnet 5.5 High` (`claude-sonnet-5-5-high` / `MODEL_PLACEHOLDER_M405`) | Independent top-level read-only conversation spawned via `agentapi new-conversation --model=claude-sonnet-5-5-high` (`conv_id = 9362eb85-de2b-4399-aa8c-5054c1a16247`, verified `planModel = MODEL_PLACEHOLDER_M405` via `agentapi get-conversation-metadata`). Audited all 16/16 production files + targeted/grep scans of all 18/18 test files at `d09cf20c` via `git archive` and checked post-`d09cf20c` delta at `f1bff78a`. **Sections 1–5 frozen in `/tmp/att10984_claude_pass_b.md` strictly BEFORE reading Pass A (`G-01`–`G-11`).** | **COMPLETED** (36 blind findings at `d09cf20c`: 0 Critical, 20 Major, 16 Minor + 1 Positive Control `C-14` + 8 `f1bff78a` HEAD delta items `N-01`–`N-08`) |
 
-> [!IMPORTANT]
-> **Claude Non-Simulation Compliance (`ATT-8426`, `ATT-10095`, `Rule 3.5`)**:
-> No Anthropic Claude evaluation was simulated, reconstructed, or fabricated. Per `Rule 3.5` (`v1.0.34`), because Anthropic third-party quota was empirically verified exhausted (`HTTP 429 RESOURCE_EXHAUSTED` with reset at `~2026-12-05T23:34Z` in `34a7208d-8b05-453f-9ade-4ad47eaa112c/.system_generated/tasks/task-17.log`, re-confirmed live by genuine `MODEL_PLACEHOLDER_M402` probe `9569db15-5ca7-493c-9874-d3b34d9e7365` producing zero steps), this review records **`Claude Model: SKIPPED (claude_quota_exhausted)`** and **`Status: AUDITED_GEMINI_ONLY`** in both this report and `docs/engineering/code_reviews/coverage_matrix.md`. Consequently, `jira_util.py`'s `get_next_review_subsystem()` will automatically schedule Anthropic Claude to revisit `repositories/` once all remaining `UNREVIEWED` subsystems complete their first pass.
+> [!NOTE]
+> **Blind Dual-Vendor Integrity (`ATT-8426`, `ATT-10516`, `Rule 3.5`)**:
+> Pass A (`Gemini 4 Neon High`, `27ba7e7f-e335-46fc-891d-2865f50494cb`) was completed and frozen in KW49 (`2026-12-05`) without any Claude input. Pass B (`Anthropic Claude Sonnet 5.5 High`, `MODEL_PLACEHOLDER_M405`, `conv_id = 9362eb85-de2b-4399-aa8c-5054c1a16247`) was executed in KW52 (`2026-12-28`) under strict blind isolation (`docs/engineering/code_reviews/` remained unread until Sections 1–5 of `/tmp/att10984_claude_pass_b.md` were written and frozen), followed by cross-vendor reconciliation at `d09cf20c` and post-remediation delta verification at `f1bff78a`.
 
 ---
 
@@ -56,7 +57,19 @@ All 16 production files and 18 test files under `repositories/` are **100% uncha
 | **`app/detekt-baseline.xml` (`repositories/` entries)** | **140 baselined findings** | `MaxLineLength` (52), `MagicNumber` (29), `CyclomaticComplexMethod` (10), `NestedBlockDepth` (9), `ReturnCount` (9), `TooGenericExceptionCaught` (9), `LongMethod` (7), `ComplexCondition` (4), `LongParameterList` (3), `NewLineAtEndOfFile` (3), `MayBeConst` (2), `LargeClass` (1), `LoopWithTooManyJumpStatements` (1), `TooManyFunctions` (1) |
 | **`app/lint-baseline.xml` & `app/pmd-baseline.xml`** | **0 baselined findings** | Clean for `repositories/` |
 | **Upward Layer & §2.5 Encapsulation Audit** | **7/16 files import `ui.*`; 2 §2.5/confinement bypasses** | `BANALServiceRepository`, `BANALServiceModels`, `ItpmsSessionCoordinator`, `BatchMetadataLoader`, `RaceResultsStore`, `RoutesRepository`, `WorkoutDeletionCoordinator`; `KnownLocationsRepository:338-362` & `RoutesRepository:649-658` (`G-09`) |
-| **Test Anti-Pattern Scan (18 test files)** | **8 §5.4 source-grep tests; 1 `Thread.sleep`; 43 reflection hits (8 files); 5 uncovered prod files** | All 8/8 `@Test`s in `BANALServiceRepositoryTest.kt` use `File.readText()` + `content.contains(...)`; `BANALServiceRepositoryHotpathTest.kt:140` uses `Thread.sleep(2)`; `KnownLocationsRepositoryTest.kt:63-65` leaks single-thread executor (`G-10`) |
+| **Test Anti-Pattern Scan (18 test files)** | **8 §5.4 source-grep tests; 1 `Thread.sleep`; 43 reflection hits (8 files); 5 uncovered prod files** | All 8/8 `@Test`s in `BANALServiceRepositoryTest.kt` use `File.readText()` + `content.contains(...)`; `BANALServiceRepositoryHotpathTest.kt:140` uses `Thread.sleep(2)`; `KnownLocationsRepositoryTest.kt:63-65` leaks single-thread executor (`G-10`). *Note*: Pass B counted 25 reflection lines across 9 files (`WorkoutCropExtremaRecomputerTest` includes a `TrainingApplication` field reflection). |
+
+### 2.3 KW52 Claude-Completion Reconciliation & `d09cf20c..f1bff78a` Delta Status
+
+* **Prior KW49 Tickets Remediated (`Erledigt` at `f1bff78a`)**:
+  * **`ATT-10141` (`Erledigt`)** — Resolved `BANALServiceRepository` 1-Hz loop protection (`try/catch` + `rethrowIfCancellation`), `trackSessionGeneration` + `AtomicBoolean` rehydration guard, bind ref-count decrement on `bindService == false`, `unregisterAllReceivers()` in `resetForTesting`, atomic wheel-cache swaps (`wheelCacheLock` + generation), `matchesSensorData` sparkline matching + `isFinite`, `GeoUtils.isValidGpsCoordinate`, timestamp-aware Case B altitude correction, and `postValue(null)` in `clearLapEvent()`.
+  * **`ATT-10142` (`Erledigt`)** — Moved `KnownLocationsRepository` HTTP/Geocoder RPCs off `KnownLocationsDB-Thread` onto `ioDispatcher`, added `source.id == target.id` self-merge guard, closed owned dispatcher on reset; fixed `RoutesRepository` Strava multi-page pagination + `paginationComplete` prune gate, `-1L` insert guards, `parseValidLatLng` / `GeoUtils.isValidGpsCoordinate`, null altitude preservation, off-Main `init` pruning, `deleteRoute` nav/climb cleanup, and `refreshMutex`.
+  * **`ATT-10143` (`Erledigt`)** — Fixed `RaceResultsStore` standalone-to-workout duplicate row + `rethrowIfCancellation` error wrapping, `WorkoutSensorMergeRepository` `inTransaction` summary/cluster updates + `maxDeltaMs` window logic, `WorkoutDeletionCoordinator` `summaryDeleted` gating + `return false` propagation, and `EquipmentRepository` `setWheelSensorLinkAtomic` (`wheelLinkLock`).
+  * **`ATT-10144` (`Erledigt`)** — Added `chunked(SQLITE_IN_CHUNK_SIZE)` + `hasEquipmentNames` symmetry in `BatchMetadataLoader`, finite lat/lng + series guards in `WorkoutCropExtremaRecomputer`, and persisted `START_TIME_MS` usage in `WorkoutPauseStore`.
+* **Still Open (`Zu erledigen`) & Updated with KW52 Delta**:
+  * **`ATT-10145` (`Zu erledigen`, `tier-b`, `5 SP`, Epic `ATT-232`)** — Updated via Jira comment with Claude Pass B `f1bff78a` findings: upward `ui.*` imports grew `7/16 -> 13/25` files (`N-01`), monoliths grew (`BANALServiceRepository` `1,412 -> 1,525` LoC; `WorkoutSensorMergeRepository` `1,008 -> 1,140` LoC; `N-02`), `EquipmentRepository` & `SportTypesRepository` still inherit `CoroutineScope`, `RoutesRepository` still exposes synchronous DB proxies (`:763-767`) and `KnownLocationsRepository` synchronous accessors (`:412-439`), and test hygiene regressed (`8/8` source-grep tests remain, reflection `25 -> 41` lines, `Thread.sleep` `1 -> 7` loops, `MultisportLapSamplesRepositoryHelper` still has 0 direct tests; `N-03`).
+* **Net-New Consolidated Stability Ticket Filed (`Rule 5.1`, `Rule 3.5`)**:
+  * **`ATT-11001` (`Bug`, `tier-b`, `2 SP`, Epic `ATT-235`, `Zu erledigen`)** — Fix residual `repositories/` stability & error-handling defects open at `f1bff78a`: `RoutesRepository` uncaught `launch {}` process crash (`:103, 232, 488`), `FootPodCalibrationSessionCoordinator.launchIoTask` orphan `CoroutineScope` (`:329-332`), `BANALServiceRepository.bindLocked()` missing `unbindService` on `bindService == false` (`:562-578`), and `TrainingLoadThresholdResolver` / `KnownLocationsRepository` silent `catch (_: Throwable)` error swallowing.
 
 ---
 
@@ -160,21 +173,61 @@ All 16 production files and 18 test files under `repositories/` are **100% uncha
 
 ---
 
+### 3.4 Pass B Blind Audit (`Claude Sonnet 5.5 High`, `MODEL_PLACEHOLDER_M405`), Reconciliation & Adjudication
+
+* **Pass B Blind Metadata**: `conv_id = 9362eb85-de2b-4399-aa8c-5054c1a16247`, `model = claude-sonnet-5-5-high`, `planModel = MODEL_PLACEHOLDER_M405`, audited all 16 production files (6,746 LoC) + 18 unit test files (6,383 LoC) at `d09cf20c` plus delta check against `f1bff78a` (`HEAD`, 25 prod files / 10,512 LoC; 27 test files / 12,350 LoC).
+* **Blind Pass B Tally (`d09cf20c`)**: `0 Critical`, `20 Major` (`C-01`–`C-05`, `C-15`–`C-17`, `C-19`–`C-27`, `C-34`–`C-36`), `16 Minor` (`C-06`–`C-13`, `C-18`, `C-28`–`C-33`, `C-37`), `1 Positive Control` (`C-14`: 0 `Cursor`/`SQLiteStatement` leaks across scope).
+* **Unique Blind Catches (`Net-New B` vs Pass A at `d09cf20c`)**:
+  * `C-03`: Uncaught `launch {}` blocks without `CoroutineExceptionHandler` in `RoutesRepository` (`:93, 183, 399` -> still open at `f1bff78a` `:103, 232, 488` $\to$ **`ATT-11001`**).
+  * `C-05` (part): Missing `unbindService` call after `bindService(...)` returns `false` (`BANALServiceRepository:523-550` $\to$ still open at `f1bff78a:562-578` $\to$ **`ATT-11001`**).
+  * `C-07`: Uncancelled `refreshActiveSportTypeId` jobs & stale-publish TOCTOU (`BANALServiceRepository:771-797`, resolved at `f1bff78a:812, 827`).
+  * `C-08` (part): Undocumented synchronous caller-thread SQLite/SharedPreferences I/O in `ItpmsSessionCoordinator.persistConvergedCircumferences`/`persistLearnedDeviceBaselines` (`:410-460`) and unpruned generation maps (`:78-81`).
+  * `C-12`: `cachedRehydrationSamples` retaining full active workout sample list (`BANALServiceRepository:107, 1213, 1230`).
+  * `C-18`: Production test seams (`SDK_INT == 0`, `@VisibleForTesting` mutators, `testOverride`) alongside hard-coded `Dispatchers.IO` & `ClimbsDatabaseManager.getInstance` DI bypasses.
+  * `C-19` (part): 2xx null response body coerced to `"[]"` then pruning all Strava routes (`RoutesRepository:447, 544`, resolved at `f1bff78a`).
+  * `C-24` (part): Bulk `deleteOldWorkoutsCascade` loop lacking per-item error isolation (`WorkoutDeletionCoordinator:125-151`).
+  * `C-27`: Inconsistent sentinel contracts (`-1L` vs `null` vs `false` vs throwing) across `BatchMetadataLoader`, `RaceResultsStore`, `WorkoutPauseStore`.
+  * `C-30` (part): `WorkoutPauseStore.closePause` floors duration at 1s (`:94`) while `pruneOrClampSinglePause` (`:201`) deletes `< 1s` pauses (`f1bff78a:112, 161` minor inconsistency logged); `closeOpenPauseRows` lacks `END_TIME_MS IS NULL`.
+  * `C-36` (part): `ItpmsSessionCoordinator` had zero direct tests at `d09cf20c` (closed by `ItpmsSessionCoordinatorResilienceTest` at `f1bff78a`).
+* **Net-New Defects Spotted at `f1bff78a` (`HEAD`)**:
+  * `N-01` [Major]: Layer inversion expanded (`7/16 -> 13/25` files importing `ui.*` / `banalservice.ui.*`, incl. `BanalServiceLifecycleCoordinator`, `StoppingWorkoutStateCoordinator`, `NonCausalAutoPauseSampleStore`, `WorkoutPolarBackfillAdapter`, `TrainingLoadThresholdResolver`, `PowerMeterControlRepository`) $\to$ **`ATT-10145`** updated.
+  * `N-02` [Major]: Monoliths grew (`BANALServiceRepository` `1,412 -> 1,525` LoC; `WorkoutSensorMergeRepository` `1,008 -> 1,140` LoC) $\to$ **`ATT-10145`** updated.
+  * `N-03` [Major]: Test hygiene regressed (reflection `25 -> 41` lines; `Thread.sleep` `1 -> 7` polling loops in `ResilienceTest`; 8 source-grep tests remain) $\to$ **`ATT-10145`** updated.
+  * `N-04` [Minor/Stability]: `FootPodCalibrationSessionCoordinator.kt:329-332` (`launchIoTask`) allocates orphan `CoroutineScope(SupervisorJob() + ioDispatcher)` when `observerScope == null` $\to$ **`ATT-11001`**.
+  * `N-05` [Minor/Stability]: `TrainingLoadThresholdResolver.kt:88, 114, 118, 161, 166, 308` silently catches `Throwable`/`Exception` with zero logging $\to$ **`ATT-11001`**.
+  * `N-06` [Minor]: `NonCausalAutoPauseSampleStore.kt:73-74` couples private `DbContext` (`SQLiteDatabase`) and `ui.aftermath.WorkoutRepository.LiveSampleFailureCallback` in a 540-LoC class (logged in `ATT-10145` / architectural note).
+  * `N-07` [Major/Stability]: Residual bare `launch {}` without `CoroutineExceptionHandler` in `RoutesRepository.kt:103, 232, 488` $\to$ **`ATT-11001`**.
+  * `N-08` [Minor]: `ItpmsSessionCoordinator.kt:36` still imports `ui.WorkoutNavigationEvents` and formats UI strings with `R.string` / `Locale.US` (tracked in `ATT-10145`).
+
+#### Cross-Vendor Severity Conflict Adjudication & Factual Corrections (`ATT-10131`)
+
+| Topic / Finding | Pass A (Gemini) | Pass B (Claude) | Adjudicated Verdict | Technical Rationale & `f1bff78a` Status |
+| :--- | :---: | :---: | :---: | :--- |
+| **`G-01` / `C-01` 1-Hz observation loop death** | Critical | Major | **Critical (Retained)** | Live cockpit freezes silently for the remainder of the process while `BANALService` keeps recording; combined with rehydration resurrection & bind ref-count leak (`G-01`), Critical severity is retained. **Resolved (`ATT-10141`, `f1bff78a`)**. |
+| **`G-02` / `C-04` DB-thread starvation** | Critical | Major | **Major (Adjudicated Down)** | Causes UI/DB latency and stalls, not silent data corruption or process crash. **Network starvation resolved (`ATT-10142`); sync accessors remain (`ATT-10145`)**. |
+| **`G-03` / `C-03, C-19..C-22` Routes composite** | Critical | Major (per item) / Critical (composite) | **Critical (Composite)** | Malformed Strava stream JSON crashes the process via uncaught `launch` (`C-21` + `C-03`), and `per_page=100` + `pruneOrphanStravaRoutes` deletes routes #101+ (and null body wipes cache). **Sync/pagination/JSON bugs resolved (`ATT-10142`); bare `launch {}` remains (`ATT-11001`)**. *(Factual correction: only 2 `catch` blocks at `:163, :281` wrapped suspend points at `d09cf20c`, not 7.)* |
+| **`G-05` / `C-31` `0L` null-timestamp delta** | Major (in `G-05`) | Minor | **Major (Tx) / Minor (`0L` tie-break)** | Non-transactional 72-scan summary recompute is **Major** (`C-25`), whereas `0L` null-timestamp delta (`:813-817`) only affects tie-breaking inside the SQL `±180s` window (**Minor**). **Resolved (`ATT-10143`)**. |
+| **`G-08` / `C-28` `IN (...)` >999 bind-limit claim** | Major | Minor | **Minor (Factual Correction)** | `StravaUploadDbHelper` (`:322-336`) and `LapsDatabaseManager` (`:307-342`) already chunked at 500 at `d09cf20c`; `WorkoutSummariesDatabaseManager` interpolated literal IDs (not bind variables), so it was a SQL-length smell rather than a 999 bind crash. **Chunking standardized in `ATT-10144`**. |
+| **`G-11` unquoted `$table` interpolation** | Minor | Withdrawn | **Withdrawn** | `WorkoutSamplesDatabaseManager.getTableName()` (`:1322-1341`) already escapes quotes and wraps `$table` in `"..."`. |
+
+---
+
 ## 4. Complete Finding-to-Ticket Traceability Matrix (100% Mapped)
 
-| Finding ID | Severity | Primary Subsystem / File(s) | Gemini Pass A | Claude Pass B (`ATT-10095`) | Mapped Jira Ticket | Risk Tier / SP |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: |
-| `G-01` | **Critical** | `BANALServiceRepository.kt` (1-Hz loop, rehydration, binding/receivers) | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10141`** | `tier-a` / 5 SP |
-| `G-02` | **Critical** | `KnownLocationsRepository.kt` (DB-thread starvation, executor leak) | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10142`** | `tier-a` / 5 SP |
-| `G-03` | **Critical** | `RoutesRepository.kt` (Strava pagination, `-1L` insert, init I/O, JSON) | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10142`** | `tier-a` / 5 SP |
-| `G-04` | **Major** | `BANALServiceRepository.kt`, `ItpmsSessionCoordinator.kt` | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10141`** | `tier-a` / 5 SP |
-| `G-05` | **Major** | `WorkoutSensorMergeRepository.kt` | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10143`** | `tier-a` / 5 SP |
-| `G-06` | **Major** | `RaceResultsStore.kt` | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10143`** | `tier-a` / 5 SP |
-| `G-07` | **Major** | `WorkoutDeletionCoordinator.kt`, `EquipmentRepository.kt` | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10143`** | `tier-a` / 5 SP |
-| `G-08` | **Major** | `BatchMetadataLoader.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutPauseRepository.kt`, `WorkoutPauseStore.kt` | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10144`** | `tier-b` / 3 SP |
-| `G-09` | **Major** | 7 files with `ui.*` imports, 2 monoliths, `KnownLocations`/`Routes`/`Equipment`/`SportTypes` | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10145`** | `tier-b` / 5 SP |
-| `G-10` | **Major** | `BANALServiceRepositoryTest.kt` (§5.4), missing suites, `Thread.sleep`, reflection, Kover floor | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10145`** | `tier-b` / 5 SP |
-| `G-11` | **Minor** | 140 Detekt baseline entries, `EquipmentRepository`, `RoutesRepository`, `SportTypesRepository`, `MultisportLapSamplesRepositoryHelper` | Found | `SKIPPED (claude_quota_exhausted)` | **`ATT-10145`** | `tier-b` / 5 SP |
+| Finding ID | Severity (Adjudicated) | Primary Subsystem / File(s) | Gemini Pass A (`d09cf20c`) | Claude Pass B (`d09cf20c` / `f1bff78a`) | Mapped Jira Ticket & Status (`f1bff78a`) | Risk Tier / SP |
+| :--- | :---: | :--- | :---: | :---: | :--- | :---: |
+| `G-01` | **Critical** | `BANALServiceRepository.kt` (1-Hz loop, rehydration, binding/receivers) | Found | Confirmed + Expanded (`C-01, C-05, C-06, C-11`) | **`ATT-10141`** (`Erledigt`; residual `unbindService` $\to$ **`ATT-11001`**) | `tier-a` / 5 SP |
+| `G-02` | **Major** *(adj. from Critical)* | `KnownLocationsRepository.kt` (DB-thread starvation, executor leak) | Found | Confirmed (`C-04, C-13`) | **`ATT-10142`** (`Erledigt`; `catch(Throwable)` $\to$ **`ATT-11001`**) | `tier-a` / 5 SP |
+| `G-03` | **Critical** *(composite)* | `RoutesRepository.kt` (Strava pagination, `-1L` insert, init I/O, JSON, bare `launch`) | Found | Confirmed + Expanded (`C-03, C-19..C-22, C-27`) | **`ATT-10142`** (`Erledigt`; bare `launch` $\to$ **`ATT-11001`**) | `tier-a` / 5 SP |
+| `G-04` | **Major** | `BANALServiceRepository.kt`, `ItpmsSessionCoordinator.kt` | Found | Confirmed (`C-02, C-08, C-10, C-23`) | **`ATT-10141`** (`Erledigt`) | `tier-a` / 5 SP |
+| `G-05` | **Major** *(tx)* / **Minor** *(`0L`)* | `WorkoutSensorMergeRepository.kt` | Found | Confirmed (`C-25, C-31`) | **`ATT-10143`** (`Erledigt`) | `tier-a` / 5 SP |
+| `G-06` | **Major** | `RaceResultsStore.kt` | Found | Net-New A + `C-27` contract | **`ATT-10143`** (`Erledigt`) | `tier-a` / 5 SP |
+| `G-07` | **Major** | `WorkoutDeletionCoordinator.kt`, `EquipmentRepository.kt` | Found | Confirmed + Expanded (`C-24, C-26`) | **`ATT-10143`** (`Erledigt`) | `tier-a` / 5 SP |
+| `G-08` | **Minor** *(adj. from Major)* | `BatchMetadataLoader.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutPauseRepository.kt`, `WorkoutPauseStore.kt` | Found | Confirmed + Corrected (`C-28..C-30`) | **`ATT-10144`** (`Erledigt`; 1s floor minor logged) | `tier-b` / 3 SP |
+| `G-09` | **Major** | `ui.*` imports (`7/16 -> 13/25`), monoliths, `KnownLocations`/`Routes`/`Equipment`/`SportTypes` | Found | Confirmed + Expanded (`C-09, C-15..C-18, N-01, N-02, N-06, N-08`) | **`ATT-10145`** (`Zu erledigen`, updated) | `tier-b` / 5 SP |
+| `G-10` | **Major** | `BANALServiceRepositoryTest.kt` (§5.4), missing suites, `Thread.sleep`, reflection, Kover floor | Found | Confirmed + Expanded (`C-34..C-37, N-03`) | **`ATT-10145`** (`Zu erledigen`, updated) | `tier-b` / 5 SP |
+| `G-11` | **Minor** | 140 Detekt baseline entries, `EquipmentRepository`, `RoutesRepository`, `SportTypesRepository`, `MultisportLapSamplesRepositoryHelper` (`$table` withdrawn) | Found | Confirmed (`C-17, C-32, C-33`; `$table` corrected) | **`ATT-10145`** (`Zu erledigen`) | `tier-b` / 5 SP |
+| `N-04, N-05, N-07, C-05` | **Major** *(stability)* | `RoutesRepository` uncaught `launch`, `FootPodCalibrationSessionCoordinator` orphan scope, `BANALServiceRepository` `bindService(false)` unbind, `TrainingLoadThresholdResolver` silent `catch` | — | **Net-New B / Open at `f1bff78a`** | **`ATT-11001`** (`Zu erledigen`, newly filed under `ATT-235`) | `tier-b` / 2 SP |
 
-* **Unmapped Findings**: **0** (100% of Critical, Major, and Minor findings are traced to deduplicated Product Backlog tickets).
-* **Follow-Up Rotation**: Because `repositories/` is recorded as `AUDITED_GEMINI_ONLY`, `jira_util.py`'s `get_next_review_subsystem()` will automatically rotate Anthropic Claude back to `database/` and `repositories/` once remaining `UNREVIEWED` packages receive their initial pass (`exporter/` is now `NEXT`).
+* **Unmapped Findings**: **0** (100% of Pass A and Pass B findings are traced to Jira tickets or explicitly adjudicated/withdrawn).
+* **Follow-Up Rotation**: `repositories/` is now promoted to **`AUDITED`** in `docs/engineering/code_reviews/coverage_matrix.md`; `NEXT` advances to `ui/tracking/` (`AUDITED_GEMINI_ONLY`, `2026-12-05`).
