@@ -20,15 +20,16 @@ package com.atrainingtracker.trainingtracker.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore.ZoneType
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.zones.ValidationResult
 import com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath
 import com.atrainingtracker.trainingtracker.zones.ZoneNumberParser
@@ -336,24 +339,54 @@ fun ZoneCalculatorDialog(
         }
     }
 
-    AlertDialog(
+    AppModalBottomSheet(
+        title = stringResource(
+            if (state.zoneType == ZoneType.PWR_BIKE) R.string.zone_calc_dialog_title_power
+            else R.string.zone_calc_dialog_title_hr
+        ),
+        icon = Icons.Default.Calculate,
         onDismissRequest = { if (!state.isSaving) onDismiss() },
-        title = {
-            Text(
-                text = stringResource(
-                    if (state.zoneType == ZoneType.PWR_BIKE) R.string.zone_calc_dialog_title_power
-                    else R.string.zone_calc_dialog_title_hr
-                ),
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        scrollable = true,
+        modifier = Modifier.testTag("zone_calculator_sheet"),
+        actions = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !state.isSaving,
+                modifier = Modifier.weight(1f)
             ) {
+                Text(
+                    text = stringResource(R.string.zone_calc_cancel_button),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = { holder.onApplyClicked(dispatchSave) },
+                enabled = state.canApply,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (state.isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = stringResource(R.string.zone_calc_apply_button),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
                 if (state.zoneType == ZoneType.PWR_BIKE) {
                     OutlinedTextField(
                         value = state.ftpInput,
@@ -388,10 +421,12 @@ fun ZoneCalculatorDialog(
                             selected = state.hrMethod == HrMethod.KARVONEN,
                             onClick = { holder.onHrMethodChanged(HrMethod.KARVONEN) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            icon = {}
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.zone_calc_method_karvonen),
+                                style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -401,10 +436,12 @@ fun ZoneCalculatorDialog(
                             selected = state.hrMethod == HrMethod.MAX_HR,
                             onClick = { holder.onHrMethodChanged(HrMethod.MAX_HR) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            icon = {}
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.zone_calc_method_max_hr),
+                                style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -416,10 +453,12 @@ fun ZoneCalculatorDialog(
                             selected = state.hrMethod == HrMethod.LTHR,
                             onClick = { holder.onHrMethodChanged(HrMethod.LTHR) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            icon = {}
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.zone_calc_method_lthr),
+                                style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -429,10 +468,12 @@ fun ZoneCalculatorDialog(
                             selected = state.hrMethod == HrMethod.THRESHOLD_ANCHORED,
                             onClick = { holder.onHrMethodChanged(HrMethod.THRESHOLD_ANCHORED) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            icon = {}
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.zone_calc_method_threshold_anchored),
+                                style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -590,16 +631,27 @@ fun ZoneCalculatorDialog(
                                 )
                             }
 
-                            val unit = if (state.zoneType == ZoneType.PWR_BIKE) "W" else "bpm"
+                            val unit = stringResource(
+                                if (state.zoneType == ZoneType.PWR_BIKE) {
+                                    R.string.unit_watt
+                                } else {
+                                    R.string.units_heart_rate
+                                }
+                            )
 
                             if (state.zoneType == ZoneType.PWR_BIKE && zones.size == 6) {
+                                val maxSuffix = stringResource(
+                                    R.string.zone_calc_preview_max_suffix,
+                                    ZoneCalculationMath.ZONE_7_POWER_CEILING,
+                                    unit
+                                )
                                 PreviewZoneRow("Z1", "<= ${zones[0]} $unit", zoneColors[0])
                                 PreviewZoneRow("Z2", "<= ${zones[1]} $unit", zoneColors[1])
                                 PreviewZoneRow("Z3", "<= ${zones[2]} $unit", zoneColors[2])
                                 PreviewZoneRow("Z4", "<= ${zones[3]} $unit", zoneColors[3])
                                 PreviewZoneRow("Z5", "<= ${zones[4]} $unit", zoneColors[4])
                                 PreviewZoneRow("Z6", "<= ${zones[5]} $unit", zoneColors[5])
-                                PreviewZoneRow("Z7", "> ${zones[5]} $unit (max 2500 $unit)", zoneColors[6])
+                                PreviewZoneRow("Z7", "> ${zones[5]} $unit $maxSuffix", zoneColors[6])
                             } else if (zones.size == 4) {
                                 PreviewZoneRow("Z1", "<= ${zones[0]} $unit", zoneColors[0])
                                 PreviewZoneRow("Z2", "<= ${zones[1]} $unit", zoneColors[1])
@@ -611,34 +663,9 @@ fun ZoneCalculatorDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { holder.onApplyClicked(dispatchSave) },
-                enabled = state.canApply
-            ) {
-                if (state.isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(stringResource(R.string.zone_calc_apply_button))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !state.isSaving
-            ) {
-                Text(stringResource(R.string.zone_calc_cancel_button))
-            }
         }
-    )
 
-    // Overwrite Confirmation Modal
+    // Overwrite Confirmation Modal (REQ-UI-2807)
     if (state.showOverwriteWarning) {
         val benchmarkValue = if (state.zoneType == ZoneType.PWR_BIKE) {
             ZoneNumberParser.parseIntOrNull(state.ftpInput) ?: SettingsDataStore.DEFAULT_CYCLING_FTP
@@ -648,6 +675,8 @@ fun ZoneCalculatorDialog(
 
         AlertDialog(
             onDismissRequest = { holder.onDismissOverwriteWarning() },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             title = {
                 Text(stringResource(R.string.zone_calc_overwrite_warning_title))
             },
@@ -655,11 +684,10 @@ fun ZoneCalculatorDialog(
                 Text(stringResource(R.string.zone_calc_overwrite_warning_message, benchmarkValue))
             },
             confirmButton = {
-                Button(
-                    onClick = { holder.onConfirmOverwrite(dispatchSave) }
-                ) {
-                    Text(stringResource(R.string.zone_calc_apply_button))
-                }
+                AppDialogActions.DestructiveConfirmButton(
+                    onClick = { holder.onConfirmOverwrite(dispatchSave) },
+                    text = stringResource(R.string.zone_calc_apply_button)
+                )
             },
             dismissButton = {
                 TextButton(

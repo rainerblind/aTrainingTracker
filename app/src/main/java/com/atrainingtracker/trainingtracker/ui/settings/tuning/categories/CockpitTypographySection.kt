@@ -27,14 +27,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.MyHelper
+import com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsHelper
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldStyle
@@ -42,6 +45,8 @@ import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldVariant
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontFamily
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontWeight
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitTypography
+
+private const val PREVIEW_SPEED_KMH = 28.5
 
 /**
  * Cockpit typography & tile design tuning category composable (REQ-UI-262, REQ-UI-258, REQ-UI-276, ATT-2456).
@@ -64,6 +69,7 @@ fun CockpitTypographySection(
     sensorFieldBorderContrast: Float = 0.0f,
     onBorderContrastChange: (Float) -> Unit = {}
 ) {
+    val currentLocale = AppLanguageSettingsHelper.resolvePrimaryLocale(LocalConfiguration.current)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -190,7 +196,7 @@ fun CockpitTypographySection(
         // Granular Tile Geometry & Border Sliders (ATT-2456 / REQ-UI-276)
         TuningSliderItem(
             title = stringResource(R.string.tuning_sensor_field_corner_radius_title),
-            valueText = String.format(Locale.US, "%.0f dp", sensorFieldCornerRadius),
+            valueText = String.format(currentLocale, "%.0f dp", sensorFieldCornerRadius),
             helperText = stringResource(R.string.tuning_sensor_field_corner_radius_desc),
             defaultText = stringResource(R.string.tuning_sensor_field_corner_radius_default),
             value = sensorFieldCornerRadius,
@@ -201,7 +207,7 @@ fun CockpitTypographySection(
 
         TuningSliderItem(
             title = stringResource(R.string.tuning_sensor_field_border_thickness_title),
-            valueText = String.format(Locale.US, "%.1f dp", sensorFieldBorderThickness),
+            valueText = String.format(currentLocale, "%.1f dp", sensorFieldBorderThickness),
             helperText = stringResource(R.string.tuning_sensor_field_border_thickness_desc),
             defaultText = stringResource(R.string.tuning_sensor_field_border_thickness_default),
             value = sensorFieldBorderThickness,
@@ -212,7 +218,7 @@ fun CockpitTypographySection(
 
         TuningSliderItem(
             title = stringResource(R.string.tuning_sensor_field_border_contrast_title),
-            valueText = String.format(Locale.US, "%.0f%%", sensorFieldBorderContrast * 100f),
+            valueText = String.format(currentLocale, "%.0f%%", sensorFieldBorderContrast * 100f),
             helperText = stringResource(R.string.tuning_sensor_field_border_contrast_desc),
             defaultText = stringResource(R.string.tuning_sensor_field_border_contrast_default),
             value = sensorFieldBorderContrast,
@@ -277,6 +283,9 @@ fun CockpitTypographySection(
                     },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val hrUnit = stringResource(R.string.units_heart_rate)
+                    val speedUnit = stringResource(MyHelper.getShortUnitsId(SensorType.SPEED_mps))
+                    val timeUnit = stringResource(R.string.tuning_cockpit_preview_time_unit)
                     PreviewCockpitTile(
                         modifier = Modifier.weight(1f),
                         shape = tileShape,
@@ -284,7 +293,7 @@ fun CockpitTypographySection(
                         borderThickness = sensorFieldBorderThickness.dp,
                         elevation = tileElevation,
                         value = "148",
-                        unit = "bpm",
+                        unit = hrUnit,
                         previewFamily = previewFamily,
                         previewWeight = previewWeight
                     )
@@ -294,8 +303,8 @@ fun CockpitTypographySection(
                         border = tileBorder,
                         borderThickness = sensorFieldBorderThickness.dp,
                         elevation = tileElevation,
-                        value = "28.5",
-                        unit = "km/h",
+                        value = String.format(currentLocale, "%.1f", PREVIEW_SPEED_KMH),
+                        unit = speedUnit,
                         previewFamily = previewFamily,
                         previewWeight = previewWeight
                     )
@@ -306,7 +315,7 @@ fun CockpitTypographySection(
                         borderThickness = sensorFieldBorderThickness.dp,
                         elevation = tileElevation,
                         value = "1:24:35",
-                        unit = "TIME",
+                        unit = timeUnit,
                         previewFamily = previewFamily,
                         previewWeight = previewWeight
                     )

@@ -164,26 +164,27 @@ class AdvancedTuningAccordionTest {
                 altitudeWindowSec = 21,
                 slopeMinSpeed = 0.5f
             )
-            assertEquals("GPS: 200m, Alt: 21s, Speed: 0.5 m/s", subtitle)
+            assertEquals("GPS: 200 m, Alt: 21 s, Speed: 1.8 km/h", subtitle)
 
             val subtitleCustom = TuningSubtitleFormatter.formatSensorsGpsSubtitle(
                 gpsAccuracy = 50f,
                 altitudeWindowSec = 10,
                 slopeMinSpeed = 1.2f
             )
-            assertEquals("GPS: 50m, Alt: 10s, Speed: 1.2 m/s", subtitleCustom)
+            assertEquals("GPS: 50 m, Alt: 10 s, Speed: 4.3 km/h", subtitleCustom)
 
             // Localized context test (German labels)
             val mockContextDe = mockk<Context>()
             every { mockContextDe.getString(R.string.tuning_sensors_alt_short) } returns "Höhe"
             every { mockContextDe.getString(R.string.tuning_sensors_speed_short) } returns "Geschw."
+            every { mockContextDe.getString(R.string.tuning_seconds_value_format, 21) } returns "21 s"
             val subtitleLocalized = TuningSubtitleFormatter.formatSensorsGpsSubtitle(
                 gpsAccuracy = 200f,
                 altitudeWindowSec = 21,
                 slopeMinSpeed = 0.5f,
                 context = mockContextDe
             )
-            assertEquals("GPS: 200m, Höhe: 21s, Geschw.: 0.5 m/s", subtitleLocalized)
+            assertEquals("GPS: 200 m, Höhe: 21 s, Geschw.: 1.8 km/h", subtitleLocalized)
         } finally {
             Locale.setDefault(defaultLocale)
         }
@@ -222,7 +223,7 @@ class AdvancedTuningAccordionTest {
             ProfileXAxisDomain.TIME,
             mockContext
         )
-        assertEquals("Elevation: Distance | Telemetry: Time | \u03c3: 21m", subtitle)
+        assertEquals("Elevation: Distance | Telemetry: Time | \u03c3: 21 m", subtitle)
 
         val customSubtitle = TuningSubtitleFormatter.formatAftermathSubtitle(
             ProfileXAxisDomain.DISTANCE,
@@ -230,7 +231,7 @@ class AdvancedTuningAccordionTest {
             mockContext,
             smoothingSigma = 35.0f
         )
-        assertEquals("Elevation: Distance | Telemetry: Time | \u03c3: 35m", customSubtitle)
+        assertEquals("Elevation: Distance | Telemetry: Time | \u03c3: 35 m", customSubtitle)
     }
 
     @Test
@@ -414,27 +415,29 @@ class AdvancedTuningAccordionTest {
         try {
             Locale.setDefault(Locale.US)
             val mockContext = mockk<Context>()
+            every { mockContext.getString(R.string.tuning_seconds_value_format, 4) } returns "4 s"
+            every { mockContext.getString(R.string.tuning_seconds_value_format, 10) } returns "10 s"
 
             val subtitle1 = TuningSubtitleFormatter.formatNavigationSubtitle(
                 radiusKm = 1.0f,
                 dismissSec = 4,
                 context = mockContext
             )
-            assertEquals("4s, 1.00 km", subtitle1)
+            assertEquals("4 s, 1.00 km", subtitle1)
 
             val subtitle2 = TuningSubtitleFormatter.formatNavigationSubtitle(
                 radiusKm = 2.5f,
                 dismissSec = 10,
                 context = mockContext
             )
-            assertEquals("10s, 2.50 km", subtitle2)
+            assertEquals("10 s, 2.50 km", subtitle2)
 
             val subtitle3 = TuningSubtitleFormatter.formatNavigationSubtitle(
                 radiusKm = 2.5f,
                 dismissSec = 0,
                 context = mockContext
             )
-            assertEquals("4s, 2.50 km", subtitle3)
+            assertEquals("4 s, 2.50 km", subtitle3)
         } finally {
             Locale.setDefault(defaultLocale)
         }
@@ -687,6 +690,8 @@ class AdvancedTuningAccordionTest {
     fun testSwimmingSubtitleFormatter_andPoolPresetResolution() {
         val mockContext = mockk<Context>()
         every { mockContext.getString(R.string.tuning_swim_pool_preset_25yd) } returns "25 yd"
+        every { mockContext.getString(R.string.units_distance_basic) } returns "m"
+        every { mockContext.getString(R.string.units_distance_yards) } returns "yd"
         every { mockContext.getString(R.string.tuning_swim_subtitle_active, any()) } answers {
             val arg = secondArg<Array<Any>>()[0]
             "Active, $arg pool"

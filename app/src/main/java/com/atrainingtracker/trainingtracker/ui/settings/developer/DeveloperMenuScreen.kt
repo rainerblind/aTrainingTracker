@@ -91,7 +91,7 @@ fun DeveloperMenuScreen(
                         IconButton(onClick = onNavigateBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.cancel)
+                                contentDescription = stringResource(R.string.back)
                             )
                         }
                     }

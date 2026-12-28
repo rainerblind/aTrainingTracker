@@ -82,11 +82,14 @@ fun NavigationSection(
         // Navigation Cue Dismiss Duration (1s - 10s, 1s increments) (ATT-3450 / REQ-UI-287)
         TuningSliderItem(
             title = stringResource(R.string.tuning_nav_cue_dismiss_duration_title),
-            valueText = "${navigationCueDismissDurationSec}s",
+            valueText = stringResource(R.string.tuning_seconds_value_format, navigationCueDismissDurationSec),
             helperText = stringResource(R.string.tuning_nav_cue_dismiss_duration_desc),
             defaultText = stringResource(
                 R.string.tuning_default_format,
-                "${TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC}s"
+                stringResource(
+                    R.string.tuning_seconds_value_format,
+                    TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC
+                )
             ),
             value = navigationCueDismissDurationSec.toFloat(),
             onValueChange = { snapped ->
@@ -104,9 +107,14 @@ fun NavigationSection(
         // Navigation Cue Countdown Distance (30m - 300m, 10m increments) (ATT-3321 / REQ-UI-287)
         TuningSliderItem(
             title = stringResource(R.string.tuning_nav_cue_distance_title),
-            valueText = "${turnCueCountdownDistanceMeters.roundToInt()} m",
+            valueText = distanceFormatter.format_with_units(turnCueCountdownDistanceMeters.roundToInt().toDouble()),
             helperText = stringResource(R.string.tuning_nav_cue_distance_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "100 m"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                distanceFormatter.format_with_units(
+                    TuningPreferencesDefaults.TURN_CUE_COUNTDOWN_DISTANCE_METERS.roundToInt().toDouble()
+                )
+            ),
             value = turnCueCountdownDistanceMeters,
             onValueChange = { snapped ->
                 val rounded = (snapped / 10f).roundToInt() * 10f

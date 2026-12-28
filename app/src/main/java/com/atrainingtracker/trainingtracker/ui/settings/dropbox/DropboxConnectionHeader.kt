@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudConnectionHeader
@@ -56,6 +55,6 @@ fun DropboxConnectionHeader(
         modifier = modifier,
         accountEmail = accountEmail,
         connectButtonContainerColor = TTColor.DropboxBlue,
-        connectButtonContentColor = Color.White
+        connectButtonContentColor = TTColor.DropboxOnBlue
     )
 }

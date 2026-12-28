@@ -73,4 +73,9 @@
     <string name="athlete_profile_mmp_watts_compact_fmt">%1$dW</string>
     <string name="athlete_profile_value_with_unit_fmt">%1$s %2$s</string>
     <string name="athlete_profile_date_button_fmt">%1$s: %2$s</string>
+    <!-- Zone History, Zone Calculator & CP/W' Estimator validation & units (ATT-10255 / REQ-SET-158.1) -->
+    <string name="zone_history_error_enter_all">Introduce los %1$d umbrales</string>
+    <string name="zone_history_error_range">Los umbrales deben estar entre %1$d y %2$d %3$s</string>
+    <string name="zone_calc_preview_max_suffix">(máx. %1$d %2$s)</string>
+    <string name="athlete_profile_cp_estimator_invalid_input">Introduce valores válidos: el esfuerzo corto debe tener mayor potencia y menor duración que el largo.</string>
 </resources>

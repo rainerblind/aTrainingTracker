@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.BuildConfig
@@ -192,13 +193,13 @@ fun SupporterDebugSection() {
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilledTonalButton(
                     onClick = { showPreviewGoldGarageDialog = true },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.DirectionsBike,
@@ -206,11 +207,16 @@ fun SupporterDebugSection() {
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text(text = stringResource(R.string.debug_garage_preview_gold), fontSize = 11.sp)
+                    Text(
+                        text = stringResource(R.string.debug_garage_preview_gold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 FilledTonalButton(
                     onClick = { showPreviewDiamondGarageDialog = true },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(
                         imageVector = Icons.Default.Diamond,
@@ -218,7 +224,12 @@ fun SupporterDebugSection() {
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text(text = stringResource(R.string.debug_garage_preview_diamond), fontSize = 11.sp)
+                    Text(
+                        text = stringResource(R.string.debug_garage_preview_diamond),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

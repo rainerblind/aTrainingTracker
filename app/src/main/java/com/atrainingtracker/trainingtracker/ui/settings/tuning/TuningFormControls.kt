@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.settings.tuning
 
 import android.content.res.Configuration
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
@@ -252,7 +253,10 @@ fun SubordinateTuningToggleItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = 16.dp)
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(enabled = enabled) { onCheckedChange(!isChecked) }
+            .padding(top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -268,9 +272,7 @@ fun SubordinateTuningToggleItem(
             checked = isChecked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            modifier = Modifier
-                .scale(0.6f)
-                .height(24.dp),
+            modifier = Modifier.scale(0.6f),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.primary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)

@@ -73,4 +73,9 @@
     <string name="athlete_profile_mmp_watts_compact_fmt">%1$dW</string>
     <string name="athlete_profile_value_with_unit_fmt">%1$s %2$s</string>
     <string name="athlete_profile_date_button_fmt">%1$s: %2$s</string>
+    <!-- Zone History, Zone Calculator & CP/W' Estimator validation & units (ATT-10255 / REQ-SET-158.1) -->
+    <string name="zone_history_error_enter_all">Bitte alle %1$d Schwellenwerte eingeben</string>
+    <string name="zone_history_error_range">Schwellenwerte müssen zwischen %1$d und %2$d %3$s liegen</string>
+    <string name="zone_calc_preview_max_suffix">(max. %1$d %2$s)</string>
+    <string name="athlete_profile_cp_estimator_invalid_input">Gültige Werte eingeben: Kurze Belastung muss höhere Leistung und kürzere Dauer als lange haben.</string>
 </resources>

@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -148,21 +150,39 @@ fun DisplaySettingsDialog(
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val isSystemSelected = currentThemeMode == CockpitThemeMode.SYSTEM
+                        val isAlwaysDarkSelected = currentThemeMode == CockpitThemeMode.ALWAYS_DARK
                         SegmentedButton(
-                            selected = currentThemeMode == CockpitThemeMode.SYSTEM,
+                            selected = isSystemSelected,
                             onClick = { currentThemeMode = CockpitThemeMode.SYSTEM },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            icon = { SegmentedButtonDefaults.Icon(active = currentThemeMode == CockpitThemeMode.SYSTEM) }
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text(stringResource(R.string.cockpit_theme_system))
+                            Text(
+                                text = stringResource(R.string.cockpit_theme_system),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSystemSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         SegmentedButton(
-                            selected = currentThemeMode == CockpitThemeMode.ALWAYS_DARK,
+                            selected = isAlwaysDarkSelected,
                             onClick = { currentThemeMode = CockpitThemeMode.ALWAYS_DARK },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            icon = { SegmentedButtonDefaults.Icon(active = currentThemeMode == CockpitThemeMode.ALWAYS_DARK) }
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text(stringResource(R.string.cockpit_theme_always_dark))
+                            Text(
+                                text = stringResource(R.string.cockpit_theme_always_dark),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isAlwaysDarkSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -189,29 +209,56 @@ fun DisplaySettingsDialog(
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val isSysBright = currentBrightnessMode == DisplayBrightnessMode.SYSTEM
+                        val isAutoBright = currentBrightnessMode == DisplayBrightnessMode.AUTO
+                        val isCustomBright = currentBrightnessMode == DisplayBrightnessMode.CUSTOM
                         SegmentedButton(
-                            selected = currentBrightnessMode == DisplayBrightnessMode.SYSTEM,
+                            selected = isSysBright,
                             onClick = { currentBrightnessMode = DisplayBrightnessMode.SYSTEM },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                            icon = { SegmentedButtonDefaults.Icon(active = currentBrightnessMode == DisplayBrightnessMode.SYSTEM) }
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
-                            Text(stringResource(R.string.display_brightness_system))
+                            Text(
+                                text = stringResource(R.string.display_brightness_system),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSysBright) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         SegmentedButton(
-                            selected = currentBrightnessMode == DisplayBrightnessMode.AUTO,
+                            selected = isAutoBright,
                             onClick = { currentBrightnessMode = DisplayBrightnessMode.AUTO },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                            icon = { SegmentedButtonDefaults.Icon(active = currentBrightnessMode == DisplayBrightnessMode.AUTO) }
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
-                            Text(stringResource(R.string.display_brightness_auto))
+                            Text(
+                                text = stringResource(R.string.display_brightness_auto),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isAutoBright) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         SegmentedButton(
-                            selected = currentBrightnessMode == DisplayBrightnessMode.CUSTOM,
+                            selected = isCustomBright,
                             onClick = { currentBrightnessMode = DisplayBrightnessMode.CUSTOM },
                             shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                            icon = { SegmentedButtonDefaults.Icon(active = currentBrightnessMode == DisplayBrightnessMode.CUSTOM) }
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
-                            Text(stringResource(R.string.display_brightness_custom))
+                            Text(
+                                text = stringResource(R.string.display_brightness_custom),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isCustomBright) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +71,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
+import com.atrainingtracker.trainingtracker.physiology.CpWPrimeEstimate
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore.ZoneType
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
@@ -568,7 +570,7 @@ fun PhysiologicalThresholdsCard(
                         userToggledAdvanced = true
                         showAdvancedThresholds = !showAdvancedThresholds
                     }
-                    .defaultMinSize(minHeight = 40.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(horizontal = 4.dp, vertical = 6.dp)
                     .testTag("toggle_advanced_thresholds"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -723,9 +725,9 @@ private fun ThresholdNumericField(
     val unitText = when (metricType) {
         AthleteMetricType.FTP_WATTS,
         AthleteMetricType.CP_WATTS,
-        AthleteMetricType.LT1_PWR_BIKE_WATTS -> "W"
-        AthleteMetricType.W_PRIME_KJ -> "kJ"
-        else -> "bpm"
+        AthleteMetricType.LT1_PWR_BIKE_WATTS -> stringResource(R.string.unit_watt)
+        AthleteMetricType.W_PRIME_KJ -> stringResource(R.string.athlete_profile_unit_kj)
+        else -> stringResource(R.string.units_heart_rate)
     }
     val keyboardType = if (metricType == AthleteMetricType.W_PRIME_KJ) {
         KeyboardType.Decimal
@@ -756,6 +758,97 @@ private fun ThresholdNumericField(
  * `Zones -> Power (Bike)` when `enableCriticalPowerModel` is enabled (`REQ-SET-136.1`,
  * `docs/design_guidelines.md` §5.3 / §5.8 / Rule 73 full-width stacked actions).
  */
+private data class CpEstimatorValidation(
+    val estimate: CpWPrimeEstimate?,
+    val shortPowerError: Boolean,
+    val shortSecError: Boolean,
+    val longPowerError: Boolean,
+    val longSecError: Boolean
+) {
+    val hasError: Boolean get() = estimate == null
+}
+
+private fun parsePositiveDouble(raw: String): Double? =
+    raw.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
+private fun parsePositiveInt(raw: String): Int? =
+    raw.trim().toIntOrNull()?.takeIf { it > 0 }
+private fun computeCpEstimateOrNull(
+    p1: Double?,
+    t1: Int?,
+    p2: Double?,
+    t2: Int?
+): CpWPrimeEstimate? {
+    val shortPair = if (p1 != null && t1 != null) p1 to t1 else null
+    val longPair = if (p2 != null && t2 != null) p2 to t2 else null
+    return if (shortPair != null && longPair != null) {
+        PowerPhysiologyCalculator.estimateCpAndWPrime(
+            shortPair.first,
+            shortPair.second,
+            longPair.first,
+            longPair.second
+        )
+    } else {
+        null
+    }
+}
+
+private fun isPowerOrderInvalid(shortPower: Double?, longPower: Double?): Boolean =
+    shortPower != null && longPower != null && shortPower <= longPower
+
+private fun isTimeOrderInvalid(shortSec: Int?, longSec: Int?): Boolean =
+    shortSec != null && longSec != null && shortSec >= longSec
+
+private fun evaluateCpEstimatorInputs(
+    shortPowerInput: String,
+    shortSecInput: String,
+    longPowerInput: String,
+    longSecInput: String
+): CpEstimatorValidation {
+    val p1 = parsePositiveDouble(shortPowerInput)
+    val t1 = parsePositiveInt(shortSecInput)
+    val p2 = parsePositiveDouble(longPowerInput)
+    val t2 = parsePositiveInt(longSecInput)
+    val estimate = computeCpEstimateOrNull(p1, t1, p2, t2)
+    val hasError = estimate == null
+    val powerInvalid = isPowerOrderInvalid(p1, p2)
+    val timeInvalid = isTimeOrderInvalid(t1, t2)
+    return CpEstimatorValidation(
+        estimate = estimate,
+        shortPowerError = hasError && (p1 == null || powerInvalid),
+        shortSecError = hasError && (t1 == null || timeInvalid),
+        longPowerError = hasError && (p2 == null || powerInvalid),
+        longSecError = hasError && (t2 == null || timeInvalid)
+    )
+}
+
+@Composable
+private fun RowScope.CpEstimatorInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    labelRes: Int,
+    isError: Boolean,
+    keyboardType: KeyboardType,
+    tag: String
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = {
+            Text(
+                text = stringResource(labelRes),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        isError = isError,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        singleLine = true,
+        modifier = Modifier
+            .weight(1f)
+            .testTag(tag)
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CpWPrimeEstimatorDialog(
@@ -767,17 +860,10 @@ fun CpWPrimeEstimatorDialog(
     var longPowerInput by remember { mutableStateOf("310") }
     var longSecInput by remember { mutableStateOf("720") }
 
-    val estimate = remember(shortPowerInput, shortSecInput, longPowerInput, longSecInput) {
-        val p1 = shortPowerInput.trim().replace(',', '.').toDoubleOrNull()
-        val t1 = shortSecInput.trim().toIntOrNull()
-        val p2 = longPowerInput.trim().replace(',', '.').toDoubleOrNull()
-        val t2 = longSecInput.trim().toIntOrNull()
-        if (p1 != null && t1 != null && p2 != null && t2 != null) {
-            PowerPhysiologyCalculator.estimateCpAndWPrime(p1, t1, p2, t2)
-        } else {
-            null
-        }
+    val validation = remember(shortPowerInput, shortSecInput, longPowerInput, longSecInput) {
+        evaluateCpEstimatorInputs(shortPowerInput, shortSecInput, longPowerInput, longSecInput)
     }
+    val estimate = validation.estimate
 
     AppModalBottomSheet(
         title = stringResource(R.string.athlete_profile_cp_estimator_title),
@@ -794,66 +880,51 @@ fun CpWPrimeEstimatorDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
+                CpEstimatorInputField(
                     value = shortPowerInput,
                     onValueChange = { shortPowerInput = it },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.athlete_profile_cp_estimator_short_power),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    labelRes = R.string.athlete_profile_cp_estimator_short_power,
+                    isError = validation.shortPowerError,
+                    keyboardType = KeyboardType.Decimal,
+                    tag = "cp_estimator_short_power"
                 )
-                OutlinedTextField(
+                CpEstimatorInputField(
                     value = shortSecInput,
                     onValueChange = { shortSecInput = it },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.athlete_profile_cp_estimator_short_sec),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    labelRes = R.string.athlete_profile_cp_estimator_short_sec,
+                    isError = validation.shortSecError,
+                    keyboardType = KeyboardType.Number,
+                    tag = "cp_estimator_short_sec"
                 )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
+                CpEstimatorInputField(
                     value = longPowerInput,
                     onValueChange = { longPowerInput = it },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.athlete_profile_cp_estimator_long_power),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    labelRes = R.string.athlete_profile_cp_estimator_long_power,
+                    isError = validation.longPowerError,
+                    keyboardType = KeyboardType.Decimal,
+                    tag = "cp_estimator_long_power"
                 )
-                OutlinedTextField(
+                CpEstimatorInputField(
                     value = longSecInput,
                     onValueChange = { longSecInput = it },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.athlete_profile_cp_estimator_long_sec),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    labelRes = R.string.athlete_profile_cp_estimator_long_sec,
+                    isError = validation.longSecError,
+                    keyboardType = KeyboardType.Number,
+                    tag = "cp_estimator_long_sec"
+                )
+            }
+
+            if (validation.hasError) {
+                Text(
+                    text = stringResource(R.string.athlete_profile_cp_estimator_invalid_input),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("cp_estimator_validation_error")
                 )
             }
 

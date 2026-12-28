@@ -120,4 +120,6 @@
     <string name="sport_type_open_sub_sports_cd">Scegli sport o sottotipo</string>
     <string name="saving_workout">Salvataggio allenamento…</string>
     <string name="saving_workout_tab">Salvataggio…</string>
+    <!-- Cockpit typography preview time unit label (ATT-10255 / REQ-SET-158.1) -->
+    <string name="tuning_cockpit_preview_time_unit">TEMPO</string>
 </resources>

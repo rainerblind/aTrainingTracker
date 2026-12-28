@@ -120,4 +120,6 @@
     <string name="sport_type_open_sub_sports_cd">Choose sport or sub-sport</string>
     <string name="saving_workout">Saving workout…</string>
     <string name="saving_workout_tab">Saving…</string>
+    <!-- Cockpit typography preview time unit label (ATT-10255 / REQ-SET-158.1) -->
+    <string name="tuning_cockpit_preview_time_unit">TIME</string>
 </resources>
