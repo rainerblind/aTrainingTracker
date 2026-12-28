@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "de6ea7e72027fb1ad94a4963a9ec619ced2ff7a6",
+  "files": {
+    "android_test_junit_summary.json": "3ba40c52b983834c369bf2a17e5158f2f3480b6798c173092baa07d3d54a7fc1",
+    "evidence_summary.json": "715eea0d38e9c8be718c6734a1bc778ef3d0b6b9b97b349cc539156803851287",
+    "junit_summary.json": "010fe1447743c6b6a2345052f23515fd2d5d782e60cf26da47a4432e49172e36",
+    "screenshots/Pixel_5_Android_12_en.png": "02264759393530ffe4b997586a4b968a70f95d6e7dbc1fca015e25aa897f203f",
+    "screenshots/Pixel_7_Android_36_fr.png": "bf4e96e03ebc722df7a04df5ac2afc4c6fcf47df148d977f5931389a0d9f3268",
+    "screenshots/Pixel_8_Android_15_stress_de_dark_start.png": "0c6aaa797bffc1292df5a4f0ad5033e695b2282c66f0902195395ed6d6c0dabf",
+    "screenshots/Pixel_8_Android_15_stress_ja_morning_hrv_scrolled.png": "ee1aa0ee8ff5f125967c55676a28d24d303b15595261eb944871072597afb8a4",
+    "screenshots/Pixel_8_Android_15_stress_pl_zones.png": "78b730513e9cd3db673704df02b1850fbf86fee0e838bb1c4e31cddf0bf36345"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "2ee6862751d3765ac59391d0ef93b20910ca6c1d",
+  "integrated_source_tree_sha": "0aeb8369593ecb42ef7459ce960f886a7690966d2ffc926e8803e7313d461ea5",
+  "integrated_sprint": "sprint/2026-12-28_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "de6ea7e72027fb1ad94a4963a9ec619ced2ff7a6",
+  "run_started_utc": "2026-12-28T11:21:02.888361+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10934"
+}
