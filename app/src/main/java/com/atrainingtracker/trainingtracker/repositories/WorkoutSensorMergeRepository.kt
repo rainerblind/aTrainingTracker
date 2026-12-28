@@ -730,9 +730,17 @@ class WorkoutSensorMergeRepository private constructor(
         val present = querySensors.filter { existingCols.contains(it.name) }
         if (present.isEmpty()) return
 
+        val hasPowerCol = existingCols.contains(SensorType.POWER.name)
         val selectExprs = present.flatMap { s ->
             val q = "\"${s.name}\""
-            listOf("MIN($q)", "MAX($q)", "AVG($q)")
+            val expr = if (s == SensorType.PEDAL_POWER_BALANCE) {
+                val filter = com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+                    .buildSqlCoastingFilter(hasPowerCol)
+                "CASE WHEN $filter THEN $q END"
+            } else {
+                q
+            }
+            listOf("MIN($expr)", "MAX($expr)", "AVG($expr)")
         }
         samplesDb.rawQuery("SELECT ${selectExprs.joinToString(", ")} FROM $table", null).use { cursor ->
             if (cursor.moveToFirst()) populateRowExtrema(cursor, present, result)

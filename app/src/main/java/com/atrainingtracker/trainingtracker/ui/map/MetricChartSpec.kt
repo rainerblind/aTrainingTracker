@@ -617,6 +617,39 @@ private object GroundContactBalanceChartSpec : MetricChartSpec {
     )
 }
 
+private object PedalPowerBalanceChartSpec : MetricChartSpec {
+    override val metricType = TelemetryMetricType.PEDAL_POWER_BALANCE
+    override val supportsIntermediateAxisLabels = true
+
+    override fun computeYAxisBounds(
+        effectiveValues: List<Double>,
+        pathPoints: List<PathPoint>,
+        rawValues: List<Double?>,
+        validValues: List<Double>,
+        activeOverlaySeries: List<TelemetrySourceSeries>,
+        context: MetricChartContext
+    ): Pair<Double, Double> = PedalPowerBalanceChartMath.calculateYAxisBounds(effectiveValues)
+
+    override fun computeZoneBands(
+        dataMin: Double,
+        dataMax: Double,
+        context: MetricChartContext
+    ): List<TelemetryZoneBand> = PedalPowerBalanceChartMath.calculateSymmetryBands(
+        dataMin = dataMin,
+        dataMax = dataMax,
+        isDarkTheme = context.isDarkSurface
+    )
+
+    override fun computeThresholdDashes(
+        dataMin: Double,
+        dataMax: Double,
+        context: MetricChartContext
+    ): List<Double> = PedalPowerBalanceChartMath.calculateThresholdDashes(
+        dataMin = dataMin,
+        dataMax = dataMax
+    )
+}
+
 private object TemperatureChartSpec : MetricChartSpec {
     override val metricType = TelemetryMetricType.TEMPERATURE
 
@@ -662,6 +695,7 @@ internal object MetricChartSpecRegistry {
                 ),
                 PaceChartSpec,
                 PowerChartSpec,
+                PedalPowerBalanceChartSpec,
                 ZeroFlooredHeadroomSpec(
                     metricType = TelemetryMetricType.CADENCE,
                     headroomFactor = CADENCE_HEADROOM_FACTOR,

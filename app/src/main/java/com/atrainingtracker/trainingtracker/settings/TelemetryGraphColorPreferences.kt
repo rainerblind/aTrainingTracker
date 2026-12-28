@@ -56,6 +56,7 @@ object TelemetryGraphColorPreferences {
         TelemetryMetricType.SPEED -> "${KEY_PREFIX}SPEED"
         TelemetryMetricType.PACE -> "${KEY_PREFIX}PACE"
         TelemetryMetricType.POWER -> "${KEY_PREFIX}POWER"
+        TelemetryMetricType.PEDAL_POWER_BALANCE -> "${KEY_PREFIX}PEDAL_POWER_BALANCE"
         TelemetryMetricType.CADENCE -> "${KEY_PREFIX}SENSOR_${SensorType.CADENCE.name}"
         TelemetryMetricType.SLOPE -> "${KEY_PREFIX}SENSOR_${SensorType.SLOPE.name}"
         TelemetryMetricType.ALTITUDE -> "${KEY_PREFIX}SENSOR_${SensorType.ALTITUDE.name}"
@@ -97,6 +98,7 @@ object TelemetryGraphColorPreferences {
         SensorType.STEP_LENGTH -> "${KEY_PREFIX}STEP_LENGTH"
         SensorType.VERTICAL_RATIO -> "${KEY_PREFIX}VERTICAL_RATIO"
         SensorType.GROUND_CONTACT_BALANCE -> "${KEY_PREFIX}GROUND_CONTACT_BALANCE"
+        SensorType.PEDAL_POWER_BALANCE -> "${KEY_PREFIX}PEDAL_POWER_BALANCE"
         else -> "${KEY_PREFIX}SENSOR_${sensorType.name}"
     }
 
@@ -115,6 +117,7 @@ object TelemetryGraphColorPreferences {
         TelemetryMetricType.VERTICAL_RATIO -> TelemetryGraphColor.VIOLET
         TelemetryMetricType.TEMPERATURE -> TelemetryGraphColor.AMBER
         TelemetryMetricType.GROUND_CONTACT_BALANCE,
+        TelemetryMetricType.PEDAL_POWER_BALANCE,
         TelemetryMetricType.CADENCE,
         TelemetryMetricType.SLOPE,
         TelemetryMetricType.ALTITUDE,
@@ -146,7 +149,8 @@ object TelemetryGraphColorPreferences {
         SensorType.STEP_LENGTH -> TelemetryGraphColor.TEAL
         SensorType.VERTICAL_RATIO -> TelemetryGraphColor.VIOLET
         SensorType.TEMPERATURE -> TelemetryGraphColor.AMBER
-        SensorType.GROUND_CONTACT_BALANCE -> TelemetryGraphColor.THEME_DEFAULT
+        SensorType.GROUND_CONTACT_BALANCE,
+        SensorType.PEDAL_POWER_BALANCE -> TelemetryGraphColor.THEME_DEFAULT
         else -> TelemetryGraphColor.THEME_DEFAULT
     }
 

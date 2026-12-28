@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.tracker.model.LiveLapSnapshot
 import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapshot
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
+import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import com.atrainingtracker.trainingtracker.ui.util.MetricFormatterContext
 import java.util.Locale
 
@@ -49,6 +50,8 @@ internal fun formatExtremaSensorValue(
     SensorType.GROUND_CONTACT_BALANCE ->
         (sensorType.myFormatter as? GroundContactBalanceFormatter ?: GroundContactBalanceFormatter())
             .formatLeftShareNumeric(value, locale)
+    SensorType.PEDAL_POWER_BALANCE ->
+        PedalPowerBalanceMath.formatCompactSplit(value)
     else -> sensorType.myFormatter.format(value)
 }
 
@@ -65,6 +68,11 @@ internal fun resolveExtremaUnitLabel(
     SensorType.GROUND_CONTACT_BALANCE ->
         GroundContactBalanceFormatter.formatLeftShareUnit(
             context.getString(R.string.gct_balance_left_short)
+        )
+    SensorType.PEDAL_POWER_BALANCE ->
+        PedalPowerBalanceMath.formatCompactUnit(
+            leftLabel = context.getString(R.string.pedal_balance_left_marker),
+            rightLabel = context.getString(R.string.pedal_balance_right_marker)
         )
     else -> context.getString(MyHelper.getUnitsId(sensorType))
 }

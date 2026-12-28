@@ -123,6 +123,7 @@ enum class TelemetryMetricType {
     SPEED,
     PACE,
     POWER,
+    PEDAL_POWER_BALANCE,
     CADENCE,
     SLOPE,
     ALTITUDE,

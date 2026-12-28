@@ -1,7 +1,7 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.44  
+**Version**: 1.0.46  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, workout classification/editing, Races & Epics showcase, race history trends, clustering integrity, post-workout telemetry charts, and cardio-power physiological dynamics (Feature-Structured Q1–Q5 Spec — `ATT-10444`).  
-**Total Requirements**: 28
+**Total Requirements**: 29
 
 ---
 
@@ -590,6 +590,29 @@
 
 **Invariants**: Preserves `ATT-10308` `TelemetryChartStack` & `FullScreenWorkoutMapScrubberPanel`, `WorkoutSectionType` (14 list-card sections), `WorkoutDataMapper` symmetry (`Rule 20`), `WorkoutDetailTabbedContent.kt <= 1,500` LoC, `TranslationParityTest`, and `ThemeColorCentralizationAuditTest`.
 
+### REQ-REV-030: Aftermath L/R Pedal Power Balance in Extrema Table, Workout Summary/Details, Telemetry Charts & Map Scrubber (`ATT-10993`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-REV-030`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout extrema aggregation, summary/details gauge, telemetry time-series chart, and full-screen map scrubber presentation for already-recorded `SensorType.PEDAL_POWER_BALANCE` cycling telemetry without SQLite schema changes or hardware changes.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `PedalPowerBalanceMath.kt`, `PedalPowerBalanceSummary.kt`, `WorkoutDetailsPedalBalanceSection.kt`, `WorkoutDetailsData.kt`, `WorkoutDetails.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `LiveWorkoutCardOverlay.kt`, `WorkoutDetailTabbedContent.kt`, `TrackerService.java`, `NonCausalAutoPauseController.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutRepository.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutSensorMergeRepository.kt`, `geo/PathPoint.kt`, `WorkoutPathCursorExtractor.kt`, `WorkoutMultiSourceSampleDiscovery.kt`, `MapModels.kt`, `TelemetryMetricGraph.kt`, `MetricChartSpec.kt`, `TelemetryMetricUtils.kt`, `TelemetryChartOrder.kt`, `TelemetryChartStack.kt`, `TelemetryChartsConfigSheet.kt`, `TelemetryOverlayComponents.kt`, `TelemetryGraphColorPreferences.kt`, `FullScreenWorkoutScrubberModels.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `values*/strings_workout_details.xml`
+- **Localization Parity**: Reuses 9-locale `pedal_balance_left_marker` / `pedal_balance_right_marker` and `running_dynamics_summary_range_format`; adds 9-locale `graph_heading_pedal_power_balance`, `pedal_power_balance_extrema_label`, and `pedal_power_balance_summary_title` across `values*/strings_workout_details.xml` (zero emojis).
+- **Rationale**: Cyclists recording dual-sided power meters need post-workout L/R Pedal Power Balance visibility across the Extrema table, Workout Summary & Details, Telemetry Charts, and Full-Screen Map Scrubber, protected from coasting (`POWER == 0`) 50/50 bias while keeping non-balance workouts clutter-free.
+- **Description**:
+  - **REQ-REV-030.1** (*Coasting-Guarded `PEDAL_POWER_BALANCE` Extrema Persistence & Table Row*): The system SHALL compute and persist `AVG`, `MIN`, and `MAX` extrema for `SensorType.PEDAL_POWER_BALANCE` across live recording, workout finish/recompute, crop, and sensor merge while excluding coasting samples with `POWER <= 0` or `POWER IS NULL` whenever a power channel is present, and render a compact single-line L/R balance row in the Extrema table when present.
+  - **REQ-REV-030.2** (*Workout Summary & Details L/R Balance Gauge with Auto-Hide*): Workout Summary and Workout Details SHALL display the visual L/R Pedal Power Balance bar together with the average L/R readout (`e.g. 48% L / 52% R`) and min–max range whenever balance data exists (including `PathPoint` fallback for pre-backfill workouts), and hide the section completely when balance data is absent.
+  - **REQ-REV-030.3** (*Aftermath Telemetry Chart with 50/50 Reference Line & Full-Screen Map Scrubber*): Aftermath Telemetry Charts and Full-Screen Workout Map Scrubber SHALL expose `PEDAL_POWER_BALANCE` whenever valid non-coasting balance samples exist, plotting a time-series curve centered symmetrically around a `50/50` reference line with L/R formatted scrub readouts and omitting the chart/chip when absent.
+  - **REQ-REV-030.4** (*9-Locale Parity & Single-Line Ergonomics*): All new user-visible L/R Pedal Power Balance headings and labels SHALL be localized across all 9 supported locales without decorative emojis and render without mid-word wrapping or column clipping across Light, Dark, and AMOLED themes at `360.dp @ 1.3x`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a cycling workout with `PEDAL_POWER_BALANCE` samples during pedaling (`POWER > 0`, e.g. `52% R` -> `48% L / 52% R`) and coasting (`POWER == 0`, balance `50%`), *When* extrema are persisted on finish, recompute, crop, or merge, *Then* coasting samples are excluded from `AVG`/`MIN`/`MAX` and the Extrema table renders compact L/R split values with `[% L/R]` unit.
+• *Given* a cycling workout with L/R Pedal Power Balance data, *When* viewing Workout Summary or Workout Details, *Then* `PedalPowerBalanceBar` renders with average (`48% L / 52% R`) and min–max range; *When* viewing a workout without balance data, *Then* the section, chart, and scrubber chip are completely hidden.
+• *Given* a workout with `PEDAL_POWER_BALANCE` samples, *When* opening Telemetry Charts or Full-Screen Workout Map Scrubber, *Then* the `PEDAL_POWER_BALANCE` chart renders with a `50/50` reference line and `PedalPowerBalanceMath` L/R readouts, and the chart can be toggled/reordered in `TelemetryChartsConfigSheet`.
+
+**Invariants**: Preserves Right-pedal percentage $P_R \in [0, 100]\%$ storage (`REQ-CON-022`), `PedalPowerBalanceMath` / `PedalPowerBalanceBar` live cockpit behavior (`REQ-UI-377`), `WorkoutDataMapper` single/batch symmetry (`Rule 20`), `WorkoutDetailTabbedContent.kt <= 1,500` LoC (`REQ-PRO-129.2`), canonical `Z1..Z6` physiological zone palette (`Rule 8.5`), and zero SQLite schema migrations. Keeps `ATT-6080` 360° Power Phase, PCO, TE/PS, and Seated/Standing visuals out of scope.
+
 ---
 
 ## 7. Cardio-Power Physiological Dynamics & Live HR Drift
@@ -768,3 +791,5 @@
 | `1.0.42` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Promoted `REQ-REV-019`, `REQ-REV-020`, `REQ-REV-026`, and `REQ-REV-027` to `[Verified]` following `103/103` targeted unit, Robolectric Compose UI, 9-locale `TranslationParityTest`, and `ThemeColorCentralizationAuditTest` PASS across 12 suites, `:app:detekt` `0` findings, `0` modified-file compiler warnings, `Rule 8.5` `read_file` visual verification (`Light/Dark/AMOLED`, `de` `360dp @ 1.3x` stress, live `emulator-5554` scrolled scrim & filter flows with `0` crashes/ANRs), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10737/`). |
 | `1.0.43` | 2026-12-23 | Lane 2 Author (`ATT-10738`, `--as agent1`) | `ATT-10738` | Refined `REQ-REV-020` (`.2.2`, `.3.1`) and `REQ-REV-027` (`.3.1`, `.3.2`, added atomic `.3.3`) (`[Planned]`, with Chesterton's Fence audit): adaptive non-overlapping `3–5` intermediate X-axis year/date ticks + subtle vertical gridlines on both `Offizielle Zeitentwicklung` and `Platzierungsverlauf` (`360.dp @ 1.3x`), compact Triathlon discipline selector (`Total | Swim | Bike | Run`) gated on `>= 2` split-bearing races with leg split progression (`Höher = schneller`), Gold leg PB, unit-aware leg pace/speed (`min/100m`/`min/100yd`, `km/h`/`mile/h`, `min/km`/`min/mile`), missing-split skipping, compact Swim/Bike/Run split breakdown inside `SelectedRacePointBanner`, and 9-locale parity (`3` keys). |
 | `1.0.44` | 2026-12-23 | Lane 2 Author (`ATT-10738`, `--as agent1`) | `ATT-10738` | Promoted `REQ-REV-020` and `REQ-REV-027` to `[Verified]` following `79/79` targeted unit, Robolectric Compose UI, 9-locale `TranslationParityTest`, and `ThemeColorCentralizationAuditTest` PASS across 7 suites (`RaceHistoryEvaluatorTest` `13/13`, `RaceHistoryEvaluationUiTest` `15/15`, `RacesAndEpicsUiTest` `18/18`, `TriathlonRaceUiTest` `7/7`, `OfficialRaceResultUiTest` `7/7`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `7/7`), `:app:detekt` `0` findings, `0` touched compiler warnings, `6` `Rule 8.5` PNGs (`de` `360.dp @ 1.3x`, Light/Dark/AMOLED, and live `emulator-5554` multi-year HM + Full Triathlon Bike/Swim with `0` crashes/ANRs) inspected via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10738/`). |
+| `1.0.45` | 2026-12-28 | Lane 2 Author (`ATT-10993`, `--as agent1`) | `ATT-10993` | Added `[Planned]` `REQ-REV-030` (`.1`–`.4`, linked to `TST-REV-030`) for Aftermath L/R Pedal Power Balance across coasting-guarded extrema persistence & Extrema table, shared Workout Summary/Details `PedalPowerBalanceBar` with auto-hide, Aftermath Telemetry Chart with `50/50` reference line, Full-Screen Map Scrubber, and 9-locale localization parity. |
+| `1.0.46` | 2026-12-28 | Lane 3 Author (`ATT-10993`, `--as agent1`) | `ATT-10993` | Promoted `REQ-REV-030` (`.1`–`.4`, symmetric with `TST-REV-030` `v1.0.49`) to `[Verified]` following `57/57` targeted unit, Robolectric Compose UI, and 9-locale `TranslationParityTest` PASS across 9 suites (`PedalPowerBalanceExtremaAndSummaryTest` `4/4`, `PedalPowerBalanceUiTest` `3/3`, `WorkoutDataMapperExtremaTest` `4/4`, `PedalPowerBalanceChartAndScrubberTest` `2/2`, `TelemetryChartStackVisibilityTest` `9/9`, `MetricChartSpecRegistryTest` `6/6`, `WorkoutCropExtremaRecomputerTest` `11/11`, `PedalPowerBalanceMathTest` `6/6`, `TranslationParityTest` `12/12`), `6` `Rule 8.5` PNGs (`4` live `emulator-5554` EN + DE stress locale covering Details/Extrema, `50/50` Telemetry Chart with coasting gap & Map Scrubber readout + `2` Robolectric `en`/`de` `360.dp @ 1.3x` Light/Dark, `LOGCAT_CRASH_COUNT=0`) inspected via `read_file`, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10993/`. |

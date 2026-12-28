@@ -131,17 +131,22 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         SQLiteDatabase db = getDatabase();
 
         // it might be possible that the corresponding sensor is not a column of the database, so we first check this
-        if (existsColumnInTable(db, getTableName(baseFileName), sensorType.name())) {
+        String tableName = getTableName(baseFileName);
+        if (existsColumnInTable(db, tableName, sensorType.name())) {
 
             switch (extremaType) {
                 case MAX:
                 case AVG:
                 case MIN:
                     String[] columns = new String[]{extremaType.name() + "(" + sensorType.name() + ")"};
+                    String selection = (sensorType == SensorType.PEDAL_POWER_BALANCE)
+                            ? com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath.buildSqlCoastingFilter(
+                                    existsColumnInTable(db, tableName, SensorType.POWER.name()))
+                            : null;
 
-                    try (Cursor cursor = db.query(getTableName(baseFileName),
+                    try (Cursor cursor = db.query(tableName,
                             columns,  // columns,
-                            null, // selection, (here something like MAX(?))
+                            selection,
                             null, // selectionArgs,
                             null, null, null)) {
 

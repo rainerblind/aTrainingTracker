@@ -1134,7 +1134,9 @@ private fun RenderWorkoutDetailCardSections(
                         )
                     }
                     WorkoutDetails(
-                        data = workoutData.detailsData,
+                        data = remember(workoutData, activeScrubPath) {
+                            PedalPowerBalanceSummary.withEffectiveBalance(workoutData, activeScrubPath)
+                        },
                         enableCogganPowerMetrics = tuningConfig.enableCogganPowerMetrics,
                         showCogganPowerInWorkoutSummary = true,
                         enableAerobicEfficiencyModel = tuningConfig.enableAerobicEfficiencyModel,

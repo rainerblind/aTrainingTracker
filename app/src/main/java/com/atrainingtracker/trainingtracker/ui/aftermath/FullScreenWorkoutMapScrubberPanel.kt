@@ -175,6 +175,9 @@ internal fun FullScreenWorkoutMapScrubberPanel(
 
     val gctLeftShort = stringResource(R.string.gct_balance_left_short)
     val gctRightShort = stringResource(R.string.gct_balance_right_short)
+    val pedalLeftShort = stringResource(R.string.pedal_balance_left_marker)
+    val pedalRightShort = stringResource(R.string.pedal_balance_right_marker)
+    val hasPowerChannel = remember(path) { path.any { it.power != null } }
     val readout = remember(
         activeScrubPoint,
         effectiveSelectedMetric,
@@ -185,7 +188,10 @@ internal fun FullScreenWorkoutMapScrubberPanel(
         effectivePowerThresholds,
         currentLocale,
         gctLeftShort,
-        gctRightShort
+        gctRightShort,
+        pedalLeftShort,
+        pedalRightShort,
+        hasPowerChannel
     ) {
         activeScrubPoint?.let { point ->
             formatFullScreenScrubReadout(
@@ -198,7 +204,10 @@ internal fun FullScreenWorkoutMapScrubberPanel(
                 powerZoneThresholds = effectivePowerThresholds,
                 locale = currentLocale,
                 gctLeftLabel = gctLeftShort,
-                gctRightLabel = gctRightShort
+                gctRightLabel = gctRightShort,
+                pedalLeftLabel = pedalLeftShort,
+                pedalRightLabel = pedalRightShort,
+                hasPowerChannel = hasPowerChannel
             )
         }
     }
@@ -568,6 +577,7 @@ internal fun resolveFullScreenScrubberMetricLabel(
     FullScreenScrubberMetric.ELEVATION -> stringResource(R.string.workout_map_scrubber_metric_elevation)
     FullScreenScrubberMetric.HEART_RATE -> stringResource(R.string.graph_heading_heart_rate)
     FullScreenScrubberMetric.POWER -> stringResource(R.string.graph_heading_power)
+    FullScreenScrubberMetric.PEDAL_POWER_BALANCE -> stringResource(R.string.pedal_power_balance_extrema_label)
     FullScreenScrubberMetric.SPEED_PACE -> if (bSportType == BSportType.RUN) {
         stringResource(R.string.graph_heading_pace)
     } else {

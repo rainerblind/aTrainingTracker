@@ -246,4 +246,28 @@ class WorkoutDataMapperExtremaTest {
         assertEquals("--", outOfBoundsMinRow!!.minValue)
         assertFalse(outOfBoundsMinRow.isMinRelevant)
     }
+
+    @Test
+    fun createExtremaRow_pedalPowerBalance_emitsCompactLeftRightSplitAndLocalizedUnit_ATT_10993() {
+        every { mockContext.getString(R.string.pedal_power_balance_extrema_label) } returns "L/R Bal."
+        every { mockContext.getString(R.string.pedal_balance_left_marker) } returns "L"
+        every { mockContext.getString(R.string.pedal_balance_right_marker) } returns "R"
+
+        val row = invokeCreateExtremaRow(
+            sensorType = SensorType.PEDAL_POWER_BALANCE,
+            rawMinVal = 46.0,
+            avgVal = 52.0,
+            rawMaxVal = 56.0
+        )
+        assertNotNull(row)
+        assertEquals("L/R Bal.", row!!.sensorLabel)
+        assertEquals("% L/R", row.unitLabel)
+        assertEquals("54/46", row.minValue)
+        assertEquals("48/52", row.avgValue)
+        assertEquals("44/56", row.maxValue)
+        assertTrue(row.isMinRelevant)
+        assertTrue(row.boldAvg)
+        assertEquals(R.drawable.ic_power, row.iconResId)
+        assertEquals(SensorType.PEDAL_POWER_BALANCE, row.sensorType)
+    }
 }
