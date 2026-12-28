@@ -24,6 +24,8 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -54,6 +56,11 @@ class ClimbDeduplicatorTest {
             val dist = (6371000 * c).toFloat()
             results[0] = dist
         }
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
     }
 
     @Test

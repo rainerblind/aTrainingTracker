@@ -10,25 +10,30 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.units
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SquareFoot
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
-
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 
+/**
+ * Units settings modal sheet offering a binary Material 3 [SingleChoiceSegmentedButtonRow]
+ * for Metric vs. Imperial selection (`docs/design_guidelines.md` §1.1, REQ-SET-158.3).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnitsSettingsDialog(
     onDismiss: () -> Unit
@@ -36,10 +41,10 @@ fun UnitsSettingsDialog(
     val context = LocalContext.current
     val sharedPreferences = remember { PreferenceManager.getDefaultSharedPreferences(context) }
     val key = TrainingApplication.SP_UNITS
-    
+
     // Initial selection
-    var selectedUnit by remember { 
-        mutableStateOf(TrainingApplication.getUnit()) 
+    var selectedUnit by remember {
+        mutableStateOf(TrainingApplication.getUnit())
     }
 
     AppBottomSheetContent(
@@ -57,26 +62,30 @@ fun UnitsSettingsDialog(
             )
         }
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        val units = MyUnits.entries
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .testTag("units_segmented_button_row")
         ) {
-            MyUnits.values().forEach { unit ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth() 
-                        .clickable { selectedUnit = unit }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            units.forEachIndexed { index, unit ->
+                val isSelected = unit == selectedUnit
+                SegmentedButton(
+                    selected = isSelected,
+                    onClick = { selectedUnit = unit },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = units.size),
+                    icon = {},
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.testTag("units_segment_${unit.name}")
                 ) {
-                    RadioButton(
-                        selected = (unit == selectedUnit),
-                        onClick = { selectedUnit = unit }
-                    )
-                    Spacer(Modifier.width(12.dp))
                     Text(
                         text = stringResource(unit.nameId),
-                        style = MaterialTheme.typography.bodyLarge
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

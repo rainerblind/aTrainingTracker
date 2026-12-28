@@ -93,7 +93,7 @@ class ClimbTitleLocalizationScreenshotTest {
     @After
     fun tearDown() {
         Locale.setDefault(originalLocale)
-        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        TrainingApplication.setUnitForTesting(null)
     }
 
     private fun resolveOutputDir(): File {

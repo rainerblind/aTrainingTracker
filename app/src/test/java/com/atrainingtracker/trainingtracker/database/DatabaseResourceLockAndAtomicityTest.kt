@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.database.MatrixCursor
@@ -65,6 +66,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -78,6 +80,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * - `TST-STB-048.4` (G-10): Canonical 3-DB cluster transactions, `insertCluster > 0` guards, and single-tx ERTS summary.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class DatabaseResourceLockAndAtomicityTest {
 
     private lateinit var context: Context
@@ -717,7 +720,7 @@ class DatabaseResourceLockAndAtomicityTest {
                 if (!DatabaseBackfillManager.hasPendingEquipmentReconciliation(context) && count == 1) {
                     break
                 }
-                Thread.sleep(25L)
+                Thread.yield()
             }
 
             assertFalse("First-session onOpen reconciliation must clear pending marker", DatabaseBackfillManager.hasPendingEquipmentReconciliation(context))

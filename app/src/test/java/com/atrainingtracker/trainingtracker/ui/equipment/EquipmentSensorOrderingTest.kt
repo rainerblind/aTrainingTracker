@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.equipment
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,6 +32,7 @@ import org.junit.Test
 class EquipmentSensorOrderingTest {
 
     @Test
+    @Tst("TST-UI-243.1")
     fun testBikeSensorOrdering_sportSpecificBeforeShared() {
         val sensors = listOf(
             SimpleSensorInfo(1L, "Garmin Tempe", DeviceType.ENVIRONMENT),
@@ -49,6 +51,7 @@ class EquipmentSensorOrderingTest {
     }
 
     @Test
+    @Tst("TST-UI-243.1")
     fun testBikeSensorOrdering_cyclingPriorityTiers() {
         val sensors = listOf(
             SimpleSensorInfo(1L, "Cadence Sensor", DeviceType.BIKE_CADENCE),
@@ -72,6 +75,7 @@ class EquipmentSensorOrderingTest {
     }
 
     @Test
+    @Tst("TST-UI-243.1")
     fun testShoeSensorOrdering_sportSpecificBeforeShared() {
         val sensors = listOf(
             SimpleSensorInfo(1L, "Garmin Tempe", DeviceType.ENVIRONMENT),
@@ -89,6 +93,7 @@ class EquipmentSensorOrderingTest {
     }
 
     @Test
+    @Tst("TST-UI-243.1")
     fun testSecondaryAlphabeticalSorting_caseInsensitive() {
         val sensors = listOf(
             SimpleSensorInfo(1L, "stages power meter", DeviceType.BIKE_POWER),
@@ -106,6 +111,7 @@ class EquipmentSensorOrderingTest {
     }
 
     @Test
+    @Tst("TST-UI-243.1")
     fun testTertiaryIdSorting() {
         val sensors = listOf(
             SimpleSensorInfo(50L, "Identical Name", DeviceType.HRM),
@@ -120,6 +126,7 @@ class EquipmentSensorOrderingTest {
     }
 
     @Test
+    @Tst("TST-UI-243.1")
     fun testNullDeviceType_placedAtEnd() {
         val sensors = listOf(
             SimpleSensorInfo(1L, "Unknown Sensor", null),
@@ -137,6 +144,7 @@ class EquipmentSensorOrderingTest {
     }
 
     @Test
+    @Tst("TST-UI-243.1")
     fun testPriorityRank_valuesMatchSpecification() {
         // Bike priority
         assertTrue(EquipmentSensorOrdering.getPriorityRank(DeviceType.BIKE_POWER, BSportType.BIKE) <

@@ -254,13 +254,13 @@ class WorkoutRepositoryConcurrencyTest {
         }
 
         // Act: Start reload 1
-        val job1 = CoroutineScope(Dispatchers.Default).launch {
+        val job1 = launch(Dispatchers.Default) {
             repository.reloadWorkoutData(101L)
         }
         assertTrue("Timed out waiting for first pass to start", firstPassStarted.await(5, TimeUnit.SECONDS))
 
         // Trigger second reload while first is in-flight (simulating TRACKING_FINISHED_INTENT)
-        val job2 = CoroutineScope(Dispatchers.Default).launch {
+        val job2 = launch(Dispatchers.Default) {
             repository.reloadWorkoutData(101L)
         }
         job2.join() // Second call marks dirty and returns immediately
@@ -358,13 +358,13 @@ class WorkoutRepositoryConcurrencyTest {
         }
 
         // Act: Start load 1 in background
-        val job1 = CoroutineScope(Dispatchers.Default).launch {
+        val job1 = launch(Dispatchers.Default) {
             repository.loadAllWorkouts()
         }
         assertTrue("Timed out waiting for load 1 to start", loadStarted.await(5, TimeUnit.SECONDS))
 
         // Act: Start concurrent load 2
-        val job2 = CoroutineScope(Dispatchers.Default).launch {
+        val job2 = launch(Dispatchers.Default) {
             repository.loadAllWorkouts()
         }
         job2.join() // Must immediately return without doing another query

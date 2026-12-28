@@ -806,7 +806,7 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
                 $COLUMN_MAX_DISP_LNG REAL,
                 $COLUMN_REF_DISTANCE REAL,
                 $COLUMN_HIT_COUNT INTEGER,
-                $COLUMN_SPORT_TYPE TEXT,
+                $COLUMN_SPORT_TYPE TEXT DEFAULT 'UNKNOWN',
                 $COLUMN_PREVIEW_PATHS TEXT,
                 $COLUMN_ROUTE_POLYLINE TEXT,
                 $COLUMN_BOUND_MIN_LAT REAL,
@@ -836,19 +836,21 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
             columnType: String,
             defaultValue: String? = null
         ) {
-            SqliteSchemaUtils.addColumnIfNotExistsLenient(db, tableName, columnName, columnType, defaultValue)
+            SqliteSchemaUtils.addColumnIfNotExists(db, tableName, columnName, columnType, defaultValue)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             // Relational Integrity Migration (v7: Ensuring consistent schema after v4 drop)
             if (oldVersion < 2) {
-                db.execSQL("ALTER TABLE ${WorkoutClusterContract.TABLE_NAME} ADD COLUMN ${WorkoutClusterContract.COLUMN_SPORT_TYPE} TEXT DEFAULT 'UNKNOWN'")
+                addColumnIfNotExists(
+                    db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_SPORT_TYPE, "TEXT", "'UNKNOWN'"
+                )
             }
             if (oldVersion < 3) {
-                db.execSQL("ALTER TABLE ${WorkoutClusterContract.TABLE_NAME} ADD COLUMN ${WorkoutClusterContract.COLUMN_BOUND_MIN_LAT} REAL")
-                db.execSQL("ALTER TABLE ${WorkoutClusterContract.TABLE_NAME} ADD COLUMN ${WorkoutClusterContract.COLUMN_BOUND_MIN_LNG} REAL")
-                db.execSQL("ALTER TABLE ${WorkoutClusterContract.TABLE_NAME} ADD COLUMN ${WorkoutClusterContract.COLUMN_BOUND_MAX_LAT} REAL")
-                db.execSQL("ALTER TABLE ${WorkoutClusterContract.TABLE_NAME} ADD COLUMN ${WorkoutClusterContract.COLUMN_BOUND_MAX_LNG} REAL")
+                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MIN_LAT, "REAL")
+                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MIN_LNG, "REAL")
+                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MAX_LAT, "REAL")
+                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MAX_LNG, "REAL")
             }
             // v4 was destructive (dropped table). 
             // v5/v6 tried to reconstruct.

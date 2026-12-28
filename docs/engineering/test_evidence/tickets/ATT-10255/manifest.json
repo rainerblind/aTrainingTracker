@@ -1,0 +1,31 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "5279151b4634afa1154c183dcaa98ac575b05ee9",
+  "files": {
+    "evidence_summary.json": "8618c6170c364f4159a53282715826cea301e537a100d15e9dd4fe00b433d590",
+    "junit_summary.json": "ea433f448e60b78705c1818d091112ab724dad9c8adabdb17979780db4e3560c",
+    "screenshots/ATT-10255_de_advanced_tuning.png": "a14f119d7fc5cf62318fdedd1dbc7338e1df5e601795e33171fa2928eef5b10a",
+    "screenshots/ATT-10255_de_cockpit_typography.png": "403d6882a641a523d08db8c0a08760310fcac0ffe1523a7b55698513df88cbbe",
+    "screenshots/ATT-10255_de_display_segmented.png": "7bb6f8643596d1d783195d6b07f426d8b90ce21ece19fe7cc54d783ce4c89a9b",
+    "screenshots/ATT-10255_de_supporter_bottom.png": "f48417e78493f30e7829c344d570f90c81077c597576fe1eeb1415a9fbb9f414",
+    "screenshots/ATT-10255_de_units_segmented.png": "87e08b90ec3a10dc97ee38624a06e1d1c8cbe7d1c8c06dff876735016a9599df",
+    "screenshots/ATT-10255_de_zone_calculator_sheet.png": "78f6d81eee7a1320cb68cf8ecfcf8752e728b5667210b6ba5bdf058b18377389",
+    "screenshots/ATT-10255_en_display_segmented.png": "4f24b28f3314f2d77c1727f0c35fc8cb0aabe1de91271dd4feb7a30476441380",
+    "screenshots/ATT-10255_en_hrv_bottom.png": "2fe96662c9bf3172696ba8a1698777126dec340c168769553b80103ccabd2417",
+    "screenshots/ATT-10255_en_units_segmented.png": "6f063429f3e1b14d58a7f77d7f2d1ce7e11df195bd2952fdb2eec8dd29dfb5b0",
+    "screenshots/ATT-10255_en_zone_calculator_sheet.png": "1ec378daf9ad07195e4afa53443ee3bfd361fd853e22d568668b2e729adb850f"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "5c891d1cbb0144daaffc0e1e7c6f6a0bc153d261",
+  "integrated_source_tree_sha": "6a239ef80fc28fc8e674b53453b94ec9e6dca23fae4b52fe52cd7b83b92127f0",
+  "integrated_sprint": "sprint/2026-12-28_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "5279151b4634afa1154c183dcaa98ac575b05ee9",
+  "run_started_utc": "2026-12-28T13:24:29.432384+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10255"
+}

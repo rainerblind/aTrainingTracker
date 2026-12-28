@@ -22,23 +22,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -47,6 +46,7 @@ import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.zones.ZoneValidator
 import java.text.DateFormat
 import java.util.Date
 
@@ -54,6 +54,14 @@ import java.util.Date
  * Dialog displaying timestamped historical zone snapshots for a given [zoneType], allowing the
  * athlete to view history, add backdated snapshots, edit cutoffs, and delete entries (REQ-SET-082.5).
  */
+private const val DEFAULT_SEED_BASE = 100
+private const val DEFAULT_SEED_STEP = 20
+
+private data class NewSnapshotSeed(
+    val timestampMs: Long,
+    val initialBoundaries: List<Int>
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ZoneHistoryDialog(
@@ -65,7 +73,7 @@ fun ZoneHistoryDialog(
     onDeleteSnapshot: (Long) -> Unit
 ) {
     var editingEntry by remember { mutableStateOf<ZoneSnapshotEntry?>(null) }
-    var isAddingNew by remember { mutableStateOf(false) }
+    var newSnapshotSeed by remember { mutableStateOf<NewSnapshotSeed?>(null) }
     var entryToDelete by remember { mutableStateOf<ZoneSnapshotEntry?>(null) }
 
     val zoneTypeName = when (zoneType) {
@@ -89,8 +97,17 @@ fun ZoneHistoryDialog(
         }
     ) {
         Button(
-            onClick = { isAddingNew = true },
-            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val seedBounds = history.firstOrNull()?.boundaries
+                    ?: (1..zoneType.boundaryCount).map { DEFAULT_SEED_BASE + it * DEFAULT_SEED_STEP }
+                newSnapshotSeed = NewSnapshotSeed(
+                    timestampMs = System.currentTimeMillis(),
+                    initialBoundaries = seedBounds
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("zone_history_add_button"),
             shape = RoundedCornerShape(8.dp)
         ) {
             Icon(
@@ -135,18 +152,16 @@ fun ZoneHistoryDialog(
         }
     }
 
-    if (isAddingNew) {
-        val initialBoundaries = history.firstOrNull()?.boundaries
-            ?: (1..zoneType.boundaryCount).map { 100 + it * 20 }
+    newSnapshotSeed?.let { seed ->
         ZoneSnapshotEditDialog(
             zoneType = zoneType,
-            initialTimestampMs = System.currentTimeMillis(),
-            initialBoundaries = initialBoundaries,
+            initialTimestampMs = seed.timestampMs,
+            initialBoundaries = seed.initialBoundaries,
             isNew = true,
-            onDismiss = { isAddingNew = false },
+            onDismiss = { newSnapshotSeed = null },
             onConfirm = { timestampMs, boundaries ->
                 onSaveSnapshot(timestampMs, boundaries)
-                isAddingNew = false
+                newSnapshotSeed = null
             }
         )
     }
@@ -200,7 +215,13 @@ private fun ZoneSnapshotCard(
     val dateStr = remember(snapshot.timestampMs) {
         DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(snapshot.timestampMs))
     }
-    val unit = if (snapshot.zoneType == SettingsDataStore.ZoneType.PWR_BIKE) "W" else "bpm"
+    val unit = stringResource(
+        if (snapshot.zoneType == SettingsDataStore.ZoneType.PWR_BIKE) {
+            R.string.unit_watt
+        } else {
+            R.string.units_heart_rate
+        }
+    )
 
     Card(
         shape = RoundedCornerShape(8.dp),
@@ -261,16 +282,18 @@ fun ZoneSnapshotEditDialog(
     onDismiss: () -> Unit,
     onConfirm: (Long, List<Int>) -> Unit
 ) {
-    var selectedTimestampMs by remember { mutableLongStateOf(initialTimestampMs) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var selectedTimestampMs by remember(initialTimestampMs, initialBoundaries) {
+        mutableLongStateOf(initialTimestampMs)
+    }
+    var showDatePicker by remember(initialTimestampMs, initialBoundaries) { mutableStateOf(false) }
 
-    val boundaryInputs = remember {
+    val boundaryInputs = remember(initialTimestampMs, initialBoundaries) {
         mutableStateListOf<String>().apply {
             addAll(initialBoundaries.map { it.toString() })
         }
     }
 
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember(initialTimestampMs, initialBoundaries) { mutableStateOf<String?>(null) }
 
     val zoneLabels = listOf(
         R.string.zone_1_label,
@@ -280,6 +303,27 @@ fun ZoneSnapshotEditDialog(
         R.string.zone_5_label,
         R.string.zone_6_label
     )
+
+    val unitLabel = stringResource(
+        if (zoneType == SettingsDataStore.ZoneType.PWR_BIKE) {
+            R.string.unit_watt
+        } else {
+            R.string.units_heart_rate
+        }
+    )
+    val minAllowedBound = if (zoneType == SettingsDataStore.ZoneType.PWR_BIKE) {
+        1
+    } else {
+        ZoneValidator.MIN_HR_CUTOFF
+    }
+    val maxAllowedBound = if (zoneType == SettingsDataStore.ZoneType.PWR_BIKE) {
+        ZoneValidator.MAX_POWER_CUTOFF - 1
+    } else {
+        ZoneValidator.MAX_HR_CUTOFF
+    }
+    val errorEnterAll = stringResource(R.string.zone_history_error_enter_all, zoneType.boundaryCount)
+    val errorRange = stringResource(R.string.zone_history_error_range, minAllowedBound, maxAllowedBound, unitLabel)
+    val errorMonotonicTemplate = stringResource(R.string.zone_history_error_monotonic)
 
     val dateFormatted = remember(selectedTimestampMs) {
         DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(selectedTimestampMs))
@@ -293,36 +337,16 @@ fun ZoneSnapshotEditDialog(
         icon = Icons.Default.Edit,
         scrollable = true,
         actions = {
-            val errorMonotonicTemplate = stringResource(R.string.zone_history_error_monotonic)
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(stringResource(R.string.cancel))
-            }
-            Button(
-                onClick = {
-                    val parsed = boundaryInputs.mapNotNull { it.toIntOrNull() }
-                    if (parsed.size != zoneType.boundaryCount) {
-                        errorMessage = "Please enter all ${zoneType.boundaryCount} thresholds"
-                        return@Button
-                    }
-                    var monotonic = parsed.first() > 0
-                    for (i in 0 until parsed.size - 1) {
-                        if (parsed[i] >= parsed[i + 1]) {
-                            monotonic = false
-                            break
-                        }
-                    }
-                    if (!monotonic) {
-                        errorMessage = String.format(errorMonotonicTemplate, parsed.joinToString(" < "))
-                        return@Button
-                    }
-                    onConfirm(selectedTimestampMs, parsed)
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(stringResource(R.string.zone_history_save_snapshot))
+                Text(
+                    text = stringResource(R.string.cancel),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     ) {
@@ -383,7 +407,39 @@ fun ZoneSnapshotEditDialog(
             Text(
                 text = err,
                 color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("zone_snapshot_error_text")
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Rule 73: Full-width primary Save CTA in content to prevent German/Polish truncation
+        Button(
+            onClick = {
+                val (validBounds, validationError) = validateZoneSnapshotBoundaries(
+                    boundaryInputs = boundaryInputs,
+                    expectedCount = zoneType.boundaryCount,
+                    allowedRange = minAllowedBound..maxAllowedBound,
+                    errorEnterAll = errorEnterAll,
+                    errorRange = errorRange,
+                    errorMonotonicTemplate = errorMonotonicTemplate
+                )
+                if (validationError != null || validBounds == null) {
+                    errorMessage = validationError
+                } else {
+                    onConfirm(selectedTimestampMs, validBounds)
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("zone_snapshot_save_button")
+        ) {
+            Text(
+                text = stringResource(R.string.zone_history_save_snapshot),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -460,5 +516,23 @@ private fun ZoneHistoryDialogDarkPreview() {
             onUpdateSnapshot = { _, _, _ -> },
             onDeleteSnapshot = {}
         )
+    }
+}
+
+private fun validateZoneSnapshotBoundaries(
+    boundaryInputs: List<String>,
+    expectedCount: Int,
+    allowedRange: IntRange,
+    errorEnterAll: String,
+    errorRange: String,
+    errorMonotonicTemplate: String
+): Pair<List<Int>?, String?> {
+    val parsed = boundaryInputs.mapNotNull { it.toIntOrNull() }
+    val isMonotonic = parsed.zipWithNext().all { (a, b) -> a < b }
+    return when {
+        parsed.size != expectedCount -> null to errorEnterAll
+        parsed.any { it !in allowedRange } -> null to errorRange
+        !isMonotonic -> null to String.format(errorMonotonicTemplate, parsed.joinToString(" < "))
+        else -> parsed to null
     }
 }

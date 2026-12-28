@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextMeasurer
@@ -212,6 +213,11 @@ private fun CircadianClockDialBody(
     onSelectHour: (Int?) -> Unit
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val ringStroke = remember(density) { Stroke(width = with(density) { DIAL_RING_STROKE_DP.dp.toPx() }) }
+    val ambientStroke = remember(density) {
+        Stroke(width = with(density) { DIAL_AMBIENT_STROKE_DP.dp.toPx() }, cap = StrokeCap.Butt)
+    }
     val cardinalLabelStyle = MaterialTheme.typography.labelSmall.copy(
         fontWeight = FontWeight.SemiBold,
         fontFeatureSettings = "tnum",
@@ -246,10 +252,14 @@ private fun CircadianClockDialBody(
             drawCircadianClockDial(
                 distribution = distribution,
                 selectedHour = selectedHour,
-                palette = palette,
-                nightColor = nightColor,
-                textMeasurer = textMeasurer,
-                cardinalLabelStyle = cardinalLabelStyle
+                style = CircadianDialRenderStyle(
+                    palette = palette,
+                    nightColor = nightColor,
+                    textMeasurer = textMeasurer,
+                    cardinalLabelStyle = cardinalLabelStyle,
+                    ringStroke = ringStroke,
+                    ambientStroke = ambientStroke
+                )
             )
         }
         CircadianHubReadout(
@@ -451,54 +461,58 @@ private fun DayPeriodLegendItem(
     }
 }
 
+private data class CircadianDialRenderStyle(
+    val palette: TTColor.SportingJourneyPalette,
+    val nightColor: Color,
+    val textMeasurer: TextMeasurer,
+    val cardinalLabelStyle: TextStyle,
+    val ringStroke: Stroke,
+    val ambientStroke: Stroke
+)
+
 private fun DrawScope.drawCircadianClockDial(
     distribution: SportingCircadianDistribution,
     selectedHour: Int?,
-    palette: TTColor.SportingJourneyPalette,
-    nightColor: Color,
-    textMeasurer: TextMeasurer,
-    cardinalLabelStyle: TextStyle
+    style: CircadianDialRenderStyle
 ) {
     val center = Offset(size.width / 2f, size.height / 2f)
     val outerRadius = (minOf(size.width, size.height) / 2f - DIAL_LABEL_MARGIN_DP.dp.toPx()).coerceAtLeast(1f)
     val innerRadius = outerRadius * DIAL_INNER_RADIUS_FRAC
-    val ringStrokePx = DIAL_RING_STROKE_DP.dp.toPx()
 
-    drawClockReferenceRings(center, innerRadius, outerRadius, ringStrokePx, palette)
-    drawAmbientPeriodArcs(center, outerRadius, palette, nightColor)
-    drawHourlyRadialBars(center, innerRadius, outerRadius, distribution, selectedHour, palette)
-    drawCardinalHourLabels(center, outerRadius, textMeasurer, cardinalLabelStyle)
+    drawClockReferenceRings(center, innerRadius, outerRadius, style.ringStroke, style.palette)
+    drawAmbientPeriodArcs(center, outerRadius, style.palette, style.nightColor, style.ambientStroke)
+    drawHourlyRadialBars(center, innerRadius, outerRadius, distribution, selectedHour, style.palette)
+    drawCardinalHourLabels(center, outerRadius, style.textMeasurer, style.cardinalLabelStyle)
 }
 
 private fun DrawScope.drawClockReferenceRings(
     center: Offset,
     innerRadius: Float,
     outerRadius: Float,
-    strokePx: Float,
+    ringStroke: Stroke,
     palette: TTColor.SportingJourneyPalette
 ) {
     val ringColor = palette.cardBorder.copy(alpha = DIAL_RING_ALPHA)
-    drawCircle(color = ringColor, radius = innerRadius, center = center, style = Stroke(width = strokePx))
+    drawCircle(color = ringColor, radius = innerRadius, center = center, style = ringStroke)
     drawCircle(
         color = ringColor,
         radius = outerRadius * DIAL_MID_RING_FRAC,
         center = center,
-        style = Stroke(width = strokePx)
+        style = ringStroke
     )
-    drawCircle(color = ringColor, radius = outerRadius, center = center, style = Stroke(width = strokePx))
+    drawCircle(color = ringColor, radius = outerRadius, center = center, style = ringStroke)
 }
 
 private fun DrawScope.drawAmbientPeriodArcs(
     center: Offset,
     outerRadius: Float,
     palette: TTColor.SportingJourneyPalette,
-    nightColor: Color
+    nightColor: Color,
+    stroke: Stroke
 ) {
-    val arcStrokePx = DIAL_AMBIENT_STROKE_DP.dp.toPx()
-    val arcRadius = outerRadius + arcStrokePx
+    val arcRadius = outerRadius + stroke.width
     val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
     val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
-    val stroke = Stroke(width = arcStrokePx, cap = StrokeCap.Butt)
 
     drawArc(
         color = palette.accent.copy(alpha = DIAL_AMBIENT_ARC_ALPHA),

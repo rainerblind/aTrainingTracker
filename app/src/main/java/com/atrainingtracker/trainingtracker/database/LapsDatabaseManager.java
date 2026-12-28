@@ -23,6 +23,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.database.SqliteSchemaUtils;
 import android.database.sqlite.SQLiteFullException;
 import android.database.sqlite.SQLiteOpenHelper;
@@ -689,6 +690,12 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
             super(context, DB_NAME, null, DB_VERSION);
         }
 
+        @Override
+        public void onConfigure(@NonNull SQLiteDatabase db) {
+            super.onConfigure(db);
+            SqliteConnectionConfig.configureConnection(db);
+        }
+
         // Called only once, first time the DB is created
         @Override
         public void onCreate(@NonNull SQLiteDatabase db) {
@@ -720,6 +727,11 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
             }
 
             if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);
+        }
+
+        @Override
+        public void onDowngrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
+            SqliteConnectionConfig.throwUnsupportedDowngrade(DB_NAME, oldVersion, newVersion);
         }
     }
 

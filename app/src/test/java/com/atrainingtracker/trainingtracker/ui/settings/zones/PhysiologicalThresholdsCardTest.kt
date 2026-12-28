@@ -592,15 +592,15 @@ class PhysiologicalThresholdsCardTest {
         }
         composeRule.waitForIdle()
 
-        // First click opens overwrite confirmation modal
-        composeRule.onAllNodesWithText(applyLabel)[0].performClick()
+        // First click opens overwrite confirmation modal (ModalBottomSheet uses semantics action in Robolectric)
+        composeRule.onAllNodesWithText(applyLabel)[0].performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertTrue("Overwrite confirmation modal must be displayed", holder.state.showOverwriteWarning)
         assertTrue("Save must not run before confirmation", savedMethods.isEmpty())
 
         // Second click on confirmation Apply button must preserve HRVT_ANCHORS & invoke onSaveHeartRateThresholds
         val applyNodes = composeRule.onAllNodesWithText(applyLabel)
-        applyNodes[applyNodes.fetchSemanticsNodes().lastIndex].performClick()
+        applyNodes[applyNodes.fetchSemanticsNodes().lastIndex].performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
 
         assertEquals(listOf("HRVT_ANCHORS"), savedMethods)

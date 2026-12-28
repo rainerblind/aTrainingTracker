@@ -18,53 +18,111 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
-import org.junit.Assert.assertTrue
+import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Structural contract test for EditEquipmentDialog sensor compatibility filtering
- * (REQ-UI-256, TST-UI-230, ATT-2382).
+ * Behavioral Compose UI verification for [EditEquipmentDialog] sport-compatible sensor
+ * filtering (`REQ-UI-256`, `TST-UI-230`, `REQ-PRO-132`, `REQ-UI-2827.4`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class EditEquipmentDialogContractTest {
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("File not found in candidates: $relativePath")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private val mixedSensors = listOf(
+        SimpleSensorInfo(1L, "Stages Power", DeviceType.BIKE_POWER),
+        SimpleSensorInfo(2L, "Wahoo Speed", DeviceType.BIKE_SPEED),
+        SimpleSensorInfo(3L, "Stryd Footpod", DeviceType.RUN_SPEED),
+        SimpleSensorInfo(4L, "Garmin Tempe", DeviceType.ENVIRONMENT),
+        SimpleSensorInfo(5L, "Polar H10", DeviceType.HRM),
+        SimpleSensorInfo(6L, "ATT Fused", DeviceType.ATT_FUSED)
+    )
+
+    private fun sampleItem(isBike: Boolean): EquipmentItem = EquipmentItem(
+        id = if (isBike) 10L else 20L,
+        name = if (isBike) "Road Bike" else "Daily Trainer",
+        linkedDeviceIds = emptyList(),
+        linkedDeviceNames = "",
+        linkedSportTypeIds = emptyList(),
+        linkedSportTypeNames = "",
+        frameType = if (isBike) 3 else 0,
+        stravaName = null,
+        stravaId = null,
+        isRetired = false,
+        firstUsed = null,
+        lastUsed = null,
+        statsData = StatsData("", "", 0, "0 km", "0 h", "0 m"),
+        sportType = if (isBike) BSportType.BIKE else BSportType.RUN
+    )
+
+    @Test
+    @Tst("TST-UI-230", "TST-UI-2827.4")
+    fun editEquipmentDialog_forBike_displaysBikeAndSharedSensorsOnly() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                EditEquipmentDialog(
+                    item = sampleItem(isBike = true),
+                    availableSensors = mixedSensors,
+                    availableSportTypes = emptyList(),
+                    onConfirm = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_field").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_2").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_4").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_3").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_5").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_6").assertDoesNotExist()
     }
 
     @Test
-    fun testEditEquipmentDialog_compatibilityFilteringContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EditEquipmentDialog.kt")
-        val content = file.readText()
+    @Tst("TST-UI-230", "TST-UI-2827.4")
+    fun editEquipmentDialog_forShoe_displaysRunAndSharedSensorsOnly() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                EditEquipmentDialog(
+                    item = sampleItem(isBike = false),
+                    availableSensors = mixedSensors,
+                    availableSportTypes = emptyList(),
+                    onConfirm = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_field").performClick()
+        composeTestRule.waitForIdle()
 
-        // 1. Must implement defensive compatibility filtering
-        assertTrue(
-            "EditEquipmentDialog must compute compatibleSensors",
-            content.contains("compatibleSensors")
-        )
-
-        // 2. Must filter using repository helper methods (REQ-UI-511)
-        assertTrue(
-            "Must check isBikeSensor and isSharedSensor for bikes",
-            (content.contains("DeviceDataRepository.isBikeSensor") || content.contains("DevicesDatabaseManager.isBikeSensor")) &&
-            (content.contains("DeviceDataRepository.isSharedSensor") || content.contains("DevicesDatabaseManager.isSharedSensor"))
-        )
-
-        assertTrue(
-            "Must check isRunSensor and isSharedSensor for shoes",
-            content.contains("DeviceDataRepository.isRunSensor") || content.contains("DevicesDatabaseManager.isRunSensor")
-        )
-
-        // 3. MultiSelectSensorSpinner must receive compatibleSensors
-        assertTrue(
-            "MultiSelectSensorSpinner must receive compatibleSensors",
-            content.contains("allSensors = compatibleSensors")
-        )
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_3").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_4").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_2").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_5").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_6").assertDoesNotExist()
     }
 }

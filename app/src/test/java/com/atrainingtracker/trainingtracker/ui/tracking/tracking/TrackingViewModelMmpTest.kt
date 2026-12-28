@@ -38,14 +38,18 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,7 +129,7 @@ class TrackingViewModelMmpTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): TrackingViewModel = TrackingViewModel(
+    private fun createViewModel(ioDispatcher: CoroutineDispatcher = testDispatcher): TrackingViewModel = TrackingViewModel(
         application = app,
         trackingViewsRepository = trackingViewsRepo,
         banalServiceRepository = banalServiceRepo,
@@ -133,7 +137,8 @@ class TrackingViewModelMmpTest {
         routesRepository = routesRepo,
         viewId = 1L,
         defaultDispatcher = testDispatcher,
-        workoutRepository = workoutRepo
+        workoutRepository = workoutRepo,
+        ioDispatcher = ioDispatcher
     ).also { createdViewModels.add(it) }
 
     private fun createData(sensorType: SensorType, value: Double): FilteredSensorData<Double> {
@@ -269,7 +274,7 @@ class TrackingViewModelMmpTest {
         }
 
         viewInfoFlow.value = mmpViewInfo(showMmp = true)
-        val freshVm = createViewModel()
+        val freshVm = createViewModel(ioDispatcher = Dispatchers.IO)
 
         // Initial emission occurs while IO is still blocked -> empty PR map
         assertTrue(freshVm.uiState.value.mmpReferencePoints.isEmpty())
@@ -277,9 +282,10 @@ class TrackingViewModelMmpTest {
         // Release IO load WITHOUT emitting any new sensor tick
         releaseIoLatch.countDown()
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline && freshVm.uiState.value.mmpReferencePoints != delayedPRs) {
-            Thread.sleep(15L)
+        runBlocking {
+            withTimeout(3_000L) {
+                freshVm.uiState.first { it.mmpReferencePoints == delayedPRs }
+            }
         }
         assertEquals(delayedPRs, freshVm.uiState.value.mmpReferencePoints)
         assertEquals(delayedPRs, freshVm.uiState.value.mmpCurveData.referencePoints)
@@ -302,10 +308,6 @@ class TrackingViewModelMmpTest {
 
         assertTrue(mutationEvents.tryEmit(WorkoutMutationEvent.Deleted(workoutId = 42L)))
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline && viewModel.uiState.value.mmpReferencePoints != updatedPRs) {
-            Thread.sleep(15L)
-        }
         assertEquals(updatedPRs, viewModel.uiState.value.mmpReferencePoints)
         assertEquals(updatedPRs, viewModel.uiState.value.mmpCurveData.referencePoints)
     }
@@ -317,10 +319,6 @@ class TrackingViewModelMmpTest {
 
         assertTrue(mutationEvents.tryEmit(com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent.Finalized(workoutId = -1L)))
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline && viewModel.uiState.value.mmpReferencePoints != backfilledPRs) {
-            Thread.sleep(20L)
-        }
         assertEquals(backfilledPRs, viewModel.uiState.value.mmpReferencePoints)
         assertEquals(backfilledPRs, viewModel.uiState.value.mmpCurveData.referencePoints)
     }
@@ -366,12 +364,6 @@ class TrackingViewModelMmpTest {
 
         viewModel.onUpdateMmpPrReferenceWindow(window90d)
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline &&
-            viewModel.uiState.value.mmpCurveData.referenceWindow != window90d
-        ) {
-            Thread.sleep(15L)
-        }
         assertEquals(window90d, viewModel.uiState.value.mmpCurveData.referenceWindow)
         assertEquals(rolling90dPRs, viewModel.uiState.value.mmpReferencePoints)
         assertEquals(rolling90dPRs, viewModel.uiState.value.mmpCurveData.referencePoints)

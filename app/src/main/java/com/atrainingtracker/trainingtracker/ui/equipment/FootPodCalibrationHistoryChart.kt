@@ -272,12 +272,15 @@ private fun FootPodDotLegendItem(color: Color, label: String) {
 
 @Composable
 private fun FootPodDashedLegendItem(color: Color, label: String) {
+    val dashEffect = remember {
+        PathEffect.dashPathEffect(floatArrayOf(FP_LEGEND_DASH_ON, FP_LEGEND_DASH_OFF), 0f)
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Canvas(modifier = Modifier.size(width = 14.dp, height = 6.dp)) {
             drawLine(
                 color = color, start = Offset(0f, size.height / 2f), end = Offset(size.width, size.height / 2f),
                 strokeWidth = 2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(FP_LEGEND_DASH_ON, FP_LEGEND_DASH_OFF), 0f)
+                pathEffect = dashEffect
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
@@ -351,54 +354,111 @@ private fun FootPodChartPlotCard(
     }
 }
 
+private data class NormalizedFootPodPoint(
+    val xFrac: Float,
+    val yFrac: Float,
+    val source: FootPodCalibrationSource
+)
+
+private data class FootPodCanvasDrawSpec(
+    val normalizedPoints: List<NormalizedFootPodPoint>,
+    val tickYFractions: List<Float>,
+    val baselineYFrac: Float,
+    val chartPalette: TTColor.FootPodCalibrationChartPalette,
+    val gridColor: Color,
+    val baselineDashEffect: PathEffect,
+    val seriesPath: Path,
+    val seriesStroke: Stroke
+)
+
 @Composable
 private fun FootPodChartCanvas(
     plotData: FootPodChartPlotData,
     chartPalette: TTColor.FootPodCalibrationChartPalette,
     outlineColor: Color
 ) {
-    Canvas(modifier = Modifier.fillMaxWidth().height(FP_PLOT_HEIGHT_DP.dp).testTag("footpod_chart_canvas")) {
-        val left = 6.dp.toPx()
-        val right = (size.width - left).coerceAtLeast(left + 1f)
-        val top = 6.dp.toPx()
-        val bottom = (size.height - top).coerceAtLeast(top + 1f)
-        val plotW = (right - left).coerceAtLeast(1f)
-        val plotH = (bottom - top).coerceAtLeast(1f)
+    val density = LocalDensity.current
+    val baselineDashEffect = remember {
+        PathEffect.dashPathEffect(floatArrayOf(FP_BASELINE_DASH_ON, FP_BASELINE_DASH_OFF), 0f)
+    }
+    val seriesPath = remember { Path() }
+    val seriesStroke = remember(density) {
+        Stroke(width = with(density) { 2.5f.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val gridColor = remember(outlineColor) { outlineColor.copy(alpha = 0.35f) }
+    val normalizedPoints = remember(plotData) {
         val ySpec = plotData.yAxisSpec
+        plotData.sortedRecords.map { rec ->
+            NormalizedFootPodPoint(
+                xFrac = mapTimestampToXFraction(rec.timestampMs, plotData.minTimestampMs, plotData.maxTimestampMs),
+                yFrac = mapFactorToYFraction(rec.calibrationFactor, ySpec.minFactor, ySpec.maxFactor),
+                source = rec.source
+            )
+        }
+    }
+    val tickYFractions = remember(plotData.yAxisSpec) {
+        val ySpec = plotData.yAxisSpec
+        ySpec.ticksAscending.map { mapFactorToYFraction(it.value, ySpec.minFactor, ySpec.maxFactor) }
+    }
+    val baselineYFrac = remember(plotData.yAxisSpec) {
+        mapFactorToYFraction(FP_BASELINE_VALUE, plotData.yAxisSpec.minFactor, plotData.yAxisSpec.maxFactor)
+    }
+    val drawSpec = FootPodCanvasDrawSpec(
+        normalizedPoints, tickYFractions, baselineYFrac, chartPalette,
+        gridColor, baselineDashEffect, seriesPath, seriesStroke
+    )
 
-        for (tick in ySpec.ticksAscending) {
-            val y = bottom - mapFactorToYFraction(tick.value, ySpec.minFactor, ySpec.maxFactor) * plotH
-            drawLine(outlineColor.copy(alpha = 0.35f), Offset(left, y), Offset(right, y), 1.dp.toPx())
-        }
-        val baseY = bottom - mapFactorToYFraction(FP_BASELINE_VALUE, ySpec.minFactor, ySpec.maxFactor) * plotH
-        drawLine(
-            color = chartPalette.baselineReference, start = Offset(left, baseY), end = Offset(right, baseY),
-            strokeWidth = 1.5f.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(FP_BASELINE_DASH_ON, FP_BASELINE_DASH_OFF), 0f)
+    Canvas(modifier = Modifier.fillMaxWidth().height(FP_PLOT_HEIGHT_DP.dp).testTag("footpod_chart_canvas")) {
+        drawFootPodCalibrationChart(drawSpec)
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFootPodCalibrationChart(
+    spec: FootPodCanvasDrawSpec
+) {
+    val left = 6.dp.toPx()
+    val right = (size.width - left).coerceAtLeast(left + 1f)
+    val top = 6.dp.toPx()
+    val bottom = (size.height - top).coerceAtLeast(top + 1f)
+    val plotW = (right - left).coerceAtLeast(1f)
+    val plotH = (bottom - top).coerceAtLeast(1f)
+    val gridStrokePx = 1.dp.toPx()
+
+    for (yFrac in spec.tickYFractions) {
+        val y = bottom - yFrac * plotH
+        drawLine(spec.gridColor, Offset(left, y), Offset(right, y), gridStrokePx)
+    }
+    val baseY = bottom - spec.baselineYFrac * plotH
+    drawLine(
+        color = spec.chartPalette.baselineReference,
+        start = Offset(left, baseY),
+        end = Offset(right, baseY),
+        strokeWidth = 1.5f.dp.toPx(),
+        pathEffect = spec.baselineDashEffect
+    )
+    if (spec.normalizedPoints.size >= 2) {
+        spec.seriesPath.reset()
+        spec.seriesPath.moveTo(
+            left + spec.normalizedPoints.first().xFrac * plotW,
+            bottom - spec.normalizedPoints.first().yFrac * plotH
         )
-        val pts = plotData.sortedRecords.map { rec ->
-            val xFrac = mapTimestampToXFraction(rec.timestampMs, plotData.minTimestampMs, plotData.maxTimestampMs)
-            val yFrac = mapFactorToYFraction(rec.calibrationFactor, ySpec.minFactor, ySpec.maxFactor)
-            Offset(left + xFrac * plotW, bottom - yFrac * plotH) to rec.source
+        for (i in 1 until spec.normalizedPoints.size) {
+            spec.seriesPath.lineTo(
+                left + spec.normalizedPoints[i].xFrac * plotW,
+                bottom - spec.normalizedPoints[i].yFrac * plotH
+            )
         }
-        if (pts.size >= 2) {
-            val path = Path().apply {
-                moveTo(pts.first().first.x, pts.first().first.y)
-                for (i in 1 until pts.size) lineTo(pts[i].first.x, pts[i].first.y)
-            }
-            val stroke = Stroke(2.5f.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(path, chartPalette.seriesLine, style = stroke)
+        drawPath(spec.seriesPath, spec.chartPalette.seriesLine, style = spec.seriesStroke)
+    }
+    val r = (if (spec.normalizedPoints.size == 1) FP_SINGLE_POINT_RADIUS_DP else FP_MULTI_POINT_RADIUS_DP).dp.toPx()
+    for (pt in spec.normalizedPoints) {
+        val c = when (pt.source) {
+            FootPodCalibrationSource.ONLINE_GNSS -> spec.chartPalette.onlinePoint
+            FootPodCalibrationSource.POST_WORKOUT_ERTS -> spec.chartPalette.postWorkoutPoint
+            FootPodCalibrationSource.MANUAL_OVERRIDE,
+            FootPodCalibrationSource.MANUAL_RESET -> spec.chartPalette.manualPoint
         }
-        val r = (if (pts.size == 1) FP_SINGLE_POINT_RADIUS_DP else FP_MULTI_POINT_RADIUS_DP).dp.toPx()
-        for ((pt, source) in pts) {
-            val c = when (source) {
-                FootPodCalibrationSource.ONLINE_GNSS -> chartPalette.onlinePoint
-                FootPodCalibrationSource.POST_WORKOUT_ERTS -> chartPalette.postWorkoutPoint
-                FootPodCalibrationSource.MANUAL_OVERRIDE,
-                FootPodCalibrationSource.MANUAL_RESET -> chartPalette.manualPoint
-            }
-            drawCircle(color = c, radius = r, center = pt)
-        }
+        drawCircle(color = c, radius = r, center = Offset(left + pt.xFrac * plotW, bottom - pt.yFrac * plotH))
     }
 }
 

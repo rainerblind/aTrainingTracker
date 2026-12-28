@@ -189,7 +189,7 @@ fun PhysiologyModelsSection(
                         showInternalInfoDialog = true
                     }
                 },
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Info,

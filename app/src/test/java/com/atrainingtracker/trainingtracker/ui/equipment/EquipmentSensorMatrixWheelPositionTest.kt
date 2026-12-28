@@ -18,51 +18,122 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Structural and design contract test verifying Wheel Position cell badging, dimensions,
- * and Rule 84 zero-clipping enforcement within SENSOR_COLUMN_WIDTH (88.dp) (REQ-SEN-029, TST-SEN-029.3).
+ * Behavioral Compose UI verification for Wheel Position cell badging, dimensions,
+ * wheel position modal dispatch, and guidance sheet entry point in [EquipmentSportSensorMatrix]
+ * (`REQ-SEN-029`, `TST-SEN-029.3`, `REQ-PRO-132`, `REQ-UI-2827.4`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class EquipmentSensorMatrixWheelPositionTest {
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("File not found in candidates: $relativePath")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-SEN-029.3", "TST-UI-2827.4")
     fun testSensorColumnWidthEnforces88dpRule84() {
         assertEquals("SENSOR_COLUMN_WIDTH must be exactly 88.dp", 88.dp, SENSOR_COLUMN_WIDTH)
     }
 
     @Test
-    fun testWheelPositionBadgingContractInMatrix() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSensorMatrixScreenKt")
-        org.junit.Assert.assertNotNull("EquipmentSensorMatrixScreenKt class must exist", clazz)
-        val metadata = clazz.getAnnotation(Metadata::class.java)
-        org.junit.Assert.assertNotNull("EquipmentSensorMatrixScreenKt must carry Kotlin Metadata", metadata)
-        val symbols = metadata!!.data2.toList()
+    @Tst("TST-SEN-029.3", "TST-UI-2827.4")
+    fun equipmentSportSensorMatrix_rendersFrontRearBadgesAndDispatchesWheelSelection() {
+        val frontSensor = SimpleSensorInfo(10L, "Wahoo Front", DeviceType.BIKE_SPEED)
+        val rearSensor = SimpleSensorInfo(20L, "Sigma Rear", DeviceType.BIKE_SPEED_AND_CADENCE)
+        val bike = EquipmentItem(
+            id = 5L,
+            name = "Gravel Bike",
+            linkedDeviceIds = listOf(10L, 20L),
+            linkedDeviceNames = "Wahoo Front, Sigma Rear",
+            linkedSportTypeIds = emptyList(),
+            linkedSportTypeNames = "",
+            frameType = 2,
+            stravaName = null,
+            stravaId = null,
+            firstUsed = null,
+            lastUsed = null,
+            statsData = StatsData("", "", 0, "0 km", "0 h", "0 m"),
+            linkedDeviceWheelPositions = mapOf(
+                10L to WheelPosition.FRONT,
+                20L to WheelPosition.REAR
+            ),
+            sportType = BSportType.BIKE
+        )
+        var capturedSelection: Triple<Long, Long, WheelPosition>? = null
 
-        assertTrue(
-            "MatrixEquipmentRow must support onRequestWheelPositionDialog",
-            "onRequestWheelPositionDialog" in symbols
-        )
-        assertTrue(
-            "MatrixTableHeaderRow must provide onShowGuidance",
-            "onShowGuidance" in symbols
-        )
-        assertTrue(com.atrainingtracker.R.string.equipment_wheel_position_front_badge != 0)
-        assertTrue(com.atrainingtracker.R.string.equipment_wheel_position_rear_badge != 0)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    EquipmentSportSensorMatrix(
+                        items = listOf(bike),
+                        sensors = listOf(frontSensor, rearSensor),
+                        isBike = true,
+                        onToggleLink = { _, _, _ -> },
+                        onSetWheelPosition = { eqId, sId, pos, _ ->
+                            capturedSelection = Triple(eqId, sId, pos)
+                        },
+                        appBarOffsetPx = 0,
+                        headerHeightPx = 0f
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("wheel_position_badge_5_10", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("wheel_position_badge_5_10")) and
+                hasText(context.getString(R.string.equipment_wheel_position_front_badge)),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wheel_position_badge_5_20", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("wheel_position_badge_5_20")) and
+                hasText(context.getString(R.string.equipment_wheel_position_rear_badge)),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+
+        // Clicking first wheel speed sensor checkbox opens WheelPositionSelectionDialog
+        composeTestRule.onAllNodes(isToggleable())[0].performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wheel_position_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wheel_position_rear").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(Triple(5L, 10L, WheelPosition.REAR), capturedSelection)
     }
 }

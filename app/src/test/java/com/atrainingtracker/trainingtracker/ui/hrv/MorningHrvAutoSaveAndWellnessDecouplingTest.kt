@@ -108,6 +108,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
     private lateinit var banalRepository: BANALServiceRepository
     private lateinit var dataStoreScope: CoroutineScope
     private val testDispatcher = StandardTestDispatcher()
+    private val fixedTestDate: LocalDate = LocalDate.of(2026, 6, 15)
 
     @Before
     fun setUp() {
@@ -158,7 +159,8 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
         banalServiceRepository = banalRepository,
         hrvReadinessRepository = hrvRepository,
         dispatcher = testDispatcher,
-        ioDispatcher = testDispatcher
+        ioDispatcher = testDispatcher,
+        localDateProvider = { fixedTestDate }
     )
 
     private fun TestScope.runCleanMeasurementToCompletion(viewModel: MorningHrvCheckViewModel) {
@@ -215,7 +217,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             assertEquals(1, autoSavedEvents)
             assertTrue("Auto-save must emit readinessMutationEvents", mutationEvents >= 1)
 
-            val todayIso = LocalDate.now().toString()
+            val todayIso = fixedTestDate.toString()
             assertTrue(
                 "Start screen check must see completed reading today",
                 hrvRepository.hasCompletedMorningCheck(todayIso)
@@ -322,7 +324,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
     @Test
     fun testDiscardAutoSavedReading_deletesRowRecomputesPrimaryEmitsMutationAndResetsToReady_TST_PER_040_5() =
         runTest(testDispatcher) {
-            val todayIso = LocalDate.now().toString()
+            val todayIso = fixedTestDate.toString()
             val earlierId = hrvRepository.insertEntry(
                 HrvReadinessEntry(
                     timestampMs = System.currentTimeMillis() - 60_000L,
@@ -805,7 +807,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
     @Test
     fun testDiscardSavedHrvWithEarlierPrimaryHrvAndEditedWellness_preservesEarlierPrimaryAndWellness_TST_HRV_040() =
         runTest(testDispatcher) {
-            val todayIso = LocalDate.now().toString()
+            val todayIso = fixedTestDate.toString()
             val earlierId = hrvRepository.insertEntry(
                 HrvReadinessEntry(
                     timestampMs = System.currentTimeMillis() - 60_000L,
@@ -1067,7 +1069,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val freshStandaloneId = hrvRepository.insertEntry(
                 HrvReadinessEntry(
                     timestampMs = System.currentTimeMillis(),
-                    dateIso = LocalDate.now().toString(),
+                    dateIso = fixedTestDate.toString(),
                     timezoneId = "UTC",
                     posture = HrvPosture.SUPINE,
                     isPrimaryForDay = true,
@@ -1104,7 +1106,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val existingId = hrvRepository.insertEntry(
                 HrvReadinessEntry(
                     timestampMs = System.currentTimeMillis(),
-                    dateIso = LocalDate.now().toString(),
+                    dateIso = fixedTestDate.toString(),
                     timezoneId = "UTC",
                     posture = HrvPosture.SUPINE,
                     isPrimaryForDay = true,

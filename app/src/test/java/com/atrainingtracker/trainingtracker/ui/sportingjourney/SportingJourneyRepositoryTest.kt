@@ -31,6 +31,9 @@ import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.repositories.SportingJourneyRepository
+import com.atrainingtracker.trainingtracker.repositories.loadActiveDeviceLinks
+import com.atrainingtracker.trainingtracker.repositories.runRecoverableSql
 import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job

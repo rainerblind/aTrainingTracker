@@ -136,7 +136,7 @@ fun ZonePreviewPill(
     Surface(
         selected = selected,
         onClick = onClick,
-        modifier = modifier.heightIn(min = 36.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(8.dp),
         color = zoneColor.copy(alpha = if (selected) 0.28f else 0.12f),
         border = BorderStroke(

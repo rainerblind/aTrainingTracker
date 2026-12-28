@@ -1,0 +1,32 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bcc1921efec5f67902df7482766edb0663a2b535",
+  "files": {
+    "evidence_summary.json": "424342b0ac13d0ed02e209731c7bb3f8f23acf08e3b84213acce31425fa7ce1c",
+    "junit_summary.json": "4c8ddb2b95f042404ac901b90dba414057ddde14d6a1b3f1c3959e851fa3ec1f",
+    "python_junit_summary.json": "9c67bf8ee31fe9dc129923bfe18fa978dce4fbc892e5ba1ccdcabe643b743109",
+    "screenshots/ATT-10272_emulator_devices_matrix_de.png": "9f85e0c64170e20f427b7d3b4380a45748ee59279cd615f66f02588ce4ad4908",
+    "screenshots/ATT-10272_emulator_edit_equipment_de.png": "40b6838d050bee726d2eb5ecf7b75795bd4f6bda0c891c5d253567364d55cb74",
+    "screenshots/ATT-10272_emulator_edit_shoe_footpod_de.png": "750bfed0c70a137b3939ffdf67aff8345ae67e72b7628ebfb532058b7d94a818",
+    "screenshots/ATT-10272_emulator_equipment_de.png": "03d533fb1a4107f1678bb48c44abad7d5f0d22538f500076f30fc667a931e4c0",
+    "screenshots/ATT-10272_emulator_equipment_en.png": "b05bbf4f5a3a58312f962313e872b0c2bc68d3ea397901543351f67a5cb0b9c3",
+    "screenshots/ATT-10272_emulator_sporting_journey_de.png": "b8062337464b3ef7b330ec94c8119a1ca24df77cf398554056a14e0d107379b3",
+    "screenshots/ATT-10272_emulator_sporting_journey_elevation_en.png": "ec35258f43c9364f5ef60513de1153049adc9ab61cd52376b7aa67908edd96f6",
+    "screenshots/ATT-10272_emulator_sporting_journey_en.png": "f825183a62424f40c9722492e43100648a2a4f289b98a4d7c950f0153dc26283",
+    "screenshots/ATT-10272_emulator_sporting_journey_physio_en.png": "4a45b9de25904500bedd466acb8fccf183b67b29ce9b37089fc08e35bffaa6b0",
+    "screenshots/ATT-10272_emulator_sporting_journey_radar_de.png": "b304490f16f1d838d5cc93b6d0bf35aafb0c01daa33fa088bdec5c82b310f854"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "32770869a65306c12888051dcb2a1bb971720c1c",
+  "integrated_source_tree_sha": "b338674e8fbfa2ffdf979d8d83d0ec2a1e13ecddcad5ca399a5810cbdd0c02f8",
+  "integrated_sprint": "sprint/2026-12-28_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "bcc1921efec5f67902df7482766edb0663a2b535",
+  "run_started_utc": "2026-12-28T15:15:18.952858+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10272"
+}

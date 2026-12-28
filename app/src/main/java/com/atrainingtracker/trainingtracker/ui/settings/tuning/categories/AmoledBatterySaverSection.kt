@@ -28,8 +28,9 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsHelper
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
-import java.util.Locale
 import kotlin.math.roundToInt
+
+private const val PERCENT_SCALE = 100
 
 /**
  * AMOLED battery saver & brightness tuning category composable (REQ-UI-262).
@@ -51,15 +52,23 @@ fun AmoledBatterySaverSection(
     onDownwardDelayChange: (Int) -> Unit
 ) {
     val currentLocale = AppLanguageSettingsHelper.resolvePrimaryLocale(LocalConfiguration.current)
+    val percentScale = PERCENT_SCALE
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         TuningSliderItem(
             title = stringResource(R.string.tuning_full_dim_factor_title),
-            valueText = "${(fullDimFactor * 100).roundToInt()}%",
+            valueText = String.format(currentLocale, "%d%%", (fullDimFactor * percentScale).roundToInt()),
             helperText = stringResource(R.string.tuning_full_dim_factor_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "25%"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                String.format(
+                    currentLocale,
+                    "%d%%",
+                    (TuningPreferencesDefaults.FULL_DIM_FACTOR * percentScale).roundToInt()
+                )
+            ),
             value = fullDimFactor,
             onValueChange = {
                 onFullDimChange(it)
@@ -73,9 +82,16 @@ fun AmoledBatterySaverSection(
 
         TuningSliderItem(
             title = stringResource(R.string.tuning_medium_dim_factor_title),
-            valueText = "${(mediumDimFactor * 100).roundToInt()}%",
+            valueText = String.format(currentLocale, "%d%%", (mediumDimFactor * percentScale).roundToInt()),
             helperText = stringResource(R.string.tuning_medium_dim_factor_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "50%"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                String.format(
+                    currentLocale,
+                    "%d%%",
+                    (TuningPreferencesDefaults.MEDIUM_DIM_FACTOR * percentScale).roundToInt()
+                )
+            ),
             value = mediumDimFactor,
             onValueChange = {
                 onMediumDimChange(it)
@@ -91,7 +107,10 @@ fun AmoledBatterySaverSection(
             title = stringResource(R.string.tuning_slope_flat_title),
             valueText = String.format(currentLocale, "%.1f%%", slopeFlat),
             helperText = stringResource(R.string.tuning_slope_flat_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "2.0%"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                String.format(currentLocale, "%.1f%%", TuningPreferencesDefaults.SLOPE_FLAT_THRESHOLD)
+            ),
             value = slopeFlat,
             onValueChange = {
                 onSlopeFlatChange(it)
@@ -107,7 +126,10 @@ fun AmoledBatterySaverSection(
             title = stringResource(R.string.tuning_slope_steep_title),
             valueText = String.format(currentLocale, "%.1f%%", slopeSteep),
             helperText = stringResource(R.string.tuning_slope_steep_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "5.0%"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                String.format(currentLocale, "%.1f%%", TuningPreferencesDefaults.SLOPE_STEEP_THRESHOLD)
+            ),
             value = slopeSteep,
             onValueChange = {
                 onSlopeSteepChange(it)
@@ -121,9 +143,12 @@ fun AmoledBatterySaverSection(
 
         TuningSliderItem(
             title = stringResource(R.string.tuning_wakeup_duration_title),
-            valueText = "$wakeupSec s",
+            valueText = stringResource(R.string.tuning_seconds_value_format, wakeupSec),
             helperText = stringResource(R.string.tuning_wakeup_duration_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "15 s"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                stringResource(R.string.tuning_seconds_value_format, TuningPreferencesDefaults.WAKEUP_DURATION_SEC)
+            ),
             value = wakeupSec.toFloat(),
             onValueChange = { onWakeupSecChange(it.roundToInt()) },
             valueRange = TuningPreferencesDefaults.MIN_WAKEUP_SEC.toFloat()..TuningPreferencesDefaults.MAX_WAKEUP_SEC.toFloat(),
@@ -132,9 +157,12 @@ fun AmoledBatterySaverSection(
 
         TuningSliderItem(
             title = stringResource(R.string.tuning_downward_delay_title),
-            valueText = "$downwardDelaySec s",
+            valueText = stringResource(R.string.tuning_seconds_value_format, downwardDelaySec),
             helperText = stringResource(R.string.tuning_downward_delay_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "3 s"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                stringResource(R.string.tuning_seconds_value_format, TuningPreferencesDefaults.DOWNWARD_DELAY_SEC)
+            ),
             value = downwardDelaySec.toFloat(),
             onValueChange = { onDownwardDelayChange(it.roundToInt()) },
             valueRange = TuningPreferencesDefaults.MIN_DOWNWARD_DELAY_SEC.toFloat()..TuningPreferencesDefaults.MAX_DOWNWARD_DELAY_SEC.toFloat(),

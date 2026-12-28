@@ -23,7 +23,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -40,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -84,6 +84,8 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private const val DARK_LUMINANCE_THRESHOLD = 0.5f
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ZoneSettingsScreen(
@@ -97,18 +99,27 @@ fun ZoneSettingsScreen(
     val context = LocalContext.current
 
     val view = androidx.compose.ui.platform.LocalView.current
-    val isDarkTheme = isSystemInDarkTheme()
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < DARK_LUMINANCE_THRESHOLD
 
-    // Force status bar icons to be dark when in Light Mode
+    // Respect active theme luminance and restore prior status bar appearance on dispose (REQ-SET-158.2)
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = context.findActivity()?.window
-            if (window != null) {
-                val windowInsetsController = androidx.core.view.WindowCompat.getInsetsController(window, view)
-
+        DisposableEffect(view, isDarkTheme) {
+            val activity = context.findActivity()
+            val window = activity?.window
+            val windowInsetsController = window?.let {
+                androidx.core.view.WindowCompat.getInsetsController(it, view)
+            }
+            val previousLightStatusBars = windowInsetsController?.isAppearanceLightStatusBars
+            if (windowInsetsController != null) {
                 // appearanceLightStatusBars = true makes icons DARK
                 // appearanceLightStatusBars = false makes icons WHITE
                 windowInsetsController.isAppearanceLightStatusBars = !isDarkTheme
+            }
+            onDispose {
+                val isActivityAlive = activity != null && !activity.isFinishing && !activity.isDestroyed
+                if (isActivityAlive && windowInsetsController != null && previousLightStatusBars != null) {
+                    windowInsetsController.isAppearanceLightStatusBars = previousLightStatusBars
+                }
             }
         }
     }
@@ -745,7 +756,7 @@ fun WPrimeZoneDisplaySection(
                 "%.1f",
                 previewRemainingKj
             ),
-            units = "kJ",
+            units = stringResource(R.string.athlete_profile_unit_kj),
             zoneColor = previewBatteryState.batteryColor,
             zoneDisplayOptions = displayOptions,
             wPrimeBatteryState = previewBatteryState,

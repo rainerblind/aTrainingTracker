@@ -22,6 +22,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import com.atrainingtracker.database.SqliteSchemaUtils;
 import com.atrainingtracker.database.TrackingSQLiteOpenHelper;
 import android.provider.BaseColumns;
 import android.util.Log;
@@ -83,7 +84,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                     + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != ''";
     private static final String TAG = "EquipmentDbHelper";
     private static final boolean DEBUG = com.atrainingtracker.BuildConfig.DEBUG;
-    private static final String CREATE_EQUIPMENT_TABLE = "create table " + EQUIPMENT + " ("
+    private static final String CREATE_EQUIPMENT_TABLE = "create table if not exists " + EQUIPMENT + " ("
             + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
             + NAME + " text,"
             + SPORT_TYPE + " text,"
@@ -91,12 +92,12 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             + STRAVA_NAME + " text,"
             + STRAVA_ID + " text,"
             + RETIRED + " int default 0)";
-    private static final String CREATE_LINKS_TABLE = "create table " + LINKS + " ("
+    private static final String CREATE_LINKS_TABLE = "create table if not exists " + LINKS + " ("
             // + C_ID          + " INTEGER PRIMARY KEY AUTOINCREMENT, "
             + EQUIPMENT_ID + " int,"
             + ANT_DEVICE_ID + " int,"
             + WHEEL_POSITION + " text default 'UNSPECIFIED')";
-    private static final String CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE = "create table " + TABLE_WHEEL_CIRCUMFERENCE_HISTORY + " ("
+    private static final String CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE = "create table if not exists " + TABLE_WHEEL_CIRCUMFERENCE_HISTORY + " ("
             + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
             + C_HISTORY_EQUIPMENT_ID + " int not null, "
             + C_HISTORY_TIMESTAMP + " int not null, "
@@ -1361,13 +1362,17 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
 
     @Override
     public void onUpgrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion < 2) db.execSQL("ALTER TABLE " + EQUIPMENT + " ADD COLUMN " + RETIRED + " INTEGER DEFAULT 0");
+        if (oldVersion < 2) {
+            SqliteSchemaUtils.addColumnIfNotExists(db, EQUIPMENT, RETIRED, "INTEGER", "0");
+        }
         if (oldVersion < 3 && mContext != null) {
             // REQ-STB-048.3: Defer cross-DB duplicate equipment reconciliation off onUpgrade to DatabaseBackfillManager.
             DatabaseBackfillManager.markEquipmentReconciliationRequired(mContext);
             mDispatchReconciliationOnOpen.set(true);
         }
-        if (oldVersion < 4) db.execSQL("ALTER TABLE " + LINKS + " ADD COLUMN " + WHEEL_POSITION + " TEXT DEFAULT 'UNSPECIFIED'");
+        if (oldVersion < 4) {
+            SqliteSchemaUtils.addColumnIfNotExists(db, LINKS, WHEEL_POSITION, "text", "'UNSPECIFIED'");
+        }
         if (oldVersion < 5) db.execSQL(CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE);
         if (oldVersion < 6) {
             // 1. Deduplicate Links(EquipmentId, ANTDeviceId) preferring non-UNSPECIFIED wheel_position then latest rowid (API 26+ SQLite 3.19)

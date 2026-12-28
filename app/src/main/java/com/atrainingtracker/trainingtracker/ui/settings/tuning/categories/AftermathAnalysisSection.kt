@@ -22,10 +22,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
@@ -52,7 +53,9 @@ fun AftermathAnalysisSection(
     elevationSmoothingSigmaMeters: Float = TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS,
     onElevationSmoothingSigmaChange: (Float) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val isMetric = remember { TrainingApplication.getUnit() == MyUnits.METRIC }
+    val distanceFormatter = remember { DistanceFormatter() }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -60,11 +63,15 @@ fun AftermathAnalysisSection(
         // Minimum Pace Ceiling (defaults to 3:00 min/km)
         TuningSliderItem(
             title = stringResource(R.string.tuning_pace_ceiling_title),
-            valueText = TuningPaceCeilingFormatter.formatPaceCeiling(paceCeilingMinKm, isMetric),
+            valueText = TuningPaceCeilingFormatter.formatPaceCeiling(paceCeilingMinKm, isMetric, context),
             helperText = stringResource(R.string.tuning_pace_ceiling_desc),
             defaultText = stringResource(
                 R.string.tuning_default_format,
-                TuningPaceCeilingFormatter.formatPaceCeiling(TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, isMetric)
+                TuningPaceCeilingFormatter.formatPaceCeiling(
+                    TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+                    isMetric,
+                    context
+                )
             ),
             value = paceCeilingMinKm,
             onValueChange = onPaceCeilingChange,
@@ -76,11 +83,13 @@ fun AftermathAnalysisSection(
         val sigmaMeters = elevationSmoothingSigmaMeters.roundToInt()
         TuningSliderItem(
             title = stringResource(R.string.tuning_elevation_smoothing_sigma_title),
-            valueText = "$sigmaMeters m",
+            valueText = distanceFormatter.format_with_units(sigmaMeters.toDouble()),
             helperText = stringResource(R.string.tuning_elevation_smoothing_sigma_desc),
             defaultText = stringResource(
                 R.string.tuning_default_format,
-                "${TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS.roundToInt()} m"
+                distanceFormatter.format_with_units(
+                    TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS.roundToInt().toDouble()
+                )
             ),
             value = elevationSmoothingSigmaMeters,
             onValueChange = onElevationSmoothingSigmaChange,

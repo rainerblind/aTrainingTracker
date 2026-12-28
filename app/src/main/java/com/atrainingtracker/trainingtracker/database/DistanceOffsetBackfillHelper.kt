@@ -150,10 +150,27 @@ object DistanceOffsetBackfillHelper {
     @JvmStatic
     @JvmOverloads
     fun backfillSynchronous(
-        summariesDb: SQLiteDatabase, samplesDb: SQLiteDatabase?, lapsDb: SQLiteDatabase?,
+        summariesDb: SQLiteDatabase,
+        samplesDb: SQLiteDatabase?,
+        lapsDb: SQLiteDatabase?,
         onWorkoutsRepaired: ((List<Long>) -> Unit)? = null
-    ): List<Long> = runScan(summariesDb, samplesDb, lapsDb).repairedWorkoutIds.also { ids ->
-        if (ids.isNotEmpty()) onWorkoutsRepaired?.invoke(ids)
+    ): List<Long> {
+        val acquired = synchronized(lock) {
+            if (isRunning) {
+                false
+            } else {
+                isRunning = true
+                true
+            }
+        }
+        if (!acquired) return emptyList()
+        return try {
+            runScan({ summariesDb }, { samplesDb }, { lapsDb }).repairedWorkoutIds.also { ids ->
+                if (ids.isNotEmpty()) onWorkoutsRepaired?.invoke(ids)
+            }
+        } finally {
+            synchronized(lock) { isRunning = false }
+        }
     }
 
     internal fun isQualifyingDistanceColumn(columnName: String): Boolean =
@@ -177,23 +194,38 @@ object DistanceOffsetBackfillHelper {
     }
 
     private fun runBackfillLoop(appContext: Context, doneFile: File?, restoreFile: File?): Pair<List<Long>, Boolean> {
-        val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext).database
-        val samplesDb = WorkoutSamplesDatabaseManager.getInstance(appContext).database
-        val lapsDb = LapsDatabaseManager.getInstance(appContext).database
+        val summariesProvider: () -> SQLiteDatabase = {
+            WorkoutSummariesDatabaseManager.getInstance(appContext).database
+        }
+        val samplesProvider: () -> SQLiteDatabase? = {
+            WorkoutSamplesDatabaseManager.getInstance(appContext).database
+        }
+        val lapsProvider: () -> SQLiteDatabase? = {
+            LapsDatabaseManager.getInstance(appContext).database
+        }
         val allRepaired = ArrayList<Long>()
         var released = false
         var keepScanning = true
         while (keepScanning) {
             val scanGen = synchronized(lock) { requestGeneration }
-            val result = runScan(summariesDb, samplesDb, lapsDb)
+            val result = runScan(summariesProvider, samplesProvider, lapsProvider)
             allRepaired.addAll(result.repairedWorkoutIds)
             if (!result.completedCleanly) {
                 keepScanning = false
             } else {
-                writeMarkerFile(doneFile, "distance offset backfill done")
-                keepScanning = synchronized(lock) {
-                    if (requestGeneration != scanGen) true else {
-                        deleteMarkerIfExists(restoreFile); isRunning = false; released = true; false
+                val wroteDone = writeMarkerFile(doneFile, "distance offset backfill done")
+                if (!wroteDone) {
+                    keepScanning = false
+                } else {
+                    keepScanning = synchronized(lock) {
+                        if (requestGeneration != scanGen) {
+                            true
+                        } else {
+                            deleteMarkerIfExists(restoreFile)
+                            isRunning = false
+                            released = true
+                            false
+                        }
                     }
                 }
             }
@@ -201,26 +233,56 @@ object DistanceOffsetBackfillHelper {
         return allRepaired to released
     }
 
-    private fun runScan(summariesDb: SQLiteDatabase, samplesDb: SQLiteDatabase?, lapsDb: SQLiteDatabase?): ScanResult {
-        val candidates = if (summariesDb.isOpen) loadCandidates(summariesDb) else null
+    private fun runScan(
+        summariesDbProvider: () -> SQLiteDatabase,
+        samplesDbProvider: () -> SQLiteDatabase?,
+        lapsDbProvider: () -> SQLiteDatabase?
+    ): ScanResult {
+        val initialSummariesDb = summariesDbProvider()
+        val initialSamplesDb = samplesDbProvider()
+        val candidates = if (initialSummariesDb.isOpen) loadCandidates(initialSummariesDb) else null
         val sampleTables = when {
             candidates == null -> null
-            samplesDb?.isOpen == true -> loadSampleTablesCaseInsensitive(samplesDb)
+            initialSamplesDb?.isOpen == true -> loadSampleTablesCaseInsensitive(initialSamplesDb)
             else -> emptyMap()
         }
         if (candidates == null || sampleTables == null) return ScanResult(emptyList(), completedCleanly = false)
         val repairedIds = ArrayList<Long>()
         var hadError = false
         for (batch in candidates.chunked(BATCH_SIZE)) {
-            if (hadError) break
-            for (candidate in batch) {
-                val plan = buildRepairPlan(candidate, samplesDb, sampleTables)
-                if (plan != null && applyRepairPlan(plan, summariesDb, samplesDb, lapsDb)) {
-                    repairedIds.add(plan.workoutId)
-                } else if (plan != null) { hadError = true; break }
+            val ok = processBatch(
+                batch,
+                summariesDbProvider(),
+                samplesDbProvider(),
+                lapsDbProvider(),
+                sampleTables,
+                repairedIds
+            )
+            if (!ok) {
+                hadError = true
+                break
             }
         }
         return ScanResult(repairedIds, completedCleanly = !hadError)
+    }
+
+    private fun processBatch(
+        batch: List<CandidateRow>,
+        summariesDb: SQLiteDatabase,
+        samplesDb: SQLiteDatabase?,
+        lapsDb: SQLiteDatabase?,
+        sampleTables: Map<String, String>,
+        repairedIds: MutableList<Long>
+    ): Boolean {
+        if (!summariesDb.isOpen) return false
+        return batch.all { candidate ->
+            val plan = buildRepairPlan(candidate, samplesDb, sampleTables)
+            val applied = plan == null || applyRepairPlan(plan, summariesDb, samplesDb, lapsDb)
+            if (plan != null && applied) {
+                repairedIds.add(plan.workoutId)
+            }
+            applied
+        }
     }
 
     private fun loadCandidates(summariesDb: SQLiteDatabase): List<CandidateRow>? {

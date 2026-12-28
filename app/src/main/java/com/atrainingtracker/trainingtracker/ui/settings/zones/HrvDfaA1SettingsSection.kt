@@ -115,8 +115,9 @@ fun HrvDfaA1SettingsContent(
         modifier = modifier
             .fillMaxSize()
             .testTag("HrvDfaA1SettingsScrollColumn")
-            .padding(16.dp)
-            .verticalScroll(scrollState),
+            .verticalScroll(scrollState)
+            .navigationBarsPadding()
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Section Header with Actions
@@ -843,7 +844,7 @@ fun HrvThresholdControlRow(
                             val next = (Math.round((value - 0.01f) * 100f) / 100f).coerceIn(minAllowed, maxAllowed)
                             onValueChange(next)
                         },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(48.dp),
                         enabled = value > minAllowed + 0.001f
                     ) {
                         Text("-", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -860,7 +861,7 @@ fun HrvThresholdControlRow(
                             val next = (Math.round((value + 0.01f) * 100f) / 100f).coerceIn(minAllowed, maxAllowed)
                             onValueChange(next)
                         },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(48.dp),
                         enabled = value < maxAllowed - 0.001f
                     ) {
                         Text("+", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

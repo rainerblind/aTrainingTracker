@@ -689,8 +689,8 @@ class HealthConnectHrvImporterTest {
         coEvery { mockClient.readRecords(any<ReadRecordsRequest<HeartRateVariabilityRmssdRecord>>()) } throws
             CancellationException("cancelled-read")
 
-        val start = Instant.now().minusSeconds(3600)
-        val end = Instant.now()
+        val start = Instant.parse("2026-06-15T09:00:00Z")
+        val end = Instant.parse("2026-06-15T10:00:00Z")
         var importerRethrew = false
         try {
             HealthConnectHrvImporter.importHrvRange(

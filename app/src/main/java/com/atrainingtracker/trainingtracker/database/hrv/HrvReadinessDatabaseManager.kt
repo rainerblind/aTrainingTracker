@@ -22,6 +22,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.database.inTransaction
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.TrackingSQLiteOpenHelper
 import android.provider.BaseColumns
 import androidx.annotation.VisibleForTesting
@@ -118,16 +119,16 @@ class HrvReadinessDbHelper(context: Context) :
             upgradeToV2(db)
         }
         if (oldVersion < DB_VERSION_MODALITY) {
-            db.execSQL(
-                "ALTER TABLE $TABLE_HRV_READINESS ADD COLUMN $COLUMN_SENSOR_MODALITY TEXT NOT NULL DEFAULT 'ECG';"
+            SqliteSchemaUtils.addColumnIfNotExists(
+                db, TABLE_HRV_READINESS, COLUMN_SENSOR_MODALITY, "TEXT NOT NULL", "'ECG'"
             )
         }
         if (oldVersion < DB_VERSION_SLEEP_TIMES) {
-            db.execSQL(
-                "ALTER TABLE $TABLE_HRV_READINESS ADD COLUMN $COLUMN_SLEEP_BEDTIME_MIN INTEGER;"
+            SqliteSchemaUtils.addColumnIfNotExists(
+                db, TABLE_HRV_READINESS, COLUMN_SLEEP_BEDTIME_MIN, "INTEGER"
             )
-            db.execSQL(
-                "ALTER TABLE $TABLE_HRV_READINESS ADD COLUMN $COLUMN_SLEEP_WAKE_MIN INTEGER;"
+            SqliteSchemaUtils.addColumnIfNotExists(
+                db, TABLE_HRV_READINESS, COLUMN_SLEEP_WAKE_MIN, "INTEGER"
             )
         }
     }

@@ -27,6 +27,7 @@ import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.repositories.SportingJourneyRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.test.runTest
 import org.junit.After

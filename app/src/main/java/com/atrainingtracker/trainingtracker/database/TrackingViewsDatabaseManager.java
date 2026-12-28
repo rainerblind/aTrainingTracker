@@ -23,6 +23,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.database.SqliteSchemaUtils;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.provider.BaseColumns;
@@ -900,10 +901,14 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
 
     @NonNull
     public ActivityType getActivityTypeForTab(long tabViewId) {
-        try (Cursor cursor = getDatabase().query(TrackingViewsDbHelper.VIEWS_TABLE,
+        return getActivityTypeForTab(getDatabase(), tabViewId);
+    }
+
+    private ActivityType getActivityTypeForTab(@NonNull SQLiteDatabase db, long tabViewId) {
+        try (Cursor cursor = db.query(TrackingViewsDbHelper.VIEWS_TABLE,
                 null,
                 TrackingViewsDbHelper.C_ID + "=?",
-                new String[]{tabViewId + ""},
+                new String[]{String.valueOf(tabViewId)},
                 null,
                 null,
                 null)) {
@@ -1055,36 +1060,35 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
     @WorkerThread
     public int moveTabView(long viewId, boolean moveLeft) {
         SQLiteDatabase db = getDatabase();
-        ActivityType activityType = getActivityTypeForTab(viewId);
-        List<Long> tabIds = new ArrayList<>();
-        try (Cursor cursor = db.query(
-                TrackingViewsDbHelper.VIEWS_TABLE,
-                new String[]{TrackingViewsDbHelper.C_ID},
-                TrackingViewsDbHelper.ACTIVITY_TYPE + "=?",
-                new String[]{activityType.name()},
-                null,
-                null,
-                TrackingViewsDbHelper.LAYOUT_NR + " ASC, " + TrackingViewsDbHelper.C_ID + " ASC"
-        )) {
-            while (cursor.moveToNext()) {
-                tabIds.add(cursor.getLong(0));
-            }
-        }
-
-        int currentIndex = tabIds.indexOf(viewId);
-        if (currentIndex == -1) {
-            return -1;
-        }
-
-        int targetIndex = moveLeft ? currentIndex - 1 : currentIndex + 1;
-        if (targetIndex < 0 || targetIndex >= tabIds.size()) {
-            return currentIndex;
-        }
-
-        Collections.swap(tabIds, currentIndex, targetIndex);
-
         db.beginTransaction();
         try {
+            ActivityType activityType = getActivityTypeForTab(db, viewId);
+            List<Long> tabIds = new ArrayList<>();
+            try (Cursor cursor = db.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.C_ID},
+                    TrackingViewsDbHelper.ACTIVITY_TYPE + "=?",
+                    new String[]{activityType.name()},
+                    null,
+                    null,
+                    TrackingViewsDbHelper.LAYOUT_NR + " ASC, " + TrackingViewsDbHelper.C_ID + " ASC"
+            )) {
+                while (cursor.moveToNext()) {
+                    tabIds.add(cursor.getLong(0));
+                }
+            }
+
+            int currentIndex = tabIds.indexOf(viewId);
+            if (currentIndex == -1) {
+                return -1;
+            }
+
+            int targetIndex = moveLeft ? currentIndex - 1 : currentIndex + 1;
+            if (targetIndex < 0 || targetIndex >= tabIds.size()) {
+                return currentIndex;
+            }
+
+            Collections.swap(tabIds, currentIndex, targetIndex);
             for (int i = 0; i < tabIds.size(); i++) {
                 ContentValues values = new ContentValues();
                 values.put(TrackingViewsDbHelper.LAYOUT_NR, i + 1);
@@ -1096,18 +1100,17 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 );
             }
             db.setTransactionSuccessful();
+            return targetIndex;
         } finally {
             db.endTransaction();
         }
-
-        return targetIndex;
     }
 
     /**
      * Deep-copies an existing tab view (including all its sensor fields in ROWS_TABLE
      * and all its section dividers in SECTION_DIVIDERS_TABLE) to one or more target ActivityType profiles.
      * Appends the new tab at the end of each target profile's layout list (layoutNr = max(layoutNr) + 1).
-     * Executes atomically inside a SQLite transaction (REQ-UI-439.3).
+     * Executes atomically inside a SQLite transaction (REQ-UI-439.3, REQ-STB-060.4.1).
      *
      * @param sourceViewId The ID of the tab view in VIEWS_TABLE to clone.
      * @param targetTypes  The list of target ActivityType profiles to copy into.
@@ -1122,50 +1125,42 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         }
 
         SQLiteDatabase db = getDatabase();
-
-        // 1. Fetch source view configuration
-        ContentValues sourceViewValues = null;
-        try (Cursor cursor = db.query(TrackingViewsDbHelper.VIEWS_TABLE, null,
-                TrackingViewsDbHelper.C_ID + "=?", new String[]{String.valueOf(sourceViewId)},
-                null, null, null)) {
-            if (cursor.moveToFirst()) {
-                sourceViewValues = cursorRowToContentValues(cursor);
-                sourceViewValues.remove(TrackingViewsDbHelper.C_ID);
-            }
-        }
-
-        if (sourceViewValues == null) {
-            Log.e(TAG, "copyTabViewToActivityTypes: sourceViewId " + sourceViewId + " not found");
-            return newViewIds;
-        }
-
-        // 2. Fetch all sensor field rows for source view
-        List<ContentValues> sourceRows = new ArrayList<>();
-        try (Cursor cursor = db.query(TrackingViewsDbHelper.ROWS_TABLE, null,
-                TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{String.valueOf(sourceViewId)},
-                null, null, null)) {
-            while (cursor.moveToNext()) {
-                ContentValues rowVals = cursorRowToContentValues(cursor);
-                rowVals.remove(TrackingViewsDbHelper.ROW_ID);
-                sourceRows.add(rowVals);
-            }
-        }
-
-        // 3. Fetch all section dividers for source view
-        List<ContentValues> sourceDividers = new ArrayList<>();
-        try (Cursor cursor = db.query(TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE, null,
-                TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{String.valueOf(sourceViewId)},
-                null, null, null)) {
-            while (cursor.moveToNext()) {
-                ContentValues divVals = cursorRowToContentValues(cursor);
-                divVals.remove(TrackingViewsDbHelper.C_ID);
-                sourceDividers.add(divVals);
-            }
-        }
-
-        // 4. Atomically clone into each target ActivityType
+        String[] sourceIdArg = new String[]{String.valueOf(sourceViewId)};
         db.beginTransaction();
         try {
+            ContentValues sourceViewValues = null;
+            try (Cursor cursor = db.query(TrackingViewsDbHelper.VIEWS_TABLE, null,
+                    TrackingViewsDbHelper.C_ID + "=?", sourceIdArg, null, null, null)) {
+                if (cursor.moveToFirst()) {
+                    sourceViewValues = cursorRowToContentValues(cursor);
+                    sourceViewValues.remove(TrackingViewsDbHelper.C_ID);
+                }
+            }
+            if (sourceViewValues == null) {
+                Log.e(TAG, "copyTabViewToActivityTypes: sourceViewId " + sourceViewId + " not found");
+                return newViewIds;
+            }
+
+            List<ContentValues> sourceRows = new ArrayList<>();
+            try (Cursor cursor = db.query(TrackingViewsDbHelper.ROWS_TABLE, null,
+                    TrackingViewsDbHelper.VIEW_ID + "=?", sourceIdArg, null, null, null)) {
+                while (cursor.moveToNext()) {
+                    ContentValues rowVals = cursorRowToContentValues(cursor);
+                    rowVals.remove(TrackingViewsDbHelper.ROW_ID);
+                    sourceRows.add(rowVals);
+                }
+            }
+
+            List<ContentValues> sourceDividers = new ArrayList<>();
+            try (Cursor cursor = db.query(TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE, null,
+                    TrackingViewsDbHelper.VIEW_ID + "=?", sourceIdArg, null, null, null)) {
+                while (cursor.moveToNext()) {
+                    ContentValues divVals = cursorRowToContentValues(cursor);
+                    divVals.remove(TrackingViewsDbHelper.C_ID);
+                    sourceDividers.add(divVals);
+                }
+            }
+
             for (ActivityType targetType : targetTypes) {
                 int nextLayoutNr = getMaxLayoutNr(db, targetType) + 1;
 
@@ -1180,14 +1175,12 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 }
                 newViewIds.add(newViewId);
 
-                // Clone sensor field rows
                 for (ContentValues rowVals : sourceRows) {
                     ContentValues newRowVals = new ContentValues(rowVals);
                     newRowVals.put(TrackingViewsDbHelper.VIEW_ID, newViewId);
                     db.insert(TrackingViewsDbHelper.ROWS_TABLE, null, newRowVals);
                 }
 
-                // Clone section dividers
                 for (ContentValues divVals : sourceDividers) {
                     ContentValues newDivVals = new ContentValues(divVals);
                     newDivVals.put(TrackingViewsDbHelper.VIEW_ID, newViewId);
@@ -1723,6 +1716,10 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         private final String TAG = TrackingViewsDbHelper.class.getName();
         private final Context mContext;
         private boolean mHavePressureSensor = false;
+        private boolean mV18ZoneOptionsPreloaded = false;
+        private boolean mPreloadedHrRunShowGauge = false;
+        private boolean mPreloadedHrBikeShowGauge = false;
+        private boolean mPreloadedPwrBikeShowGauge = false;
 
         // Constructor
         public TrackingViewsDbHelper(Context context) {
@@ -1730,6 +1727,45 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
 
             mContext = context;
             mHavePressureSensor = HavePressureSensor.havePressureSensor(mContext);
+        }
+
+        private void loadV18ZoneDisplayOptions() {
+            mPreloadedHrRunShowGauge = false;
+            mPreloadedHrBikeShowGauge = false;
+            mPreloadedPwrBikeShowGauge = false;
+            if (mContext != null) {
+                try {
+                    mPreloadedHrRunShowGauge = SettingsDataStoreJavaHelper.getZoneDisplayOptions(mContext, SettingsDataStore.ZoneType.HR_RUN).getShowGauge();
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to load HR_RUN zone display options during migration", e);
+                }
+                try {
+                    mPreloadedHrBikeShowGauge = SettingsDataStoreJavaHelper.getZoneDisplayOptions(mContext, SettingsDataStore.ZoneType.HR_BIKE).getShowGauge();
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to load HR_BIKE zone display options during migration", e);
+                }
+                try {
+                    mPreloadedPwrBikeShowGauge = SettingsDataStoreJavaHelper.getZoneDisplayOptions(mContext, SettingsDataStore.ZoneType.PWR_BIKE).getShowGauge();
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to load PWR_BIKE zone display options during migration", e);
+                }
+            }
+            mV18ZoneOptionsPreloaded = true;
+        }
+
+        @Override
+        public void onConfigure(@NonNull SQLiteDatabase db) {
+            super.onConfigure(db);
+            SqliteConnectionConfig.configureConnection(db);
+            int currentVersion = db.getVersion();
+            if (currentVersion > 0 && currentVersion < 18 && !db.inTransaction()) {
+                loadV18ZoneDisplayOptions();
+            }
+        }
+
+        @Override
+        public void onDowngrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
+            SqliteConnectionConfig.throwUnsupportedDowngrade(DB_NAME, oldVersion, newVersion);
         }
 
         private static void addColumn(@NonNull SQLiteDatabase db, String table, String column, String type) {
@@ -2199,6 +2235,16 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                     }
                 }
                 if (hasRowsTable) {
+                    // Pre-loaded in onConfigure outside SQLiteOpenHelper's outer upgrade tx (REQ-STB-060.4.2);
+                    // fallback only for direct unit-test onUpgrade calls bypassing onConfigure.
+                    if (!mV18ZoneOptionsPreloaded) {
+                        loadV18ZoneDisplayOptions();
+                    }
+                    boolean hrRunShowGauge = mPreloadedHrRunShowGauge;
+                    boolean hrBikeShowGauge = mPreloadedHrBikeShowGauge;
+                    boolean pwrBikeShowGauge = mPreloadedPwrBikeShowGauge;
+                    mV18ZoneOptionsPreloaded = false;
+
                     db.beginTransaction();
                     try {
                         java.util.Set<String> cols = SqliteSchemaUtils.getTableColumnNames(db, ROWS_TABLE);
@@ -2207,27 +2253,6 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                         }
                         if (!cols.contains(SHOW_BAR)) {
                             addColumn(db, ROWS_TABLE, SHOW_BAR, "int DEFAULT 0");
-                        }
-
-                        boolean hrRunShowGauge = false;
-                        boolean hrBikeShowGauge = false;
-                        boolean pwrBikeShowGauge = false;
-                        if (mContext != null) {
-                            try {
-                                hrRunShowGauge = SettingsDataStoreJavaHelper.getZoneDisplayOptions(mContext, SettingsDataStore.ZoneType.HR_RUN).getShowGauge();
-                            } catch (Exception e) {
-                                Log.w(TAG, "Failed to load HR_RUN zone display options during migration", e);
-                            }
-                            try {
-                                hrBikeShowGauge = SettingsDataStoreJavaHelper.getZoneDisplayOptions(mContext, SettingsDataStore.ZoneType.HR_BIKE).getShowGauge();
-                            } catch (Exception e) {
-                                Log.w(TAG, "Failed to load HR_BIKE zone display options during migration", e);
-                            }
-                            try {
-                                pwrBikeShowGauge = SettingsDataStoreJavaHelper.getZoneDisplayOptions(mContext, SettingsDataStore.ZoneType.PWR_BIKE).getShowGauge();
-                            } catch (Exception e) {
-                                Log.w(TAG, "Failed to load PWR_BIKE zone display options during migration", e);
-                            }
                         }
 
                         String joinSql = "SELECT r." + ROW_ID + ", r." + SENSOR_TYPE + ", r." + SHOW_VALUE + ", r." + SHOW_BAR + ", v." + ACTIVITY_TYPE

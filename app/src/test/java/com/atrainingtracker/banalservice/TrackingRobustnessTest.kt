@@ -50,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.test.TestScope
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -404,9 +405,10 @@ class TrackingRobustnessTest {
 
     @Test
     fun testBatterySaverControllerRelease_cancelsCoroutineScope() {
+        val testScope = TestScope()
         val controller = BatterySaverController(
             activity = null,
-            scope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+            scope = testScope,
             stateMachine = BatterySaverStateMachine(),
             brightnessApplier = {}
         )

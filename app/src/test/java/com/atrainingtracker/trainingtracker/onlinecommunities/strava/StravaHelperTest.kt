@@ -211,9 +211,29 @@ class StravaHelperTest {
             }
         """.trimIndent()
 
+        val threadCount = 10
+        val readyLatch = CountDownLatch(threadCount)
+        val startLatch = CountDownLatch(1)
+        val doneLatch = CountDownLatch(threadCount)
+        val results = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        val workerThreads = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+
         setMockHttpClient { chain ->
             requestCount.incrementAndGet()
-            Thread.sleep(50) // Simulate network latency
+            val current = Thread.currentThread()
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (
+                (workerThreads.size < threadCount ||
+                    workerThreads.any { it !== current && it.state != Thread.State.TIMED_WAITING }) &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Thread.onSpinWait()
+            }
+            assertTrue(
+                "All competing threads must queue on StravaHelper refreshLock while HTTP refresh runs",
+                workerThreads.size == threadCount &&
+                    workerThreads.filter { it !== current }.all { it.state == Thread.State.TIMED_WAITING }
+            )
             // Simulate TrainingApplication updating on successful storeJSONData
             tokenExpiry = nowSec + 21600
             currentToken = "brand_new_token_12345"
@@ -227,23 +247,22 @@ class StravaHelperTest {
                 .build()
         }
 
-        val threadCount = 10
-        val startLatch = CountDownLatch(1)
-        val doneLatch = CountDownLatch(threadCount)
-        val results = java.util.Collections.synchronizedList(mutableListOf<String?>())
-
         for (i in 0 until threadCount) {
-            Thread {
+            val t = Thread {
                 try {
+                    readyLatch.countDown()
                     startLatch.await()
                     val result = StravaHelper.getRefreshedAccessToken()
                     results.add(result)
                 } finally {
                     doneLatch.countDown()
                 }
-            }.start()
+            }
+            workerThreads.add(t)
+            t.start()
         }
 
+        assertTrue("All threads should be ready before start", readyLatch.await(5, TimeUnit.SECONDS))
         startLatch.countDown()
         assertTrue("All threads must finish within 5 seconds", doneLatch.await(5, TimeUnit.SECONDS))
 

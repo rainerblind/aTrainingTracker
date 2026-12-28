@@ -351,13 +351,28 @@ object FootPodPostWorkoutCalibrator {
         } else {
             maxOf(workoutEndMs, ownWorkoutOnlineMaxTs ?: 0L, 1L)
         }
-        if (targetShoeId == null && !isStale) devicesDb.setCalibrationFactor(deviceId, refinedFactor)
-        equipmentRepo.recordFootPodCalibration(
-            deviceId = deviceId, equipmentId = targetShoeId, calibrationFactor = refinedFactor,
-            timestampMs = recordTimestampMs, source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
-            workoutId = workoutId, qualifiedDistanceMeters = qualifiedDist,
-            updateActiveFactor = targetShoeId != null && !isStale
-        )
+        val mutatedDevicesDb = targetShoeId == null && !isStale
+        val previousDeviceFactor = if (mutatedDevicesDb) devicesDb.getCalibrationFactor(deviceId) else null
+        if (mutatedDevicesDb) {
+            devicesDb.setCalibrationFactor(deviceId, refinedFactor)
+        }
+        var historyRecorded = false
+        try {
+            val recordedRowId = equipmentRepo.recordFootPodCalibration(
+                deviceId = deviceId, equipmentId = targetShoeId, calibrationFactor = refinedFactor,
+                timestampMs = recordTimestampMs, source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
+                workoutId = workoutId, qualifiedDistanceMeters = qualifiedDist,
+                updateActiveFactor = targetShoeId != null && !isStale
+            )
+            historyRecorded = recordedRowId > 0L
+        } finally {
+            if (!historyRecorded && mutatedDevicesDb && previousDeviceFactor != null) {
+                runCatching { devicesDb.setCalibrationFactor(deviceId, previousDeviceFactor) }
+            }
+        }
+        if (!historyRecorded) {
+            return false
+        }
 
         if (!isStale && targetShoeId == liveScopeEquipmentId) {
             val intent = Intent(BANALService.CALIBRATION_FACTOR_CHANGED).apply {

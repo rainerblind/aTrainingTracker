@@ -415,7 +415,7 @@ class SourceTextReadingAuditContractTest {
             auditName = "SourceTextReadingAuditContractTest",
             detected = detectedLegacyReaders,
             baseline = baseline,
-            ceiling = 104,
+            ceiling = 64,
             baselineHintPath = "app/source-reading-baseline.txt",
             requirementRef = "REQ-PRO-049.3"
         )

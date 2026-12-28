@@ -23,6 +23,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.database.SqliteSchemaUtils;
 import android.database.sqlite.SQLiteFullException;
 import android.database.sqlite.SQLiteOpenHelper;
@@ -1453,37 +1454,29 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         public WorkoutSamplesDbHelper(Context context) {
             super(context, DB_NAME, null, DB_VERSION);
             if (DEBUG) Log.d(TAG, "WorkoutSamplesDbHelper: " + DB_NAME);
-
             mContext = context;
         }
 
+        @Override
+        public void onConfigure(@NonNull SQLiteDatabase db) {
+            super.onConfigure(db);
+            SqliteConnectionConfig.configureConnection(db);
+        }
 
-        /**
-         * Called only once, first time the DB is created
-         **/
         @Override
         public void onCreate(SQLiteDatabase db) {
-
             if (DEBUG) Log.d(TAG, "onCreated sql");
-
-            // db.execSQL(mCreateTable);
-
         }
 
-
-        //Called whenever newVersion != oldVersion
-        // since we create a new table for each workout, this should never be called.
         @Override
         public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            // TODO: alter table instead of deleting!
-
-            // db.execSQL("drop table if exists " + TABLE);
-            // TODO: somehow, we should delete all tables?
-
             if (DEBUG) Log.d(TAG, "onUpgraded");
-            onCreate(db);  // run onCreate to get new database
+            onCreate(db);
         }
 
-
+        @Override
+        public void onDowngrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
+            SqliteConnectionConfig.throwUnsupportedDowngrade(DB_NAME, oldVersion, newVersion);
+        }
     }
 }

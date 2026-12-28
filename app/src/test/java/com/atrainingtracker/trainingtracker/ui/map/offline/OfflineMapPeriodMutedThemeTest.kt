@@ -630,13 +630,10 @@ class OfflineMapPeriodMutedThemeTest {
         darkFlag.set(true)
         composeRule.runOnIdle { isDark = true }
         composeRule.waitForIdle()
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (OfflineMapTileProviderManager.getActiveThemeKey(useMutedTheme = true) != "period_muted:DARK" &&
-            System.currentTimeMillis() < deadline
-        ) {
-            composeRule.waitForIdle()
-            Thread.sleep(50L)
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            OfflineMapTileProviderManager.getActiveThemeKey(useMutedTheme = true) == "period_muted:DARK"
         }
+        composeRule.waitForIdle()
         assertEquals(
             "Muted theme key should sync to period_muted:DARK (stdKey=${OfflineMapTileProviderManager.getActiveThemeKey(false)}, mutedRev=${mutedProvider.revision}, stdRev=${stdProvider.revision}, gfxInit=${OfflineMapGraphicInitializer.isInitialized()})",
             "period_muted:DARK",

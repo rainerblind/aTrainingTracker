@@ -22,6 +22,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.repositories.runRecoverableSql
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import kotlin.math.ceil
 import kotlin.math.floor

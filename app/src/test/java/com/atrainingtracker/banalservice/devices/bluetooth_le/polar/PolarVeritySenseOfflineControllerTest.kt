@@ -471,7 +471,7 @@ class PolarVeritySenseOfflineControllerTest {
         PolarVeritySenseOfflineController.apiOverride = mockApi
         PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
 
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.of(2026, 11, 15, 12, 0, 0)
         val nowMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val matchingEntry = PolarOfflineRecordingEntry(
             path = "/U/0/20261115/R/120000/HR.BPB",
@@ -526,7 +526,7 @@ class PolarVeritySenseOfflineControllerTest {
         PolarVeritySenseOfflineController.apiOverride = mockApi
         PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
 
-        val now = LocalDateTime.now().minusMinutes(5)
+        val now = LocalDateTime.of(2026, 11, 15, 12, 0, 0).minusMinutes(5)
         val anchorMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val sdkUtcStart = java.time.Instant.ofEpochMilli(anchorMs).atOffset(java.time.ZoneOffset.UTC).toLocalDateTime()
         val matchingEntry = PolarOfflineRecordingEntry(
@@ -612,7 +612,7 @@ class PolarVeritySenseOfflineControllerTest {
         PolarVeritySenseOfflineController.apiOverride = mockApi
         PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
 
-        val now = LocalDateTime.now().minusMinutes(3)
+        val now = LocalDateTime.of(2026, 11, 15, 12, 0, 0).minusMinutes(3)
         val anchorMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val sdkUtcStart = java.time.Instant.ofEpochMilli(anchorMs).atOffset(java.time.ZoneOffset.UTC).toLocalDateTime()
         val matchingEntry = PolarOfflineRecordingEntry(
@@ -695,7 +695,7 @@ class PolarVeritySenseOfflineControllerTest {
         every { anyConstructed<ExportManager>().invalidateWorkoutExport(any()) } just Runs
         every { anyConstructed<ExportManager>().exportWorkout(any()) } just Runs
 
-        val now = LocalDateTime.now().minusMinutes(10)
+        val now = LocalDateTime.of(2026, 11, 15, 12, 0, 0).minusMinutes(10)
         val anchorMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val sdkUtcStart = java.time.Instant.ofEpochMilli(anchorMs).atOffset(java.time.ZoneOffset.UTC).toLocalDateTime()
         val matchedPath = "/U/0/20261115/R/121500/HR.BPB"

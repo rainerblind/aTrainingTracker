@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextMeasurer
@@ -145,14 +147,69 @@ private data class ResolvedLandmarkLabel(
     val labelText: String
 )
 
+private class ElevationDrawCache {
+    val fillPath = Path()
+    val ridgePath = Path()
+    var cachedHeight: Float = Float.NaN
+    var cachedSummitY: Float = Float.NaN
+    var cachedPalette: TTColor.SportingJourneyPalette? = null
+    var skyBrush: Brush? = null
+    var backBrush: Brush? = null
+    var midBrush: Brush? = null
+    var frontBrush: Brush? = null
+
+    fun ensureBrushes(
+        palette: TTColor.SportingJourneyPalette,
+        topPad: Float,
+        baseY: Float,
+        summitY: Float,
+        canvasHeight: Float
+    ) {
+        if (cachedPalette == palette && cachedHeight == canvasHeight && cachedSummitY == summitY) return
+        cachedPalette = palette
+        cachedHeight = canvasHeight
+        cachedSummitY = summitY
+        skyBrush = Brush.verticalGradient(
+            colors = listOf(palette.circadianAccent.copy(alpha = ELEV_SKY_TINT_ALPHA), Color.Transparent),
+            startY = 0f,
+            endY = canvasHeight
+        )
+        backBrush = Brush.verticalGradient(
+            colors = listOf(
+                palette.progressTrack.copy(alpha = ELEV_BACK_RIDGE_ALPHA),
+                palette.progressTrack.copy(alpha = ELEV_BACK_BOTTOM_ALPHA)
+            ),
+            startY = topPad,
+            endY = baseY
+        )
+        midBrush = Brush.verticalGradient(
+            colors = listOf(palette.explorerAccent.copy(alpha = ELEV_MID_RIDGE_ALPHA), Color.Transparent),
+            startY = topPad,
+            endY = baseY
+        )
+        frontBrush = Brush.verticalGradient(
+            colors = listOf(
+                palette.explorerAccent.copy(alpha = ELEV_FRONT_TOP_ALPHA),
+                palette.explorerAccent.copy(alpha = ELEV_FRONT_BOTTOM_ALPHA)
+            ),
+            startY = summitY,
+            endY = baseY
+        )
+    }
+}
+
 private data class ElevationCanvasSpec(
     val elevation: SportingElevationProfileData,
-    val resolvedLandmarks: List<ResolvedLandmarkLabel>,
+    val sortedLandmarks: List<ResolvedLandmarkLabel>,
     val palette: TTColor.SportingJourneyPalette,
     val unreachedLineColor: Color,
     val textMeasurer: TextMeasurer,
     val reachedLabelStyle: TextStyle,
-    val aheadLabelStyle: TextStyle
+    val aheadLabelStyle: TextStyle,
+    val dashEffect: PathEffect,
+    val ridgeStroke: Stroke,
+    val pillBorderStroke: Stroke,
+    val drawCache: ElevationDrawCache
 )
 
 private data class ElevationPlotMetrics(
@@ -265,9 +322,27 @@ private fun AlpineElevationCanvas(
     resolvedLandmarks: List<ResolvedLandmarkLabel>,
     palette: TTColor.SportingJourneyPalette
 ) {
+    val density = LocalDensity.current
+    val sortedLandmarks = remember(resolvedLandmarks) {
+        resolvedLandmarks.sortedBy { it.landmark.altitudeMeters }
+    }
+    val dashEffect = remember {
+        PathEffect.dashPathEffect(floatArrayOf(ELEV_DASH_ON_PX, ELEV_DASH_OFF_PX), 0f)
+    }
+    val ridgeStroke = remember(density) {
+        Stroke(
+            width = with(density) { ELEV_RIDGE_STROKE_DP.dp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+    }
+    val pillBorderStroke = remember(density) {
+        Stroke(width = with(density) { 1.dp.toPx() })
+    }
+    val drawCache = remember { ElevationDrawCache() }
     val spec = ElevationCanvasSpec(
         elevation = elevation,
-        resolvedLandmarks = resolvedLandmarks,
+        sortedLandmarks = sortedLandmarks,
         palette = palette,
         unreachedLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ELEV_UNREACHED_LINE_ALPHA),
         textMeasurer = rememberTextMeasurer(),
@@ -279,7 +354,11 @@ private fun AlpineElevationCanvas(
         aheadLabelStyle = MaterialTheme.typography.labelSmall.copy(
             fontFeatureSettings = "tnum",
             color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        ),
+        dashEffect = dashEffect,
+        ridgeStroke = ridgeStroke,
+        pillBorderStroke = pillBorderStroke,
+        drawCache = drawCache
     )
 
     Surface(
@@ -430,25 +509,20 @@ private fun DrawScope.drawAlpineElevationSilhouette(spec: ElevationCanvasSpec) {
         sidePad = ELEV_SIDE_PAD_DP.dp.toPx()
     )
 
-    drawBackgroundMountainRanges(metrics, spec.palette)
     val achievedFrac = computeSafeFraction(spec.elevation.totalElevationM.toDouble(), spec.elevation.scaleMaxMeters)
         .coerceIn(ELEV_MIN_SILHOUETTE_FRAC, 1f)
     val achievedHeight = plotH * achievedFrac
     val summitY = metrics.baseY - achievedHeight
     val summitX = size.width * ELEV_SUMMIT_X_FRAC
 
+    spec.drawCache.ensureBrushes(spec.palette, topPad, metrics.baseY, summitY, size.height)
+    drawBackgroundMountainRanges(metrics, spec)
     drawMountainLayer(
         profile = ATHLETE_RANGE_PROFILE,
         peakHeight = achievedHeight,
         baseY = metrics.baseY,
-        fillBrush = Brush.verticalGradient(
-            colors = listOf(
-                spec.palette.explorerAccent.copy(alpha = ELEV_FRONT_TOP_ALPHA),
-                spec.palette.explorerAccent.copy(alpha = ELEV_FRONT_BOTTOM_ALPHA)
-            ),
-            startY = summitY,
-            endY = metrics.baseY
-        ),
+        fillBrush = requireNotNull(spec.drawCache.frontBrush),
+        spec = spec,
         ridgeStrokeColor = spec.palette.explorerAccent
     )
     drawLandmarkReferenceLines(metrics, spec, summitCenter = Offset(summitX, summitY))
@@ -466,39 +540,25 @@ private fun DrawScope.drawAlpineElevationSilhouette(spec: ElevationCanvasSpec) {
 
 private fun DrawScope.drawBackgroundMountainRanges(
     metrics: ElevationPlotMetrics,
-    palette: TTColor.SportingJourneyPalette
+    spec: ElevationCanvasSpec
 ) {
     drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(palette.circadianAccent.copy(alpha = ELEV_SKY_TINT_ALPHA), Color.Transparent)
-        ),
+        brush = requireNotNull(spec.drawCache.skyBrush),
         size = size
     )
     drawMountainLayer(
         profile = BACK_RANGE_PROFILE,
         peakHeight = metrics.plotH,
         baseY = metrics.baseY,
-        fillBrush = Brush.verticalGradient(
-            colors = listOf(
-                palette.progressTrack.copy(alpha = ELEV_BACK_RIDGE_ALPHA),
-                palette.progressTrack.copy(alpha = ELEV_BACK_BOTTOM_ALPHA)
-            ),
-            startY = metrics.topPad,
-            endY = metrics.baseY
-        )
+        fillBrush = requireNotNull(spec.drawCache.backBrush),
+        spec = spec
     )
     drawMountainLayer(
         profile = MID_RANGE_PROFILE,
         peakHeight = metrics.plotH,
         baseY = metrics.baseY,
-        fillBrush = Brush.verticalGradient(
-            colors = listOf(
-                palette.explorerAccent.copy(alpha = ELEV_MID_RIDGE_ALPHA),
-                Color.Transparent
-            ),
-            startY = metrics.topPad,
-            endY = metrics.baseY
-        )
+        fillBrush = requireNotNull(spec.drawCache.midBrush),
+        spec = spec
     )
 }
 
@@ -507,11 +567,14 @@ private fun DrawScope.drawMountainLayer(
     peakHeight: Float,
     baseY: Float,
     fillBrush: Brush,
+    spec: ElevationCanvasSpec,
     ridgeStrokeColor: Color? = null
 ) {
     if (profile.isEmpty()) return
-    val fillPath = Path()
-    val ridgePath = Path()
+    val fillPath = spec.drawCache.fillPath
+    val ridgePath = spec.drawCache.ridgePath
+    fillPath.reset()
+    ridgePath.reset()
     profile.forEachIndexed { idx, (xFrac, yFrac) ->
         val px = size.width * xFrac
         val py = baseY - (peakHeight * yFrac)
@@ -531,11 +594,7 @@ private fun DrawScope.drawMountainLayer(
         drawPath(
             path = ridgePath,
             color = ridgeStrokeColor,
-            style = Stroke(
-                width = ELEV_RIDGE_STROKE_DP.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = spec.ridgeStroke
         )
     }
 }
@@ -545,7 +604,6 @@ private fun DrawScope.drawLandmarkReferenceLines(
     spec: ElevationCanvasSpec,
     summitCenter: Offset
 ) {
-    val dash = PathEffect.dashPathEffect(floatArrayOf(ELEV_DASH_ON_PX, ELEV_DASH_OFF_PX), 0f)
     val padH = ELEV_PILL_PAD_H_DP.dp.toPx()
     val padV = ELEV_PILL_PAD_V_DP.dp.toPx()
     val pillRadius = CornerRadius(ELEV_PILL_RADIUS_DP.dp.toPx(), ELEV_PILL_RADIUS_DP.dp.toPx())
@@ -553,7 +611,7 @@ private fun DrawScope.drawLandmarkReferenceLines(
     val summitClearPx = (ELEV_PEAK_HALO_DP + ELEV_MIN_LABEL_GAP_DP).dp.toPx()
     var lastTopEdgeY = Float.POSITIVE_INFINITY
 
-    for (entry in spec.resolvedLandmarks.sortedBy { it.landmark.altitudeMeters }) {
+    for (entry in spec.sortedLandmarks) {
         val frac = computeSafeFraction(entry.landmark.altitudeMeters.toDouble(), spec.elevation.scaleMaxMeters)
         val lineY = metrics.baseY - metrics.plotH * frac
         val reached = entry.landmark.reached
@@ -564,7 +622,7 @@ private fun DrawScope.drawLandmarkReferenceLines(
             start = Offset(metrics.sidePad, lineY),
             end = Offset(size.width - metrics.sidePad, lineY),
             strokeWidth = ELEV_LINE_STROKE_DP.dp.toPx(),
-            pathEffect = dash
+            pathEffect = spec.dashEffect
         )
 
         val layout = spec.textMeasurer.measure(
@@ -597,7 +655,7 @@ private fun DrawScope.drawLandmarkReferenceLines(
             topLeft = Offset(pillX, pillY),
             size = Size(pillW, pillH),
             cornerRadius = pillRadius,
-            style = Stroke(width = 1.dp.toPx())
+            style = spec.pillBorderStroke
         )
         drawText(textLayoutResult = layout, topLeft = Offset(pillX + padH, pillY + padV))
     }

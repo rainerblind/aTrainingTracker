@@ -22,6 +22,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
+import com.atrainingtracker.trainingtracker.repositories.runRecoverableSql
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeParseException

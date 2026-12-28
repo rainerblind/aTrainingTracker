@@ -443,7 +443,6 @@ class OfflineOsmPreviewCanvasComposeTest {
         // Flip Light -> Dark BEFORE provider.reload() finishes on Dispatchers.IO
         composeRule.runOnIdle { isDark = true }
         composeRule.waitUntil(timeoutMillis = 5_000L) { darkReloadStarted.count == 0L }
-        Thread.sleep(100)
         composeRule.waitForIdle()
 
         // While Dark reload is still in flight, zero Light tiles may be fetched or drawn onto the Dark canvas
@@ -573,17 +572,24 @@ class OfflineOsmPreviewCanvasComposeTest {
     fun offlineOsmPreviewCanvas_unmountMidFetchCancelsInFlightTileWorkCleanly() {
         val startedFirstTile = CountDownLatch(1)
         val releaseFirstTile = CountDownLatch(1)
+        val firstTileExited = CountDownLatch(1)
         val fetchedCount = AtomicInteger(0)
         val slowEngine = object : OfflineVectorTileEngine {
             override val loadedMapCount: Int = 1
             override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = true
             override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray {
                 val n = fetchedCount.incrementAndGet()
-                if (n == 1) {
-                    startedFirstTile.countDown()
-                    releaseFirstTile.await(3, TimeUnit.SECONDS)
+                try {
+                    if (n == 1) {
+                        startedFirstTile.countDown()
+                        releaseFirstTile.await(3, TimeUnit.SECONDS)
+                    }
+                    return syntheticTilePng(false)
+                } finally {
+                    if (n == 1) {
+                        firstTileExited.countDown()
+                    }
                 }
-                return syntheticTilePng(false)
             }
             override fun close() = Unit
         }
@@ -623,7 +629,8 @@ class OfflineOsmPreviewCanvasComposeTest {
         composeRule.runOnIdle { mounted = false }
         composeRule.waitForIdle()
         releaseFirstTile.countDown()
-        Thread.sleep(150)
+        assertTrue("First in-flight tile render should finish cleanly", firstTileExited.await(5, TimeUnit.SECONDS))
+        composeRule.waitForIdle()
 
         assertTrue(
             "Remaining tiles in batch must cancel cleanly after unmount (fetched=${fetchedCount.get()}, total=${viewport.tiles.size})",

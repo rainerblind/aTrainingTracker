@@ -446,14 +446,18 @@ object DatabaseBackfillManager {
         markerFile: File?,
         onCleanPass: () -> Unit
     ): Pair<Int, Boolean> {
-        val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext).database
-        val samplesDb = WorkoutSamplesDatabaseManager.getInstance(appContext).database
+        val summariesProvider: () -> SQLiteDatabase = {
+            WorkoutSummariesDatabaseManager.getInstance(appContext).database
+        }
+        val samplesProvider: () -> SQLiteDatabase? = {
+            WorkoutSamplesDatabaseManager.getInstance(appContext).database
+        }
         var totalUpdated = 0
         var released = false
         var keepScanning = true
         while (keepScanning) {
             val scanGen = synchronized(markerLock) { powerPeakBackfillRequestGeneration }
-            val result = runPowerPeakBackfillScan(appContext, summariesDb, samplesDb)
+            val result = runPowerPeakBackfillScan(appContext, summariesProvider, samplesProvider)
             totalUpdated += result.updatedWorkouts
             if (!result.completedCleanly) {
                 keepScanning = false
@@ -562,7 +566,7 @@ object DatabaseBackfillManager {
         }
         return try {
             val appContext = context.applicationContext ?: context
-            val result = runPowerPeakBackfillScan(appContext, summariesDb, samplesDb)
+            val result = runPowerPeakBackfillScan(appContext, { summariesDb }, { samplesDb })
             if (result.updatedWorkouts > 0) {
                 onBenchmarksUpdated?.invoke()
             }
@@ -584,16 +588,77 @@ object DatabaseBackfillManager {
 
     private fun runPowerPeakBackfillScan(
         context: Context,
-        summariesDb: SQLiteDatabase,
-        samplesDb: SQLiteDatabase?
+        summariesDbProvider: () -> SQLiteDatabase,
+        samplesDbProvider: () -> SQLiteDatabase?
     ): PowerPeakBackfillResult {
-        if (!summariesDb.isOpen || samplesDb == null || !samplesDb.isOpen) {
-            return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = false)
-        }
-
+        val initialSummariesDb = summariesDbProvider()
+        val initialSamplesDb = samplesDbProvider()
         val maxWattsInt = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS.toInt()
+        val candidates = if (initialSummariesDb.isOpen && initialSamplesDb != null && initialSamplesDb.isOpen) {
+            loadPowerPeakCandidates(initialSummariesDb, maxWattsInt)
+        } else {
+            null
+        }
+        val existingSampleTables = if (candidates != null && initialSamplesDb != null) {
+            if (candidates.isEmpty()) emptyMap() else loadSampleTablesCaseInsensitive(initialSamplesDb)
+        } else {
+            null
+        }
+        return when {
+            candidates == null || existingSampleTables == null ->
+                PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = false)
+            candidates.isEmpty() ->
+                PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = true)
+            else -> executePowerPeakBatches(
+                context = context,
+                candidates = candidates,
+                initialSummariesDb = initialSummariesDb,
+                summariesDbProvider = summariesDbProvider,
+                samplesDbProvider = samplesDbProvider,
+                existingSampleTables = existingSampleTables,
+                maxWattsInt = maxWattsInt
+            )
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun executePowerPeakBatches(
+        context: Context,
+        candidates: List<Pair<Long, String>>,
+        initialSummariesDb: SQLiteDatabase,
+        summariesDbProvider: () -> SQLiteDatabase,
+        samplesDbProvider: () -> SQLiteDatabase?,
+        existingSampleTables: Map<String, String>,
+        maxWattsInt: Int
+    ): PowerPeakBackfillResult {
+        val existingPeakSensorsByWorkout = loadExistingValidMaxPeakSensors(initialSummariesDb, maxWattsInt)
+        val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
+        var updatedWorkouts = 0
+        var hadFatalError = false
+        for (batch in candidates.chunked(HISTORICAL_POWER_PEAK_BATCH_SIZE)) {
+            val batchUpdated = processPowerPeakBatch(
+                batch = batch,
+                summariesDb = summariesDbProvider(),
+                samplesDb = samplesDbProvider(),
+                summariesManager = summariesManager,
+                existingPeakSensorsByWorkout = existingPeakSensorsByWorkout,
+                existingSampleTables = existingSampleTables,
+                maxWattsInt = maxWattsInt
+            )
+            if (batchUpdated < 0) {
+                hadFatalError = true
+                break
+            }
+            updatedWorkouts += batchUpdated
+        }
+        return PowerPeakBackfillResult(updatedWorkouts = updatedWorkouts, completedCleanly = !hadFatalError)
+    }
+
+    private fun loadPowerPeakCandidates(
+        summariesDb: SQLiteDatabase,
+        maxWattsInt: Int
+    ): List<Pair<Long, String>>? {
         val expectedPeakCount = POWER_PEAK_SENSOR_BY_NAME.size
-        val candidates = ArrayList<Pair<Long, String>>()
         val candidateSql = "SELECT w.${WorkoutSummaries.C_ID}, w.${WorkoutSummaries.FILE_BASE_NAME} " +
             "FROM ${WorkoutSummaries.TABLE} w " +
             "WHERE w.${WorkoutSummaries.FILE_BASE_NAME} IS NOT NULL " +
@@ -606,82 +671,84 @@ object DatabaseBackfillManager {
             "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) > 0 " +
             "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) <= $maxWattsInt) < $expectedPeakCount " +
             "ORDER BY w.${WorkoutSummaries.C_ID} ASC"
-
-        try {
-            summariesDb.rawQuery(candidateSql, null).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val workoutId = cursor.getLong(0)
-                    val baseFileName = cursor.getString(1)
-                    if (workoutId > 0L && !baseFileName.isNullOrBlank()) {
-                        candidates.add(workoutId to baseFileName)
-                    }
-                }
-            }
+        return try {
+            summariesDb.rawQuery(candidateSql, null).use(::readPowerPeakCandidates)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to query candidate workouts for power peak backfill", e)
-            return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = false)
+            null
         }
+    }
 
-        if (candidates.isEmpty()) {
-            return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = true)
-        }
-
-        val existingPeakSensorsByWorkout = loadExistingValidMaxPeakSensors(summariesDb, maxWattsInt)
-        val existingSampleTables = loadSampleTablesCaseInsensitive(samplesDb)
-            ?: return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = false)
-
-        val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-        var updatedWorkouts = 0
-        var hadFatalError = false
-
-        for (batch in candidates.chunked(HISTORICAL_POWER_PEAK_BATCH_SIZE)) {
-            val batchResults = ArrayList<Pair<Long, Map<SensorType, Double>>>(batch.size)
-            for ((workoutId, baseFileName) in batch) {
-                val existingPeaks = existingPeakSensorsByWorkout[workoutId].orEmpty()
-                val missingPeaks = computeMissingPowerPeaksForWorkout(
-                    samplesDb = samplesDb,
-                    existingSampleTables = existingSampleTables,
-                    baseFileName = baseFileName,
-                    existingPeaks = existingPeaks,
-                    maxWattsInt = maxWattsInt
-                )
-                if (missingPeaks.isNotEmpty()) {
-                    batchResults.add(workoutId to missingPeaks)
-                }
-            }
-
-            if (batchResults.isEmpty()) continue
-
-            summariesDb.beginTransaction()
-            try {
-                for ((workoutId, peaks) in batchResults) {
-                    for ((sensorType, peakWatts) in peaks) {
-                        summariesManager.updateExtremaValue(
-                            summariesDb,
-                            workoutId,
-                            sensorType,
-                            ExtremaType.MAX,
-                            peakWatts,
-                            null
-                        )
-                    }
-                    summariesManager.saveAccumulatedSensorTypes(summariesDb, workoutId, peaks.keys)
-                }
-                summariesDb.setTransactionSuccessful()
-                updatedWorkouts += batchResults.size
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed committing historical power peak backfill batch", e)
-                hadFatalError = true
-                break
-            } finally {
-                summariesDb.endTransaction()
+    private fun readPowerPeakCandidates(cursor: android.database.Cursor): List<Pair<Long, String>> {
+        val candidates = ArrayList<Pair<Long, String>>()
+        while (cursor.moveToNext()) {
+            val workoutId = cursor.getLong(0)
+            val baseFileName = cursor.getString(1)
+            if (workoutId > 0L && !baseFileName.isNullOrBlank()) {
+                candidates.add(workoutId to baseFileName)
             }
         }
+        return candidates
+    }
 
-        return PowerPeakBackfillResult(
-            updatedWorkouts = updatedWorkouts,
-            completedCleanly = !hadFatalError
-        )
+    @Suppress("LongParameterList")
+    private fun processPowerPeakBatch(
+        batch: List<Pair<Long, String>>,
+        summariesDb: SQLiteDatabase,
+        samplesDb: SQLiteDatabase?,
+        summariesManager: WorkoutSummariesDatabaseManager,
+        existingPeakSensorsByWorkout: Map<Long, MutableSet<SensorType>>,
+        existingSampleTables: Map<String, String>,
+        maxWattsInt: Int
+    ): Int {
+        if (!summariesDb.isOpen || samplesDb == null || !samplesDb.isOpen) {
+            return -1
+        }
+        val batchResults = ArrayList<Pair<Long, Map<SensorType, Double>>>(batch.size)
+        for ((workoutId, baseFileName) in batch) {
+            val existingPeaks = existingPeakSensorsByWorkout[workoutId].orEmpty()
+            val missingPeaks = computeMissingPowerPeaksForWorkout(
+                samplesDb = samplesDb,
+                existingSampleTables = existingSampleTables,
+                baseFileName = baseFileName,
+                existingPeaks = existingPeaks,
+                maxWattsInt = maxWattsInt
+            )
+            if (missingPeaks.isNotEmpty()) {
+                batchResults.add(workoutId to missingPeaks)
+            }
+        }
+        return if (batchResults.isEmpty()) 0 else commitPowerPeakBatch(summariesDb, summariesManager, batchResults)
+    }
+
+    private fun commitPowerPeakBatch(
+        summariesDb: SQLiteDatabase,
+        summariesManager: WorkoutSummariesDatabaseManager,
+        batchResults: List<Pair<Long, Map<SensorType, Double>>>
+    ): Int {
+        summariesDb.beginTransaction()
+        return try {
+            for ((workoutId, peaks) in batchResults) {
+                for ((sensorType, peakWatts) in peaks) {
+                    summariesManager.updateExtremaValue(
+                        summariesDb,
+                        workoutId,
+                        sensorType,
+                        ExtremaType.MAX,
+                        peakWatts,
+                        null
+                    )
+                }
+                summariesManager.saveAccumulatedSensorTypes(summariesDb, workoutId, peaks.keys)
+            }
+            summariesDb.setTransactionSuccessful()
+            batchResults.size
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed committing historical power peak backfill batch", e)
+            -1
+        } finally {
+            summariesDb.endTransaction()
+        }
     }
 
     private fun loadExistingValidMaxPeakSensors(

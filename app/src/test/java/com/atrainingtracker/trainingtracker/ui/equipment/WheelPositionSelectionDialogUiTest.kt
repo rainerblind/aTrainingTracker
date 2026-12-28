@@ -39,6 +39,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -71,6 +72,7 @@ class WheelPositionSelectionDialogUiTest {
     }
 
     @Test
+    @Tst("TST-SEN-032")
     fun testDialogRendersOnlyFrontAndRear_andInvokesSelectionCallbacks() {
         var selectedPosition: WheelPosition? = null
         var dismissCount = 0
@@ -107,6 +109,7 @@ class WheelPositionSelectionDialogUiTest {
     }
 
     @Test
+    @Tst("TST-SEN-032")
     fun testLegacyUnspecifiedPosition_leavesNeitherSelected_preservesUnlinkCancelAndConflictHints() {
         var selectedPosition: WheelPosition? = null
         var unlinkCount = 0
@@ -151,6 +154,7 @@ class WheelPositionSelectionDialogUiTest {
     }
 
     @Test
+    @Tst("TST-SEN-032")
     fun testUnlinkedDialog_hidesUnlinkButton_andSelectsRear() {
         var selectedPosition: WheelPosition? = null
         var dismissCount = 0
@@ -180,6 +184,7 @@ class WheelPositionSelectionDialogUiTest {
     }
 
     @Test
+    @Tst("TST-SEN-032")
     fun testLightDarkWheelPositionDialogPreviews_capturePng_rule85() {
         var darkTheme by mutableStateOf(false)
 

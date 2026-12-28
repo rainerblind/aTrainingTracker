@@ -44,6 +44,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.EditWorkoutFieldPreferences
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
@@ -124,7 +125,9 @@ object TuningSubtitleFormatter {
         context: Context? = null
     ): String {
         val effectiveDismiss = if (dismissSec in TuningPreferencesDefaults.NAVIGATION_CUE_DISMISS_OPTIONS) dismissSec else TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC
-        return "${effectiveDismiss}s, ${DistanceFormatter().format_with_units((radiusKm * 1000f).toDouble())}"
+        val secText = context?.getString(R.string.tuning_seconds_value_format, effectiveDismiss)
+            ?: "$effectiveDismiss s"
+        return "$secText, ${DistanceFormatter().format_with_units((radiusKm * 1000f).toDouble())}"
     }
 
     fun formatSensorsGpsSubtitle(
@@ -132,7 +135,11 @@ object TuningSubtitleFormatter {
     ): String {
         val altLabel = context?.getString(R.string.tuning_sensors_alt_short) ?: "Alt"
         val speedLabel = context?.getString(R.string.tuning_sensors_speed_short) ?: "Speed"
-        return "GPS: ${gpsAccuracy.roundToInt()}m, $altLabel: ${altitudeWindowSec}s, $speedLabel: ${String.format(Locale.getDefault(), "%.1f m/s", slopeMinSpeed)}"
+        val gpsText = DistanceFormatter().format_with_units(gpsAccuracy.roundToInt().toDouble())
+        val altSecText = context?.getString(R.string.tuning_seconds_value_format, altitudeWindowSec)
+            ?: "$altitudeWindowSec s"
+        val speedText = SpeedFormatter().format_with_units(slopeMinSpeed.toDouble())
+        return "GPS: $gpsText, $altLabel: $altSecText, $speedLabel: $speedText"
     }
 
     fun formatSensorSearchSubtitle(
@@ -185,7 +192,10 @@ object TuningSubtitleFormatter {
     ): String {
         val elevStr = context.getString(if (elevationDomain == ProfileXAxisDomain.DISTANCE) R.string.tuning_profile_x_axis_distance else R.string.tuning_profile_x_axis_time)
         val telemStr = context.getString(if (telemetryDomain == ProfileXAxisDomain.DISTANCE) R.string.tuning_profile_x_axis_distance else R.string.tuning_profile_x_axis_time)
-        return "${context.getString(R.string.tuning_profile_x_axis_title)}: $elevStr | ${context.getString(R.string.tuning_telemetry_x_axis_title)}: $telemStr | \u03c3: ${smoothingSigma.roundToInt()}m"
+        val sigmaStr = DistanceFormatter().format_with_units(smoothingSigma.roundToInt().toDouble())
+        val elevTitle = context.getString(R.string.tuning_profile_x_axis_title)
+        val telemTitle = context.getString(R.string.tuning_telemetry_x_axis_title)
+        return "$elevTitle: $elevStr | $telemTitle: $telemStr | \u03c3: $sigmaStr"
     }
 
     @Deprecated("Use formatAftermathSubtitle(elevationDomain, telemetryDomain, context)")
@@ -326,9 +336,9 @@ object TuningSubtitleFormatter {
         }
         val poolStr = if (poolLengthUnit == com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS) {
             val yards = (safeMeters.toDouble() / METERS_PER_YARD).roundToInt().coerceAtLeast(1)
-            "$yards yd"
+            "$yards ${context.getString(R.string.units_distance_yards)}"
         } else {
-            "${safeMeters.roundToInt().coerceAtLeast(1)} m"
+            "${safeMeters.roundToInt().coerceAtLeast(1)} ${context.getString(R.string.units_distance_basic)}"
         }
         return if (isSwimActivated) {
             context.getString(R.string.tuning_swim_subtitle_active, poolStr)

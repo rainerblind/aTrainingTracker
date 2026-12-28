@@ -64,6 +64,8 @@ internal fun createMockBanalSensorHarness(
     return MockBanalSensorHarness(activeSensorsFlow, filteredDataFlow, mockRepo)
 }
 
+private val FIXED_TEST_DATE: LocalDate = LocalDate.of(2026, 6, 15)
+
 internal fun createMorningHrvViewModel(
     application: Application,
     banalRepository: BANALServiceRepository,
@@ -74,14 +76,15 @@ internal fun createMorningHrvViewModel(
     banalServiceRepository = banalRepository,
     hrvReadinessRepository = hrvRepository,
     dispatcher = dispatcher,
-    ioDispatcher = dispatcher
+    ioDispatcher = dispatcher,
+    localDateProvider = { FIXED_TEST_DATE }
 )
 
 private suspend fun seedHistoricalSupineEcgDays(
     hrvRepository: HrvReadinessRepository,
     days: Int
 ) {
-    val today = LocalDate.now()
+    val today = FIXED_TEST_DATE
     for (i in 1..days) {
         hrvRepository.insertEntry(
             HrvReadinessEntry(

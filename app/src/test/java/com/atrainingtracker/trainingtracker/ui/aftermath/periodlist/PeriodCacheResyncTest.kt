@@ -91,7 +91,7 @@ class PeriodCacheResyncTest {
      */
     @Test
     fun testPeriodResync_purgesOldPeriodsAndRecalculatesBoundary() {
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.of(2026, 6, 15, 12, 0)
 
         // Old workouts: > 365 days ago (e.g. 400 days and 370 days ago)
         val purgedWorkout1 = createDummyWorkout(101L, "Historical Long Run", 7200L, 21000.0, 300L, now.minusDays(400))

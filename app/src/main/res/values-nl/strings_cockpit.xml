@@ -120,4 +120,6 @@
     <string name="sport_type_open_sub_sports_cd">Sport of subtype kiezen</string>
     <string name="saving_workout">Training opslaan…</string>
     <string name="saving_workout_tab">Opslaan…</string>
+    <!-- Cockpit typography preview time unit label (ATT-10255 / REQ-SET-158.1) -->
+    <string name="tuning_cockpit_preview_time_unit">TIJD</string>
 </resources>

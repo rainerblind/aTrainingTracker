@@ -18,24 +18,31 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.tuning
 
+import android.content.Context
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
  * Formats pace ceiling values for Expert Settings in Metric (min/km) and Imperial (min/mi).
- * (REQ-UI-243 / ATT-2014)
+ * (REQ-UI-243 / ATT-2014 / REQ-SET-158.1)
  */
 object TuningPaceCeilingFormatter {
 
     /**
-     * Formats a pace ceiling given in min/km into human-readable text (`REQ-UI-243`, `REQ-SET-157.4`).
+     * Formats a pace ceiling given in min/km into human-readable text (`REQ-UI-243`, `REQ-SET-157.4`, `REQ-SET-158.1`).
      * In Metric: e.g. "3:00 min/km"
      * In Imperial: converts to min/mi, e.g. "4:50 min/mi"
      * Non-finite, negative, or overflowing values safely return `"-- min/km"` or `"-- min/mi"`.
      */
-    fun formatPaceCeiling(paceMinKm: Float, isMetric: Boolean): String {
-        val unitLabel = if (isMetric) "min/km" else "min/mi"
+    @JvmOverloads
+    fun formatPaceCeiling(paceMinKm: Float, isMetric: Boolean, context: Context? = null): String {
+        val unitLabel = if (isMetric) {
+            context?.getString(R.string.units_pace_metric) ?: "min/km"
+        } else {
+            context?.getString(R.string.units_pace_imperial) ?: "min/mi"
+        }
         val totalSecDouble = if (!paceMinKm.isFinite() || paceMinKm < 0f) {
             Double.NaN
         } else if (isMetric) {

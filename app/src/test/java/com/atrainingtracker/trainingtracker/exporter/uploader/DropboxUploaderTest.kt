@@ -305,6 +305,7 @@ class DropboxUploaderTest {
         val readyLatch = CountDownLatch(workerCount)
         val startBarrier = CountDownLatch(1)
         val uploadOverlapBarrier = CountDownLatch(workerCount)
+        val workerThreads = CopyOnWriteArrayList<Thread>()
 
         val executor = Executors.newFixedThreadPool(workerCount)
         try {
@@ -316,7 +317,20 @@ class DropboxUploaderTest {
                     val workerUploader = object : DropboxUploader(mockContext) {
                         override fun refreshCredential(credential: DbxCredential): DbxCredential {
                             val invocation = refreshCount.incrementAndGet()
-                            Thread.sleep(40L)
+                            val current = Thread.currentThread()
+                            val deadline = System.currentTimeMillis() + 5_000L
+                            while (
+                                (workerThreads.size < workerCount ||
+                                    workerThreads.any { it !== current && it.state != Thread.State.BLOCKED }) &&
+                                System.currentTimeMillis() < deadline
+                            ) {
+                                Thread.onSpinWait()
+                            }
+                            assertTrue(
+                                "All peer workers must block on TOKEN_REFRESH_LOCK while refresh is in flight",
+                                workerThreads.size == workerCount &&
+                                    workerThreads.filter { it !== current }.all { it.state == Thread.State.BLOCKED }
+                            )
                             return DbxCredential(
                                 "fresh_access_token_$invocation",
                                 futureExpiry,
@@ -346,6 +360,7 @@ class DropboxUploaderTest {
                         }
                     }
 
+                    workerThreads.add(Thread.currentThread())
                     readyLatch.countDown()
                     assertTrue(startBarrier.await(5, TimeUnit.SECONDS))
                     workerUploader.doExport(exportInfo)

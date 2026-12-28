@@ -705,7 +705,7 @@ class WorkoutClustersViewModelTest {
         coEvery { mockClusterRepo.getWorkoutsForCluster(10L) } coAnswers { gateA.await() }
         coEvery { mockClusterRepo.getWorkoutsForCluster(20L) } coAnswers { gateB.await() }
 
-        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher, testDispatcher)
         activeViewModel = viewModel
         advanceUntilIdle()
 
@@ -722,12 +722,6 @@ class WorkoutClustersViewModelTest {
         gateB.complete(largeWorkoutSet)
         gateA.cancel()
         advanceUntilIdle()
-        // Wait for withContext(Dispatchers.Default) polyline/marker computation to settle on Main
-        val deadlineMs = System.currentTimeMillis() + 5_000L
-        while (viewModel.mapState.value.isLoading && System.currentTimeMillis() < deadlineMs) {
-            Thread.sleep(10)
-            advanceUntilIdle()
-        }
 
         assertEquals(clusterB, viewModel.selectedCluster.value)
         assertFalse("isLoading must clear after background decoding completes", viewModel.mapState.value.isLoading)

@@ -222,8 +222,8 @@ class EquipmentViewModelResilienceTest {
         // Before ioDispatcher runs, cached StateFlows are empty and zero SQLite reads have occurred
         assertTrue(viewModel.bikeSportTypes.value.isEmpty())
         assertTrue(viewModel.runSportTypes.value.isEmpty())
-        assertTrue(viewModel.bikeSensorsList.isEmpty())
-        assertTrue(viewModel.runSensorsList.isEmpty())
+        assertTrue(viewModel.bikeSensors.value.isEmpty())
+        assertTrue(viewModel.shoeSensors.value.isEmpty())
         verify(exactly = 0) { mockSportRepo.getSportTypes(any()) }
         verify(exactly = 0) { mockDeviceRepo.getSensorsForSportType(any()) }
 
@@ -258,9 +258,11 @@ class EquipmentViewModelResilienceTest {
         try {
             val bikeAEntered = CountDownLatch(1)
             val releaseBikeA = CountDownLatch(1)
+            val bikeAExited = CountDownLatch(1)
             val bikeBDone = CountDownLatch(1)
             val shoeAEntered = CountDownLatch(1)
             val releaseShoeA = CountDownLatch(1)
+            val shoeAExited = CountDownLatch(1)
             val shoeBDone = CountDownLatch(1)
 
             val bikeARecord = WheelCircumferenceRecord(1L, 101L, 1_000L, WheelPosition.FRONT, 2110)
@@ -269,18 +271,26 @@ class EquipmentViewModelResilienceTest {
             val shoeBRecord = FootPodCalibrationRecord(2L, 92L, 402L, 2_000L, 0.99, FootPodCalibrationSource.ONLINE_GNSS)
 
             every { mockEquipmentRepo.getCircumferenceHistory(101L) } answers {
-                bikeAEntered.countDown()
-                releaseBikeA.await(2, TimeUnit.SECONDS)
-                listOf(bikeARecord)
+                try {
+                    bikeAEntered.countDown()
+                    releaseBikeA.await(2, TimeUnit.SECONDS)
+                    listOf(bikeARecord)
+                } finally {
+                    bikeAExited.countDown()
+                }
             }
             every { mockEquipmentRepo.getCircumferenceHistory(202L) } answers {
                 bikeBDone.countDown()
                 listOf(bikeBRecord)
             }
             every { mockEquipmentRepo.getFootPodCalibrationHistoryForEquipment(301L) } answers {
-                shoeAEntered.countDown()
-                releaseShoeA.await(2, TimeUnit.SECONDS)
-                listOf(shoeARecord)
+                try {
+                    shoeAEntered.countDown()
+                    releaseShoeA.await(2, TimeUnit.SECONDS)
+                    listOf(shoeARecord)
+                } finally {
+                    shoeAExited.countDown()
+                }
             }
             every { mockEquipmentRepo.getFootPodCalibrationHistoryForEquipment(402L) } answers {
                 shoeBDone.countDown()
@@ -297,7 +307,8 @@ class EquipmentViewModelResilienceTest {
             releaseBikeA.countDown()
 
             awaitCondition { viewModel.selectedCircumferenceHistory.value == listOf(bikeBRecord) }
-            Thread.sleep(60)
+            assertTrue("Bike A query should finish", bikeAExited.await(2, TimeUnit.SECONDS))
+            testDispatcher.scheduler.advanceUntilIdle()
             assertEquals(
                 "Late Bike A load must never overwrite Bike B circumference history",
                 listOf(bikeBRecord),
@@ -312,7 +323,8 @@ class EquipmentViewModelResilienceTest {
             releaseShoeA.countDown()
 
             awaitCondition { viewModel.selectedFootPodCalibrationHistory.value == listOf(shoeBRecord) }
-            Thread.sleep(60)
+            assertTrue("Shoe A query should finish", shoeAExited.await(2, TimeUnit.SECONDS))
+            testDispatcher.scheduler.advanceUntilIdle()
             assertEquals(
                 "Late Shoe A load must never overwrite Shoe B foot-pod history",
                 listOf(shoeBRecord),
@@ -373,7 +385,8 @@ class EquipmentViewModelResilienceTest {
     private fun awaitCondition(timeoutMs: Long = 2_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!predicate() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10)
+            testDispatcher.scheduler.advanceUntilIdle()
+            Thread.yield()
         }
         assertTrue("Condition not met within ${timeoutMs}ms", predicate())
     }

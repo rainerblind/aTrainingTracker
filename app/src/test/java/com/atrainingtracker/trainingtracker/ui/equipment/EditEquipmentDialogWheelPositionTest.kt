@@ -31,6 +31,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
@@ -82,6 +83,7 @@ class EditEquipmentDialogWheelPositionTest {
     )
 
     @Test
+    @Tst("TST-SEN-035.1", "TST-SEN-035.2")
     fun testDraftWheelPositionHelpers_conflictHintsSwapAndThirdSensorDemotion_TST_SEN_035_1() {
         val sensors = listOf(envSensor, speedSensorFront, speedCadSensorRear, thirdSpeedSensor)
 
@@ -113,15 +115,18 @@ class EditEquipmentDialogWheelPositionTest {
         )
 
         // 5. Summary formatting appends wheel positions strictly on bikes for wheel speed sensors
+        val summaryLabels = SensorSummaryLabels(
+            front = "Front Wheel",
+            rear = "Rear Wheel",
+            unspecified = "Unspecified Position",
+            empty = "None"
+        )
         val bikeSummary = formatSensorSummaryText(
             allSensors = listOf(envSensor, speedSensorFront, speedCadSensorRear),
             selectedIds = setOf(1L, 2L, 3L),
             wheelPositions = mapOf(2L to WheelPosition.FRONT, 3L to WheelPosition.REAR),
             isBike = true,
-            frontLabel = "Front Wheel",
-            rearLabel = "Rear Wheel",
-            unspecifiedLabel = "Unspecified Position",
-            emptyLabel = "None"
+            labels = summaryLabels
         )
         assertEquals("Garmin Tempe, Wahoo Speed (Front Wheel), Sigma Speed+Cad (Rear Wheel)", bikeSummary)
 
@@ -130,15 +135,13 @@ class EditEquipmentDialogWheelPositionTest {
             selectedIds = setOf(1L, 2L),
             wheelPositions = mapOf(2L to WheelPosition.FRONT),
             isBike = false,
-            frontLabel = "Front Wheel",
-            rearLabel = "Rear Wheel",
-            unspecifiedLabel = "Unspecified Position",
-            emptyLabel = "None"
+            labels = summaryLabels
         )
         assertEquals("Garmin Tempe, Wahoo Speed", shoeSummary)
     }
 
     @Test
+    @Tst("TST-SEN-035.1", "TST-SEN-035.2")
     fun testAddBike_tappingWheelSpeedSensorPromptsDialogAndPersistsFrontRearOnSave_TST_SEN_035_1() {
         val newBike = EquipmentItem(
             id = -1L,
@@ -210,6 +213,7 @@ class EditEquipmentDialogWheelPositionTest {
     }
 
     @Test
+    @Tst("TST-SEN-035.1", "TST-SEN-035.2")
     fun testEditBike_conflictSwapUnlinkAndPreservesUntouchedPositions_TST_SEN_035_1() {
         val existingBike = EquipmentItem(
             id = 42L,
@@ -271,6 +275,7 @@ class EditEquipmentDialogWheelPositionTest {
     }
 
     @Test
+    @Tst("TST-SEN-035.1", "TST-SEN-035.2")
     fun testNonWheelSensorsAndShoes_toggleDirectlyWithoutWheelPositionDialog_TST_SEN_035_2() {
         val bike = EquipmentItem(
             id = 5L,

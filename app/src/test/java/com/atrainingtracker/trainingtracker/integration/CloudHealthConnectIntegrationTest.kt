@@ -351,7 +351,9 @@ class CloudHealthConnectIntegrationTest {
         coEvery { fakeClient.permissionController } returns permController
         coEvery { permController.getGrantedPermissions() } returns HealthConnectManager.HRV_READ_PERMISSIONS
 
-        val nightInstant = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.DAYS).plus(3, ChronoUnit.HOURS)
+        val fixedNow = Instant.parse("2026-06-15T10:00:00Z")
+        val fixedStart = fixedNow.minus(7, ChronoUnit.DAYS)
+        val nightInstant = fixedNow.minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.DAYS).plus(3, ChronoUnit.HOURS)
         val meta = mockk<Metadata>(relaxed = true)
         every { meta.id } returns "hc-hrv-1"
         every { meta.dataOrigin } returns DataOrigin("com.wearable.test")
@@ -378,9 +380,10 @@ class CloudHealthConnectIntegrationTest {
         HealthConnectManager.clientProvider = { fakeClient }
         TrainingApplication.setHealthConnectHrvImportEnabled(true)
 
-        val result = HealthConnectHrvImporter.importRecentHrv(
+        val result = HealthConnectHrvImporter.importHrvRange(
             context = context,
-            daysBack = 7,
+            startTime = fixedStart,
+            endTime = fixedNow,
             repository = hrvRepo,
             clientOverride = fakeClient
         )

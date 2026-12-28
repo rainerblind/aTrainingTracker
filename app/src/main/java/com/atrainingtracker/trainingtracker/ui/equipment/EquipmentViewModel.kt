@@ -163,12 +163,6 @@ class EquipmentViewModel @JvmOverloads constructor(
     private var footPodHistoryLoadJob: Job? = null
     private var footPodHistoryLoadGeneration: Long = 0L
 
-    val bikeSensorsList: List<SimpleSensorInfo>
-        get() = _bikeSensors.value
-
-    val runSensorsList: List<SimpleSensorInfo>
-        get() = _shoeSensors.value
-
     @Volatile
     private var loadJob: Job? = null
 
@@ -404,19 +398,6 @@ class EquipmentViewModel @JvmOverloads constructor(
         }
     }
 
-    fun setSensorLink(
-        equipmentId: Long,
-        sensorId: Long,
-        isLinked: Boolean,
-        wheelPosition: WheelPosition
-    ) {
-        viewModelScope.launch(ioDispatcher) {
-            if (isLinked && isLinkingDisallowedOnIo(sensorId)) return@launch
-            effectiveEquipmentRepo.setDeviceLink(equipmentId, sensorId, isLinked, wheelPosition)
-            loadEquipment()
-        }
-    }
-
     /**
      * REQ-SEN-029.2: Updates a wheel speed sensor link with automatic conflict resolution/swap.
      */
@@ -431,27 +412,6 @@ class EquipmentViewModel @JvmOverloads constructor(
             effectiveEquipmentRepo.setWheelSensorLink(equipmentId, sensorId, wheelPosition, swapConflict)
             loadEquipment()
         }
-    }
-
-    /**
-     * REQ-SEN-029.2: Updates the wheel position of an existing linked sensor.
-     */
-    fun updateDeviceLinkWheelPosition(
-        equipmentId: Long,
-        sensorId: Long,
-        wheelPosition: WheelPosition
-    ) {
-        viewModelScope.launch(ioDispatcher) {
-            effectiveEquipmentRepo.updateDeviceLinkWheelPosition(equipmentId, sensorId, wheelPosition)
-            loadEquipment()
-        }
-    }
-
-    /**
-     * REQ-SEN-030.3: Returns the chronological wheel circumference history for an equipment item.
-     */
-    fun getCircumferenceHistory(equipmentId: Long): List<WheelCircumferenceRecord> {
-        return effectiveEquipmentRepo.getCircumferenceHistory(equipmentId)
     }
 
     /**
@@ -648,7 +608,6 @@ class EquipmentViewModel @JvmOverloads constructor(
         if (trimmedName.isEmpty()) return
         viewModelScope.launch(ioDispatcher) {
             try {
-                // TODO: when the strava frame type is changed, we should also update strava.
                 val (allowedDeviceIds, allowedWheelPositions) = filterLinkableDevices(
                     deviceIds = item.linkedDeviceIds,
                     wheelPositions = item.linkedDeviceWheelPositions
@@ -665,7 +624,11 @@ class EquipmentViewModel @JvmOverloads constructor(
                     )
                 } else {
                     effectiveEquipmentRepo.updateEquipment(
-                        item.id, trimmedName, item.frameType, allowedDeviceIds, item.isRetired
+                        item.id,
+                        trimmedName,
+                        item.frameType,
+                        allowedDeviceIds,
+                        item.isRetired
                     )
                 }
 
@@ -677,13 +640,6 @@ class EquipmentViewModel @JvmOverloads constructor(
                 e.rethrowIfCancellation()
                 Log.e("EquipmentViewModel", "Failed to update equipment ${item.id}", e)
             }
-        }
-    }
-
-    fun toggleRetired(item: EquipmentItem) {
-        viewModelScope.launch(ioDispatcher) {
-            effectiveEquipmentRepo.setEquipmentRetired(item.id, !item.isRetired)
-            loadEquipment()
         }
     }
 

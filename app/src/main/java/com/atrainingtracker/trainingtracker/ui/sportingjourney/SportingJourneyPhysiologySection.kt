@@ -19,9 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -44,32 +41,16 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,11 +61,8 @@ import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
-import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import java.time.Month
-import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -92,26 +70,10 @@ import kotlin.math.roundToInt
 private const val PHYS_CARD_RADIUS_DP = 12
 private const val PHYS_TILE_RADIUS_DP = 8
 private const val PHYS_SEGMENT_HEIGHT_DP = 34
-private const val PHYS_CANVAS_HEIGHT_DP = 168
-private const val PHYS_LEFT_PAD_DP = 52
-private const val PHYS_RIGHT_PAD_DP = 12
-private const val PHYS_TOP_PAD_DP = 14
-private const val PHYS_BOTTOM_PAD_DP = 24
-private const val PHYS_STROKE_WIDTH_DP = 2.5f
-private const val PHYS_DOT_RADIUS_DP = 3.5f
-private const val PHYS_SELECTED_DOT_RADIUS_DP = 5.5f
-private const val PHYS_GRID_ALPHA = 0.45f
-private const val PHYS_FILL_TOP_ALPHA = 0.22f
-private const val PHYS_FILL_BOTTOM_ALPHA = 0.02f
-private const val PHYS_DASH_PX = 6f
-private const val PHYS_LABEL_GAP_DP = 6
-private const val PHYS_MAX_X_LABELS = 5
 private const val PHYS_TILE_LABEL_MAX_LINES = 2
 private const val PHYS_COMPACT_VALUE_LENGTH = 11
 private const val PHYS_METERS_PER_YARD = 0.9144
-private const val PHYS_HALF = 0.5
 private const val PHYS_MIN_POINTS_FOR_TREND = 2
-private const val PHYS_MIN_AXIS_SPAN = 1e-6
 
 private const val PREVIEW_HRV_SAMPLES = 94
 private const val PREVIEW_HRV_AVG = 61.4
@@ -161,21 +123,6 @@ private data class PhysiologyStatTileModel(
     val value: String,
     val subtitle: String?,
     val accentColor: Color
-)
-
-private data class PhysiologyTrendDrawSpec(
-    val points: List<PhysiologyTrendPoint>,
-    val bounds: PhysiologyYAxisBounds,
-    val metric: PhysiologyTrendMetric,
-    val isPowerEf: Boolean,
-    val isImperial: Boolean,
-    val locale: Locale,
-    val lineColor: Color,
-    val gridColor: Color,
-    val selectedIndex: Int?,
-    val surfaceColor: Color,
-    val textMeasurer: TextMeasurer,
-    val axisLabelStyle: TextStyle
 )
 
 /**
@@ -633,8 +580,6 @@ private fun PhysiologyTrendSection(
             displayValues = displayValues,
             bounds = bounds,
             metric = activeMetric,
-            isPowerEf = isPowerEf,
-            isImperial = isImperial,
             locale = locale,
             lineColor = resolveTrendLineColor(activeMetric, palette),
             palette = palette,
@@ -687,310 +632,6 @@ private fun PhysiologyMetricSegmentedRow(
     }
 }
 
-@Composable
-private fun PhysiologyTrendCanvas(
-    points: List<PhysiologyTrendPoint>,
-    displayValues: List<Double>,
-    bounds: PhysiologyYAxisBounds,
-    metric: PhysiologyTrendMetric,
-    isPowerEf: Boolean,
-    isImperial: Boolean,
-    locale: Locale,
-    lineColor: Color,
-    palette: TTColor.SportingJourneyPalette,
-    selectedIndex: Int?,
-    onSelectIndex: (Int?) -> Unit
-) {
-    val textMeasurer = rememberTextMeasurer()
-    val axisLabelStyle = MaterialTheme.typography.labelSmall.copy(
-        fontFeatureSettings = "tnum",
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    val surfaceColor = palette.cardSurface
-    val gridColor = palette.cardBorder.copy(alpha = PHYS_GRID_ALPHA)
-    val latestPointCountState = rememberUpdatedState(points.size)
-    val latestOnSelectState = rememberUpdatedState(onSelectIndex)
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(PHYS_CANVAS_HEIGHT_DP.dp)
-            .testTag("sporting_journey_physiology_canvas")
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val leftPx = PHYS_LEFT_PAD_DP.dp.toPx()
-                    val rightPx = PHYS_RIGHT_PAD_DP.dp.toPx()
-                    val plotW = (size.width - leftPx - rightPx).coerceAtLeast(1f)
-                    handleTrendPointerGesture(
-                        leftPx = leftPx,
-                        plotW = plotW,
-                        pointCountState = latestPointCountState,
-                        onSelectState = latestOnSelectState
-                    )
-                }
-            }
-    ) {
-        val spec = PhysiologyTrendDrawSpec(
-            points = points.mapIndexed { idx, p -> p.copy(value = displayValues[idx]) },
-            bounds = bounds,
-            metric = metric,
-            isPowerEf = isPowerEf,
-            isImperial = isImperial,
-            locale = locale,
-            lineColor = lineColor,
-            gridColor = gridColor,
-            selectedIndex = selectedIndex,
-            surfaceColor = surfaceColor,
-            textMeasurer = textMeasurer,
-            axisLabelStyle = axisLabelStyle
-        )
-        drawPhysiologyTrendChart(spec)
-    }
-}
-
-private suspend fun AwaitPointerEventScope.handleTrendPointerGesture(
-    leftPx: Float,
-    plotW: Float,
-    pointCountState: State<Int>,
-    onSelectState: State<(Int?) -> Unit>
-) {
-    val down = awaitFirstDown(requireUnconsumed = false)
-    val touchSlop = viewConfiguration.touchSlop
-    var lastX = down.position.x
-    var lastY = down.position.y
-    var isScrubbing = false
-    var isVertical = false
-    var tracking = true
-    while (tracking) {
-        val pointer = awaitPointerEvent().changes.firstOrNull { it.pressed }
-        if (pointer == null) {
-            if (!isVertical && !isScrubbing &&
-                ChartGestureDisambiguator.isSubSlop(lastX - down.position.x, lastY - down.position.y, touchSlop)
-            ) {
-                onSelectState.value(resolveNearestPointIndex(down.position.x, leftPx, plotW, pointCountState.value))
-            }
-            tracking = false
-            continue
-        }
-        lastX = pointer.position.x
-        lastY = pointer.position.y
-        val dx = lastX - down.position.x
-        val dy = lastY - down.position.y
-        if (!isScrubbing && !isVertical) {
-            isVertical = ChartGestureDisambiguator.isDominantVertical(dx, dy, touchSlop)
-            isScrubbing = !isVertical && ChartGestureDisambiguator.isDominantHorizontal(dx, dy, touchSlop)
-        }
-        if (isScrubbing) {
-            pointer.consume()
-            onSelectState.value(resolveNearestPointIndex(lastX, leftPx, plotW, pointCountState.value))
-        }
-    }
-}
-
-private fun DrawScope.drawPhysiologyTrendChart(spec: PhysiologyTrendDrawSpec) {
-    val leftPad = PHYS_LEFT_PAD_DP.dp.toPx()
-    val rightPad = PHYS_RIGHT_PAD_DP.dp.toPx()
-    val topPad = PHYS_TOP_PAD_DP.dp.toPx()
-    val bottomPad = PHYS_BOTTOM_PAD_DP.dp.toPx()
-    val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-    val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-    val baselineY = topPad + plotH
-    val safeMin = if (spec.bounds.minValue.isFinite()) spec.bounds.minValue else 0.0
-    val safeMax = (if (spec.bounds.maxValue.isFinite()) spec.bounds.maxValue else safeMin + 1.0)
-        .coerceAtLeast(safeMin)
-    val span = (safeMax - safeMin).coerceAtLeast(PHYS_MIN_AXIS_SPAN)
-
-    drawYAxisGridAndLabels(spec, leftPad, topPad, plotW, plotH, safeMin, span)
-    val coords = spec.points.mapIndexed { index, pt ->
-        val x = if (spec.points.size <= 1) {
-            leftPad + plotW * PHYS_HALF.toFloat()
-        } else {
-            leftPad + (index.toFloat() / (spec.points.size - 1).toFloat()) * plotW
-        }
-        val clampedVal = if (pt.value.isFinite()) pt.value.coerceIn(safeMin, safeMax) else safeMin
-        val rawNorm = (clampedVal - safeMin) / span
-        val normY = if (rawNorm.isFinite()) rawNorm.toFloat().coerceIn(0f, 1f) else 0f
-        Offset(x, baselineY - normY * plotH)
-    }
-    drawTrendAreaAndLine(coords, baselineY, spec.lineColor)
-    drawTrendPoints(coords, spec.selectedIndex, spec.lineColor, spec.surfaceColor)
-    drawXAxisLabels(spec, coords, baselineY)
-}
-
-private fun DrawScope.drawYAxisGridAndLabels(
-    spec: PhysiologyTrendDrawSpec,
-    leftPad: Float,
-    topPad: Float,
-    plotW: Float,
-    plotH: Float,
-    minVal: Double,
-    span: Double
-) {
-    val dash = PathEffect.dashPathEffect(floatArrayOf(PHYS_DASH_PX, PHYS_DASH_PX), 0f)
-    val tickFractions = listOf(0f, PHYS_HALF.toFloat(), 1f)
-    val gapPx = PHYS_LABEL_GAP_DP.dp.toPx()
-    for (frac in tickFractions) {
-        val y = topPad + (1f - frac) * plotH
-        drawLine(
-            color = spec.gridColor,
-            start = Offset(leftPad, y),
-            end = Offset(leftPad + plotW, y),
-            strokeWidth = 1.dp.toPx(),
-            pathEffect = if (frac > 0f) dash else null
-        )
-        val tickValue = minVal + span * frac.toDouble()
-        val label = formatAxisTickValue(tickValue, spec.metric, spec.locale)
-        val measured = spec.textMeasurer.measure(label, spec.axisLabelStyle)
-        val xPos = (leftPad - gapPx - measured.size.width).coerceAtLeast(0f)
-        val maxY = (size.height - measured.size.height).coerceAtLeast(0f)
-        val yPos = (y - measured.size.height / 2f).coerceIn(0f, maxY)
-        drawText(measured, topLeft = Offset(xPos, yPos))
-    }
-}
-
-private fun DrawScope.drawTrendAreaAndLine(
-    coords: List<Offset>,
-    baselineY: Float,
-    lineColor: Color
-) {
-    if (coords.size < PHYS_MIN_POINTS_FOR_TREND) return
-    val linePath = Path().apply {
-        moveTo(coords.first().x, coords.first().y)
-        for (i in 1 until coords.size) {
-            lineTo(coords[i].x, coords[i].y)
-        }
-    }
-    val fillPath = Path().apply {
-        addPath(linePath)
-        lineTo(coords.last().x, baselineY)
-        lineTo(coords.first().x, baselineY)
-        close()
-    }
-    drawPath(
-        path = fillPath,
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                lineColor.copy(alpha = PHYS_FILL_TOP_ALPHA),
-                lineColor.copy(alpha = PHYS_FILL_BOTTOM_ALPHA)
-            ),
-            startY = coords.minOf { it.y },
-            endY = baselineY
-        )
-    )
-    drawPath(
-        path = linePath,
-        color = lineColor,
-        style = Stroke(
-            width = PHYS_STROKE_WIDTH_DP.dp.toPx(),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
-    )
-}
-
-private fun DrawScope.drawTrendPoints(
-    coords: List<Offset>,
-    selectedIndex: Int?,
-    lineColor: Color,
-    surfaceColor: Color
-) {
-    val dotR = PHYS_DOT_RADIUS_DP.dp.toPx()
-    val selR = PHYS_SELECTED_DOT_RADIUS_DP.dp.toPx()
-    coords.forEachIndexed { idx, center ->
-        val isSelected = idx == selectedIndex
-        val r = if (isSelected) selR else dotR
-        drawCircle(color = surfaceColor, radius = r + 1.5.dp.toPx(), center = center)
-        drawCircle(color = lineColor, radius = r, center = center)
-    }
-}
-
-private fun DrawScope.drawXAxisLabels(
-    spec: PhysiologyTrendDrawSpec,
-    coords: List<Offset>,
-    baselineY: Float
-) {
-    if (coords.isEmpty()) return
-    val step = if (coords.size <= PHYS_MAX_X_LABELS) {
-        1
-    } else {
-        ((coords.size - 1) / (PHYS_MAX_X_LABELS - 1)).coerceAtLeast(1)
-    }
-    val labelY = baselineY + PHYS_LABEL_GAP_DP.dp.toPx()
-    var lastRightEdge = Float.NEGATIVE_INFINITY
-    coords.indices.forEach { idx ->
-        val isEndpoint = idx == 0 || idx == coords.lastIndex
-        if (!isEndpoint && idx % step != 0) return@forEach
-        val label = formatBucketLabel(spec.points[idx], spec.locale)
-        val measured = spec.textMeasurer.measure(label, spec.axisLabelStyle)
-        val idealX = coords[idx].x - measured.size.width / 2f
-        val clampedX = idealX.coerceIn(0f, (size.width - measured.size.width).coerceAtLeast(0f))
-        if (clampedX >= lastRightEdge + 4.dp.toPx()) {
-            drawText(measured, topLeft = Offset(clampedX, labelY))
-            lastRightEdge = clampedX + measured.size.width
-        }
-    }
-}
-
-@Composable
-private fun PhysiologyTrendReadout(
-    points: List<PhysiologyTrendPoint>,
-    selectedIndex: Int?,
-    metric: PhysiologyTrendMetric,
-    isPowerEf: Boolean,
-    isImperial: Boolean,
-    locale: Locale
-) {
-    val text = if (selectedIndex != null && selectedIndex in points.indices) {
-        val point = points[selectedIndex]
-        val bucketText = formatBucketLabel(point, locale)
-        val formattedVal = when (metric) {
-            PhysiologyTrendMetric.AEROBIC_EFFICIENCY ->
-                formatLocalizedEfValue(point.value, isPowerEf, isImperial, locale)
-            PhysiologyTrendMetric.HRV_RMSSD ->
-                if (point.value.isFinite()) {
-                    stringResource(R.string.sporting_journey_unit_ms_fmt, String.format(locale, "%.0f", point.value))
-                } else {
-                    "--"
-                }
-            PhysiologyTrendMetric.HEART_RATE ->
-                if (point.value.isFinite()) {
-                    stringResource(R.string.sporting_journey_unit_bpm_fmt, point.value.roundToInt().toString())
-                } else {
-                    "--"
-                }
-        }
-        stringResource(R.string.sporting_journey_physiology_trend_readout, bucketText, formattedVal, point.sampleCount)
-    } else {
-        stringResource(R.string.sporting_journey_physiology_trend_tap_hint)
-    }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall.copy(
-            fontFeatureSettings = "tnum",
-            hyphens = Hyphens.Auto,
-            lineBreak = LineBreak.Paragraph
-        ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = PHYS_TILE_LABEL_MAX_LINES,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag("sporting_journey_physiology_trend_readout")
-    )
-}
-
-private fun resolveNearestPointIndex(
-    touchX: Float,
-    leftPad: Float,
-    plotW: Float,
-    count: Int
-): Int? = when {
-    count <= 0 -> null
-    count == 1 -> 0
-    else -> {
-        val frac = ((touchX - leftPad) / plotW).coerceIn(0f, 1f)
-        (frac * (count - 1)).roundToInt().coerceIn(0, count - 1)
-    }
-}
-
 private fun resolveSeriesForMetric(
     evolution: SportingPhysiologyEvolution,
     metric: PhysiologyTrendMetric
@@ -1015,25 +656,6 @@ private fun resolveTrendLineColor(
     PhysiologyTrendMetric.HEART_RATE -> palette.biologicalAccent
 }
 
-private fun formatBucketLabel(point: PhysiologyTrendPoint, locale: Locale): String = if (point.isMonthly) {
-    val month = Month.of(point.bucketKey.coerceIn(1, Month.DECEMBER.value))
-    month.getDisplayName(JavaTextStyle.SHORT, locale).trimEnd('.')
-} else {
-    point.bucketKey.toString()
-}
-
-private fun formatAxisTickValue(
-    value: Double,
-    metric: PhysiologyTrendMetric,
-    locale: Locale
-): String {
-    val safeVal = if (value.isFinite()) value else 0.0
-    return when (metric) {
-        PhysiologyTrendMetric.AEROBIC_EFFICIENCY -> String.format(locale, "%.2f", safeVal)
-        PhysiologyTrendMetric.HRV_RMSSD, PhysiologyTrendMetric.HEART_RATE -> String.format(locale, "%.0f", safeVal)
-    }
-}
-
 internal fun convertEfForDisplay(efValue: Double, isPowerBased: Boolean, isImperial: Boolean): Double {
     if (!efValue.isFinite()) return 0.0
     val converted = if (!isPowerBased && isImperial) efValue / PHYS_METERS_PER_YARD else efValue
@@ -1041,7 +663,7 @@ internal fun convertEfForDisplay(efValue: Double, isPowerBased: Boolean, isImper
 }
 
 @Composable
-private fun formatLocalizedEfValue(
+internal fun formatLocalizedEfValue(
     efValue: Double,
     isPowerBased: Boolean,
     isImperial: Boolean,

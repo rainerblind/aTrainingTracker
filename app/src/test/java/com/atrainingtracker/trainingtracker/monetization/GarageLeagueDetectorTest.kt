@@ -563,7 +563,7 @@ class GarageLeagueDetectorTest {
         // TST-SET-117.2
         val testFile = tempFolder.newFile("garage_nudge_${System.nanoTime()}.preferences_pb")
         val rawDataStore = PreferenceDataStoreFactory.create(
-            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+            scope = backgroundScope,
             produceFile = { testFile }
         )
         val store = SettingsDataStore.createForTesting(mockk(relaxed = true), rawDataStore)

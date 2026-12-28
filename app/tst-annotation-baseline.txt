@@ -680,19 +680,6 @@ com/atrainingtracker/trainingtracker/ui/components/workoutlaps/WorkoutLapsTest.k
 com/atrainingtracker/trainingtracker/ui/devices/SpecializedAltitudeDevicesLocalizationTest.kt
 com/atrainingtracker/trainingtracker/ui/dialogs/SensorDiagnosticBundlePrivacyTest.kt
 com/atrainingtracker/trainingtracker/ui/dialogs/SensorDiagnosticShareSheetScreenshotTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EditEquipmentDialogContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentCardSpacingContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreenTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixWheelPositionTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorOrderingTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorsUiPolishContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSportSensorCompatibilityTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreenContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModelMatrixTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModelSyncTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/WheelPositionDialogsTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/WheelPositionSelectionDialogUiTest.kt
 com/atrainingtracker/trainingtracker/ui/help/OnlineUserGuideScreenshotTest.kt
 com/atrainingtracker/trainingtracker/ui/help/TipsGuideScreenContractTest.kt
 com/atrainingtracker/trainingtracker/ui/map/ATrainingTrackerMapOfflineModeTest.kt
@@ -834,7 +821,6 @@ com/atrainingtracker/trainingtracker/ui/settings/units/UnitsSettingsDialogTest.k
 com/atrainingtracker/trainingtracker/ui/settings/zones/PhysiologicalThresholdsCardTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsPreviewInsetsTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneThresholdMarkersUiTest.kt
-com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyViewModelTest.kt
 com/atrainingtracker/trainingtracker/ui/theme/AmoledThemeTest.kt
 com/atrainingtracker/trainingtracker/ui/theme/CockpitThemeModeTest.kt
 com/atrainingtracker/trainingtracker/ui/theme/ComposeSafePainterContractTest.kt

@@ -19,8 +19,11 @@
 package com.atrainingtracker.database
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
 import androidx.annotation.VisibleForTesting
 import java.util.WeakHashMap
 
@@ -105,8 +108,58 @@ object OpenDatabaseTracker {
 }
 
 /**
+ * Shared SQLite connection configuration helper enforcing explicit WAL mode, bounded
+ * `PRAGMA busy_timeout`, and logged fail-closed downgrade rejection (`REQ-STB-060.1`, `REQ-STB-060.2`).
+ */
+object SqliteConnectionConfig {
+    private const val TAG = "SqliteConnectionConfig"
+    const val DEFAULT_BUSY_TIMEOUT_MS: Int = 5_000
+
+    /** Enables WAL on file-backed [SQLiteOpenHelper] instances (no-op for in-memory/mocked helpers). */
+    @JvmStatic
+    fun enableWalIfFileBacked(helper: SQLiteOpenHelper?) {
+        val dbName = try { helper?.databaseName } catch (_: Throwable) { null }
+        if (helper == null || dbName.isNullOrBlank()) return
+        runCatching { helper.setWriteAheadLoggingEnabled(true) }
+            .onFailure { Log.w(TAG, "Failed enabling WAL on $dbName", it) }
+    }
+
+    /** Applies WAL (file-backed writable non-tx) and `PRAGMA busy_timeout = 5000` via `rawQuery`. */
+    @JvmStatic
+    fun configureConnection(db: SQLiteDatabase?) {
+        if (db == null) return
+        val path = try { db.path } catch (_: Throwable) { null }
+        if (!path.isNullOrBlank() && path != ":memory:") {
+            try {
+                if (!db.isReadOnly && !db.inTransaction() && !db.isWriteAheadLoggingEnabled) {
+                    db.enableWriteAheadLogging()
+                }
+            } catch (e: SQLiteException) {
+                Log.w(TAG, "Failed enabling WAL on $path", e)
+            }
+        }
+        try {
+            val cursor: Cursor? = db.rawQuery("PRAGMA busy_timeout = $DEFAULT_BUSY_TIMEOUT_MS", null)
+            cursor?.use { it.moveToFirst() }
+        } catch (e: SQLiteException) {
+            Log.w(TAG, "Failed setting PRAGMA busy_timeout on ${path ?: "<db>"}", e)
+        }
+    }
+
+    /** Logs and rejects unsupported database schema downgrades fail-closed (`REQ-STB-060.1`). */
+    @JvmStatic
+    fun throwUnsupportedDowngrade(dbName: String?, oldVersion: Int, newVersion: Int): Nothing {
+        val resolvedName = dbName?.takeIf { it.isNotBlank() } ?: "<in-memory>"
+        val message = "Downgrade of $resolvedName from version $oldVersion to $newVersion is not supported"
+        Log.e(TAG, message)
+        throw SQLiteException(message)
+    }
+}
+
+/**
  * Abstract [SQLiteOpenHelper] base class that passively records its live [SQLiteDatabase] handle
- * when opened and registers itself in [OpenDatabaseTracker] (`REQ-MIG-057.3`, `ATT-8122`).
+ * when opened, registers itself in [OpenDatabaseTracker] (`REQ-MIG-057.3`, `ATT-8122`), configures
+ * WAL + `PRAGMA busy_timeout` (`REQ-STB-060.2`), and fails closed on downgrade (`REQ-STB-060.1`).
  */
 abstract class TrackingSQLiteOpenHelper(
     context: Context?,
@@ -120,20 +173,36 @@ abstract class TrackingSQLiteOpenHelper(
 
     init {
         OpenDatabaseTracker.register(this)
+        SqliteConnectionConfig.enableWalIfFileBacked(this)
+    }
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        SqliteConnectionConfig.configureConnection(db)
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        SqliteConnectionConfig.throwUnsupportedDowngrade(databaseName, oldVersion, newVersion)
     }
 
     override fun getWritableDatabase(): SQLiteDatabase {
-        return super.getWritableDatabase().also {
-            cachedDb = it
-            OpenDatabaseTracker.register(this)
+        val db = super.getWritableDatabase()
+        if (cachedDb !== db) {
+            SqliteConnectionConfig.configureConnection(db)
+            cachedDb = db
         }
+        OpenDatabaseTracker.register(this)
+        return db
     }
 
     override fun getReadableDatabase(): SQLiteDatabase {
-        return super.getReadableDatabase().also {
-            cachedDb = it
-            OpenDatabaseTracker.register(this)
+        val db = super.getReadableDatabase()
+        if (cachedDb !== db) {
+            SqliteConnectionConfig.configureConnection(db)
+            cachedDb = db
         }
+        OpenDatabaseTracker.register(this)
+        return db
     }
 
     @Synchronized

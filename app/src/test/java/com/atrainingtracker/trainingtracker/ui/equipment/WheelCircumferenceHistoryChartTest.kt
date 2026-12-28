@@ -23,31 +23,20 @@ import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
 
 /**
- * Architectural and contract verification for WheelCircumferenceHistoryChart (REQ-SEN-030.4, TST-SEN-030.4, ATT-7753).
+ * Unit verification for [WheelCircumferenceHistoryChart] chronological X/Y axis math and
+ * [WheelCircumferenceRecord] domain model (`REQ-SEN-030.4`, `TST-SEN-030.4`, `REQ-UI-2827.4`).
  */
 class WheelCircumferenceHistoryChartTest {
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("File not found in candidates: $relativePath")
-    }
-
     @Test
+    @Tst("TST-SEN-030.4")
     fun testWheelCircumferenceRecordDomainModel() {
         val record = WheelCircumferenceRecord(
             id = 1L,
@@ -63,28 +52,6 @@ class WheelCircumferenceHistoryChartTest {
         assertEquals(WheelPosition.FRONT, record.wheelPosition)
         assertEquals(2105, record.circumferenceMm)
         assertEquals(WheelCircumferenceRecord.SOURCE_GNSS_AUTO, record.source)
-    }
-
-    @Test
-    fun testWheelCircumferenceHistoryChartStructureAndTags() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.equipment.WheelCircumferenceHistoryChartKt")
-        assertNotNull("WheelCircumferenceHistoryChartKt class must exist", clazz)
-        val method = clazz.declaredMethods.firstOrNull { it.name.startsWith("WheelCircumferenceHistoryChart") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("WheelCircumferenceHistoryChart composable must exist", method)
-
-        assertTrue(com.atrainingtracker.R.string.equipment_tpms_history_title != 0)
-        assertTrue(com.atrainingtracker.R.string.equipment_tpms_reset_baseline != 0)
-        assertTrue(com.atrainingtracker.R.string.equipment_tpms_no_history != 0)
-        assertTrue(com.atrainingtracker.R.string.equipment_tpms_front_legend != 0)
-        assertTrue(com.atrainingtracker.R.string.equipment_tpms_rear_legend != 0)
-    }
-
-    @Test
-    fun testEditEquipmentDialog_composableExists() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.equipment.EditEquipmentDialogKt")
-        assertNotNull("EditEquipmentDialogKt class must exist", clazz)
-        val method = clazz.declaredMethods.firstOrNull { it.name.startsWith("EditEquipmentDialog") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("EditEquipmentDialog composable must exist", method)
     }
 
     // REQ-SEN-030.4 / TST-SEN-030.4 (ATT-10036 AC #1): Shared chronological X domain aligns misaligned Front (days 0,10,20,30) and Rear (days 0,15)

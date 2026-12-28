@@ -427,7 +427,7 @@ class LegacyImportEngineCloudRecoveryTest {
         // Structured-concurrency cancellation propagation & staging cleanup
         val downloadStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         var observedCancellation = false
-        val recoveryJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch {
+        val recoveryJob = launch(Dispatchers.Default) {
             try {
                 LegacyImportEngine.executeBulkCloudRecovery(
                     context = mockContext,

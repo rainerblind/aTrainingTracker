@@ -632,10 +632,17 @@ class LauncherIconManagerTest {
             runCatching { manager.applyLauncherIcon(LauncherIconVariant.GOLD) }.onFailure { failure.compareAndSet(null, it) }
         }
         assertTrue("First thread should enter PM mutation", firstEntered.await(2, TimeUnit.SECONDS))
+        val secondStarted = CountDownLatch(1)
         val t2 = thread {
+            secondStarted.countDown()
             runCatching { manager.applyLauncherIcon(LauncherIconVariant.DIAMOND) }.onFailure { failure.compareAndSet(null, it) }
         }
-        Thread.sleep(50)
+        assertTrue("Second thread should start", secondStarted.await(2, TimeUnit.SECONDS))
+        val waitDeadline = System.currentTimeMillis() + 2_000L
+        while (t2.state == Thread.State.RUNNABLE && System.currentTimeMillis() < waitDeadline) {
+            Thread.yield()
+        }
+        assertTrue("Second thread should block on PM lock before deadline (state=${t2.state})", t2.state != Thread.State.RUNNABLE)
         releaseFirst.countDown()
         t1.join(3_000)
         t2.join(3_000)

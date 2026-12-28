@@ -44,15 +44,14 @@ import kotlin.math.sqrt
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.max
 
 /**
@@ -283,9 +282,20 @@ object ErtsPostWorkoutRecomputer {
         baseFileName: String? = null
     ): Pair<List<RawSampleRow>, List<ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan>> {
         val result = mutableListOf<RawSampleRow>()
-        var footPodPlans: List<ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan> = emptyList()
-        var usedSidecarRawBaro = false
         var hasExplicitDemColumn = false
+        var baroAltIdx = -1
+        var hasAttFused = false
+        var rawGnssCapture: ErtsFootPodOdometryHelper.RawGnssColumnsCapture? = null
+        var wheelCapture: ErtsFootPodOdometryHelper.WheelColumnsCapture? = null
+        var footPodCaptures: List<ErtsFootPodOdometryHelper.FootPodDeviceCapture> = emptyList()
+        val parsedWallTsList = mutableListOf<Long?>()
+        val timeTotalSecList = mutableListOf<Long?>()
+        val timeActiveSecList = mutableListOf<Long?>()
+        // Pre-resolve wheel/foot-pod metadata before opening WorkoutSamples.db cursor (REQ-STB-060.4.3)
+        val knownWheelNames = ErtsFootPodOdometryHelper.resolveKnownWheelDeviceNames(context)
+        val preResolvedFootPods = ErtsFootPodOdometryHelper.resolveFootPodDevicesForWorkout(
+            context, workoutId, sportType
+        )
         db.query(tableName, null, null, null, null, null, "${WorkoutSamplesDbHelper.C_ID} ASC").use { cursor ->
             val colNames = cursor.columnNames.toSet()
             val idIdx = cursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.C_ID)
@@ -306,7 +316,7 @@ object ErtsPostWorkoutRecomputer {
 
             // Look for raw 9-locale barometer altitude column for slew/median pre-filtering (REQ-FIL-027.5)
             val baroAltColName = colNames.firstOrNull { isBarometricAltitudeColumn(it) }
-            val baroAltIdx = if (baroAltColName != null) cursor.getColumnIndex(baroAltColName) else -1
+            baroAltIdx = if (baroAltColName != null) cursor.getColumnIndex(baroAltColName) else -1
 
             // Look for reference altitude (DEM / GPS altitude device column)
             val demColName = colNames.firstOrNull { it.contains("DEM", ignoreCase = true) || it.contains("Topografische", ignoreCase = true) }
@@ -316,17 +326,19 @@ object ErtsPostWorkoutRecomputer {
             val gpsAltColName = colNames.firstOrNull { it.startsWith("ALTITUDE (GPS", ignoreCase = true) }
             val gpsAltIdx = if (gpsAltColName != null) cursor.getColumnIndex(gpsAltColName) else -1
 
-            // Discover raw GNSS (GPS / Google Fused), wheel & BSportType.RUN foot-pod columns read-only
-            val hasAttFused = ErtsFootPodOdometryHelper.hasAttFusedColumns(colNames)
-            val rawGnssCapture = ErtsFootPodOdometryHelper.discoverRawGnssColumns(colNames, cursor)
-            val wheelCapture = ErtsFootPodOdometryHelper.discoverWheelColumns(context, colNames, cursor)
-            val footPodCaptures = ErtsFootPodOdometryHelper.discoverFootPodColumns(
-                context, workoutId, sportType, wheelCapture.isNotEmpty, colNames, cursor
+            // Discover raw GNSS, wheel & BSportType.RUN foot-pod columns without nested cross-DB reads
+            hasAttFused = ErtsFootPodOdometryHelper.hasAttFusedColumns(colNames)
+            val localRawGnss = ErtsFootPodOdometryHelper.discoverRawGnssColumns(colNames, cursor)
+            val localWheel = ErtsFootPodOdometryHelper.discoverWheelColumns(
+                context, colNames, cursor, knownWheelNames
             )
+            val localFootPods = ErtsFootPodOdometryHelper.discoverFootPodColumns(
+                context, workoutId, sportType, localWheel.isNotEmpty, colNames, cursor, preResolvedFootPods
+            )
+            rawGnssCapture = localRawGnss
+            wheelCapture = localWheel
+            footPodCaptures = localFootPods
 
-            val parsedWallTsList = mutableListOf<Long?>()
-            val timeTotalSecList = mutableListOf<Long?>()
-            val timeActiveSecList = mutableListOf<Long?>()
             while (cursor.moveToNext()) {
                 val rowId = cursor.getLong(idIdx)
                 val timeStr = cursor.getString(timeIdx)
@@ -337,7 +349,9 @@ object ErtsPostWorkoutRecomputer {
                 val timeActiveSec = if (timeActiveIdx >= 0 && !cursor.isNull(timeActiveIdx)) {
                     cursor.getLong(timeActiveIdx)
                 } else null
-                parsedWallTsList.add(parsedTs); timeTotalSecList.add(timeTotalSec); timeActiveSecList.add(timeActiveSec)
+                parsedWallTsList.add(parsedTs)
+                timeTotalSecList.add(timeTotalSec)
+                timeActiveSecList.add(timeActiveSec)
 
                 val lat = readFiniteDouble(cursor, latIdx)
                 val lon = readFiniteDouble(cursor, lonIdx)
@@ -360,9 +374,9 @@ object ErtsPostWorkoutRecomputer {
                     else -> null
                 }
 
-                rawGnssCapture.captureRow(cursor)
-                wheelCapture.captureRow(cursor)
-                footPodCaptures.forEach { it.captureRow(cursor) }
+                localRawGnss.captureRow(cursor)
+                localWheel.captureRow(cursor)
+                localFootPods.forEach { it.captureRow(cursor) }
 
                 result.add(
                     RawSampleRow(
@@ -375,30 +389,30 @@ object ErtsPostWorkoutRecomputer {
                     )
                 )
             }
-            // Prefer raw GNSS (GPS -> Google Fused) over ATT Fused / external-speed canonical cols (REQ-FIL-088.3)
-            rawGnssCapture.applyToRows(
-                result,
-                useRawPosition = hasAttFused,
-                useRawSpeed = hasAttFused || wheelCapture.isNotEmpty || footPodCaptures.isNotEmpty()
-            )
-            // Reconstruct beat-immune monotonic 1-Hz timestamps & pause boundaries BEFORE barometer/ERTS filtering
-            val timing = reconstructTimingWithPauses(parsedWallTsList, timeTotalSecList, timeActiveSecList)
-            val gnssSpds = DoubleArray(result.size) { result[it].speedMps ?: Double.NaN }
-            val wheelAgg = wheelCapture.aggregate(timing.timestampsMs, gnssSpds, timing.pauseGapMask)
-            val podPass1 = ErtsFootPodOdometryHelper.buildPass1FootPodAggregation(
-                context, workoutId, footPodCaptures, timing.timestampsMs, gnssSpds, timing.pauseGapMask
-            )
-            footPodPlans = podPass1.plans
-            val sidecarBaro = if (baroAltIdx < 0 && !baseFileName.isNullOrBlank()) {
-                PhoneRawBaroSidecarExtractor.extract1HzMedianBaroAltitude(context, baseFileName, timing.timestampsMs)
-            } else {
-                null
-            }
-            usedSidecarRawBaro = sidecarBaro != null
-            ErtsFootPodOdometryHelper.applyTimingAndExternalSensors(
-                result, timing, parsedWallTsList, wheelAgg, podPass1, sidecarBaro
-            )
         }
+        // Prefer raw GNSS (GPS -> Google Fused) over ATT Fused / external-speed canonical cols (REQ-FIL-088.3)
+        rawGnssCapture?.applyToRows(
+            result,
+            useRawPosition = hasAttFused,
+            useRawSpeed = hasAttFused || (wheelCapture?.isNotEmpty == true) || footPodCaptures.isNotEmpty()
+        )
+        // Reconstruct beat-immune monotonic 1-Hz timestamps & pause boundaries strictly after cursor close
+        val timing = reconstructTimingWithPauses(parsedWallTsList, timeTotalSecList, timeActiveSecList)
+        val gnssSpds = DoubleArray(result.size) { result[it].speedMps ?: Double.NaN }
+        val wheelAgg = wheelCapture?.aggregate(timing.timestampsMs, gnssSpds, timing.pauseGapMask)
+        val podPass1 = ErtsFootPodOdometryHelper.buildPass1FootPodAggregation(
+            context, workoutId, footPodCaptures, timing.timestampsMs, gnssSpds, timing.pauseGapMask
+        )
+        val footPodPlans = podPass1.plans
+        val sidecarBaro = if (baroAltIdx < 0 && !baseFileName.isNullOrBlank()) {
+            PhoneRawBaroSidecarExtractor.extract1HzMedianBaroAltitude(context, baseFileName, timing.timestampsMs)
+        } else {
+            null
+        }
+        val usedSidecarRawBaro = sidecarBaro != null
+        ErtsFootPodOdometryHelper.applyTimingAndExternalSensors(
+            result, timing, parsedWallTsList, wheelAgg, podPass1, sidecarBaro
+        )
         if (!hasExplicitDemColumn && result.isNotEmpty()) {
             val offlineRef = ErtsDemReferenceResolver.resolveOfflineDemAndKnownLocationReferences(
                 context, result.map { it.latitude }, result.map { it.longitude }, result.map { it.accuracyM }
@@ -1438,25 +1452,8 @@ object ErtsPostWorkoutRecomputer {
         return true
     }
 
-    internal fun parseTimestampMs(timeStr: String?): Long? {
-        if (timeStr.isNullOrBlank()) return null
-        val formats = listOf(
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd_HHmmss"
-        )
-        return formats.firstNotNullOfOrNull { pattern ->
-            try {
-                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                sdf.parse(timeStr)?.time
-            } catch (_: java.text.ParseException) {
-                null
-            }
-        }
-    }
+    internal fun parseTimestampMs(timeStr: String?): Long? =
+        HrvPostWorkoutRecomputer.parseTimestampMs(timeStr)
 
     internal data class RawSampleRow(
         val rowId: Long,

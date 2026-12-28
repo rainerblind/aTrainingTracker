@@ -356,14 +356,22 @@ object HrvPostWorkoutRecomputer {
                 if (trackPoints.isNotEmpty()) {
                     val durability = HrvDurabilityCalculator.calculateDurability(trackPoints)
                     if (durability.status == HrvDurabilityStatus.VALID) {
-                        durability.freshBaselineMean?.let {
-                            summariesDbManager.updateExtremaValue(workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_FRESH_BASELINE, it, null)
-                        }
-                        durability.lateMean?.let {
-                            summariesDbManager.updateExtremaValue(workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_LATE_MEAN, it, null)
-                        }
-                        durability.durabilityDriftPct?.let {
-                            summariesDbManager.updateExtremaValue(workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_DRIFT_PCT, it, null)
+                        summariesDbManager.database.inTransaction { db ->
+                            durability.freshBaselineMean?.let {
+                                summariesDbManager.updateExtremaValue(
+                                    db, workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_FRESH_BASELINE, it, null
+                                )
+                            }
+                            durability.lateMean?.let {
+                                summariesDbManager.updateExtremaValue(
+                                    db, workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_LATE_MEAN, it, null
+                                )
+                            }
+                            durability.durabilityDriftPct?.let {
+                                summariesDbManager.updateExtremaValue(
+                                    db, workoutId, SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_DRIFT_PCT, it, null
+                                )
+                            }
                         }
                     }
                 }

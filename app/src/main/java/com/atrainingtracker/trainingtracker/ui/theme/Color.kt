@@ -422,8 +422,9 @@ object TTColor {
     val LocationBadgeOtherContainer = Color(0xFFFFE0B2)
     val LocationBadgeOtherContent = Color(0xFFE65100)
 
-    // Cloud & Connectivity Status (REQ-UI-381)
+    // Cloud & Connectivity Status (REQ-UI-381, REQ-SET-158.3)
     val DropboxBlue = Color(0xFF0061FE)
+    val DropboxOnBlue = Color(0xFFFFFFFF)
     val ConnectionConnected = Color(0xFF2E7D32)
 
     // Cockpit Gauges, Controls & Sensor Borders (REQ-UI-381, REQ-UI-2810.4)

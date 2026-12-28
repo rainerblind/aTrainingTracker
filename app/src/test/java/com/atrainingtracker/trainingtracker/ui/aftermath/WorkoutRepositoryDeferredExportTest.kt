@@ -47,6 +47,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -70,6 +71,7 @@ class WorkoutRepositoryDeferredExportTest {
     private lateinit var mockApp: Application
     private lateinit var mockSummariesManager: WorkoutSummariesDatabaseManager
     private lateinit var mockClusterEngine: WorkoutClusterEngine
+    private lateinit var testDispatcher: TestDispatcher
     private lateinit var repository: WorkoutRepository
 
     @Before
@@ -112,9 +114,12 @@ class WorkoutRepositoryDeferredExportTest {
         mockkConstructor(ExportManager::class)
         every { anyConstructed<ExportManager>().exportWorkout(any()) } just Runs
 
-        val ctor = WorkoutRepository::class.java.getDeclaredConstructor(Application::class.java)
-        ctor.isAccessible = true
-        repository = ctor.newInstance(mockApp)
+        testDispatcher = StandardTestDispatcher()
+        repository = WorkoutRepository(
+            context = mockApp,
+            ioDispatcher = testDispatcher,
+            defaultDispatcher = testDispatcher
+        )
     }
 
     @After
@@ -142,7 +147,7 @@ class WorkoutRepositoryDeferredExportTest {
         startTimeS = 1763661600L,
         formattedDate = "20.11.2026",
         formattedTime = "18:00",
-        localDateTime = LocalDateTime.now(),
+        localDateTime = LocalDateTime.of(2026, 11, 20, 18, 0),
         equipmentName = "Pegasus",
         equipmentId = 3L,
         commute = false,
@@ -177,9 +182,9 @@ class WorkoutRepositoryDeferredExportTest {
     }
 
     @Test
-    fun testSaveWorkout_whenPostProcessingActive_persistsMetadataAndRpeFeelWhileDeferringExport_tstTrk091_2() = runTest {
+    fun testSaveWorkout_whenPostProcessingActive_persistsMetadataAndRpeFeelWhileDeferringExport_tstTrk091_2() = runTest(testDispatcher) {
         val blocker = CompletableDeferred<Unit>()
-        WorkoutPostProcessingCoordinator.dispatcher = StandardTestDispatcher(testScheduler)
+        WorkoutPostProcessingCoordinator.dispatcher = testDispatcher
         WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
             override fun startForegroundHost(context: android.content.Context): Boolean = true
             override fun stopForegroundHost(context: android.content.Context) {}
@@ -212,7 +217,7 @@ class WorkoutRepositoryDeferredExportTest {
         every { mockSummariesManager.updateWorkoutData(edited) } just Runs
 
         repository.saveWorkout(edited)
-        Thread.sleep(200)
+        advanceUntilIdle()
 
         verify(exactly = 1) { mockSummariesManager.updateWorkoutData(edited) }
         verify(exactly = 0) { anyConstructed<ExportManager>().exportWorkout(any()) }
@@ -227,20 +232,20 @@ class WorkoutRepositoryDeferredExportTest {
     }
 
     @Test
-    fun testSaveWorkout_whenPostProcessingInactive_triggersExportImmediately_tstTrk091_2() {
+    fun testSaveWorkout_whenPostProcessingInactive_triggersExportImmediately_tstTrk091_2() = runTest(testDispatcher) {
         val initial = sampleWorkout(id = 2415L, name = "After Finish", rpe = 6, feel = 4)
         seedAllWorkouts(initial)
         every { mockSummariesManager.updateWorkoutData(initial) } just Runs
 
         repository.saveWorkout(initial)
-        Thread.sleep(200)
+        advanceUntilIdle()
 
         verify(exactly = 1) { mockSummariesManager.updateWorkoutData(initial) }
         verify(exactly = 1) { anyConstructed<ExportManager>().exportWorkout(initial) }
     }
 
     @Test
-    fun testLoadFreshWorkoutForExport_readsDirectSqliteCursorAndClosesCleanly_tstTrk091_2() = runTest {
+    fun testLoadFreshWorkoutForExport_readsDirectSqliteCursorAndClosesCleanly_tstTrk091_2() = runTest(testDispatcher) {
         val mockCursor = mockk<Cursor>(relaxed = true)
         val expected = sampleWorkout(id = 2414L, name = "Fresh From DB", rpe = 7, feel = 4)
         mockkConstructor(WorkoutDataMapper::class)
@@ -257,12 +262,12 @@ class WorkoutRepositoryDeferredExportTest {
     }
 
     @Test
-    fun testSaveWorkout_deferredExportPreservesSyncToHealthConnectTrueAndFalseOverrides_tstTrk091_2() = runTest {
+    fun testSaveWorkout_deferredExportPreservesSyncToHealthConnectTrueAndFalseOverrides_tstTrk091_2() = runTest(testDispatcher) {
         val gate1 = CompletableDeferred<Unit>()
         val gate2 = CompletableDeferred<Unit>()
         val deferredExports = mutableMapOf<Long, WorkoutData>()
 
-        WorkoutPostProcessingCoordinator.dispatcher = StandardTestDispatcher(testScheduler)
+        WorkoutPostProcessingCoordinator.dispatcher = testDispatcher
         WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
             override fun startForegroundHost(context: android.content.Context): Boolean = true
             override fun stopForegroundHost(context: android.content.Context) {}
@@ -305,7 +310,7 @@ class WorkoutRepositoryDeferredExportTest {
 
         repository.saveWorkout(wTrue)
         repository.saveWorkout(wFalse)
-        Thread.sleep(200)
+        advanceUntilIdle()
 
         verify(exactly = 0) { anyConstructed<ExportManager>().exportWorkout(any()) }
 

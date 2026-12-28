@@ -382,9 +382,10 @@ class BANALServiceRepositoryResilienceTest {
 
         // Release stale IO and wait for background IO job completion
         releaseIo.countDown()
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (backgroundIoJobsSet(repo).any { it.isActive } && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10)
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(5_000L) {
+                backgroundIoJobsSet(repo).forEach { it.join() }
+            }
         }
 
         assertTrue("Stale rehydration must NOT resurrect cleared track", repo.currentTrack.value.isEmpty())
@@ -558,6 +559,7 @@ class BANALServiceRepositoryResilienceTest {
     @Test
     @Tst("TST-STB-045.3")
     fun refreshWheelPositionsCache_generationFenceRejectsStaleIoAndNeverExposesEmptyWindow() {
+        val initDone = CountDownLatch(1)
         val slowEntered = CountDownLatch(1)
         val releaseSlow = CountDownLatch(1)
         val callIndex = AtomicInteger(0)
@@ -568,7 +570,10 @@ class BANALServiceRepositoryResilienceTest {
         val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
         every { mockEqRepo.equipmentList } answers {
             val idx = callIndex.incrementAndGet()
-            if (idx == 2) {
+            if (idx == 1) {
+                initDone.countDown()
+                listOf(bike20)
+            } else if (idx == 2) {
                 // Slow refresh #1 (idx == 1 is init() refresh)
                 slowEntered.countDown()
                 releaseSlow.await(5, TimeUnit.SECONDS)
@@ -585,8 +590,7 @@ class BANALServiceRepositoryResilienceTest {
 
         val repo = BANALServiceRepository.getInstance(mockContext)
         // Wait for init refresh to settle
-        val initDeadline = System.currentTimeMillis() + 3_000L
-        while (callIndex.get() < 1 && System.currentTimeMillis() < initDeadline) Thread.sleep(10)
+        assertTrue("Init refresh must run", initDone.await(3, TimeUnit.SECONDS))
 
         // Seed wheel position and verify concurrent reader never sees empty map during swaps
         repo.setCachedWheelPosition(202L, WheelPosition.REAR, 20L)
@@ -610,9 +614,10 @@ class BANALServiceRepositoryResilienceTest {
 
         // Release slow refresh #1 — stale generation MUST NOT overwrite seeded 303L / bike 30L
         releaseSlow.countDown()
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (backgroundIoJobsSet(repo).any { it.isActive } && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10)
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(5_000L) {
+                backgroundIoJobsSet(repo).forEach { it.join() }
+            }
         }
         stopReader.set(true)
         readerThread.join(2_000L)
@@ -661,9 +666,10 @@ class BANALServiceRepositoryResilienceTest {
 
         // Release slow IO — stale 42L MUST NOT overwrite 7L
         releaseIo.countDown()
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (backgroundIoJobsSet(repo).any { it.isActive } && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10)
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(5_000L) {
+                backgroundIoJobsSet(repo).forEach { it.join() }
+            }
         }
         assertEquals("Stale IO must not overwrite synchronous user-locked sport type", 7L, repo.activeSportTypeId.value)
     }
@@ -700,9 +706,10 @@ class BANALServiceRepositoryResilienceTest {
         assertNull(repo.explicitUserSportTypeId.value)
 
         invokeRefreshActiveSportTypeId(repo, binder, force = true)
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (repo.activeSportTypeId.value != 5L && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10)
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeout(5_000L) {
+                backgroundIoJobsSet(repo).forEach { it.join() }
+            }
         }
         assertEquals(5L, repo.activeSportTypeId.value)
 
@@ -715,6 +722,7 @@ class BANALServiceRepositoryResilienceTest {
     @Test
     @Tst("TST-STB-045.3")
     fun refreshWheelPositionsCache_andRefreshActiveSportTypeId_rethrowCancellationException() {
+        val initWheelDone = CountDownLatch(1)
         val wheelEntered = CountDownLatch(1)
         val wheelRelease = CountDownLatch(1)
         val wheelCall = AtomicInteger(0)
@@ -725,13 +733,13 @@ class BANALServiceRepositoryResilienceTest {
                 wheelRelease.await(5, TimeUnit.SECONDS)
                 throw CancellationException("Wheel refresh cancelled")
             }
+            initWheelDone.countDown()
             emptyList()
         }
         EquipmentRepository.resetForTesting(mockEqRepo)
 
         val repo = BANALServiceRepository.getInstance(mockContext)
-        val initDeadline = System.currentTimeMillis() + 3_000L
-        while (wheelCall.get() < 1 && System.currentTimeMillis() < initDeadline) Thread.sleep(10)
+        assertTrue("Init wheel call must complete", initWheelDone.await(3, TimeUnit.SECONDS))
 
         val wheelCancelled = AtomicBoolean(false)
         val wheelDone = CountDownLatch(1)

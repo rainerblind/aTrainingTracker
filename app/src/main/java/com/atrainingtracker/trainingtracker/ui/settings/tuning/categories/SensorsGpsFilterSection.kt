@@ -24,11 +24,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
@@ -37,7 +39,6 @@ import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuning
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -68,15 +69,23 @@ fun SensorsGpsFilterSection(
     onCarDrivingReminderAudioChange: (Boolean) -> Unit = {}
 ) {
     val currentLocale = AppLanguageSettingsHelper.resolvePrimaryLocale(LocalConfiguration.current)
+    val distanceFormatter = remember { DistanceFormatter() }
+    val speedFormatter = remember { SpeedFormatter() }
+    val speedUnitBasic = stringResource(R.string.units_speed_basic)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         TuningSliderItem(
             title = stringResource(R.string.tuning_gps_accuracy_title),
-            valueText = "${gpsAccuracy.roundToInt()} m",
+            valueText = distanceFormatter.format_with_units(gpsAccuracy.roundToInt().toDouble()),
             helperText = stringResource(R.string.tuning_gps_accuracy_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "200 m"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                distanceFormatter.format_with_units(
+                    TuningPreferencesDefaults.GPS_ACCURACY_THRESHOLD_M.roundToInt().toDouble()
+                )
+            ),
             value = gpsAccuracy,
             onValueChange = onGpsAccuracyChange,
             valueRange = TuningPreferencesDefaults.MIN_GPS_ACCURACY_M..TuningPreferencesDefaults.MAX_GPS_ACCURACY_M,
@@ -85,9 +94,15 @@ fun SensorsGpsFilterSection(
 
         TuningSliderItem(
             title = stringResource(R.string.tuning_altitude_window_title),
-            valueText = "$altitudeWindowSec s",
+            valueText = stringResource(R.string.tuning_seconds_value_format, altitudeWindowSec),
             helperText = stringResource(R.string.tuning_altitude_window_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "21 s"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                stringResource(
+                    R.string.tuning_seconds_value_format,
+                    TuningPreferencesDefaults.ALTITUDE_FILTER_WINDOW_SEC
+                )
+            ),
             value = altitudeWindowSec.toFloat(),
             onValueChange = { onAltitudeWindowChange(it.roundToInt()) },
             valueRange = TuningPreferencesDefaults.MIN_ALTITUDE_WINDOW_SEC.toFloat()..TuningPreferencesDefaults.MAX_ALTITUDE_WINDOW_SEC.toFloat(),
@@ -98,12 +113,22 @@ fun SensorsGpsFilterSection(
             title = stringResource(R.string.tuning_slope_min_speed_title),
             valueText = String.format(
                 currentLocale,
-                "%.1f m/s (%s)",
+                "%.1f %s (%s)",
                 slopeMinSpeed,
-                SpeedFormatter().format_with_units(slopeMinSpeed.toDouble())
+                speedUnitBasic,
+                speedFormatter.format_with_units(slopeMinSpeed.toDouble())
             ),
             helperText = stringResource(R.string.tuning_slope_min_speed_desc),
-            defaultText = stringResource(R.string.tuning_default_format, "0.5 m/s"),
+            defaultText = stringResource(
+                R.string.tuning_default_format,
+                String.format(
+                    currentLocale,
+                    "%.1f %s (%s)",
+                    TuningPreferencesDefaults.SLOPE_MIN_SPEED_MPS,
+                    speedUnitBasic,
+                    speedFormatter.format_with_units(TuningPreferencesDefaults.SLOPE_MIN_SPEED_MPS.toDouble())
+                )
+            ),
             value = slopeMinSpeed,
             onValueChange = onSlopeMinSpeedChange,
             valueRange = TuningPreferencesDefaults.MIN_SLOPE_SPEED_MPS..TuningPreferencesDefaults.MAX_SLOPE_SPEED_MPS,
@@ -122,7 +147,7 @@ fun SensorsGpsFilterSection(
         // HRV RR-interval signal quality / artifact gate threshold (REQ-TRK-061.2, REQ-SET-113.1, ATT-8117)
         TuningSliderItem(
             title = stringResource(R.string.tuning_hrv_artifact_gate_title),
-            valueText = String.format(Locale.US, "%.1f%%", hrvArtifactGateThresholdPercent),
+            valueText = String.format(currentLocale, "%.1f%%", hrvArtifactGateThresholdPercent),
             helperText = stringResource(R.string.tuning_hrv_artifact_gate_desc),
             defaultText = stringResource(
                 R.string.tuning_hrv_artifact_gate_default,

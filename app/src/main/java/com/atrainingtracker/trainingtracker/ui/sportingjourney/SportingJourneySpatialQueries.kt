@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.repositories.runRecoverableSql
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 
 private const val SPATIAL_METERS_PER_KM = 1000.0

@@ -302,16 +302,40 @@ fun WorkoutMasksAndCardsSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    val isTableSelected = workoutCardPrefs.lapDisplayMode == LapDisplayMode.TABLE_ONLY
+                    val isVisualizerSelected = workoutCardPrefs.lapDisplayMode == LapDisplayMode.VISUALIZER_ONLY
                     SegmentedButton(
-                        selected = workoutCardPrefs.lapDisplayMode == LapDisplayMode.TABLE_ONLY,
+                        selected = isTableSelected,
                         onClick = { onWorkoutCardPrefsChange(workoutCardPrefs.copy(lapDisplayMode = LapDisplayMode.TABLE_ONLY)) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) { Text(stringResource(R.string.settings_lap_display_mode_table)) }
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        icon = {},
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_lap_display_mode_table),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isTableSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     SegmentedButton(
-                        selected = workoutCardPrefs.lapDisplayMode == LapDisplayMode.VISUALIZER_ONLY,
+                        selected = isVisualizerSelected,
                         onClick = { onWorkoutCardPrefsChange(workoutCardPrefs.copy(lapDisplayMode = LapDisplayMode.VISUALIZER_ONLY)) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) { Text(stringResource(R.string.settings_lap_display_mode_visualizer)) }
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        icon = {},
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_lap_display_mode_visualizer),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isVisualizerSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
