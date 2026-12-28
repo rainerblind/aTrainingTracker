@@ -92,8 +92,14 @@ internal object ErtsFootPodOdometryHelper {
             return WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(ts, series, gnss, pause)
         }
     }
-    internal fun discoverWheelColumns(context: Context, colNames: Set<String>, cursor: Cursor): WheelColumnsCapture {
-        val known = resolveKnownWheelDeviceNames(context); val prefix = "${SensorType.SPEED_mps.name} ("
+    internal fun discoverWheelColumns(
+        context: Context,
+        colNames: Set<String>,
+        cursor: Cursor,
+        preResolvedKnownWheelNames: Set<String>? = null
+    ): WheelColumnsCapture {
+        val known = preResolvedKnownWheelNames ?: resolveKnownWheelDeviceNames(context)
+        val prefix = "${SensorType.SPEED_mps.name} ("
         val pairs = colNames.filter { isWheelSpeedColumn(it, known) }.map { spdCol ->
             val suf = spdCol.substring(prefix.length)
             val dCol = colNames.firstOrNull { it.equals("${SensorType.DISTANCE_m.name} ($suf", ignoreCase = true) }
@@ -135,14 +141,29 @@ internal object ErtsFootPodOdometryHelper {
         val aggregatedDistancesM: DoubleArray?
     )
 
+    internal fun resolveFootPodDevicesForWorkout(
+        context: Context,
+        workoutId: Long,
+        sportType: BSportType
+    ): List<Pair<Long, String>> {
+        if (sportType != BSportType.RUN) return emptyList()
+        val appContext = context.applicationContext ?: context
+        val devicesDb = DevicesDatabaseManager.getInstance(appContext)
+        return resolveFootPodDevices(appContext, devicesDb, workoutId)
+    }
+
     internal fun discoverFootPodColumns(
-        context: Context, workoutId: Long, sportType: BSportType,
-        hasWheelColumns: Boolean, colNames: Set<String>, cursor: Cursor
+        context: Context,
+        workoutId: Long,
+        sportType: BSportType,
+        hasWheelColumns: Boolean,
+        colNames: Set<String>,
+        cursor: Cursor,
+        preResolvedFootPodDevices: List<Pair<Long, String>>? = null
     ): List<FootPodDeviceCapture> {
         if (sportType != BSportType.RUN || hasWheelColumns) return emptyList()
-        val appContext = context.applicationContext
-        val devicesDb = DevicesDatabaseManager.getInstance(appContext)
-        return resolveFootPodDevices(appContext, devicesDb, workoutId).mapNotNull { (deviceId, devName) ->
+        val devices = preResolvedFootPodDevices ?: resolveFootPodDevicesForWorkout(context, workoutId, sportType)
+        return devices.mapNotNull { (deviceId, devName) ->
             matchFootPodCapture(deviceId, devName, colNames, cursor)
         }
     }

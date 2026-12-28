@@ -24,6 +24,7 @@ import android.database.Cursor;
 import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
 import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.location.Location;
 import android.provider.BaseColumns;
@@ -919,6 +920,12 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
             super(context, DB_NAME, null, DB_VERSION);
         }
 
+        @Override
+        public void onConfigure(@NonNull SQLiteDatabase db) {
+            super.onConfigure(db);
+            SqliteConnectionConfig.configureConnection(db);
+        }
+
         // Called only once, first time the DB is created
         @Override
         public void onCreate(@NonNull SQLiteDatabase db) {
@@ -967,6 +974,11 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
             if (oldVersion < 6) {
                 addColumn(db, IS_HOME, "integer default 0");
             }
+        }
+
+        @Override
+        public void onDowngrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
+            SqliteConnectionConfig.throwUnsupportedDowngrade(DB_NAME, oldVersion, newVersion);
         }
     }
 

@@ -1212,30 +1212,47 @@ class RoutesDatabaseManager private constructor(context: Context) {
         }
 
         private fun migrateRouteBounds(db: SQLiteDatabase) {
-            Log.i(TAG, "Populating spatial bounds for routes...")
-            db.query(RouteContract.TABLE_ROUTES, arrayOf(RouteContract.COLUMN_ID), null, null, null, null, null).use { cursor ->
+            Log.i(TAG, "Populating spatial bounds for routes via single-pass SQL aggregate...")
+            val sql = "SELECT p.${RouteContract.COLUMN_ROUTE_ID_FK} AS route_id, " +
+                "MIN(p.${RouteContract.COLUMN_LAT}) AS min_lat, MIN(p.${RouteContract.COLUMN_LNG}) AS min_lng, " +
+                "MAX(p.${RouteContract.COLUMN_LAT}) AS max_lat, MAX(p.${RouteContract.COLUMN_LNG}) AS max_lng " +
+                "FROM ${RouteContract.TABLE_ROUTE_POINTS} p " +
+                "INNER JOIN ${RouteContract.TABLE_ROUTES} r " +
+                "ON r.${RouteContract.COLUMN_ID} = p.${RouteContract.COLUMN_ROUTE_ID_FK} " +
+                "WHERE r.${RouteContract.COLUMN_BOUND_MIN_LAT} IS NULL " +
+                "AND p.${RouteContract.COLUMN_LAT} IS NOT NULL AND p.${RouteContract.COLUMN_LNG} IS NOT NULL " +
+                "GROUP BY p.${RouteContract.COLUMN_ROUTE_ID_FK}"
+            val boundsByRoute = mutableListOf<Pair<Long, StreamSummaryCalculator.GeoBounds>>()
+            db.rawQuery(sql, null).use { cursor ->
+                val routeIdIdx = cursor.getColumnIndexOrThrow("route_id")
+                val minLatIdx = cursor.getColumnIndexOrThrow("min_lat")
+                val minLngIdx = cursor.getColumnIndexOrThrow("min_lng")
+                val maxLatIdx = cursor.getColumnIndexOrThrow("max_lat")
+                val maxLngIdx = cursor.getColumnIndexOrThrow("max_lng")
                 while (cursor.moveToNext()) {
-                    val routeId = cursor.getLong(0)
-                    val points = db.query(
-                        RouteContract.TABLE_ROUTE_POINTS,
-                        arrayOf(RouteContract.COLUMN_LAT, RouteContract.COLUMN_LNG),
-                        "${RouteContract.COLUMN_ROUTE_ID_FK} = ?",
-                        arrayOf(routeId.toString()), null, null, null
-                    ).mapRows { pointCursor ->
-                        LatLng(pointCursor.getDouble(0), pointCursor.getDouble(1))
-                    }
-
-                    val bounds = StreamSummaryCalculator.computeBounds(points)
-                    if (bounds != null) {
-                        val cv = ContentValues().apply {
-                            put(RouteContract.COLUMN_BOUND_MIN_LAT, bounds.minLat)
-                            put(RouteContract.COLUMN_BOUND_MIN_LNG, bounds.minLng)
-                            put(RouteContract.COLUMN_BOUND_MAX_LAT, bounds.maxLat)
-                            put(RouteContract.COLUMN_BOUND_MAX_LNG, bounds.maxLng)
-                        }
-                        db.update(RouteContract.TABLE_ROUTES, cv, "${RouteContract.COLUMN_ID} = ?", arrayOf(routeId.toString()))
-                    }
+                    boundsByRoute.add(
+                        cursor.getLong(routeIdIdx) to StreamSummaryCalculator.GeoBounds(
+                            minLat = cursor.getDouble(minLatIdx),
+                            minLng = cursor.getDouble(minLngIdx),
+                            maxLat = cursor.getDouble(maxLatIdx),
+                            maxLng = cursor.getDouble(maxLngIdx)
+                        )
+                    )
                 }
+            }
+            val cv = ContentValues()
+            for ((routeId, bounds) in boundsByRoute) {
+                cv.clear()
+                cv.put(RouteContract.COLUMN_BOUND_MIN_LAT, bounds.minLat)
+                cv.put(RouteContract.COLUMN_BOUND_MIN_LNG, bounds.minLng)
+                cv.put(RouteContract.COLUMN_BOUND_MAX_LAT, bounds.maxLat)
+                cv.put(RouteContract.COLUMN_BOUND_MAX_LNG, bounds.maxLng)
+                db.update(
+                    RouteContract.TABLE_ROUTES,
+                    cv,
+                    "${RouteContract.COLUMN_ID} = ?",
+                    arrayOf(routeId.toString())
+                )
             }
         }
     }

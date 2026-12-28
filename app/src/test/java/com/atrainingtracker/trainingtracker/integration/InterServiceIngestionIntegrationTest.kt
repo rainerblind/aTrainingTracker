@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.integration
 
+import android.app.Application
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
@@ -35,6 +36,7 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
@@ -75,7 +77,7 @@ import java.util.concurrent.TimeUnit
  * 4. Multi-source sensor priority arbitration via real MySensorManager and BANALServiceComm.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class InterServiceIngestionIntegrationTest {
 
     private class TestableTrackerService : TrackerService() {
@@ -144,6 +146,9 @@ class InterServiceIngestionIntegrationTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        LapsDatabaseManager.resetForTesting(null)
         context.deleteDatabase("WorkoutSummaries.db")
         context.deleteDatabase("WorkoutSamples.db")
         context.deleteDatabase("Laps.db")
@@ -217,6 +222,9 @@ class InterServiceIngestionIntegrationTest {
         realSensorManager.shutDown()
         unmockkAll()
         WorkoutRepository.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        LapsDatabaseManager.resetForTesting(null)
         context.deleteDatabase("WorkoutSummaries.db")
         context.deleteDatabase("WorkoutSamples.db")
         context.deleteDatabase("Laps.db")

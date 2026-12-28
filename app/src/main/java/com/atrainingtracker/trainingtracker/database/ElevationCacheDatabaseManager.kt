@@ -447,59 +447,58 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
      * Upgrades matching SEGMENT_SEED entries to ROUTE_SEED and inserts new points with CONFLICT_IGNORE,
      * guaranteeing authoritative DEM_CACHE entries are never overwritten.
      */
-    @Synchronized
     fun seedFromRoutes(routesDatabaseManager: RoutesDatabaseManager): Int {
         purgeCorruptZeroSeeds()
         val dbRoutes = routesDatabaseManager.getDatabase()
         val now = System.currentTimeMillis()
         var processedCount = 0
 
-        val cursor = dbRoutes.query(
-            "route_points",
-            arrayOf(
-                RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK,
-                "lat",
-                "lng",
-                "elevation"
-            ),
-            "lat IS NOT NULL AND lng IS NOT NULL AND elevation IS NOT NULL",
-            null,
-            null,
-            null,
-            "${RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK} ASC"
-        )
+        val routeIds = ArrayList<Long>()
+        dbRoutes.rawQuery(
+            "SELECT DISTINCT ${RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK} " +
+                "FROM route_points WHERE lat IS NOT NULL AND lng IS NOT NULL AND elevation IS NOT NULL " +
+                "ORDER BY ${RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK} ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                routeIds.add(c.getLong(0))
+            }
+        }
 
-        cursor.use { c ->
-            val routeIdIdx = c.getColumnIndexOrThrow(RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK)
+        for (routeId in routeIds) {
+            val routePoints = loadRouteSeedPointsForRoute(dbRoutes, routeId, now)
+            if (routePoints.isNotEmpty()) {
+                processedCount += flushRouteSeedPointsInChunks(routePoints)
+            }
+        }
+        return processedCount
+    }
+
+    private fun loadRouteSeedPointsForRoute(
+        dbRoutes: SQLiteDatabase,
+        routeId: Long,
+        now: Long
+    ): List<ElevationCacheItem> {
+        val routePoints = ArrayList<ElevationCacheItem>()
+        dbRoutes.query(
+            "route_points",
+            arrayOf("lat", "lng", "elevation"),
+            "${RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK} = ? " +
+                "AND lat IS NOT NULL AND lng IS NOT NULL AND elevation IS NOT NULL",
+            arrayOf(routeId.toString()),
+            null,
+            null,
+            null
+        ).use { c ->
             val latIdx = c.getColumnIndexOrThrow("lat")
             val lngIdx = c.getColumnIndexOrThrow("lng")
             val elevIdx = c.getColumnIndexOrThrow("elevation")
-
-            var currentRouteId: Long? = null
-            var currentHasNonZero = false
-            val currentRoutePoints = mutableListOf<ElevationCacheItem>()
-
-            fun flushCurrentRoute() {
-                if (currentHasNonZero && currentRoutePoints.isNotEmpty()) {
-                    processedCount += flushRouteSeedPointsInChunks(currentRoutePoints)
-                }
-                currentRoutePoints.clear()
-                currentHasNonZero = false
-            }
-
             while (c.moveToNext()) {
-                val routeId = c.getLong(routeIdIdx)
-                if (currentRouteId != null && routeId != currentRouteId) {
-                    flushCurrentRoute()
-                }
-                currentRouteId = routeId
-
                 val lat = c.getDouble(latIdx)
                 val lng = c.getDouble(lngIdx)
                 val elev = c.getDouble(elevIdx)
                 if (isValidLatLon(lat, lng) && elev.isFinite() && Math.abs(elev) >= 1e-4) {
-                    currentHasNonZero = true
-                    currentRoutePoints.add(
+                    routePoints.add(
                         ElevationCacheItem(
                             latE5 = toE5(lat),
                             lonE5 = toE5(lng),
@@ -510,9 +509,8 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
                     )
                 }
             }
-            flushCurrentRoute()
         }
-        return processedCount
+        return routePoints
     }
 
     private fun flushRouteSeedPointsInChunks(points: List<ElevationCacheItem>): Int {
@@ -603,21 +601,25 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         )
     }
 
-    @Synchronized
     fun seedFromSegments(segmentsRepository: SegmentsRepository? = null): Int {
+        if (segmentsRepository == null) return 0
+        purgeCorruptZeroSeeds()
+        val now = System.currentTimeMillis()
+        val collected = ArrayList<ElevationCacheItem>()
+        segmentsRepository.forEachSegmentElevationPoint { lat, lng, elev ->
+            val item = buildSegmentSeedItemOrNull(lat, lng, elev, now) ?: return@forEachSegmentElevationPoint
+            collected.add(item)
+        }
         var insertedCount = 0
-        if (segmentsRepository != null) {
-            purgeCorruptZeroSeeds()
-            val now = System.currentTimeMillis()
-            val batch = ArrayList<ElevationCacheItem>(SEED_BATCH_SIZE)
-            segmentsRepository.forEachSegmentElevationPoint { lat, lng, elev ->
-                val item = buildSegmentSeedItemOrNull(lat, lng, elev, now) ?: return@forEachSegmentElevationPoint
-                batch.add(item)
-                if (batch.size >= SEED_BATCH_SIZE) {
-                    insertedCount += flushSegmentSeedBatch(batch)
-                }
+        var offset = 0
+        while (offset < collected.size) {
+            val end = minOf(offset + SEED_BATCH_SIZE, collected.size)
+            val chunk = ArrayList<ElevationCacheItem>(end - offset)
+            for (i in offset until end) {
+                chunk.add(collected[i])
             }
-            insertedCount += flushSegmentSeedBatch(batch)
+            insertedCount += flushSegmentSeedBatch(chunk)
+            offset = end
         }
         return insertedCount
     }

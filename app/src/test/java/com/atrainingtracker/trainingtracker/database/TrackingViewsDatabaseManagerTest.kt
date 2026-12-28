@@ -1089,7 +1089,10 @@ class TrackingViewsDatabaseManagerTest {
 
         val result = manager.moveTabView(999L, true)
         assertEquals(-1, result)
-        verify(exactly = 0) { mockDb.beginTransaction() }
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 0) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
+        verify(exactly = 0) { mockDb.update(any(), any(), any(), any()) }
     }
 
     @Test
@@ -1129,7 +1132,10 @@ class TrackingViewsDatabaseManagerTest {
 
         val result = manager.moveTabView(10L, true)
         assertEquals(0, result)
-        verify(exactly = 0) { mockDb.beginTransaction() }
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 0) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
+        verify(exactly = 0) { mockDb.update(any(), any(), any(), any()) }
     }
 
     @Test

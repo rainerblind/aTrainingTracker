@@ -48,6 +48,7 @@ abstract class BaseDatabaseManager<H : SQLiteOpenHelper> protected constructor(
 
     init {
         OpenDatabaseTracker.register(this)
+        SqliteConnectionConfig.enableWalIfFileBacked(mDbHelper)
     }
 
     /**
@@ -75,6 +76,7 @@ abstract class BaseDatabaseManager<H : SQLiteOpenHelper> protected constructor(
                     helper.close()
                 }
                 db = helper.writableDatabase
+                SqliteConnectionConfig.configureConnection(db)
                 mDatabase = db
                 OpenDatabaseTracker.register(this)
                 return db!!

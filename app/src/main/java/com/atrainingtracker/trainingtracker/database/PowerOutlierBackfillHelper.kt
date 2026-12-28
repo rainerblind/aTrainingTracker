@@ -179,11 +179,24 @@ object PowerOutlierBackfillHelper {
         samplesDb: SQLiteDatabase?,
         onOutliersExcluded: ((List<Long>) -> Unit)? = null
     ): List<Long> {
-        val result = runOutlierScan(summariesDb, samplesDb)
-        if (result.excludedWorkoutIds.isNotEmpty()) {
-            onOutliersExcluded?.invoke(result.excludedWorkoutIds)
+        val acquired = synchronized(lock) {
+            if (isRunning) {
+                false
+            } else {
+                isRunning = true
+                true
+            }
         }
-        return result.excludedWorkoutIds
+        if (!acquired) return emptyList()
+        return try {
+            val result = runOutlierScan({ summariesDb }, { samplesDb })
+            if (result.excludedWorkoutIds.isNotEmpty()) {
+                onOutliersExcluded?.invoke(result.excludedWorkoutIds)
+            }
+            result.excludedWorkoutIds
+        } finally {
+            synchronized(lock) { isRunning = false }
+        }
     }
 
     private fun executeGuardedBackfill(
@@ -220,33 +233,47 @@ object PowerOutlierBackfillHelper {
         doneFile: File?,
         restoreFile: File?
     ): Pair<List<Long>, Boolean> {
-        val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext).database
-        val samplesDb = WorkoutSamplesDatabaseManager.getInstance(appContext).database
+        val summariesProvider: () -> SQLiteDatabase = {
+            WorkoutSummariesDatabaseManager.getInstance(appContext).database
+        }
+        val samplesProvider: () -> SQLiteDatabase? = {
+            WorkoutSamplesDatabaseManager.getInstance(appContext).database
+        }
         val allExcluded = ArrayList<Long>()
         var released = false
         var keepScanning = true
         while (keepScanning) {
             val scanGen = synchronized(lock) { requestGeneration }
-            val result = runOutlierScan(summariesDb, samplesDb)
+            val result = runOutlierScan(summariesProvider, samplesProvider)
             allExcluded.addAll(result.excludedWorkoutIds)
             if (!result.completedCleanly) {
                 keepScanning = false
             } else {
-                writeMarkerFile(doneFile, "power outlier backfill done")
-                val done = synchronized(lock) {
-                    if (requestGeneration != scanGen) {
-                        false
-                    } else {
-                        deleteMarkerIfExists(restoreFile)
-                        isRunning = false
-                        released = true
-                        true
-                    }
-                }
-                if (done) keepScanning = false
+                val (nextKeepScanning, didRelease) = finalizeCleanBackfillPass(scanGen, doneFile, restoreFile)
+                released = didRelease
+                keepScanning = nextKeepScanning
             }
         }
         return allExcluded to released
+    }
+
+    private fun finalizeCleanBackfillPass(
+        scanGen: Long,
+        doneFile: File?,
+        restoreFile: File?
+    ): Pair<Boolean, Boolean> {
+        if (!writeMarkerFile(doneFile, "power outlier backfill done")) {
+            return false to false
+        }
+        return synchronized(lock) {
+            if (requestGeneration != scanGen) {
+                true to false
+            } else {
+                deleteMarkerIfExists(restoreFile)
+                isRunning = false
+                false to true
+            }
+        }
     }
 
     private data class CandidateWorkout(
@@ -273,12 +300,14 @@ object PowerOutlierBackfillHelper {
     )
 
     private fun runOutlierScan(
-        summariesDb: SQLiteDatabase,
-        samplesDb: SQLiteDatabase?
+        summariesDbProvider: () -> SQLiteDatabase,
+        samplesDbProvider: () -> SQLiteDatabase?
     ): ScanResult {
-        val candidates = if (summariesDb.isOpen) loadCandidateWorkouts(summariesDb) else null
-        val sampleTables = if (candidates != null && samplesDb != null && samplesDb.isOpen) {
-            loadSampleTablesCaseInsensitive(samplesDb)
+        val initialSummariesDb = summariesDbProvider()
+        val initialSamplesDb = samplesDbProvider()
+        val candidates = if (initialSummariesDb.isOpen) loadCandidateWorkouts(initialSummariesDb) else null
+        val sampleTables = if (candidates != null && initialSamplesDb != null && initialSamplesDb.isOpen) {
+            loadSampleTablesCaseInsensitive(initialSamplesDb)
         } else if (candidates != null) {
             emptyMap()
         } else {
@@ -287,26 +316,44 @@ object PowerOutlierBackfillHelper {
         return if (candidates == null || sampleTables == null) {
             ScanResult(emptyList(), completedCleanly = false)
         } else {
-            executeBatchedOutlierScan(summariesDb, samplesDb, candidates, sampleTables)
+            executeBatchedOutlierScan(summariesDbProvider, samplesDbProvider, candidates, sampleTables)
         }
     }
 
     private fun executeBatchedOutlierScan(
-        summariesDb: SQLiteDatabase,
-        samplesDb: SQLiteDatabase?,
+        summariesDbProvider: () -> SQLiteDatabase,
+        samplesDbProvider: () -> SQLiteDatabase?,
         candidates: List<CandidateWorkout>,
         sampleTables: Map<String, String>
     ): ScanResult {
         val excludedIds = ArrayList<Long>()
         var hadFatalError = false
         for (batch in candidates.chunked(BATCH_SIZE)) {
-            val toExclude = classifyBatchHardOutliers(batch, samplesDb, sampleTables)
-            if (toExclude.isNotEmpty() && !commitBatchAutoExclusions(summariesDb, toExclude, excludedIds)) {
+            val ok = processOutlierBatch(
+                batch,
+                summariesDbProvider(),
+                samplesDbProvider(),
+                sampleTables,
+                excludedIds
+            )
+            if (!ok) {
                 hadFatalError = true
                 break
             }
         }
         return ScanResult(excludedWorkoutIds = excludedIds, completedCleanly = !hadFatalError)
+    }
+
+    private fun processOutlierBatch(
+        batch: List<CandidateWorkout>,
+        summariesDb: SQLiteDatabase,
+        samplesDb: SQLiteDatabase?,
+        sampleTables: Map<String, String>,
+        excludedIds: MutableList<Long>
+    ): Boolean {
+        if (!summariesDb.isOpen) return false
+        val toExclude = classifyBatchHardOutliers(batch, samplesDb, sampleTables)
+        return toExclude.isEmpty() || commitBatchAutoExclusions(summariesDb, toExclude, excludedIds)
     }
 
     private fun classifyBatchHardOutliers(

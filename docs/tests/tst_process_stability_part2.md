@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.277  
+**Version**: 1.0.280  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 188
+**Total Tests**: 189
 **Total Tests**: 169
 
 ---
@@ -2815,6 +2815,30 @@
 
 ---
 
+### TST-STB-060: **`database/` Fail-Fast Migrations, Explicit WAL & `busy_timeout`, Backfill Concurrency/Durability & Transaction Lock Hardening Suite (`ATT-10977`)** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-060` (`REQ-STB-060.1`–`REQ-STB-060.4`)
+- **Component**: `BaseDatabaseManager.kt`, `TrackingSQLiteOpenHelper.kt`, `WorkoutSummariesDatabaseManager.java`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `KnownLocationsDatabaseManager.java`, `WorkoutClusterDatabaseManager.kt`, `EquipmentDbHelper.java`, `HrvReadinessDatabaseManager.kt`, `RoutesDatabaseManager.kt`, `DistanceOffsetBackfillHelper.kt`, `PowerOutlierBackfillHelper.kt`, `DatabaseBackfillManager.kt`, `TrackingViewsDatabaseManager.java`, `ElevationCacheDatabaseManager.kt`, `WorkoutClusterRepository.kt`, `ErtsPostWorkoutRecomputer.kt`, `ErtsFootPodOdometryHelper.kt`, `FootPodPostWorkoutCalibrator.kt`, `HrvPostWorkoutRecomputer.kt`
+- **Jira**: `ATT-10977`
+- **Test Description**:
+  1. *Fail-Fast `onUpgrade`, Schema Default Parity, Aligned Stream Migration & Fail-Closed `onDowngrade` (`TST-STB-060.1`, `DatabaseMigrationWalAndConcurrencyHardeningTest.kt`, `RoutesRealSqliteMigrationTest.kt`, `WorkoutClusterRealSqliteMigrationTest.kt`, `SqliteSchemaParityContractTest.kt`)*:
+     • Trigger forced SQLite failures during `onUpgrade` in `WorkoutClusterDbHelper`, `WorkoutSummariesDbHelper` (v11), `EquipmentDbHelper`, and `HrvReadinessDbHelper` via Robolectric real SQLite, asserting `SQLiteException` propagates and `PRAGMA user_version` does not advance.
+     • Verify idempotent re-execution when columns already exist in `WorkoutClusterDbHelper`, `EquipmentDbHelper`, and `HrvReadinessDbHelper`, verify `RouteClusters.b_sport_type` `dflt_value == "'UNKNOWN'"` in both `onCreate` and `onUpgrade`, verify `WorkoutSummariesDbHelper` `oldVersion == 8` with legacy `WorkoutNamePatterns` adds `counter` (while absent `WorkoutNamePatterns` is never created), verify `RoutesDbHelper` v5$\rightarrow$v11 populates exact bounds via single-pass SQL `GROUP BY`, verify `migrateOneWorkout` produces equal-length aligned `(altitude, distance)` streams when rows contain partial `NULL`s, and verify `onDowngrade(db, newVersion + 1, newVersion)` throws `SQLiteException` across `TrackingSQLiteOpenHelper` and direct `database/` helpers while `StravaUploadDbHelper.onDowngrade` remains dual-format compatible. Tag `@Tst("TST-STB-060.1")`.
+  2. *Explicit WAL & `PRAGMA busy_timeout = 5000` Across Open & `ATT-289` Quiescence Reopen (`TST-STB-060.2`, `DatabaseMigrationWalAndConcurrencyHardeningTest.kt`, `BaseDatabaseManagerTest.kt`)*:
+     • Open file-backed primary databases via `BaseDatabaseManager` (`WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`) and `TrackingSQLiteOpenHelper` (`WorkoutClusterDatabaseManager`, `RoutesDatabaseManager`, `EquipmentDbHelper`, `HrvReadinessDatabaseManager`) in Robolectric real SQLite; assert `PRAGMA journal_mode` equals `"wal"` and `PRAGMA busy_timeout` equals `5000`.
+     • Quiesce and close handles via `DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)`, reopen via `getDatabase()`, and re-assert `journal_mode == "wal"`, `busy_timeout == 5000`, passive `WorkoutSummariesDbHelper.onOpen`, and zero regressions in `BaseDatabaseManagerTest` (relaxed MockK) and `WorkoutDeletionCascadeIntegrationTest` (`PRAGMA foreign_keys` unchanged on `WorkoutSummaries.db`). Tag `@Tst("TST-STB-060.2")`.
+  3. *Backfill Shared-Lock Exclusion, Durable Marker Ordering & Mid-Loop Reopen Resilience (`TST-STB-060.3`, `DatabaseMigrationWalAndConcurrencyHardeningTest.kt`, `DistanceOffsetBackfillHelperTest.kt`, `PowerOutlierBackfillTest.kt`, `DatabaseBackfillManagerTest.kt`)*:
+     • Hold the in-flight lock via a concurrent backfill pass and verify `DistanceOffsetBackfillHelper.backfillSynchronous` and `PowerOutlierBackfillHelper.backfillSynchronous` return `emptyList()` immediately without racing, and release the lock cleanly in `finally` on exception.
+     • Simulate `doneFile` write failure (e.g., `doneFile` path occupied by a non-empty directory) during `DistanceOffsetBackfillHelper` and `PowerOutlierBackfillHelper` runs and assert `restoreFile` is NOT deleted and the backfill loop terminates immediately (`isRunning == false`) so the next launch retries without spinning.
+     • Simulate `DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)` between batches during `DatabaseBackfillManager`, `DistanceOffsetBackfillHelper`, and `PowerOutlierBackfillHelper` multi-batch loops and assert per-batch handle re-fetch recovers via `ATT-289` without `IllegalStateException`. Tag `@Tst("TST-STB-060.3")`.
+  4. *Transaction-Scoped TOCTOU Fixes, Pre-Tx DataStore Load, Lock/Cursor Hygiene, `ioDispatcher` Repair, Static UTC Parser & FootPod Dual-DB Rollback (`TST-STB-060.4`, `DatabaseMigrationWalAndConcurrencyHardeningTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `ElevationCacheDatabaseManagerTest.kt`, `ErtsPostWorkoutRecomputerTest.kt`, `FootPodPostWorkoutCalibratorTest.kt`, `HrvPostWorkoutRecomputerTest.kt`)*:
+     • Verify `TrackingViewsDatabaseManager.moveTabView` & `copyTabViewToActivityTypes`, `WorkoutSummariesDatabaseManager.applyInferredIdentity` & `reassignWorkoutsToCluster`, and `HrvPostWorkoutRecomputer` durability extrema execute reads + writes atomically inside a single transaction (rolling back completely on mid-tx failure and preserving explicit `UPLOAD_TO_STRAVA` opt-out `0`).
+     • Verify `TrackingViewsDbHelper` v18 upgrade pre-loads DataStore zone preferences in `onConfigure` strictly while `!db.inTransaction()` (`0 < version < 18`, zero DataStore I/O on `v >= 18`); verify `ElevationCacheDatabaseManager.seedFromRoutes`/`seedFromSegments` close external cursors before writing `ElevationCache.db` in bounded `<= SEED_BATCH_SIZE` (`500`) chunks without holding manager monitors across external scans; verify `WorkoutClusterRepository.repairClusterMetadata` dispatches onto injected `ioDispatcher` (not `Dispatchers.Default`); verify `ErtsPostWorkoutRecomputer` performs zero cross-DB queries while `WorkoutSamples.db` cursor is open and `parseTimestampMs` parses all supported UTC formats identically via static `DateTimeFormatter`s; and verify `FootPodPostWorkoutCalibrator` restores prior `Devices.db` `calibrationFactor`, skips `CALIBRATION_FACTOR_CHANGED` broadcast, and aborts (`return false`/rethrow) if `EquipmentRepository.recordFootPodCalibration` throws or returns `-1L`. Tag `@Tst("TST-STB-060.4")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3786,3 +3810,6 @@
 | `1.0.235` | 2026-12-24 | Lane 1 Author (`ATT-10901`, `--as agent1`) | `ATT-10901` | Updated `[Verified]` `TST-PRO-097` adding `TST-PRO-097.8` (`@tst`-linked in `tools/test_jira_util.py` `TestAtt10901PackBarrierSupport`) verifying all 5 `pack-barrier` release-cut fence, active-sprint lock, clean-cut single pull, and post-barrier 3-lane unlock scenarios. |
 | `1.0.268` | 2026-12-27 | Lane 1 Author (`ATT-10656`, `--as agent1`) | `ATT-10656` | Amended `TST-PRO-129` (`TST-PRO-129.2` updated for two-tier `1,501..3,000` advisory / `> 3,000` hard LoC governance across all 3 flavor source roots, stdout emission & absent-contract fallback; added `TST-PRO-129.5` for fail-closed anti-semicolon-packing lexical guard incl. Kotlin `${...}` template nesting, staged/unstaged/untracked/renamed git diff scoping & 6-file cleanup regression; Gate 3 `ATT-10979` Rev 1 hardened) to `[Planned]`, symmetric with `REQ-PRO-129` `v1.0.131`. |
 | `1.0.274` | 2026-12-28 | Lane 2 Author (`ATT-10285`, `--as agent1`) | `ATT-10285` | Amended and promoted `TST-PRO-132` (`TST-PRO-132.1`–`.2`) to `[Verified]`, symmetric with `REQ-PRO-132` `v1.0.132`, after `19/19 PASS` across `UiReflectionOnlyTestAuditContractTest` (`7/7`), `SourceTextReadingAuditContractTest` (`7/7`), and `StaticTestHygieneContractTest` (`5/5`) (`docs/engineering/test_evidence/tickets/ATT-10285/`). |
+| `1.0.278` | 2026-12-28 | Lane 1 Author (`ATT-10977`, `--as agent1`) | `ATT-10977` | Added `[Planned]` `TST-STB-060` (`TST-STB-060.1`–`.4`, symmetric with `REQ-STB-060` `v1.0.152`) covering fail-fast idempotent `onUpgrade`, schema parity & fail-closed `onDowngrade`, explicit WAL + `PRAGMA busy_timeout = 5000` across open & `ATT-289` quiesce/reopen, backfill shared-lock/marker-durability/batch-reopen safety, and TOCTOU/pre-tx DataStore/cross-DB cursor-lock/`ioDispatcher`/static UTC parser/FootPod rollback verification. |
+| `1.0.279` | 2026-12-28 | Lane 1 Author (`ATT-10977`, `--as agent1`) | `ATT-10977` | Gate 3 (`ATT-11009`) Rev 2 alignment of `[Planned]` `TST-STB-060.3`–`.4`: added `!db.inTransaction()` `onConfigure` pre-load assertion for `TrackingViewsDbHelper` v18, explicit `<= SEED_BATCH_SIZE` (`500`) chunking assertion for `seedFromSegments`, loop-termination assertion on `doneFile` failure, and skipped `CALIBRATION_FACTOR_CHANGED` broadcast assertion on FootPod rollback. |
+| `1.0.280` | 2026-12-28 | Lane 1 Author (`ATT-10977`, `--as agent1`) | `ATT-10977` | Promoted `TST-STB-060` (`TST-STB-060.1`–`.4`, symmetric with `REQ-STB-060` `v1.0.154`, `@Tst`-linked in `DatabaseMigrationWalAndConcurrencyHardeningTest.kt`) to `[Verified]` after `204/204 PASS` across `20` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `0` new PMD violations on touched Java files, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10977/`. |

@@ -741,7 +741,7 @@ class WorkoutClusterRepository internal constructor(
         )
     }
 
-    private suspend fun repairClusterMetadata() = withContext(Dispatchers.Default) {
+    private suspend fun repairClusterMetadata() = withContext(ioDispatcher) {
         val title = context.getString(R.string.cluster_migration_title)
         val engine = WorkoutClusterEngine.getInstance(context)
         

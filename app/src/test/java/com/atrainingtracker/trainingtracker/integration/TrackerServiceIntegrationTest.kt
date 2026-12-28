@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.integration
 
+import android.app.Application
 import android.app.Notification
 import android.content.Context
 import android.content.ContextWrapper
@@ -72,7 +73,7 @@ import java.util.concurrent.TimeUnit
  */
 // Linked test specs: TST-STR-004
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class TrackerServiceIntegrationTest {
 
     private class TestableTrackerService : TrackerService() {
@@ -115,7 +116,11 @@ class TrackerServiceIntegrationTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
 
-        // Clean up pre-existing SQLite databases
+        // Clean up pre-existing SQLite singletons & databases before WAL file removal
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        LapsDatabaseManager.resetForTesting(null)
+        WorkoutRrDatabaseManager.resetForTesting(null)
         context.deleteDatabase("WorkoutSummaries.db")
         context.deleteDatabase("WorkoutSamples.db")
         context.deleteDatabase("Laps.db")
@@ -230,6 +235,10 @@ class TrackerServiceIntegrationTest {
         }
         unmockkAll()
         WorkoutRepository.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        LapsDatabaseManager.resetForTesting(null)
+        WorkoutRrDatabaseManager.resetForTesting(null)
         context.deleteDatabase("WorkoutSummaries.db")
         context.deleteDatabase("WorkoutSamples.db")
         context.deleteDatabase("Laps.db")
