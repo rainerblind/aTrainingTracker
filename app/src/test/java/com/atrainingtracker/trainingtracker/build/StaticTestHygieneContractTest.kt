@@ -46,6 +46,15 @@ class StaticTestHygieneContractTest {
         private val TST_ANNOTATION_REGEX =
             Regex("""@(?:com\.atrainingtracker\.trainingtracker\.testing\.)?Tst\b""")
         private val CONFIG_SDK_REGEX = Regex("""@Config\s*\([^)]*sdk\s*=\s*\[([^\]]+)\]""")
+        private val MOCKK_CALL_START_REGEX = Regex("""\bmockk(Static|Object|Constructor)\s*\(""")
+        private val UNMOCKK_CALL_START_REGEX = Regex("""\bunmockk(All|Static|Object|Constructor)\s*\(""")
+        private val AFTER_ANNOTATION_REGEX =
+            Regex("""@(?:org\.junit\.)?After(?:Class)?\b|@(?:org\.junit\.jupiter\.api\.)?After(?:Each|All)\b""")
+        private val AFTER_METHOD_SIGNATURE_REGEX =
+            Regex("""\b(?:fun|void)\s+[A-Za-z_][A-Za-z0-9_]*\s*\(""")
+        private val FINALLY_BLOCK_REGEX = Regex("""\bfinally\b\s*\{""")
+        private val UNICODE_CHAR_LITERAL_REGEX = Regex("""^'\\u[0-9a-fA-F]{4}'""")
+        private val ESCAPED_CHAR_LITERAL_REGEX = Regex("""^'\\[^'\n\r]'|^'\\''|^'\\\\'""")
     }
 
     private fun findRepoRootFile(relativePath: String, appRelativePath: String? = null): File {
@@ -78,6 +87,73 @@ class StaticTestHygieneContractTest {
             .toSet()
     }
 
+    /**
+     * Returns the end index (exclusive) of a Kotlin single-quoted character literal starting at
+     * [start] (`'x'`, `'"'`, `')'`, `'\\'`, `'\''`, `'\u0022'`), or `-1` if [start] is not a
+     * valid char literal.
+     */
+    private fun findCharLiteralEnd(source: String, start: Int): Int {
+        val n = source.length
+        if (start >= n || source[start] != '\'') return -1
+        if (start + 2 >= n) return -1
+        if (source[start + 1] != '\\') {
+            return if (source[start + 1] != '\'' && source[start + 1] != '\n' && source[start + 1] != '\r' && source[start + 2] == '\'') {
+                start + 3
+            } else {
+                -1
+            }
+        }
+        val sliceEnd = minOf(n, start + 8)
+        val slice = source.substring(start, sliceEnd)
+        val unicodeMatch = UNICODE_CHAR_LITERAL_REGEX.find(slice)
+        if (unicodeMatch != null) return start + unicodeMatch.value.length
+        if (start + 3 < n && source[start + 3] == '\'') return start + 4
+        val escapedMatch = ESCAPED_CHAR_LITERAL_REGEX.find(slice)
+        return if (escapedMatch != null) start + escapedMatch.value.length else -1
+    }
+
+    /**
+     * Returns the end index (exclusive) of a Kotlin triple-quoted raw string starting at [start],
+     * correctly consuming trailing extra quotes such as `"""foo""""`.
+     */
+    private fun findRawStringEnd(source: String, start: Int): Int {
+        val n = source.length
+        var end = source.indexOf("\"\"\"", start + 3)
+        if (end == -1) return n
+        while (end + 3 < n && source[end + 3] == '"') {
+            end++
+        }
+        return end + 3
+    }
+
+    /**
+     * Returns the end index (exclusive) of a double-quoted string literal starting at [start].
+     */
+    private fun findQuotedStringEnd(source: String, start: Int): Int {
+        val n = source.length
+        var i = start + 1
+        while (i < n) {
+            val ch = source[i]
+            if (ch == '\\' && i + 1 < n) {
+                i += 2
+                continue
+            }
+            if (ch == '"') {
+                return i + 1
+            }
+            if (ch == '\n' || ch == '\r') {
+                return i
+            }
+            i++
+        }
+        return n
+    }
+
+    /**
+     * Strips `//` line comments and nested `/* ... /* ... */ ... */` block comments while
+     * preserving string literals (raw `"""...""""` and `"..."`), single-quoted char literals
+     * (`'"'`, `'\''`, `'\\'`), and line numbers.
+     */
     internal fun stripCommentsPreservingStrings(source: String): String {
         val out = StringBuilder(source.length)
         var i = 0
@@ -85,29 +161,22 @@ class StaticTestHygieneContractTest {
         while (i < n) {
             when {
                 source.startsWith("\"\"\"", i) -> {
-                    val end = source.indexOf("\"\"\"", i + 3)
-                    if (end == -1) {
-                        out.append(source, i, n)
-                        break
-                    }
-                    out.append(source, i, end + 3)
-                    i = end + 3
+                    val end = findRawStringEnd(source, i)
+                    out.append(source, i, end)
+                    i = end
                 }
                 source[i] == '"' -> {
-                    out.append('"')
-                    i++
-                    while (i < n) {
-                        val ch = source[i]
-                        out.append(ch)
-                        if (ch == '\\' && i + 1 < n) {
-                            out.append(source[i + 1])
-                            i += 2
-                            continue
-                        }
-                        if (ch == '"') {
-                            i++
-                            break
-                        }
+                    val end = findQuotedStringEnd(source, i)
+                    out.append(source, i, end)
+                    i = end
+                }
+                source[i] == '\'' -> {
+                    val charEnd = findCharLiteralEnd(source, i)
+                    if (charEnd != -1) {
+                        out.append(source, i, charEnd)
+                        i = charEnd
+                    } else {
+                        out.append('\'')
                         i++
                     }
                 }
@@ -118,12 +187,24 @@ class StaticTestHygieneContractTest {
                     i = nl + 1
                 }
                 source.startsWith("/*", i) -> {
-                    val end = source.indexOf("*/", i + 2)
-                    if (end == -1) break
-                    for (k in i until end + 2) {
-                        if (source[k] == '\n') out.append('\n')
+                    var depth = 1
+                    i += 2
+                    while (i < n && depth > 0) {
+                        when {
+                            source.startsWith("/*", i) -> {
+                                depth++
+                                i += 2
+                            }
+                            source.startsWith("*/", i) -> {
+                                depth--
+                                i += 2
+                            }
+                            else -> {
+                                if (source[i] == '\n') out.append('\n')
+                                i++
+                            }
+                        }
                     }
-                    i = end + 2
                 }
                 else -> {
                     out.append(source[i])
@@ -145,6 +226,159 @@ class StaticTestHygieneContractTest {
     internal fun isUntaggedTestFile(source: String): Boolean {
         val cleaned = stripCommentsPreservingStrings(source)
         return TEST_ANNOTATION_REGEX.containsMatchIn(cleaned) && !TST_ANNOTATION_REGEX.containsMatchIn(cleaned)
+    }
+
+    internal fun stripCommentsAndStrings(source: String): String {
+        val noComments = stripCommentsPreservingStrings(source)
+        val out = StringBuilder(noComments.length)
+        var i = 0
+        val n = noComments.length
+        while (i < n) {
+            when {
+                noComments.startsWith("\"\"\"", i) -> {
+                    val end = findRawStringEnd(noComments, i)
+                    for (k in i until end) {
+                        if (noComments[k] == '\n') out.append('\n')
+                    }
+                    out.append("\"\"")
+                    i = end
+                }
+                noComments[i] == '"' -> {
+                    val end = findQuotedStringEnd(noComments, i)
+                    out.append("\"\"")
+                    i = end
+                }
+                noComments[i] == '\'' -> {
+                    val charEnd = findCharLiteralEnd(noComments, i)
+                    if (charEnd != -1) {
+                        out.append("''")
+                        i = charEnd
+                    } else {
+                        out.append('\'')
+                        i++
+                    }
+                }
+                else -> {
+                    out.append(noComments[i])
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    private fun findMatchingDelimiter(source: String, openIndex: Int, openCh: Char, closeCh: Char): Int {
+        var depth = 0
+        var i = openIndex
+        val n = source.length
+        while (i < n) {
+            val ch = source[i]
+            if (ch == openCh) {
+                depth++
+            } else if (ch == closeCh) {
+                depth--
+                if (depth == 0) return i + 1
+            }
+            i++
+        }
+        return n
+    }
+
+    private fun extractTeardownBlocks(codeOnly: String): String {
+        val blocks = mutableListOf<String>()
+        FINALLY_BLOCK_REGEX.findAll(codeOnly).forEach { match ->
+            val braceStart = codeOnly.indexOf('{', match.range.first)
+            if (braceStart != -1) {
+                val braceEnd = findMatchingDelimiter(codeOnly, braceStart, '{', '}')
+                blocks.add(codeOnly.substring(braceStart, braceEnd))
+            }
+        }
+        AFTER_ANNOTATION_REGEX.findAll(codeOnly).forEach { match ->
+            val searchStart = match.range.last + 1
+            val sigMatch = AFTER_METHOD_SIGNATURE_REGEX.find(codeOnly, searchStart) ?: return@forEach
+            if (sigMatch.range.first - searchStart > 300) return@forEach
+            val parenStart = sigMatch.range.last
+            val parenEnd = findMatchingDelimiter(codeOnly, parenStart, '(', ')')
+            var idx = parenEnd
+            val n = codeOnly.length
+            while (idx < n && codeOnly[idx] != '{' && codeOnly[idx] != '=') {
+                idx++
+            }
+            if (idx < n) {
+                if (codeOnly[idx] == '{') {
+                    val braceEnd = findMatchingDelimiter(codeOnly, idx, '{', '}')
+                    blocks.add(codeOnly.substring(idx, braceEnd))
+                } else {
+                    val nl = codeOnly.indexOf('\n', idx)
+                    blocks.add(codeOnly.substring(idx, if (nl == -1) n else nl))
+                }
+            }
+        }
+        return blocks.joinToString("\n")
+    }
+
+    private fun extractMockkTargets(code: String, startRegex: Regex): Set<Pair<String, String>> {
+        val hits = linkedSetOf<Pair<String, String>>()
+        startRegex.findAll(code).forEach { match ->
+            val kind = match.groupValues[1]
+            val openParen = match.range.last
+            val closeParen = findMatchingDelimiter(code, openParen, '(', ')')
+            if (kind == "All") {
+                hits.add("All" to "")
+            } else {
+                val inner = code.substring(openParen + 1, (closeParen - 1).coerceAtLeast(openParen + 1))
+                var parenDepth = 0
+                var angleDepth = 0
+                val current = StringBuilder()
+                val rawArgs = mutableListOf<String>()
+                for (ch in inner) {
+                    when (ch) {
+                        '(', '[', '{' -> parenDepth++
+                        ')', ']', '}' -> parenDepth--
+                        '<' -> angleDepth++
+                        '>' -> if (angleDepth > 0) angleDepth--
+                    }
+                    if (ch == ',' && parenDepth == 0 && angleDepth == 0) {
+                        rawArgs.add(current.toString())
+                        current.setLength(0)
+                    } else {
+                        current.append(ch)
+                    }
+                }
+                rawArgs.add(current.toString())
+                for (arg in rawArgs) {
+                    val normalized = arg.replace(Regex("""\s+"""), "")
+                    if (normalized.isNotEmpty() && !normalized.contains('=')) {
+                        hits.add(kind to normalized)
+                    }
+                }
+            }
+        }
+        return hits
+    }
+
+    private fun matchesMockTarget(mocked: String, cleaned: String): Boolean =
+        mocked == cleaned || mocked.endsWith(".$cleaned") || cleaned.endsWith(".$mocked")
+
+    internal fun findUncleanedMockkGlobalMocks(source: String): List<String> {
+        val codeOnly = stripCommentsAndStrings(source)
+        val mockedCalls = extractMockkTargets(codeOnly, MOCKK_CALL_START_REGEX)
+            .sortedWith(compareBy({ it.first }, { it.second }))
+        if (mockedCalls.isEmpty()) return emptyList()
+
+        val teardownCode = extractTeardownBlocks(codeOnly)
+        val cleanedCalls = extractMockkTargets(teardownCode, UNMOCKK_CALL_START_REGEX)
+        if (("All" to "") in cleanedCalls) return emptyList()
+
+        val uncleaned = mockedCalls.filter { (kind, target) ->
+            cleanedCalls.none { (cKind, cTarget) ->
+                cKind == kind && matchesMockTarget(target, cTarget)
+            }
+        }
+        if (uncleaned.isEmpty()) return emptyList()
+
+        val summary = uncleaned.joinToString(", ") { (kind, target) -> "mockk$kind($target)" }
+        return listOf("$summary (missing matching unmockk* inside @After or finally)")
     }
 
     @Test
@@ -332,6 +566,161 @@ class StaticTestHygieneContractTest {
         assertTrue(
             "Unexpected Robolectric @Config(sdk != [34]) outliers found (REQ-PRO-175.4): $unexpectedSdkOutliers",
             unexpectedSdkOutliers.isEmpty()
+        )
+    }
+
+    @Test
+    @Tst("TST-PRO-189.2")
+    fun testZeroUncleanedMockkGlobalMocksInUnitTests() {
+        val testDir = findTestDir()
+        val violations = mutableListOf<String>()
+
+        testDir.walkTopDown().forEach { file ->
+            if ((file.name.endsWith(".kt") || file.name.endsWith(".java")) &&
+                file.name != "StaticTestHygieneContractTest.kt"
+            ) {
+                val hits = findUncleanedMockkGlobalMocks(file.readText())
+                if (hits.isNotEmpty()) {
+                    val rel = file.relativeTo(testDir).invariantSeparatorsPath
+                    violations.add("$rel: ${hits.joinToString("; ")}")
+                }
+            }
+        }
+
+        assertTrue(
+            "Found mockkStatic/mockkObject/mockkConstructor without unmockk* + @After/finally cleanup (REQ-PRO-189.2):\n  " +
+                violations.joinToString("\n  "),
+            violations.isEmpty()
+        )
+    }
+
+    @Test
+    @Tst("TST-PRO-189.2")
+    fun testUncleanedMockkDetector_rejectsSyntheticLeakAndAllowsCleanup() {
+        val leakNoUnmockk = """
+            class LeakyStaticTest {
+                @Before fun setUp() { mockkStatic(Log::class) }
+            }
+        """.trimIndent()
+        assertFalse(
+            "Must flag mockkStatic without unmockk*",
+            findUncleanedMockkGlobalMocks(leakNoUnmockk).isEmpty()
+        )
+
+        val leakNoAfterOrFinally = """
+            class LeakyInlineTest {
+                @Test fun bad() {
+                    mockkObject(Foo)
+                    mockkConstructor(Bar::class)
+                    unmockkObject(Foo)
+                }
+            }
+        """.trimIndent()
+        assertFalse(
+            "Must flag mockkObject/mockkConstructor lacking @After or finally guard",
+            findUncleanedMockkGlobalMocks(leakNoAfterOrFinally).isEmpty()
+        )
+
+        val cleanWithAfter = """
+            class CleanAfterTest {
+                @Before fun setUp() { mockkStatic(Log::class) }
+                @After fun tearDown() { unmockkAll() }
+            }
+        """.trimIndent()
+        assertTrue(
+            "Clean @After unmockkAll() must pass",
+            findUncleanedMockkGlobalMocks(cleanWithAfter).isEmpty()
+        )
+
+        val cleanWithFinallyAndComments = """
+            class CleanFinallyTest {
+                // mockkStatic(Log::class) in comment must be ignored
+                /* outer /* inner unmockkAll() */ /* still inside comment */ */
+                @Test fun ok() {
+                    val literal = "mockkConstructor(Intent::class)"
+                    val ch = '"'
+                    val escaped = '\''
+                    val backslash = '\\'
+                    val raw = ${'"'}${'"'}${'"'}mockkObject(Ignored)${'"'}${'"'}${'"'}${'"'}
+                    mockkConstructor(Intent::class)
+                    try { } finally { unmockkConstructor(Intent::class) }
+                }
+            }
+        """.trimIndent()
+        assertTrue(
+            "Clean try/finally unmockkConstructor must pass and char/raw-string/nested comments handled accurately",
+            findUncleanedMockkGlobalMocks(cleanWithFinallyAndComments).isEmpty()
+        )
+
+        val leakAfterCharLiteralAndNestedComment = """
+            class LexerBoundaryLeakTest {
+                /* outer /* inner */ mockkStatic(Log::class) */
+                @Test fun run() {
+                    val quote = '"'
+                    mockkStatic(Log::class)
+                }
+            }
+        """.trimIndent()
+        assertFalse(
+            "Quote char literal '\"' must not swallow subsequent mockkStatic leak",
+            findUncleanedMockkGlobalMocks(leakAfterCharLiteralAndNestedComment).isEmpty()
+        )
+
+        val nestedBlockCommentIgnoresFakeCalls = """
+            class NestedCommentOnlyTest {
+                /* outer /* inner */ mockkStatic(Log::class) */
+                @Test fun ok() {}
+            }
+        """.trimIndent()
+        assertTrue(
+            "Nested block comment /* /* */ ... */ must hide inner/trailing tokens completely",
+            findUncleanedMockkGlobalMocks(nestedBlockCommentIgnoresFakeCalls).isEmpty()
+        )
+
+        val mixedKindsOnlyOneCleanedInFinally = """
+            class MixedKindPartialCleanupTest {
+                @Test fun partial() {
+                    mockkObject(Foo)
+                    mockkConstructor(Bar::class)
+                    try { } finally { unmockkObject(Foo) }
+                }
+            }
+        """.trimIndent()
+        assertFalse(
+            "Mixed kinds with only one unmocked in finally must be flagged",
+            findUncleanedMockkGlobalMocks(mixedKindsOnlyOneCleanedInFinally).isEmpty()
+        )
+
+        val multiStaticOnlyOneCleanedInAfter = """
+            class MultiTargetPartialCleanupTest {
+                @Before fun setUp() {
+                    mockkStatic(Foo::class)
+                    mockkStatic(Bar::class)
+                }
+                @After fun tearDown() {
+                    unmockkStatic(Foo::class)
+                }
+            }
+        """.trimIndent()
+        assertFalse(
+            "Multiple mockkStatic targets with only one unmocked in @After must be flagged",
+            findUncleanedMockkGlobalMocks(multiStaticOnlyOneCleanedInAfter).isEmpty()
+        )
+
+        val unrelatedAfterWithInlineUnmockk = """
+            class UnrelatedAfterTest {
+                @Test fun leakyInline() {
+                    mockkStatic(Log::class)
+                    unmockkAll()
+                }
+                @After fun tearDown() {
+                    Dispatchers.resetMain()
+                }
+            }
+        """.trimIndent()
+        assertFalse(
+            "Unrelated @After paired with inline unguarded unmockkAll() in test body must be flagged",
+            findUncleanedMockkGlobalMocks(unrelatedAfterWithInlineUnmockk).isEmpty()
         )
     }
 }

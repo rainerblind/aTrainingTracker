@@ -335,11 +335,10 @@ class OfflineMapSportThemeResolutionTest {
             pendingState.value = false
         }
         composeRule.waitForIdle()
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (!observedState.isThemeReady && System.currentTimeMillis() < deadline) {
-            Thread.sleep(25)
-            composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            observedState.isThemeReady
         }
+        composeRule.waitForIdle()
         assertTrue(
             "Expected isThemeReady=true, state=$observedState, activeKey=${OfflineMapTileProviderManager.activeThemeKeyFlow.value}",
             observedState.isThemeReady

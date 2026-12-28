@@ -771,9 +771,7 @@ class PeriodAndKnownLocationOfflineOsmPreviewTest {
             amoledTheme = false
         }
         composeRule.waitForIdle()
-        val darkDeadline = System.currentTimeMillis() + 10_000L
-        while (System.currentTimeMillis() < darkDeadline) {
-            composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
             val beforeReady = refViewport.tiles.all {
                 OfflineOsmPreviewTileCache.get(beforeDarkProvider, beforeDarkProvider.revision, true, it.x, it.y, it.zoom) != null
             }
@@ -781,8 +779,7 @@ class PeriodAndKnownLocationOfflineOsmPreviewTest {
             val afterReady = activeKey != null && activeKey.endsWith(":DARK") && refViewport.tiles.all {
                 OfflineOsmPreviewTileCache.get(provider, provider.revision, true, it.x, it.y, it.zoom) != null
             }
-            if (beforeReady && afterReady) break
-            Thread.sleep(50L)
+            beforeReady && afterReady
         }
         composeRule.waitForIdle()
 

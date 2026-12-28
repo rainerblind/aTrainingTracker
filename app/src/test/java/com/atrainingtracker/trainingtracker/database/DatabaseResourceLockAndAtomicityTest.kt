@@ -717,7 +717,7 @@ class DatabaseResourceLockAndAtomicityTest {
                 if (!DatabaseBackfillManager.hasPendingEquipmentReconciliation(context) && count == 1) {
                     break
                 }
-                Thread.sleep(25L)
+                Thread.yield()
             }
 
             assertFalse("First-session onOpen reconciliation must clear pending marker", DatabaseBackfillManager.hasPendingEquipmentReconciliation(context))

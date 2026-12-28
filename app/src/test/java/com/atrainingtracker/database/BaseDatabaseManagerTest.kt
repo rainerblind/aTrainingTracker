@@ -94,7 +94,7 @@ class BaseDatabaseManagerTest {
         val db = mockk<SQLiteDatabase>(relaxed = true)
         every { db.isOpen } returns true
         every { helper.writableDatabase } answers {
-            Thread.sleep(15)
+            Thread.yield()
             db
         }
 

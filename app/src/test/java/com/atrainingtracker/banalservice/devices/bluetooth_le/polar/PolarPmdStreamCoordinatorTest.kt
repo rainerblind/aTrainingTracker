@@ -25,15 +25,17 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -454,7 +456,10 @@ class PolarPmdStreamCoordinatorTest {
     // REQ-STB-023.3 / TST-STB-023.3
     @Test
     fun testCollectBounded_dropsOldestFramesWhenConsumerSlow_TST_STB_023_3() = runBlocking {
-        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val executor = Executors.newFixedThreadPool(2)
+        val dispatcher = executor.asCoroutineDispatcher()
+        val supervisor = SupervisorJob()
+        val scope = CoroutineScope(dispatcher + supervisor)
         try {
             val coordinator = PolarPmdStreamCoordinator(
                 scope = scope,
@@ -469,6 +474,7 @@ class PolarPmdStreamCoordinatorTest {
             val capacity = 8
             val totalEmitted = 200
             val firstReceived = CountDownLatch(1)
+            val producerFinished = CountDownLatch(1)
             val releaseConsumer = CountDownLatch(1)
             val collected = java.util.Collections.synchronizedList(mutableListOf<Int>())
 
@@ -476,9 +482,10 @@ class PolarPmdStreamCoordinatorTest {
                 for (i in 1..totalEmitted) {
                     emit(i)
                 }
+                producerFinished.countDown()
             }
 
-            val job = launch(Dispatchers.Default) {
+            val job = launch(dispatcher) {
                 coordinator.collectBounded(source, capacity = capacity) { value ->
                     collected.add(value)
                     if (value == 1) {
@@ -489,8 +496,7 @@ class PolarPmdStreamCoordinatorTest {
             }
 
             assertTrue("First frame must reach collector", firstReceived.await(5L, TimeUnit.SECONDS))
-            // Allow producer coroutine to flood and overflow bounded DROP_OLDEST buffer before releasing consumer
-            delay(50L)
+            assertTrue("Producer coroutine must finish overflowing DROP_OLDEST buffer", producerFinished.await(5L, TimeUnit.SECONDS))
             releaseConsumer.countDown()
             job.join()
 
@@ -504,7 +510,9 @@ class PolarPmdStreamCoordinatorTest {
                 collected.size <= capacity + 2
             )
         } finally {
-            scope.cancel()
+            supervisor.cancelAndJoin()
+            dispatcher.close()
+            executor.shutdownNow()
         }
     }
 
@@ -637,7 +645,10 @@ class PolarPmdStreamCoordinatorTest {
     @Test
     fun testRenegotiateSlot_atomicSlotLockHandoffAndOnAbortedOnCancelOrYield_TST_SET_124_2() = runBlocking {
         val polarId = "99887768"
-        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val executor = Executors.newSingleThreadExecutor()
+        val dispatcher = executor.asCoroutineDispatcher()
+        val supervisor = SupervisorJob()
+        val scope = CoroutineScope(dispatcher + supervisor)
         try {
             val allowed = AtomicBoolean(true)
             val coordinator = PolarPmdStreamCoordinator(
@@ -747,7 +758,9 @@ class PolarPmdStreamCoordinatorTest {
             assertFalse(coordinator.isJobActive(PolarPmdStreamCoordinator.StreamSlot.ACC))
             assertEquals("Successful relaunch must not invoke onAborted", 2, abortedCalls.get())
         } finally {
-            scope.cancel()
+            supervisor.cancelAndJoin()
+            dispatcher.close()
+            executor.shutdownNow()
         }
     }
 

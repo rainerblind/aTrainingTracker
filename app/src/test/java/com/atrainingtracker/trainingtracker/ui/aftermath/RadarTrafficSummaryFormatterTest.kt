@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 import android.content.Context
 import com.atrainingtracker.R
 import io.mockk.*
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -35,9 +36,11 @@ import java.util.Locale
 class RadarTrafficSummaryFormatterTest {
 
     private lateinit var context: Context
+    private lateinit var originalLocale: Locale
 
     @Before
     fun setUp() {
+        originalLocale = Locale.getDefault()
         context = mockk(relaxed = true)
         every { context.getString(R.string.radar_summary_header, *anyVararg()) } answers {
             val formatArgs = args[1] as Array<*>
@@ -74,6 +77,12 @@ class RadarTrafficSummaryFormatterTest {
             "🚀 Max $speed km/h (+$appSpeed km/h approach)"
         }
         Locale.setDefault(Locale.US)
+    }
+
+    @After
+    fun tearDown() {
+        Locale.setDefault(originalLocale)
+        unmockkAll()
     }
 
     @Test

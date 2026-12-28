@@ -535,6 +535,7 @@ class OfflineMapRepositoryAndWorkerTest {
         val maxConcurrentStreams = AtomicInteger(0)
         val streamOrder = CopyOnWriteArrayList<String>()
         val firstEnteredStream = CountDownLatch(1)
+        val bawuDispatched = CountDownLatch(1)
 
         OfflineMapDownloadWorker.streamOpenerOverrideForTesting = { url ->
             val current = activeStreams.incrementAndGet()
@@ -542,9 +543,9 @@ class OfflineMapRepositoryAndWorkerTest {
             streamOrder.add(url)
             if (url.contains("bayern.map")) {
                 firstEnteredStream.countDown()
+                bawuDispatched.await(5, TimeUnit.SECONDS)
             }
             try {
-                Thread.sleep(60L)
                 if (url.contains("bayern.map")) {
                     throw OfflineMapDownloadWorker.HttpStatusException(404)
                 }
@@ -567,6 +568,7 @@ class OfflineMapRepositoryAndWorkerTest {
             async(Dispatchers.IO) { bayernWorker.doWork() },
             async(Dispatchers.IO) {
                 assertTrue(firstEnteredStream.await(5, TimeUnit.SECONDS))
+                bawuDispatched.countDown()
                 bawuWorker.doWork()
             }
         ).awaitAll()

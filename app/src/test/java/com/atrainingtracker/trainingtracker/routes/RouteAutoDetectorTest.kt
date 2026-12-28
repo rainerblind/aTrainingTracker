@@ -30,6 +30,8 @@ import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -53,6 +55,11 @@ class RouteAutoDetectorTest {
         every { Log.e(any<String>(), any<String>()) } returns 0
 
         detector = RouteAutoDetector()
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
     }
 
     private fun createLocation(lat: Double, lng: Double, bearing: Float = 0f, speed: Float = 5f): Location {

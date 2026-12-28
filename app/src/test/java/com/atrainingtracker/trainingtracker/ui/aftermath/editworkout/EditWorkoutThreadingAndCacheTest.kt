@@ -261,17 +261,18 @@ class EditWorkoutThreadingAndCacheTest {
             advanceUntilIdle()
             assertTrue("IO snapshot must start on edit-io-worker before gate release", snapshotEntered.await(5, TimeUnit.SECONDS))
             snapshotGate.countDown()
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (createdVm.workoutData.value == null && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10)
+            val workoutDeadline = System.currentTimeMillis() + 10_000L
+            while (createdVm.workoutData.value == null && System.currentTimeMillis() < workoutDeadline) {
                 advanceUntilIdle()
+                Thread.yield()
             }
+            assertTrue("workoutData must load off Main after gate release", createdVm.workoutData.value != null)
             advanceTimeBy(600)
             advanceUntilIdle()
             val scoreDeadline = System.currentTimeMillis() + 10_000L
             while (clusterScoreCalled.count > 0L && System.currentTimeMillis() < scoreDeadline) {
-                Thread.sleep(10)
                 advanceUntilIdle()
+                Thread.yield()
             }
 
             assertTrue("Cluster scoring must execute off Main", clusterScoreCalled.count == 0L)

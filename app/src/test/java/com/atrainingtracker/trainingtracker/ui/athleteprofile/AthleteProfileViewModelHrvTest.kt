@@ -67,6 +67,7 @@ import org.junit.Test
 class AthleteProfileViewModelHrvTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private val fixedTestDate: java.time.LocalDate = java.time.LocalDate.of(2026, 6, 15)
     private lateinit var mockApplication: Application
     private lateinit var mockRepo: AthleteMetricsRepository
     private lateinit var mockWorkoutRepo: WorkoutRepository
@@ -116,6 +117,18 @@ class AthleteProfileViewModelHrvTest {
         )
         mockkObject(TuningPreferencesDataStore.Companion)
         every { TuningPreferencesDataStore.getInstance(any()) } returns mockTuningDataStore
+
+        mockkObject(MorningWellnessTrendProjector)
+        every {
+            MorningWellnessTrendProjector.buildSeries(any(), any(), any(), neq(fixedTestDate))
+        } answers {
+            MorningWellnessTrendProjector.buildSeries(
+                entries = firstArg(),
+                timeRange = secondArg(),
+                visibility = thirdArg(),
+                endDate = fixedTestDate
+            )
+        }
     }
 
     @After
@@ -308,10 +321,10 @@ class AthleteProfileViewModelHrvTest {
 
     @Test
     fun testWellnessState_projectsPureWellnessEntriesAndSwitchesTimeRange_TST_HRV_056_1() = runTest(testDispatcher) {
-        val todayIso = java.time.LocalDate.now().toString()
+        val todayIso = fixedTestDate.toString()
         val pureWellness = HrvReadinessEntry(
             id = 77L,
-            timestampMs = System.currentTimeMillis(),
+            timestampMs = localNoonMillis(fixedTestDate),
             dateIso = todayIso,
             timezoneId = "UTC",
             rmssdMs = null,
@@ -349,7 +362,7 @@ class AthleteProfileViewModelHrvTest {
 
     @Test
     fun testHrvHistorySortedNewestFirst_whileHrvAndWellnessChartsStayChronological_TST_HRV_040() = runTest(testDispatcher) {
-        val today = java.time.LocalDate.now()
+        val today = fixedTestDate
         val dOld = today.minusDays(2).toString()
         val dMid = today.minusDays(1).toString()
         val dNew = today.toString()
@@ -435,7 +448,7 @@ class AthleteProfileViewModelHrvTest {
 
     @Test
     fun testUpdateHrvEntryWellness_preservesMeasuredHrvAndRefreshesHistoryAndWellness_TST_HRV_041() = runTest(testDispatcher) {
-        val todayIso = java.time.LocalDate.now().toString()
+        val todayIso = fixedTestDate.toString()
         val original = HrvReadinessEntry(
             id = 10L,
             timestampMs = 1_760_200_000_000L,
@@ -572,7 +585,7 @@ class AthleteProfileViewModelHrvTest {
     @Test
     fun testAutoSavedMorningHrvFromSeparateRepository_immediatelyRefreshesTrendSeriesAcrossPostureAndModality_TST_PER_041() =
         runTest(testDispatcher) {
-            val today = java.time.LocalDate.now()
+            val today = fixedTestDate
             val todayIso = today.toString()
             val storedEntries = mutableListOf(
                 HrvReadinessEntry(
@@ -701,7 +714,7 @@ class AthleteProfileViewModelHrvTest {
     @Test
     fun testMutationReload_doesNotBlockLocalHrvRefreshBehindHealthConnectSync_TST_PER_041() =
         runTest(testDispatcher) {
-            val todayIso = java.time.LocalDate.now().toString()
+            val todayIso = fixedTestDate.toString()
             val storedEntries = mutableListOf<HrvReadinessEntry>()
             val mockDbManager = mockk<com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager>(relaxed = true)
             every { mockDbManager.getAllEntries(any(), any()) } answers { storedEntries.toList() }
@@ -799,10 +812,9 @@ class AthleteProfileViewModelHrvTest {
     @Test
     @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
     fun testHrvTrainingLoad_walkWithoutPowerHrOrRpeContributesZeroLoad_TST_PER_041() = runTest(testDispatcher) {
-        val zoneId = java.time.ZoneId.systemDefault()
-        val d0 = java.time.LocalDate.now(zoneId).minusDays(2)
-        val d1 = java.time.LocalDate.now(zoneId).minusDays(1)
-        val d2 = java.time.LocalDate.now(zoneId)
+        val d0 = fixedTestDate.minusDays(2)
+        val d1 = fixedTestDate.minusDays(1)
+        val d2 = fixedTestDate
 
         every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns listOf(
             WorkoutTrainingLoadSample(
@@ -835,10 +847,9 @@ class AthleteProfileViewModelHrvTest {
     @Test
     @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
     fun testHrvTrainingLoad_hrRunAndRideResolveSportSpecificHrTss_TST_PER_041() = runTest(testDispatcher) {
-        val zoneId = java.time.ZoneId.systemDefault()
-        val d0 = java.time.LocalDate.now(zoneId).minusDays(2)
-        val dRun = java.time.LocalDate.now(zoneId).minusDays(1)
-        val dBike = java.time.LocalDate.now(zoneId)
+        val d0 = fixedTestDate.minusDays(2)
+        val dRun = fixedTestDate.minusDays(1)
+        val dBike = fixedTestDate
         val tsRun = localNoonMillis(dRun)
         val tsBike = localNoonMillis(dBike)
 
@@ -896,9 +907,8 @@ class AthleteProfileViewModelHrvTest {
     @Test
     @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
     fun testHrvTrainingLoad_rpeOnlyWorkoutUsesCalculateRpeTss_TST_PER_041() = runTest(testDispatcher) {
-        val zoneId = java.time.ZoneId.systemDefault()
-        val d0 = java.time.LocalDate.now(zoneId).minusDays(1)
-        val dRpe = java.time.LocalDate.now(zoneId)
+        val d0 = fixedTestDate.minusDays(1)
+        val dRpe = fixedTestDate
 
         every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns listOf(
             WorkoutTrainingLoadSample(
@@ -926,12 +936,11 @@ class AthleteProfileViewModelHrvTest {
     @Test
     @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
     fun testHrvTrainingLoad_matchesPmcSummaryDailyTssDayByDay_TST_PER_041() = runTest(testDispatcher) {
-        val zoneId = java.time.ZoneId.systemDefault()
-        val d0 = java.time.LocalDate.now(zoneId).minusDays(4)
-        val d1 = java.time.LocalDate.now(zoneId).minusDays(3)
-        val d2 = java.time.LocalDate.now(zoneId).minusDays(2)
-        val d3 = java.time.LocalDate.now(zoneId).minusDays(1)
-        val d4 = java.time.LocalDate.now(zoneId)
+        val d0 = fixedTestDate.minusDays(4)
+        val d1 = fixedTestDate.minusDays(3)
+        val d2 = fixedTestDate.minusDays(2)
+        val d3 = fixedTestDate.minusDays(1)
+        val d4 = fixedTestDate
 
         val entries = listOf(
             AthleteMetricEntry(id = 1L, timestampMs = localNoonMillis(d0), metricType = AthleteMetricType.FTP_WATTS, value = 280.0),
@@ -977,10 +986,9 @@ class AthleteProfileViewModelHrvTest {
     @Test
     @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
     fun testHrvTrainingLoad_reactivelyRecomputesWhenThresholdsChange_TST_PER_041() = runTest(testDispatcher) {
-        val zoneId = java.time.ZoneId.systemDefault()
-        val dBike = java.time.LocalDate.now(zoneId).minusDays(2)
-        val dRun = java.time.LocalDate.now(zoneId).minusDays(1)
-        val dUnknown = java.time.LocalDate.now(zoneId)
+        val dBike = fixedTestDate.minusDays(2)
+        val dRun = fixedTestDate.minusDays(1)
+        val dUnknown = fixedTestDate
         val tsBase = localNoonMillis(dBike) - 86_400_000L
 
         val entriesFlow = MutableStateFlow(
@@ -1075,7 +1083,7 @@ class AthleteProfileViewModelHrvTest {
             val existing = HrvReadinessEntry(
                 id = 55L,
                 timestampMs = 1_760_200_000_000L,
-                dateIso = java.time.LocalDate.now().toString(),
+                dateIso = fixedTestDate.toString(),
                 timezoneId = "UTC",
                 restingHrBpm = 50,
                 rmssdMs = 64.0,

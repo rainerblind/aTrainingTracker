@@ -65,7 +65,7 @@ class BackupManagerConcurrencyTest {
 
         val isWriting = AtomicBoolean(true)
         val writeCount = AtomicInteger(0)
-        val firstWriteLatch = java.util.concurrent.CountDownLatch(1)
+        val firstWritesLatch = java.util.concurrent.CountDownLatch(2)
         val executor = Executors.newSingleThreadExecutor()
 
         try {
@@ -79,15 +79,14 @@ class BackupManagerConcurrencyTest {
                     }
                     activeDb.insert("Telemetry", null, values)
                     writeCount.incrementAndGet()
-                    firstWriteLatch.countDown()
+                    firstWritesLatch.countDown()
                     counter++
-                    Thread.sleep(2)
+                    Thread.yield()
                 }
             }
 
-            // Ensure background writer has committed at least one row and is actively writing
-            assertTrue("Background writer must start writing within timeout", firstWriteLatch.await(5, java.util.concurrent.TimeUnit.SECONDS))
-            Thread.sleep(10)
+            // Ensure background writer has committed rows and is actively writing
+            assertTrue("Background writer must start writing within timeout", firstWritesLatch.await(5, java.util.concurrent.TimeUnit.SECONDS))
 
             // Execute VACUUM INTO concurrently
             activeDb.execSQL("VACUUM INTO '${snapshotFile.absolutePath}';")

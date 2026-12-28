@@ -91,7 +91,7 @@ class PolarH10OfflineControllerTest {
 
     private val testEntry = PolarExerciseEntry(
         path = "/exercises/1",
-        date = LocalDateTime.now(),
+        date = LocalDateTime.of(2026, 11, 15, 12, 0, 0),
         identifier = "1C3B2421"
     )
 

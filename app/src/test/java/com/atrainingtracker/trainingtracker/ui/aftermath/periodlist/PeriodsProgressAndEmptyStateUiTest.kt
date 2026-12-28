@@ -42,6 +42,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
 import com.atrainingtracker.trainingtracker.ui.util.ProgressPhase
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +70,11 @@ class PeriodsProgressAndEmptyStateUiTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
+
+    @After
+    fun tearDown() {
+        TrainingApplication.setUnitForTesting(null)
     }
 
     /**

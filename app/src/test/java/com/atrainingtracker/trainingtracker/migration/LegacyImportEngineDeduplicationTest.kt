@@ -296,8 +296,8 @@ class LegacyImportEngineDeduplicationTest {
                     if (fakeDbRecords.contains(workoutTimestamp)) {
                         skippedCounter.incrementAndGet()
                     } else {
-                        // Simulate sample table creation and summary row insertion latency
-                        Thread.sleep(10)
+                        // Yield within mutex to simulate interleaved async suspension
+                        kotlinx.coroutines.yield()
                         fakeDbRecords.add(workoutTimestamp)
                         insertedCounter.incrementAndGet()
                     }

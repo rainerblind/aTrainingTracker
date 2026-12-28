@@ -58,7 +58,7 @@ class MapsforgeOfflineTileProviderTest {
         override val loadedMapCount: Int,
         private val tagByte: Byte,
         private val supportedPredicate: (Int, Int, Int) -> Boolean = { _, _, _ -> true },
-        private val renderDelayMs: Long = 0L
+        private val yieldOnRender: Boolean = false
     ) : OfflineVectorTileEngine {
         val renderCalls = AtomicInteger(0)
         val closed = AtomicBoolean(false)
@@ -75,7 +75,7 @@ class MapsforgeOfflineTileProviderTest {
             val current = inFlight.incrementAndGet()
             maxConcurrentRenders.accumulateAndGet(current) { prev, next -> maxOf(prev, next) }
             try {
-                if (renderDelayMs > 0L) Thread.sleep(renderDelayMs)
+                if (yieldOnRender) Thread.yield()
                 renderCalls.incrementAndGet()
                 return byteArrayOf(tagByte, zoom.toByte(), (x and 0xFF).toByte(), (y and 0xFF).toByte())
             } finally {
@@ -229,7 +229,7 @@ class MapsforgeOfflineTileProviderTest {
                 else FakeTileEngine(
                     loadedMapCount = files.size,
                     tagByte = genCounter.getAndIncrement().toByte(),
-                    renderDelayMs = 1L
+                    yieldOnRender = true
                 ).also { createdEngines.add(it) }
             }
         )
@@ -269,7 +269,7 @@ class MapsforgeOfflineTileProviderTest {
                 startLatch.await(2, TimeUnit.SECONDS)
                 repeat(15) {
                     provider.reload(listOf(dummyFile))
-                    Thread.sleep(2L)
+                    Thread.yield()
                 }
                 provider.close()
             } catch (t: Throwable) {
@@ -758,15 +758,26 @@ class MapsforgeOfflineTileProviderTest {
             }
             assertTrue(enteredRender.await(5, TimeUnit.SECONDS))
 
+            val reloadThread = AtomicReference<Thread?>(null)
+            val reloadStarted = CountDownLatch(1)
             val reloadFuture = pool.submit {
+                reloadThread.set(Thread.currentThread())
+                reloadStarted.countDown()
                 provider.reload(
                     mapFiles = listOf(File("monaco.map")),
                     themeOrdinal = OfflineMapRenderTheme.HIKING_TRAIL.ordinal,
                     isDark = true
                 )
             }
-            // Wait briefly so reload blocks on stateLock.writeLock while getTile holds readLock
-            Thread.sleep(50)
+            assertTrue(reloadStarted.await(5, TimeUnit.SECONDS))
+            val waitDeadline = System.currentTimeMillis() + 2_000L
+            while (reloadThread.get()?.state == Thread.State.RUNNABLE && System.currentTimeMillis() < waitDeadline) {
+                Thread.yield()
+            }
+            assertTrue(
+                "Reload thread should block on stateLock before deadline (state=${reloadThread.get()?.state})",
+                reloadThread.get()?.state != Thread.State.RUNNABLE
+            )
             releaseRender.countDown()
 
             val tileA = firstTileFuture.get(5, TimeUnit.SECONDS)

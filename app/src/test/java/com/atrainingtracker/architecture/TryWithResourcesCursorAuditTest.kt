@@ -213,7 +213,7 @@ class TryWithResourcesCursorAuditTest {
             }
         """.trimIndent()
 
-        val violations = auditContent(snippet, "BadManager.java")
+        val violations = auditContent(snippet, "BadManager.java", referenceDate = LocalDate.of(2026, 10, 15))
         assertFalse("Poison pill for unshielded query MUST produce violations", violations.isEmpty())
         assertTrue(violations.any { it.contains("Unshielded SQLite query not enclosed in try-with-resources") })
     }
@@ -229,7 +229,7 @@ class TryWithResourcesCursorAuditTest {
             }
         """.trimIndent()
 
-        val violations = auditContent(snippet, "ChainedManager.java")
+        val violations = auditContent(snippet, "ChainedManager.java", referenceDate = LocalDate.of(2026, 10, 15))
         assertFalse("Poison pill for chained call MUST produce violations", violations.isEmpty())
         assertTrue(violations.any { it.contains("Prohibited chained cursor query call detected") })
     }

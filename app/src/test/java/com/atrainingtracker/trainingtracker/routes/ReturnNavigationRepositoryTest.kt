@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -402,9 +403,10 @@ class ReturnNavigationRepositoryTest {
             repo.dismissHud()
             allowDbFinish.countDown()
 
-            val deadline = System.currentTimeMillis() + 3000L
-            while (!repo.navigationState.value.isActive && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10)
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(3_000L) {
+                    repo.navigationState.first { it.isActive }
+                }
             }
 
             assertTrue("Take Me Home remains active", repo.navigationState.value.isActive)

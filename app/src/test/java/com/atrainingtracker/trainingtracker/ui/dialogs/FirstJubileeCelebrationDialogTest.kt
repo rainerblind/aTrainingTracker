@@ -25,8 +25,10 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkAll
 import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,6 +40,11 @@ import java.io.File
  * (REQ-REV-003, REQ-REV-005, TST-REV-003, TST-REV-006 / ATT-2308).
  */
 class FirstJubileeCelebrationDialogTest {
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+    }
 
     private fun resolveSourceFile(relativePath: String): File {
         val candidates = listOf(

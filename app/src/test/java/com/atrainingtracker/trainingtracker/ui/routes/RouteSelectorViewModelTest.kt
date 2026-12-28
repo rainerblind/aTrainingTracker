@@ -35,6 +35,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.spyk
+import io.mockk.unmockkAll
 import io.mockk.verify
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +95,7 @@ class RouteSelectorViewModelTest {
 
     @After
     fun tearDown() {
+        unmockkAll()
         Dispatchers.resetMain()
     }
 

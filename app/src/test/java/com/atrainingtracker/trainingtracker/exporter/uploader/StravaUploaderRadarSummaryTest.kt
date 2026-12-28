@@ -55,6 +55,7 @@ class StravaUploaderRadarSummaryTest {
     private lateinit var context: Context
     private lateinit var mockWorkoutRepository: WorkoutRepository
     private lateinit var mockSportTypesRepository: SportTypesRepository
+    private var originalLocale: Locale? = null
     private var capturedFormBody: Map<String, String>? = null
 
     private class TestableStravaUploader(
@@ -125,6 +126,7 @@ class StravaUploaderRadarSummaryTest {
             "🚀 Max $speed km/h (+$appSpeed km/h approach)"
         }
         context = spiedContext
+        originalLocale = Locale.getDefault()
         Locale.setDefault(Locale.US)
 
         mockWorkoutRepository = mockk(relaxed = true)
@@ -147,6 +149,7 @@ class StravaUploaderRadarSummaryTest {
 
     @After
     fun tearDown() {
+        originalLocale?.let { Locale.setDefault(it) }
         WorkoutRepository.resetForTesting(null)
         SportTypesRepository.resetForTesting(null)
         StravaUploadDbHelper.resetForTesting(null)

@@ -286,8 +286,7 @@ class SettingsDesignGuidelinesUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("129").assertIsDisplayed()
 
-        // Advance wall clock and force parent recomposition (both sibling state & history change)
-        Thread.sleep(25L)
+        // Force parent recomposition (both sibling state & history change)
         composeTestRule.runOnIdle {
             recompositionTick += 1
             historyState = listOf(

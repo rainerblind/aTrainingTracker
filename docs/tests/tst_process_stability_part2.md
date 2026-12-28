@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.274  
+**Version**: 1.0.277  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 187
+**Total Tests**: 188
 **Total Tests**: 169
 
 ---
@@ -3479,10 +3479,33 @@
 
 ---
 
+### TST-PRO-189: **Unit Test Isolation Hygiene, `StaticTestHygieneContractTest` MockK Guard, Deterministic Sync & Pinned Clocks Suite (`ATT-10286`, `G-06`/`G-07`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-189` (`REQ-PRO-189.1`, `REQ-PRO-189.2`, `REQ-PRO-189.3`, `REQ-PRO-189.4`)
+- **Component**: `app/src/test/java/com/atrainingtracker/trainingtracker/build/StaticTestHygieneContractTest.kt` and remediated `G-06`/`G-07` test suites under `app/src/test/`
+- **Jira**: `ATT-10286`
+- **Test Description**:
+  1. *Static, Locale & Singleton Teardown Verification (`TST-PRO-189.1`)*:
+     • Verify `ClimbDeduplicatorTest`, `RouteAutoDetectorTest`, `RouteProximityRankerTest`, `RouteSelectorViewModelTest`, `FirstJubileeCelebrationDialogTest`, `RadarTrafficSummaryFormatterTest`, `StravaUploaderRadarSummaryTest`, `PeriodsProgressAndEmptyStateUiTest`, and `ClimbTitleLocalizationScreenshotTest` restore `unmockkAll()`/`unmockk*()`, original `Locale.getDefault()`, and `TrainingApplication.setUnitForTesting(null)` in `@After` / `try/finally` and pass `:app:testDebugUnitTest --rerun`. Tag `@Tst("TST-PRO-189.1")` where applicable.
+  2. *Static MockK Teardown Hygiene Contract Verification (`TST-PRO-189.2`, `StaticTestHygieneContractTest.kt`)*:
+     • Execute `StaticTestHygieneContractTest` across the full `app/src/test/` corpus (`testZeroUncleanedMockkGlobalMocksInUnitTests`) and synthetic positive/negative fixtures (uncleaned `mockkStatic`/`mockkObject`/`mockkConstructor` vs. `@After`/`try-finally` `unmockk*` and comment mentions), confirming deterministic failure on uncleaned global MockK mocks and 100% pass across the repo. Tag `@Tst("TST-PRO-189.2")`.
+  3. *Dispatcher Isolation & Deterministic Barrier Verification (`TST-PRO-189.3`)*:
+     • Execute `TrackingRobustnessTest`, `PolarPmdStreamCoordinatorTest`, `LegacyImportEngineCloudRecoveryTest`, `GarageLeagueDetectorTest`, `WorkoutRepositoryConcurrencyTest`, and all remediated `Thread.sleep` test suites under `:app:testDebugUnitTest --rerun`, verifying `StandardTestDispatcher`/`TestScope`/`CountDownLatch`/`CompletableDeferred`/`waitUntil` deterministic completion with zero blind `Thread.sleep` barriers outside explicitly justified NFR/wall-clock sites. Tag `@Tst("TST-PRO-189.3")`.
+  4. *Pinned Wall-Clock Date Anchor Verification (`TST-PRO-189.4`)*:
+     • Execute `AthleteProfileViewModelHrvTest`, `MorningHrvAutoSaveAndWellnessDecouplingTest`, `PolarVeritySenseOfflineControllerTest`, `CloudHealthConnectIntegrationTest`, `PeriodCacheResyncTest`, `PolarH10OfflineControllerTest`, `HealthConnectHrvImporterTest`, and `TryWithResourcesCursorAuditTest` (with explicit `referenceDate` on synthetic tests and live `LocalDate.now()` preserved on repo audit), confirming deterministic pass with pinned date anchors. Tag `@Tst("TST-PRO-189.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.277` | 2026-12-28 | Lane 3 Author (`ATT-10286`, `--as agent1`) | `ATT-10286` | Stage 6 Bounce 1/5 heal on `TST-PRO-189` (`.1`–`.4`, symmetric with `REQ-PRO-189` `v1.0.151`): added regression tests for `'"'`/`/* /* */ */` lexer edges & `@After`/`finally`-scoped kind+target MockK leaks in `StaticTestHygieneContractTest.kt`, hardened `DropboxUploaderTest`/`StravaHelperTest` contention barriers + `LauncherIconManagerTest`/`MapsforgeOfflineTileProviderTest` deadline assertions, and cleaned `TST-PRO-189.1` scope (`Rule 8.7`). |
+| `1.0.276` | 2026-12-28 | Lane 3 Author (`ATT-10286`, `--as agent1`) | `ATT-10286` | Promoted `TST-PRO-189` (`TST-PRO-189.1`–`.4`) to `[Verified]` after targeted `:app:testDebugUnitTest --rerun` PASS (`0` failures, `0` skipped), including `StaticTestHygieneContractTest` (`7/7`, `@Tst("TST-PRO-189.2")`) and all `G-06`/`G-07` suites. |
+| `1.0.275` | 2026-12-28 | Lane 3 Author (`ATT-10286`, `--as agent1`) | `ATT-10286` | Added `[Planned]` `TST-PRO-189` (`TST-PRO-189.1`–`.4`, `ATT-10173` Findings `G-06`/`G-07`) covering `@After` static/locale/unit teardown verification, `StaticTestHygieneContractTest` MockK cleanup guard, `StandardTestDispatcher`/`CountDownLatch`/`waitUntil` synchronization, and pinned date anchors. |
 | `1.0.273` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Stage 6 Bounce 1/5 heal on `TST-STB-059` (`.4`, symmetric with `REQ-STB-059` `v1.0.148`): added observable `LocalConfiguration` recomposition & sport-aware `hrv_test_con_ramp_running` assertions, `StressLocaleComposeTestHelper` (`de`/`pl`, `360.dp`) overflow/uniform-height assertions across `SegmentedButton`s, active pacing buttons, exit-confirmation dialog, and Finished card, plus `HrvRampTestScreenScreenshotTest` (`4/4` EN/DE Light/Dark/AMOLED PNGs inspected via `read_file`) and `0` `Locale.getDefault()` in `ui/hrv/HrvRampTest*.kt` (`72/72` PASS). |
 | `1.0.272` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Promoted `TST-STB-059` (`TST-STB-059.1`–`.4`, `@Tst`-linked across `HrvRampTestViewModelTest` & `HrvRampTestScreenComposeTest`, symmetric with `REQ-STB-059` `v1.0.147` & `TST-TRK-072` `v1.0.314`) to `[Verified]` following `64/64` Tier-1 targeted/Compose/contract PASS (`HrvRampTestViewModelTest 23/23`, `HrvRampTestScreenTest 6/6`, `HrvRampTestScreenComposeTest 5/5`, `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 18/18`), `:app:detekt` (`0`), live `emulator-5554` smoke (`0` crashes + `2` `Rule 8.5` PNGs inspected via `read_file`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10263/` (`9/9` locales). |
 | `1.0.271` | 2026-12-27 | Lane 2 Author (`ATT-10263`, `--as agent1`) | `ATT-10263` | Added `[Planned]` `TST-STB-059` (`TST-STB-059.1`–`.4`) verifying `HrvRampTestViewModel` off-Main tagging (`REQ-NFR-018`), pure CAS transitions, `+0.25 km/h/min` running ramp physics, `tuningJob` cancellation & authentic smoothed-stream gating (`REQ-TRK-072.3`), clean `cancelTest()` stop/buffer/tag reset, synchronized bounded `ArrayDeque`, disconnect telemetry clearing, canonical `MyHelper`/`SpeedFormatter` formatting, and `createComposeRule()` behavioral UI tests for Back confirmation (`REQ-UI-2807`), localized Finished/Done copy (9 locales), `>= 48.dp` buttons, `softWrap = false`, and Light/Dark/AMOLED `@Preview`s. |

@@ -161,7 +161,7 @@ class AutoImportForegroundObserverTest {
         // Wait briefly for syncIncremental finally block to release isSyncingState
         val deadline = System.currentTimeMillis() + 2_000L
         while (AutoImportManager.isSyncing() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10L)
+            Thread.yield()
         }
         assertEquals(1, syncCalls.get())
 
