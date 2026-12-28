@@ -23,15 +23,20 @@ import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
+import androidx.core.content.ContextCompat;
 
 import com.atrainingtracker.banalservice.BANALService;
+import com.atrainingtracker.util.LifecycleUtils;
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper;
 import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.devices.power.DefaultPowerMeterTimeoutScheduler;
@@ -47,6 +52,7 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
 
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
@@ -116,6 +122,28 @@ public class BTLEBikePowerDevice extends MyBTLEDevice implements PowerMeterCalib
     private volatile LongSupplier mClockMs = BlePowerStreamWatchdog::defaultMonotonicClockMs;
     private volatile BluetoothGattCharacteristic mControlPointCharacteristic;
     private final BleCyclingPowerControlPointController mControlPointController;
+    private final BlePowerBalanceDecoder mBalanceDecoder = new BlePowerBalanceDecoder();
+    private volatile BlePowerBalanceScaleMode mBalanceScaleMode = BlePowerBalanceScaleMode.AUTO;
+    private volatile boolean mBalanceIdentityLoaded = false;
+    private volatile String mCachedBalanceDeviceName = null;
+    private volatile String mCachedBalanceManufacturerName = null;
+    private final BroadcastReceiver mBalanceScaleChangedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            long targetDeviceId = intent.getLongExtra(BANALService.DEVICE_ID, -1L);
+            if (targetDeviceId != getDeviceId()) return;
+            int rawCode = intent.getIntExtra(
+                    BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE,
+                    BlePowerBalanceScaleMode.AUTO.getStorageCode()
+            );
+            BlePowerBalanceScaleMode nextMode = BlePowerBalanceScaleMode.fromStorageCode(rawCode);
+            mBalanceScaleMode = nextMode;
+            mBalanceDecoder.resetSession();
+            Log.i(TAG, "Updated BLE pedal power balance scale mode live for deviceId="
+                    + getDeviceId() + " to " + nextMode);
+        }
+    };
 
 
     /**
@@ -131,6 +159,12 @@ public class BTLEBikePowerDevice extends MyBTLEDevice implements PowerMeterCalib
                 },
                 DefaultPowerMeterTimeoutScheduler.INSTANCE,
                 System::currentTimeMillis
+        );
+        ContextCompat.registerReceiver(
+                context,
+                mBalanceScaleChangedReceiver,
+                new IntentFilter(BikePowerSensorsHelper.ACTION_POWER_BALANCE_SCALE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
         );
 
         if (DEBUG) Log.i(TAG, "BTLEBikePowerDevice, deviceId=" + deviceID + ", address=" + address);
@@ -245,6 +279,8 @@ public class BTLEBikePowerDevice extends MyBTLEDevice implements PowerMeterCalib
         addPowerSensor();
 
         int sensorFlags = DevicesDatabaseManager.getInstance(mContext).getBikePowerSensorFlags(getDeviceId());
+        mBalanceScaleMode = BikePowerSensorsHelper.getPowerBalanceScaleMode(sensorFlags);
+        ensureBalanceIdentityLoaded();
         if (BikePowerSensorsHelper.isPowerBalanceSupported(sensorFlags)) {
             mIsPowerBalanceSupported = true;
             addPowerBalanceSensor();
@@ -622,10 +658,79 @@ public class BTLEBikePowerDevice extends MyBTLEDevice implements PowerMeterCalib
         runOnControlHandler(() -> mControlPointController.onDisconnected(PowerMeterCalibrationError.DISCONNECTED));
     }
 
-    @Override protected void unregisterSensors() { cancelStreamWatchdogs(); resetControlPointOnDisconnect(); super.unregisterSensors(); mCscRevolutionTracker.reset(); }
-    @Override protected void onGattTeardownCleanup() { cancelStreamWatchdogs(); resetControlPointOnDisconnect(); super.onGattTeardownCleanup(); }
-    @Override public void pauseGattOperations() { super.pauseGattOperations(); cancelStreamWatchdogs(); resetControlPointOnDisconnect(); }
-    @Override public void shutDown() { BANALService.getPowerMeterControlBridge().unregisterClient(getDeviceId(), this); super.shutDown(); cancelStreamWatchdogs(); resetControlPointOnDisconnect(); }
+    private void ensureBalanceIdentityLoaded() {
+        if (mBalanceIdentityLoaded || getDeviceId() <= 0) {
+            return;
+        }
+        mCachedBalanceDeviceName = mDevicesDatabaseManager.getDeviceName(getDeviceId());
+        mCachedBalanceManufacturerName = mDevicesDatabaseManager.getManufacturerName(getDeviceId());
+        mBalanceIdentityLoaded = true;
+    }
+
+    @Override
+    protected void setManufacturerName(String name) {
+        super.setManufacturerName(name);
+        mCachedBalanceManufacturerName = name;
+    }
+
+    @Override
+    public void invalidateDeviceNameCache() {
+        super.invalidateDeviceNameCache();
+        mCachedBalanceDeviceName = null;
+        mBalanceIdentityLoaded = false;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public BlePowerBalanceScaleMode getBalanceScaleModeForTesting() {
+        return mBalanceScaleMode;
+    }
+
+    @VisibleForTesting
+    public void setBalanceScaleModeForTesting(@NonNull BlePowerBalanceScaleMode mode) {
+        mBalanceScaleMode = mode;
+        mBalanceDecoder.resetSession();
+    }
+
+    @VisibleForTesting
+    public boolean hasObservedHalfPercentBalanceEvidenceForTesting() {
+        return mBalanceDecoder.hasObservedHalfPercentEvidence();
+    }
+
+    @Override
+    protected void unregisterSensors() {
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+        super.unregisterSensors();
+        mCscRevolutionTracker.reset();
+    }
+
+    @Override
+    protected void onGattTeardownCleanup() {
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+        super.onGattTeardownCleanup();
+    }
+
+    @Override
+    public void pauseGattOperations() {
+        super.pauseGattOperations();
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+    }
+
+    @Override
+    public void shutDown() {
+        LifecycleUtils.safeUnregisterReceiver(mContext, mBalanceScaleChangedReceiver, TAG);
+        BANALService.getPowerMeterControlBridge().unregisterClient(getDeviceId(), this);
+        super.shutDown();
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+    }
 
     // TODO: also check whether the corresponding features are supported
     @Override
@@ -661,17 +766,40 @@ public class BTLEBikePowerDevice extends MyBTLEDevice implements PowerMeterCalib
                 if (DEBUG) Log.i(TAG, "Power Balance present");
 
                 if (value.length >= offset + PEDAL_POWER_BALANCE_WIDTH) {
-                    if (mIsPowerBalanceSupported) {
+                    if (mIsPowerBalanceSupported && mPowerBalanceSensor != null) {
                         Integer rawBalance = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, offset);
                         if (rawBalance != null) {
-                            double balanceValue = rawBalance / 2.0; // according to the BLE CPS specification, resolution is 0.5%
-                            if ((flags & PEDAL_POWER_BALANCE_REFERENCE_MASK) != 0) {
-                                // Bit 1 == 1 denotes Left pedal reference per Bluetooth SIG CPS; invert to Right pedal percentage (REQ-CON-022.1, REQ-UI-377.1)
-                                balanceValue = 100.0 - balanceValue;
+                            ensureBalanceIdentityLoaded();
+                            BlePowerBalanceScaleMode activeMode = mBalanceScaleMode;
+                            BlePowerBalanceDecodeResult decoded = mBalanceDecoder.decode(
+                                    flags,
+                                    power,
+                                    rawBalance,
+                                    activeMode,
+                                    mCachedBalanceDeviceName,
+                                    mCachedBalanceManufacturerName
+                            );
+                            if (decoded != null) {
+                                if (decoded.getShouldLogDiagnostic()) {
+                                    Log.i(TAG, String.format(
+                                            Locale.US,
+                                            "BLE 0x2A63 balance [%s]: device=%s mfg=%s flags=0x%04X leftRef=%b power=%d raw=%d mode=%s res=%s -> right=%.1f%%",
+                                            decoded.getDiagnosticReason(),
+                                            mCachedBalanceDeviceName,
+                                            mCachedBalanceManufacturerName,
+                                            flags & 0xFFFF,
+                                            decoded.isLeftReference(),
+                                            power,
+                                            rawBalance,
+                                            activeMode.name(),
+                                            decoded.getEffectiveResolution().name(),
+                                            decoded.getRightPedalPercentage()
+                                    ));
+                                }
+                                mPowerBalanceSensor.newValue(decoded.getRightPedalPercentage());
                             }
-                            mPowerBalanceSensor.newValue(balanceValue);
                         }
-                    } else {
+                    } else if (!mIsPowerBalanceSupported) {
                         Log.d(TAG, "WTF: BTLE Power Profile not properly implemented: Power Balance present but was not supported");
                     }
                     offset += PEDAL_POWER_BALANCE_WIDTH;

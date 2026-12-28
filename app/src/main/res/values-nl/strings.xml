@@ -264,6 +264,11 @@
     <string name="bike_power__pedal_smoothness">&#8226; Pedaalvloeiendheid</string>
     <string name="bike_power__torque_effectiveness">&#8226; Koppel-effectiviteit</string>
     <string name="bike_power__torque_data">&#8226; Koppel</string>
+    <string name="bike_power__balance_scale_title">Schaling van pedaalbalans</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto gebruikt 0,5% (BLE-standaard) en 1% voor bekende oudere sensoren zoals Team Zwatt / Sensitivus.</string>
+    <string name="bike_power__balance_scale_auto">Auto</string>
+    <string name="bike_power__balance_scale_half_percent" formatted="false">0,5%</string>
+    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
 
     <!-- Labels -->
     <string name="PebbleConfigActivityLabel">Pebble weergave bewerken</string>

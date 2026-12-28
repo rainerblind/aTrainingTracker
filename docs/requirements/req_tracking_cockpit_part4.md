@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.115  
+**Version**: 1.0.117  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 36
+**Total Requirements**: 37
 
 ---
 
@@ -917,6 +917,34 @@
 
 ---
 
+### REQ-CON-084: BLE Cycling Power (`0x2A63`) 1%-Resolution Quirk Handling, Per-Device Scaling Selector & Diagnostics (`ATT-10989`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-085`
+- **System Requirement(s)**: `SYSREQ-TRK-006` — Extends existing BLE Cycling Power (`0x2A63`) pedal power balance parsing in `BTLEBikePowerDevice` with per-device `AUTO` / `0.5%` / `1%` scaling (zero SQLite schema change; no new external RF profile, HAL, FGS, or cloud API).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `BlePowerBalanceDecoder.kt`, `BTLEBikePowerDevice.java`, `BikePowerSensorsHelper.java`, `BTSearchForNewDevicesEngine.java`, `DeviceData.kt`, `DeviceDataRepository.kt`, `EditDeviceViewModel.kt`, `PowerMeterBalanceScaleSection.kt`, `EditDeviceDialog.kt`, `res/values*/strings.xml`
+- **Localization Parity**: 5 new string keys (`bike_power__balance_scale_title`, `bike_power__balance_scale_subtitle`, `bike_power__balance_scale_auto`, `bike_power__balance_scale_half_percent`, `bike_power__balance_scale_one_percent`) across all 9 locales (`values`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`), zero inline Unicode emojis (`TranslationParityTest`).
+- **Rationale**: During V5.0.0 `SYS-VRF-001` (`ATT-8423`) field testing, `ZW73-59847` (`Sensitivus` / Team Zwatt Zpider) emitted `1%`-resolution `0x2A63` balance values on `257/257` `POWER > 0` rows (producing `72–84%`, avg `76.19%` under `rawBalance / 2.0` + Left-ref inversion instead of `48% L / 52% R`) and `rawBalance == 100` (`50%`) on `129/129` `POWER == 0` rows after `ATT-4554` removed `doublePowerBalanceValues` (`ATT-10989`, Epic `ATT-5910`).
+- **Description**:
+  1. *Per-Device Scaling Mode, Quirk Auto-Detection, Coasting Sentinel & Bounds (`REQ-CON-084.1`)*: `BTLEBikePowerDevice` SHALL decode `0x2A63` `Pedal Power Balance` (`uint8`) by discarding out-of-spec values (`rawBalance < 0 || rawBalance > 200`), resolving effective scaling via per-device `AUTO` / `HALF_PERCENT` / `ONE_PERCENT` mode (`AUTO` applies `1.0%` scaling for known `^ZW\d` / `Zpider` / `Zwatt` / `Sensitivus` devices while latching `0.5%` for the connection session if `power > 0 && rawBalance > 100`, and applies strict `0.5%` CPS scaling for all compliant BLE meters), treating `power == 0 && rawBalance == 100` in `1.0%` resolution as neutral `50.0%` (falling back to `rawBalance / 2.0` for `100 < rawBalance <= 200`), and applying `Bit 1` (`PEDAL_POWER_BALANCE_REFERENCE_MASK`) Left-reference inversion (`100.0 - pct`) so emitted $P_R \in [0.0, 100.0]\%$ (`REQ-CON-022.1`, `REQ-UI-377.1`).
+  2. *Zero-Migration Bitmask Storage (`REQ-CON-084.2`)*: `BikePowerSensorsHelper` SHALL persist the 3-state scale mode in unused bits `16..17` of `bikePowerSensorFlags` (`0 = AUTO`, `1 = HALF_PERCENT`, `2 = ONE_PERCENT`, reserving `3 -> AUTO`), preserving hardware bits `0..15` (including `ATT-6077` `13..15`) and `Devices.db` `DB_VERSION = 21` (`0` migrations).
+  3. *Non-Clobber Flag Merging & Live Runtime Broadcast (`REQ-CON-084.3`)*: `BTSearchForNewDevicesEngine` and `DeviceDataRepository` SHALL OR-merge / read-modify-write `bikePowerSensorFlags` without clobbering concurrent `0x2A65` discoveries and dispatch a package-scoped local broadcast on mode save so active `BTLEBikePowerDevice` instances update immediately without reconnect.
+  4. *Bounded Raw-Byte Diagnostics (`REQ-CON-084.4`)*: `BTLEBikePowerDevice` SHALL emit bounded non-spammy `Log.i` diagnostics (first 3 `power > 0` balance packets, first `power == 0` balance packet, and mode/latch transitions) recording raw hex `flags`, `leftRef`, `power`, `rawBalance`, `mode`, effective resolution, and emitted $P_R$.
+  5. *EditDevice Material 3 Segmented Selector & 9-Locale Parity (`REQ-CON-084.5`)*: `EditDeviceDialog` (`PowerMeterSection`) SHALL render a Material 3 `SingleChoiceSegmentedButtonRow` (`Auto` / `0.5%` / `1%`, `icon = {}`, `maxLines = 1`, `softWrap = false`, `overflow = TextOverflow.Ellipsis`) strictly for `Protocol.BLUETOOTH_LE` power meters supporting `pedalPowerBalanceSupported` (hidden for ANT+ and non-balance BLE meters), staged in `EditDeviceViewModel` draft state (`REQ-UI-2799.2`), preserving `REQ-CON-022.3`/`.4` legacy removals, and maintaining 100% 9-locale parity across all 5 new string keys.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Refines `REQ-CON-022.1` in `docs/requirements/req_tracking_cockpit_part1.md` (`BTLEBikePowerDevice.java`).
+  - **Historical Origin & Commit Trace**: `49fb3a9b` (`ATT-4554`, 2026-10-21) removed legacy `doublePowerBalanceValues`/`invertPowerBalanceValues` (`1 << 13`, `1 << 14`, originally added in `be30d9a2`) and introduced automatic `Bit 1` / `rightPedalIndicator` normalization; `778fd8e7` (`ATT-6077`) later reused bits `13..15` for power-meter calibration capabilities.
+  - **Root Reason for Existing Formulation**: `ATT-4554` assumed all modern BLE power meters strictly transmit `0.5%`-resolution `0x2A63` balance bytes, eliminating manual override checkboxes and L/R inversion errors.
+  - **Preservation of Core Invariants**: Preserves automatic BLE `Bit 1` and ANT+ `rightPedalIndicator` L/R inversion (`REQ-CON-022.1`/`.2`), Right-pedal $[0, 100]\%$ contract (`REQ-UI-377.1`), permanent removal of `invertPowerBalanceValues`, raw legacy checkboxes (`REQ-CON-022.3`), and the 3 pruned string keys (`REQ-CON-022.4`), plus `ATT-6077` bits `13..15` and `Devices.db` v21 schema invariance.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `ZW73-59847` (`Sensitivus`) in `AUTO`, *When* `0x2A63` delivers `(0x0003, 210 W, raw=48)` and `(0x0003, 0 W, raw=100)`, *Then* `BTLEBikePowerDevice` emits `52.0%` and `50.0%` respectively with bounded `Log.i` raw-byte diagnostics.
+  - *Given* a compliant `0.5%` BLE power meter (`Assioma Duo`) in `AUTO`, *When* `0x2A63` delivers `(0x0001, 250 W, 104)`, `(0x0003, 250 W, 96)`, `(0x0003, 0 W, 0/200)`, and `(0x0003, 200 W, 255)`, *Then* outputs are `52.0%`, `52.0%`, `100.0%`/`0.0%`, and `255` is ignored cleanly.
+  - *Given* `ZW73-59847` in `AUTO` receiving `(0x0003, 220 W, 104)`, *Then* it latches `0.5%` (`48.0%`) until disconnect; *And given* a user override saved in `EditDeviceDialog`, *Then* bits `16..17` persist without touching bits `0..15`, active `BTLEBikePowerDevice` updates live, Cancel discards drafts, and `TranslationParityTest` passes across 9 locales.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1037,3 +1065,5 @@
 | `1.0.113` | 2026-12-25 | Lane 3 Author (`ATT-10926`, `--as agent1`) | `ATT-10926` | Stage 6 Bounce 1/5 heal (symmetric with `TST-TRK-112` `v1.0.130`): moved Dark Neon & AMOLED Retro night headlight beams to an unclipped underlay layer (`drawSmartOverlayNightHeadlightBeams` in `RadarSmartOverlayStyleRenderers.kt` `1,122/1,500`, `RadarTopDownVehicleMarker.kt` `764/1,500`) scaling beam opacity directly by draw-phase `presenceAlphaProvider()` (eliminating `saveLayerAlpha` beam clipping), upgraded `RadarPresenceEnvelopeSession.kt` (`626/1,500`) ghost absorption to 3-pass priority (exact `targetId` -> newly appearing closest spatial match -> already-tracked eviction), deduplicated `hasCompactStrip2DData` in `RadarEdgeOverlay.kt` (`1,417/1,500`), and refreshed both `Rule 8.5` PNGs (incl. active tracking `emulator-5554` cockpit `APP_PID=6970`). |
 | `1.0.114` | 2026-12-27 | Lane 1 Author (`ATT-10992`, `--as agent1`) | `ATT-10992` | Refined `[Planned]` `REQ-CON-083.2` (linked to `TST-CON-084` `v1.0.135`): prohibit optimistic `offsetCompensationSupported = true` in `BleCyclingPowerControlPointController` prior to `0x2A65` feature read confirmation of Bit 9 (`OFFSET_COMPENSATION`) or Bit 19 (`ENHANCED_OFFSET_COMPENSATION`) while preserving compliant BLE and ANT+ calibration flows (`0` `strings*.xml` edits). |
 | `1.0.115` | 2026-12-27 | Lane 1 Author (`ATT-10992`, `--as agent1`) | `ATT-10992` | Promoted `REQ-CON-083` (`.1`–`.4`, symmetric with `TST-CON-084` `v1.0.136`) to `[Verified]`: `28/28` Tier-1 targeted tests PASS across `5` suites (`BTLEBikePowerControlPointTest 4/4`, `EditDevicePowerMeterCalibrationUiTest 11/11`, `SensorSourceDialogPowerCalibrationUiTest 8/8`, `ANTBikePowerCalibrationTest 3/3`, `PowerMeterControlBridgeTest 2/2`, `0` fail/err/skip), `4` compressed `Rule 8.5` PNGs (`de` light `130%`, `de` dark disconnected, `en` light, live `emulator-5554` smoke `PID 3513`, `0` crashes) visually verified via `read_file`, SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10992/` (`0` `strings*.xml` edits). |
+| `1.0.116` | 2026-12-27 | Lane 1 Author (`ATT-10989`, `--as agent1`) | `ATT-10989` | Added `[Planned]` `REQ-CON-084` (`.1`–`.5`, linked to `TST-CON-085` `v1.0.137` and `SYSREQ-TRK-006`, with 4-field Chesterton's Fence refining `REQ-CON-022.1` `v1.0.41`) for BLE `0x2A63` `ZW73-59847` / `Sensitivus` `1%`-resolution quirk handling, `power == 0 && raw == 100` neutral coasting sentinel, `AUTO` self-heal latch, zero-migration bits `16..17` storage + live broadcast + bounded raw-byte `Log.i` diagnostics, and Material 3 `SingleChoiceSegmentedButtonRow` (`Auto`/`0.5%`/`1%`) with 9-locale parity (`Rule 8.7`: net-new filenames grounded in Stage 4). |
+| `1.0.117` | 2026-12-28 | Lane 1 Author (`ATT-10989`, `--as agent1`) | `ATT-10989` | Promoted `REQ-CON-084` (`.1`–`.5`, symmetric with `TST-CON-085` `v1.0.139`) to `[Verified]` with grounded `BlePowerBalanceDecoder.kt` (`226/1,500`) & `PowerMeterBalanceScaleSection.kt` (`142/1,500`) after Gate 3 (`ATT-10994`) PASS, `135/135` Tier-1 targeted unit/Compose/SQLite/parity/contract PASS (`10/10` `@Tst("TST-CON-085.*")` methods, `TranslationParityTest` 9/9, `:app:detekt` `0`), 4 `Rule 8.5` PNGs (`en` light, `de` light 130%, `pl` dark 130%, live `emulator-5554` `ZW73-59847` `EditDeviceDialog` persisting `5 -> 131077` with `0` crashes), SWE.3 `my_btle_device.md` (`v1.0.66`), and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10989_walkthrough.md`). |

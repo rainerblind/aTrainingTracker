@@ -1,0 +1,27 @@
+# Stage 5 Walkthrough: `ATT-10989` — BLE Cycling Power (`0x2A63`) 1%-Resolution Balance Scaling
+
+**Ticket**: `ATT-10989` (`Bug`, `2 SP`, `tier-a`, Epic `ATT-5910`, Target Release `V5.0.0`)
+**Requirements / Tests**: `REQ-CON-084` (`.1`–`.5`), `REQ-CON-022.1` | `TST-CON-085` (`.1`–`.4`) | `SYSREQ-TRK-006`
+**Gate 3 Approval**: `ATT-10994` (`GATE_PASSED`, Rev 1)
+
+## 1. Implemented Changes
+- **Pure-JVM Decoder** (`BlePowerBalanceDecoder.kt`, `226 / 1,500` LoC, `0` `android.*` deps, leaf-`@Synchronized`): `BlePowerBalanceScaleMode` (`AUTO(0)`, `HALF_PERCENT(1)`, `ONE_PERCENT(2)`), `isKnownOnePercentDevice()` (`^ZW\d` / `Zpider` / `Zwatt` / `Sensitivus`, explicitly excluding `"Zwift Hub"`), `powerWatts == 0 && rawBalance == 100 -> 50.0%` coasting sentinel, `powerWatts > 0 && rawBalance > 100` `AUTO` self-heal latch to `0.5%`, `0..200` bounds guard, and bounded diagnostic triggers (first `3` active packets, first coasting packet, latch/mode transitions).
+- **Zero-Migration Bitmask** (`BikePowerSensorsHelper.java`, `221` LoC): persisted 2-bit mode in unused bits `16..17` (`POWER_BALANCE_SCALE_SHIFT = 16`, `MASK = 3 << 16`, reserved `3 -> AUTO`), leaving hardware bits `0..15` (`ATT-6077` `13..15`) and `Devices.db` `DB_VERSION = 21` untouched (`BANALService.java` untouched at `1,498 / 1,500` LoC).
+- **BLE Runtime Wiring** (`BTLEBikePowerDevice.java`, `902 / 1,500` LoC; `BTSearchForNewDevicesEngine.java`, `920` LoC): once-loaded nullable identity cache refreshed on `setManufacturerName()`/`invalidateDeviceNameCache()` (zero 1-Hz Main-thread SQLite queries), constructor `RECEIVER_NOT_EXPORTED` live broadcast listener filtered by `DEVICE_ID` and unregistered via `LifecycleUtils.safeUnregisterReceiver()`, defensive `mPowerBalanceSensor != null` guard, bounded `Log.i` raw-byte diagnostics, session resets across disconnect/teardown/pause/shutdown, and bitwise-OR flag merge on re-discovery.
+- **Repository, Draft VM & Material 3 UI** (`DeviceData.kt`, `DeviceDataRepository.kt`, `EditDeviceViewModel.kt`, `PowerMeterBalanceScaleSection.kt` `142` LoC, `EditDeviceDialog.kt`, all 9 `values*/strings.xml`): fresh DB read-modify-write preserving concurrent `0x2A65` bits `0..15` + coherent `_allDevices` `storedUiState` rebuild + package-scoped live broadcast; draft-staged `SingleChoiceSegmentedButtonRow` (`Auto` / `0.5%` / `1%`, `icon = {}`, `PaddingValues(horizontal = 8.dp, vertical = 0.dp)`) shown strictly for BLE balance-capable power meters (hidden for ANT+ and non-balance BLE); 5 new keys (`formatted="false"` on literal `%` strings) across all 9 locales with zero emojis and all 3 legacy `REQ-CON-022.4` keys absent.
+
+## 2. Targeted Tier-1 Verification Scope (`Rule 7.5`)
+- **Gradle Targeted Unit/Compose/Contract Suites (`13` suites, `135/135` PASS, `0` fail, `0` skip)** (`./gradlew :app:testPlayDebugUnitTest --rerun` + `:app:detekt`):
+  - `BlePowerBalanceDecoderTest`, `BTLEMeasurementParsingTest`, `BTSearchForNewDevicesEngineTest`, `BTLEBikePowerControlPointTest`, `BTLEBikePowerDeviceWatchdogTest`, `ANTBikePowerDeviceTest`, `EditDeviceViewModelTest`, `DeviceDataRepositoryPowerBalanceScaleTest`, `EditDevicePowerBalanceScaleUiTest`, `EditDevicePowerMeterCalibrationUiTest`, `TranslationParityTest` (all 9 locales PASS), `ArchitectureConformanceContractTest` (PASS), `DetailedDesignParityContractTest` (PASS).
+  - **Static Analysis & `auto_gate.py` Fan-Out**: `auto_gate.py` verified **649/649** Android unit tests across `80` affected suites (`T0=32`, `T1=19`, `T2=29`) + **26/26** Python governance tests; `:app:detekt` **PASS (`0` findings across 12 modified `.kt` files)**; static analysis baselines (Detekt/Lint/PMD), safety linters, semicolon-packing, and `verify_requirement_governance.py --sync-indexes` **100% PASS**.
+
+## 3. Visual & Live `emulator-5554` Verification (`Rule 8.5`, `Rule 9.3`)
+All 4 PNGs (`<= 720px`, `<= 250 KB`) were visually inspected via `read_file`:
+1. [`ATT-10989_en_light_balance_scale.png`](img/ATT-10989_en_light_balance_scale.png) (`656×1013`, `86.8 KB`): BLE+balance renders `Auto`/`0.5%`/`1%` cleanly on 1 line with zero clipping; ANT+ and non-balance BLE cleanly omit the section.
+2. [`ATT-10989_de_light_130_balance_scale.png`](img/ATT-10989_de_light_130_balance_scale.png) (`656×325`, `36.0 KB`): `de` at `130%` font scale (`360dp`) renders `Skalierung der Leistungsbalance`, single-line uniform-height `Auto`/`0,5%`/`1%`, and clean word-wrapped subtitle.
+3. [`ATT-10989_pl_dark_130_balance_scale.png`](img/ATT-10989_pl_dark_130_balance_scale.png) (`656×379`, `45.6 KB`): `pl` Dark at `130%` font scale renders crisp high-contrast `Auto`/`0,5%`/`1%` (`1%` selected) with zero clipping or mid-word wrapping.
+4. [`ATT-10989_emulator_edit_device.png`](img/ATT-10989_emulator_edit_device.png) (`720×1600`, `159.8 KB`): Live `emulator-5554` (`playDebug`, `PID=8932`, `0` crashes in `logcat -b crash`) opened `ZW73-59847` (`Sensitivus`, `_id=38`, `bikePowerSensorFlags=5`), rendered `Pedal power balance scaling` cleanly, tapped `1%` + `Save`, and persisted `bikePowerSensorFlags = 131077` (`0x20005`, preserving hardware bits `0` & `2` bit-for-bit).
+
+## 4. Residual Hardware & Release Scope (`Rule 7.6`)
+- **Physical Hardware**: Live Pixel 10 + `ZW73-59847` pedal ride & `Log.i` raw-byte check remains a residual PO field verification (`Rule 7.6`).
+- **Release Branch**: Cherry-picking onto `release/V5.0.0__276` is intentionally out-of-scope for `feature/ATT-10989` and handled separately by `release-manager` / PO.

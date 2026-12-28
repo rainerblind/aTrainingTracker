@@ -264,6 +264,11 @@
     <string name="bike_power__pedal_smoothness">&#8226; Fluidité pédalage</string>
     <string name="bike_power__torque_effectiveness">&#8226; Efficacité du couple</string>
     <string name="bike_power__torque_data">&#8226; Couple</string>
+    <string name="bike_power__balance_scale_title">Échelle de l\'équilibre de puissance</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto utilise 0,5% (norme BLE) et 1% pour les anciens capteurs connus tels que Team Zwatt / Sensitivus.</string>
+    <string name="bike_power__balance_scale_auto">Auto</string>
+    <string name="bike_power__balance_scale_half_percent" formatted="false">0,5%</string>
+    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
 
     <!-- Labels -->
     <string name="PebbleConfigActivityLabel">Modifier la vue Pebble</string>

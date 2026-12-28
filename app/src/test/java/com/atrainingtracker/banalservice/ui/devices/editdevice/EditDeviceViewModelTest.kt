@@ -406,4 +406,100 @@ class EditDeviceViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         coVerify(exactly = 1) { mockRepo.updateDevice(match { it.id == 99L && !it.polarPpiEnabled }) }
     }
+
+    /**
+     * TST-CON-085.3: Verify EditDeviceViewModel stages BLE pedal power balance scaling mode
+     * strictly in draft state (zero writes on Cancel, atomic persist on Save).
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-085.3")
+    fun testEditDeviceViewModel_powerBalanceScaleModeDraftCancelAndSave_tstCon085_3() {
+        val testDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+
+        val mockRepo = mockk<DeviceDataRepository>(relaxed = true)
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        val mockDiscovery = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        val mockEquipmentRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { mockBanalRepo.allActiveDevicesTelemetry } returns MutableStateFlow(emptyList())
+        every { mockBanalRepo.newlyFoundDevicesIds } returns MutableStateFlow(emptyList())
+        every { mockRepo.allDevices } returns MutableStateFlow(emptyList())
+
+        val powerDevice = DeviceUiData(
+            id = 105L,
+            protocol = Protocol.BLUETOOTH_LE,
+            deviceType = DeviceType.BIKE_POWER,
+            lastSeen = "Now",
+            manufacturer = "Sensitivus",
+            deviceName = "ZW73-59847",
+            isPaired = true,
+            linkedEquipment = emptyList(),
+            availableEquipment = emptyList(),
+            powerFeaturesFlags = BikePowerSensorsHelper.addPowerBalanceFlag(0),
+            batteryPercentage = 80,
+            linkedSportTypes = emptyList(),
+            deviceTypeIconRes = 0,
+            batteryStatusIconRes = 0,
+            onEquipmentResId = 0,
+            wheelCircumference = null,
+            calibrationFactor = null,
+            powerFeatures = BikePowerFeatures(
+                pedalPowerBalanceSupported = true,
+                powerBalanceScaleMode = com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO
+            ),
+            isConnected = false,
+            mainValue = null,
+            allValues = null
+        )
+        every { mockRepo.getDeviceSnapshotById(105L) } returns powerDevice
+
+        val viewModel = EditDeviceViewModel(
+            application = mockApplication,
+            devicesRepository = mockRepo,
+            banalServiceRepository = mockBanalRepo,
+            discoveryManager = mockDiscovery,
+            equipmentRepository = mockEquipmentRepo,
+            ioDispatcher = testDispatcher
+        )
+        viewModel.loadInitialDeviceData(105L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO,
+            viewModel.deviceSnapshot.value?.powerFeatures?.powerBalanceScaleMode
+        )
+
+        // Draft mutation does not persist before Save
+        viewModel.onPowerBalanceScaleModeChanged(
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT
+        )
+        assertEquals(
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT,
+            viewModel.deviceSnapshot.value?.powerFeatures?.powerBalanceScaleMode
+        )
+        coVerify(exactly = 0) { mockRepo.updateDevice(any(), any()) }
+
+        // Cancel discards draft
+        viewModel.discardDraft()
+        assertEquals(null, viewModel.deviceSnapshot.value)
+        coVerify(exactly = 0) { mockRepo.updateDevice(any(), any()) }
+
+        // Reload, change to HALF_PERCENT, Save -> persists updated mode
+        viewModel.loadInitialDeviceData(105L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.onPowerBalanceScaleModeChanged(
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.HALF_PERCENT
+        )
+        viewModel.saveChanges()
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 1) {
+            mockRepo.updateDevice(
+                match {
+                    it.id == 105L &&
+                        it.powerFeatures?.powerBalanceScaleMode ==
+                        com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.HALF_PERCENT
+                },
+                any()
+            )
+        }
+    }
 }
