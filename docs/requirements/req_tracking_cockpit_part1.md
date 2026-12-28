@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.40  
+**Version**: 1.0.41  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -309,7 +309,7 @@
 - **Implementation**: `BTLEBikePowerDevice.java`, `ANTBikePowerDevice.java`, `BikePowerSensorsHelper.java`, `DeviceData.kt`, `DeviceDataRepository.kt`, `EditDeviceDialog.kt`, `EditDeviceViewModel.kt`
 - **Rationale**: Normalizing BLE and ANT+ pedal power balance automatically to Right-pedal percentage $P_R \in [0, 100]\%$ via protocol reference bits satisfies `REQ-UI-377.1` and removes error-prone manual correction checkboxes (`ATT-4554`).
 - **Description**:
-  - **REQ-CON-022.1** (*Automated BLE Pedal Power Balance Normalization*): When parsing Cycling Power Measurement (`0x2A63`) with balance present, `BTLEBikePowerDevice` SHALL inspect flag Bit 1 (`PEDAL_POWER_BALANCE_REFERENCE_MASK`) and invert `100.0 - (rawBalance / 2.0)` when Left-referenced (`Bit 1 == 1`), publishing Right-pedal percentage $P_R \in [0.0, 100.0]\%$.
+  - **REQ-CON-022.1** (*Automated BLE Pedal Power Balance Normalization*): When parsing Cycling Power Measurement (`0x2A63`) with balance present, `BTLEBikePowerDevice` SHALL scale the raw balance per `REQ-CON-084` (Bluetooth SIG CPS `0.5%` by default for compliant meters, or `1.0%` for known legacy/user-overridden meters), inspect flag Bit 1 (`PEDAL_POWER_BALANCE_REFERENCE_MASK`), and invert `100.0 - scaledBalance` when Left-referenced (`Bit 1 == 1`), publishing Right-pedal percentage $P_R \in [0.0, 100.0]\%$.
   - **REQ-CON-022.2** (*Automated ANT+ Pedal Power Balance Normalization*): In `ANTBikePowerDevice.onNewPedalPowerBalance(...)`, for valid balance $P \ge 0$, the driver SHALL publish `pedalPowerPercentage` when `rightPedalIndicator == true`, `100 - pedalPowerPercentage` when `false` (Left-referenced), and `null` when $P < 0$.
   - **REQ-CON-022.3** (*Deprecation of Manual Correction Checkboxes*): Obsolete `doublePowerBalanceValues` and `invertPowerBalanceValues` checkboxes, handlers, properties, and helper flags SHALL remain removed from `EditDeviceDialog`, `EditDeviceViewModel`, `DeviceData`, `DeviceDataRepository`, and `BikePowerSensorsHelper`.
   - **REQ-CON-022.4** (*9-Locale Deprecated String Cleanup*): Obsolete string keys (`bike_power__pedal_power_balance_correction`, `bike_power__double_power_balance_values`, `bike_power__invert_power_balance_values`) SHALL remain absent across all 9 locales.
@@ -1889,6 +1889,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.41` | 2026-12-27 | Lane 1 Author (`ATT-10989`, `--as agent1`) | `ATT-10989` | Refined `REQ-CON-022.1` (Chesterton's Fence in `REQ-CON-084`, `req_tracking_cockpit_part4.md` `v1.0.116`) to cross-reference `REQ-CON-084` per-device `AUTO`/`0.5%`/`1%` scaling while preserving automatic BLE `Bit 1` & ANT+ `rightPedalIndicator` L/R inversion (`REQ-CON-022.1`/`.2`), legacy checkbox removal (`REQ-CON-022.3`), and 3-key string pruning (`REQ-CON-022.4`). |
 | `1.0.40` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Promoted `REQ-TRK-030` (`.5`–`.6`, symmetric with `TST-TRK-022` `v1.0.155`) to `[Verified]` after `101/101` targeted Tier-1 PASS (`PostWorkoutFinalizerTest 26/26`, `WorkoutClusterEngineLearningTest 11/11`, `MilestoneAutoNamingManagerTest 6/6`, `VehicleDrivingStopTrimCoordinatorTest 10/10`, `TrackerServiceFinalizationTest 48/48`) and static-analysis baseline checks (`N/A - 0 UI string changes`). |
 | `1.0.39` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Refined `REQ-TRK-030` (`[Planned]`, `.5`–`.6` + Chesterton's Fence, symmetric with `TST-TRK-022` `v1.0.154`): added custom workout name and manual `CLUSTER_ID > 0` sovereignty across live finalization (`PostWorkoutFinalizer`, `WorkoutClusterEngine`) and unconditional custom-name preservation across deferred and non-deferred post-trim recomputation (`PostTrimMetadataRecomputer`) (`N/A - 0 UI string changes`). |
 | `1.0.34` | 2026-12-16 | Lane 3 Author (`ATT-10444`, `--as agent1`) | `ATT-10444` | Restructured shard to Wave 1 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized 111 requirements across 6 capability sections + Section 7 Retired Traceability Archive (`REQ-WEA-001` marked `[Retired]` by `ATT-8130`); backfilled all 71 missing `- **Description**:` blocks grounded in `app/src/main/`; decomposed multi-`SHALL` blocks into atomic numbered sub-REQs with zero `MUST` leakage; moved implementation/process constraints out of normative descriptions; repaired 9 legacy `\|\|`-truncated entries (`REQ-CON-017`, `019`, `021`, `REQ-TRK-015`, `022`, `028`, `029`, `036`, `037`); preserved 100% of REQ IDs, sub-REQ anchors, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |

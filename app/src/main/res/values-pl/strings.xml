@@ -1069,6 +1069,11 @@
     <string name="bike_power__pedal_smoothness">• Płynność pedałowania</string>
     <string name="bike_power__top_and_bottom_dead_sport_angles">• Kąty martwego punktu</string>
     <string name="bike_power__torque_data">• Moment obrotowy</string>
+    <string name="bike_power__balance_scale_title">Skalowanie balansu mocy pedałowania</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto używa 0,5% (standard BLE) oraz 1% dla znanych starszych czujników, np. Team Zwatt / Sensitivus.</string>
+    <string name="bike_power__balance_scale_auto">Auto</string>
+    <string name="bike_power__balance_scale_half_percent" formatted="false">0,5%</string>
+    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
     <string name="bike_power__torque_effectiveness">• Efektywność momentu</string>
     <string name="bike_power__wheel_distance_data">• Dystans</string>
     <string name="bike_power__wheel_revolution_data">• Prędkość i dystans</string>

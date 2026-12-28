@@ -1605,5 +1605,50 @@ class BTSearchForNewDevicesEngineTest {
         verify(exactly = 1) { mockCallback.onNewDeviceFound(DeviceType.BIKE_RADAR, radarAddr, any(), any(), any()) }
         verify(exactly = 1) { radarGatt.close() }
     }
+
+    @Test
+    @Tst("TST-CON-085.3")
+    fun bikePowerRediscovery_preservesExistingBalanceScaleBits16To17ViaBitwiseOr_tstCon085_3() {
+        val engine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        val addr = "AA:BB:CC:DD:EE:94"
+        val deviceId = 777L
+        val gatt = mockk<BluetoothGatt>(relaxed = true)
+        val dev = mockk<BluetoothDevice>(relaxed = true)
+        every { gatt.device } returns dev
+        every { dev.address } returns addr
+        every { gatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_POWER)) } returns mockk(relaxed = true)
+
+        // Existing persisted flags carry user ONE_PERCENT override (bits 16..17) + Offset Compensation (bit 13)
+        val existingFlags = com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.withPowerBalanceScaleMode(
+            com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.addOffsetCompensationFlag(0),
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT
+        )
+        every { mockDevicesDbManager.getDeviceId(DeviceType.BIKE_POWER, addr) } returns deviceId
+        every { mockDevicesDbManager.getBikePowerSensorFlags(deviceId) } returns existingFlags
+
+        // Newly read 0x2A65 feature characteristic reports Pedal Power Balance (bit 0) + Crank (bit 3)
+        val featurePayload = byteArrayOf(0x09.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte())
+        val featureChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { featureChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_FEATURE
+        every { featureChar.value } returns featurePayload
+        every { featureChar.getValue() } returns featurePayload
+        every { featureChar.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT32, 0) } returns 0x09
+
+        engine.getGattsMap()[addr] = gatt
+        engine.getQueueMap()[addr] = java.util.LinkedList()
+        engine.getGattCallback().onCharacteristicRead(gatt, featureChar, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+
+        val savedFlagsSlot = slot<Int>()
+        verify(exactly = 1) { mockDevicesDbManager.putBikePowerSensorFlags(deviceId, capture(savedFlagsSlot)) }
+        val saved = savedFlagsSlot.captured
+        assertEquals(
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT,
+            com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.getPowerBalanceScaleMode(saved)
+        )
+        assertTrue(com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.isPowerBalanceSupported(saved))
+        assertTrue(com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.isCrankRevolutionDataSupported(saved))
+        assertTrue(com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.isOffsetCompensationSupported(saved))
+    }
 }
 
