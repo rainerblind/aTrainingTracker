@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +79,7 @@ class MorningHrvOpticalPpiUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testOpticalPpiMorningHrv_showsGuidanceProvenanceAndOpticalArtifactAdvice_TST_HRV_049() {
         // REQ-HRV-049.2 / TST-HRV-049.2: optical guidance banner, artifact copy, provenance badge
         val uiState = MorningHrvUiTestHelpers.buildSampleOpticalUiState(
@@ -105,6 +108,7 @@ class MorningHrvOpticalPpiUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testTrendCard_segmentedModalitySelectorSwitchesBetweenEcgAndOpticalCohorts_TST_HRV_049() {
         // REQ-HRV-049.4 / TST-HRV-049.4: segmented selector toggles ECG vs Optical PPI cohorts
         val base = LocalDate.of(COHORT_YEAR, COHORT_MONTH, 1)
@@ -144,6 +148,7 @@ class MorningHrvOpticalPpiUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCaptureOpticalPpiMorningHrvLightDarkPng_TST_HRV_049() {
         val uiState = MorningHrvUiTestHelpers.buildSampleOpticalUiState()
         composeTestRule.setContent {
@@ -168,6 +173,7 @@ class MorningHrvOpticalPpiUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testOpticalGuidance_hidesSeparateBaselineNoteWhenNoEcgHistoryAndRetainsWhenPresent_TST_HRV_049() {
         // REQ-HRV-049.2 / TST-HRV-049.2 (ATT-10472): OpticalPpiGuidanceCard conditional copy
         var hasEcgHistory by mutableStateOf(false)
@@ -208,6 +214,7 @@ class MorningHrvOpticalPpiUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testActiveSlotOpticalGuidance_conditionsBaselineCopyOnEcgHistoryInEnAndDe_TST_HRV_049() {
         // REQ-HRV-049.2 / TST-HRV-049.2 (ATT-10472): ActiveMeasurementInfoSlot EN + Light/Dark PNG capture
         var hasEcgHistory by mutableStateOf(false)
@@ -255,6 +262,7 @@ class MorningHrvOpticalPpiUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCaptureOpticalGuidanceComparisonEnPng_TST_HRV_049() {
         val measuringOpticalState = MorningHrvUiState(
             phase = MorningHrvPhase.MEASURING,
@@ -290,6 +298,7 @@ class MorningHrvOpticalPpiUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xhdpi")
     fun testCaptureOpticalGuidanceGerman360dpPng_TST_HRV_049() {
         // REQ-HRV-049.2 / Rule 8.5 (ATT-10472): Stress-locale (de) 360dp check for both surfaces & both history states

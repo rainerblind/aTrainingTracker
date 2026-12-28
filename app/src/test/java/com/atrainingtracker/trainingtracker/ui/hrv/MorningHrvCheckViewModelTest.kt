@@ -159,8 +159,8 @@ class MorningHrvCheckViewModelTest {
         assertEquals("Must reach COMPLETED phase", MorningHrvPhase.COMPLETED, viewModel.uiState.value.phase)
         assertNotNull("Computed entry must be present", viewModel.uiState.value.computedEntry)
 
-        viewModel.resetMeasurement()
-        assertEquals("Reset must return to READY", MorningHrvPhase.READY, viewModel.uiState.value.phase)
+        viewModel.discardReading()
+        assertEquals("Discard must return to READY", MorningHrvPhase.READY, viewModel.uiState.value.phase)
     }
 
     @Test

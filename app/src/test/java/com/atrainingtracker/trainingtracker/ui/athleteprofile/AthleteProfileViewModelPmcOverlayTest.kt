@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+
 import android.app.Application
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository

@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+
 import android.app.Application
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry

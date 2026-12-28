@@ -24,6 +24,7 @@ import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -52,11 +53,16 @@ enum class PlotMetricType {
  *
  * @property days Rolling window duration in days, or `null` for `ALL`.
  */
+private const val DAYS_ONE_MONTH = 30
+private const val DAYS_THREE_MONTHS = 90
+private const val DAYS_SIX_MONTHS = 180
+private const val DAYS_ONE_YEAR = 365
+
 enum class MetricsTimeRange(val days: Int?) {
-    ONE_MONTH(30),
-    THREE_MONTHS(90),
-    SIX_MONTHS(180),
-    ONE_YEAR(365),
+    ONE_MONTH(DAYS_ONE_MONTH),
+    THREE_MONTHS(DAYS_THREE_MONTHS),
+    SIX_MONTHS(DAYS_SIX_MONTHS),
+    ONE_YEAR(DAYS_ONE_YEAR),
     ALL(null)
 }
 
@@ -78,14 +84,23 @@ data class PmcYAxisScale(
 )
 
 /**
- * Pure math and canonical formatting utilities for Athlete Profile time-series plots and derived `W/kg` (`REQ-UI-391.4`, `REQ-UI-399.1`).
+ * Pure math and canonical formatting utilities for Athlete Profile time-series plots and derived
+ * `W/kg` (`REQ-UI-391.4`, `REQ-UI-399.1`).
  */
 object AthleteMetricsPlotMath {
 
     const val NON_FINITE_FALLBACK = "—"
     private const val MILLIS_PER_DAY = 86_400_000L
     private const val MIN_ACWR_Y_RANGE = 0.1f
+    private const val PMC_DEFAULT_STEP = 5f
+    private const val PMC_DEFAULT_MAX = 10f
+    private const val PMC_TARGET_INTERVALS = 4f
+    private const val PMC_MAX_TICKS = 6
+    private const val PMC_STEP_NUDGE_FACTOR = 1.01f
+    private const val PMC_TICK_EPSILON = 1e-4f
+    private const val PMC_BASE_TEN = 10.0
     private val NICE_PMC_STEP_MULTIPLIERS = floatArrayOf(1f, 1.5f, 2f, 2.5f, 5f, 10f)
+    private val DEFAULT_PMC_SCALE = PmcYAxisScale(0f, PMC_DEFAULT_MAX, listOf(0f, PMC_DEFAULT_STEP, PMC_DEFAULT_MAX))
 
     /**
      * Rounds a finite [Double] to [Int], returning `null` for `NaN`/`Infinity` (`REQ-UI-2825.2`).
@@ -118,9 +133,9 @@ object AthleteMetricsPlotMath {
                     if (entry.value.isFinite() && entry.value > 0.0) activeFtpWatts = entry.value
                 else -> Unit
             }
-            val w = activeWeightKg
-            val f = activeFtpWatts
-            if (w != null && w > 0.0 && f != null && f > 0.0) {
+            val w = activeWeightKg?.takeIf { it > 0.0 }
+            val f = activeFtpWatts?.takeIf { it > 0.0 }
+            if (w != null && f != null) {
                 val ratio = f / w
                 if (ratio.isFinite()) {
                     pointsByTimestamp[entry.timestampMs] = MetricPlotPoint(
@@ -138,10 +153,13 @@ object AthleteMetricsPlotMath {
      * or returns `null` if either baseline is missing, non-finite, or non-positive.
      */
     fun computeCurrentPowerToWeight(latestFtpWatts: Double?, latestWeightKg: Double?): Double? {
-        if (latestFtpWatts == null || latestWeightKg == null) return null
-        if (!latestFtpWatts.isFinite() || !latestWeightKg.isFinite()) return null
-        if (latestFtpWatts <= 0.0 || latestWeightKg <= 0.0) return null
-        return (latestFtpWatts / latestWeightKg).takeIf { it.isFinite() }
+        val validFtp = latestFtpWatts?.takeIf { it.isFinite() && it > 0.0 }
+        val validWeight = latestWeightKg?.takeIf { it.isFinite() && it > 0.0 }
+        return if (validFtp != null && validWeight != null) {
+            (validFtp / validWeight).takeIf { it.isFinite() }
+        } else {
+            null
+        }
     }
 
     /**
@@ -150,6 +168,7 @@ object AthleteMetricsPlotMath {
      * When [isImperial] is `true` and [metricType] is [PlotMetricType.WEIGHT], converts values from `kg` to `lbs`
      * using [SettingsDataStore.LBS_PER_KG].
      */
+    @Suppress("LongMethod")
     fun filterAndConvertSeries(
         entries: List<AthleteMetricEntry>,
         metricType: PlotMetricType,
@@ -277,17 +296,31 @@ object AthleteMetricsPlotMath {
     fun formatPowerToWeightValue(wPerKg: Double, locale: Locale = Locale.getDefault()): String =
         if (wPerKg.isFinite()) String.format(locale, "%.2f", wPerKg) else NON_FINITE_FALLBACK
 
-    /**
-     * Formats a timestamp in milliseconds using `DateFormat.getDateInstance(DateFormat.MEDIUM, locale)`.
-     */
-    fun formatMediumDate(timestampMs: Long, locale: Locale = Locale.getDefault()): String =
-        DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(timestampMs))
+    private val cachedDateFormats = ThreadLocal<MutableMap<String, DateFormat>>()
+
+    private fun resolveDateFormat(style: Int, locale: Locale): DateFormat {
+        val key = "$style|${locale.toLanguageTag()}|${TimeZone.getDefault().id}"
+        val cache = cachedDateFormats.get() ?: mutableMapOf<String, DateFormat>().also {
+            cachedDateFormats.set(it)
+        }
+        return cache.getOrPut(key) { DateFormat.getDateInstance(style, locale) }
+    }
 
     /**
-     * Formats a timestamp in milliseconds using `DateFormat.getDateInstance(DateFormat.SHORT, locale)`.
+     * Formats a timestamp in milliseconds using a thread-local cached
+     * `DateFormat.getDateInstance(DateFormat.MEDIUM, locale)` keyed by style, locale, and timezone
+     * (`REQ-UI-2826.2`, `REQ-STB-021.4`).
+     */
+    fun formatMediumDate(timestampMs: Long, locale: Locale = Locale.getDefault()): String =
+        resolveDateFormat(DateFormat.MEDIUM, locale).format(Date(timestampMs))
+
+    /**
+     * Formats a timestamp in milliseconds using a thread-local cached
+     * `DateFormat.getDateInstance(DateFormat.SHORT, locale)` keyed by style, locale, and timezone
+     * (`REQ-UI-2826.2`, `REQ-STB-021.4`).
      */
     fun formatShortDate(timestampMs: Long, locale: Locale = Locale.getDefault()): String =
-        DateFormat.getDateInstance(DateFormat.SHORT, locale).format(Date(timestampMs))
+        resolveDateFormat(DateFormat.SHORT, locale).format(Date(timestampMs))
 
     /**
      * Filters [PmcDailyPoint] series by [timeRange] relative to [nowMs] (`REQ-UI-401.3`).
@@ -313,64 +346,56 @@ object AthleteMetricsPlotMath {
      * guarantees `0f` is explicitly included as a single labeled tick whenever the data spans
      * or touches zero, and keeps tick density clean (`3..6` ticks for typical ranges).
      */
+    @Suppress("CyclomaticComplexMethod")
     fun computePmcYAxisScale(rawMin: Float, rawMax: Float): PmcYAxisScale {
-        if (!rawMin.isFinite() || !rawMax.isFinite()) {
-            return PmcYAxisScale(0f, 10f, listOf(0f, 5f, 10f))
-        }
         val minInput = minOf(rawMin, rawMax)
         val maxInput = maxOf(rawMin, rawMax)
-
-        if (minInput == 0f && maxInput == 0f) {
-            return PmcYAxisScale(0f, 10f, listOf(0f, 5f, 10f))
+        val nonFinite = !rawMin.isFinite() || !rawMax.isFinite()
+        val allZero = minInput == 0f && maxInput == 0f
+        if (nonFinite || allZero) {
+            return DEFAULT_PMC_SCALE
         }
 
-        val spansOrTouchesZero = (minInput <= 0f && maxInput >= 0f) || (minInput >= 0f && minInput <= 5f)
+        val spansZero = minInput <= 0f && maxInput >= 0f
+        val touchesNearZero = minInput >= 0f && minInput <= PMC_DEFAULT_STEP
+        val spansOrTouchesZero = spansZero || touchesNearZero
         var domainMin = if (spansOrTouchesZero) minOf(minInput, 0f) else minInput
         var domainMax = if (spansOrTouchesZero) maxOf(maxInput, 0f) else maxInput
 
         if (domainMax - domainMin < 1f) {
-            domainMin = if (domainMin >= 0f) (domainMin - 5f).coerceAtLeast(0f) else domainMin - 5f
-            domainMax += 5f
+            val shiftedMin = domainMin - PMC_DEFAULT_STEP
+            domainMin = if (domainMin >= 0f) shiftedMin.coerceAtLeast(0f) else shiftedMin
+            domainMax += PMC_DEFAULT_STEP
         }
 
-        val span = (domainMax - domainMin).coerceAtLeast(10f)
-        var step = nextNicePmcStep(span / 4f)
+        val span = (domainMax - domainMin).coerceAtLeast(PMC_DEFAULT_MAX)
+        var step = nextNicePmcStep(span / PMC_TARGET_INTERVALS)
         var yMin = (floor((domainMin / step).toDouble()) * step).toFloat()
         var yMax = (ceil((domainMax / step).toDouble()) * step).toFloat()
-        if (yMax <= yMin) {
-            yMax = yMin + step * 2f
-        }
+        if (yMax <= yMin) yMax = yMin + step * 2f
 
-        while (((yMax - yMin) / step).roundToInt() + 1 > 6) {
-            step = nextNicePmcStep(step * 1.01f)
+        while (((yMax - yMin) / step).roundToInt() + 1 > PMC_MAX_TICKS) {
+            step = nextNicePmcStep(step * PMC_STEP_NUDGE_FACTOR)
             yMin = (floor((domainMin / step).toDouble()) * step).toFloat()
             yMax = (ceil((domainMax / step).toDouble()) * step).toFloat()
-            if (yMax <= yMin) {
-                yMax = yMin + step * 2f
-            }
+            if (yMax <= yMin) yMax = yMin + step * 2f
         }
 
         val rawIntervals = ((yMax - yMin) / step).roundToInt()
         if (rawIntervals < 2) {
-            if (yMax <= 0f) {
-                yMin = yMax - step * 2f
-            } else {
-                yMax = yMin + step * 2f
-            }
+            if (yMax <= 0f) yMin = yMax - step * 2f else yMax = yMin + step * 2f
         }
 
         val tickIntervals = ((yMax - yMin) / step).roundToInt().coerceAtLeast(2)
         val ticks = ArrayList<Float>(tickIntervals + 1)
         for (i in 0..tickIntervals) {
             val rawTick = yMin + i * step
-            val cleanTick = if (abs(rawTick) < 1e-4f) 0f else rawTick
-            if (ticks.isEmpty() || cleanTick > ticks.last() + 1e-4f) {
+            val cleanTick = if (abs(rawTick) < PMC_TICK_EPSILON) 0f else rawTick
+            if (ticks.isEmpty() || cleanTick > ticks.last() + PMC_TICK_EPSILON) {
                 ticks.add(cleanTick)
             }
         }
-        val cleanMin = ticks.first()
-        val cleanMax = ticks.last()
-        return PmcYAxisScale(yMin = cleanMin, yMax = cleanMax, ticks = ticks)
+        return PmcYAxisScale(yMin = ticks.first(), yMax = ticks.last(), ticks = ticks)
     }
 
     /** Fixed ACWR trend chart Y-axis lower bound (`REQ-UI-2814.1`). */
@@ -390,9 +415,7 @@ object AthleteMetricsPlotMath {
         points: List<com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint>,
         includeChronic28d: Boolean = false
     ): PmcYAxisScale {
-        if (points.isEmpty()) {
-            return PmcYAxisScale(0f, 10f, listOf(0f, 5f, 10f))
-        }
+        if (points.isEmpty()) return DEFAULT_PMC_SCALE
         val minVal = points.minOf { pt ->
             val baseMin = minOf(pt.ctl, pt.atl, pt.tsb)
             if (includeChronic28d) minOf(baseMin, pt.chronicLoad28d) else baseMin
@@ -423,16 +446,16 @@ object AthleteMetricsPlotMath {
     }
 
     private fun nextNicePmcStep(targetStep: Float): Float {
-        val safeTarget = targetStep.coerceAtLeast(5f)
+        val safeTarget = targetStep.coerceAtLeast(PMC_DEFAULT_STEP)
         val exponent = floor(log10(safeTarget.toDouble())).toInt()
-        val magnitude = 10.0.pow(exponent.toDouble()).toFloat()
+        val magnitude = PMC_BASE_TEN.pow(exponent.toDouble()).toFloat()
         for (mult in NICE_PMC_STEP_MULTIPLIERS) {
             val candidate = mult * magnitude
-            if (candidate >= safeTarget - 1e-4f && candidate >= 5f) {
+            if (candidate >= safeTarget - PMC_TICK_EPSILON && candidate >= PMC_DEFAULT_STEP) {
                 return candidate
             }
         }
-        return (10f * magnitude).coerceAtLeast(5f)
+        return (PMC_DEFAULT_MAX * magnitude).coerceAtLeast(PMC_DEFAULT_STEP)
     }
 
     /**

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
@@ -59,6 +61,7 @@ class AthleteProfileThresholdsSeparationTest {
     val composeRule = createComposeRule()
 
     @Test
+    @Tst("TST-SET-136.4")
     fun resolveZonesTabForPlotMetric_mapsEveryMetricToAuthoritativeZonesTab_TST_SET_136_4() {
         assertEquals(0, resolveZonesTabForPlotMetric(PlotMetricType.WEIGHT))
         assertEquals(0, resolveZonesTabForPlotMetric(PlotMetricType.HR_REST))
@@ -73,6 +76,7 @@ class AthleteProfileThresholdsSeparationTest {
     }
 
     @Test
+    @Tst("TST-SET-136.4")
     fun plotMath_filtersSportSpecificHrMaxAndLthrSeriesChronologically_TST_SET_136_4() {
         val t1 = 1_750_000_000_000L
         val t2 = 1_755_000_000_000L
@@ -98,6 +102,7 @@ class AthleteProfileThresholdsSeparationTest {
     }
 
     @Test
+    @Tst("TST-SET-136.4")
     fun athleteProfileContent_keepsWeightEditable_andRoutesEditInZonesToMatchingTab_TST_SET_136_4() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val addLabel = context.getString(R.string.athlete_profile_add_entry)
@@ -166,6 +171,7 @@ class AthleteProfileThresholdsSeparationTest {
     }
 
     @Test
+    @Tst("TST-SET-136.4")
     fun athleteProfileContent_groupsHrSummaryCardsAbovePowerBlock_andAlignsProgressionChips_TST_SET_136_4() {
         val now = 1_760_000_000_000L
         val uiState = AthleteProfileUiState(
@@ -261,6 +267,7 @@ class AthleteProfileThresholdsSeparationTest {
     }
 
     @Test
+    @Tst("TST-SET-136.4")
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp", application = Application::class)
     fun athleteProfileContent_germanStressLocale_rendersGroupedHrBlockAbovePowerWithoutOverlap_TST_SET_136_4() {
         val now = 1_760_000_000_000L
@@ -322,6 +329,7 @@ class AthleteProfileThresholdsSeparationTest {
     }
 
     @Test
+    @Tst("TST-SET-136.4")
     fun athleteProfileContent_omitsUnconfiguredHrAndCpRowsCleanly_TST_SET_136_4() {
         val now = 1_760_000_000_000L
         val uiState = AthleteProfileUiState(

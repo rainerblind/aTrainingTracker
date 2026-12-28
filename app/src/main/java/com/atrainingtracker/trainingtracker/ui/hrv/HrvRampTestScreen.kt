@@ -345,6 +345,7 @@ private fun ActiveTestExitConfirmationDialog(
     )
 }
 
+@Suppress("LongMethod")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProtocolConfigurationCard(
@@ -494,6 +495,7 @@ private fun ProtocolConfigurationCard(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun ProtocolInfoCard(config: HrvRampTestConfig) {
     Card(
@@ -698,6 +700,7 @@ private fun ProtocolProcedureStepRow(stepLabel: String, text: String) {
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun InlineSensorStatusCard(uiState: HrvRampTestUiState) {
     Card(

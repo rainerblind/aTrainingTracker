@@ -18,13 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
-import android.graphics.Paint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,31 +51,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -90,7 +72,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark
 import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries
@@ -98,14 +79,9 @@ import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
-import com.atrainingtracker.trainingtracker.ui.components.drawMmpDensityHeatmap
-import com.atrainingtracker.trainingtracker.ui.components.drawMmpMedianCurve
-import com.atrainingtracker.trainingtracker.ui.components.drawMmpScrubOverlay
-import com.atrainingtracker.trainingtracker.ui.components.rememberMmpDensityHeatmapBitmap
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpCurveChartMath
-import com.atrainingtracker.trainingtracker.ui.tracking.MmpPlotPoint
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpXAxisBounds
 import java.util.Locale
 import kotlin.math.abs
@@ -139,6 +115,9 @@ object AthleteMmpMath {
 
     const val JOULES_PER_KILOJOULE = 1000.0
     const val DEFAULT_HYPERBOLA_SAMPLES = 48
+    private const val DURATION_BOUNDS_EPSILON = 1e-6
+    private const val ANCHOR_SNAP_LOWER_T = 0.03
+    private const val ANCHOR_SNAP_UPPER_T = 0.97
 
     /**
      * Evaluates the 2-parameter Critical Power hyperbola `P(t) = CP + (W'_kJ * 1000) / t` in Watts,
@@ -149,11 +128,15 @@ object AthleteMmpMath {
         cpWatts: Double,
         wPrimeKj: Double
     ): Double? {
-        if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return null
-        if (!cpWatts.isFinite() || cpWatts <= 0.0) return null
-        if (!wPrimeKj.isFinite() || wPrimeKj <= 0.0) return null
-        val watts = cpWatts + (wPrimeKj * JOULES_PER_KILOJOULE) / durationSeconds
-        return watts.takeIf { it.isFinite() && it > 0.0 }
+        val valid = durationSeconds.isFinite() && durationSeconds > 0.0 &&
+            cpWatts.isFinite() && cpWatts > 0.0 &&
+            wPrimeKj.isFinite() && wPrimeKj > 0.0
+        return if (valid) {
+            (cpWatts + (wPrimeKj * JOULES_PER_KILOJOULE) / durationSeconds)
+                .takeIf { it.isFinite() && it > 0.0 }
+        } else {
+            null
+        }
     }
 
     /**
@@ -168,10 +151,9 @@ object AthleteMmpMath {
         enableCriticalPowerModel: Boolean,
         sampleCount: Int = DEFAULT_HYPERBOLA_SAMPLES
     ): List<Pair<Float, Double>> {
-        if (!enableCriticalPowerModel) return emptyList()
-        if (cpWatts == null || wPrimeKj == null) return emptyList()
-        if (!cpWatts.isFinite() || cpWatts <= 0.0) return emptyList()
-        if (!wPrimeKj.isFinite() || wPrimeKj <= 0.0) return emptyList()
+        val cp = cpWatts?.takeIf { enableCriticalPowerModel && it.isFinite() && it > 0.0 }
+        val wPrime = wPrimeKj?.takeIf { enableCriticalPowerModel && it.isFinite() && it > 0.0 }
+        if (cp == null || wPrime == null) return emptyList()
 
         val steps = sampleCount.coerceAtLeast(2)
         return buildList(steps) {
@@ -182,10 +164,7 @@ object AthleteMmpMath {
                     minSec = bounds.minDurationSec,
                     maxSec = bounds.maxDurationSec
                 )
-                val watts = computeCpHyperbolaWatts(durationSec, cpWatts, wPrimeKj)
-                if (watts != null) {
-                    add(frac to watts)
-                }
+                computeCpHyperbolaWatts(durationSec, cp, wPrime)?.let { add(frac to it) }
             }
         }
     }
@@ -194,9 +173,12 @@ object AthleteMmpMath {
      * Computes power-to-weight (`W/kg`) when both [watts] and [athleteWeightKg] are strictly finite and positive.
      */
     fun computeBenchmarkWPerKg(watts: Double, athleteWeightKg: Double?): Double? {
-        if (!watts.isFinite() || watts <= 0.0) return null
-        if (athleteWeightKg == null || !athleteWeightKg.isFinite() || athleteWeightKg <= 0.0) return null
-        return (watts / athleteWeightKg).takeIf { it.isFinite() && it > 0.0 }
+        val validWeight = athleteWeightKg?.takeIf { it.isFinite() && it > 0.0 }
+        return if (watts.isFinite() && watts > 0.0 && validWeight != null) {
+            (watts / validWeight).takeIf { it.isFinite() && it > 0.0 }
+        } else {
+            null
+        }
     }
 
     /**
@@ -211,12 +193,8 @@ object AthleteMmpMath {
     /**
      * Resolves an interactive tap/scrub readout at [durationSec] in log-duration space across
      * [selectedBenchmarks] and optional longitudinal [densityGrid] (`REQ-SET-140.2`, `ATT-9821`).
-     *
-     * Snaps cleanly to canonical anchor durations (`5s`, `1m`, `5m`, `20m`) when within 3% log
-     * distance, includes exact P50 median & workout sample count `n` when [includeMedian] is `true`
-     * and [durationSec] falls within [densityGrid]'s covered duration span, and returns `null` if
-     * no valid power data exists for the selected period.
      */
+    @Suppress("CyclomaticComplexMethod")
     fun resolveScrubReadout(
         durationSec: Double,
         selectedBenchmarks: List<AthleteMmpBenchmark>,
@@ -230,42 +208,43 @@ object AthleteMmpMath {
             .filter { it.durationSeconds > 0 && it.peakWatts.isFinite() && it.peakWatts > 0.0 }
             .sortedBy { it.durationSeconds }
         val activeGrid = densityGrid?.takeIf { it.isAvailable && it.durationsSec.isNotEmpty() }
-        if (sortedBenchmarks.isEmpty() && activeGrid == null) return null
-
         val gridReadout = activeGrid
             ?.takeIf {
-                durationSec >= it.minDurationSec.toDouble() - 1e-6 &&
-                    durationSec <= it.maxDurationSec.toDouble() + 1e-6
+                durationSec >= it.minDurationSec.toDouble() - DURATION_BOUNDS_EPSILON &&
+                    durationSec <= it.maxDurationSec.toDouble() + DURATION_BOUNDS_EPSILON
             }
             ?.lookupAtDuration(durationSec)
 
-        val (resolvedDurSec, resolvedMaxW) = if (sortedBenchmarks.isNotEmpty()) {
-            interpolateBenchmarksInLogSpace(sortedBenchmarks, durationSec)
-        } else {
-            val fallback = gridReadout ?: activeGrid?.lookupAtDuration(durationSec) ?: return null
-            fallback.durationSeconds to fallback.maxWatts
+        val resolvedPair = when {
+            sortedBenchmarks.isNotEmpty() -> interpolateBenchmarksInLogSpace(sortedBenchmarks, durationSec)
+            activeGrid != null -> {
+                val fallback = gridReadout ?: activeGrid.lookupAtDuration(durationSec)
+                fallback?.let { it.durationSeconds to it.maxWatts }
+            }
+            else -> null
         }
 
-        if (!resolvedMaxW.isFinite() || resolvedMaxW <= 0.0) return null
-
-        val resolvedMedianW = if (includeMedian) {
-            gridReadout?.medianWatts?.takeIf { it.isFinite() && it > 0.0 }
-        } else {
-            null
+        return resolvedPair
+            ?.takeIf { (_, maxW) -> maxW.isFinite() && maxW > 0.0 }
+            ?.let { (resolvedDurSec, resolvedMaxW) ->
+            val resolvedMedianW = if (includeMedian) {
+                gridReadout?.medianWatts?.takeIf { it.isFinite() && it > 0.0 }
+            } else {
+                null
+            }
+            val sampleCount = if (includeMedian) (gridReadout?.sampleCount ?: 0) else 0
+            AthleteMmpScrubReadout(
+                durationSeconds = resolvedDurSec,
+                durationLabel = MmpCurveChartMath.formatDurationLabel(resolvedDurSec),
+                maxWatts = resolvedMaxW,
+                maxRoundedWatts = resolvedMaxW.roundToInt(),
+                maxWPerKg = computeBenchmarkWPerKg(resolvedMaxW, athleteWeightKg),
+                medianWatts = resolvedMedianW,
+                medianRoundedWatts = resolvedMedianW?.roundToInt(),
+                medianWPerKg = resolvedMedianW?.let { computeBenchmarkWPerKg(it, athleteWeightKg) },
+                sampleCount = sampleCount
+            )
         }
-        val sampleCount = if (includeMedian) (gridReadout?.sampleCount ?: 0) else 0
-
-        return AthleteMmpScrubReadout(
-            durationSeconds = resolvedDurSec,
-            durationLabel = MmpCurveChartMath.formatDurationLabel(resolvedDurSec),
-            maxWatts = resolvedMaxW,
-            maxRoundedWatts = resolvedMaxW.roundToInt(),
-            maxWPerKg = computeBenchmarkWPerKg(resolvedMaxW, athleteWeightKg),
-            medianWatts = resolvedMedianW,
-            medianRoundedWatts = resolvedMedianW?.roundToInt(),
-            medianWPerKg = resolvedMedianW?.let { computeBenchmarkWPerKg(it, athleteWeightKg) },
-            sampleCount = sampleCount
-        )
     }
 
     private fun interpolateBenchmarksInLogSpace(
@@ -274,40 +253,42 @@ object AthleteMmpMath {
     ): Pair<Int, Double> {
         val first = sortedBenchmarks.first()
         val last = sortedBenchmarks.last()
-        if (sortedBenchmarks.size == 1 || durationSec <= first.durationSeconds.toDouble()) {
-            return first.durationSeconds to first.peakWatts
+        return when {
+            sortedBenchmarks.size == 1 || durationSec <= first.durationSeconds.toDouble() ->
+                first.durationSeconds to first.peakWatts
+            durationSec >= last.durationSeconds.toDouble() ->
+                last.durationSeconds to last.peakWatts
+            else -> {
+                var lo = 0
+                var hi = sortedBenchmarks.lastIndex
+                while (hi - lo > 1) {
+                    val mid = (lo + hi) ushr 1
+                    if (sortedBenchmarks[mid].durationSeconds.toDouble() <= durationSec) lo = mid else hi = mid
+                }
+                val bLo = sortedBenchmarks[lo]
+                val bHi = sortedBenchmarks[hi]
+                val logLo = ln(bLo.durationSeconds.toDouble())
+                val logHi = ln(bHi.durationSeconds.toDouble())
+                val t = if (logHi > logLo) {
+                    ((ln(durationSec) - logLo) / (logHi - logLo)).coerceIn(0.0, 1.0)
+                } else {
+                    0.0
+                }
+                val effectiveT = when {
+                    t <= ANCHOR_SNAP_LOWER_T -> 0.0
+                    t >= ANCHOR_SNAP_UPPER_T -> 1.0
+                    else -> t
+                }
+                val snappedDur = when {
+                    t <= ANCHOR_SNAP_LOWER_T -> bLo.durationSeconds
+                    t >= ANCHOR_SNAP_UPPER_T -> bHi.durationSeconds
+                    else -> AthleteMetricsPlotMath.safeRoundToIntOrNull(durationSec)
+                        ?.coerceIn(bLo.durationSeconds, bHi.durationSeconds) ?: bLo.durationSeconds
+                }
+                val interpWatts = bLo.peakWatts + effectiveT * (bHi.peakWatts - bLo.peakWatts)
+                snappedDur to interpWatts
+            }
         }
-        if (durationSec >= last.durationSeconds.toDouble()) {
-            return last.durationSeconds to last.peakWatts
-        }
-        var lo = 0
-        var hi = sortedBenchmarks.lastIndex
-        while (hi - lo > 1) {
-            val mid = (lo + hi) ushr 1
-            if (sortedBenchmarks[mid].durationSeconds.toDouble() <= durationSec) lo = mid else hi = mid
-        }
-        val bLo = sortedBenchmarks[lo]
-        val bHi = sortedBenchmarks[hi]
-        val logLo = ln(bLo.durationSeconds.toDouble())
-        val logHi = ln(bHi.durationSeconds.toDouble())
-        val t = if (logHi > logLo) {
-            ((ln(durationSec) - logLo) / (logHi - logLo)).coerceIn(0.0, 1.0)
-        } else {
-            0.0
-        }
-        val effectiveT = when {
-            t <= 0.03 -> 0.0
-            t >= 0.97 -> 1.0
-            else -> t
-        }
-        val snappedDur = when {
-            t <= 0.03 -> bLo.durationSeconds
-            t >= 0.97 -> bHi.durationSeconds
-            else -> AthleteMetricsPlotMath.safeRoundToIntOrNull(durationSec)
-                ?.coerceIn(bLo.durationSeconds, bHi.durationSeconds) ?: bLo.durationSeconds
-        }
-        val interpWatts = bLo.peakWatts + effectiveT * (bHi.peakWatts - bLo.peakWatts)
-        return snappedDur to interpWatts
     }
 
     internal const val TAP_TOGGLE_LOG_FRACTION_THRESHOLD = 0.04f
@@ -352,6 +333,11 @@ object AthleteMmpMath {
  * - 4-column benchmark attribution strip (`5s`, `1m`, `5m`, `20m`) showing Watts, optional `W/kg`,
  *   record date, and 1-tap navigation to the record-setting workout detail screen.
  */
+private const val MMP_DARK_LUMINANCE_THRESHOLD = 0.5f
+private const val MMP_LEGEND_DASH_ON = 6f
+private const val MMP_LEGEND_DASH_OFF = 5f
+
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AthleteMmpCurveCard(
@@ -370,7 +356,7 @@ fun AthleteMmpCurveCard(
     onShowDensityHeatmapChange: ((Boolean) -> Unit)? = null
 ) {
     val currentLocale = LocalConfiguration.current.safePrimaryLocale()
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < MMP_DARK_LUMINANCE_THRESHOLD
     val densityPalette = remember(isDarkSurface) { TTColor.resolveMmpDensityRamp(isDarkSurface) }
 
     var internalShowDensity by remember { mutableStateOf(showDensityHeatmap ?: true) }
@@ -641,6 +627,9 @@ private fun MmpLegendItem(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (dashed) {
+            val dashEffect = remember {
+                PathEffect.dashPathEffect(floatArrayOf(MMP_LEGEND_DASH_ON, MMP_LEGEND_DASH_OFF), 0f)
+            }
             Canvas(modifier = Modifier.size(width = 14.dp, height = 4.dp)) {
                 drawLine(
                     color = color,
@@ -648,7 +637,7 @@ private fun MmpLegendItem(
                     end = Offset(size.width, size.height / 2f),
                     strokeWidth = 2.dp.toPx(),
                     cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                    pathEffect = dashEffect
                 )
             }
         } else {
@@ -756,6 +745,7 @@ private fun AthleteMmpDensityTogglePill(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@Suppress("LongMethod")
 @Composable
 private fun AthleteMmpScrubReadoutBar(
     readout: AthleteMmpScrubReadout,
@@ -855,6 +845,7 @@ private fun AthleteMmpScrubReadoutBar(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun MmpBenchmarkTile(
     durationLabel: String,
@@ -967,460 +958,7 @@ private fun MmpBenchmarkTile(
     }
 }
 
-@Composable
-private fun AthleteMmpCurveCanvas(
-    selectedBenchmarks: List<AthleteMmpBenchmark>,
-    allTimeBenchmarks: List<AthleteMmpBenchmark>,
-    showAllTimeDashedOverlay: Boolean,
-    enableCriticalPowerModel: Boolean,
-    cpWatts: Double?,
-    wPrimeKj: Double?,
-    densityGrid: MmpDensityGrid?,
-    showDensityHeatmap: Boolean,
-    isDarkSurface: Boolean,
-    medianLineColor: Color,
-    scrubReadout: AthleteMmpScrubReadout?,
-    onScrubDurationChange: (Double?) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val density = LocalDensity.current
-    val hapticFeedback = LocalHapticFeedback.current
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val cpModelColor = TTColor.PmcTsbAmber
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
-    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val surfaceColor = MaterialTheme.colorScheme.surface
-
-    val xAxisPaint = remember(density, onSurfaceVariantColor) {
-        Paint().apply {
-            color = onSurfaceVariantColor.toArgb()
-            textSize = with(density) { 10.sp.toPx() }
-            isAntiAlias = true
-            textAlign = Paint.Align.CENTER
-        }
-    }
-    val yAxisPaint = remember(density, onSurfaceVariantColor) {
-        Paint().apply {
-            color = onSurfaceVariantColor.toArgb()
-            textSize = with(density) { 10.sp.toPx() }
-            isAntiAlias = true
-            textAlign = Paint.Align.RIGHT
-        }
-    }
-    val valuePaint = remember(density, primaryColor) {
-        Paint().apply {
-            color = primaryColor.toArgb()
-            textSize = with(density) { 9.5.sp.toPx() }
-            isAntiAlias = true
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = true
-        }
-    }
-
-    val selectedSeries = remember(selectedBenchmarks) {
-        selectedBenchmarks.associate { it.durationSeconds to it.peakWatts }
-    }
-    val allTimeSeries = remember(allTimeBenchmarks) {
-        allTimeBenchmarks.associate { it.durationSeconds to it.peakWatts }
-    }
-    val bounds = remember(selectedSeries, allTimeSeries) {
-        val plottedDurations = buildList {
-            selectedSeries.forEach { (sec, w) -> if (sec > 0 && w.isFinite() && w > 0.0) add(sec) }
-            allTimeSeries.forEach { (sec, w) -> if (sec > 0 && w.isFinite() && w > 0.0) add(sec) }
-        }
-        MmpCurveChartMath.resolveXAxisBounds(plottedDurations)
-    }
-    val axisTicks = remember(bounds) { MmpCurveChartMath.resolveAxisTicks(bounds) }
-    val maxWatts = remember(selectedSeries, allTimeSeries) {
-        MmpCurveChartMath.resolveYAxisMaxWatts(
-            selectedSeries.values,
-            allTimeSeries.values
-        )
-    }
-
-    val heatmapBitmap = rememberMmpDensityHeatmapBitmap(
-        grid = if (showDensityHeatmap) densityGrid else null,
-        minDurationSec = bounds.minDurationSec,
-        maxDurationSec = bounds.maxDurationSec,
-        yAxisMaxWatts = maxWatts,
-        isDarkTheme = isDarkSurface
-    )
-
-    val latestBounds by rememberUpdatedState(bounds)
-    val latestOnScrub by rememberUpdatedState(onScrubDurationChange)
-    val latestCurrentDurationSec by rememberUpdatedState(scrubReadout?.durationSeconds)
-    val latestHaptic by rememberUpdatedState(hapticFeedback)
-    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
-    val wattsCompactFmt = stringResource(R.string.athlete_profile_mmp_watts_compact_fmt)
-
-    val gestureModifier = Modifier.pointerInput(Unit) {
-        detectMmpTapAndLongPressScrub(
-            leftPadPx = MMP_CHART_LEFT_PAD_DP.dp.toPx(),
-            rightPadPx = MMP_CHART_RIGHT_PAD_DP.dp.toPx(),
-            boundsProvider = { latestBounds },
-            onTapDuration = { tappedDuration ->
-                latestOnScrub(
-                    AthleteMmpMath.resolveNextTapDuration(
-                        currentDurationSec = latestCurrentDurationSec,
-                        tappedDurationSec = tappedDuration,
-                        bounds = latestBounds
-                    )
-                )
-            },
-            onLongPressScrubStart = { duration ->
-                latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                latestOnScrub(duration)
-            },
-            onLongPressScrubMove = { duration ->
-                latestOnScrub(duration)
-            }
-        )
-    }
-
-    Canvas(modifier = modifier.then(gestureModifier)) {
-        val leftPadding = MMP_CHART_LEFT_PAD_DP.dp.toPx()
-        val rightPadding = MMP_CHART_RIGHT_PAD_DP.dp.toPx()
-        val topPadding = 18.dp.toPx()
-        val bottomPadding = 22.dp.toPx()
-
-        val plotWidth = (size.width - leftPadding - rightPadding).coerceAtLeast(1f)
-        val plotHeight = (size.height - topPadding - bottomPadding).coerceAtLeast(1f)
-        val plotRight = leftPadding + plotWidth
-        val plotBottom = topPadding + plotHeight
-
-        fun toOffset(point: MmpPlotPoint): Offset = Offset(
-            x = leftPadding + point.normX * plotWidth,
-            y = topPadding + (1f - point.normY) * plotHeight
-        )
-
-        // 1. Y-axis horizontal gridlines & labels
-        val ySteps = 3
-        for (i in 0..ySteps) {
-            val frac = i.toFloat() / ySteps
-            val y = topPadding + (1f - frac) * plotHeight
-            val wattsLabel = String.format(
-                currentLocale,
-                wattsCompactFmt,
-                AthleteMetricsPlotMath.safeRoundToIntOrNull(frac * maxWatts) ?: 0
-            )
-
-            drawLine(
-                color = outlineColor.copy(alpha = 0.45f),
-                start = Offset(leftPadding, y),
-                end = Offset(plotRight, y),
-                strokeWidth = 1.dp.toPx()
-            )
-            drawContext.canvas.nativeCanvas.drawText(
-                wattsLabel,
-                leftPadding - 4.dp.toPx(),
-                y + 3.5.dp.toPx(),
-                yAxisPaint
-            )
-        }
-
-        // 2. X-axis logarithmic duration gridlines & edge-clamped labels
-        axisTicks.forEach { tick ->
-            val frac = MmpCurveChartMath.durationToLogFraction(
-                tick.durationSeconds,
-                bounds.minDurationSec,
-                bounds.maxDurationSec
-            )
-            val x = leftPadding + frac * plotWidth
-            drawLine(
-                color = outlineColor.copy(alpha = 0.35f),
-                start = Offset(x, topPadding),
-                end = Offset(x, plotBottom),
-                strokeWidth = 1.dp.toPx()
-            )
-            val halfLabel = xAxisPaint.measureText(tick.label) / 2f
-            val minX = leftPadding + halfLabel
-            val maxX = (size.width - halfLabel - 2.dp.toPx()).coerceAtLeast(minX)
-            drawContext.canvas.nativeCanvas.drawText(
-                tick.label,
-                x.coerceIn(minX, maxX),
-                size.height - 4.dp.toPx(),
-                xAxisPaint
-            )
-        }
-
-        // 3. Longitudinal 2D Peak-Density Heatmap & Dashed P50 Median Curve (REQ-SET-140.2)
-        if (showDensityHeatmap && heatmapBitmap != null) {
-            drawMmpDensityHeatmap(
-                heatmapBitmap = heatmapBitmap,
-                plotLeft = leftPadding,
-                plotTop = topPadding,
-                plotWidth = plotWidth,
-                plotHeight = plotHeight
-            )
-        }
-        if (showDensityHeatmap && densityGrid != null && densityGrid.isAvailable) {
-            drawMmpMedianCurve(
-                grid = densityGrid,
-                minDurationSec = bounds.minDurationSec,
-                maxDurationSec = bounds.maxDurationSec,
-                yAxisMaxWatts = maxWatts,
-                plotLeft = leftPadding,
-                plotTop = topPadding,
-                plotWidth = plotWidth,
-                plotHeight = plotHeight,
-                isDarkTheme = isDarkSurface
-            )
-        }
-
-        // 4. Optional CP / W' Theoretical Hyperbola Overlay (clipped strictly inside plot bounds)
-        val hyperbolaSamples = AthleteMmpMath.sampleCpHyperbolaCurve(
-            bounds = bounds,
-            cpWatts = cpWatts,
-            wPrimeKj = wPrimeKj,
-            enableCriticalPowerModel = enableCriticalPowerModel
-        )
-        if (hyperbolaSamples.size >= 2 && maxWatts > 0.0) {
-            val hyperbolaPath = Path().apply {
-                hyperbolaSamples.forEachIndexed { idx, (normX, watts) ->
-                    val x = leftPadding + normX * plotWidth
-                    val rawNormY = (watts / maxWatts).toFloat()
-                    val y = topPadding + (1f - rawNormY) * plotHeight
-                    if (idx == 0) moveTo(x, y) else lineTo(x, y)
-                }
-            }
-            clipRect(
-                left = leftPadding,
-                top = topPadding,
-                right = plotRight,
-                bottom = plotBottom
-            ) {
-                drawPath(
-                    path = hyperbolaPath,
-                    color = cpModelColor.copy(alpha = 0.90f),
-                    style = Stroke(
-                        width = 1.8.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 6f), 0f)
-                    )
-                )
-            }
-        }
-
-        // 5. All-Time PR Dashed Reference Curve (shown when comparing a sub-period against All-Time)
-        if (showAllTimeDashedOverlay) {
-            val refPoints = MmpCurveChartMath.mapSeriesToNormalizedPoints(allTimeSeries, bounds, maxWatts)
-            if (refPoints.size >= 2) {
-                val refPath = Path().apply {
-                    val first = toOffset(refPoints.first())
-                    moveTo(first.x, first.y)
-                    for (i in 1 until refPoints.size) {
-                        val pt = toOffset(refPoints[i])
-                        lineTo(pt.x, pt.y)
-                    }
-                }
-                drawPath(
-                    path = refPath,
-                    color = onSurfaceVariantColor.copy(alpha = 0.65f),
-                    style = Stroke(
-                        width = 1.75.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                    )
-                )
-            }
-            refPoints.forEach { point ->
-                drawCircle(
-                    color = onSurfaceVariantColor.copy(alpha = 0.75f),
-                    radius = 2.5.dp.toPx(),
-                    center = toOffset(point)
-                )
-            }
-        }
-
-        // 6. Selected Window Primary MMP Curve (solid stroke + fallback gradient fill when heatmap off + markers)
-        val selectedPoints = MmpCurveChartMath.mapSeriesToNormalizedPoints(selectedSeries, bounds, maxWatts)
-        if (selectedPoints.size >= 2) {
-            val curvePath = Path().apply {
-                val first = toOffset(selectedPoints.first())
-                moveTo(first.x, first.y)
-                for (i in 1 until selectedPoints.size) {
-                    val pt = toOffset(selectedPoints[i])
-                    lineTo(pt.x, pt.y)
-                }
-            }
-            if (!showDensityHeatmap || heatmapBitmap == null) {
-                val firstOffset = toOffset(selectedPoints.first())
-                val lastOffset = toOffset(selectedPoints.last())
-                val fillPath = Path().apply {
-                    addPath(curvePath)
-                    lineTo(lastOffset.x, plotBottom)
-                    lineTo(firstOffset.x, plotBottom)
-                    close()
-                }
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(primaryColor.copy(alpha = 0.24f), primaryColor.copy(alpha = 0.02f)),
-                        startY = topPadding,
-                        endY = plotBottom
-                    )
-                )
-            }
-            drawPath(
-                path = curvePath,
-                color = primaryColor,
-                style = Stroke(
-                    width = 2.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-            )
-        }
-
-        selectedPoints.forEach { point ->
-            val offset = toOffset(point)
-            drawCircle(
-                color = primaryColor,
-                radius = 4.dp.toPx(),
-                center = offset
-            )
-            drawCircle(
-                color = surfaceColor,
-                radius = 2.dp.toPx(),
-                center = offset
-            )
-            val label = AthleteMetricsPlotMath.safeRoundToIntOrNull(point.watts)
-                ?.let { String.format(currentLocale, wattsCompactFmt, it) } ?: "—"
-            val halfLabel = valuePaint.measureText(label) / 2f
-            val minLabelX = leftPadding + halfLabel + 6.dp.toPx()
-            val maxLabelX = (size.width - halfLabel - 2.dp.toPx()).coerceAtLeast(minLabelX)
-            val labelX = offset.x.coerceIn(minLabelX, maxLabelX)
-            val textY = (offset.y - 7.dp.toPx()).coerceAtLeast(topPadding - 3.dp.toPx())
-            drawContext.canvas.nativeCanvas.drawText(
-                label,
-                labelX,
-                textY,
-                valuePaint
-            )
-        }
-
-        // 7. Interactive Scrub Hairline + Active Max & Median Highlight Dots
-        if (scrubReadout != null) {
-            drawMmpScrubOverlay(
-                scrubDurationSec = scrubReadout.durationSeconds,
-                maxWatts = scrubReadout.maxWatts,
-                medianWatts = if (showDensityHeatmap) scrubReadout.medianWatts else null,
-                minDurationSec = bounds.minDurationSec,
-                maxDurationSec = bounds.maxDurationSec,
-                yAxisMaxWatts = maxWatts,
-                plotLeft = leftPadding,
-                plotTop = topPadding,
-                plotWidth = plotWidth,
-                plotHeight = plotHeight,
-                cursorColor = onSurfaceVariantColor,
-                maxDotColor = primaryColor,
-                medianDotColor = medianLineColor,
-                surfaceColor = surfaceColor
-            )
-        }
-    }
-}
-
-private const val MMP_CHART_LEFT_PAD_DP = 40
-private const val MMP_CHART_RIGHT_PAD_DP = 16
-
-private enum class MmpGestureWaitOutcome {
-    TAP,
-    CANCELLED
-}
-
-/**
- * Non-trapping gesture handler for [AthleteMmpCurveCanvas] hosted inside `AthleteProfileScreen`'s
- * swipeable `HorizontalPager` (`REQ-SET-140.2`, `ATT-10037`):
- * - Immediate horizontal or vertical drags past `touchSlop` before `longPressTimeoutMillis` exit
- *   without consuming pointer events so parent `HorizontalPager` tab sliding and `LazyColumn`
- *   scrolling operate effortlessly.
- * - Short taps select or toggle an inspected duration point.
- * - Holding stationary past `longPressTimeoutMillis` engages continuous horizontal duration
- *   scrubbing, consuming subsequent drag events until pointer release.
- */
-private suspend fun PointerInputScope.detectMmpTapAndLongPressScrub(
-    leftPadPx: Float,
-    rightPadPx: Float,
-    boundsProvider: () -> MmpXAxisBounds,
-    onTapDuration: (Double) -> Unit,
-    onLongPressScrubStart: (Double) -> Unit,
-    onLongPressScrubMove: (Double) -> Unit
-) {
-    val touchSlop = viewConfiguration.touchSlop
-    val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
-
-    fun xToDuration(x: Float): Double {
-        val plotWidth = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
-        val frac = ((x - leftPadPx) / plotWidth).coerceIn(0f, 1f)
-        val bounds = boundsProvider()
-        return MmpCurveChartMath.logFractionToDuration(
-            fraction = frac,
-            minSec = bounds.minDurationSec,
-            maxSec = bounds.maxDurationSec
-        )
-    }
-
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        val waitResult = awaitMmpTapOrLongPress(down, touchSlop, longPressTimeoutMs)
-        when (waitResult) {
-            MmpGestureWaitOutcome.TAP -> onTapDuration(xToDuration(down.position.x))
-            MmpGestureWaitOutcome.CANCELLED -> Unit
-            null -> {
-                onLongPressScrubStart(xToDuration(down.position.x))
-                trackMmpLongPressScrub(down.id) { posX ->
-                    onLongPressScrubMove(xToDuration(posX))
-                }
-            }
-        }
-    }
-}
-
-private suspend fun AwaitPointerEventScope.awaitMmpTapOrLongPress(
-    down: PointerInputChange,
-    touchSlop: Float,
-    longPressTimeoutMs: Long
-): MmpGestureWaitOutcome? = withTimeoutOrNull(longPressTimeoutMs) {
-    var outcome: MmpGestureWaitOutcome? = null
-    while (outcome == null) {
-        val event = awaitPointerEvent()
-        val tracked = event.changes.firstOrNull { it.id == down.id }
-        val pressedCount = event.changes.count { it.pressed }
-        val movedDistance = tracked?.let { (it.position - down.position).getDistance() } ?: Float.MAX_VALUE
-        outcome = when {
-            tracked == null || !tracked.pressed -> {
-                if (tracked != null && !tracked.isConsumed && movedDistance <= touchSlop) {
-                    MmpGestureWaitOutcome.TAP
-                } else {
-                    MmpGestureWaitOutcome.CANCELLED
-                }
-            }
-            pressedCount > 1 || tracked.isConsumed || movedDistance > touchSlop -> MmpGestureWaitOutcome.CANCELLED
-            else -> null
-        }
-    }
-    outcome
-}
-
-private suspend fun AwaitPointerEventScope.trackMmpLongPressScrub(
-    pointerId: PointerId,
-    onMoveX: (Float) -> Unit
-) {
-    var active = true
-    while (active) {
-        val event = awaitPointerEvent()
-        val tracked = event.changes.firstOrNull { it.id == pointerId }
-        if (tracked == null || !tracked.pressed) {
-            active = false
-        } else {
-            tracked.consume()
-            onMoveX(tracked.position.x)
-        }
-    }
-}
+// AthleteMmpCurveCanvas & gesture handler reside in sibling AthleteMmpCurveCanvas.kt (REQ-UI-2826.1/.2).
 
 @Preview(showBackground = true, name = "Athlete MMP Card - Light 42d + Density + CP/W'", widthDp = 380)
 @Composable
@@ -1468,6 +1006,49 @@ private fun AthleteMmpCurveCardDarkAmoledPreview() {
     }
 }
 
+@Preview(showBackground = true, name = "Athlete MMP Card - Empty Light", widthDp = 380)
+@Composable
+private fun AthleteMmpCurveCardEmptyLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface {
+            AthleteMmpCurveCard(
+                selectedWindow = MmpTimeWindow.LAST_42_DAYS,
+                selectedBenchmarks = emptyList(),
+                allTimeBenchmarks = emptyList(),
+                athleteWeightKg = null,
+                enableCriticalPowerModel = false,
+                cpWatts = null,
+                wPrimeKj = null,
+                onSelectWindow = {},
+                onBenchmarkClick = {},
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Athlete MMP Card - Empty Dark AMOLED", widthDp = 380)
+@Composable
+private fun AthleteMmpCurveCardEmptyDarkAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Surface {
+            AthleteMmpCurveCard(
+                selectedWindow = MmpTimeWindow.ALL_TIME,
+                selectedBenchmarks = emptyList(),
+                allTimeBenchmarks = emptyList(),
+                athleteWeightKg = null,
+                enableCriticalPowerModel = false,
+                cpWatts = null,
+                wPrimeKj = null,
+                onSelectWindow = {},
+                onBenchmarkClick = {},
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+    }
+}
+
+@Suppress("MagicNumber")
 private fun previewLongitudinalDensityGrid(): MmpDensityGrid =
     MmpDensityCalculator.computeGridFromDurationSamples(
         samplesByDurationSec = mapOf(
@@ -1479,6 +1060,7 @@ private fun previewLongitudinalDensityGrid(): MmpDensityGrid =
         minSamplesPerColumn = AthleteMmpBenchmarkQueries.MIN_WORKOUTS_FOR_DENSITY
     )
 
+@Suppress("MagicNumber")
 private fun previewRecentMmpBenchmarks(): List<AthleteMmpBenchmark> = listOf(
     AthleteMmpBenchmark(5, 710.0, 101L, "Evening Sprint Ride", 1_789_000_000_000L),
     AthleteMmpBenchmark(60, 425.0, 102L, "Hill Repeats", 1_789_500_000_000L),
@@ -1486,6 +1068,7 @@ private fun previewRecentMmpBenchmarks(): List<AthleteMmpBenchmark> = listOf(
     AthleteMmpBenchmark(1200, 282.0, 104L, "20m FTP Test", 1_790_500_000_000L)
 )
 
+@Suppress("MagicNumber")
 private fun previewAllTimeMmpBenchmarks(): List<AthleteMmpBenchmark> = listOf(
     AthleteMmpBenchmark(5, 780.0, 51L, "Summer Criterium", 1_775_000_000_000L),
     AthleteMmpBenchmark(60, 460.0, 52L, "KOM Attempt", 1_778_000_000_000L),

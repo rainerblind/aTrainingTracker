@@ -72,7 +72,8 @@ class HrvRampTestViewModel @JvmOverloads constructor(
     private val banalServiceRepository: BANALServiceRepository = BANALServiceRepository.getInstance(application),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val workoutRepository: WorkoutRepository = WorkoutRepository.getInstance(application),
-    private val tuningPreferencesDataStore: TuningPreferencesDataStore = TuningPreferencesDataStore.getInstance(application),
+    private val tuningPreferencesDataStore: TuningPreferencesDataStore =
+        TuningPreferencesDataStore.getInstance(application),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AndroidViewModel(application) {
 
@@ -222,7 +223,8 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         }
     }
 
-    fun setStartingTarget(startingTarget: Double) {
+    @androidx.annotation.VisibleForTesting
+    internal fun setStartingTarget(startingTarget: Double) {
         if (_uiState.value.phase != HrvTestPhase.CONFIG) return
         _uiState.update {
             it.copy(
@@ -232,7 +234,8 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         }
     }
 
-    fun setStepIncrement(stepIncrement: Double) {
+    @androidx.annotation.VisibleForTesting
+    internal fun setStepIncrement(stepIncrement: Double) {
         if (_uiState.value.phase != HrvTestPhase.CONFIG) return
         _uiState.update {
             it.copy(
@@ -254,7 +257,8 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         }
     }
 
-    fun setWarmupDurationSec(warmupDurationSec: Int) {
+    @androidx.annotation.VisibleForTesting
+    internal fun setWarmupDurationSec(warmupDurationSec: Int) {
         if (_uiState.value.phase != HrvTestPhase.CONFIG) return
         _uiState.update {
             it.copy(
@@ -369,7 +373,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
     // ------------------------------------------------------------------------
 
     private fun dispatchTrackingBroadcast(action: String, requireActiveTracking: Boolean) {
-        try {
+        runCatching {
             val shouldDispatch = if (requireActiveTracking) {
                 TrainingApplication.isTracking()
             } else {
@@ -383,7 +387,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
                 app.sendBroadcast(intent)
                 Log.i(TAG, "Broadcasted $action")
             }
-        } catch (e: Exception) {
+        }.onFailure { e ->
             Log.w(TAG, "Could not dispatch $action", e)
         }
     }
@@ -444,11 +448,10 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         } else if (!taggingMutex.isLocked) {
             periodicTaggingJob = viewModelScope.launch(ioDispatcher) {
                 taggingMutex.withLock {
-                    try {
+                    runCatching {
                         persistWorkoutTag(workoutId, workoutTitle, values, launchedEpoch)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
+                    }.onFailure { e ->
+                        if (e is CancellationException) throw e
                         Log.w(TAG, "Failed workout tagging for workout $workoutId", e)
                     }
                 }
@@ -465,11 +468,13 @@ class HrvRampTestViewModel @JvmOverloads constructor(
     ) {
         viewModelScope.launch(ioDispatcher + NonCancellable) {
             try {
-                taggingMutex.withLock {
-                    persistWorkoutTag(workoutId, workoutTitle, values, launchedEpoch)
+                runCatching {
+                    taggingMutex.withLock {
+                        persistWorkoutTag(workoutId, workoutTitle, values, launchedEpoch)
+                    }
+                }.onFailure { e ->
+                    Log.w(TAG, "Failed terminal workout tagging for workout $workoutId", e)
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed terminal workout tagging for workout $workoutId", e)
             } finally {
                 if (onComplete != null) {
                     withContext(dispatcher + NonCancellable) {

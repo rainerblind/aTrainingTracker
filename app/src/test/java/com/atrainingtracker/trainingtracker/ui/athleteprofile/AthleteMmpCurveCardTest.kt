@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.graphics.Bitmap
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
@@ -126,6 +128,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteProfileContent_hidesMmpCardWhenNoPowerWorkouts_TST_SET_138_3() {
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -146,6 +149,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteProfileContent_showsMmpCardAndHandlesWindowSwitchAndTapToWorkout_TST_SET_138_3() {
         val selectedWindows = mutableListOf<MmpTimeWindow>()
         val navigatedWorkoutIds = mutableListOf<Long>()
@@ -217,6 +221,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteProfileContent_preservesSelectedTabWhenMmpTabAppearsAndClampsWhenRemoved_TST_SET_138_3() {
         var hasMmp by mutableStateOf(false)
 
@@ -266,6 +271,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp")
     fun athleteProfileContent_germanStressLocale_rendersDedicatedMmpTabCleanly_TST_SET_138_3() {
         composeTestRule.setContent {
@@ -304,6 +310,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteMmpCurveCard_omitsCpLegendWhenDisabledOrUnset_andOmitsDuplicateAllTimeLegendOnAllTime_TST_SET_138_2() {
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -331,6 +338,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun rendersLightDarkAndAmoledPreviewPngForVisualInspection_TST_SET_138_4() {
         composeTestRule.setContent {
             Row(
@@ -417,6 +425,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteMmpCurveCard_densityToggleAndScrubReadout_workAndResetOnWindowChange_TST_SET_140_2() {
         val toggleEvents = mutableListOf<Boolean>()
         var showDensity by mutableStateOf(true)
@@ -492,6 +501,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteMmpCurveCard_hidesDensityToggleAndLegendsWhenUnavailable_TST_SET_140_2() {
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -518,6 +528,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteMmpCurveCard_rendersLongitudinalDensityLightAndAmoledPreviewPng_TST_SET_140_3() {
         composeTestRule.setContent {
             Row(
@@ -609,6 +620,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp-xxhdpi")
     fun athleteMmpCurveCard_germanLocale360dpDark_rendersDensityAndScrubWithoutClipping_TST_SET_140_3() {
         composeTestRule.setContent {
@@ -662,6 +674,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteProfileContent_horizontalSwipeOnMmpCanvasSlidesHorizontalPager_TST_SET_140_2() {
         val mmpTabIndex = resolveFitnessHubTabs(
             enablePmcModel = true,
@@ -719,6 +732,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.2")
     fun athleteProfileContent_mmpCanvasTapTogglesAndLongPressDragScrubsWithoutPaging_TST_SET_140_2() {
         val mmpTabIndex = resolveFitnessHubTabs(
             enablePmcModel = true,
@@ -798,7 +812,7 @@ class AthleteMmpCurveCardTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    @Tst("TST-UI-2826.2", "TST-UI-2825.2")
     fun testNonFiniteBenchmarkAndTimeSeriesValues_renderSafelyWithoutRoundToIntCrash_tstUi2825_2() {
         val nonFiniteBenchmarks = listOf(
             AthleteMmpBenchmark(5, Double.NaN, 1L, "Bad5s", 1_700_000_000_000L),

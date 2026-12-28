@@ -191,10 +191,6 @@ internal class MorningHrvSleepCoordinator(
         }
     }
 
-    fun loadExistingEntrySleepTimes(entry: HrvReadinessEntry) = synchronized(lock) {
-        hydrateFromEntryLocked(entry, forceOverrideManual = true)
-    }
-
     fun setSleepDurationMinutes(minutes: Int) = synchronized(lock) {
         hasUserEditedSleep.set(true)
         uiState.update {

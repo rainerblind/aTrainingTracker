@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -146,6 +148,7 @@ class MorningHrvAutoStartAndProgressTest {
     )
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testAutoStart_onFirstValidRrBeatInFullHrvMode_transitionsDirectlyToStabilizing_TST_PER_040_1() =
         runTest(testDispatcher) {
             val harness = createMockBanalSensorHarness(
@@ -175,6 +178,7 @@ class MorningHrvAutoStartAndProgressTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testAutoStart_firesOnlyOnce_afterCancelDiscardOrCompletionRequiresManualStart_TST_PER_040_1() =
         runTest(testDispatcher) {
             // 1. After Cancel, subsequent RR beats must NOT auto-start
@@ -233,6 +237,7 @@ class MorningHrvAutoStartAndProgressTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testPureWellnessMode_neverAutoStartsEvenWithDelayedDataStoreHydration_andForceFullHrvOverrides_TST_HRV_052() =
         runTest(testDispatcher) {
             val delayedConfigFlow = MutableSharedFlow<TuningConfig>(replay = 1)
@@ -274,6 +279,7 @@ class MorningHrvAutoStartAndProgressTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testDelayedFullHrvConfigHydration_autoStartsImmediatelyWhenRrAlreadyReady_TST_PER_040_1() =
         runTest(testDispatcher) {
             val delayedConfigFlow = MutableSharedFlow<TuningConfig>(replay = 1)
@@ -301,6 +307,7 @@ class MorningHrvAutoStartAndProgressTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testEditablePostureAndDurationDuringStabilizing_updatesCountdownAndRatioWithoutReset_andLocksInMeasuring_TST_PER_040_1() =
         runTest(testDispatcher) {
             val vm = createViewModel()
@@ -354,6 +361,7 @@ class MorningHrvAutoStartAndProgressTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testComputeUnifiedProgressSegments_continuousAcrossStabilizingMeasuringExtending_TST_PER_040_1() {
         // End of STABILIZING (remainingSec = 1) -> 14/75 filled
         val stabEnd = computeUnifiedProgressSegments(
@@ -428,6 +436,7 @@ class MorningHrvAutoStartAndProgressTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testComputeEstimatedExtensionRemainingSec_exactFormulaFallbackAndCap_TST_PER_040_4() {
         // A = 3, N = 58 -> N_target = 76, delta = 18; HR = 60 bpm (1.0 bps) -> 18s
         assertEquals(
@@ -508,6 +517,7 @@ class MorningHrvAutoStartAndProgressTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testExtendingLiveEta_updatesAt1HzAndClearsOnCompletion_TST_PER_040_4() =
         runTest(testDispatcher) {
             val vm = createViewModel()

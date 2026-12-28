@@ -22,6 +22,7 @@ import com.atrainingtracker.trainingtracker.database.CardioPowerTrendSample
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /**
@@ -136,6 +137,29 @@ object CardioPowerTrendsPlotMath {
         }
     }
 
+    private const val DEFAULT_HR200W_MIN = 110.0
+    private const val DEFAULT_HR200W_MAX = 170.0
+    private const val DEFAULT_TAU_MIN = 20.0
+    private const val DEFAULT_TAU_MAX = 80.0
+    private const val DEFAULT_SLOPE_MIN = 3.0
+    private const val DEFAULT_SLOPE_MAX = 8.0
+    private const val MIN_IQR_SAMPLE_COUNT = 4
+    private const val MIN_DOMAIN_SPAN = 1e-3
+    private const val MIN_PAD_HR_OR_TAU = 5.0
+    private const val MIN_PAD_SLOPE = 0.5
+    private const val PAD_SPAN_FRACTION = 0.1
+    private const val Q1_FRACTION = 0.25
+    private const val Q3_FRACTION = 0.75
+    private const val TUKEY_IQR_FACTOR = 1.5
+    private const val LONG_AXIS_SPAN_DAYS = 180L
+
+    private fun computeDomainPadding(span: Double, metric: CardioTrendMetric): Double = when (metric) {
+        CardioTrendMetric.HR_200W, CardioTrendMetric.TAU ->
+            if (span < MIN_PAD_HR_OR_TAU) MIN_PAD_HR_OR_TAU else span * PAD_SPAN_FRACTION
+        CardioTrendMetric.SLOPE ->
+            if (span < MIN_PAD_SLOPE) MIN_PAD_SLOPE else span * PAD_SPAN_FRACTION
+    }
+
     /**
      * Computes outlier-resilient Y-axis domain bounds `[yMin, yMax]` using Tukey's Interquartile Range (IQR).
      *
@@ -149,46 +173,28 @@ object CardioPowerTrendsPlotMath {
         val finiteValues = values.filter { it.isFinite() }
         if (finiteValues.isEmpty()) {
             return when (metric) {
-                CardioTrendMetric.HR_200W -> 110.0 to 170.0
-                CardioTrendMetric.TAU -> 20.0 to 80.0
-                CardioTrendMetric.SLOPE -> 3.0 to 8.0
+                CardioTrendMetric.HR_200W -> DEFAULT_HR200W_MIN to DEFAULT_HR200W_MAX
+                CardioTrendMetric.TAU -> DEFAULT_TAU_MIN to DEFAULT_TAU_MAX
+                CardioTrendMetric.SLOPE -> DEFAULT_SLOPE_MIN to DEFAULT_SLOPE_MAX
             }
         }
-        if (finiteValues.size < 4) {
-            val min = finiteValues.minOrNull() ?: 0.0
-            val max = finiteValues.maxOrNull() ?: 1.0
-            val span = (max - min).coerceAtLeast(1e-3)
-            val pad = when (metric) {
-                CardioTrendMetric.HR_200W -> if (span < 5.0) 5.0 else span * 0.1
-                CardioTrendMetric.TAU -> if (span < 5.0) 5.0 else span * 0.1
-                CardioTrendMetric.SLOPE -> if (span < 0.5) 0.5 else span * 0.1
-            }
-            val yMin = (min - pad).coerceAtLeast(0.0)
-            val yMax = max + pad
-            return yMin to yMax
+        val (minVal, maxVal) = if (finiteValues.size < MIN_IQR_SAMPLE_COUNT) {
+            (finiteValues.minOrNull() ?: 0.0) to (finiteValues.maxOrNull() ?: 1.0)
+        } else {
+            val sorted = finiteValues.sorted()
+            val n = sorted.size
+            val q1 = sorted[(n * Q1_FRACTION).toInt().coerceIn(0, n - 1)]
+            val q3 = sorted[(n * Q3_FRACTION).toInt().coerceIn(0, n - 1)]
+            val iqr = (q3 - q1).coerceAtLeast(MIN_DOMAIN_SPAN)
+            val lowerFence = (q1 - TUKEY_IQR_FACTOR * iqr).coerceAtLeast(0.0)
+            val upperFence = q3 + TUKEY_IQR_FACTOR * iqr
+            val inFences = sorted.filter { it in lowerFence..upperFence }
+            (if (inFences.isNotEmpty()) inFences.first() else lowerFence) to
+                (if (inFences.isNotEmpty()) inFences.last() else upperFence)
         }
-
-        val sorted = finiteValues.sorted()
-        val n = sorted.size
-        val q1 = sorted[(n * 0.25).toInt().coerceIn(0, n - 1)]
-        val q3 = sorted[(n * 0.75).toInt().coerceIn(0, n - 1)]
-        val iqr = (q3 - q1).coerceAtLeast(1e-3)
-        val lowerFence = (q1 - 1.5 * iqr).coerceAtLeast(0.0)
-        val upperFence = q3 + 1.5 * iqr
-
-        val inFences = sorted.filter { it in lowerFence..upperFence }
-        val minVal = if (inFences.isNotEmpty()) inFences.first() else lowerFence
-        val maxVal = if (inFences.isNotEmpty()) inFences.last() else upperFence
-
-        val span = (maxVal - minVal).coerceAtLeast(1e-3)
-        val pad = when (metric) {
-            CardioTrendMetric.HR_200W -> if (span < 5.0) 5.0 else span * 0.1
-            CardioTrendMetric.TAU -> if (span < 5.0) 5.0 else span * 0.1
-            CardioTrendMetric.SLOPE -> if (span < 0.5) 0.5 else span * 0.1
-        }
-        val yMin = (minVal - pad).coerceAtLeast(0.0)
-        val yMax = maxVal + pad
-        return yMin to yMax
+        val span = (maxVal - minVal).coerceAtLeast(MIN_DOMAIN_SPAN)
+        val pad = computeDomainPadding(span, metric)
+        return (minVal - pad).coerceAtLeast(0.0) to (maxVal + pad)
     }
 
     /**
@@ -203,12 +209,20 @@ object CardioPowerTrendsPlotMath {
         }
     }
 
+    private val cachedFormatters = ThreadLocal<MutableMap<String, SimpleDateFormat>>()
+
     /**
-     * Formats X-axis date tick string ("dd.MM." or "MMM yy" depending on span).
+     * Formats X-axis date tick string ("dd.MM." or "MMM yy" depending on span) using a thread-local
+     * cached formatter (`REQ-UI-2826.2`).
      */
     fun formatAxisDate(timestampMs: Long, spanMs: Long): String {
-        val pattern = if (spanMs > 180L * MILLIS_PER_DAY) "MMM yy" else "dd.MM."
-        val sdf = SimpleDateFormat(pattern, Locale.getDefault())
+        val pattern = if (spanMs > LONG_AXIS_SPAN_DAYS * MILLIS_PER_DAY) "MMM yy" else "dd.MM."
+        val locale = Locale.getDefault()
+        val key = "$pattern|${locale.toLanguageTag()}|${TimeZone.getDefault().id}"
+        val cache = cachedFormatters.get() ?: mutableMapOf<String, SimpleDateFormat>().also {
+            cachedFormatters.set(it)
+        }
+        val sdf = cache.getOrPut(key) { SimpleDateFormat(pattern, locale) }
         return sdf.format(Date(timestampMs))
     }
 
@@ -222,17 +236,16 @@ object CardioPowerTrendsPlotMath {
         points: List<CardioPlotPoint>
     ): CardioPlotPoint? {
         if (points.isEmpty() || plotW <= 0f) return null
-        if (points.size == 1) return points.first()
-
         val minTs = points.first().timestampMs
         val maxTs = points.last().timestampMs
         val tsSpan = (maxTs - minTs).coerceAtLeast(1L)
-        if (tsSpan <= 1L) return points.first()
-
-        val clampedX = touchX.coerceIn(leftPad, leftPad + plotW)
-        val frac = ((clampedX - leftPad) / plotW).coerceIn(0f, 1f)
-        val targetTs = minTs + (frac * tsSpan).toLong()
-
-        return points.minByOrNull { kotlin.math.abs(it.timestampMs - targetTs) }
+        return if (points.size == 1 || tsSpan <= 1L) {
+            points.first()
+        } else {
+            val clampedX = touchX.coerceIn(leftPad, leftPad + plotW)
+            val frac = ((clampedX - leftPad) / plotW).coerceIn(0f, 1f)
+            val targetTs = minTs + (frac * tsSpan).toLong()
+            points.minByOrNull { kotlin.math.abs(it.timestampMs - targetTs) }
+        }
     }
 }

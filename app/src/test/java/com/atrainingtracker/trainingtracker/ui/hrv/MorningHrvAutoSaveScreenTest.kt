@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -90,6 +92,7 @@ class MorningHrvAutoSaveScreenTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCompletedCleanAutoSaved_placesSavedIndicatorAndDiscardAboveWellness_TST_PER_040_5() {
         var discardClicks = 0
         var saveWellnessClicks = 0
@@ -135,6 +138,7 @@ class MorningHrvAutoSaveScreenTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCompletedPoorQuality_showsWarningAndDiscardSaveAboveWellness_TST_TRK_068_3() {
         var discardClicks = 0
         var saveClicks = 0
@@ -174,6 +178,7 @@ class MorningHrvAutoSaveScreenTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCompletedManualSave_showsSavedNotAutoSavedBanner_TST_PER_040_5() {
         val manualSavedState = poorQualityUnsavedUiState().copy(
             savedEntryId = SAMPLE_ENTRY_ID,
@@ -197,6 +202,7 @@ class MorningHrvAutoSaveScreenTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCompletedAutoSavedControls_stressLocales_360dp_fontScale1_3_TST_HRV_041() {
         val uiState = cleanAutoSavedUiState()
         StressLocaleComposeTestHelper.runAcrossStressLocales(
@@ -231,6 +237,7 @@ class MorningHrvAutoSaveScreenTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCompletedPoorQualitySideBySideButtons_stressLocales_360dp_fontScale1_3_TST_TRK_068_3() {
         val uiState = poorQualityUnsavedUiState()
         StressLocaleComposeTestHelper.runAcrossStressLocales(
@@ -259,6 +266,7 @@ class MorningHrvAutoSaveScreenTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCaptureCompletedAutoSavedAndPoorQualityLightDarkScreenshot_ATT_9833() {
         composeTestRule.setContent {
             MorningHrvUiTestHelpers.SideBySideLightDarkPreview(
@@ -281,6 +289,7 @@ class MorningHrvAutoSaveScreenTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h1800dp-xhdpi")
     fun testCaptureCompletedGermanBelowFoldWellnessScreenshot_ATT_9833() {
         composeTestRule.setContent {

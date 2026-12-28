@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -170,6 +172,10 @@ private fun Chronic28dOverlayToggleChip(
     }
     val borderColor = if (selected) accentColor else MaterialTheme.colorScheme.outlineVariant
     val contentColor = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val density = LocalDensity.current
+    val dashEffect = remember(density) {
+        with(density) { PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.5.dp.toPx()), 0f) }
+    }
 
     Surface(
         shape = RoundedCornerShape(8.dp),
@@ -195,7 +201,7 @@ private fun Chronic28dOverlayToggleChip(
                     end = Offset(size.width, size.height / 2f),
                     strokeWidth = 2.dp.toPx(),
                     cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.5.dp.toPx()), 0f)
+                    pathEffect = dashEffect
                 )
             }
             Text(
@@ -223,6 +229,7 @@ fun AcwrTrendChartCanvas(
 ) {
     if (points.isEmpty()) return
 
+    val density = LocalDensity.current
     val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     val palette = AcwrChartPalette(
         tapering = TTColor.PmcOptimalBlue,
@@ -233,6 +240,17 @@ fun AcwrTrendChartCanvas(
         grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         label = MaterialTheme.colorScheme.onSurfaceVariant
     )
+    val textPaint = remember(density, palette.label) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = palette.label.toArgb()
+            textSize = with(density) { 9.5.sp.toPx() }
+        }
+    }
+    val buildingPath = remember { Path() }
+    val dashEffect = remember(density) {
+        PathEffect.dashPathEffect(with(density) { floatArrayOf(5.dp.toPx(), 4.dp.toPx()) }, 0f)
+    }
 
     Canvas(modifier = modifier) {
         val leftPad = 40.dp.toPx()
@@ -245,15 +263,10 @@ fun AcwrTrendChartCanvas(
             plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f),
             plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
         )
-        val textPaint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            color = palette.label.toArgb()
-            textSize = 9.5.sp.toPx()
-        }
 
         drawAcwrZoneBands(geom, palette)
         drawAcwrYAxisTicks(geom, palette.grid, textPaint, currentLocale)
-        drawAcwrSeries(points, geom, palette)
+        drawAcwrSeries(points, geom, palette, buildingPath, dashEffect)
         drawAcwrDateAxis(points, geom, textPaint, currentLocale)
     }
 }
@@ -313,7 +326,9 @@ private fun DrawScope.drawAcwrYAxisTicks(
 private fun DrawScope.drawAcwrSeries(
     points: List<PmcDailyPoint>,
     geom: AcwrPlotGeometry,
-    palette: AcwrChartPalette
+    palette: AcwrChartPalette,
+    buildingPath: Path,
+    dashEffect: PathEffect
 ) {
     val minTs = points.first().dayStartTimestampMs
     val maxTs = points.last().dayStartTimestampMs
@@ -321,16 +336,16 @@ private fun DrawScope.drawAcwrSeries(
         width = 1.7.dp.toPx(),
         cap = StrokeCap.Butt,
         join = StrokeJoin.Round,
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)
+        pathEffect = dashEffect
     )
     val solidStrokePx = 2.2.dp.toPx()
 
     var drewAnySegment = false
-    var buildingPath: Path? = null
+    var hasBuildingPath = false
     fun flushBuildingPath() {
-        buildingPath?.let { path ->
-            drawPath(path = path, color = palette.buildingBase, style = dashStyle)
-            buildingPath = null
+        if (hasBuildingPath) {
+            drawPath(path = buildingPath, color = palette.buildingBase, style = dashStyle)
+            hasBuildingPath = false
         }
     }
 
@@ -355,11 +370,12 @@ private fun DrawScope.drawAcwrSeries(
                 cap = StrokeCap.Round
             )
         } else {
-            val path = buildingPath ?: Path().also {
-                it.moveTo(start.x, start.y)
-                buildingPath = it
+            if (!hasBuildingPath) {
+                buildingPath.reset()
+                buildingPath.moveTo(start.x, start.y)
+                hasBuildingPath = true
             }
-            path.lineTo(end.x, end.y)
+            buildingPath.lineTo(end.x, end.y)
         }
         drewAnySegment = true
     }

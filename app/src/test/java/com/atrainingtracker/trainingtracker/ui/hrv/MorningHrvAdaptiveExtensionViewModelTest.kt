@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -184,6 +186,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCleanMeasurementAtTargetSec_completesImmediatelyWithoutExtending_TST_PER_040_1() =
         runTest(testDispatcher) {
             for (targetSec in listOf(STANDARD_TARGET_SEC, EXTENDED_TARGET_SEC)) {
@@ -210,6 +213,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testHighArtifactAtTargetSec_entersExtendingAndExitsEarlyBelowFourPercent_persistingActualDuration_TST_PER_040_4() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -289,6 +293,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testHardCapAtPlus60s_finalizesAndAutoSavesIfAtOrBelow5Percent_TST_PER_040_5() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -327,6 +332,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testHardCapAtPlus60s_finalizesWithHighArtifactWarningIfStillAbove5Percent_TST_PER_040_5() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -366,6 +372,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testSensorDropoutDuringExtension_abortsAfter5sToReadyWithMessageAndPreservesWellness_TST_PER_040_4() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -406,6 +413,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCompleteHrSensorDisconnectDuringExtension_abortsCleanlyToReady_TST_PER_040_4() =
         runTest(testDispatcher) {
             val harness = createMockBanalSensorHarness(initialSensors = setOf(SensorType.HR, SensorType.RR_INTERVAL))
@@ -432,6 +440,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testManualFinishExtensionNow_finalizesImmediatelyWithActualDuration_TST_PER_040_5() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -470,6 +479,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCancelDuringExtension_abortsToReadyWithoutSavingHrvAndPreservesEditedWellness_TST_PER_040_1() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -506,6 +516,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testHighArtifactWithStaleRrAtTargetSec_doesNotEnterExtending_TST_PER_040_4() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -539,6 +550,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testFinishExtensionNowFollowedByCancelBeforeCoroutineRuns_doesNotEmitNoRrError_TST_PER_040_1() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -565,6 +577,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testCompleteMeasurementEntryPhaseGuard_ignoresStaleCallAfterDropoutAbort_TST_PER_040_4() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -597,6 +610,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testFinishExtensionNowDuringInFlightCapFinalization_doesNotCancelOrFreezeExtending_TST_PER_040_5() =
         runTest(testDispatcher) {
             val repoGate = CompletableDeferred<List<HrvReadinessEntry>>()
@@ -644,7 +658,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-060.2")
+    @Tst("TST-UI-2826.1", "TST-HRV-060.2")
     fun testPhaseGuardedBeatHandlers_doNotClobberReadyPhaseAfterCancel_TST_HRV_060_2() =
         runTest(testDispatcher) {
             val uiState = kotlinx.coroutines.flow.MutableStateFlow(MorningHrvUiState(phase = MorningHrvPhase.READY))

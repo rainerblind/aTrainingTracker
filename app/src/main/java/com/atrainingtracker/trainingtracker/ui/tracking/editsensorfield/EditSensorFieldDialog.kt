@@ -617,7 +617,7 @@ fun EditSensorFieldDialog(
                         onSaveWeightKg = { newWeight ->
                             coroutineScope.launch(Dispatchers.IO) {
                                 if (newWeight > 0f) {
-                                    com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
+                                    com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
                                         .getInstance(context)
                                         .addEntry(
                                             metricType = com.atrainingtracker.trainingtracker.database.AthleteMetricType.WEIGHT_KG,

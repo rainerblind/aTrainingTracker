@@ -15,6 +15,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+
 import android.app.Application
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
@@ -110,6 +114,7 @@ class AthleteProfileViewModelCardioPowerTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testUiState_defaultsReflectCardioPowerDynamicsGating() {
         val state = AthleteProfileUiState()
         assertFalse(state.enableCardioPowerDynamics)
@@ -121,6 +126,7 @@ class AthleteProfileViewModelCardioPowerTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testViewModel_loadsSamplesAndComputesTrends() = runTest(testDispatcher) {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
@@ -182,6 +188,7 @@ class AthleteProfileViewModelCardioPowerTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testRollingTrend_preservesBoundaryPreSlicing() = runTest(testDispatcher) {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
@@ -233,6 +240,7 @@ class AthleteProfileViewModelCardioPowerTest {
     }
 
     @Test
+    @Tst("TST-UI-2825.1")
     fun testReactiveRefresh_onWorkoutsChange() = runTest(testDispatcher) {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
@@ -289,6 +297,7 @@ class AthleteProfileViewModelCardioPowerTest {
      * cardio-power or training-load queries, while finishing a workout refreshes once.
      */
     @Test
+    @Tst("TST-UI-2825.1")
     fun testUnfinishedWorkoutChurn_triggersZeroSqlQueries_andFinishedRefreshes_TST_STB_020_3() = runTest(testDispatcher) {
         val now = System.currentTimeMillis()
         val sampleRecord = CardioPowerDynamicsRecord(
@@ -368,6 +377,7 @@ class AthleteProfileViewModelCardioPowerTest {
      * even when id/duration/distance/sport stay unchanged, while non-metric name edits remain deduplicated.
      */
     @Test
+    @Tst("TST-UI-2825.1")
     fun testPostFinishAnalyticsAndBackfillMutations_triggerCardioAndTrainingLoadReloads_TST_STB_020_3() = runTest(testDispatcher) {
         val hrRowInitial = ExtremaDataRow(
             sensorLabel = "HR",

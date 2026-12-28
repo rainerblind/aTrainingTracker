@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.CardioPowerTrendSample
 import org.junit.Assert.assertEquals
@@ -50,6 +52,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
+    @Tst("TST-REV-012.3")
     fun testConvertSamplesToPoints() {
         val baseMs = 1700000000000L
         val s1 = createSample(1L, baseMs + 2000, 145.0, 35.0, 0.20)
@@ -73,6 +76,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
+    @Tst("TST-REV-012.3")
     fun testRollingTrendCalculation() {
         val baseMs = 1700000000000L
         val dayMs = CardioPowerTrendsPlotMath.MILLIS_PER_DAY
@@ -90,6 +94,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
+    @Tst("TST-REV-012.3")
     fun testFilterPointsByTimeRange() {
         val nowMs = 1700000000000L
         val dayMs = CardioPowerTrendsPlotMath.MILLIS_PER_DAY
@@ -113,6 +118,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
+    @Tst("TST-REV-012.3")
     fun testFindNearestPoint_resolvesAccurately() {
         val baseMs = 1700000000000L
         val dayMs = CardioPowerTrendsPlotMath.MILLIS_PER_DAY
@@ -141,6 +147,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
+    @Tst("TST-REV-012.3")
     fun testOutlierResilientDomainClamping() {
         // Test normal points + 1 extreme outlier
         val normalValues = listOf(130.0, 132.0, 135.0, 133.0, 134.0, 136.0, 131.0, 135.0)
@@ -153,6 +160,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
+    @Tst("TST-REV-012.3")
     fun testRule48Formatting() {
         val hrFormatted = CardioPowerTrendsPlotMath.formatYAxisValue(132.4, CardioTrendMetric.HR_200W)
         assertEquals("132 bpm", hrFormatted)
@@ -165,7 +173,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    @Tst("TST-REV-012.3", "TST-UI-2825.2")
     fun testNonFiniteValues_rejectedInSamplesDomainAndFormatters_tstUi2825_2() {
         val baseMs = 1_700_000_000_000L
         val valid = createSample(1L, baseMs, 142.0, 34.0, 0.25)
@@ -196,7 +204,7 @@ class CardioPowerTrendsPlotMathTest {
     }
 
     @Test
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    @Tst("TST-REV-012.3", "TST-UI-2825.2")
     fun testComputeRollingTrend_linearSlidingWindowMatchesReferenceWithDuplicatesAndNonFinite_tstUi2825_2() {
         val baseMs = 1_700_000_000_000L
         val dayMs = CardioPowerTrendsPlotMath.MILLIS_PER_DAY
@@ -230,5 +238,37 @@ class CardioPowerTrendsPlotMathTest {
         val largeRolling = CardioPowerTrendsPlotMath.computeRollingTrend(large, windowDays = 30)
         assertEquals(2000, largeRolling.size)
         assertTrue(largeRolling.all { it.value.isFinite() })
+    }
+
+    @Test
+    @Tst("TST-UI-2826.2")
+    fun testFormatAxisDate_cachedFormatterReactsToLocaleAndTimezoneChanges() {
+        // 2026-06-15T02:00:00Z -> 15.06. in UTC vs 14.06. in Pacific/Honolulu (UTC-10)
+        val tsMs = 1_781_488_800_000L
+        val shortSpanMs = 14L * CardioPowerTrendsPlotMath.MILLIS_PER_DAY
+        val longSpanMs = 200L * CardioPowerTrendsPlotMath.MILLIS_PER_DAY
+        val originalTz = java.util.TimeZone.getDefault()
+        val originalLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.US)
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            assertEquals("15.06.", CardioPowerTrendsPlotMath.formatAxisDate(tsMs, shortSpanMs))
+            val longUs = CardioPowerTrendsPlotMath.formatAxisDate(tsMs, longSpanMs)
+            assertTrue("Expected Jun 26 in US long span: $longUs", longUs.contains("Jun"))
+
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Honolulu"))
+            assertEquals("14.06.", CardioPowerTrendsPlotMath.formatAxisDate(tsMs, shortSpanMs))
+
+            // 2026-01-01T00:00:00Z is 2025-12-31 14:00 in Pacific/Honolulu -> "Dec 25" (US) vs "Dez. 25" (DE)
+            val decUs = CardioPowerTrendsPlotMath.formatAxisDate(1_767_225_600_000L, longSpanMs)
+            assertTrue("Expected Dec 25 in HST US long span: $decUs", decUs.contains("Dec"))
+
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)
+            val decDe = CardioPowerTrendsPlotMath.formatAxisDate(1_767_225_600_000L, longSpanMs)
+            assertTrue("Expected Dez in HST DE long span: $decDe", decDe.contains("Dez"))
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+            java.util.Locale.setDefault(originalLocale)
+        }
     }
 }

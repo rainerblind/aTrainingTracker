@@ -611,7 +611,7 @@ internal fun TestScope.verifyLiveArtifactWarmupPreservesFinalVerdict(
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun TestScope.verifyCancelAndResetClearsArtifactState(
+internal suspend fun TestScope.verifyCancelAndResetClearsArtifactState(
     viewModel: MorningHrvCheckViewModel
 ) {
     viewModel.handleRrBeat(RrBeatEvent(500L, 1000.0, 0, ProtocolType.BLE))
@@ -655,14 +655,14 @@ internal fun TestScope.verifyCancelAndResetClearsArtifactState(
     assertTrue(viewModel.uiState.value.highArtifactWarning)
     assertNotNull(viewModel.uiState.value.computedEntry)
 
-    viewModel.resetMeasurement()
+    viewModel.discardReading()
     val afterDiscard = viewModel.uiState.value
     assertEquals(MorningHrvPhase.READY, afterDiscard.phase)
-    assertFalse("resetMeasurement() must clear highArtifactWarning", afterDiscard.highArtifactWarning)
-    assertNull("resetMeasurement() must clear artifactRatePct", afterDiscard.artifactRatePct)
-    assertNull("resetMeasurement() must clear computedEntry", afterDiscard.computedEntry)
-    assertNull("resetMeasurement() must clear readinessResult", afterDiscard.readinessResult)
-    assertFalse("resetMeasurement() must clear isSaved", afterDiscard.isSaved)
+    assertFalse("discardReading() must clear highArtifactWarning", afterDiscard.highArtifactWarning)
+    assertNull("discardReading() must clear artifactRatePct", afterDiscard.artifactRatePct)
+    assertNull("discardReading() must clear computedEntry", afterDiscard.computedEntry)
+    assertNull("discardReading() must clear readinessResult", afterDiscard.readinessResult)
+    assertFalse("discardReading() must clear isSaved", afterDiscard.isSaved)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

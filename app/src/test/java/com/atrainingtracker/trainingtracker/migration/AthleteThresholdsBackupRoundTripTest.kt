@@ -28,8 +28,8 @@ import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.AthleteMetricsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.AthleteMetricsDbHelper
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
-import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
-import com.atrainingtracker.trainingtracker.ui.athleteprofile.SqliteAthleteMetricsDataSource
+import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
+import com.atrainingtracker.trainingtracker.repositories.SqliteAthleteMetricsDataSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

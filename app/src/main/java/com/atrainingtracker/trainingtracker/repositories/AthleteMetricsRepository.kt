@@ -16,7 +16,7 @@
  * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
-package com.atrainingtracker.trainingtracker.ui.athleteprofile
+package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
@@ -72,7 +72,12 @@ interface AthleteMetricsDataSource {
     fun getLatestZoneSnapshot(zoneType: SettingsDataStore.ZoneType): ZoneSnapshotEntry?
     fun getZoneHistory(zoneType: SettingsDataStore.ZoneType): List<ZoneSnapshotEntry>
     fun insertZoneSnapshot(timestampMs: Long, zoneType: SettingsDataStore.ZoneType, boundaries: List<Int>): Long
-    fun updateZoneSnapshot(id: Long, timestampMs: Long, zoneType: SettingsDataStore.ZoneType, boundaries: List<Int>): Int
+    fun updateZoneSnapshot(
+        id: Long,
+        timestampMs: Long,
+        zoneType: SettingsDataStore.ZoneType,
+        boundaries: List<Int>
+    ): Int
     fun deleteZoneSnapshot(id: Long): Int
     fun seedZoneSnapshotsInTransaction(seedCandidates: List<ZoneSnapshotEntry>)
 }
@@ -108,10 +113,17 @@ class SqliteAthleteMetricsDataSource(
         dbManager.getLatestZoneSnapshot(zoneType)
     override fun getZoneHistory(zoneType: SettingsDataStore.ZoneType): List<ZoneSnapshotEntry> =
         dbManager.getZoneHistory(zoneType)
-    override fun insertZoneSnapshot(timestampMs: Long, zoneType: SettingsDataStore.ZoneType, boundaries: List<Int>): Long =
-        dbManager.insertZoneSnapshot(timestampMs, zoneType, boundaries)
-    override fun updateZoneSnapshot(id: Long, timestampMs: Long, zoneType: SettingsDataStore.ZoneType, boundaries: List<Int>): Int =
-        dbManager.updateZoneSnapshot(id, timestampMs, zoneType, boundaries)
+    override fun insertZoneSnapshot(
+        timestampMs: Long,
+        zoneType: SettingsDataStore.ZoneType,
+        boundaries: List<Int>
+    ): Long = dbManager.insertZoneSnapshot(timestampMs, zoneType, boundaries)
+    override fun updateZoneSnapshot(
+        id: Long,
+        timestampMs: Long,
+        zoneType: SettingsDataStore.ZoneType,
+        boundaries: List<Int>
+    ): Int = dbManager.updateZoneSnapshot(id, timestampMs, zoneType, boundaries)
     override fun deleteZoneSnapshot(id: Long): Int =
         dbManager.deleteZoneSnapshot(id)
     override fun seedZoneSnapshotsInTransaction(seedCandidates: List<ZoneSnapshotEntry>) =
@@ -135,7 +147,8 @@ class AthleteMetricsRepository(
     val entriesFlow: StateFlow<List<AthleteMetricEntry>> = _entriesFlow.asStateFlow()
 
     /**
-     * Loads all entries from SQLite, seeding initial entries once inside a transaction if not yet seeded (`REQ-UI-391.3`).
+     * Loads all entries from SQLite, seeding initial entries once inside a transaction if not yet
+     * seeded (`REQ-UI-391.3`).
      */
     suspend fun initializeAndRefresh(nowMs: Long = System.currentTimeMillis()) = withContext(ioDispatcher) {
         mutex.withLock {
@@ -155,6 +168,7 @@ class AthleteMetricsRepository(
         }
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     private suspend fun ensureSeededLocked(
         nowMs: Long,
         excludeSportHrMaxType: AthleteMetricType? = null
@@ -297,6 +311,7 @@ class AthleteMetricsRepository(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun syncLatestToDataStoreLocked(metricType: AthleteMetricType) {
         val latest = dataSource.getLatestEntry(metricType)
         when (metricType) {
@@ -348,6 +363,7 @@ class AthleteMetricsRepository(
      * strictly leaves [EffectivePhysiologicalThresholds.lthrBpm] as `null` when unconfigured so
      * callers fall back bit-for-bit to the standard 85% HRR formula.
      */
+    @Suppress("CyclomaticComplexMethod")
     fun getEffectiveThresholdsAt(
         sportType: BSportType,
         timestampMs: Long
@@ -384,10 +400,26 @@ class AthleteMetricsRepository(
             else -> null
         }
         val includeCyclingPower = sportType != BSportType.RUN
-        val ftp = if (includeCyclingPower) effectiveInt(AthleteMetricType.FTP_WATTS) ?: settingsDataStore.getFtpSync() else null
-        val cp = if (includeCyclingPower) effectiveInt(AthleteMetricType.CP_WATTS) ?: settingsDataStore.getCpWattsSync() else null
-        val wPrime = if (includeCyclingPower) effectiveFloat(AthleteMetricType.W_PRIME_KJ) ?: settingsDataStore.getWPrimeKjSync() else null
-        val lt1Pwr = if (includeCyclingPower) effectiveInt(AthleteMetricType.LT1_PWR_BIKE_WATTS) ?: settingsDataStore.getLt1PwrBikeSync() else null
+        val ftp = if (includeCyclingPower) {
+            effectiveInt(AthleteMetricType.FTP_WATTS) ?: settingsDataStore.getFtpSync()
+        } else {
+            null
+        }
+        val cp = if (includeCyclingPower) {
+            effectiveInt(AthleteMetricType.CP_WATTS) ?: settingsDataStore.getCpWattsSync()
+        } else {
+            null
+        }
+        val wPrime = if (includeCyclingPower) {
+            effectiveFloat(AthleteMetricType.W_PRIME_KJ) ?: settingsDataStore.getWPrimeKjSync()
+        } else {
+            null
+        }
+        val lt1Pwr = if (includeCyclingPower) {
+            effectiveInt(AthleteMetricType.LT1_PWR_BIKE_WATTS) ?: settingsDataStore.getLt1PwrBikeSync()
+        } else {
+            null
+        }
 
         return EffectivePhysiologicalThresholds(
             sportType = sportType,
@@ -415,8 +447,10 @@ class AthleteMetricsRepository(
     @Volatile
     private var zoneHistoryCacheLoaded: Boolean = false
 
-    private val _zoneHistoryFlow = MutableStateFlow<Map<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>>(emptyMap())
-    val zoneHistoryFlow: StateFlow<Map<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>> = _zoneHistoryFlow.asStateFlow()
+    private val _zoneHistoryFlow =
+        MutableStateFlow<Map<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>>(emptyMap())
+    val zoneHistoryFlow: StateFlow<Map<SettingsDataStore.ZoneType, List<ZoneSnapshotEntry>>> =
+        _zoneHistoryFlow.asStateFlow()
 
     suspend fun refreshZoneHistory() = withContext(ioDispatcher) {
         mutex.withLock {

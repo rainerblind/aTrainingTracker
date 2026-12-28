@@ -94,7 +94,6 @@ class ArchitectureConformanceContractTest {
             "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDataMapper.kt",
             "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
             "com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutViewModel.kt",
-            "com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteMetricsRepository.kt",
             "com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersViewModel.kt",
             "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusDataProvider.kt",
             "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusRepository.kt",

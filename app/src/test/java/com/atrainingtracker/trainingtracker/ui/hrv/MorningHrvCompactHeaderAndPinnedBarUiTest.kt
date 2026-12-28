@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +77,7 @@ class MorningHrvCompactHeaderAndPinnedBarUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testReadyCompactHeader_bringsWellnessAboveTheFoldAndExpandsDismissesControls_TST_PER_040_1() {
         var dismissed = false
         var selectedPosture by mutableStateOf(HrvPosture.SUPINE)
@@ -140,6 +143,7 @@ class MorningHrvCompactHeaderAndPinnedBarUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testExpandedInfoSheet_displaysMorningProtocolAndWellnessSections_TST_PER_040_6() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -173,6 +177,7 @@ class MorningHrvCompactHeaderAndPinnedBarUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testPinnedLiveHrvBar_staysPinnedWhileScrollingWellnessInStabilizingAndMeasuring_TST_PER_040_1() {
         var cancelClicks = 0
         var phase by mutableStateOf(MorningHrvPhase.STABILIZING)
@@ -229,6 +234,7 @@ class MorningHrvCompactHeaderAndPinnedBarUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testHrvOnlyMode_preservesCenteredMeasurementPacingCardInStabilizingAndMeasuring_TST_PER_040_1() {
         var phase by mutableStateOf(MorningHrvPhase.STABILIZING)
 
@@ -260,6 +266,7 @@ class MorningHrvCompactHeaderAndPinnedBarUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     fun testPinnedLiveBarAndAutoSavedBanner_stressLocales_360dp_fontScale1_3_TST_PER_040_6() {
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeTestRule,
@@ -305,6 +312,7 @@ class MorningHrvCompactHeaderAndPinnedBarUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2826.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h900dp-xhdpi")
     fun testCaptureReadyAndPinnedLiveBarDeLightDarkScreenshot_ATT_10003() {
         composeTestRule.setContent {

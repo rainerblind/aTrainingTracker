@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -287,6 +288,24 @@ private fun CardioPowerTrendCanvas(
         scrubHighlightColor = MaterialTheme.colorScheme.primary
     )
 
+    val density = LocalDensity.current
+    val textPaint = remember(density, palette.labelColor) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = palette.labelColor.toArgb()
+            textSize = with(density) { 10.sp.toPx() }
+        }
+    }
+    val tooltipPaint = remember(density, palette.labelColor) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = palette.labelColor.toArgb()
+            textSize = with(density) { 10.sp.toPx() }
+            isFakeBoldText = true
+        }
+    }
+    val drawBuffers = remember { CardioTrendDrawBuffers() }
+
     Canvas(
         modifier = modifier.cardioTrendScrubInput(
             getPoints = { currentPointsState },
@@ -295,24 +314,54 @@ private fun CardioPowerTrendCanvas(
             onScrubChange = { scrubbedPoint = it }
         )
     ) {
-        val textPaint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            color = palette.labelColor.toArgb()
-            textSize = 10.sp.toPx()
-        }
         val layout = buildCardioPlotLayout(points, yDomain, metric, textPaint)
         measuredLeftPadRef[0] = layout.leftPad
 
         drawCardioGridAndYAxis(layout, metric, palette.gridColor, textPaint)
         drawCardioScatterPoints(layout, points, palette.pointColor)
-        drawCardioRollingCurve(layout, rollingPoints, palette.trendLineColor)
+        drawCardioRollingCurve(layout, rollingPoints, palette.trendLineColor, drawBuffers.strokePath)
         drawCardioXAxisTicks(layout, points.size, textPaint)
         scrubbedPoint?.let { active ->
-            drawCardioScrubTooltip(layout, active, metric, palette)
+            drawCardioScrubTooltip(layout, active, metric, palette, tooltipPaint, drawBuffers.cursorDashEffect)
         }
     }
 }
 
+@Preview(showBackground = true, name = "Cardio-Power Trends - Empty Light")
+@Composable
+private fun PreviewCardioPowerTrendsCardEmptyLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        CardioPowerTrendsCard(
+            points = emptyList(),
+            rollingPoints = emptyList(),
+            selectedMetric = CardioTrendMetric.HR_200W,
+            selectedTimeRange = MetricsTimeRange.ALL,
+            yDomain = 120.0 to 160.0,
+            onSelectMetric = {},
+            onSelectTimeRange = {},
+            onInfoClick = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Cardio-Power Trends - Empty Dark AMOLED")
+@Composable
+private fun PreviewCardioPowerTrendsCardEmptyDarkAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        CardioPowerTrendsCard(
+            points = emptyList(),
+            rollingPoints = emptyList(),
+            selectedMetric = CardioTrendMetric.TAU,
+            selectedTimeRange = MetricsTimeRange.THREE_MONTHS,
+            yDomain = 20.0 to 60.0,
+            onSelectMetric = {},
+            onSelectTimeRange = {},
+            onInfoClick = {}
+        )
+    }
+}
+
+@Suppress("MagicNumber")
 @Preview(showBackground = true)
 @Composable
 private fun PreviewCardioPowerTrendsCard() {

@@ -1,0 +1,639 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.hrv
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
+import com.atrainingtracker.trainingtracker.database.hrv.CalibrationProgressState
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessCalculator
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
+import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
+import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+
+private const val DARK_WARNING_BG_ALPHA = 0.55f
+private const val LIGHT_WARNING_BG_ALPHA = 0.45f
+private const val WARNING_BORDER_ALPHA = 0.7f
+private const val ERROR_BORDER_ALPHA = 0.5f
+private const val SURFACE_HINT_ALPHA = 0.7f
+private const val PULSE_MAX_SCALE = 1.2f
+private const val PULSE_DURATION_MS = 600
+private const val CARD_CORNER_DP = 12
+private const val BADGE_CORNER_DP = 16
+private const val PILL_CORNER_DP = 8
+private const val HEART_ICON_DP = 28
+private const val WARNING_ICON_DP = 24
+private const val GUIDANCE_ICON_DP = 20
+
+private fun isArtifactWarningPhase(phase: MorningHrvPhase): Boolean =
+    phase == MorningHrvPhase.MEASURING ||
+        phase == MorningHrvPhase.EXTENDING ||
+        phase == MorningHrvPhase.COMPLETED
+
+@Composable
+internal fun CompletedWarningsAndResult(uiState: MorningHrvUiState) {
+    if (uiState.highArtifactWarning && isArtifactWarningPhase(uiState.phase)) {
+        val descRes = if (uiState.isOpticalPpiSession) {
+            R.string.morning_hrv_optical_artifact_warning_desc
+        } else {
+            R.string.morning_hrv_artifact_warning_desc
+        }
+        MorningHrvWarningBannerCard(
+            title = stringResource(R.string.morning_hrv_artifact_warning_title),
+            description = stringResource(descRes, uiState.artifactRatePct ?: 0.0),
+            modifier = Modifier.testTag("morning_hrv_artifact_warning_card")
+        )
+    }
+    if (uiState.phase == MorningHrvPhase.COMPLETED &&
+        (uiState.signalQualityStatus == HrvSignalQualityStatus.SMOOTHED_STREAM ||
+            uiState.signalQualityStatus == HrvSignalQualityStatus.QUANTIZED_SYNTHETIC)
+    ) {
+        MorningHrvWarningBannerCard(
+            title = stringResource(R.string.morning_hrv_smoothed_warning_title),
+            description = stringResource(R.string.morning_hrv_smoothed_warning_desc),
+            modifier = Modifier.testTag("morning_hrv_smoothed_warning_card")
+        )
+    }
+    val computedEntry = uiState.computedEntry
+    if (uiState.phase == MorningHrvPhase.COMPLETED && computedEntry != null) {
+        ReadinessResultCard(
+            entry = computedEntry,
+            readinessResult = uiState.readinessResult,
+            isSaved = uiState.isSaved,
+            isAutoSaved = uiState.isAutoSaved,
+            modifier = Modifier.testTag("morning_hrv_result_card")
+        )
+    }
+}
+
+/**
+ * Shared theme-aware amber warning banner unifying high-artifact (`REQ-PER-032.5`) and
+ * firmware-smoothed/synthetic quantization (`REQ-TRK-068.3`) alerts (`REQ-UI-2826.1`).
+ */
+@Composable
+internal fun MorningHrvWarningBannerCard(
+    title: String,
+    description: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = rememberPacingWarningPalette()
+    Card(
+        shape = RoundedCornerShape(CARD_CORNER_DP.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.container),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, palette.border.copy(alpha = WARNING_BORDER_ALPHA), RoundedCornerShape(CARD_CORNER_DP.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(WARNING_ICON_DP.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.onContainer
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.onContainer
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Pacing card displaying phase indicator, countdown timer, live heart rate telemetry,
+ * 3-state HR/RR-PPI readiness status, adaptive extension progress, and live mid-measurement
+ * RR dropout guidance (`REQ-PER-032.1`, `REQ-PER-032.3`, `REQ-HRV-052.3`, `REQ-HRV-052.4`).
+ */
+@Composable
+internal fun MeasurementPacingCard(
+    uiState: MorningHrvUiState,
+    compactReadyLayout: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val isReady = uiState.phase == MorningHrvPhase.READY
+    val isSensorMissingInReady = isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR
+    val isHrConnectedNoRrInReady = isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.HR_CONNECTED_NO_RR
+    val palette = rememberPacingWarningPalette()
+
+    val cardPadding = if (compactReadyLayout) 12.dp else 20.dp
+    val itemSpacing = if (compactReadyLayout) 8.dp else 16.dp
+
+    Card(
+        shape = RoundedCornerShape(CARD_CORNER_DP.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(cardPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(itemSpacing)
+        ) {
+            PacingStatusBadge(
+                uiState = uiState,
+                isSensorMissingInReady = isSensorMissingInReady,
+                isHrConnectedNoRrInReady = isHrConnectedNoRrInReady,
+                palette = palette
+            )
+            PacingTimerDisplay(uiState = uiState, palette = palette)
+            PacingHeartRateRow(
+                uiState = uiState,
+                isSensorMissingInReady = isSensorMissingInReady,
+                isHrConnectedNoRrInReady = isHrConnectedNoRrInReady,
+                warningText = palette.text
+            )
+            PacingActiveProgressBar(uiState = uiState, palette = palette)
+            PacingSensorGuidanceBanner(
+                uiState = uiState,
+                isSensorMissingInReady = isSensorMissingInReady,
+                isHrConnectedNoRrInReady = isHrConnectedNoRrInReady,
+                palette = palette
+            )
+        }
+    }
+}
+
+@Composable
+private fun PacingActiveProgressBar(uiState: MorningHrvUiState, palette: PacingWarningPalette) {
+    val isActiveMeasurement = uiState.phase == MorningHrvPhase.STABILIZING ||
+        uiState.phase == MorningHrvPhase.MEASURING ||
+        uiState.phase == MorningHrvPhase.EXTENDING
+    if (isActiveMeasurement) {
+        UnifiedHrvProgressBar(
+            uiState = uiState,
+            palette = palette,
+            modifier = Modifier.testTag("morning_hrv_pacing_progress")
+        )
+    }
+}
+
+@Composable
+private fun PacingTimerDisplay(uiState: MorningHrvUiState, palette: PacingWarningPalette) {
+    if (uiState.phase == MorningHrvPhase.STABILIZING || uiState.phase == MorningHrvPhase.MEASURING) {
+        Text(
+            text = "${uiState.unifiedRemainingSec}s",
+            style = MaterialTheme.typography.displayMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.testTag("morning_hrv_pacing_countdown")
+        )
+    } else if (uiState.phase == MorningHrvPhase.EXTENDING) {
+        Text(
+            text = "~${uiState.effectiveEstimatedExtensionRemainingSec}s",
+            style = MaterialTheme.typography.displayMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = palette.text,
+            modifier = Modifier.testTag("morning_hrv_extending_timer")
+        )
+    }
+}
+
+@Composable
+private fun PacingStatusBadge(
+    uiState: MorningHrvUiState,
+    isSensorMissingInReady: Boolean,
+    isHrConnectedNoRrInReady: Boolean,
+    palette: PacingWarningPalette
+) {
+    val (bg, fg, label) = when {
+        isSensorMissingInReady -> Triple(
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+            stringResource(R.string.morning_hrv_state_no_sensor)
+        )
+        isHrConnectedNoRrInReady -> Triple(
+            palette.container,
+            palette.onContainer,
+            stringResource(R.string.morning_hrv_state_no_rr)
+        )
+        else -> phaseBadgeStyle(uiState, palette)
+    }
+    val badgeShape = if (uiState.phase == MorningHrvPhase.EXTENDING) {
+        RoundedCornerShape(BADGE_CORNER_DP.dp)
+    } else {
+        CircleShape
+    }
+    Surface(
+        shape = badgeShape,
+        color = bg,
+        modifier = Modifier.testTag("morning_hrv_sensor_status_badge")
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun phaseBadgeStyle(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette
+): Triple<Color, Color, String> = when (uiState.phase) {
+    MorningHrvPhase.READY -> Triple(
+        MaterialTheme.colorScheme.surfaceVariant,
+        MaterialTheme.colorScheme.onSurfaceVariant,
+        stringResource(R.string.morning_hrv_state_ready)
+    )
+    MorningHrvPhase.STABILIZING -> Triple(
+        MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.colorScheme.onSecondaryContainer,
+        stringResource(R.string.morning_hrv_pinned_phase_stabilizing)
+    )
+    MorningHrvPhase.MEASURING -> Triple(
+        MaterialTheme.colorScheme.primaryContainer,
+        MaterialTheme.colorScheme.onPrimaryContainer,
+        stringResource(R.string.morning_hrv_pinned_phase_measuring)
+    )
+    MorningHrvPhase.EXTENDING -> Triple(
+        palette.container,
+        palette.onContainer,
+        stringResource(R.string.morning_hrv_state_extending, uiState.extensionElapsedSec)
+    )
+    MorningHrvPhase.COMPLETED -> Triple(
+        TTColor.ReadinessOptimal,
+        TTColor.ReadinessOnStatus,
+        stringResource(R.string.morning_hrv_state_completed)
+    )
+}
+
+@Composable
+private fun PacingHeartRateRow(
+    uiState: MorningHrvUiState,
+    isSensorMissingInReady: Boolean,
+    isHrConnectedNoRrInReady: Boolean,
+    warningText: Color
+) {
+    val hasActiveBpm = !isSensorMissingInReady && uiState.currentHeartRateBpm != null
+    val isActivePhase = uiState.phase == MorningHrvPhase.STABILIZING ||
+        uiState.phase == MorningHrvPhase.MEASURING ||
+        uiState.phase == MorningHrvPhase.EXTENDING
+    val isPulsing = isActivePhase &&
+        hasActiveBpm &&
+        uiState.sensorReadiness != MorningHrvSensorReadiness.NO_HR_SENSOR
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        PulsingHeartIcon(
+            isPulsing = isPulsing,
+            hasActiveBpm = hasActiveBpm,
+            iconSize = HEART_ICON_DP.dp,
+            maxScale = PULSE_MAX_SCALE,
+            durationMs = PULSE_DURATION_MS,
+            modifier = Modifier.testTag("morning_hrv_pacing_heart_icon")
+        )
+        Column {
+            Text(
+                text = uiState.currentHeartRateBpm?.let {
+                    stringResource(R.string.hrv_value_bpm_fmt, it)
+                } ?: stringResource(R.string.hrv_value_placeholder_bpm),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (isSensorMissingInReady) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+            )
+            PacingHeartRateSubtitle(
+                uiState = uiState,
+                isHrConnectedNoRrInReady = isHrConnectedNoRrInReady,
+                warningText = warningText
+            )
+        }
+    }
+}
+
+@Composable
+private fun PacingHeartRateSubtitle(
+    uiState: MorningHrvUiState,
+    isHrConnectedNoRrInReady: Boolean,
+    warningText: Color
+) {
+    when {
+        isHrConnectedNoRrInReady -> Text(
+            text = stringResource(R.string.morning_hrv_rr_waiting_short),
+            style = MaterialTheme.typography.bodySmall,
+            color = warningText,
+            modifier = Modifier.testTag("morning_hrv_rr_waiting_subtitle")
+        )
+        uiState.phase == MorningHrvPhase.EXTENDING -> Text(
+            text = stringResource(
+                R.string.morning_hrv_extending_artifact_rate,
+                uiState.artifactRatePct ?: 0.0,
+                uiState.beatCount
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = warningText,
+            modifier = Modifier.testTag("morning_hrv_extending_artifact_rate")
+        )
+        uiState.phase == MorningHrvPhase.MEASURING -> Text(
+            text = stringResource(R.string.morning_hrv_beat_count, uiState.beatCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PacingSensorGuidanceBanner(
+    uiState: MorningHrvUiState,
+    isSensorMissingInReady: Boolean,
+    isHrConnectedNoRrInReady: Boolean,
+    palette: PacingWarningPalette
+) {
+    val warningBgAlpha = if (palette.isDarkSurface) DARK_WARNING_BG_ALPHA else LIGHT_WARNING_BG_ALPHA
+    when {
+        isSensorMissingInReady -> GuidanceBox(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = SURFACE_HINT_ALPHA),
+            borderColor = null,
+            iconTint = MaterialTheme.colorScheme.error,
+            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            title = null,
+            body = stringResource(R.string.morning_hrv_no_sensor_hint),
+            tag = "morning_hrv_no_sensor_guidance"
+        )
+        isHrConnectedNoRrInReady -> GuidanceBox(
+            containerColor = palette.container.copy(alpha = warningBgAlpha),
+            borderColor = palette.border.copy(alpha = WARNING_BORDER_ALPHA),
+            iconTint = palette.accent,
+            textColor = palette.onContainer,
+            title = null,
+            body = stringResource(R.string.morning_hrv_no_rr_hint),
+            tag = "morning_hrv_no_rr_guidance"
+        )
+        uiState.isRrSignalLostDuringMeasurement -> {
+            val isDisconnected = uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR
+            GuidanceBox(
+                containerColor = if (isDisconnected) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    palette.container.copy(alpha = warningBgAlpha)
+                },
+                borderColor = if (isDisconnected) {
+                    MaterialTheme.colorScheme.error.copy(alpha = ERROR_BORDER_ALPHA)
+                } else {
+                    palette.border.copy(alpha = WARNING_BORDER_ALPHA)
+                },
+                iconTint = if (isDisconnected) MaterialTheme.colorScheme.error else palette.accent,
+                textColor = if (isDisconnected) MaterialTheme.colorScheme.onErrorContainer else palette.onContainer,
+                title = stringResource(R.string.morning_hrv_rr_dropout_title),
+                body = stringResource(R.string.morning_hrv_rr_dropout_hint),
+                tag = "morning_hrv_rr_dropout_guidance"
+            )
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun GuidanceBox(
+    containerColor: Color,
+    borderColor: Color?,
+    iconTint: Color,
+    textColor: Color,
+    title: String?,
+    body: String,
+    tag: String
+) {
+    val boxModifier = Modifier
+        .fillMaxWidth()
+        .let { if (borderColor != null) it.border(1.dp, borderColor, RoundedCornerShape(PILL_CORNER_DP.dp)) else it }
+        .testTag(tag)
+    Surface(shape = RoundedCornerShape(PILL_CORNER_DP.dp), color = containerColor, modifier = boxModifier) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(GUIDANCE_ICON_DP.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor
+                    )
+                }
+                Text(text = body, style = MaterialTheme.typography.bodySmall, color = textColor)
+            }
+        }
+    }
+}
+
+/**
+ * Result card displaying post-hoc computed resting HRV metrics and SWC readiness classification (`REQ-PER-032.5`).
+ */
+@Composable
+internal fun ReadinessResultCard(
+    entry: HrvReadinessEntry,
+    readinessResult: HrvReadinessResult?,
+    isSaved: Boolean = false,
+    isAutoSaved: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = RoundedCornerShape(CARD_CORNER_DP.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.morning_hrv_result_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (entry.sensorModality == HrvSensorModality.OPTICAL_PPI) {
+                    OpticalPpiProvenanceBadge()
+                }
+            }
+            if (isSaved) {
+                SavedConfirmationBanner(isAutoSaved = isAutoSaved)
+            }
+            if (readinessResult != null) {
+                ReadinessStatusPill(readinessResult = readinessResult)
+            }
+            ReadinessMetricsSummary(entry = entry)
+        }
+    }
+}
+
+@Composable
+private fun ReadinessStatusPill(readinessResult: HrvReadinessResult) {
+    val (statusBg, statusFg, statusText) = when (readinessResult.status) {
+        ReadinessStatus.OPTIMAL -> Triple(
+            TTColor.ReadinessOptimal,
+            TTColor.ReadinessOnStatus,
+            stringResource(R.string.morning_hrv_status_optimal)
+        )
+        ReadinessStatus.FATIGUED_LOW -> Triple(
+            TTColor.ReadinessFatigued,
+            TTColor.ReadinessOnStatus,
+            stringResource(R.string.morning_hrv_status_fatigued_low)
+        )
+        ReadinessStatus.ABOVE_NORMAL -> Triple(
+            TTColor.ReadinessElevated,
+            TTColor.ReadinessOnStatus,
+            stringResource(R.string.morning_hrv_status_elevated)
+        )
+        ReadinessStatus.CALIBRATING -> Triple(
+            TTColor.ReadinessCalibrating,
+            TTColor.ReadinessOnStatus,
+            calibrationStatusLabel(readinessResult)
+        )
+    }
+
+    Surface(shape = RoundedCornerShape(PILL_CORNER_DP.dp), color = statusBg, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = statusFg,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 16.dp)
+        )
+    }
+}
+
+@Composable
+private fun calibrationStatusLabel(readinessResult: HrvReadinessResult): String =
+    when (readinessResult.calibrationState) {
+        CalibrationProgressState.BASELINE_60D -> stringResource(
+            R.string.morning_hrv_calibration_baseline_progress,
+            readinessResult.n60d,
+            HrvReadinessCalculator.MIN_60D_DAYS
+        )
+        CalibrationProgressState.WEEKLY_7D -> stringResource(
+            R.string.morning_hrv_calibration_weekly_progress,
+            readinessResult.n7d,
+            HrvReadinessCalculator.MIN_7D_DAYS
+        )
+        CalibrationProgressState.COMPLETE -> stringResource(R.string.morning_hrv_calibration_complete)
+    }
+
+@Composable
+private fun ReadinessMetricsSummary(entry: HrvReadinessEntry) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.morning_hrv_summary_rmssd, entry.rmssdMs ?: 0.0),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = stringResource(R.string.morning_hrv_summary_ln_rmssd, entry.lnRmssd ?: 0.0),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = stringResource(R.string.morning_hrv_summary_resting_hr, entry.restingHrBpm ?: 0),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (entry.sdnnMs != null) {
+            Text(
+                text = stringResource(R.string.morning_hrv_summary_sdnn, entry.sdnnMs),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (entry.artifactRatePct != null) {
+            Text(
+                text = stringResource(R.string.morning_hrv_summary_artifact_rate, entry.artifactRatePct),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (entry.sleepDurationMin != null) {
+            HrvSleepSummaryRow(
+                entry = entry,
+                modifier = Modifier.testTag("morning_hrv_result_sleep_summary")
+            )
+        }
+        if (!entry.contextTags.isNullOrBlank()) {
+            HrvContextTagBadgesRow(
+                contextTags = entry.contextTags,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .testTag("morning_hrv_result_context_tags")
+            )
+        }
+    }
+}

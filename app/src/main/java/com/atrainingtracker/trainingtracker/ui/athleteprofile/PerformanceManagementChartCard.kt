@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.ui.athleteprofile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,8 +46,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,7 +66,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +86,7 @@ import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.TsbReadinessZone
 import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.dialogs.PmcAcwrInfoDialog
+import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
@@ -469,11 +478,68 @@ private data class PmcCanvasColors(
     val label: Color
 )
 
+private const val PMC_LEFT_PAD_DP = 40
+private const val PMC_RIGHT_PAD_DP = 14
+private const val PMC_TOP_PAD_DP = 16
+private const val PMC_BOTTOM_PAD_DP = 24
+private const val PMC_TICK_MIN_GAP_DP = 10
+private const val PMC_TEXT_SP = 10
+private const val PMC_TOOLTIP_TEXT_SP = 9.5f
+private const val PMC_DASH_ON_DP = 6
+private const val PMC_DASH_OFF_DP = 4
+private const val PMC_CURSOR_DASH_ON = 6f
+private const val PMC_CURSOR_DASH_OFF = 4f
+private const val PMC_ZERO_EPSILON = 1e-4f
+private const val PMC_GRID_ALPHA = 0.45f
+private const val PMC_ZERO_LINE_ALPHA = 0.85f
+private const val PMC_CTL_FILL_ALPHA = 0.22f
+private const val PMC_CURSOR_ALPHA = 0.70f
+private const val PMC_TSB_STROKE_DP = 1.8f
+private const val PMC_ATL_STROKE_DP = 2.0f
+private const val PMC_CTL_STROKE_DP = 2.5f
+private const val PMC_ZERO_STROKE_DP = 1.4f
+private const val PMC_DOT_RADIUS_DP = 3.5f
+private const val PMC_CTL_DOT_RADIUS_DP = 4f
+private const val PMC_SCRUB_CTL_DOT_DP = 4.5f
+private const val PMC_LABEL_X_DP = 4
+private const val PMC_LABEL_Y_OFFSET_DP = 3.5f
+private const val PMC_TOOLTIP_Y_OFFSET_DP = 3
+private const val PMC_HALF = 0.5f
+
+private class PmcDrawBuffers(
+    val chronicDashEffect: PathEffect,
+    val cursorDashEffect: PathEffect
+) {
+    val fillPath = Path()
+    val linePath = Path()
+}
+
+internal fun findNearestPmcPoint(
+    touchX: Float,
+    leftPad: Float,
+    plotW: Float,
+    points: List<PmcDailyPoint>
+): PmcDailyPoint? {
+    if (points.isEmpty() || plotW <= 0f) return null
+    val minTs = points.first().dayStartTimestampMs
+    val maxTs = points.last().dayStartTimestampMs
+    val tsSpan = (maxTs - minTs).coerceAtLeast(1L)
+    return if (points.size == 1 || tsSpan <= 1L) {
+        points.first()
+    } else {
+        val frac = ((touchX.coerceIn(leftPad, leftPad + plotW) - leftPad) / plotW).coerceIn(0f, 1f)
+        val targetTs = minTs + (frac * tsSpan).toLong()
+        points.minByOrNull { abs(it.dayStartTimestampMs - targetTs) }
+    }
+}
+
 /**
  * Multi-curve Canvas chart plotting Fitness (CTL — blue area/line), Fatigue (ATL — magenta line),
- * Form / Race-Readiness (TSB — amber line), and optional dashed 28-day chronic load (`REQ-UI-401.3`,
- * `REQ-UI-2791.3`, `REQ-UI-2791.4`, `REQ-UI-2814.2`).
+ * Form / Race-Readiness (TSB — amber line), and optional dashed 28-day chronic load with hoisted
+ * draw buffers, intermediate X-axis ticks (`§2.6`), and interactive horizontal touch scrubbing
+ * (`REQ-UI-401.3`, `REQ-UI-2791.3`, `REQ-UI-2791.4`, `REQ-UI-2814.2`, `REQ-UI-2826.2`).
  */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun PerformanceManagementChartCanvas(
     points: List<PmcDailyPoint>,
@@ -491,6 +557,8 @@ fun PerformanceManagementChartCanvas(
         return
     }
 
+    val density = LocalDensity.current
+    val touchSlop = LocalViewConfiguration.current.touchSlop
     val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     val isDarkSurface = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
     val colors = PmcCanvasColors(
@@ -498,35 +566,117 @@ fun PerformanceManagementChartCanvas(
         atl = TTColor.PmcAtlMagenta,
         tsb = TTColor.PmcTsbAmber,
         chronic28d = if (isDarkSurface) TTColor.PmcChronic28dTealDark else TTColor.PmcChronic28dTeal,
-        grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        zeroLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+        grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = PMC_GRID_ALPHA),
+        zeroLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = PMC_ZERO_LINE_ALPHA),
         label = MaterialTheme.colorScheme.onSurfaceVariant
     )
+    val cursorColor = MaterialTheme.colorScheme.onSurface
 
-    Canvas(modifier = modifier) {
-        val leftPad = 40.dp.toPx()
-        val rightPad = 14.dp.toPx()
-        val topPad = 12.dp.toPx()
-        val bottomPad = 24.dp.toPx()
+    val yAxisScale = remember(points, showChronic28dOverlay) {
+        AthleteMetricsPlotMath.computePmcYAxisScale(
+            points = points,
+            includeChronic28d = showChronic28dOverlay
+        )
+    }
+    val textPaint = remember(density, colors.label) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = colors.label.toArgb()
+            textSize = with(density) { PMC_TEXT_SP.sp.toPx() }
+        }
+    }
+    val tooltipPaint = remember(density, colors.label) {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = colors.label.toArgb()
+            textSize = with(density) { PMC_TOOLTIP_TEXT_SP.sp.toPx() }
+            isFakeBoldText = true
+        }
+    }
+    val buffers = remember(density) {
+        PmcDrawBuffers(
+            chronicDashEffect = PathEffect.dashPathEffect(
+                with(density) { floatArrayOf(PMC_DASH_ON_DP.dp.toPx(), PMC_DASH_OFF_DP.dp.toPx()) },
+                0f
+            ),
+            cursorDashEffect = PathEffect.dashPathEffect(floatArrayOf(PMC_CURSOR_DASH_ON, PMC_CURSOR_DASH_OFF), 0f)
+        )
+    }
+
+    var scrubbedPoint by remember { mutableStateOf<PmcDailyPoint?>(null) }
+    LaunchedEffect(points) { scrubbedPoint = null }
+
+    val latestPoints by rememberUpdatedState(points)
+    val latestTouchSlop by rememberUpdatedState(touchSlop)
+
+    val scrubModifier = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var isDragging = false
+            var isVertical = false
+            val leftPadPx = PMC_LEFT_PAD_DP.dp.toPx()
+            val plotWPx = (size.width - leftPadPx - PMC_RIGHT_PAD_DP.dp.toPx()).coerceAtLeast(1f)
+            scrubbedPoint = findNearestPmcPoint(down.position.x, leftPadPx, plotWPx, latestPoints)
+            while (true) {
+                val pressed = awaitPointerEvent().changes.filter { it.pressed }
+                if (pressed.isEmpty()) {
+                    scrubbedPoint = null
+                    break
+                }
+                if (pressed.size == 1) {
+                    val pointer = pressed[0]
+                    val dx = pointer.position.x - down.position.x
+                    val dy = pointer.position.y - down.position.y
+                    if (!isDragging && !isVertical) {
+                        val slop = latestTouchSlop
+                        if (ChartGestureDisambiguator.isDominantVertical(dx, dy, slop)) {
+                            isVertical = true
+                            scrubbedPoint = null
+                        } else if (ChartGestureDisambiguator.isDominantHorizontal(dx, dy, slop)) {
+                            isDragging = true
+                        }
+                    }
+                    if (isDragging) {
+                        pointer.consume()
+                        scrubbedPoint = findNearestPmcPoint(pointer.position.x, leftPadPx, plotWPx, latestPoints)
+                    }
+                }
+            }
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .testTag("pmc_chart_canvas")
+            .then(scrubModifier)
+    ) {
+        val leftPad = PMC_LEFT_PAD_DP.dp.toPx()
+        val rightPad = PMC_RIGHT_PAD_DP.dp.toPx()
+        val topPad = PMC_TOP_PAD_DP.dp.toPx()
+        val bottomPad = PMC_BOTTOM_PAD_DP.dp.toPx()
         val geom = PmcCanvasGeometry(
             leftPad = leftPad,
             topPad = topPad,
             plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f),
             plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f),
-            yAxisScale = AthleteMetricsPlotMath.computePmcYAxisScale(
-                points = points,
-                includeChronic28d = showChronic28dOverlay
-            )
+            yAxisScale = yAxisScale
         )
-        val textPaint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            color = colors.label.toArgb()
-            textSize = 10.sp.toPx()
-        }
 
         drawPmcGridAndLabels(geom, colors, textPaint)
-        drawPmcSeriesCurves(points, geom, colors, showChronic28dOverlay)
+        drawPmcSeriesCurves(points, geom, colors, showChronic28dOverlay, buffers)
         drawPmcDateLabels(points, geom, textPaint, currentLocale)
+        scrubbedPoint?.let { active ->
+            drawPmcScrubOverlay(
+                active = active,
+                points = points,
+                geom = geom,
+                colors = colors,
+                cursorColor = cursorColor,
+                tooltipPaint = tooltipPaint,
+                dashEffect = buffers.cursorDashEffect,
+                locale = currentLocale
+            )
+        }
     }
 }
 
@@ -540,17 +690,17 @@ private fun DrawScope.drawPmcGridAndLabels(
     for (tick in geom.yAxisScale.ticks) {
         val frac = ((tick.toDouble() - yMin) / yRange).toFloat().coerceIn(0f, 1f)
         val y = geom.topPad + geom.plotH * (1f - frac)
-        val isZero = abs(tick) < 1e-4f
+        val isZero = abs(tick) < PMC_ZERO_EPSILON
         drawLine(
             color = if (isZero) colors.zeroLine else colors.grid,
             start = Offset(geom.leftPad, y),
             end = Offset(geom.leftPad + geom.plotW, y),
-            strokeWidth = if (isZero) 1.4.dp.toPx() else 1.dp.toPx()
+            strokeWidth = if (isZero) PMC_ZERO_STROKE_DP.dp.toPx() else 1.dp.toPx()
         )
         drawContext.canvas.nativeCanvas.drawText(
             tick.roundToInt().toString(),
-            4.dp.toPx(),
-            y + 3.5.dp.toPx(),
+            PMC_LABEL_X_DP.dp.toPx(),
+            y + PMC_LABEL_Y_OFFSET_DP.dp.toPx(),
             textPaint
         )
     }
@@ -560,7 +710,8 @@ private fun DrawScope.drawPmcSeriesCurves(
     points: List<PmcDailyPoint>,
     geom: PmcCanvasGeometry,
     colors: PmcCanvasColors,
-    showChronic28dOverlay: Boolean
+    showChronic28dOverlay: Boolean,
+    buffers: PmcDrawBuffers
 ) {
     val ctlOffsets = mapPmcSeries(points, geom) { it.ctl }
     val atlOffsets = mapPmcSeries(points, geom) { it.atl }
@@ -568,25 +719,30 @@ private fun DrawScope.drawPmcSeriesCurves(
     val chronic28dOffsets = if (showChronic28dOverlay) mapPmcSeries(points, geom) { it.chronicLoad28d } else emptyList()
 
     if (ctlOffsets.size >= 2) {
-        drawPmcCtlAreaFill(points, ctlOffsets, geom, colors.ctl)
-        drawPmcLinePath(tsbOffsets, colors.tsb, 1.8f)
+        drawPmcCtlAreaFill(points, ctlOffsets, geom, colors.ctl, buffers.fillPath)
+        drawPmcLinePath(tsbOffsets, colors.tsb, PMC_TSB_STROKE_DP, buffers.linePath)
         if (showChronic28dOverlay && chronic28dOffsets.size >= 2) {
             drawPmcLinePath(
                 offsets = chronic28dOffsets,
                 color = colors.chronic28d,
-                strokeDp = 2.0f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f)
+                strokeDp = PMC_ATL_STROKE_DP,
+                pathBuffer = buffers.linePath,
+                pathEffect = buffers.chronicDashEffect
             )
         }
-        drawPmcLinePath(atlOffsets, colors.atl, 2.0f)
-        drawPmcLinePath(ctlOffsets, colors.ctl, 2.5f)
+        drawPmcLinePath(atlOffsets, colors.atl, PMC_ATL_STROKE_DP, buffers.linePath)
+        drawPmcLinePath(ctlOffsets, colors.ctl, PMC_CTL_STROKE_DP, buffers.linePath)
     } else {
-        drawCircle(color = colors.tsb, radius = 3.5.dp.toPx(), center = tsbOffsets.first())
+        drawCircle(color = colors.tsb, radius = PMC_DOT_RADIUS_DP.dp.toPx(), center = tsbOffsets.first())
         if (showChronic28dOverlay && chronic28dOffsets.isNotEmpty()) {
-            drawCircle(color = colors.chronic28d, radius = 3.5.dp.toPx(), center = chronic28dOffsets.first())
+            drawCircle(
+                color = colors.chronic28d,
+                radius = PMC_DOT_RADIUS_DP.dp.toPx(),
+                center = chronic28dOffsets.first()
+            )
         }
-        drawCircle(color = colors.atl, radius = 3.5.dp.toPx(), center = atlOffsets.first())
-        drawCircle(color = colors.ctl, radius = 4.dp.toPx(), center = ctlOffsets.first())
+        drawCircle(color = colors.atl, radius = PMC_DOT_RADIUS_DP.dp.toPx(), center = atlOffsets.first())
+        drawCircle(color = colors.ctl, radius = PMC_CTL_DOT_RADIUS_DP.dp.toPx(), center = ctlOffsets.first())
     }
 }
 
@@ -602,7 +758,7 @@ private fun mapPmcSeries(
     val tsSpan = (maxTs - minTs).coerceAtLeast(1L)
     return points.map { pt ->
         val x = if (points.size == 1 || maxTs == minTs) {
-            geom.leftPad + geom.plotW / 2f
+            geom.leftPad + geom.plotW * PMC_HALF
         } else {
             geom.leftPad + ((pt.dayStartTimestampMs - minTs).toDouble() / tsSpan.toDouble()).toFloat() * geom.plotW
         }
@@ -616,7 +772,8 @@ private fun DrawScope.drawPmcCtlAreaFill(
     points: List<PmcDailyPoint>,
     ctlOffsets: List<Offset>,
     geom: PmcCanvasGeometry,
-    ctlColor: Color
+    ctlColor: Color,
+    fillPath: Path
 ) {
     val zeroY = AthleteMetricsPlotMath.computePmcZeroBaselineY(
         yMin = geom.yAxisScale.yMin,
@@ -624,18 +781,16 @@ private fun DrawScope.drawPmcCtlAreaFill(
         topPad = geom.topPad,
         plotH = geom.plotH
     )
-    // Anchor CTL area fill strictly to clamped zeroY (REQ-UI-2791.3) and guard LinearGradient endY > startY
     if (zeroY > geom.topPad + 1f && points.any { it.ctl > 0.0 }) {
-        val fillPath = Path().apply {
-            moveTo(ctlOffsets.first().x, zeroY)
-            ctlOffsets.forEach { lineTo(it.x, it.y.coerceAtMost(zeroY)) }
-            lineTo(ctlOffsets.last().x, zeroY)
-            close()
-        }
+        fillPath.reset()
+        fillPath.moveTo(ctlOffsets.first().x, zeroY)
+        ctlOffsets.forEach { fillPath.lineTo(it.x, it.y.coerceAtMost(zeroY)) }
+        fillPath.lineTo(ctlOffsets.last().x, zeroY)
+        fillPath.close()
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(ctlColor.copy(alpha = 0.22f), Color.Transparent),
+                colors = listOf(ctlColor.copy(alpha = PMC_CTL_FILL_ALPHA), Color.Transparent),
                 startY = geom.topPad,
                 endY = zeroY
             )
@@ -647,16 +802,16 @@ private fun DrawScope.drawPmcLinePath(
     offsets: List<Offset>,
     color: Color,
     strokeDp: Float,
+    pathBuffer: Path,
     pathEffect: PathEffect? = null
 ) {
-    val path = Path().apply {
-        moveTo(offsets.first().x, offsets.first().y)
-        for (i in 1 until offsets.size) {
-            lineTo(offsets[i].x, offsets[i].y)
-        }
+    pathBuffer.reset()
+    pathBuffer.moveTo(offsets.first().x, offsets.first().y)
+    for (i in 1 until offsets.size) {
+        pathBuffer.lineTo(offsets[i].x, offsets[i].y)
     }
     drawPath(
-        path = path,
+        path = pathBuffer,
         color = color,
         style = Stroke(
             width = strokeDp.dp.toPx(),
@@ -675,23 +830,83 @@ private fun DrawScope.drawPmcDateLabels(
 ) {
     val minTs = points.first().dayStartTimestampMs
     val maxTs = points.last().dayStartTimestampMs
-    val startStr = AthleteMetricsPlotMath.formatShortDate(minTs, locale)
-    drawContext.canvas.nativeCanvas.drawText(
-        startStr,
-        geom.leftPad,
-        size.height - 4.dp.toPx(),
-        textPaint
+    val sampleW = maxOf(
+        textPaint.measureText(AthleteMetricsPlotMath.formatShortDate(minTs, locale)),
+        textPaint.measureText(AthleteMetricsPlotMath.formatShortDate(maxTs, locale))
     )
-    if (points.size > 1 && maxTs > minTs) {
-        val endStr = AthleteMetricsPlotMath.formatShortDate(maxTs, locale)
-        val endW = textPaint.measureText(endStr)
-        drawContext.canvas.nativeCanvas.drawText(
-            endStr,
-            (geom.leftPad + geom.plotW - endW).coerceAtLeast(geom.leftPad),
-            size.height - 4.dp.toPx(),
-            textPaint
-        )
+    val ticks = computeTimeSeriesXAxisTicks(
+        minTs = minTs,
+        maxTs = maxTs,
+        pointCount = points.size,
+        plotW = geom.plotW,
+        sampleLabelW = sampleW,
+        minGapPx = PMC_TICK_MIN_GAP_DP.dp.toPx(),
+        locale = locale
+    )
+    val yBaseline = size.height - PMC_LABEL_X_DP.dp.toPx()
+    for ((frac, label) in ticks) {
+        val w = textPaint.measureText(label)
+        val maxX = (geom.leftPad + geom.plotW - w).coerceAtLeast(geom.leftPad)
+        val x = (geom.leftPad + frac * geom.plotW - w * PMC_HALF).coerceIn(geom.leftPad, maxX)
+        drawContext.canvas.nativeCanvas.drawText(label, x, yBaseline, textPaint)
     }
+}
+
+@Suppress("LongParameterList")
+private fun DrawScope.drawPmcScrubOverlay(
+    active: PmcDailyPoint,
+    points: List<PmcDailyPoint>,
+    geom: PmcCanvasGeometry,
+    colors: PmcCanvasColors,
+    cursorColor: Color,
+    tooltipPaint: android.graphics.Paint,
+    dashEffect: PathEffect,
+    locale: java.util.Locale
+) {
+    val minTs = points.first().dayStartTimestampMs
+    val maxTs = points.last().dayStartTimestampMs
+    val tsSpan = (maxTs - minTs).coerceAtLeast(1L)
+    val x = if (points.size == 1 || maxTs == minTs) {
+        geom.leftPad + geom.plotW * PMC_HALF
+    } else {
+        geom.leftPad + ((active.dayStartTimestampMs - minTs).toDouble() / tsSpan.toDouble()).toFloat() * geom.plotW
+    }
+    val yMin = geom.yAxisScale.yMin.toDouble()
+    val yRange = (geom.yAxisScale.yMax.toDouble() - yMin).coerceAtLeast(1.0)
+    fun yFor(v: Double): Float {
+        val norm = ((v - yMin) / yRange).toFloat().coerceIn(0f, 1f)
+        return geom.topPad + geom.plotH * (1f - norm)
+    }
+
+    drawLine(
+        color = cursorColor.copy(alpha = PMC_CURSOR_ALPHA),
+        start = Offset(x, geom.topPad),
+        end = Offset(x, geom.topPad + geom.plotH),
+        strokeWidth = PMC_ZERO_STROKE_DP.dp.toPx(),
+        pathEffect = dashEffect
+    )
+    drawCircle(color = colors.tsb, radius = PMC_CTL_DOT_RADIUS_DP.dp.toPx(), center = Offset(x, yFor(active.tsb)))
+    drawCircle(color = colors.atl, radius = PMC_CTL_DOT_RADIUS_DP.dp.toPx(), center = Offset(x, yFor(active.atl)))
+    drawCircle(color = colors.ctl, radius = PMC_SCRUB_CTL_DOT_DP.dp.toPx(), center = Offset(x, yFor(active.ctl)))
+
+    val dateStr = AthleteMetricsPlotMath.formatShortDate(active.dayStartTimestampMs, locale)
+    val ctlStr = AthleteMetricsPlotMath.safeRoundToIntOrNull(active.ctl)?.toString()
+        ?: AthleteMetricsPlotMath.NON_FINITE_FALLBACK
+    val atlStr = AthleteMetricsPlotMath.safeRoundToIntOrNull(active.atl)?.toString()
+        ?: AthleteMetricsPlotMath.NON_FINITE_FALLBACK
+    val tsbStr = AthleteMetricsPlotMath.safeRoundToIntOrNull(active.tsb)?.let { v ->
+        if (v > 0) "+$v" else "$v"
+    } ?: AthleteMetricsPlotMath.NON_FINITE_FALLBACK
+    val tooltip = "$dateStr • CTL $ctlStr • ATL $atlStr • TSB $tsbStr"
+    val tooltipW = tooltipPaint.measureText(tooltip)
+    val maxTooltipX = (geom.leftPad + geom.plotW - tooltipW).coerceAtLeast(geom.leftPad)
+    val tooltipX = (x - tooltipW * PMC_HALF).coerceIn(geom.leftPad, maxTooltipX)
+    drawContext.canvas.nativeCanvas.drawText(
+        tooltip,
+        tooltipX,
+        geom.topPad - PMC_TOOLTIP_Y_OFFSET_DP.dp.toPx(),
+        tooltipPaint
+    )
 }
 
 @Preview(showBackground = true, name = "PMC Card - Zero-CTL Negative-TSB Light")
@@ -718,6 +933,31 @@ private fun PerformanceManagementChartCardDarkPreview() {
     }
 }
 
+@Preview(showBackground = true, name = "PMC Card - Empty Light")
+@Composable
+private fun PerformanceManagementChartCardEmptyLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        PerformanceManagementChartCard(
+            pmcSummary = PmcSummaryResult(),
+            pmcPlotPoints = emptyList(),
+            selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "PMC Card - Empty Dark AMOLED")
+@Composable
+private fun PerformanceManagementChartCardEmptyDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        PerformanceManagementChartCard(
+            pmcSummary = PmcSummaryResult(),
+            pmcPlotPoints = emptyList(),
+            selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS
+        )
+    }
+}
+
+@Suppress("MagicNumber")
 private fun previewSamplePmcSummary(): PmcSummaryResult = PmcSummaryResult(
     dailyPoints = emptyList(),
     currentCtl = 7.0,
@@ -730,6 +970,7 @@ private fun previewSamplePmcSummary(): PmcSummaryResult = PmcSummaryResult(
     isAggressiveRampUp = false
 )
 
+@Suppress("MagicNumber")
 private fun previewSamplePmcPoints(): List<PmcDailyPoint> {
     val startMs = 1_787_443_200_000L
     val dayMs = 86_400_000L

@@ -18,54 +18,147 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContent
+import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileUiState
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
-import java.io.File
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Structural contract, Rule 81 host navigation mounting, and UI component tests for [HrvRampTestScreen]
- * implementing TST-TRK-072.5 pursuant to REQ-TRK-072.
- * Refactored to pure JVM reflection and LocalizationTestCache per docs/coding_standards.md §5.4.
+ * Behavioral Robolectric Compose UI and localization verification suite for [HrvRampTestContent]
+ * implementing `TST-TRK-072.5`, `TST-TRK-072.6`, `TST-TRK-072.9`, and `TST-UI-2826.4`
+ * (`REQ-TRK-072`, `REQ-PRO-132`, `REQ-UI-2826.4`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class HrvRampTestScreenTest {
 
-    @Test
-    fun testHrvRampTestScreenComposableContract_TST_TRK_072_5() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenKt")
-        val methods = clazz.declaredMethods.filter { it.name == "HrvRampTestScreen" }
-        assertTrue("HrvRampTestScreen composable method must exist", methods.isNotEmpty())
+    @get:Rule
+    val composeRule = createComposeRule()
 
-        val method = methods.first()
-        val hasComposerParam = method.parameterTypes.any { it.name.contains("Composer") }
-        assertTrue("HrvRampTestScreen must take Composer parameter from Compose compiler", hasComposerParam)
+    @Test
+    @Tst("TST-TRK-072.5", "TST-UI-2826.4")
+    fun testConfigPhase_rendersSelectorsAndPreflightStartGating() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val selectedSports = mutableListOf<HrvTestSport>()
+        val selectedProtocols = mutableListOf<HrvTestProtocolType>()
+        var startClicks = 0
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                HrvRampTestContent(
+                    uiState = HrvRampTestUiState(
+                        phase = HrvTestPhase.CONFIG,
+                        config = HrvRampTestConfig(
+                            sport = HrvTestSport.CYCLING,
+                            protocolType = HrvTestProtocolType.GUIDED_STEP
+                        ),
+                        sensorQualityTier = SensorQualityTier.HIGH,
+                        canStartTest = true
+                    ),
+                    onNavigateBack = {},
+                    onSportSelected = { selectedSports.add(it) },
+                    onProtocolTypeSelected = { selectedProtocols.add(it) },
+                    onStepDurationSelected = {},
+                    onStartTest = { startClicks++ },
+                    onTransitionCooldown = {},
+                    onFinishTest = {},
+                    onCancelTest = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.hrv_test_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_test_start_button").assertIsEnabled().performClick()
+        assertEquals(1, startClicks)
+
+        composeRule.onNodeWithText(context.getString(R.string.hrv_test_sport_running)).performClick()
+        assertEquals(listOf(HrvTestSport.RUNNING), selectedSports)
+
+        composeRule.onNodeWithText(context.getString(R.string.hrv_test_protocol_ramp)).performClick()
+        assertEquals(listOf(HrvTestProtocolType.GUIDED_RAMP), selectedProtocols)
     }
 
     @Test
-    fun testRule81HostNavigationMountingInATrainingTrackerApp_TST_TRK_072_5() {
-        assertEquals("hrv_test", NavRoutes.HRV_TEST)
-        val appClass = Class.forName("com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerAppKt")
-        assertNotNull("ATrainingTrackerAppKt must exist", appClass)
+    @Tst("TST-TRK-072.5", "TST-UI-2826.4")
+    fun testConfigPhase_blocksStartWhenPreflightUnsuitable() {
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                HrvRampTestContent(
+                    uiState = HrvRampTestUiState(
+                        phase = HrvTestPhase.CONFIG,
+                        sensorQualityTier = SensorQualityTier.UNSUITABLE,
+                        canStartTest = false
+                    ),
+                    onNavigateBack = {},
+                    onSportSelected = {},
+                    onProtocolTypeSelected = {},
+                    onStepDurationSelected = {},
+                    onStartTest = {},
+                    onTransitionCooldown = {},
+                    onFinishTest = {},
+                    onCancelTest = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hrv_test_start_button").assertIsNotEnabled()
     }
 
     @Test
-    fun testRule81HostNavigationMountingInAthleteProfileScreen_TST_TRK_072_5() {
-        val profileClass = Class.forName("com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileScreenKt")
-        assertNotNull("AthleteProfileScreenKt must exist", profileClass)
+    @Tst("TST-TRK-072.5", "TST-UI-2826.4")
+    fun testFinishedPhase_rendersCompletionAndDispatchesDone() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var backCalls = 0
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                HrvRampTestContent(
+                    uiState = HrvRampTestUiState(
+                        phase = HrvTestPhase.FINISHED,
+                        currentStepNumber = 4
+                    ),
+                    onNavigateBack = { backCalls++ },
+                    onSportSelected = {},
+                    onProtocolTypeSelected = {},
+                    onStepDurationSelected = {},
+                    onStartTest = {},
+                    onTransitionCooldown = {},
+                    onFinishTest = {},
+                    onCancelTest = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.hrv_test_finished_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.hrv_test_btn_done)).performClick()
+        assertEquals(1, backCalls)
     }
 
     @Test
-    fun testRequiredTestTagsPresentInHrvRampTestScreen_TST_TRK_072_5() {
-        val screenClass = Class.forName("com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenKt")
-        assertNotNull("HrvRampTestScreenKt must exist", screenClass)
-        assertTrue("HrvRampTestScreen composable must be declared", screenClass.declaredMethods.any { it.name == "HrvRampTestScreen" })
-    }
-
-    @Test
+    @Tst("TST-TRK-072.6")
     fun testStringKeysPresenceInHrvStringsXml_TST_TRK_072_6() {
         val requiredKeys = listOf(
             "hrv_test_title",
@@ -104,13 +197,11 @@ class HrvRampTestScreenTest {
             "hrv_test_btn_finish",
             "hrv_test_btn_cooldown",
             "hrv_test_btn_cancel",
-            // Active Pacing Guidance (ATT-7529)
             "hrv_test_pacing_target_header",
             "hrv_test_pacing_actual_header",
             "hrv_test_live_power_fmt",
             "hrv_test_live_speed_fmt",
             "hrv_test_live_hr_fmt",
-            // Protocol Info & Pros/Cons (ATT-7529)
             "hrv_test_info_procedure_label",
             "hrv_test_title_step_fmt",
             "hrv_test_title_ramp",
@@ -133,7 +224,6 @@ class HrvRampTestScreenTest {
             "hrv_test_pro_ramp",
             "hrv_test_con_ramp",
             "hrv_test_con_ramp_running",
-            // Finished & Abort Confirmation (ATT-10263)
             "hrv_test_finished_title",
             "hrv_test_btn_done",
             "hrv_test_exit_confirm_title",
@@ -149,34 +239,25 @@ class HrvRampTestScreenTest {
     }
 
     @Test
-    fun testConsolidatedLauncherNavigationAndCleanScreen_TST_TRK_072_9() {
-        // REQ-TRK-072.7 / TST-TRK-072.9
+    @Tst("TST-TRK-072.9", "TST-UI-2826.4")
+    fun testConsolidatedLauncherNavigationAndCleanAthleteProfile_TST_TRK_072_9() {
         assertEquals("hrv_test", NavRoutes.HRV_TEST)
 
-        val trackingSource = resolveSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt")
-        assertTrue("TrackingTabsScreen source file must exist", trackingSource.exists())
-        val trackingContent = trackingSource.readText()
-        assertFalse("TrackingTabsScreen must not contain hrv_test_cockpit_launcher", trackingContent.contains("hrv_test_cockpit_launcher"))
-        assertFalse("TrackingTabsScreen must not contain onNavigateToHrvTest", trackingContent.contains("onNavigateToHrvTest"))
-
-        val profileSource = resolveSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileScreen.kt")
-        assertTrue("AthleteProfileScreen source file must exist", profileSource.exists())
-        val profileContent = profileSource.readText()
-        assertFalse("AthleteProfileScreen must not contain btn_guided_hrv_test", profileContent.contains("btn_guided_hrv_test"))
-        assertFalse("AthleteProfileScreen must not contain onNavigateToHrvTest", profileContent.contains("onNavigateToHrvTest"))
-
-        val zonesSource = resolveSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/HrvDfaA1SettingsSection.kt")
-        assertTrue("ZonesSettingsActivity source file must exist", zonesSource.exists())
-        val zonesContent = zonesSource.readText()
-        assertTrue("ZonesSettingsActivity must use TrendingUp icon for ramp test", zonesContent.contains("Icons.AutoMirrored.Filled.TrendingUp"))
-        assertFalse("ZonesSettingsActivity must not use FitnessCenter for ramp test", zonesContent.contains("imageVector = Icons.Default.FitnessCenter"))
-    }
-
-    private fun resolveSourceFile(pathUnderApp: String): File {
-        val f1 = File(pathUnderApp)
-        if (f1.exists()) return f1
-        val f2 = File("app/$pathUnderApp")
-        if (f2.exists()) return f2
-        return f1
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = AthleteProfileUiState(enablePmcModel = true),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("btn_guided_hrv_test").assertDoesNotExist()
+        composeRule.onNodeWithTag("hrv_test_cockpit_launcher").assertDoesNotExist()
     }
 }

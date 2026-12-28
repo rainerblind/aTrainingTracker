@@ -347,9 +347,10 @@ private fun DayReadoutTopLine(
     visibility: MorningWellnessVisibilityConfig,
     locale: Locale
 ) {
-    val formattedDate = runCatching {
-        LocalDate.parse(day.dateIso).format(DateTimeFormatter.ofPattern("EEE, d MMM", locale))
-    }.getOrDefault(day.dateIso)
+    val dateFormatter = remember(locale) { DateTimeFormatter.ofPattern("EEE, d MMM", locale) }
+    val formattedDate = remember(day.dateIso, dateFormatter) {
+        runCatching { LocalDate.parse(day.dateIso).format(dateFormatter) }.getOrDefault(day.dateIso)
+    }
     val sleepText = formatReadoutSleepSummary(day, visibility, locale)
 
     FlowRow(
