@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.75  
+**Version**: 1.0.77  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -186,9 +186,16 @@
   3. *2-Tap In-Map Base Layer Switcher (`REQ-MAP-073.3`)*: `OfflineMapLayerSwitcher` SHALL expose a bottom sheet reachable in at most 2 taps across live tracking, aftermath, route, segment, and climb map screens allowing instantaneous toggle between `Google Maps` and `Offline OSM` plus quick access to `OfflineMapsScreen`, session-only style preview, and 3D hillshading.
   4. *Legacy Custom Theme Migration (`REQ-MAP-073.4`)*: `OfflineMapPreferences` SHALL migrate legacy persisted `"CUSTOM"` render theme values safely to `CYCLING_GRAVEL` without runtime exceptions (`ATT-10048`).
   5. *Isolated Muted Period & Heatmap Slot (`REQ-MAP-073.5`)*: `PeriodSummaryCard` and `InteractivePeriodMap` / `PeriodMapScreen` SHALL render dedicated clutter-suppressed `period_muted_light.xml` / `period_muted_dark.xml` themes via an isolated muted provider/cache namespace so outdoor workout/route/navigation maps retain full trail detail (`ATT-10033`).
+  6. *Android `libcore`-Compatible Theme XML Validation (`REQ-MAP-073.6`, `ATT-10990`)*: `OfflineMapThemeManager.validateThemeXml()` SHALL tolerate XML parsers that throw `UnsupportedOperationException` when disabling XInclude awareness on Android `libcore` so all bundled Mapsforge render theme XML assets validate as `true` on real Android runtimes while continuing to disable XInclude on supporting parsers and rejecting `<!DOCTYPE` / `<!ENTITY` payloads as `false`.
 - **Acceptance Criteria (Given-When-Then)**:
   - *Given* Offline OSM is active on any map screen, *When* toggling Light/Dark theme or selecting `Offline OSM` / `Google Maps` via `OfflineMapLayerSwitcher`, *Then* tiles re-render immediately without stale cross-theme tile bleed-through and Period heatmaps remain uncluttered.
+  - *Given* an Android `libcore` XML parser whose `setXIncludeAware(false)` throws `UnsupportedOperationException`, *When* `OfflineMapThemeManager.validateThemeXml()` validates a bundled Mapsforge theme XML vs. a `<!DOCTYPE`/`<!ENTITY` payload, *Then* the bundled theme validates `true` and the XXE payload validates `false`.
 - **Invariants**: File-based thread synchronization, off-main-thread I/O decoding, and `<= 1,500` LoC/file; `0` XML syntax errors across all 8 bundled theme XMLs; 9-locale parity in `strings_offline_maps.xml`.
+- **Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Amends `REQ-MAP-073` in `docs/requirements/req_maps_navigation.md` targeting `OfflineMapThemeManager.kt:287` (`validateThemeXml`).
+  2. *Historical Origin & Commit Trace*: `4fb5efd9` (`ATT-10048`) retained `validateThemeXml()` with unguarded `isXIncludeAware = false` inside outer `runCatching { ... }.getOrDefault(false)`.
+  3. *Root Reason for Existing Formulation*: Disabled XInclude alongside DTD/entity features to keep bundled/parsed Mapsforge theme XML validation XXE-safe.
+  4. *Preservation of Core Invariants*: Guarding `isXIncludeAware = false` preserves XInclude disabling on supporting parsers and retains `FORBIDDEN_XML_CONSTRUCTS`, all 4 `setFeature(...)` flags, and `doc.doctype == null` checks while fixing false-negative returns on real Android `libcore`.
 
 ### REQ-MAP-080: Offline `.hgt` DEM Packs: Local SRTM/Sonny Reader, Scoped Storage & Lifecycle-Coupled Offline Integration [Verified]
 - **Tests**: `TST-MAP-080`
@@ -1453,3 +1460,5 @@
 | `1.0.73` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Promoted `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) to `[Verified]` following `160/160` Tier-1 targeted unit/contract test PASS across 12 suites and `auto_gate.py` (`tier-a`) verification. |
 | `1.0.74` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Added `[Planned]` `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) hardening `WorkoutClimbIngestionCoordinator`, `ClimbsDatabaseManager`, `ClimbDetector`, and `LiveClimbsRepository` against KW50 `ATT-10184` Critical findings `G-11`–`G-12`. |
 | `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) to `[Verified]` following `90/90` Tier-1 targeted unit/contract test PASS across 9 suites and `auto_gate.py` (`tier-a`) verification. |
+| `1.0.76` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Amended `REQ-MAP-073` (`[Planned]`, added `REQ-MAP-073.6` with 4-field Chesterton's Fence audit, `SYSREQ-TRK-009`) for Android `libcore`-compatible `setXIncludeAware` guarding in `OfflineMapThemeManager.validateThemeXml()` (`N/A - 0 string changes`). |
+| `1.0.77` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Promoted `REQ-MAP-073` (`REQ-MAP-073.6`) to `[Verified]` after guarding `isXIncludeAware = false` in `OfflineMapThemeManager.kt` (`321/340` LoC), `32/32` targeted JVM unit tests PASS across `5` suites, `2/2` real Android ART `libcore` tests PASS (`XmlParserLibcoreCompatAndroidTest` validating all 8 bundled themes on `emulator-5554`, `0` crash logcat), `:app:compileOpensourceDebugKotlin` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10990/`. |

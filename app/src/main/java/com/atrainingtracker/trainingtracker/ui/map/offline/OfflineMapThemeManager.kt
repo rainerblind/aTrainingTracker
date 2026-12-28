@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import org.mapsforge.map.android.rendertheme.AssetsRenderTheme
 import org.mapsforge.map.rendertheme.XmlRenderTheme
 import org.mapsforge.map.rendertheme.XmlRenderThemeMenuCallback
@@ -103,6 +104,12 @@ object OfflineMapThemeManager {
     private const val MAX_SUPPORTED_THEME_VERSION = 6
     private const val BUILTIN_KEY_PART_COUNT = 3
     private val FORBIDDEN_XML_CONSTRUCTS = Regex("<!\\s*(DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE)
+
+    @Volatile
+    @VisibleForTesting
+    internal var documentBuilderFactoryProvider: () -> DocumentBuilderFactory = {
+        DocumentBuilderFactory.newInstance()
+    }
 
     /**
      * Default Mapsforge v5 `<stylemenu>` callback activating the theme's author-declared
@@ -282,10 +289,10 @@ object OfflineMapThemeManager {
         val decoded = String(xmlBytes, StandardCharsets.UTF_8)
         if (FORBIDDEN_XML_CONSTRUCTS.containsMatchIn(decoded)) return false
         return try {
-            val factory = DocumentBuilderFactory.newInstance().apply {
+            val factory = documentBuilderFactoryProvider().apply {
                 isNamespaceAware = true
                 isExpandEntityReferences = false
-                isXIncludeAware = false
+                runCatching { isXIncludeAware = false }
                 runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }

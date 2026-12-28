@@ -74,6 +74,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.xml.parsers.DocumentBuilder
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Verifies clobber-free pre-swap DOM XML sanitization, `*.xml.bak` handling, XXE/malformed XML
@@ -117,6 +119,7 @@ class MigrationEnginePostRestorePrefsPreservationTest {
         WorkoutRepository.resetForTesting(null)
         ClimbsDatabaseManager.resetForTesting(null)
         LiveClimbsRepository.resetForTesting(null)
+        AuthCredentialsStore.documentBuilderFactoryProvider = { DocumentBuilderFactory.newInstance() }
         unmockkAll()
     }
 
@@ -398,5 +401,113 @@ class MigrationEnginePostRestorePrefsPreservationTest {
             mockEditor.apply()
         }
         coVerify(atLeast = 1) { mockLiveClimbsRepo.refreshClimbs() }
+    }
+
+    @Test
+    @Tst("TST-MIG-066.7")
+    fun sanitizeStagedPreferencesDirectory_toleratesLibcoreUnsupportedXInclude_andPreservesXxeProtection() {
+        val xIncludeCalls = mutableListOf<Boolean>()
+        val appliedFeatures = mutableListOf<Pair<String, Boolean>>()
+        val delegateRef = arrayOfNulls<DocumentBuilderFactory>(1)
+        var throwOnXInclude = true
+
+        fun createSimulatedFactory(): DocumentBuilderFactory {
+            val delegate = DocumentBuilderFactory.newInstance()
+            delegateRef[0] = delegate
+            return object : DocumentBuilderFactory() {
+                override fun setNamespaceAware(awareness: Boolean) {
+                    delegate.isNamespaceAware = awareness
+                }
+                override fun isNamespaceAware(): Boolean = delegate.isNamespaceAware
+                override fun setExpandEntityReferences(expandEntityRef: Boolean) {
+                    delegate.isExpandEntityReferences = expandEntityRef
+                }
+                override fun isExpandEntityReferences(): Boolean = delegate.isExpandEntityReferences
+                override fun setXIncludeAware(state: Boolean) {
+                    xIncludeCalls.add(state)
+                    if (throwOnXInclude) {
+                        throw UnsupportedOperationException(
+                            "This parser does not support specification \"Unknown\" version \"0.0\""
+                        )
+                    }
+                    delegate.isXIncludeAware = state
+                }
+                override fun isXIncludeAware(): Boolean = delegate.isXIncludeAware
+                override fun newDocumentBuilder(): DocumentBuilder = delegate.newDocumentBuilder()
+                override fun setAttribute(name: String, value: Any?) = delegate.setAttribute(name, value)
+                override fun getAttribute(name: String): Any? = delegate.getAttribute(name)
+                override fun setFeature(name: String, value: Boolean) {
+                    appliedFeatures.add(name to value)
+                    delegate.setFeature(name, value)
+                }
+                override fun getFeature(name: String): Boolean = delegate.getFeature(name)
+            }
+        }
+
+        AuthCredentialsStore.documentBuilderFactoryProvider = { createSimulatedFactory() }
+        try {
+            // 1. Simulated Android libcore: setXIncludeAware(false) throws UnsupportedOperationException
+            val dir = tempFolder.newFolder("libcore_staging_prefs")
+            File(dir, AuthCredentialsStore.PREFS_FILE_NAME).writeText(
+                "<map><string name=\"stravaToken\">secret</string></map>"
+            )
+            val prefsFile = File(dir, "com.atrainingtracker_preferences.xml")
+            prefsFile.writeText(
+                """
+                <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+                <map>
+                    <string name="athlete_name">Pixel10User</string>
+                    <string name="stravaToken">legacy_secret</string>
+                    <boolean name="uploadToDropbox" value="true" />
+                    <boolean name="uploadToGoogleDrive" value="true" />
+                </map>
+                """.trimIndent()
+            )
+
+            AuthCredentialsStore.sanitizeStagedPreferencesDirectory(dir, resetGoogleDrive = true)
+
+            assertFalse("auth_credentials_prefs.xml must be deleted", File(dir, AuthCredentialsStore.PREFS_FILE_NAME).exists())
+            val sanitized = prefsFile.readText()
+            assertTrue("Regular preference must survive libcore sanitization", sanitized.contains("Pixel10User"))
+            assertFalse("Legacy credential must be stripped", sanitized.contains("stravaToken"))
+            assertTrue("uploadToDropbox must be reset to false", sanitized.contains("name=\"uploadToDropbox\" value=\"false\""))
+            assertTrue("uploadToGoogleDrive must be reset to false", sanitized.contains("name=\"uploadToGoogleDrive\" value=\"false\""))
+            assertEquals("setXIncludeAware(false) must be attempted", listOf(false), xIncludeCalls)
+            assertTrue(
+                "All 4 XXE setFeature flags must still be applied after setXIncludeAware throws",
+                appliedFeatures.containsAll(
+                    listOf(
+                        "http://apache.org/xml/features/disallow-doctype-decl" to true,
+                        "http://xml.org/sax/features/external-general-entities" to false,
+                        "http://xml.org/sax/features/external-parameter-entities" to false,
+                        "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false
+                    )
+                )
+            )
+
+            // 2. XXE payload still fails closed with SecurityException even when setXIncludeAware throws
+            val xxeDir = tempFolder.newFolder("libcore_staging_xxe")
+            File(xxeDir, "evil.xml").writeText(
+                "<?xml version=\"1.0\"?><!DOCTYPE map [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><map><string name=\"a\">&xxe;</string></map>"
+            )
+            var xxeCaught = false
+            try {
+                AuthCredentialsStore.sanitizeStagedPreferencesDirectory(xxeDir)
+            } catch (_: SecurityException) {
+                xxeCaught = true
+            }
+            assertTrue("XXE payload must still throw SecurityException under simulated libcore", xxeCaught)
+
+            // 3. Supporting parser (Xerces) still receives isXIncludeAware = false
+            xIncludeCalls.clear()
+            throwOnXInclude = false
+            val xercesDir = tempFolder.newFolder("xerces_staging_prefs")
+            File(xercesDir, "clean.xml").writeText("<map><string name=\"k\">v</string></map>")
+            AuthCredentialsStore.sanitizeStagedPreferencesDirectory(xercesDir)
+            assertEquals("Supporting parser must receive setXIncludeAware(false)", listOf(false), xIncludeCalls)
+            assertFalse("Delegate factory must have isXIncludeAware == false", delegateRef[0]!!.isXIncludeAware)
+        } finally {
+            AuthCredentialsStore.documentBuilderFactoryProvider = { DocumentBuilderFactory.newInstance() }
+        }
     }
 }
