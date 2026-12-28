@@ -1,6 +1,12 @@
-# Monotonically shrinking legacy baseline of reflection-only UI tests under ui/ (REQ-PRO-132, ATT-8198).
-# Tests in this list use Class.forName("...Kt") without createComposeRule().
+# Monotonically shrinking legacy baseline of reflection-only Compose/UI tests across app/src/test/ (REQ-PRO-132, ATT-8198, ATT-10285).
+# Tests in this list invoke Class.forName("*Kt") (directly or via variable/list indirection) without createComposeRule() / createAndroidComposeRule().
 # Do NOT add entries here; migrate tests to behavioral Robolectric/Compose UI assertions and remove entries.
+com/atrainingtracker/trainingtracker/migration/AutoImportContractTest.kt
+com/atrainingtracker/trainingtracker/migration/BackupCloudProviderUnificationTest.kt
+com/atrainingtracker/trainingtracker/migration/ImportBackupMapResilienceTest.kt
+com/atrainingtracker/trainingtracker/migration/ImportFormatCardsContractTest.kt
+com/atrainingtracker/trainingtracker/migration/ImportFormatFilePickerContractTest.kt
+com/atrainingtracker/trainingtracker/migration/RestoreCardContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreenDetailPreferencesContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreenLapRoutingContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreenMetadataRoutingContractTest.kt
@@ -45,6 +51,7 @@ com/atrainingtracker/trainingtracker/ui/components/workoutlaps/MoveLapBoundaryOn
 com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixWheelPositionTest.kt
 com/atrainingtracker/trainingtracker/ui/equipment/WheelCircumferenceHistoryChartTest.kt
 com/atrainingtracker/trainingtracker/ui/equipment/WheelPositionDialogsTest.kt
+com/atrainingtracker/trainingtracker/ui/map/DarkMapStyleResolutionTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseRetirementContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseTabsScreenContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/cloud/CloudSettingsComponentContractTest.kt
@@ -54,6 +61,7 @@ com/atrainingtracker/trainingtracker/ui/settings/supporter/GarageUpgradeNudgeDia
 com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterPlanCardHierarchyTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningAftermathContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningElevationSmoothingContractTest.kt
+com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningModularityTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningPaceCeilingContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningScreenTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningVisualContractTest.kt
