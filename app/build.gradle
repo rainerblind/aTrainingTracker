@@ -82,7 +82,7 @@ android {
         minSdkVersion 26 // Android 8
         targetSdkVersion 37
         multiDexEnabled = true
-        versionName = "5.0.0-dev"
+        versionName = "5.0.0"
         if (betaVersionNameProp) {
             versionName = betaVersionNameProp
         }

@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-TST-MAPS`  
 **Version**: 1.0.77  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
