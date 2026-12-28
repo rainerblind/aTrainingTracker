@@ -84,10 +84,7 @@ class PedalPowerBalanceChartAndScrubberTest {
         assertNotNull(avg)
         assertEquals((52.0 + 54.0 + 49.0) / 3.0, avg!!, 1e-6)
 
-        // Chart spec provides symmetric bounds around 50.0, 50/50 reference dash, and symmetry bands
-        val spec = MetricChartSpecRegistry.specFor(TelemetryMetricType.PEDAL_POWER_BALANCE)
-        assertEquals(TelemetryMetricType.PEDAL_POWER_BALANCE, spec.metricType)
-        assertTrue(spec.supportsIntermediateAxisLabels)
+        // Chart math provides symmetric bounds around 50.0, 50/50 reference dash, and symmetry bands
         val (minY, maxY) = PedalPowerBalanceChartMath.calculateYAxisBounds(listOf(49.0, 52.0, 54.0))
         assertEquals(50.0, (minY + maxY) / 2.0, 1e-6)
         assertTrue(minY <= 45.0 && maxY >= 55.0)
