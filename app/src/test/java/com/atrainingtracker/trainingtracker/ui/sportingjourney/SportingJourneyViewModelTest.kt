@@ -23,6 +23,7 @@ import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.repositories.SportingJourneyRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.coVerify

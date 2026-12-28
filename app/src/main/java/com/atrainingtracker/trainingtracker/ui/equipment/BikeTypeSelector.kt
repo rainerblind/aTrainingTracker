@@ -25,7 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +40,11 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
+private const val BIKE_FRAME_MTB = 1
+private const val BIKE_FRAME_CROSS = 2
+private const val BIKE_FRAME_ROAD = 3
+private const val BIKE_FRAME_TT = 4
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BikeTypeSelector(
@@ -49,17 +54,18 @@ fun BikeTypeSelector(
 ) {
     // Map of internal IDs to Display Labels
     val bikeTypes = listOf(
-        1 to stringResource(R.string.equipment_bike_type_mtb),
-        2 to stringResource(R.string.equipment_bike_type_cross),
-        3 to stringResource(R.string.equipment_bike_type_road),
-        4 to stringResource(R.string.equipment_bike_type_tt)
+        BIKE_FRAME_MTB to stringResource(R.string.equipment_bike_type_mtb),
+        BIKE_FRAME_CROSS to stringResource(R.string.equipment_bike_type_cross),
+        BIKE_FRAME_ROAD to stringResource(R.string.equipment_bike_type_road),
+        BIKE_FRAME_TT to stringResource(R.string.equipment_bike_type_tt)
     )
 
     // State for the Dropdown expansion
     var expanded by remember { mutableStateOf(false) }
 
     // Find the label for the current ID
-    val currentLabel = bikeTypes.find { it.first == selectedType }?.second ?: stringResource(R.string.equipment_select_bike_type)
+    val currentLabel = bikeTypes.find { it.first == selectedType }?.second
+        ?: stringResource(R.string.equipment_select_bike_type)
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -74,7 +80,7 @@ fun BikeTypeSelector(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable) // Anchors the menu to the text field
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable) // Anchors the menu to the text field
                 .fillMaxWidth()
         )
 
@@ -101,7 +107,7 @@ fun BikeTypeSelector(
 private fun BikeTypeSelectorLightPreview() {
     ATrainingTrackerTheme(darkTheme = false) {
         Box(modifier = Modifier.padding(16.dp)) {
-            BikeTypeSelector(selectedType = 3, onTypeSelected = {})
+            BikeTypeSelector(selectedType = BIKE_FRAME_ROAD, onTypeSelected = {})
         }
     }
 }
@@ -111,7 +117,7 @@ private fun BikeTypeSelectorLightPreview() {
 private fun BikeTypeSelectorDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true) {
         Box(modifier = Modifier.padding(16.dp)) {
-            BikeTypeSelector(selectedType = 1, onTypeSelected = {})
+            BikeTypeSelector(selectedType = BIKE_FRAME_MTB, onTypeSelected = {})
         }
     }
 }
@@ -125,3 +131,4 @@ private fun BikeTypeSelectorAmoledPreview() {
         }
     }
 }
+

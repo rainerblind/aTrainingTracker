@@ -22,6 +22,7 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,7 @@ import org.junit.Test
 class EquipmentSportSensorCompatibilityTest {
 
     @Test
+    @Tst("TST-UI-230", "TST-UI-2808")
     fun testIsBikeSensor_cyclingSensorsClassification() {
         assertTrue("BIKE_POWER must be classified as bike sensor", DevicesDatabaseManager.isBikeSensor(DeviceType.BIKE_POWER))
         assertTrue("BIKE_SPEED must be classified as bike sensor", DevicesDatabaseManager.isBikeSensor(DeviceType.BIKE_SPEED))
@@ -46,6 +48,7 @@ class EquipmentSportSensorCompatibilityTest {
     }
 
     @Test
+    @Tst("TST-UI-230", "TST-UI-2808")
     fun testIsRunSensor_runningSensorsClassification() {
         assertTrue("RUN_SPEED must be classified as run sensor", DevicesDatabaseManager.isRunSensor(DeviceType.RUN_SPEED))
 
@@ -58,6 +61,7 @@ class EquipmentSportSensorCompatibilityTest {
     }
 
     @Test
+    @Tst("TST-UI-230", "TST-UI-2808")
     fun testIsSharedSensor_universalSensorsClassification() {
         assertFalse("HRM must NOT be classified as equipment-linkable shared sensor (REQ-UI-2808)", DevicesDatabaseManager.isSharedSensor(DeviceType.HRM))
         assertTrue("ENVIRONMENT must be classified as shared sensor", DevicesDatabaseManager.isSharedSensor(DeviceType.ENVIRONMENT))
@@ -70,6 +74,7 @@ class EquipmentSportSensorCompatibilityTest {
     }
 
     @Test
+    @Tst("TST-UI-230", "TST-UI-2808")
     fun testSupportsEquipmentLinking_excludesSmartphoneAndHrmWhilePreservingBikeRunEnvironment() {
         // Excluded: Built-in Smartphone sensors (Protocol.SMARTPHONE)
         assertFalse(DeviceDataRepository.supportsEquipmentLinking(Protocol.SMARTPHONE, DeviceType.ATT_FUSED))
@@ -92,6 +97,7 @@ class EquipmentSportSensorCompatibilityTest {
     }
 
     @Test
+    @Tst("TST-UI-230", "TST-UI-2808")
     fun testSimpleSensorInfo_deviceTypeEncapsulation() {
         val sensorWithoutType = DevicesDatabaseManager.SimpleSensorInfo(1L, "Generic")
         val sensorWithType = DevicesDatabaseManager.SimpleSensorInfo(2L, "PowerMeter", DeviceType.BIKE_POWER)

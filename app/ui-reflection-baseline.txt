@@ -48,9 +48,6 @@ com/atrainingtracker/trainingtracker/ui/components/core/LiveTrackingSheetContain
 com/atrainingtracker/trainingtracker/ui/components/core/MinimumDragHandleTest.kt
 com/atrainingtracker/trainingtracker/ui/components/workoutlaps/CreateLapOnMapSheetTest.kt
 com/atrainingtracker/trainingtracker/ui/components/workoutlaps/MoveLapBoundaryOnMapSheetTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixWheelPositionTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/WheelCircumferenceHistoryChartTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/WheelPositionDialogsTest.kt
 com/atrainingtracker/trainingtracker/ui/map/DarkMapStyleResolutionTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseRetirementContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseTabsScreenContractTest.kt

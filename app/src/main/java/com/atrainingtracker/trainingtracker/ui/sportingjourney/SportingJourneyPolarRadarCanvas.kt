@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextMeasurer
@@ -98,6 +99,7 @@ private const val RADAR_UNLINKED_FILL_ALPHA = 0.20f
 private const val RADAR_UNLINKED_DIMMED_FILL_ALPHA = 0.06f
 private const val RADAR_UNLINKED_DIMMED_STROKE_ALPHA = 0.24f
 private const val RADAR_UNLINKED_STROKE_DP = 2f
+private const val RADAR_SELECTED_RING_STROKE_DP = 2f
 private const val RADAR_HALO_HIGH_ALPHA = 0.22f
 private const val RADAR_HALO_LOW_ALPHA = 0.14f
 private const val RADAR_HIGH_FREQ_THRESHOLD = 10
@@ -134,7 +136,11 @@ private data class RadarDrawStyle(
     val fallbackAnchorColor: Color,
     val cardinalStyle: TextStyle,
     val ringLabelStyle: TextStyle,
-    val cardinals: RadarCardinalLabels
+    val cardinals: RadarCardinalLabels,
+    val ringStroke: Stroke,
+    val unlinkedStroke: Stroke,
+    val selectedRingStroke: Stroke,
+    val tetherDashEffect: PathEffect
 )
 
 private data class RadarDrawState(
@@ -290,24 +296,39 @@ private fun PolarRadarCanvasBox(
 }
 
 @Composable
-private fun rememberRadarDrawStyle(palette: TTColor.SportingJourneyPalette): RadarDrawStyle = RadarDrawStyle(
-    palette = palette,
-    fallbackAnchorColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    cardinalStyle = MaterialTheme.typography.labelSmall.copy(
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    ),
-    ringLabelStyle = MaterialTheme.typography.labelSmall.copy(
-        fontFeatureSettings = "tnum",
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    ),
-    cardinals = RadarCardinalLabels(
-        north = stringResource(R.string.sporting_journey_compass_n),
-        east = stringResource(R.string.sporting_journey_compass_e),
-        south = stringResource(R.string.sporting_journey_compass_s),
-        west = stringResource(R.string.sporting_journey_compass_w)
+private fun rememberRadarDrawStyle(palette: TTColor.SportingJourneyPalette): RadarDrawStyle {
+    val density = LocalDensity.current
+    val ringStroke = remember(density) { Stroke(width = with(density) { 1.dp.toPx() }) }
+    val unlinkedStroke = remember(density) { Stroke(width = with(density) { RADAR_UNLINKED_STROKE_DP.dp.toPx() }) }
+    val selectedRingStroke = remember(density) {
+        Stroke(width = with(density) { RADAR_SELECTED_RING_STROKE_DP.dp.toPx() })
+    }
+    val tetherDashEffect = remember {
+        PathEffect.dashPathEffect(floatArrayOf(RADAR_TETHER_DASH_ON, RADAR_TETHER_DASH_OFF))
+    }
+    return RadarDrawStyle(
+        palette = palette,
+        fallbackAnchorColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        cardinalStyle = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        ringLabelStyle = MaterialTheme.typography.labelSmall.copy(
+            fontFeatureSettings = "tnum",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        cardinals = RadarCardinalLabels(
+            north = stringResource(R.string.sporting_journey_compass_n),
+            east = stringResource(R.string.sporting_journey_compass_e),
+            south = stringResource(R.string.sporting_journey_compass_s),
+            west = stringResource(R.string.sporting_journey_compass_w)
+        ),
+        ringStroke = ringStroke,
+        unlinkedStroke = unlinkedStroke,
+        selectedRingStroke = selectedRingStroke,
+        tetherDashEffect = tetherDashEffect
     )
-)
+}
 
 @Composable
 private fun resolveOriginAnchorCaption(footprint: SportingGeographicFootprint): String = if (footprint.isHomeAnchor) {
@@ -368,11 +389,11 @@ private fun DrawScope.drawPolarRadar(
         center = center,
         outerRadius = plotRadius,
         state = state,
-        palette = style.palette
+        style = style
     )
     drawRingScaleLabels(center, plotRadius, state, textMeasurer, style)
     if (state.selectedCluster != null) {
-        drawSelectedClusterOverlay(center, plotRadius, state.selectedCluster, state.maxScaleKm, style.palette)
+        drawSelectedClusterOverlay(center, plotRadius, state.selectedCluster, state.maxScaleKm, style)
     }
 }
 
@@ -435,19 +456,18 @@ private fun DrawScope.drawLogRings(
     state: RadarDrawState,
     style: RadarDrawStyle
 ) {
-    val strokePx = 1.dp.toPx()
     drawCircle(
         color = style.palette.cardBorder.copy(alpha = RADAR_OUTER_RING_ALPHA),
         radius = rimRadius,
         center = center,
-        style = Stroke(width = strokePx)
+        style = style.ringStroke
     )
     for (ringKm in state.ringDistancesKm) {
         val r = SportingJourneyPolarRadarMath.calculateLogRadarFraction(ringKm, state.maxScaleKm) * plotRadius
         val ringColor = state.activeZone
             ?.let { resolveZoneColor(it, style.palette).copy(alpha = RADAR_RING_ACTIVE_ALPHA) }
             ?: style.palette.cardBorder.copy(alpha = RADAR_RING_ALPHA)
-        drawCircle(color = ringColor, radius = r, center = center, style = Stroke(width = strokePx))
+        drawCircle(color = ringColor, radius = r, center = center, style = style.ringStroke)
     }
 }
 
@@ -546,11 +566,9 @@ private fun DrawScope.drawClusterBubbles(
     center: Offset,
     outerRadius: Float,
     state: RadarDrawState,
-    palette: TTColor.SportingJourneyPalette
+    style: RadarDrawStyle
 ) {
     val sortedBackToFront = sortRadarBubblesBackToFront(state.clusters, state.activeZone, state.activeSource)
-    val cutoutStroke = 1.dp.toPx()
-    val unlinkedStroke = RADAR_UNLINKED_STROKE_DP.dp.toPx()
     for (cluster in sortedBackToFront) {
         if (cluster.id == state.selectedCluster?.id) continue
         val (x, y) = SportingJourneyPolarRadarMath.polarToCanvasPosition(
@@ -562,7 +580,7 @@ private fun DrawScope.drawClusterBubbles(
             outerRadiusPx = outerRadius
         )
         val pos = Offset(x, y)
-        val baseColor = resolveZoneColor(cluster.zone, palette)
+        val baseColor = resolveZoneColor(cluster.zone, style.palette)
         val isDimmed = !matchesRadarFilters(cluster, state.activeZone, state.activeSource)
         val radiusPx = SportingJourneyPolarRadarMath.computeBubbleRadiusDp(cluster.workoutCount).dp.toPx()
         if (cluster.isRouteCluster) {
@@ -571,8 +589,8 @@ private fun DrawScope.drawClusterBubbles(
                 radiusPx = radiusPx,
                 workoutCount = cluster.workoutCount,
                 baseColor = baseColor,
-                cutoutColor = palette.statSurface,
-                cutoutStroke = cutoutStroke,
+                cutoutColor = style.palette.statSurface,
+                cutoutStroke = style.ringStroke,
                 isDimmed = isDimmed
             )
         } else {
@@ -580,7 +598,7 @@ private fun DrawScope.drawClusterBubbles(
                 pos = pos,
                 radiusPx = radiusPx,
                 baseColor = baseColor,
-                ringStroke = unlinkedStroke,
+                ringStroke = style.unlinkedStroke,
                 isDimmed = isDimmed
             )
         }
@@ -593,7 +611,7 @@ private fun DrawScope.drawSolidRouteBubble(
     workoutCount: Int,
     baseColor: Color,
     cutoutColor: Color,
-    cutoutStroke: Float,
+    cutoutStroke: Stroke,
     isDimmed: Boolean
 ) {
     if (!isDimmed) {
@@ -612,7 +630,7 @@ private fun DrawScope.drawSolidRouteBubble(
             color = cutoutColor,
             radius = radiusPx,
             center = pos,
-            style = Stroke(width = cutoutStroke)
+            style = cutoutStroke
         )
     }
 }
@@ -621,7 +639,7 @@ private fun DrawScope.drawHollowUnlinkedBubble(
     pos: Offset,
     radiusPx: Float,
     baseColor: Color,
-    ringStroke: Float,
+    ringStroke: Stroke,
     isDimmed: Boolean
 ) {
     val fillAlpha = if (isDimmed) RADAR_UNLINKED_DIMMED_FILL_ALPHA else RADAR_UNLINKED_FILL_ALPHA
@@ -636,9 +654,9 @@ private fun DrawScope.drawHollowUnlinkedBubble(
     drawCircle(color = baseColor.copy(alpha = fillAlpha), radius = radiusPx, center = pos)
     drawCircle(
         color = baseColor.copy(alpha = strokeAlpha),
-        radius = (radiusPx - ringStroke / 2f).coerceAtLeast(1f),
+        radius = (radiusPx - ringStroke.width / 2f).coerceAtLeast(1f),
         center = pos,
-        style = Stroke(width = ringStroke)
+        style = ringStroke
     )
 }
 
@@ -647,7 +665,7 @@ private fun DrawScope.drawSelectedClusterOverlay(
     outerRadius: Float,
     selected: SportingFootprintCluster,
     maxScaleKm: Double,
-    palette: TTColor.SportingJourneyPalette
+    style: RadarDrawStyle
 ) {
     val (x, y) = SportingJourneyPolarRadarMath.polarToCanvasPosition(
         distanceKm = selected.distanceKm,
@@ -658,16 +676,15 @@ private fun DrawScope.drawSelectedClusterOverlay(
         outerRadiusPx = outerRadius
     )
     val pos = Offset(x, y)
-    val zoneColor = resolveZoneColor(selected.zone, palette)
+    val zoneColor = resolveZoneColor(selected.zone, style.palette)
     val radiusPx = SportingJourneyPolarRadarMath.computeBubbleRadiusDp(selected.workoutCount).dp.toPx()
-    val unlinkedStroke = RADAR_UNLINKED_STROKE_DP.dp.toPx()
 
     drawLine(
         color = zoneColor.copy(alpha = RADAR_TETHER_ALPHA),
         start = center,
         end = pos,
         strokeWidth = RADAR_TETHER_STROKE_DP.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(RADAR_TETHER_DASH_ON, RADAR_TETHER_DASH_OFF))
+        pathEffect = style.tetherDashEffect
     )
     drawCircle(
         color = zoneColor.copy(alpha = RADAR_HALO_HIGH_ALPHA),
@@ -675,7 +692,7 @@ private fun DrawScope.drawSelectedClusterOverlay(
         center = pos
     )
     drawCircle(
-        color = palette.statSurface,
+        color = style.palette.statSurface,
         radius = radiusPx + RADAR_SELECTED_CUTOUT_EXTRA_DP.dp.toPx(),
         center = pos
     )
@@ -685,15 +702,15 @@ private fun DrawScope.drawSelectedClusterOverlay(
         drawCircle(color = zoneColor.copy(alpha = RADAR_UNLINKED_FILL_ALPHA), radius = radiusPx, center = pos)
         drawCircle(
             color = zoneColor,
-            radius = (radiusPx - unlinkedStroke / 2f).coerceAtLeast(1f),
+            radius = (radiusPx - style.unlinkedStroke.width / 2f).coerceAtLeast(1f),
             center = pos,
-            style = Stroke(width = unlinkedStroke)
+            style = style.unlinkedStroke
         )
     }
     drawCircle(
         color = zoneColor,
         radius = radiusPx + RADAR_SELECTED_RING_EXTRA_DP.dp.toPx(),
         center = pos,
-        style = Stroke(width = 2.dp.toPx())
+        style = style.selectedRingStroke
     )
 }

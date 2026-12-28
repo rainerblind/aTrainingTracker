@@ -199,7 +199,6 @@
     <ID>CyclomaticComplexMethod:EditDeviceDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EditDeviceDialog( deviceId: Long, onDismiss: () -&gt; Unit, viewModel: EditDeviceViewModel = viewModel() )</ID>
     <ID>CyclomaticComplexMethod:EditDeviceViewModel.kt$EditDeviceViewModel$fun getPowerFeaturesForDisplay(features: BikePowerFeatures?): List&lt;PowerFeatureDisplay&gt;</ID>
     <ID>CyclomaticComplexMethod:EditDeviceViewModel.kt$EditDeviceViewModel$fun saveChanges()</ID>
-    <ID>CyclomaticComplexMethod:EditEquipmentDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MultiSelectSensorSpinner( allSensors: List&lt;SimpleSensorInfo&gt;, selectedIds: Set&lt;Long&gt;, onToggleSensor: (Long) -&gt; Unit, wheelPositions: Map&lt;Long, WheelPosition&gt; = emptyMap(), isBike: Boolean = false, onWheelSensorClick: ((SimpleSensorInfo) -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:EditSensorFieldDialog.kt$@Composable fun SensorTypeSelectorSection( availableSensorTypes: List&lt;SensorType&gt;, selectedSensorType: SensorType?, onSensorTypeSelected: (SensorType) -&gt; Unit, modifier: Modifier = Modifier, sportType: BSportType = BSportType.UNKNOWN, initiallyExpanded: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:EditSensorFieldDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EditSensorFieldDialog( title: String, viewModel: EditSensorFieldViewModel, onDismissRequest: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:EditSensorFieldViewModel.kt$EditSensorFieldViewModel$fun saveChanges()</ID>
@@ -209,11 +208,6 @@
     <ID>CyclomaticComplexMethod:EditWorkoutViewModel.kt$EditWorkoutViewModel$private fun loadWorkoutData()</ID>
     <ID>CyclomaticComplexMethod:ElevationCacheDatabaseManager.kt$ElevationCacheDatabaseManager$@Synchronized fun seedFromRoutes(routesDatabaseManager: RoutesDatabaseManager): Int</ID>
     <ID>CyclomaticComplexMethod:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$@JvmStatic @JvmOverloads fun reconcileDuplicates( context: Context, equipmentDb: SQLiteDatabase? = null, summariesDb: SQLiteDatabase? = null, sportTypeDb: SQLiteDatabase? = null ): Int</ID>
-    <ID>CyclomaticComplexMethod:EquipmentSensorMatrixScreen.kt$@Composable private fun MatrixEquipmentRow( item: EquipmentItem, isBike: Boolean, sensors: List&lt;SimpleSensorInfo&gt;, horizontalScrollState: androidx.compose.foundation.ScrollState, onToggleLink: (equipmentId: Long, sensorId: Long, isLinked: Boolean) -&gt; Unit, onRequestWheelPositionDialog: ((EquipmentItem, SimpleSensorInfo, Boolean) -&gt; Unit)? = null )</ID>
-    <ID>CyclomaticComplexMethod:EquipmentSensorMatrixScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun EquipmentSensorMatrixScreen( bikes: List&lt;EquipmentItem&gt;, shoes: List&lt;EquipmentItem&gt;, bikeSensors: List&lt;SimpleSensorInfo&gt; = emptyList(), shoeSensors: List&lt;SimpleSensorInfo&gt; = emptyList(), sensors: List&lt;SimpleSensorInfo&gt; = emptyList(), onToggleLink: (equipmentId: Long, sensorId: Long, isLinked: Boolean) -&gt; Unit, onSetWheelPosition: (equipmentId: Long, sensorId: Long, position: WheelPosition, isLinked: Boolean) -&gt; Unit = { eqId, sId, _, isLinked -&gt; onToggleLink(eqId, sId, isLinked) }, appBarOffsetPx: Int, headerHeightPx: Float, modifier: Modifier = Modifier, scrollState: LazyListState = rememberLazyListState() )</ID>
-    <ID>CyclomaticComplexMethod:EquipmentSensorMatrixScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun EquipmentSportSensorMatrix( items: List&lt;EquipmentItem&gt;, sensors: List&lt;SimpleSensorInfo&gt;, isBike: Boolean, onToggleLink: (equipmentId: Long, sensorId: Long, isLinked: Boolean) -&gt; Unit, onSetWheelPosition: (equipmentId: Long, sensorId: Long, position: WheelPosition, isLinked: Boolean) -&gt; Unit = { eqId, sId, _, isLinked -&gt; onToggleLink(eqId, sId, isLinked) }, appBarOffsetPx: Int, headerHeightPx: Float, modifier: Modifier = Modifier, scrollState: LazyListState = rememberLazyListState(), horizontalScrollState: androidx.compose.foundation.ScrollState = rememberScrollState(), emptyEquipmentMessage: String = stringResource(if (isBike) R.string.equipment_no_bikes else R.string.equipment_no_shoes), emptySensorsMessage: String = stringResource(if (isBike) R.string.equipment_matrix_no_bike_sensors else R.string.equipment_matrix_no_shoe_sensors) )</ID>
-    <ID>CyclomaticComplexMethod:EquipmentTabsScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun EquipmentItem( item: EquipmentItem, onConfigClick: (EquipmentItem) -&gt; Unit, onStatsClick: (EquipmentItem) -&gt; Unit, onDelete: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:EquipmentTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EquipmentTabsScreen( viewModel: EquipmentViewModel, initialTab: Int, onNavigateToWorkouts: (StatsData) -&gt; Unit, onNavigateToSupporter: ((String) -&gt; Unit)? = null, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:ExportWorker.kt$ExportWorker$@SuppressLint("MissingPermission") override suspend fun doWork(): Result</ID>
     <ID>CyclomaticComplexMethod:ExtendedRtsAltitudeSlopeSmoother.kt$ExtendedRtsAltitudeSlopeSmoother$internal fun detectDirectBaroResetSteps(samples: List&lt;RawAltitudeSample&gt;): Set&lt;Int&gt;</ID>
     <ID>CyclomaticComplexMethod:ExtendedRtsAltitudeSlopeSmoother.kt$ExtendedRtsAltitudeSlopeSmoother$private fun smoothContiguousSegment( samples: List&lt;RawAltitudeSample&gt;, prior: SegmentContinuityPrior, ascentOffset: Double, descentOffset: Double ): AltitudeSegmentResult</ID>
@@ -402,7 +396,6 @@
     <ID>CyclomaticComplexMethod:SportTypeReconciliationHelper.kt$SportTypeReconciliationHelper$suspend fun reconcileOrphanSportTypes( context: Context, sportDb: SQLiteDatabase, summariesDb: SQLiteDatabase? = null, equipmentDb: SQLiteDatabase? = null, clusterDb: SQLiteDatabase? = null, dispatcher: CoroutineDispatcher = Dispatchers.IO ): Int</ID>
     <ID>CyclomaticComplexMethod:SportTypesTabsScreen.kt$@Composable fun SportTypeCard( item: SportTypeItem, onConfigClick: (SportTypeItem) -&gt; Unit, onStatsClick: (SportTypeItem) -&gt; Unit, onDelete: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:SportTypesTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SportTypesTabsScreen( viewModel: SportTypeViewModel, onNavigateToWorkouts: (StatsData) -&gt; Unit, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null )</ID>
-    <ID>CyclomaticComplexMethod:SportingJourneyRepository.kt$SportingJourneyRepository$suspend fun loadJourneyData( horizon: SportingHorizon = SportingHorizon.AllTime, sportFilter: SportingSportFilter = SportingSportFilter.ALL ): SportingJourneyData</ID>
     <ID>CyclomaticComplexMethod:StravaActivityData.kt$StravaActivityParser$@JvmStatic fun parse(jsonString: String?): StravaActivity?</ID>
     <ID>CyclomaticComplexMethod:StravaActivitySection.kt$@Composable fun StravaActivitySection( rawActivityJson: String?, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:StravaBulkExportImporter.kt$StravaBulkExportImporter$private fun importActivityPhotos( context: Context, zip: ZipFile, workoutId: Long, mediaPaths: List&lt;String&gt;, mediaCaptions: Map&lt;String, String&gt;, parsedWorkout: ParsedWorkoutData )</ID>
@@ -537,7 +530,6 @@
     <ID>ForbiddenComment:ControlTrackingViewModel.kt$ControlTrackingViewModel$// TODO: 1. create a tracking repository which sends these boradcasts.</ID>
     <ID>ForbiddenComment:ControlTrackingViewModel.kt$ControlTrackingViewModel$// TODO: 2. Replace this sending of Broadcasts.</ID>
     <ID>ForbiddenComment:EditDeviceViewModel.kt$EditDeviceViewModel$// TODO: add validation before updating the state?</ID>
-    <ID>ForbiddenComment:EquipmentViewModel.kt$EquipmentViewModel$// TODO: when the strava frame type is changed, we should also update strava.</ID>
     <ID>ForbiddenComment:RemoteDevices.kt$// TODO: Add Battery State :)</ID>
     <ID>ForbiddenComment:StravaUploader.kt$StravaUploader$// TODO: Verify???</ID>
     <ID>ForbiddenComment:TrackingViewModel.kt$TrackingViewModel$// TODO: also filter for activity type.</ID>
@@ -645,8 +637,6 @@
     <ID>LongMethod:EditDeviceViewModel.kt$EditDeviceViewModel$fun getPowerFeaturesForDisplay(features: BikePowerFeatures?): List&lt;PowerFeatureDisplay&gt;</ID>
     <ID>LongMethod:EditDeviceViewModel.kt$EditDeviceViewModel$fun loadInitialDeviceData(deviceId: Long)</ID>
     <ID>LongMethod:EditDeviceViewModel.kt$EditDeviceViewModel$fun saveChanges()</ID>
-    <ID>LongMethod:EditEquipmentDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EditEquipmentDialog( item: EquipmentItem, availableSensors: List&lt;SimpleSensorInfo&gt;, availableSportTypes: List&lt;SimpleSportTypeInfo&gt;, historyRecords: List&lt;WheelCircumferenceRecord&gt; = emptyList(), onResetBaseline: (() -&gt; Unit)? = null, onConfirm: (EquipmentItem) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
-    <ID>LongMethod:EditEquipmentDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun MultiSelectSensorSpinner( allSensors: List&lt;SimpleSensorInfo&gt;, selectedIds: Set&lt;Long&gt;, onToggleSensor: (Long) -&gt; Unit, wheelPositions: Map&lt;Long, WheelPosition&gt; = emptyMap(), isBike: Boolean = false, onWheelSensorClick: ((SimpleSensorInfo) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:EditKnownLocationDialog.kt$@Composable fun LocationMiniMap( latLng: LatLng, radius: Double, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:EditRouteScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EditRouteScreen( routeSummary: RouteSummary, onSave: (RouteSummary) -&gt; Unit, onCancel: () -&gt; Unit, title: String? = null, onSkip: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:EditSensorFieldDialog.kt$@Composable fun SensorTypeSelectorSection( availableSensorTypes: List&lt;SensorType&gt;, selectedSensorType: SensorType?, onSensorTypeSelected: (SensorType) -&gt; Unit, modifier: Modifier = Modifier, sportType: BSportType = BSportType.UNKNOWN, initiallyExpanded: Boolean = false )</ID>
@@ -660,13 +650,6 @@
     <ID>LongMethod:EditWorkoutViewModel.kt$EditWorkoutViewModel$private fun loadWorkoutData()</ID>
     <ID>LongMethod:ElevationCacheDatabaseManager.kt$ElevationCacheDatabaseManager$@Synchronized fun seedFromRoutes(routesDatabaseManager: RoutesDatabaseManager): Int</ID>
     <ID>LongMethod:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$@JvmStatic @JvmOverloads fun reconcileDuplicates( context: Context, equipmentDb: SQLiteDatabase? = null, summariesDb: SQLiteDatabase? = null, sportTypeDb: SQLiteDatabase? = null ): Int</ID>
-    <ID>LongMethod:EquipmentSensorMatrixScreen.kt$@Composable private fun MatrixEquipmentRow( item: EquipmentItem, isBike: Boolean, sensors: List&lt;SimpleSensorInfo&gt;, horizontalScrollState: androidx.compose.foundation.ScrollState, onToggleLink: (equipmentId: Long, sensorId: Long, isLinked: Boolean) -&gt; Unit, onRequestWheelPositionDialog: ((EquipmentItem, SimpleSensorInfo, Boolean) -&gt; Unit)? = null )</ID>
-    <ID>LongMethod:EquipmentSensorMatrixScreen.kt$@Composable private fun MatrixTableHeaderRow( title: String, sensors: List&lt;SimpleSensorInfo&gt;, horizontalScrollState: androidx.compose.foundation.ScrollState, emptySensorsMessage: String? = null, onShowGuidance: (() -&gt; Unit)? = null )</ID>
-    <ID>LongMethod:EquipmentSensorMatrixScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun EquipmentSensorMatrixScreen( bikes: List&lt;EquipmentItem&gt;, shoes: List&lt;EquipmentItem&gt;, bikeSensors: List&lt;SimpleSensorInfo&gt; = emptyList(), shoeSensors: List&lt;SimpleSensorInfo&gt; = emptyList(), sensors: List&lt;SimpleSensorInfo&gt; = emptyList(), onToggleLink: (equipmentId: Long, sensorId: Long, isLinked: Boolean) -&gt; Unit, onSetWheelPosition: (equipmentId: Long, sensorId: Long, position: WheelPosition, isLinked: Boolean) -&gt; Unit = { eqId, sId, _, isLinked -&gt; onToggleLink(eqId, sId, isLinked) }, appBarOffsetPx: Int, headerHeightPx: Float, modifier: Modifier = Modifier, scrollState: LazyListState = rememberLazyListState() )</ID>
-    <ID>LongMethod:EquipmentSensorMatrixScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun EquipmentSportSensorMatrix( items: List&lt;EquipmentItem&gt;, sensors: List&lt;SimpleSensorInfo&gt;, isBike: Boolean, onToggleLink: (equipmentId: Long, sensorId: Long, isLinked: Boolean) -&gt; Unit, onSetWheelPosition: (equipmentId: Long, sensorId: Long, position: WheelPosition, isLinked: Boolean) -&gt; Unit = { eqId, sId, _, isLinked -&gt; onToggleLink(eqId, sId, isLinked) }, appBarOffsetPx: Int, headerHeightPx: Float, modifier: Modifier = Modifier, scrollState: LazyListState = rememberLazyListState(), horizontalScrollState: androidx.compose.foundation.ScrollState = rememberScrollState(), emptyEquipmentMessage: String = stringResource(if (isBike) R.string.equipment_no_bikes else R.string.equipment_no_shoes), emptySensorsMessage: String = stringResource(if (isBike) R.string.equipment_matrix_no_bike_sensors else R.string.equipment_matrix_no_shoe_sensors) )</ID>
-    <ID>LongMethod:EquipmentTabsScreen.kt$@Composable fun EquipmentList( items: List&lt;EquipmentItem&gt;, emptyMessage: String, onConfigClick: (EquipmentItem) -&gt; Unit, onStatsClick: (EquipmentItem) -&gt; Unit, onDelete: (EquipmentItem) -&gt; Unit, appBarOffsetPx: Int, headerHeightPx: Float, scrollState: LazyListState = rememberLazyListState() )</ID>
-    <ID>LongMethod:EquipmentTabsScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun EquipmentItem( item: EquipmentItem, onConfigClick: (EquipmentItem) -&gt; Unit, onStatsClick: (EquipmentItem) -&gt; Unit, onDelete: () -&gt; Unit )</ID>
-    <ID>LongMethod:EquipmentTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun EquipmentTabsScreen( viewModel: EquipmentViewModel, initialTab: Int, onNavigateToWorkouts: (StatsData) -&gt; Unit, onNavigateToSupporter: ((String) -&gt; Unit)? = null, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:ExportStatusGroup.kt$@Composable fun ExportStatus( exportStatuses: List&lt;ExportStatusGroupData&gt;, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:ExportTabContent.kt$@Composable fun ExportTabContentLayout( exportTcx: Boolean, exportGpx: Boolean, exportGcJson: Boolean, exportCsv: Boolean, exportFit: Boolean, exportRawSensor: Boolean, onExportTcxChange: (Boolean) -&gt; Unit, onExportGpxChange: (Boolean) -&gt; Unit, onExportGcJsonChange: (Boolean) -&gt; Unit, onExportCsvChange: (Boolean) -&gt; Unit, onExportFitChange: (Boolean) -&gt; Unit, onExportRawSensorChange: (Boolean) -&gt; Unit )</ID>
     <ID>LongMethod:ExportWorker.kt$ExportWorker$@SuppressLint("MissingPermission") override suspend fun doWork(): Result</ID>
@@ -887,14 +870,6 @@
     <ID>LongMethod:SportTypeReconciliationHelper.kt$SportTypeReconciliationHelper$suspend fun reconcileOrphanSportTypes( context: Context, sportDb: SQLiteDatabase, summariesDb: SQLiteDatabase? = null, equipmentDb: SQLiteDatabase? = null, clusterDb: SQLiteDatabase? = null, dispatcher: CoroutineDispatcher = Dispatchers.IO ): Int</ID>
     <ID>LongMethod:SportTypesTabsScreen.kt$@Composable fun SportTypeCard( item: SportTypeItem, onConfigClick: (SportTypeItem) -&gt; Unit, onStatsClick: (SportTypeItem) -&gt; Unit, onDelete: () -&gt; Unit )</ID>
     <ID>LongMethod:SportTypesTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SportTypesTabsScreen( viewModel: SportTypeViewModel, onNavigateToWorkouts: (StatsData) -&gt; Unit, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null )</ID>
-    <ID>LongMethod:SportingJourneyComponents.kt$@Composable fun AchievementRoomSection( achievements: List&lt;SportingAchievement&gt;, onWorkoutClick: (Long) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:SportingJourneyComponents.kt$@Composable fun AthletePassportShareCard( data: SportingJourneyData, tier: SupporterTier, onShareClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:SportingJourneyComponents.kt$@Composable fun HeroTotalsCard( totals: SportingHeroTotals, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:SportingJourneyComponents.kt$@Composable fun HiddenGemsSection( gems: SportingHiddenGems, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:SportingJourneyComponents.kt$@Composable fun MilestonesSection( milestones: List&lt;SportingMilestone&gt;, onMilestoneClick: (Long) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:SportingJourneyComponents.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun SportingJourneyFilters( horizon: SportingHorizon, sportFilter: SportingSportFilter, availableYears: List&lt;Int&gt;, onSelectHorizon: (SportingHorizon) -&gt; Unit, onSelectSport: (SportingSportFilter) -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:SportingJourneyRepository.kt$SportingJourneyRepository$suspend fun loadJourneyData( horizon: SportingHorizon = SportingHorizon.AllTime, sportFilter: SportingSportFilter = SportingSportFilter.ALL ): SportingJourneyData</ID>
-    <ID>LongMethod:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$fun buildShareText( context: Context?, data: SportingJourneyData, tier: SupporterTier, isMetric: Boolean = (try { TrainingApplication.getUnit() == MyUnits.METRIC } catch (_: Exception) { true }), locale: Locale = Locale.getDefault() ): String</ID>
     <ID>LongMethod:SportingJourneySheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SportingJourneySheet( onDismissRequest: () -&gt; Unit, modifier: Modifier = Modifier, onNavigateToWorkout: ((Long) -&gt; Unit)? = null, viewModel: SportingJourneyViewModel = viewModel() )</ID>
     <ID>LongMethod:StarredSegmentsScreen.kt$@Composable fun StarredSegmentsScreen( viewModel: SegmentListViewModel, onConnectToStrava: () -&gt; Unit, onMenuClick: (() -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:StartLocationFilterSection.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun StartLocationFilterSection( knownLocations: List&lt;KnownLocationItem&gt;, selectedLat: Double?, selectedLng: Double?, onLocationSelected: (name: String?, lat: Double?, lng: Double?, radiusM: Double?) -&gt; Unit, modifier: Modifier = Modifier, title: String = stringResource(R.string.filter_section_start_at) )</ID>
@@ -943,9 +918,7 @@
     <ID>LongMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun predict( dtSec: Double, gyroYawRateRadPerSec: Double, timestampMs: Long = currentTimestampMs, gyroNoiseScale: Double = 1.0, isStationary: Boolean = false )</ID>
     <ID>LongMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun updateGnssPosition( eastMeters: Double, northMeters: Double, accuracyMeters: Double, timestampMs: Long = currentTimestampMs, isStationary: Boolean = false, decoupleVelocity: Boolean = false ): Boolean</ID>
     <ID>LongMethod:WPrimeBatteryGaugeBar.kt$@Composable fun WPrimeBatteryGaugeBar( state: WPrimeBatteryState, modifier: Modifier = Modifier, viewSize: ViewSize = ViewSize.NORMAL, showBadge: Boolean = (viewSize &gt;= ViewSize.NORMAL), barHeight: Dp = W_PRIME_BATTERY_GAUGE_HEIGHT )</ID>
-    <ID>LongMethod:WheelCircumferenceHistoryChart.kt$@Composable fun WheelCircumferenceHistoryChart( historyRecords: List&lt;WheelCircumferenceRecord&gt;, onResetBaseline: () -&gt; Unit, modifier: Modifier = Modifier, emptyStateText: String = stringResource(R.string.equipment_tpms_no_history) )</ID>
     <ID>LongMethod:WheelCircumferenceSection.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun WheelCircumferenceSection( wheelCircumferenceMm: Int?, baselineCircumferenceMeters: Double?, wheelSizeNames: List&lt;String&gt;, wheelSizeValues: List&lt;String&gt;, historyRecords: List&lt;WheelCircumferenceRecord&gt;, onWheelCircumferenceChanged: (Int) -&gt; Unit, onResetBaseline: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:WheelPositionSelectionDialog.kt$@Composable fun WheelPositionSelectionDialog( equipmentName: String, sensorName: String, currentPosition: WheelPosition, isLinked: Boolean, onSelectPosition: (WheelPosition) -&gt; Unit, onUnlink: () -&gt; Unit, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier, conflictHints: Map&lt;WheelPosition, String&gt; = emptyMap() )</ID>
     <ID>LongMethod:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$@JvmStatic @JvmOverloads fun generateWorkoutName( context: Context, sportType: BSportType?, startLocation: MyLocation?, endLocation: MyLocation?, distanceBetweenEndpoints: Float = Float.MAX_VALUE, distanceTotalMeters: Double = 0.0 ): String?</ID>
     <ID>LongMethod:WorkoutClusterComponents.kt$@Composable fun ClusterItem( cluster: WorkoutCluster, viewModel: WorkoutClustersViewModel, onClick: () -&gt; Unit, onDeleteRequest: (WorkoutCluster) -&gt; Unit, onHitCountClick: (WorkoutCluster) -&gt; Unit, onMergeRequest: ((WorkoutCluster) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:WorkoutClusterComponents.kt$@Composable fun WorkoutClusterMetadataBlock( cluster: WorkoutCluster, viewModel: WorkoutClustersViewModel, modifier: Modifier = Modifier, includeSpacer: Boolean = false, onHitCountClick: (() -&gt; Unit)? = null )</ID>
@@ -1045,7 +1018,6 @@
     <ID>LongParameterList:DebugHeapWatchdog.kt$DebugHeapWatchdog$( baseDir: File, safeName: String, wallClockMs: Long, elapsedSec: Long, usedBytes: Long, maxBytes: Long, ratio: Double, nativeBytes: Long, activeSensorCount: Int )</ID>
     <ID>LongParameterList:DeviceSearchPeriodicRetryCoordinator.kt$DeviceSearchPeriodicRetryCoordinator$( current: MyRemoteDevice, deviceId: Long, remoteDevices: MutableMap&lt;Long, MyRemoteDevice&gt;, deviceTries: MutableMap&lt;MyRemoteDevice, Int&gt;, searchQueue: Deque&lt;MyRemoteDevice&gt;, currentlySearchingSupplier: Supplier&lt;MyRemoteDevice?&gt;, detachAndGiveUpDevice: Runnable, searchNextRunnable: Runnable )</ID>
     <ID>LongParameterList:DeviceSearchPeriodicRetryCoordinator.kt$DeviceSearchPeriodicRetryCoordinator$( current: MyRemoteDevice, deviceId: Long, success: Boolean, remoteDevices: MutableMap&lt;Long, MyRemoteDevice&gt;, deviceTries: MutableMap&lt;MyRemoteDevice, Int&gt;, searchQueue: Deque&lt;MyRemoteDevice&gt;, currentlySearchingSupplier: Supplier&lt;MyRemoteDevice?&gt;, detachAndGiveUpDevice: Runnable, searchNextRunnable: Runnable )</ID>
-    <ID>LongParameterList:EditEquipmentDialog.kt$( allSensors: List&lt;SimpleSensorInfo&gt;, selectedIds: Set&lt;Long&gt;, wheelPositions: Map&lt;Long, WheelPosition&gt;, isBike: Boolean, frontLabel: String, rearLabel: String, unspecifiedLabel: String, emptyLabel: String )</ID>
     <ID>LongParameterList:ElevationProfileOverlayComponents.kt$( activeOverlaySeries: List&lt;TelemetrySourceSeries&gt;, allOverlaySeries: List&lt;TelemetrySourceSeries&gt;, targetValue: Double, isTimeDomain: Boolean, markerX: Float, minAlt: Double, altRange: Double, height: Float )</ID>
     <ID>LongParameterList:EquipmentAndSportTypeDiscoveryManager.kt$EquipmentAndSportTypeDiscoveryManager.Companion$( context: Context, banalService: BANALService.BANALServiceComm, deviceIds: Set&lt;Long&gt;, bSport: BSportType, userSelectedSport: BSportType?, avgSpeed: Double, avgSpeedCalculable: Boolean, movingSummary: MovingSpeedSummary? )</ID>
     <ID>LongParameterList:GpxTrackpointParser.kt$GpxStreamListener$( lapNr: Long, lat: Double, lng: Double, altitude: Double?, time: String?, speedMps: Double?, hr: Int?, cadence: Int?, temperature: Double?, power: Int? )</ID>
@@ -1084,7 +1056,6 @@
     <ID>LoopWithTooManyJumpStatements:BackupManager.kt$BackupManager$for</ID>
     <ID>LoopWithTooManyJumpStatements:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$while</ID>
     <ID>LoopWithTooManyJumpStatements:DatabaseBackfillManager.kt$DatabaseBackfillManager$for</ID>
-    <ID>LoopWithTooManyJumpStatements:EditEquipmentDialog.kt$for</ID>
     <ID>LoopWithTooManyJumpStatements:ErtsPostWorkoutRecomputer.kt$ErtsPostWorkoutRecomputer$for</ID>
     <ID>LoopWithTooManyJumpStatements:ExtendedRtsAltitudeSlopeSmoother.kt$ExtendedRtsAltitudeSlopeSmoother$for</ID>
     <ID>LoopWithTooManyJumpStatements:ExtendedRtsOdometrySmoother.kt$ExtendedRtsOdometrySmoother$for</ID>
@@ -1200,8 +1171,6 @@
     <ID>MagicNumber:BikeBellButton.kt$40</ID>
     <ID>MagicNumber:BikeBellButton.kt$50</ID>
     <ID>MagicNumber:BikeBellButton.kt$60</ID>
-    <ID>MagicNumber:BikeTypeSelector.kt$3</ID>
-    <ID>MagicNumber:BikeTypeSelector.kt$4</ID>
     <ID>MagicNumber:CardioPowerDynamicsRecord.kt$CardioPowerDynamicsRecord$200.0</ID>
     <ID>MagicNumber:ClimbOnMapScreen.kt$1000.0</ID>
     <ID>MagicNumber:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$10L</ID>
@@ -1316,9 +1285,6 @@
     <ID>MagicNumber:EditDeviceDialog.kt$10.0</ID>
     <ID>MagicNumber:EditDeviceDialog.kt$1e-9</ID>
     <ID>MagicNumber:EditDeviceViewModel.kt$EditDeviceViewModel$1000.0</ID>
-    <ID>MagicNumber:EditEquipmentDialog.kt$3</ID>
-    <ID>MagicNumber:EditEquipmentDialog.kt$3L</ID>
-    <ID>MagicNumber:EditEquipmentDialog.kt$4</ID>
     <ID>MagicNumber:EditKnownLocationDialog.kt$0.5f</ID>
     <ID>MagicNumber:EditSensorFieldDialog.kt$3f</ID>
     <ID>MagicNumber:EditSensorFieldViewModel.kt$10.0</ID>
@@ -1354,18 +1320,6 @@
     <ID>MagicNumber:EntityDetailSheetScaffold.kt$10f</ID>
     <ID>MagicNumber:EquipmentAndSportTypeDiscoveryManager.kt$EquipmentAndSportTypeDiscoveryManager.Companion$0.5</ID>
     <ID>MagicNumber:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$4</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$10</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$100</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$110</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$120</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$20</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$200</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$30</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$40</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$45</ID>
-    <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$50</ID>
-    <ID>MagicNumber:EquipmentTabsScreen.kt$3</ID>
-    <ID>MagicNumber:EquipmentTabsScreen.kt$4</ID>
     <ID>MagicNumber:ExportStatusRepository.kt$ExportStatusRepository$5000</ID>
     <ID>MagicNumber:ExportTabContent.kt$0.8f</ID>
     <ID>MagicNumber:ExtendedRtsAltitudeSlopeSmoother.kt$RawAltitudeSample$0.3</ID>
@@ -2246,33 +2200,6 @@
     <ID>MagicNumber:SpatialRegionEngine.kt$SpatialRegionEngine$90.0</ID>
     <ID>MagicNumber:SplitPaneDivider.kt$SplitPaneMath$0.05f</ID>
     <ID>MagicNumber:SplitPaneDivider.kt$SplitPaneMath$0.95f</ID>
-    <ID>MagicNumber:SportingJourneyCalculator.kt$SportingJourneyCalculator$100</ID>
-    <ID>MagicNumber:SportingJourneyCalculator.kt$SportingJourneyCalculator$100.0</ID>
-    <ID>MagicNumber:SportingJourneyCalculator.kt$SportingJourneyCalculator$1000.0</ID>
-    <ID>MagicNumber:SportingJourneyCalculator.kt$SportingJourneyCalculator$24.0</ID>
-    <ID>MagicNumber:SportingJourneyCalculator.kt$SportingJourneyCalculator$3600.0</ID>
-    <ID>MagicNumber:SportingJourneyCalculator.kt$SportingJourneyCalculator$3_600_000.0</ID>
-    <ID>MagicNumber:SportingJourneyCalculator.kt$SportingJourneyCalculator$60.0</ID>
-    <ID>MagicNumber:SportingJourneyComponents.kt$100</ID>
-    <ID>MagicNumber:SportingJourneyComponents.kt$1000.0</ID>
-    <ID>MagicNumber:SportingJourneyComponents.kt$24</ID>
-    <ID>MagicNumber:SportingJourneyComponents.kt$3</ID>
-    <ID>MagicNumber:SportingJourneyComponents.kt$4</ID>
-    <ID>MagicNumber:SportingJourneyComponents.kt$5</ID>
-    <ID>MagicNumber:SportingJourneyComponents.kt$6</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$10</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$100.0</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$1000.0</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$1990</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$1_000_000L</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$20_037.5</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$216_000.0</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$3600.0</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$365</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$5</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$60.0</ID>
-    <ID>MagicNumber:SportingJourneyRepository.kt$SportingJourneyRepository$8848</ID>
-    <ID>MagicNumber:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$1000.0</ID>
     <ID>MagicNumber:StartLocationFilterSection.kt$5</ID>
     <ID>MagicNumber:StatsPeriodHelper.kt$StatsPeriodHelper$1000</ID>
     <ID>MagicNumber:StatsPeriodHelper.kt$StatsPeriodHelper$23</ID>
@@ -2411,22 +2338,6 @@
     <ID>MagicNumber:WPrimeBatteryMath.kt$WPrimeBatteryMath$80</ID>
     <ID>MagicNumber:WheelCircumferenceCalibrator.kt$WheelCircumferenceCalibrator$1000.0</ID>
     <ID>MagicNumber:WheelCircumferenceCalibrator.kt$WheelCircumferenceCalibrator$5.0</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$10</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$1000L</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$20</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2000L</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2050</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2091</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2098</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2102</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2103</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2105</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$2150</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$3</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$3000L</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$4</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$5</ID>
-    <ID>MagicNumber:WheelCircumferenceHistoryChart.kt$6</ID>
     <ID>MagicNumber:WheelCircumferenceSection.kt$1000.0</ID>
     <ID>MagicNumber:WheelCircumferenceSection.kt$1000L</ID>
     <ID>MagicNumber:WheelCircumferenceSection.kt$2000L</ID>
@@ -3053,7 +2964,6 @@
     <ID>MaxLineLength:BackupTabContent.kt$imageVector = if (isTargetSuccess) Icons.Default.CheckCircle else Icons.Default.Cancel</ID>
     <ID>MaxLineLength:BackupTabContent.kt$tint = if (isTargetSuccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error</ID>
     <ID>MaxLineLength:BarometricAltitudeFilter.kt$BarometricAltitudeFilter$var</ID>
-    <ID>MaxLineLength:BikeTypeSelector.kt$val currentLabel = bikeTypes.find { it.first == selectedType }?.second ?: stringResource(R.string.equipment_select_bike_type)</ID>
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for active live segment tracking peek framing live delta and target metrics without prematurely revealing elevation chart. */</ID>
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for climb detail peeks framing ClimbHeader and full 3-row ClimbDetails without cut-offs (REQ-UI-2794, ATT-9553). */</ID>
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for route detail peeks with an active description string, ensuring complete visibility of description text above navigation bars. */</ID>
@@ -3172,10 +3082,6 @@
     <ID>MaxLineLength:EditDeviceDialog.kt$if</ID>
     <ID>MaxLineLength:EditDeviceViewModel.kt$EditDeviceViewModel$*</ID>
     <ID>MaxLineLength:EditDeviceViewModel.kt$EditDeviceViewModel$// Persisted &amp; draft-staged Post-Workout ERTS smoothing preference for Fused sensors (REQ-FIL-017.5, REQ-UI-2799.2, ATT-8113)</ID>
-    <ID>MaxLineLength:EditEquipmentDialog.kt$DeviceDataRepository.isBikeSensor(sensor.deviceType) || DeviceDataRepository.isSharedSensor(sensor.deviceType)</ID>
-    <ID>MaxLineLength:EditEquipmentDialog.kt$DeviceDataRepository.isRunSensor(sensor.deviceType) || DeviceDataRepository.isSharedSensor(sensor.deviceType)</ID>
-    <ID>MaxLineLength:EditEquipmentDialog.kt$it.key != targetSensorId &amp;&amp; it.key != conflictingId &amp;&amp; it.key in nextSelected &amp;&amp; it.value == opposite</ID>
-    <ID>MaxLineLength:EditEquipmentDialog.kt$val</ID>
     <ID>MaxLineLength:EditSensorFieldDialog.kt$*</ID>
     <ID>MaxLineLength:EditSensorFieldDialog.kt$* Discrete duration options for sparkline time horizon selection in the edit dialog (REQ-TRK-059.3, ATT-1294, ATT-6690).</ID>
     <ID>MaxLineLength:EditSensorFieldDialog.kt$categoryTitle != null &amp;&amp; subCategoryTitle != null -&gt; "${stringResource(R.string.sensor)} • $categoryTitle • $subCategoryTitle"</ID>
@@ -3243,19 +3149,6 @@
     <ID>MaxLineLength:EquipmentRepository.kt$EquipmentRepository$open</ID>
     <ID>MaxLineLength:EquipmentRepository.kt$EquipmentRepository$val</ID>
     <ID>MaxLineLength:EquipmentRepository.kt$EquipmentRepository$val assignedPosition = equipmentDbHelper.getWheelPosition(equipmentId, deviceId) ?: WheelPosition.UNSPECIFIED</ID>
-    <ID>MaxLineLength:EquipmentSensorMatrixScreen.kt$emptyEquipmentMessage: String = stringResource(if (isBike) R.string.equipment_no_bikes else R.string.equipment_no_shoes)</ID>
-    <ID>MaxLineLength:EquipmentSensorMatrixScreen.kt$emptySensorsMessage: String = stringResource(if (isBike) R.string.equipment_matrix_no_bike_sensors else R.string.equipment_matrix_no_shoe_sensors)</ID>
-    <ID>MaxLineLength:EquipmentSensorMatrixScreen.kt$onSetWheelPosition: (equipmentId: Long, sensorId: Long, position: WheelPosition, isLinked: Boolean) -&gt; Unit = { eqId, sId, _, isLinked -&gt; onToggleLink(eqId, sId, isLinked) }</ID>
-    <ID>MaxLineLength:EquipmentSensorMatrixScreen.kt$val isWheelSensor = isBike &amp;&amp; (sensor.deviceType == DeviceType.BIKE_SPEED || sensor.deviceType == DeviceType.BIKE_SPEED_AND_CADENCE)</ID>
-    <ID>MaxLineLength:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$* Legacy comparator overload for [com.atrainingtracker.banalservice.database.DevicesDatabaseManager.SimpleSensorInfo].</ID>
-    <ID>MaxLineLength:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$fun</ID>
-    <ID>MaxLineLength:EquipmentTabsScreen.kt$iconRes = if (emptyMessage == stringResource(R.string.equipment_no_bikes)) R.drawable.ic_equipment_bike else R.drawable.ic_equipment_shoe</ID>
-    <ID>MaxLineLength:EquipmentTabsScreen.kt$style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge</ID>
-    <ID>MaxLineLength:EquipmentTabsScreen.kt$val appBarMaxHeightPx = with(density) { (statusBarHeight + LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT).roundToPx() }</ID>
-    <ID>MaxLineLength:EquipmentTabsScreen.kt$val isStravaIdentical = !item.stravaName.isNullOrBlank() &amp;&amp; item.stravaName.trim().equals(item.name.trim(), ignoreCase = true)</ID>
-    <ID>MaxLineLength:EquipmentTabsScreen.kt$vertical = if (isCompact) EquipmentLayoutConstants.COMPACT_INNER_VERTICAL_PADDING else EquipmentLayoutConstants.STANDARD_INNER_VERTICAL_PADDING</ID>
-    <ID>MaxLineLength:EquipmentViewModel.kt$EquipmentViewModel$DeviceDataRepository.isBikeSensor(it.deviceType) || DeviceDataRepository.isSharedSensor(it.deviceType)</ID>
-    <ID>MaxLineLength:EquipmentViewModel.kt$EquipmentViewModel$DeviceDataRepository.isRunSensor(it.deviceType) || DeviceDataRepository.isSharedSensor(it.deviceType)</ID>
     <ID>MaxLineLength:ErtsPostWorkoutRecomputer.kt$ErtsPostWorkoutRecomputer$"Compensated sustained barometric reset step of ${"%.2f".format(Locale.US, stepOffset)} m "</ID>
     <ID>MaxLineLength:ErtsPostWorkoutRecomputer.kt$ErtsPostWorkoutRecomputer$"ERTS smoothed output failed sanity check for workout $workoutId; aborting recomputation and preserving live data"</ID>
     <ID>MaxLineLength:ErtsPostWorkoutRecomputer.kt$ErtsPostWorkoutRecomputer$"Sanity check failed: Smoothed distance ($cumulativeDist m) collapsed &lt; ${MIN_DISTANCE_DIVERGENCE_FACTOR}x of raw estimate ($rawRefDist m)"</ID>
@@ -4127,36 +4020,6 @@
     <ID>MaxLineLength:SportTypesRepository.kt$SportTypesRepository$fun</ID>
     <ID>MaxLineLength:SportTypesTabsScreen.kt$val appBarMaxHeightPx = with(density) { (statusBarHeight + LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT).roundToPx() }</ID>
     <ID>MaxLineLength:SportTypesTabsScreen.kt$val scrollbarTopPadding = with(density) { (appBarMaxHeightPx.toFloat() + connection.appBarOffset).toDp() }</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$* Section displaying the Achievement Room with auto-unlocked trophies and uniform 4-column grid (REQ-SPT-003, REQ-SPT-005, Pillar 4).</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$color = if (badge.isUnlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$color = if (badge.isUnlocked) TTColor.VaultAmber else MaterialTheme.colorScheme.outline</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$if (isSelected) TTColor.VaultCardBackground else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$text = stringResource(R.string.sporting_journey_achievements_count, unlockedCount, achievements.size)</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$text = stringResource(R.string.sporting_journey_share_title).uppercase(LocalConfiguration.current.locales[0])</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$tint = if (badge.isUnlocked) TTColor.VaultAmber else MaterialTheme.colorScheme.outline</ID>
-    <ID>MaxLineLength:SportingJourneyComponents.kt$title = "${String.format(LocalConfiguration.current.locales[0], "%,.0f", totals.totalActiveHours)} h"</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$longestWorkoutKm = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)) / 1000.0</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$safeGetString(R.string.sporting_journey_badge_cranks_story_text, "Turned the pedals over 1 million times.")</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$safeGetString(R.string.sporting_journey_badge_legend_story_text, ritualCount, fallback = "Conquered %d signature loops.")</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$safeGetString(R.string.sporting_journey_badge_pioneer_story_text, daysSinceFirst, fallback = "Training with aTrainingTracker for %d days.")</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$subtitle = "$ym ($cnt ${safeGetString(R.string.sporting_journey_hero_workouts_label, "workouts").lowercase()})"</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$title = safeGetString(R.string.sporting_journey_milestone_active_month_title, "Most Active Month")</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$title = safeGetString(R.string.sporting_journey_milestone_climb_title, "Highest Single Climb")</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$title = safeGetString(R.string.sporting_journey_milestone_first_title, "First Recorded Workout")</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$title = safeGetString(R.string.sporting_journey_milestone_longest_title, "Longest Single Workout")</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$val distKm = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)) / 1000.0</ID>
-    <ID>MaxLineLength:SportingJourneyRepository.kt$SportingJourneyRepository$whereClausesJoined.add("CAST(strftime('%Y', w.${WorkoutSummaries.TIME_START}, 'localtime') AS INTEGER) = ?")</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$append(getStringSafe(context, locale, R.string.sporting_journey_share_heartbeats, "Training Heartbeats: %1\$s", hrStr)).append("\n")</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$append(getStringSafe(context, locale, R.string.sporting_journey_share_mechanical_work, "Mechanical Output: %1\$s kWh (%2\$s e-bike range)", kwhStr, ebikeRangeStr)).append("\n")</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$append(getStringSafe(context, locale, R.string.sporting_journey_share_pedal_revs, "Pedal Revolutions: %1\$s", cranksStr)).append("\n")</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$private</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$val activeLine = getStringSafe(context, locale, R.string.sporting_journey_share_active_time, "Active Motion: %1\$s h (%2\$s days nonstop)", hoursStr, daysStr)</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$val distLine = getStringSafe(context, locale, R.string.sporting_journey_share_distance, "Distance: %1\$s (%2\$s%% of Equator)", distStr, eqPctStr)</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$val elevLine = getStringSafe(context, locale, R.string.sporting_journey_share_elevation, "Vertical Ascent: %1\$s (%2\$s× Mt. Everest)", elevStr, everestStr)</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$val footerText = getStringSafe(context, locale, R.string.sporting_journey_share_footer, "Recorded 100% offline with aTrainingTracker (2012–2026)")</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$val headerText = getStringSafe(context, locale, R.string.sporting_journey_share_passport_header, "aTrainingTracker • Official Athlete Passport")</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$val tierHorizonText = getStringSafe(context, locale, R.string.sporting_journey_share_tier_horizon, "Tier: %1\$s | Horizon: %2\$s", tierTitle, data.horizon.label)</ID>
-    <ID>MaxLineLength:SportingJourneyShareHelper.kt$SportingJourneyShareHelper$val trophiesLine = getStringSafe(context, locale, R.string.sporting_journey_share_trophies, "Secret Trophies: %1\$d / %2\$d Unlocked", unlockedCount, data.achievements.size)</ID>
     <ID>MaxLineLength:SportingJourneySheet.kt$iconTint = if (supporterEmblemRes != null) androidx.compose.ui.graphics.Color.Unspecified else TTColor.VaultAmber</ID>
     <ID>MaxLineLength:StatsSummaryBlock.kt$Column</ID>
     <ID>MaxLineLength:StatsSummaryBlock.kt$text = "${stats.secondaryTitle} (${pluralStringResource(R.plurals.workout_periods__workouts, stats.totalWorkouts, stats.totalWorkouts)})"</ID>
@@ -4573,9 +4436,7 @@
     <ID>MaxLineLength:VehicleDrivingAlertManager.kt$VehicleDrivingAlertManager.Companion$if (notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT) != null) return</ID>
     <ID>MaxLineLength:WPrimeBatteryMath.kt$WPrimeBatteryMath$*</ID>
     <ID>MaxLineLength:WPrimeBatteryState.kt$WPrimeBatteryState$*</ID>
-    <ID>MaxLineLength:WheelCircumferenceHistoryChart.kt$*</ID>
     <ID>MaxLineLength:WheelCircumferenceRecord.kt$WheelCircumferenceRecord$* Domain record representing a historical wheel circumference calibration point (REQ-SEN-030.3, TST-SEN-030.3, ATT-7753).</ID>
-    <ID>MaxLineLength:WheelPositionSelectionDialog.kt$* Selection dialog for configuring wheel sensor mounting position (Front, Rear) (REQ-SEN-029, REQ-SEN-031, REQ-SEN-032).</ID>
     <ID>MaxLineLength:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$BSportType.BIKE -&gt; context.getString(R.string.workout_name_ride_from_with_distance, fallbackName, formattedDistance)</ID>
     <ID>MaxLineLength:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$BSportType.BIKE -&gt; context.getString(R.string.workout_name_ride_from_with_distance, startName, formattedDistance)</ID>
     <ID>MaxLineLength:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$BSportType.RUN -&gt; context.getString(R.string.workout_name_run_from_with_distance, fallbackName, formattedDistance)</ID>
@@ -5064,7 +4925,6 @@
     <ID>NestedBlockDepth:DatabaseConnectionManager.kt$DatabaseConnectionManager$@JvmStatic fun quiesceAllDatabases(context: Context, closeConnections: Boolean = true)</ID>
     <ID>NestedBlockDepth:DateTimeUtils.kt$DateTimeUtils$@JvmStatic fun resolveDateRangePattern(locale: Locale = Locale.getDefault()): String</ID>
     <ID>NestedBlockDepth:DeviceFilterCriteria.kt$DeviceFilterCriteria.Companion$fun fromJson(jsonStr: String?): DeviceFilterCriteria</ID>
-    <ID>NestedBlockDepth:EditEquipmentDialog.kt$internal fun applyDraftWheelPositionSelection( targetSensorId: Long, targetPosition: WheelPosition, selectedSensorIds: Set&lt;Long&gt;, draftWheelPositions: Map&lt;Long, WheelPosition&gt; ): Pair&lt;Set&lt;Long&gt;, Map&lt;Long, WheelPosition&gt;&gt;</ID>
     <ID>NestedBlockDepth:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$private fun groupDuplicates(rows: List&lt;EquipmentRow&gt;): List&lt;List&lt;EquipmentRow&gt;&gt;</ID>
     <ID>NestedBlockDepth:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$private fun migrateEquipmentLinks(db: SQLiteDatabase, canonicalId: Long, duplicateId: Long)</ID>
     <ID>NestedBlockDepth:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$private fun migrateSportTypeLinks(db: SQLiteDatabase, canonicalId: Long, duplicateId: Long)</ID>
@@ -5181,7 +5041,6 @@
     <ID>NestedBlockDepth:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun readPersistedMergedTrackAndStreams(baseFileName: String): PersistedMergedStreams</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun recomputeMergedSummaries( target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, persistedStreams: PersistedMergedStreams, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, apex: LatLng?, maxDisp: Double? ): String?</ID>
     <ID>NestedBlockDepth:ZoneCalculatorDialog.kt$ZoneCalculatorStateHolder$private fun recalculate()</ID>
-    <ID>NewLineAtEndOfFile:BikeTypeSelector.kt$com.atrainingtracker.trainingtracker.ui.equipment.BikeTypeSelector.kt</ID>
     <ID>NewLineAtEndOfFile:CollapsingAppBarNestedScrollConnection.kt$com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection.kt</ID>
     <ID>NewLineAtEndOfFile:ControlTrackingButton.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingButton.kt</ID>
     <ID>NewLineAtEndOfFile:DeletionProgress.kt$com.atrainingtracker.trainingtracker.ui.aftermath.DeletionProgress.kt</ID>
@@ -5196,7 +5055,6 @@
     <ID>NewLineAtEndOfFile:EquipmentData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentData.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentDataProvider.kt$com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentDataProvider.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentRepository.kt$com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:EquipmentTabsScreen.kt$com.atrainingtracker.trainingtracker.ui.equipment.EquipmentTabsScreen.kt</ID>
     <ID>NewLineAtEndOfFile:ExportInfo.kt$com.atrainingtracker.trainingtracker.exporter.ExportInfo.kt</ID>
     <ID>NewLineAtEndOfFile:ExportNotificationManager.kt$com.atrainingtracker.trainingtracker.ui.components.export.ExportNotificationManager.kt</ID>
     <ID>NewLineAtEndOfFile:ExportStatusDataProvider.kt$com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusDataProvider.kt</ID>
@@ -5750,7 +5608,6 @@
     <ID>SwallowedException:DeviceManagerDiscoveryTest.kt$DeviceManagerDiscoveryTest$e: Exception</ID>
     <ID>SwallowedException:DeviceManagerLocationInitTest.kt$DeviceManagerLocationInitTest.Companion$e: Exception</ID>
     <ID>SwallowedException:DeviceStatusRow.kt$e: Exception</ID>
-    <ID>SwallowedException:EquipmentViewModel.kt$EquipmentViewModel$e: Throwable</ID>
     <ID>SwallowedException:ExportWorker.kt$ExportWorker$e: JSONException</ID>
     <ID>SwallowedException:FilterInitializationAndBoundsTest.kt$FilterInitializationAndBoundsTest$t: Throwable</ID>
     <ID>SwallowedException:FirstJubileeCelebrationDialog.kt$FirstJubileeActionHelper$e: Exception</ID>
@@ -5855,7 +5712,6 @@
     <ID>TooGenericExceptionCaught:EnumUtils.kt$EnumUtils$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$e: Exception</ID>
     <ID>TooGenericExceptionCaught:EquipmentRepository.kt$EquipmentRepository.Companion$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:EquipmentViewModel.kt$EquipmentViewModel$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:ErtsPostWorkoutRecomputer.kt$ErtsPostWorkoutRecomputer$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:ExportWorker.kt$ExportWorker$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:FirstJubileeCelebrationDialog.kt$FirstJubileeActionHelper$e: Exception</ID>
@@ -6030,8 +5886,6 @@
     <ID>UnusedParameter:RadarSpatialAudioMath.kt$RadarSpatialAudioMath$trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND</ID>
     <ID>UnusedParameter:RrArtifactFilter.kt$RrArtifactFilter$prevRR: Double? = null</ID>
     <ID>UnusedParameter:SensorDiagnosticShareSheet.kt$fileBaseName: String</ID>
-    <ID>UnusedParameter:SportingJourneyComponents.kt$data: SportingJourneyData</ID>
-    <ID>UnusedParameter:SportingJourneyComponents.kt$tier: SupporterTier</ID>
     <ID>UnusedParameter:SportingJourneySheet.kt$modifier: Modifier = Modifier</ID>
     <ID>UnusedParameter:StravaDataPurgeManager.kt$StravaDataPurgeManager$context: Context</ID>
     <ID>UnusedParameter:SwimWorkoutAdjustCard.kt$workoutId: Long</ID>
@@ -6056,7 +5910,6 @@
     <ID>UnusedPrivateMember:ExportStatusRepository.kt$ExportStatusRepository$private fun getRunningLine(runningJobs: Set&lt;FileFormat&gt;, pluralsId: Int): String</ID>
     <ID>UnusedPrivateMember:ImportEngine.kt$ImportEngine$private fun disambiguateBaseName( summariesDb: SQLiteDatabase, samplesDb: SQLiteDatabase, originalBaseName: String, timeStart: String? ): String</ID>
     <ID>UnusedPrivateMember:WorkoutSummary.kt$@Composable private fun WorkoutMediaSection( workoutData: WorkoutData, onMapClick: () -&gt; Unit )</ID>
-    <ID>UnusedPrivateProperty:EquipmentTabsScreen.kt$val allSensors by viewModel.allRemoteSensors.collectAsState()</ID>
     <ID>UnusedPrivateProperty:ExportWorker.kt$ExportWorker.Companion$private val DEBUG = TrainingApplication.getDebug(true)</ID>
     <ID>UnusedPrivateProperty:LapButton.kt$val alpha = if (isTracking) 1.0f else 0.5f</ID>
     <ID>UnusedPrivateProperty:RoutesDatabaseManager.kt$RoutesDatabaseManager.RoutesDbHelper.Companion$private val DEBUG = TrainingApplication.getDebug(true)</ID>
@@ -6141,19 +5994,12 @@
     <ID>WildcardImport:EditDeviceDialog.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:EditDeviceDialog.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:EditDeviceDialog.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:EditEquipmentDialog.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:EditEquipmentDialog.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:EditEquipmentDialog.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:EditSensorFieldDialog.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:EditSensorFieldDialog.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:EditSensorFieldDialog.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:EditSensorFieldViewModel.kt$import kotlinx.coroutines.flow.*</ID>
     <ID>WildcardImport:EditWorkoutViewModel.kt$import androidx.lifecycle.*</ID>
     <ID>WildcardImport:EmptyStatePlaceholder.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:EquipmentSensorMatrixScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:EquipmentSensorMatrixScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:EquipmentTabsScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:EquipmentTabsScreen.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:ExportStatusGroup.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:ExportStatusGroup.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:ExportStatusGroup.kt$import androidx.compose.runtime.*</ID>

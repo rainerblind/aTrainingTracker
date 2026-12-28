@@ -46,7 +46,7 @@ import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModel
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingHeroTotals
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingHorizon
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneyData
-import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneyRepository
+import com.atrainingtracker.trainingtracker.repositories.SportingJourneyRepository
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneyViewModel
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingSportFilter
 import io.mockk.coEvery

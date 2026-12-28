@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutStatsSummary
 import io.mockk.*
@@ -108,6 +109,7 @@ class EquipmentViewModelMatrixTest {
     }
 
     @Test
+    @Tst("TST-UI-215", "TST-SEN-035.3")
     fun testAllRemoteSensors_initializationAndEmission() {
         val sensors = listOf(
             SimpleSensorInfo(10L, "Garmin HRM-Dual"),
@@ -129,6 +131,7 @@ class EquipmentViewModelMatrixTest {
     }
 
     @Test
+    @Tst("TST-UI-215", "TST-SEN-035.3")
     fun testSportPartitionedSensors_emitsFilteredSensors() {
         val sensors = listOf(
             SimpleSensorInfo(10L, "Garmin HRM-Dual", com.atrainingtracker.banalservice.devices.DeviceType.HRM),
@@ -152,6 +155,7 @@ class EquipmentViewModelMatrixTest {
     }
 
     @Test
+    @Tst("TST-UI-215", "TST-SEN-035.3")
     fun testSetSensorLink_invokesDbHelperAndReloadsEquipment() {
         val bike = EquipmentDbHelper.EquipmentData(
             1L, "Trek Emonda", BSportType.BIKE, 3, null, null, false
@@ -190,6 +194,7 @@ class EquipmentViewModelMatrixTest {
 
     // REQ-SEN-035.3 / TST-SEN-035.3: addEquipment & updateEquipment dispatch wheel-position overloads when populated
     @Test
+    @Tst("TST-UI-215", "TST-SEN-035.3")
     fun testAddAndUpdateEquipment_dispatchesWheelPositionOverloadsWhenPopulated_TST_SEN_035_3() {
         every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
         every { mockDeviceRepo.allRemoteSensors } returns emptyList()

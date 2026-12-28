@@ -73,17 +73,10 @@ import androidx.core.os.ConfigurationCompat
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
-import com.atrainingtracker.trainingtracker.ui.common.DateTimeUtils
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 private const val CARD_CORNER_RADIUS_DP = 12
 private const val INNER_CORNER_RADIUS_DP = 8
@@ -110,19 +103,6 @@ private const val AXIS_LABEL_LINE_HEIGHT_SP = 14
 private const val CARD_BG_ALPHA = 0.5f
 private const val EMPTY_BG_ALPHA = 0.6f
 private const val GRID_LINE_ALPHA = 0.4f
-private const val CENTER_X_FRACTION = 0.5f
-private const val START_X_FRACTION = 0.0f
-private const val END_X_FRACTION = 1.0f
-private const val MIN_Y_INTERVALS = 2
-private const val MAX_Y_INTERVALS = 3
-private const val SINGLE_VALUE_Y_PAD_MM = 10
-private const val MIN_Y_PAD_MM = 2
-private const val Y_PAD_FRACTION = 0.08f
-private const val DEFAULT_MIN_CIRCUMFERENCE_MM = 2050
-private const val DEFAULT_MAX_CIRCUMFERENCE_MM = 2150
-private const val FALLBACK_Y_STEP_UNIT_MM = 500
-private const val MULTI_YEAR_SPAN_DAYS = 365L
-private const val MULTI_YEAR_DATE_PATTERN = "MMM yy"
 private const val PREVIEW_DAY_MS = 86_400_000L
 private const val PREVIEW_BASE_TS_MS = 1_762_000_000_000L
 private const val PREVIEW_FRONT_MM_1 = 2138
@@ -135,36 +115,10 @@ private const val PREVIEW_DAY_10 = 10L
 private const val PREVIEW_DAY_15 = 15L
 private const val PREVIEW_DAY_20 = 20L
 private const val PREVIEW_DAY_30 = 30L
-private val NICE_Y_STEPS_MM = intArrayOf(5, 10, 20, 25, 50, 100, 200, 250, 500)
-
-internal data class WheelChartYAxisTick(
-    val valueMm: Int,
-    val label: String
-)
-
-internal data class WheelChartYAxisSpec(
-    val minMm: Int,
-    val maxMm: Int,
-    val ticksAscending: List<WheelChartYAxisTick>
-) {
-    val ticksDescending: List<WheelChartYAxisTick>
-        get() = ticksAscending.asReversed()
-}
-
-internal data class WheelChartXAxisTick(
-    val fraction: Float,
-    val label: String
-)
-
-internal data class WheelChartPlotData(
-    val frontRecords: List<WheelCircumferenceRecord>,
-    val rearRecords: List<WheelCircumferenceRecord>,
-    val unspecifiedRecords: List<WheelCircumferenceRecord>,
-    val minTimestampMs: Long,
-    val maxTimestampMs: Long,
-    val yAxisSpec: WheelChartYAxisSpec,
-    val xAxisTicks: List<WheelChartXAxisTick>
-)
+private const val PREVIEW_ID_3 = 3L
+private const val PREVIEW_ID_4 = 4L
+private const val PREVIEW_ID_5 = 5L
+private const val PREVIEW_ID_6 = 6L
 
 private data class ChartPlotBounds(
     val left: Float,
@@ -176,159 +130,13 @@ private data class ChartPlotBounds(
     val height: Float get() = (bottom - top).coerceAtLeast(1f)
 }
 
-internal fun mapTimestampToXFraction(
-    timestampMs: Long,
-    minTimestampMs: Long,
-    maxTimestampMs: Long
-): Float {
-    val spanMs = maxTimestampMs - minTimestampMs
-    return if (spanMs <= 0L) {
-        CENTER_X_FRACTION
-    } else {
-        ((timestampMs - minTimestampMs).toDouble() / spanMs.toDouble())
-            .toFloat()
-            .coerceIn(START_X_FRACTION, END_X_FRACTION)
-    }
-}
-
-internal fun mapCircumferenceToYFraction(
-    circumferenceMm: Int,
-    minMm: Int,
-    maxMm: Int
-): Float {
-    val spanMm = maxMm - minMm
-    return if (spanMm <= 0) {
-        CENTER_X_FRACTION
-    } else {
-        ((circumferenceMm - minMm).toFloat() / spanMm.toFloat())
-            .coerceIn(START_X_FRACTION, END_X_FRACTION)
-    }
-}
-
-internal fun computeWheelChartYAxisSpec(
-    circumferencesMm: List<Int>,
-    unitMm: String = "mm"
-): WheelChartYAxisSpec {
-    val dataMin = circumferencesMm.minOrNull() ?: DEFAULT_MIN_CIRCUMFERENCE_MM
-    val dataMax = circumferencesMm.maxOrNull() ?: DEFAULT_MAX_CIRCUMFERENCE_MM
-    val dataSpan = (dataMax - dataMin).coerceAtLeast(0)
-    val paddedMin: Int
-    val paddedMax: Int
-    if (dataSpan == 0) {
-        paddedMin = dataMin - SINGLE_VALUE_Y_PAD_MM
-        paddedMax = dataMax + SINGLE_VALUE_Y_PAD_MM
-    } else {
-        val padMm = max(MIN_Y_PAD_MM, (dataSpan * Y_PAD_FRACTION).roundToInt())
-        paddedMin = dataMin - padMm
-        paddedMax = dataMax + padMm
-    }
-
-    val (minTick, maxTick, step) = resolveNiceYBounds(paddedMin, paddedMax)
-    val ticks = mutableListOf<WheelChartYAxisTick>()
-    var current = minTick
-    while (current <= maxTick) {
-        ticks.add(WheelChartYAxisTick(valueMm = current, label = "$current $unitMm"))
-        current += step
-    }
-    return WheelChartYAxisSpec(minMm = minTick, maxMm = maxTick, ticksAscending = ticks)
-}
-
-private fun resolveNiceYBounds(paddedMin: Int, paddedMax: Int): Triple<Int, Int, Int> {
-    for (candidateStep in NICE_Y_STEPS_MM) {
-        val low = floorToStep(paddedMin, candidateStep)
-        val high = ceilToStep(paddedMax, candidateStep)
-        val intervals = (high - low) / candidateStep
-        if (intervals in MIN_Y_INTERVALS..MAX_Y_INTERVALS) {
-            return Triple(low, high, candidateStep)
-        }
-    }
-    val rawSpan = (paddedMax - paddedMin).coerceAtLeast(1)
-    val fallbackStep = max(
-        FALLBACK_Y_STEP_UNIT_MM,
-        ceilDiv(rawSpan, MAX_Y_INTERVALS * FALLBACK_Y_STEP_UNIT_MM) * FALLBACK_Y_STEP_UNIT_MM
-    )
-    val low = floorToStep(paddedMin, fallbackStep)
-    val high = max(ceilToStep(paddedMax, fallbackStep), low + MIN_Y_INTERVALS * fallbackStep)
-    return Triple(low, high, fallbackStep)
-}
-
-private fun floorToStep(value: Int, step: Int): Int = Math.floorDiv(value, step) * step
-
-private fun ceilToStep(value: Int, step: Int): Int =
-    (Math.floorDiv(value + step - 1, step)) * step
-
-private fun ceilDiv(numerator: Int, denominator: Int): Int =
-    (numerator + denominator - 1) / denominator
-
-internal fun computeWheelChartXAxisTicks(
-    minTimestampMs: Long,
-    maxTimestampMs: Long,
-    locale: Locale = Locale.getDefault(),
-    zoneId: ZoneId = ZoneId.systemDefault()
-): List<WheelChartXAxisTick> {
-    val startDate = Instant.ofEpochMilli(minTimestampMs).atZone(zoneId).toLocalDate()
-    val endDate = Instant.ofEpochMilli(maxTimestampMs).atZone(zoneId).toLocalDate()
-    val spanDays = ChronoUnit.DAYS.between(startDate, endDate).coerceAtLeast(0L)
-    val pattern = if (spanDays >= MULTI_YEAR_SPAN_DAYS) {
-        MULTI_YEAR_DATE_PATTERN
-    } else {
-        DateTimeUtils.resolveDateRangePattern(locale)
-    }
-    val formatter = DateTimeFormatter.ofPattern(pattern, locale)
-    val startLabel = startDate.format(formatter)
-    val endLabel = endDate.format(formatter)
-    return if (minTimestampMs >= maxTimestampMs || startDate == endDate || startLabel == endLabel) {
-        listOf(WheelChartXAxisTick(CENTER_X_FRACTION, startLabel))
-    } else {
-        val midTimestampMs = minTimestampMs + (maxTimestampMs - minTimestampMs) / 2L
-        val midLabel = Instant.ofEpochMilli(midTimestampMs).atZone(zoneId).toLocalDate().format(formatter)
-        buildList {
-            add(WheelChartXAxisTick(START_X_FRACTION, startLabel))
-            if (midLabel != startLabel && midLabel != endLabel) {
-                add(WheelChartXAxisTick(CENTER_X_FRACTION, midLabel))
-            }
-            add(WheelChartXAxisTick(END_X_FRACTION, endLabel))
-        }
-    }
-}
-
-internal fun buildWheelChartPlotData(
-    historyRecords: List<WheelCircumferenceRecord>,
-    locale: Locale = Locale.getDefault(),
-    zoneId: ZoneId = ZoneId.systemDefault(),
-    unitMm: String = "mm"
-): WheelChartPlotData {
-    val frontRecords = historyRecords
-        .filter { it.wheelPosition == WheelPosition.FRONT }
-        .sortedBy { it.timestampMs }
-    val rearRecords = historyRecords
-        .filter { it.wheelPosition == WheelPosition.REAR }
-        .sortedBy { it.timestampMs }
-    val unspecifiedRecords = historyRecords
-        .filter { it.wheelPosition == WheelPosition.UNSPECIFIED }
-        .sortedBy { it.timestampMs }
-    val minTimestampMs = historyRecords.minOf { it.timestampMs }
-    val maxTimestampMs = historyRecords.maxOf { it.timestampMs }
-    val yAxisSpec = computeWheelChartYAxisSpec(historyRecords.map { it.circumferenceMm }, unitMm = unitMm)
-    val xAxisTicks = computeWheelChartXAxisTicks(minTimestampMs, maxTimestampMs, locale, zoneId)
-    return WheelChartPlotData(
-        frontRecords = frontRecords,
-        rearRecords = rearRecords,
-        unspecifiedRecords = unspecifiedRecords,
-        minTimestampMs = minTimestampMs,
-        maxTimestampMs = maxTimestampMs,
-        yAxisSpec = yAxisSpec,
-        xAxisTicks = xAxisTicks
-    )
-}
-
 /**
  * Historical time-series chart rendering Front, Rear, and optional Unspecified wheel circumferences
  * over a shared chronological X-axis with `mm` Y-axis labels and localized date X-axis ticks
- * (`REQ-SEN-030.4`, `REQ-SEN-033.3`, `REQ-SEN-038.4`, `ATT-7753`, `ATT-8422`, `ATT-9951`, `ATT-10036`).
+ * (`REQ-SEN-030.4`, `REQ-SEN-033.3`, `REQ-SEN-038.4`, `REQ-UI-2827.2`).
  *
- * Includes baseline pump reset action ("Reifen gerade aufgepumpt (Baseline setzen)") and
- * zero-clipping rendering across Light, Dark, AMOLED, and `360 dp` stress-locale viewports (`Rule 8.5`).
+ * Includes baseline pump reset action with confirmation dialog (`§1.4`) and zero-clipping
+ * rendering across Light, Dark, AMOLED, and `360 dp` stress-locale viewports (`Rule 8.5`).
  */
 @Composable
 fun WheelCircumferenceHistoryChart(
@@ -337,7 +145,9 @@ fun WheelCircumferenceHistoryChart(
     modifier: Modifier = Modifier,
     emptyStateText: String = stringResource(R.string.equipment_tpms_no_history)
 ) {
-    val hasUnspecified = historyRecords.any { it.wheelPosition == WheelPosition.UNSPECIFIED }
+    val hasUnspecified = remember(historyRecords) {
+        historyRecords.any { it.wheelPosition == WheelPosition.UNSPECIFIED }
+    }
     val chartPalette = TTColor.wheelCircumferenceChartPalette()
     val configuration = LocalConfiguration.current
     val locale = remember(configuration) {
@@ -364,27 +174,36 @@ fun WheelCircumferenceHistoryChart(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-
             Spacer(modifier = Modifier.height(8.dp))
-
             WheelChartLegendRow(chartPalette = chartPalette, showUnspecified = hasUnspecified)
-
             Spacer(modifier = Modifier.height(12.dp))
-
-            if (historyRecords.isEmpty()) {
-                WheelChartEmptyState(emptyStateText = emptyStateText)
-            } else {
-                val unitMm = stringResource(R.string.equipment_unit_mm)
-                val plotData = remember(historyRecords, locale, unitMm) {
-                    buildWheelChartPlotData(historyRecords = historyRecords, locale = locale, unitMm = unitMm)
-                }
-                WheelChartPlotCard(plotData = plotData, chartPalette = chartPalette)
-            }
-
+            WheelChartBodySection(
+                historyRecords = historyRecords,
+                locale = locale,
+                chartPalette = chartPalette,
+                emptyStateText = emptyStateText
+            )
             Spacer(modifier = Modifier.height(16.dp))
-
             WheelChartResetBaselineButton(onResetBaseline = onResetBaseline)
         }
+    }
+}
+
+@Composable
+private fun WheelChartBodySection(
+    historyRecords: List<WheelCircumferenceRecord>,
+    locale: Locale,
+    chartPalette: TTColor.WheelCircumferenceChartPalette,
+    emptyStateText: String
+) {
+    if (historyRecords.isEmpty()) {
+        WheelChartEmptyState(emptyStateText = emptyStateText)
+    } else {
+        val unitMm = stringResource(R.string.equipment_unit_mm)
+        val plotData = remember(historyRecords, locale, unitMm) {
+            buildWheelChartPlotData(historyRecords = historyRecords, locale = locale, unitMm = unitMm)
+        }
+        WheelChartPlotCard(plotData = plotData, chartPalette = chartPalette)
     }
 }
 
@@ -525,25 +344,6 @@ private fun WheelChartYAxisColumn(
     }
 }
 
-internal fun resolveVisibleXAxisTicks(
-    ticks: List<WheelChartXAxisTick>,
-    availableWidthPx: Float,
-    minGapPx: Float,
-    measureLabelWidthPx: (String) -> Float
-): List<WheelChartXAxisTick> {
-    if (ticks.size <= 2) return ticks
-    val startTick = ticks.first()
-    val midTick = ticks[1]
-    val endTick = ticks.last()
-    val startW = measureLabelWidthPx(startTick.label)
-    val midW = measureLabelWidthPx(midTick.label)
-    val endW = measureLabelWidthPx(endTick.label)
-    val midLeft = availableWidthPx * CENTER_X_FRACTION - midW * CENTER_X_FRACTION
-    val midRight = availableWidthPx * CENTER_X_FRACTION + midW * CENTER_X_FRACTION
-    val fitsMid = startW + minGapPx <= midLeft && midRight + minGapPx <= availableWidthPx - endW
-    return if (fitsMid) ticks else listOf(startTick, endTick)
-}
-
 @Composable
 private fun WheelChartCanvas(
     plotData: WheelChartPlotData,
@@ -552,6 +352,26 @@ private fun WheelChartCanvas(
     outlineColor: Color,
     axisLabelStyle: TextStyle
 ) {
+    val density = LocalDensity.current
+    val frontPoints = remember(plotData) {
+        normalizeWheelSeriesPoints(plotData.frontRecords, plotData)
+    }
+    val rearPoints = remember(plotData) {
+        normalizeWheelSeriesPoints(plotData.rearRecords, plotData)
+    }
+    val unspecifiedPoints = remember(plotData) {
+        normalizeWheelSeriesPoints(plotData.unspecifiedRecords, plotData)
+    }
+    val reusablePath = remember { Path() }
+    val seriesStroke = remember(density) {
+        Stroke(
+            width = with(density) { SERIES_STROKE_DP.dp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+    }
+    val gridColor = remember(outlineColor) { outlineColor.copy(alpha = GRID_LINE_ALPHA) }
+
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -559,7 +379,7 @@ private fun WheelChartCanvas(
             .testTag("wheel_circumference_plot_canvas")
     ) {
         val horizontalInsetPx = PLOT_HORIZONTAL_INSET_DP.dp.toPx()
-        val verticalInsetPx = (axisLabelStyle.lineHeight.toPx() * CENTER_X_FRACTION)
+        val verticalInsetPx = (axisLabelStyle.lineHeight.toPx() * WHEEL_CENTER_X_FRACTION)
             .coerceAtLeast((SINGLE_DOT_RADIUS_DP + 1).dp.toPx())
         val bounds = ChartPlotBounds(
             left = horizontalInsetPx,
@@ -572,25 +392,16 @@ private fun WheelChartCanvas(
             bounds = bounds,
             yTickCount = plotData.yAxisSpec.ticksAscending.size,
             visibleXTicks = visibleXTicks,
-            outlineColor = outlineColor
+            gridColor = gridColor
         )
+        drawChronologicalSeries(frontPoints, chartPalette.front, bounds, reusablePath, seriesStroke)
+        drawChronologicalSeries(rearPoints, chartPalette.rear, bounds, reusablePath, seriesStroke)
         drawChronologicalSeries(
-            records = plotData.frontRecords,
-            seriesColor = chartPalette.front,
-            plotData = plotData,
-            bounds = bounds
-        )
-        drawChronologicalSeries(
-            records = plotData.rearRecords,
-            seriesColor = chartPalette.rear,
-            plotData = plotData,
-            bounds = bounds
-        )
-        drawChronologicalSeries(
-            records = plotData.unspecifiedRecords,
-            seriesColor = chartPalette.unspecified,
-            plotData = plotData,
-            bounds = bounds
+            unspecifiedPoints,
+            chartPalette.unspecified,
+            bounds,
+            reusablePath,
+            seriesStroke
         )
     }
 }
@@ -599,9 +410,8 @@ private fun DrawScope.drawHorizontalGridAndTicks(
     bounds: ChartPlotBounds,
     yTickCount: Int,
     visibleXTicks: List<WheelChartXAxisTick>,
-    outlineColor: Color
+    gridColor: Color
 ) {
-    val gridColor = outlineColor.copy(alpha = GRID_LINE_ALPHA)
     val gridStrokePx = GRID_STROKE_DP.dp.toPx()
     val intervals = (yTickCount - 1).coerceAtLeast(1)
     for (i in 0..intervals) {
@@ -628,56 +438,44 @@ private fun DrawScope.drawHorizontalGridAndTicks(
 }
 
 private fun DrawScope.drawChronologicalSeries(
-    records: List<WheelCircumferenceRecord>,
+    normalizedPoints: List<NormalizedWheelPoint>,
     seriesColor: Color,
-    plotData: WheelChartPlotData,
-    bounds: ChartPlotBounds
+    bounds: ChartPlotBounds,
+    reusablePath: Path,
+    seriesStroke: Stroke
 ) {
-    if (records.isEmpty()) return
+    if (normalizedPoints.isEmpty()) return
 
-    val points = records.map { record ->
-        val xFraction = mapTimestampToXFraction(
-            timestampMs = record.timestampMs,
-            minTimestampMs = plotData.minTimestampMs,
-            maxTimestampMs = plotData.maxTimestampMs
-        )
-        val yFraction = mapCircumferenceToYFraction(
-            circumferenceMm = record.circumferenceMm,
-            minMm = plotData.yAxisSpec.minMm,
-            maxMm = plotData.yAxisSpec.maxMm
-        )
-        Offset(
-            x = bounds.left + xFraction * bounds.width,
-            y = bounds.bottom - yFraction * bounds.height
-        )
-    }
-
-    if (points.size == 1) {
+    if (normalizedPoints.size == 1) {
+        val pt = normalizedPoints.first()
         drawCircle(
             color = seriesColor,
             radius = SINGLE_DOT_RADIUS_DP.dp.toPx(),
-            center = points.first()
+            center = Offset(
+                x = bounds.left + pt.xFraction * bounds.width,
+                y = bounds.bottom - pt.yFraction * bounds.height
+            )
         )
         return
     }
 
-    val path = Path().apply {
-        points.forEachIndexed { idx, pt ->
-            if (idx == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y)
-        }
+    reusablePath.reset()
+    normalizedPoints.forEachIndexed { idx, pt ->
+        val px = bounds.left + pt.xFraction * bounds.width
+        val py = bounds.bottom - pt.yFraction * bounds.height
+        if (idx == 0) reusablePath.moveTo(px, py) else reusablePath.lineTo(px, py)
     }
-    drawPath(
-        path = path,
-        color = seriesColor,
-        style = Stroke(
-            width = SERIES_STROKE_DP.dp.toPx(),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
-    )
+    drawPath(path = reusablePath, color = seriesColor, style = seriesStroke)
     val dotRadiusPx = SERIES_DOT_RADIUS_DP.dp.toPx()
-    points.forEach { pt ->
-        drawCircle(color = seriesColor, radius = dotRadiusPx, center = pt)
+    normalizedPoints.forEach { pt ->
+        drawCircle(
+            color = seriesColor,
+            radius = dotRadiusPx,
+            center = Offset(
+                x = bounds.left + pt.xFraction * bounds.width,
+                y = bounds.bottom - pt.yFraction * bounds.height
+            )
+        )
     }
 }
 
@@ -832,32 +630,32 @@ private fun LegendItem(
 }
 
 private fun sampleWheelCircumferenceHistory(): List<WheelCircumferenceRecord> = listOf(
-    WheelCircumferenceRecord(1, 1, PREVIEW_BASE_TS_MS, WheelPosition.FRONT, PREVIEW_FRONT_MM_1),
-    WheelCircumferenceRecord(2, 1, PREVIEW_BASE_TS_MS, WheelPosition.REAR, PREVIEW_REAR_MM_1),
+    WheelCircumferenceRecord(1L, 1L, PREVIEW_BASE_TS_MS, WheelPosition.FRONT, PREVIEW_FRONT_MM_1),
+    WheelCircumferenceRecord(2L, 1L, PREVIEW_BASE_TS_MS, WheelPosition.REAR, PREVIEW_REAR_MM_1),
     WheelCircumferenceRecord(
-        3,
-        1,
+        PREVIEW_ID_3,
+        1L,
         PREVIEW_BASE_TS_MS + PREVIEW_DAY_10 * PREVIEW_DAY_MS,
         WheelPosition.FRONT,
         PREVIEW_FRONT_MM_2
     ),
     WheelCircumferenceRecord(
-        4,
-        1,
+        PREVIEW_ID_4,
+        1L,
         PREVIEW_BASE_TS_MS + PREVIEW_DAY_15 * PREVIEW_DAY_MS,
         WheelPosition.REAR,
         PREVIEW_REAR_MM_2
     ),
     WheelCircumferenceRecord(
-        5,
-        1,
+        PREVIEW_ID_5,
+        1L,
         PREVIEW_BASE_TS_MS + PREVIEW_DAY_20 * PREVIEW_DAY_MS,
         WheelPosition.FRONT,
         PREVIEW_FRONT_MM_3
     ),
     WheelCircumferenceRecord(
-        6,
-        1,
+        PREVIEW_ID_6,
+        1L,
         PREVIEW_BASE_TS_MS + PREVIEW_DAY_30 * PREVIEW_DAY_MS,
         WheelPosition.FRONT,
         PREVIEW_FRONT_MM_4

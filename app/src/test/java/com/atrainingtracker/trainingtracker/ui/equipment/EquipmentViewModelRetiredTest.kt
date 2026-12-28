@@ -21,6 +21,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutStatsSummary
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
@@ -199,7 +200,8 @@ class EquipmentViewModelRetiredTest {
     }
 
     @Test
-    fun testToggleRetired_callsSetEquipmentRetiredWithInvertedStatus() {
+    @Tst("TST-UI-111", "TST-UI-2827.3")
+    fun testUpdateEquipment_togglesRetiredFlagThroughUpdateEquipment() {
         val viewModel = createViewModel()
 
         val activeItem = EquipmentItem(
@@ -212,25 +214,22 @@ class EquipmentViewModelRetiredTest {
             frameType = 3,
             stravaName = null,
             stravaId = null,
-            isRetired = false,
+            isRetired = true,
             firstUsed = null,
             lastUsed = null,
             statsData = mockk(relaxed = true)
         )
 
-        every {
-            mockEquipmentRepo.setEquipmentRetired(10L, true)
-        } just Runs
-
-        viewModel.toggleRetired(activeItem)
+        viewModel.updateEquipment(activeItem)
         testDispatcher.scheduler.advanceUntilIdle()
 
         verify {
-            mockEquipmentRepo.setEquipmentRetired(10L, true)
+            mockEquipmentRepo.updateEquipment(10L, "Active Bike", 3, emptyList(), true)
         }
     }
 
     @Test
+    @Tst("TST-UI-111")
     fun testEquipmentViewModel_hasApplicationOnlyConstructorForViewModelProvider() {
         val constructor = EquipmentViewModel::class.java.getConstructor(Application::class.java)
         assertNotNull("EquipmentViewModel must have a public constructor accepting only Application for ViewModelProvider.AndroidViewModelFactory", constructor)

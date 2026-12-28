@@ -222,8 +222,8 @@ class EquipmentViewModelResilienceTest {
         // Before ioDispatcher runs, cached StateFlows are empty and zero SQLite reads have occurred
         assertTrue(viewModel.bikeSportTypes.value.isEmpty())
         assertTrue(viewModel.runSportTypes.value.isEmpty())
-        assertTrue(viewModel.bikeSensorsList.isEmpty())
-        assertTrue(viewModel.runSensorsList.isEmpty())
+        assertTrue(viewModel.bikeSensors.value.isEmpty())
+        assertTrue(viewModel.shoeSensors.value.isEmpty())
         verify(exactly = 0) { mockSportRepo.getSportTypes(any()) }
         verify(exactly = 0) { mockDeviceRepo.getSensorsForSportType(any()) }
 

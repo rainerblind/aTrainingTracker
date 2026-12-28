@@ -69,6 +69,11 @@ object SportingJourneyCalculator {
     private const val PERCENT_SCALE = 100.0
     private const val PERCENT_SCALE_FLOAT = 100f
     private const val PERCENT_MAX = 100
+    private const val HOURS_PER_DAY = 24.0
+    private const val SECONDS_PER_MINUTE = 60.0
+    private const val KJ_PER_KWH = 3600.0
+    private const val WS_PER_KWH = 3_600_000.0
+    private const val WH_PER_KWH = 1000.0
     private const val DAYS_PER_WEEK = 7L
     private const val GRAMS_PER_KG = 1000.0
     private const val FAHRENHEIT_SCALE = 9.0 / 5.0
@@ -118,7 +123,7 @@ object SportingJourneyCalculator {
 
     /** Calculates percentage of Earth's Equator covered by [distanceKm]. */
     fun calculateEquatorPercentage(distanceKm: Double): Double =
-        positiveFiniteDouble(distanceKm) { (it / EARTH_EQUATOR_KM) * 100.0 }
+        positiveFiniteDouble(distanceKm) { (it / EARTH_EQUATOR_KM) * PERCENT_SCALE }
 
     /** Calculates the Mount Everest vertical multiple from [elevationMeters]. */
     fun calculateEverestMultiplier(elevationMeters: Double): Double =
@@ -126,14 +131,15 @@ object SportingJourneyCalculator {
 
     /** Converts active training hours to continuous 24-hour days. */
     fun calculateNonstopDays(activeHours: Double): Double =
-        positiveFiniteDouble(activeHours) { it / 24.0 }
+        positiveFiniteDouble(activeHours) { it / HOURS_PER_DAY }
 
     /** Calculates pedal revolutions from average cadence in RPM and active time in seconds. */
     fun calculateRevolutions(avgCadenceRpm: Double, activeTimeSeconds: Long): Long =
         if (!avgCadenceRpm.isFinite() || avgCadenceRpm <= 0.0 || activeTimeSeconds <= 0) {
             0L
         } else {
-            ((avgCadenceRpm * activeTimeSeconds) / 60.0).takeIf { it.isFinite() }?.roundToLong() ?: 0L
+            ((avgCadenceRpm * activeTimeSeconds) / SECONDS_PER_MINUTE)
+                .takeIf { it.isFinite() }?.roundToLong() ?: 0L
         }
 
     /** Calculates estimated heartbeats from average HR in BPM and active time in seconds. */
@@ -141,20 +147,22 @@ object SportingJourneyCalculator {
         if (!avgHeartRateBpm.isFinite() || avgHeartRateBpm <= 0.0 || activeTimeSeconds <= 0) {
             0L
         } else {
-            ((avgHeartRateBpm * activeTimeSeconds) / 60.0).takeIf { it.isFinite() }?.roundToLong() ?: 0L
+            ((avgHeartRateBpm * activeTimeSeconds) / SECONDS_PER_MINUTE)
+                .takeIf { it.isFinite() }?.roundToLong() ?: 0L
         }
 
     /** Converts mechanical work in kilojoules (kJ) to kilowatt-hours (kWh). */
-    fun calculateKwhFromKj(workKj: Double): Double = positiveFiniteDouble(workKj) { it / 3600.0 }
+    fun calculateKwhFromKj(workKj: Double): Double = positiveFiniteDouble(workKj) { it / KJ_PER_KWH }
 
     /** Converts average power in Watts and active seconds into kilowatt-hours (kWh). */
     fun calculateKwhFromPower(avgPowerWatts: Double, activeTimeSeconds: Long): Double =
         if (activeTimeSeconds <= 0) 0.0 else positiveFiniteDouble(avgPowerWatts) {
-            (it * activeTimeSeconds) / 3_600_000.0
+            (it * activeTimeSeconds) / WS_PER_KWH
         }
 
     /** Calculates e-bike travel equivalent in kilometers for [kwh]. */
-    fun calculateEbikeKm(kwh: Double): Double = positiveFiniteDouble(kwh) { (it * 1000.0) / EBIKE_WH_PER_KM }
+    fun calculateEbikeKm(kwh: Double): Double =
+        positiveFiniteDouble(kwh) { (it * WH_PER_KWH) / EBIKE_WH_PER_KM }
 
     /** Calculates the number of espresso shots brewable with [kwh]. */
     fun calculateEspressoCount(kwh: Double): Int =

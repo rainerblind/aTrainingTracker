@@ -149,15 +149,15 @@ class EquipmentSensorMatrixExclusionTest {
 
     @Test
     @Tst("TST-UI-2808.3")
-    fun equipmentSensorMatrixScreen_omitsSmartphoneAndHrmSensors_inBikesAndShoesTables() {
+    fun equipmentSportSensorMatrix_omitsSmartphoneAndHrmSensors_inShoesTable() {
         val mixed = mixedSensorsList()
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Surface {
-                    EquipmentSensorMatrixScreen(
-                        bikes = listOf(sampleBike()),
-                        shoes = listOf(sampleShoe()),
+                    EquipmentSportSensorMatrix(
+                        items = listOf(sampleShoe()),
                         sensors = mixed,
+                        isBike = false,
                         onToggleLink = { _, _, _ -> },
                         appBarOffsetPx = 0,
                         headerHeightPx = 0f
@@ -173,9 +173,10 @@ class EquipmentSensorMatrixExclusionTest {
         composeTestRule.onNodeWithText("Phone GPS").assertDoesNotExist()
         composeTestRule.onNodeWithText("Polar H10 HR").assertDoesNotExist()
 
-        // Linkable sensors MUST appear
-        composeTestRule.onNodeWithText("Stages Power").assertIsDisplayed()
+        // Linkable shoe sensors MUST appear (bike power must be excluded from shoe table)
         composeTestRule.onNodeWithText("HRM-Pro Footpod").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Garmin Tempe").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Stages Power").assertDoesNotExist()
     }
 
     @Test
@@ -295,7 +296,7 @@ class EquipmentSensorMatrixExclusionTest {
 
     @Test
     @Tst("TST-UI-2808.3")
-    fun equipmentSensorMatrixScreen_showsNoSensorsPlaceholderWhenOnlyExcludedSensorsExist() {
+    fun equipmentSportSensorMatrix_showsNoSensorsPlaceholderWhenOnlyExcludedSensorsExist() {
         val excludedOnly = listOf(
             SimpleSensorInfo(101L, "ATT Fused", DeviceType.ATT_FUSED),
             SimpleSensorInfo(103L, "Phone GPS", DeviceType.SPEED_AND_LOCATION_GPS),
@@ -304,10 +305,10 @@ class EquipmentSensorMatrixExclusionTest {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Surface {
-                    EquipmentSensorMatrixScreen(
-                        bikes = listOf(sampleBike()),
-                        shoes = emptyList(),
+                    EquipmentSportSensorMatrix(
+                        items = listOf(sampleBike()),
                         sensors = excludedOnly,
+                        isBike = true,
                         onToggleLink = { _, _, _ -> },
                         appBarOffsetPx = 0,
                         headerHeightPx = 0f
@@ -317,7 +318,7 @@ class EquipmentSensorMatrixExclusionTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText(app.getString(R.string.equipment_matrix_no_sensors)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(app.getString(R.string.equipment_matrix_no_bike_sensors)).assertIsDisplayed()
         composeTestRule.onNodeWithText("ATT Fused").assertDoesNotExist()
         composeTestRule.onNodeWithText("Polar H10 HR").assertDoesNotExist()
     }
@@ -376,11 +377,9 @@ class EquipmentSensorMatrixExclusionTest {
 
             // Cold-start link toggles & wheel link writes are blocked for 101L & 104L
             vm.setSensorLink(1L, 101L, true)
-            vm.setSensorLink(1L, 104L, true, WheelPosition.FRONT)
             vm.setWheelSensorLink(1L, 104L, WheelPosition.FRONT)
             testDispatcher.scheduler.advanceUntilIdle()
             verify(exactly = 0) { mockEqRepo.setDeviceLink(1L, 101L, true) }
-            verify(exactly = 0) { mockEqRepo.setDeviceLink(1L, 104L, true, WheelPosition.FRONT) }
             verify(exactly = 0) { mockEqRepo.setWheelSensorLink(1L, 104L, WheelPosition.FRONT, any()) }
 
             // updateEquipment strips 101L & 104L from linkedDeviceIds & wheel positions

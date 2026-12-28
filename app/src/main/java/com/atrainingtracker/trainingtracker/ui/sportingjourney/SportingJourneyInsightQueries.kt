@@ -23,6 +23,7 @@ import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
+import com.atrainingtracker.trainingtracker.repositories.runRecoverableSql
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import java.text.ParseException
 import java.text.SimpleDateFormat

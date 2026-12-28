@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutStatsSummary
 import io.mockk.*
@@ -112,6 +113,7 @@ class EquipmentViewModelSyncTest {
      * EquipmentRepository.notifyEquipmentLinksChanged() is invoked.
      */
     @Test
+    @Tst("TST-UI-216.4")
     fun testEquipmentViewModel_reloadsEquipment_onExternalLinksChanged() {
         val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()

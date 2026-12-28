@@ -41,12 +41,6 @@ com/atrainingtracker/trainingtracker/ui/components/workoutlaps/MoveLapBoundaryOn
 com/atrainingtracker/trainingtracker/ui/components/workoutlaps/WorkoutLapsIconContractTest.kt
 com/atrainingtracker/trainingtracker/ui/dialogs/FirstJubileeCelebrationDialogTest.kt
 com/atrainingtracker/trainingtracker/ui/dialogs/WorkoutDiagnosticBottomSheetTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EditEquipmentDialogContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentCardSpacingContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreenTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorsUiPolishContractTest.kt
-com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreenContractTest.kt
 com/atrainingtracker/trainingtracker/ui/help/TipsGuideScreenContractTest.kt
 com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawerAssetResilienceTest.kt
 com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawerContractTest.kt

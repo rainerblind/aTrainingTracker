@@ -40,6 +40,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.repositories.SportingJourneyRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.test.runTest
 import org.junit.After

@@ -18,31 +18,49 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Visual design, column alignment, and spacing verification for EquipmentSensorMatrixScreen
- * (REQ-UI-263, TST-UI-222, ATT-2306).
+ * Visual design, column dimensions, and behavioral Compose UI verification for
+ * [EquipmentSportSensorMatrix] (`REQ-UI-263`, `REQ-UI-288`, `TST-UI-222`, `REQ-PRO-132`, `REQ-UI-2827.4`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class EquipmentSensorMatrixScreenTest {
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("File not found in candidates: $relativePath")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    @Tst("TST-UI-222", "TST-UI-2827.4")
     fun testMetricsAndConstantsContract() {
-        // Verify internal layout constants match REQ-UI-263 specification
         assertEquals("STICKY_COLUMN_WIDTH must be 184.dp", 184.dp, STICKY_COLUMN_WIDTH)
         assertEquals("SENSOR_COLUMN_WIDTH must be 88.dp", 88.dp, SENSOR_COLUMN_WIDTH)
         assertEquals("ROW_HEIGHT must be 56.dp", 56.dp, ROW_HEIGHT)
@@ -51,123 +69,109 @@ class EquipmentSensorMatrixScreenTest {
     }
 
     @Test
-    fun testTopLeftCornerHeaderContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreen.kt")
-        val content = file.readText()
-
-        // Verify top-left cell uses R.string.Equipment instead of redundant tab name
-        assertTrue(
-            "Top-left corner cell must display R.string.Equipment",
-            content.contains("R.string.Equipment")
-        )
-    }
-
-    @Test
-    fun testContinuousVerticalDividerContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreen.kt")
-        val content = file.readText()
-
-        // Section header must contain sticky column width Box/Row and 1dp divider
-        assertTrue(
-            "MatrixSectionHeader must define STICKY_COLUMN_WIDTH partition",
-            content.contains("Modifier\n                    .width(STICKY_COLUMN_WIDTH)") ||
-            content.contains(".width(STICKY_COLUMN_WIDTH)")
-        )
-
-        // Count occurrences of vertical divider (top header, section header, equipment row)
-        val dividerSnippet = "outlineVariant.copy(alpha = 0.6f)"
-        val occurrences = content.split(dividerSnippet).size - 1
-        assertTrue(
-            "Continuous 1dp vertical divider (alpha = 0.6f) must be present in header, section header, and rows (found $occurrences)",
-            occurrences >= 3
-        )
-    }
-
-    @Test
-    fun testEquipmentNameTwoLineWrappingContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreen.kt")
-        val content = file.readText()
-
-        // Verify maxLines = 2 in MatrixEquipmentRow for equipment item name
-        assertTrue(
-            "Equipment name Text composable must support maxLines = 2",
-            content.contains("maxLines = 2")
-        )
-        assertTrue(
-            "Equipment name Text composable must configure 18.sp line height",
-            content.contains("lineHeight = 18.sp")
-        )
-    }
-
-    @Test
-    fun testSensorColumnSubtleGuidesContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreen.kt")
-        val content = file.readText()
-
-        // Verify subtle column guides (alpha = 0.2f)
-        val guideSnippet = "outlineVariant.copy(alpha = 0.2f)"
-        val occurrences = content.split(guideSnippet).size - 1
-        assertTrue(
-            "Subtle vertical guides (alpha = 0.2f) must be present in both header and rows (found $occurrences)",
-            occurrences >= 2
-        )
-    }
-
-    @Test
-    fun testLocalizationParity_equipmentTitleAcrossAllNineLocales() {
-        val localeDirs = listOf(
-            "values",
-            "values-de",
-            "values-es",
-            "values-fr",
-            "values-it",
-            "values-ja",
-            "values-nl",
-            "values-pl",
-            "values-pt"
-        )
-
-        for (locale in localeDirs) {
-            val stringsFile = findFile("src/main/res/$locale/strings.xml")
-            assertTrue("File must exist: ${stringsFile.path}", stringsFile.exists())
-            val xmlContent = stringsFile.readText()
-
-            assertTrue(
-                "Locale '$locale' must contain string resource 'Equipment'",
-                xmlContent.contains("name=\"Equipment\"")
+    @Tst("TST-UI-222", "TST-UI-2827.4")
+    fun equipmentSportSensorMatrix_rendersHeaderRetiredStateAndGuidanceSheet() {
+        val emptyStats = StatsData("", "", 0, "0 km", "0 h", "0 m")
+        val bikes = listOf(
+            EquipmentItem(
+                id = 1L,
+                name = "Endurance Carbon Gravel Bike 2026",
+                linkedDeviceIds = emptyList(),
+                linkedDeviceNames = "",
+                linkedSportTypeIds = emptyList(),
+                linkedSportTypeNames = "",
+                frameType = 2,
+                stravaName = null,
+                stravaId = null,
+                isRetired = false,
+                firstUsed = null,
+                lastUsed = null,
+                statsData = emptyStats,
+                sportType = BSportType.BIKE
+            ),
+            EquipmentItem(
+                id = 2L,
+                name = "Retired Winter Trainer",
+                linkedDeviceIds = emptyList(),
+                linkedDeviceNames = "",
+                linkedSportTypeIds = emptyList(),
+                linkedSportTypeNames = "",
+                frameType = 3,
+                stravaName = null,
+                stravaId = null,
+                isRetired = true,
+                firstUsed = null,
+                lastUsed = null,
+                statsData = emptyStats,
+                sportType = BSportType.BIKE
             )
+        )
+        val sensors = listOf(SimpleSensorInfo(10L, "Stages Power", DeviceType.BIKE_POWER))
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    EquipmentSportSensorMatrix(
+                        items = bikes,
+                        sensors = sensors,
+                        isBike = true,
+                        onToggleLink = { _, _, _ -> },
+                        appBarOffsetPx = 0,
+                        headerHeightPx = 0f
+                    )
+                }
+            }
         }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.Equipment)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Endurance Carbon Gravel Bike 2026").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Retired Winter Trainer").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.equipment_retired)).assertIsDisplayed()
+
+        // Tapping the guidance button opens WheelSensorGuidanceDialog
+        composeTestRule.onNodeWithTag("matrix_guidance_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wheel_sensor_guidance_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wheel_sensor_guidance_got_it").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wheel_sensor_guidance_dialog").assertDoesNotExist()
     }
 
     @Test
-    fun testEquipmentIconTintContract_unifiesActiveBikeAndShoeToPrimary() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreen.kt")
-        val content = file.readText()
-
-        // Extract MatrixEquipmentRow block to verify tint assignment
-        val rowStartIndex = content.indexOf("MatrixEquipmentRow(")
-        assertTrue("MatrixEquipmentRow composable must exist", rowStartIndex != -1)
-        val rowEndIndex = content.indexOf("fun EquipmentSportSensorMatrix", rowStartIndex)
-        assertTrue("EquipmentSportSensorMatrix must exist after MatrixEquipmentRow", rowEndIndex != -1)
-        val rowBlock = content.substring(rowStartIndex, rowEndIndex)
-
-        // Assert that active equipment icons use MaterialTheme.colorScheme.primary
-        assertTrue(
-            "MatrixEquipmentRow must assign MaterialTheme.colorScheme.primary for active equipment",
-            rowBlock.contains("else MaterialTheme.colorScheme.primary")
+    @Tst("TST-UI-222", "TST-UI-2827.4")
+    fun equipmentSportSensorMatrix_shoesMatrixOmitsWheelGuidanceButton() {
+        val shoe = EquipmentItem(
+            id = 3L,
+            name = "Tempo Shoe",
+            linkedDeviceIds = emptyList(),
+            linkedDeviceNames = "",
+            linkedSportTypeIds = emptyList(),
+            linkedSportTypeNames = "",
+            frameType = 0,
+            stravaName = null,
+            stravaId = null,
+            firstUsed = null,
+            lastUsed = null,
+            statsData = StatsData("", "", 0, "0 km", "0 h", "0 m"),
+            sportType = BSportType.RUN
         )
-
-        // Assert that MaterialTheme.colorScheme.secondary is NOT used for equipment icon tinting
-        org.junit.Assert.assertFalse(
-            "MatrixEquipmentRow must not tint shoe icons with secondary (REQ-UI-288, ATT-2630)",
-            rowBlock.contains("MaterialTheme.colorScheme.secondary")
-        )
-
-        // Assert that retired items preserve outline tint
-        assertTrue(
-            "MatrixEquipmentRow must assign MaterialTheme.colorScheme.outline for retired equipment",
-            rowBlock.contains("if (item.isRetired) MaterialTheme.colorScheme.outline")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    EquipmentSportSensorMatrix(
+                        items = listOf(shoe),
+                        sensors = listOf(SimpleSensorInfo(11L, "Stryd Pod", DeviceType.RUN_SPEED)),
+                        isBike = false,
+                        onToggleLink = { _, _, _ -> },
+                        appBarOffsetPx = 0,
+                        headerHeightPx = 0f
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Tempo Shoe").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("matrix_guidance_button").assertDoesNotExist()
     }
 }
-

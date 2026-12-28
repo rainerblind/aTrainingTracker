@@ -282,7 +282,7 @@ class EquipmentUiHardeningComposeTest {
 
     @Test
     @Tst("TST-UI-2817.4")
-    fun equipmentMatrixScreens_passConflictHintsToWheelPositionDialog_tstUi2817_4() {
+    fun equipmentSportSensorMatrix_passesConflictHintsToWheelPositionDialog_tstUi2817_4() {
         val bikeWithFront = sampleBike(
             id = 5L,
             name = "Endurance Road",
@@ -291,35 +291,21 @@ class EquipmentUiHardeningComposeTest {
         )
         val sensors = listOf(frontSpeedSensor, rearSpeedSensor)
         val expectedConflict = context.getString(R.string.equipment_wheel_position_conflict_swap, "Wahoo Front")
-        var showCombined by mutableIntStateOf(0)
 
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
-                if (showCombined == 0) {
-                    EquipmentSportSensorMatrix(
-                        items = listOf(bikeWithFront),
-                        sensors = sensors,
-                        isBike = true,
-                        onToggleLink = { _, _, _ -> },
-                        onSetWheelPosition = { _, _, _, _ -> },
-                        appBarOffsetPx = 0,
-                        headerHeightPx = 0f
-                    )
-                } else {
-                    EquipmentSensorMatrixScreen(
-                        bikes = listOf(bikeWithFront),
-                        shoes = emptyList(),
-                        bikeSensors = sensors,
-                        onToggleLink = { _, _, _ -> },
-                        onSetWheelPosition = { _, _, _, _ -> },
-                        appBarOffsetPx = 0,
-                        headerHeightPx = 0f
-                    )
-                }
+                EquipmentSportSensorMatrix(
+                    items = listOf(bikeWithFront),
+                    sensors = sensors,
+                    isBike = true,
+                    onToggleLink = { _, _, _ -> },
+                    onSetWheelPosition = { _, _, _, _ -> },
+                    appBarOffsetPx = 0,
+                    headerHeightPx = 0f
+                )
             }
         }
 
-        // 1. Live EquipmentSportSensorMatrix (used by DevicesTabbedScreen)
         composeTestRule.onAllNodesWithTag("wheel_position_badge_5_10", useUnmergedTree = true).assertCountEquals(1)
         composeTestRule.onNodeWithText("Sigma Rear").assertIsDisplayed()
         composeTestRule.onAllNodes(isToggleable())[1].performClick()
@@ -328,15 +314,6 @@ class EquipmentUiHardeningComposeTest {
             .assertIsDisplayed()
             .assertTextContains(expectedConflict)
         composeTestRule.onNodeWithTag("wheel_position_cancel").performClick()
-
-        // 2. Combined EquipmentSensorMatrixScreen
-        composeTestRule.runOnUiThread { showCombined = 1 }
-        composeTestRule.waitForIdle()
-        composeTestRule.onAllNodes(isToggleable())[1].performClick()
-        composeTestRule.onNodeWithTag("wheel_position_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("wheel_position_front_conflict", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .assertTextContains(expectedConflict)
     }
 
     @Test

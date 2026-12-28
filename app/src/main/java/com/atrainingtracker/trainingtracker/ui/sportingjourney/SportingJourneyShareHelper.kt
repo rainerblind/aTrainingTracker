@@ -142,19 +142,9 @@ object SportingJourneyShareHelper {
         val horizonLabel = resolveLocalizedHorizonLabel(context, data.horizon, locale)
         val unit = if (isMetric) MyUnits.METRIC else MyUnits.IMPERIAL
         val distanceFormatter = DistanceFormatter()
-        val distStr = distanceFormatter.formatWithPrecision(
-            data.heroTotals.totalDistanceKm * METERS_PER_KM, decimals = 1, unit = unit, locale = locale
-        )
-        val elevStr = AltitudeFormatter().formatWholeWithUnits(
-            data.heroTotals.totalElevationM.toDouble(), unit = unit, locale = locale
-        )
-        val eqPctStr = String.format(locale, "%.1f", data.heroTotals.equatorPercentage)
-        val everestStr = String.format(locale, "%.2f", data.heroTotals.everestMultiplier)
-        val hoursWithUnit = "${String.format(locale, "%,.1f", data.heroTotals.totalActiveHours)} h"
-        val daysStr = String.format(locale, "%.1f", data.heroTotals.nonstopDays)
         val unlockedCount = data.achievements.count { it.isUnlocked }
-
         val divider = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
         return buildString {
             appendLoc(
                 context, locale, R.string.sporting_journey_share_passport_header,
@@ -165,18 +155,7 @@ object SportingJourneyShareHelper {
                 context, locale, R.string.sporting_journey_share_tier_horizon,
                 "Tier: %1\$s | Horizon: %2\$s", tierTitle, horizonLabel
             ).appendLine()
-            appendLoc(
-                context, locale, R.string.sporting_journey_share_distance,
-                "Distance: %1\$s (%2\$s%% of Equator)", distStr, eqPctStr
-            )
-            appendLoc(
-                context, locale, R.string.sporting_journey_share_elevation,
-                "Vertical Ascent: %1\$s (%2\$s× Mt. Everest)", elevStr, everestStr
-            )
-            appendLoc(
-                context, locale, R.string.sporting_journey_share_active_time,
-                "Active Time: %1\$s (%2\$s days nonstop)", hoursWithUnit, daysStr
-            )
+            appendHeroMetricLines(context, data.heroTotals, unit, locale, distanceFormatter)
             appendHiddenGemsLines(context, data.hiddenGems, unit, locale, distanceFormatter)
             appendLoc(
                 context, locale, R.string.sporting_journey_share_trophies,
@@ -190,6 +169,37 @@ object SportingJourneyShareHelper {
                 )
             )
         }
+    }
+
+    private fun StringBuilder.appendHeroMetricLines(
+        context: Context?,
+        totals: SportingHeroTotals,
+        unit: MyUnits,
+        locale: Locale,
+        distanceFormatter: DistanceFormatter
+    ) {
+        val distStr = distanceFormatter.formatWithPrecision(
+            totals.totalDistanceKm * METERS_PER_KM, decimals = 1, unit = unit, locale = locale
+        )
+        val elevStr = AltitudeFormatter().formatWholeWithUnits(
+            totals.totalElevationM.toDouble(), unit = unit, locale = locale
+        )
+        val eqPctStr = String.format(locale, "%.1f", totals.equatorPercentage)
+        val everestStr = String.format(locale, "%.2f", totals.everestMultiplier)
+        val hoursWithUnit = "${String.format(locale, "%,.1f", totals.totalActiveHours)} h"
+        val daysStr = String.format(locale, "%.1f", totals.nonstopDays)
+        appendLoc(
+            context, locale, R.string.sporting_journey_share_distance,
+            "Distance: %1\$s (%2\$s%% of Equator)", distStr, eqPctStr
+        )
+        appendLoc(
+            context, locale, R.string.sporting_journey_share_elevation,
+            "Vertical Ascent: %1\$s (%2\$s× Mt. Everest)", elevStr, everestStr
+        )
+        appendLoc(
+            context, locale, R.string.sporting_journey_share_active_time,
+            "Active Time: %1\$s (%2\$s days nonstop)", hoursWithUnit, daysStr
+        )
     }
 
     private fun StringBuilder.appendHiddenGemsLines(
