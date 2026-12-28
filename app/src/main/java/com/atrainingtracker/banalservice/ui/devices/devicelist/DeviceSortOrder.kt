@@ -20,6 +20,7 @@ package com.atrainingtracker.banalservice.ui.devices.devicelist
 
 import androidx.annotation.StringRes
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 
 /**
@@ -59,8 +60,16 @@ enum class DeviceSortOrder(@StringRes val labelResId: Int) {
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.deviceName }
                     .thenBy { it.id }
 
-                BATTERY_LEVEL -> compareBy<DeviceUiData> { if (it.batteryPercentage >= 0) 0 else 1 }
-                    .thenBy { if (it.batteryPercentage >= 0) it.batteryPercentage else Int.MAX_VALUE }
+                BATTERY_LEVEL -> compareBy<DeviceUiData> {
+                    if (BleBatteryLevelValidator.isValidBatteryPercentage(it.batteryPercentage)) 0 else 1
+                }
+                    .thenBy {
+                        if (BleBatteryLevelValidator.isValidBatteryPercentage(it.batteryPercentage)) {
+                            it.batteryPercentage
+                        } else {
+                            Int.MAX_VALUE
+                        }
+                    }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.deviceName }
                     .thenBy { it.id }
             }

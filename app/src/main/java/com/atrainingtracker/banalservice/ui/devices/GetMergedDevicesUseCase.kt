@@ -20,8 +20,10 @@ package com.atrainingtracker.banalservice.ui.devices
 
 import android.app.Application
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.banalservice.ui.devices.devicedata.getBatteryStatusIconRes
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import kotlinx.coroutines.flow.Flow
@@ -42,11 +44,14 @@ class GetMergedDevicesUseCase(
         dbList.map { knownDevice ->
             val telemetry = activeTelemetry.find { it.deviceId == knownDevice.id }
             val isFound = foundIds.contains(knownDevice.id)
-            val liveBattery = if (telemetry != null && telemetry.batteryPercentage >= 0) {
+            val liveBattery = if (
+                telemetry != null && BleBatteryLevelValidator.isValidBatteryPercentage(telemetry.batteryPercentage)
+            ) {
                 telemetry.batteryPercentage
             } else {
-                knownDevice.batteryPercentage
+                BleBatteryLevelValidator.normalizeBatteryPercentage(knownDevice.batteryPercentage)
             }
+            val liveBatteryIconRes = getBatteryStatusIconRes(liveBattery)
 
             when {
                 telemetry != null -> {
@@ -58,6 +63,7 @@ class GetMergedDevicesUseCase(
                             isConnected = true,
                             lastSeen = application.getString(R.string.devices_now),
                             batteryPercentage = liveBattery,
+                            batteryStatusIconRes = liveBatteryIconRes,
                             mainValue = "${mainSensorData.value} $unit".trim(),
                             allValues = telemetry.allValues.map {
                                 "${it.sensor.getShortName(application)}: ${it.value}"
@@ -69,6 +75,7 @@ class GetMergedDevicesUseCase(
                             isConnected = true,
                             lastSeen = application.getString(R.string.devices_now),
                             batteryPercentage = liveBattery,
+                            batteryStatusIconRes = liveBatteryIconRes,
                             mainValue = null,
                             allValues = telemetry.allValues.map {
                                 "${it.sensor.getShortName(application)}: ${it.value}"

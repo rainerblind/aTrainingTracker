@@ -408,8 +408,15 @@ object AuthCredentialsStore {
         }
     }
 
+    @Volatile
+    @VisibleForTesting
+    internal var documentBuilderFactoryProvider: () -> DocumentBuilderFactory = {
+        DocumentBuilderFactory.newInstance()
+    }
+
     @VisibleForTesting
     fun resetForTesting(context: Context) {
+        documentBuilderFactoryProvider = { DocumentBuilderFactory.newInstance() }
         getPrefs(context).edit().clear().commit()
     }
 }
@@ -511,10 +518,10 @@ private object StagedPrefsXmlSanitizer {
     }
 
     private fun parsePreferenceXmlHardened(xmlBytes: ByteArray, fileName: String): Document {
-        val factory = DocumentBuilderFactory.newInstance().apply {
+        val factory = AuthCredentialsStore.documentBuilderFactoryProvider().apply {
             isNamespaceAware = false
             isExpandEntityReferences = false
-            isXIncludeAware = false
+            runCatching { isXIncludeAware = false }
             runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
             runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }

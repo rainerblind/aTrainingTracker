@@ -147,6 +147,11 @@ private fun buildVisibleWorkoutDetailSections(
         }
     }
 
+    // Section 3b: L/R Pedal Power Balance (REQ-REV-030.2, ATT-10993)
+    data.pedalPowerBalanceSummary?.takeIf { it.hasValue }?.let { balanceSummary ->
+        add { WorkoutDetailsPedalBalanceSection(summary = balanceSummary) }
+    }
+
     // Section 4: Efficiency Factor (EF) & Aerobic Decoupling (Pw:Hr / Pa:Hr) (REQ-UI-400, REQ-UI-403, REQ-UI-404, REQ-UI-424)
     if (shouldShowAerobicEfficiency(data, enableAerobicEfficiencyModel, showAerobicEfficiencyInWorkoutSummary)) {
         add { AerobicEfficiencyRow(data = data) }

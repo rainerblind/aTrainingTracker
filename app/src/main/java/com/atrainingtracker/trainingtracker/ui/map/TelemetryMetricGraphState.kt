@@ -295,9 +295,21 @@ private fun rememberTelemetryChartDomainState(
     input: TelemetryChartAssemblyInput,
     context: MetricChartContext
 ): TelemetryChartDomainState? {
-    val rawValues = remember(input.pathPoints, spec.metricType, context.unit, context.paceCeilingMinKm) {
-        input.pathPoints.map {
-            TelemetryMetricUtils.extractMetricValue(it, spec.metricType, context.unit, context.paceCeilingMinKm)
+    val hasPowerChannelForBalance = remember(input.pathPoints, spec.metricType) {
+        spec.metricType == TelemetryMetricType.PEDAL_POWER_BALANCE && input.pathPoints.any { it.power != null }
+    }
+    val rawValues = remember(
+        input.pathPoints, spec.metricType, context.unit, context.paceCeilingMinKm, hasPowerChannelForBalance
+    ) {
+        input.pathPoints.map { pt ->
+            if (spec.metricType == TelemetryMetricType.PEDAL_POWER_BALANCE) {
+                pt.pedalPowerBalancePct?.takeIf {
+                    com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+                        .isValidActiveBalanceSample(it, pt.power?.toDouble(), hasPowerChannelForBalance)
+                }
+            } else {
+                TelemetryMetricUtils.extractMetricValue(pt, spec.metricType, context.unit, context.paceCeilingMinKm)
+            }
         }
     }
     val validValues = remember(rawValues) { rawValues.filterNotNull() }
@@ -326,14 +338,16 @@ private fun rememberTelemetryChartDomainState(
         resolveVisibleAverageValue(workoutAverage, dataMin, dataMax)
     }
     return remember(
-        spanMetrics, rawValues, dataMin, dataMax, visibleAverageValue, canRenderFresh, freshHrTrajectory
+        spanMetrics, rawValues, dataMin, dataMax, visibleAverageValue,
+        canRenderFresh, freshHrTrajectory, hasPowerChannelForBalance
     ) {
         TelemetryChartDomainState(
             isTrackless = spanMetrics.isTrackless, isTimeDomain = spanMetrics.isTimeDomain,
             totalSpan = spanMetrics.totalSpan, visibleSpan = spanMetrics.visibleSpan,
             rawValues = rawValues, dataMin = dataMin, dataMax = dataMax,
             visibleAverageValue = visibleAverageValue,
-            canRenderFreshModelOverlay = canRenderFresh, freshHrTrajectory = freshHrTrajectory
+            canRenderFreshModelOverlay = canRenderFresh, freshHrTrajectory = freshHrTrajectory,
+            hasPowerChannelForBalance = hasPowerChannelForBalance
         )
     }
 }

@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -43,6 +44,7 @@ enum class FullScreenScrubberMetric {
     ELEVATION,
     HEART_RATE,
     POWER,
+    PEDAL_POWER_BALANCE,
     SPEED_PACE,
     CADENCE,
     SLOPE,
@@ -83,6 +85,9 @@ private val SCRUBBER_METRIC_PREDICATES:
     },
     FullScreenScrubberMetric.HEART_RATE to { path, _ -> TelemetryMetricUtils.hasHeartRateData(path) },
     FullScreenScrubberMetric.POWER to { path, _ -> TelemetryMetricUtils.hasPowerData(path) },
+    FullScreenScrubberMetric.PEDAL_POWER_BALANCE to { path, _ ->
+        TelemetryMetricUtils.hasPedalPowerBalanceData(path)
+    },
     FullScreenScrubberMetric.SPEED_PACE to { path, _ -> TelemetryMetricUtils.hasSpeedData(path) },
     FullScreenScrubberMetric.CADENCE to { path, _ -> TelemetryMetricUtils.hasCadenceData(path) },
     FullScreenScrubberMetric.SLOPE to { path, _ -> TelemetryMetricUtils.hasSlopeData(path) },
@@ -168,6 +173,7 @@ fun FullScreenScrubberMetric.toTelemetryMetricType(bSportType: BSportType): Tele
     FullScreenScrubberMetric.ELEVATION -> null
     FullScreenScrubberMetric.HEART_RATE -> TelemetryMetricType.HEART_RATE
     FullScreenScrubberMetric.POWER -> TelemetryMetricType.POWER
+    FullScreenScrubberMetric.PEDAL_POWER_BALANCE -> TelemetryMetricType.PEDAL_POWER_BALANCE
     FullScreenScrubberMetric.SPEED_PACE -> if (bSportType == BSportType.RUN) {
         TelemetryMetricType.PACE
     } else {
@@ -293,14 +299,21 @@ private fun resolveSelectedScrubberZone(
     else -> null
 }
 
+private data class ScrubberBalanceFormatParams(
+    val gctLeftLabel: String,
+    val gctRightLabel: String,
+    val pedalLeftLabel: String,
+    val pedalRightLabel: String,
+    val hasPowerChannel: Boolean
+)
+
 private fun formatSelectedScrubberMetricText(
     point: PathPoint,
     selectedMetric: FullScreenScrubberMetric,
     core: ScrubCoreTexts,
     unit: MyUnits,
     locale: Locale,
-    gctLeftLabel: String,
-    gctRightLabel: String
+    balanceParams: ScrubberBalanceFormatParams
 ): String {
     val value: String? = when (selectedMetric) {
         FullScreenScrubberMetric.ELEVATION -> core.elevationWithSlopeText
@@ -317,8 +330,15 @@ private fun formatSelectedScrubberMetricText(
         FullScreenScrubberMetric.STEP_LENGTH -> formatStrideScrubberMetric(point, selectedMetric, unit, locale)
         FullScreenScrubberMetric.VERTICAL_RATIO,
         FullScreenScrubberMetric.GROUND_CONTACT_BALANCE,
+        FullScreenScrubberMetric.PEDAL_POWER_BALANCE,
         FullScreenScrubberMetric.TEMPERATURE ->
-            formatFormAndTempScrubberMetric(point, selectedMetric, unit, locale, gctLeftLabel, gctRightLabel)
+            formatFormAndTempScrubberMetric(
+                point = point,
+                selectedMetric = selectedMetric,
+                unit = unit,
+                locale = locale,
+                balanceParams = balanceParams
+            )
     }
     return value ?: "--"
 }
@@ -357,15 +377,36 @@ private fun formatFormAndTempScrubberMetric(
     selectedMetric: FullScreenScrubberMetric,
     unit: MyUnits,
     locale: Locale,
-    gctLeftLabel: String,
-    gctRightLabel: String
+    balanceParams: ScrubberBalanceFormatParams
 ): String? = when (selectedMetric) {
     FullScreenScrubberMetric.VERTICAL_RATIO -> point.verticalRatioPct.takePositiveFinite()
         ?.let { VerticalRatioFormatter().formatWithUnits(it, locale) }
     FullScreenScrubberMetric.GROUND_CONTACT_BALANCE -> point.groundContactBalancePct
         .takePositiveFinite()
         ?.takeIf { it <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT }
-        ?.let { GroundContactBalanceFormatter().format(it, locale, gctLeftLabel, gctRightLabel) }
+        ?.let {
+            GroundContactBalanceFormatter().format(
+                it,
+                locale,
+                balanceParams.gctLeftLabel,
+                balanceParams.gctRightLabel
+            )
+        }
+    FullScreenScrubberMetric.PEDAL_POWER_BALANCE -> point.pedalPowerBalancePct
+        ?.takeIf {
+            PedalPowerBalanceMath.isValidActiveBalanceSample(
+                balancePct = it,
+                powerWatts = point.power?.toDouble(),
+                hasPowerChannel = balanceParams.hasPowerChannel
+            )
+        }
+        ?.let {
+            PedalPowerBalanceMath.formatLeftRightPair(
+                it,
+                balanceParams.pedalLeftLabel,
+                balanceParams.pedalRightLabel
+            )
+        }
     FullScreenScrubberMetric.TEMPERATURE -> point.temperatureC?.takeIf { it.isFinite() }
         ?.let { RunningDynamicsChartMath.formatTemperatureWithUnits(it, unit, locale) }
     else -> null
@@ -415,7 +456,10 @@ fun formatFullScreenScrubReadout(
     powerZoneThresholds: PowerZoneThresholds? = null,
     locale: Locale = Locale.getDefault(),
     gctLeftLabel: String = "L",
-    gctRightLabel: String = "R"
+    gctRightLabel: String = "R",
+    pedalLeftLabel: String = gctLeftLabel,
+    pedalRightLabel: String = gctRightLabel,
+    hasPowerChannel: Boolean = point.power != null
 ): FullScreenScrubReadout {
     val distanceText = formatScrubDistance(point.distance, unit, locale)
     val timeText = point.timeSec.takeIf { it > 0L }?.let { ElevationProfileZoomMath.formatTimeTick(it) }
@@ -432,8 +476,13 @@ fun formatFullScreenScrubReadout(
         core = core,
         unit = unit,
         locale = locale,
-        gctLeftLabel = gctLeftLabel,
-        gctRightLabel = gctRightLabel
+        balanceParams = ScrubberBalanceFormatParams(
+            gctLeftLabel = gctLeftLabel,
+            gctRightLabel = gctRightLabel,
+            pedalLeftLabel = pedalLeftLabel,
+            pedalRightLabel = pedalRightLabel,
+            hasPowerChannel = hasPowerChannel
+        )
     )
     val secondaryContext = buildSecondaryScrubContext(selectedMetric, core, unit, locale)
     return FullScreenScrubReadout(

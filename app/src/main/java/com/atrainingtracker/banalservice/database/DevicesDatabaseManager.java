@@ -41,6 +41,7 @@ import com.atrainingtracker.banalservice.devices.Manufacturer;
 import com.atrainingtracker.banalservice.devices.PairedRemoteDeviceRecord;
 import com.atrainingtracker.banalservice.devices.SensorOrdering;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikePowerDevice;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer;
 import com.atrainingtracker.banalservice.Protocol;
 import com.atrainingtracker.banalservice.sensor.SensorType;
@@ -548,7 +549,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                     values.put(DevicesDbHelper.MANUFACTURER_NAME, BleDisStringSanitizer.sanitize(manufacturer));
                     values.put(DevicesDbHelper.CALIBRATION_FACTOR, deviceType.getDefaultCalibrationFactor());
                     values.put(DevicesDbHelper.LAST_ACTIVE, getLastActiveString());
-                    values.put(DevicesDbHelper.LAST_BATTERY_PERCENTAGE, batteryPercentage);
+                    values.put(DevicesDbHelper.LAST_BATTERY_PERCENTAGE, BleBatteryLevelValidator.normalizeBatteryPercentage(batteryPercentage));
 
                     result = db.insert(DevicesDbHelper.DEVICES, null, values);
                 } catch (SQLException e) {
@@ -599,9 +600,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                     values.put(DevicesDbHelper.MANUFACTURER_NAME, BleDisStringSanitizer.sanitize(manufacturer));
                     values.put(DevicesDbHelper.CALIBRATION_FACTOR, deviceType.getDefaultCalibrationFactor());
                     values.put(DevicesDbHelper.LAST_ACTIVE, getLastActiveString());
-                    if (batteryPercentage >= 0) {
-                        values.put(DevicesDbHelper.LAST_BATTERY_PERCENTAGE, batteryPercentage);
-                    }
+                    values.put(DevicesDbHelper.LAST_BATTERY_PERCENTAGE, BleBatteryLevelValidator.normalizeBatteryPercentage(batteryPercentage));
                     DevicesDatabaseMigrationV21Helper.applyDefaultPolarPpiOnInsert(mContext, values, deviceType, bluetoothMACAddress, name, manufacturer);
                     result = db.insert(DevicesDbHelper.DEVICES, null, values);
                 } catch (SQLException e) {
@@ -836,6 +835,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
     }
 
     public void setBatteryPercentage(long deviceId, int percentage) {
+        if (!BleBatteryLevelValidator.isValidBatteryPercentage(percentage)) return;
         setInt(deviceId, DevicesDbHelper.LAST_BATTERY_PERCENTAGE, percentage);
         BatteryUpdateListener listener = sBatteryUpdateListener;
         if (listener != null) {
@@ -896,10 +896,12 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
     }
 
     public List<NameAndBatteryPercentage> getCriticalBatteryDevices(int batteryPercentage) {
+        if (batteryPercentage < 0) return Collections.emptyList();
+        int maxThreshold = Math.min(batteryPercentage, BleBatteryLevelValidator.MAX_BATTERY_PERCENTAGE);
         try (Cursor cursor = getDatabase().query(DevicesDbHelper.DEVICES,
                 null,
                 DevicesDbHelper.LAST_BATTERY_PERCENTAGE + " >= 0 AND " + DevicesDbHelper.LAST_BATTERY_PERCENTAGE + " <= ?",
-                new String[]{batteryPercentage + ""},
+                new String[]{Integer.toString(maxThreshold)},
                 null, null, null)) {
             return CursorUtils.mapList(cursor, c -> new NameAndBatteryPercentage(
                     BleDisStringSanitizer.sanitize(c.getString(c.getColumnIndex(DevicesDbHelper.NAME))),

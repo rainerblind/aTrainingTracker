@@ -154,6 +154,7 @@ data class WorkoutData(
     val cardioPowerDynamics: CardioPowerDynamicsRecord? = null,
     val radarTrafficSummary: RadarTrafficSummary? = null,
     val runningDynamicsSummary: RunningDynamicsSummary? = null,
+    val pedalPowerBalanceSummary: PedalPowerBalanceSummary? = null,
     val dfaA1FreshBaseline: Double? = null,
     val dfaA1LateMean: Double? = null,
     val dfaA1DurabilityDriftPct: Double? = null,
@@ -223,7 +224,8 @@ data class WorkoutData(
             avgPowerToWeight = avgPowerToWeight,
             maxPowerToWeight = maxPowerToWeight,
             variabilityIndex = variabilityIndex,
-            cardioPowerDynamics = cardioPowerDynamics
+            cardioPowerDynamics = cardioPowerDynamics,
+            pedalPowerBalanceSummary = pedalPowerBalanceSummary
         )
 
     val descriptionData: DescriptionData

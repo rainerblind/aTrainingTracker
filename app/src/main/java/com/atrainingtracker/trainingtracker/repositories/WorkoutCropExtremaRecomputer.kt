@@ -149,7 +149,7 @@ object WorkoutCropExtremaRecomputer {
         SensorType.HR, SensorType.CADENCE, SensorType.RADAR_PASSING_DISTANCE_m,
         SensorType.RADAR_APPROACH_SPEED_mps, SensorType.GROUND_CONTACT_TIME,
         SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_BALANCE,
-        SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO, SensorType.PEDAL_POWER_BALANCE,
+        SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO,
         SensorType.PEDAL_SMOOTHNESS_L, SensorType.PEDAL_SMOOTHNESS_R,
         SensorType.TORQUE_EFFECTIVENESS_L, SensorType.TORQUE_EFFECTIVENESS_R
     )
@@ -258,10 +258,21 @@ object WorkoutCropExtremaRecomputer {
 
     private fun readRow(c: Cursor, cols: Cols, acc: Acc) {
         val pos = cols.latLng(c)
-        for ((sensor, colIdx) in cols.sensorCols) acc.dynamicSeries[sensor]?.add(cols.dbl(c, colIdx), pos)
+        val powerVal = cols.dbl(c, cols.power)?.takeIf { it.isFinite() }
+        val hasPowerCol = cols.power != -1
+        for ((sensor, colIdx) in cols.sensorCols) {
+            val rawVal = cols.dbl(c, colIdx)
+            if (sensor == SensorType.PEDAL_POWER_BALANCE &&
+                !com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+                    .isValidActiveBalanceSample(rawVal, powerVal, hasPowerCol)
+            ) {
+                continue
+            }
+            acc.dynamicSeries[sensor]?.add(rawVal, pos)
+        }
         acc.speedList.add(cols.dbl(c, cols.speed)?.takeIf { it.isFinite() })
         acc.hrList.add(cols.dbl(c, cols.hr)?.takeIf { it.isFinite() })
-        acc.powerList.add(cols.dbl(c, cols.power)?.takeIf { it.isFinite() })
+        acc.powerList.add(powerVal)
         cols.lng(c, cols.calories)?.let { cal ->
             if (acc.firstCal == null) acc.firstCal = cal
             acc.lastCal = cal

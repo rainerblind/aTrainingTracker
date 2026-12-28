@@ -33,6 +33,8 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -332,6 +334,90 @@ class RawDeviceDataProviderBatchTest {
         } finally {
             eqDb.close()
             com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager.resetForTesting()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-086.4")
+    fun realSqliteDevicesDb_andRawDeviceDataProvider_healNullAndOutOfRangeBatteryToMinusOneAndGuardCriticalQuery_tstCon086_4() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val eqDb = EquipmentDbHelper(context)
+        val sportDb = com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.getInstance(context)
+        val linkMgr = com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager.getInstance(context)
+        try {
+            // 1. Inserts normalize invalid battery (-1, 255) to explicit -1 (never SQL NULL or 255)
+            val zw73Id = devicesDb.insertNewBluetoothDeviceIntoDB(
+                DeviceType.BIKE_POWER, "C1:22:33:44:55:01", "ZW73-59847", "Sensitivus", -1, true
+            )
+            val invalidBleId = devicesDb.insertNewBluetoothDeviceIntoDB(
+                DeviceType.HRM, "C1:22:33:44:55:02", "Bogus 255", "Acme", 255, true
+            )
+            val zeroPctId = devicesDb.insertNewBluetoothDeviceIntoDB(
+                DeviceType.BIKE_POWER, "C1:22:33:44:55:03", "Real Zero", "Assioma", 0, true
+            )
+            val healthyId = devicesDb.insertNewBluetoothDeviceIntoDB(
+                DeviceType.HRM, "C1:22:33:44:55:04", "Polar Sense", "Polar", 86, true
+            )
+            val invalidAntId = devicesDb.insertNewAntDeviceIntoDB(
+                DeviceType.HRM, "ANT Invalid", 99123, true, "Garmin", 255
+            )
+
+            // setBatteryPercentage ignores out-of-range values without overwriting valid 86%
+            devicesDb.setBatteryPercentage(healthyId, -1)
+            devicesDb.setBatteryPercentage(healthyId, 255)
+
+            // Simulate pre-existing legacy rows with literal SQL NULL and corrupted 255
+            devicesDb.database.execSQL(
+                "UPDATE ${DevicesDatabaseManager.DevicesDbHelper.DEVICES} SET ${DevicesDatabaseManager.DevicesDbHelper.LAST_BATTERY_PERCENTAGE} = NULL WHERE ${DevicesDatabaseManager.DevicesDbHelper.C_ID} = ?",
+                arrayOf(zw73Id)
+            )
+            devicesDb.database.execSQL(
+                "UPDATE ${DevicesDatabaseManager.DevicesDbHelper.DEVICES} SET ${DevicesDatabaseManager.DevicesDbHelper.LAST_BATTERY_PERCENTAGE} = 255 WHERE ${DevicesDatabaseManager.DevicesDbHelper.C_ID} = ?",
+                arrayOf(invalidBleId)
+            )
+
+            // 2. getCriticalBatteryDevices(20) includes genuine 0% and excludes NULL, -1, 86%, and 255
+            val critical = devicesDb.getCriticalBatteryDevices(20)
+            assertEquals(listOf(zeroPctId), critical.map { it.deviceId })
+            assertEquals(0, critical.first().batteryPercentage)
+            assertTrue(devicesDb.getCriticalBatteryDevices(-1).isEmpty())
+            val allValid = devicesDb.getCriticalBatteryDevices(255).map { it.deviceId }.toSet()
+            assertTrue(allValid.contains(zeroPctId))
+            assertTrue(allValid.contains(healthyId))
+            assertFalse(allValid.contains(zw73Id))
+            assertFalse(allValid.contains(invalidBleId))
+            assertFalse(allValid.contains(invalidAntId))
+
+            // 3. RawDeviceDataProvider decodes SQL NULL and 255 strictly as -1 (never 0) across single & batch paths
+            val discovery = EquipmentAndSportTypeDiscoveryManager(
+                context = context,
+                sportTypeManager = sportDb,
+                equipmentDbHelper = eqDb,
+                sportTypeEquipmentLinkHelper = linkMgr
+            )
+            val provider = RawDeviceDataProvider(devicesDb, eqDb, discovery)
+            val snapshot = provider.createBatchSnapshot()
+            val byIdBatch = mutableMapOf<Long, DeviceRawData>()
+            val byIdSingle = mutableMapOf<Long, DeviceRawData>()
+            devicesDb.cursorForAllDevices.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val b = provider.getDeviceData(cursor, snapshot)
+                    val s = provider.getDeviceData(cursor, null)
+                    byIdBatch[b.id] = b
+                    byIdSingle[s.id] = s
+                }
+            }
+            assertEquals(-1, byIdBatch[zw73Id]?.batteryPercentage)
+            assertEquals(-1, byIdSingle[zw73Id]?.batteryPercentage)
+            assertEquals(-1, byIdBatch[invalidBleId]?.batteryPercentage)
+            assertEquals(-1, byIdBatch[invalidAntId]?.batteryPercentage)
+            assertEquals(0, byIdBatch[zeroPctId]?.batteryPercentage)
+            assertEquals(86, byIdBatch[healthyId]?.batteryPercentage)
+        } finally {
+            eqDb.close()
+            com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager.resetForTesting()
+            devicesDb.closeDatabase()
         }
     }
 }

@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.129  
+**Version**: 1.0.131  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -337,7 +337,7 @@
   - **REQ-MIG-065.3** (*Cloud Cancellation Propagation & Atomic Downloads*): Suspending cloud backup methods in `DropboxBackupManager` and `GoogleDriveBackupManager` SHALL rethrow `CancellationException`, persist refreshed `DbxCredential`s, stage Dropbox restore downloads atomically via co-located temp files, and resolve Drive `Backups` read-only without creating missing folders.
   - **REQ-MIG-065.4** (*Bounded `BackupWorker` Retries & Interval Clamping*): `BackupWorker` SHALL cap retries at `MAX_RETRY_ATTEMPTS = 3` (`Result.failure()` once `runAttemptCount >= 3`) and clamp malformed or non-positive `backup_interval_days` values to at least `1` day.
 
-### REQ-MIG-066: Atomic, Clobber-Free Full Restore, Non-Destructive Rollback, Durable `RestoreJournalManager`, Fail-Closed Schema Registry & ZIP Ratio/Duplicate Hardening (`ATT-10199`) [Verified]
+### REQ-MIG-066: Atomic, Clobber-Free Full Restore, Non-Destructive Rollback, Durable `RestoreJournalManager`, Fail-Closed Schema Registry & ZIP Ratio/Duplicate Hardening (`ATT-10199`, `ATT-10990`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MIG-066`
 - **System Requirement(s)**: `SYSREQ-DEX-005`, `SYSREQ-DEX-006`
@@ -346,13 +346,19 @@
 - **Verification Method**: Unit, Integration
 - **Implementation**: `MigrationEngine.kt`, `RestoreJournalManager.kt`, `DatabaseSchemaRegistry.kt`, `SecureZipExtractor.kt`, `AuthCredentialsStore.kt`, `DatabaseBackfillManager.kt`, `PeriodsRepository.kt`, `WorkoutRepository.kt`, `WorkoutClimbIngestionCoordinator.kt` (`WorkoutRepository.kt <= 5,117` LoC)
 - **Localization Parity**: `N/A - 0 string changes`
-- **Rationale**: Prevent in-memory `SharedPreferences` caches from clobbering restored XML files, serialize full restores under backup/DB locks with disk-space checks, prevent destructive rollback failures, atomically persist restore journals, and fail closed on unknown DBs or ratio/duplicate zip bombs (`ATT-10199`, Finding `G-02`).
+- **Rationale**: Prevent in-memory `SharedPreferences` caches from clobbering restored XML files, serialize full restores under backup/DB locks with disk-space checks, prevent destructive rollback failures, atomically persist restore journals, fail closed on unknown DBs or ratio/duplicate zip bombs, and tolerate Android `libcore` `setXIncludeAware` `UnsupportedOperationException` during pre-swap XML sanitization (`ATT-10199`, `ATT-10990`, Finding `G-02`).
 - **Description**:
   - **REQ-MIG-066.1** (*Pre-Swap Disk-Only Preferences Sanitization*): `MigrationEngine.performFullRestore()` SHALL execute zero post-swap `SharedPreferences` reads or commits, sanitizing `tempDir` pre-swap via XXE-hardened DOM (`AuthCredentialsStore.sanitizeStagedPreferencesDirectory`), cleaning obsolete period DBs on disk, and writing an `fsync`-backed `climbs_backfill_after_restore.flag` when `Climbs.db` is absent.
   - **REQ-MIG-066.2** (*Synchronized Space-Guarded Restore Swap & Safe Rollback*): Full restore SHALL acquire `BackupManager` and `DatabaseConnectionManager` write locks, verify usable disk space pre-extract and pre-rollback, verify `copyRecursively` results, gate emergency rollback on `swapStarted`, close open DB handles prior to rollback wipe, and retain rollback/journal state if emergency copy fails.
   - **REQ-MIG-066.3** (*Atomic `RestoreJournalManager`*): `RestoreJournalManager` SHALL persist non-`IDLE` phases atomically with `fd.sync()` and delete both `primaryFile` and `legacyCacheFile` on clear.
   - **REQ-MIG-066.4** (*Fail-Closed Registry & Archive Validation*): `DatabaseSchemaRegistry.isVersionSupported()` SHALL reject unknown `.db` files while allowing retired legacy DBs (`PeriodSummaries*.db`, `PebbleView.db`), rejecting multi-row integrity checks in `validateBackupArchive()`.
   - **REQ-MIG-066.5** (*Duplicate Entry & Compression-Ratio Bomb Defense*): `SecureZipExtractor` SHALL reject duplicate regular entries and compression ratios $> 100.0$ past `10 MB` with `SecurityException` and staging cleanup.
+  - **REQ-MIG-066.6** (*Android `libcore`-Compatible XXE-Hardened XML Sanitization*): `AuthCredentialsStore.sanitizeStagedPreferencesDirectory()` SHALL tolerate XML parsers that throw `UnsupportedOperationException` when disabling XInclude awareness on Android `libcore` while continuing to disable XInclude on supporting parsers and rejecting `<!DOCTYPE` / `<!ENTITY` payloads with `SecurityException`.
+- **Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Amends `REQ-MIG-066` (`REQ-MIG-066.1`) in `docs/requirements/req_data_migration_export_part2.md` targeting `AuthCredentialsStore.kt:517`.
+  2. *Historical Origin & Commit Trace*: Introduced in `5e66b2fa` (`ATT-10199`) to replace fragile regex stripping with XXE-hardened DOM preference XML sanitization.
+  3. *Root Reason for Existing Formulation*: Explicitly disabled XInclude alongside DTD/external-entity features to prevent XXE/XInclude injection during restore.
+  4. *Preservation of Core Invariants*: Guarding `isXIncludeAware = false` keeps XInclude disabled on supporting parsers (Xerces) and preserves all DTD/entity feature flags, regex rejection, empty `EntityResolver`, and `doc.doctype != null` fail-closed checks while unblocking real Android `libcore` restores.
 
 ### REQ-MIG-067: SAF `DISPLAY_NAME` Path-Traversal Hardening, Cancellation-Safe `interactionSemaphore`, `Locale.ROOT` `.FIT` Parity, Decoupled Cloud Tab Gating, Off-Main UI I/O & 9-Locale Migration Strings (`ATT-10200`) [Verified]
 - **Target Release**: `V5.0.0`
@@ -1101,6 +1107,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.131` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Promoted `REQ-MIG-066` (`REQ-MIG-066.6`) to `[Verified]` after guarding `isXIncludeAware = false` in `AuthCredentialsStore.kt` (`587/600` LoC), `32/32` targeted JVM unit tests PASS across `5` suites, `2/2` real Android ART `libcore` tests PASS (`XmlParserLibcoreCompatAndroidTest` on `emulator-5554`, `0` crash logcat), `:app:compileOpensourceDebugKotlin` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10990/`. |
+| `1.0.130` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Amended `REQ-MIG-066` (`[Planned]`, added `REQ-MIG-066.6` with 4-field Chesterton's Fence audit, `SYSREQ-DEX-005`/`SYSREQ-DEX-006`) for Android `libcore`-compatible `setXIncludeAware` guarding in `AuthCredentialsStore.kt:517` while preserving XXE rejection (`N/A - 0 string changes`). |
 | `1.0.129` | 2026-12-25 | Lane 1 Author (`ATT-10258`, `--as agent1`) | `ATT-10258` | Promoted `REQ-EXP-060` (`REQ-EXP-060.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10940`) PASS implementation across `ExportStatusGroupData.kt` (`114/125` LoC), `ExportStatusGroup.kt` (`323/330` LoC), `ExportStatusDataProvider.kt` (`212/220` LoC), `ExportStatusRepository.kt` (`221/225` LoC), `ExportNotificationManager.kt` (`324/330` LoC, `0` DB refs, `1×` `ic_stat_notify_logo`), `ExportManager.java` (`675/685` LoC), `WorkoutSummary.kt` (`894/895` LoC), and `WorkoutDetailTabbedContent.kt` (`1,473/1,475` LoC; `WorkoutRepository.kt` `+0` LoC), `71/71` Tier-1 Play Debug unit/Compose/contract tests PASS across `11` suites (`0` fail/err/skip), `:app:compileOpensourceDebugKotlin` PASS, `:app:detekt` `0` unbaselined issues, `Rule 8.5` EN/DE-130% Compose PNGs + live `emulator-5554` smoke (`CRASH_LOGCAT_CLEAN`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10258/`). |
 | `1.0.128` | 2026-12-25 | Lane 1 Author (`ATT-10258`, `--as agent1`) | `ATT-10258` | Added `[Planned]` `REQ-EXP-060` (`REQ-EXP-060.1`–`.4`, `SYSREQ-DEX-001`, `SYSREQ-DEX-004`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for typed `ExportDetail` status & wired `ExportManager.retryFailedExportsAsync` retry CTA, `ExportNotificationManager` Google Drive parity / API 28–32 permission gate / lock-free eviction / `DEBUG` log gating, and `ExportStatusRepository` `Dispatchers.IO` SQLite offload / bounded evicted `statusFlows` / single-source-of-truth formatting consolidation (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-12-24 | Lane 3 Author (`ATT-10904`, `--as agent1`) | `ATT-10904` | Refined and promoted `REQ-MIG-071` (`REQ-MIG-071.2`, `.3`, `.4`, `.5`) to `[Verified]`: updated dead `https://www.strava.com/settings/account` target in `StravaBulkExportBrowserLauncher.kt` (`268 / 1,500` LoC) and 9-locale guidance/Toast strings (`strings_migration.xml`) to `https://www.strava.com/account` (`0` stale `/settings/account` hits; `StravaBulkExportGuideUiAndLauncherTest` `9/9` + `TranslationParityTest` `12/12` PASS). |

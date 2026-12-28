@@ -31,9 +31,98 @@ import kotlin.math.roundToInt
  */
 object PedalPowerBalanceMath {
 
+    const val MIN_BALANCE_PCT: Double = 0.0
+    const val MAX_BALANCE_PCT: Double = 100.0
+    const val CENTER_BALANCE_PCT: Double = 50.0
+    const val OPTIMAL_DEVIATION_PCT: Double = 2.0
+    const val MILD_DEVIATION_PCT: Double = 5.0
+    private const val PLACEHOLDER = "--"
+    private const val DEFAULT_LEFT_MARKER = "L"
+    private const val DEFAULT_RIGHT_MARKER = "R"
+
     val OPTIMAL_COLOR: Color = TTColor.ConnectionStatusGreen // #4CAF50
     val MILD_COLOR: Color = TTColor.Zone3                   // #FFA500
     val SEVERE_COLOR: Color = TTColor.Zone4                 // #FF0000
+
+    /**
+     * Returns `true` when [value] is a finite Right-pedal balance percentage in `[0.0, 100.0]`.
+     */
+    @JvmStatic
+    fun isValidBalancePct(value: Double?): Boolean =
+        value != null && value.isFinite() && value in MIN_BALANCE_PCT..MAX_BALANCE_PCT
+
+    /**
+     * Coasting-guarded sample validation for `SensorType.PEDAL_POWER_BALANCE` (`REQ-REV-030.1`).
+     *
+     * Excludes coasting samples where `POWER == 0` or `POWER IS NULL` (when a power channel is
+     * present) so power-meter default `50%` coasting readings do not bias session extrema or plots.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun isValidActiveBalanceSample(
+        balancePct: Double?,
+        powerWatts: Double?,
+        hasPowerChannel: Boolean = true
+    ): Boolean {
+        if (!isValidBalancePct(balancePct)) return false
+        return if (hasPowerChannel) {
+            powerWatts != null && powerWatts.isFinite() && powerWatts > 0.0
+        } else {
+            balancePct!! > MIN_BALANCE_PCT
+        }
+    }
+
+    /**
+     * Builds the SQL `WHERE` / `CASE` predicate filtering valid non-coasting `PEDAL_POWER_BALANCE`
+     * rows in `workout_samples` (`REQ-REV-030.1`).
+     */
+    @JvmStatic
+    fun buildSqlCoastingFilter(hasPowerColumn: Boolean): String = if (hasPowerColumn) {
+        "PEDAL_POWER_BALANCE IS NOT NULL AND PEDAL_POWER_BALANCE >= 0 AND PEDAL_POWER_BALANCE <= 100 " +
+            "AND POWER IS NOT NULL AND POWER > 0"
+    } else {
+        "PEDAL_POWER_BALANCE IS NOT NULL AND PEDAL_POWER_BALANCE > 0 AND PEDAL_POWER_BALANCE <= 100"
+    }
+
+    /**
+     * Formats a raw Right-pedal percentage as a localized L/R pair (e.g. `"48% L / 52% R"` or `"--"`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun formatLeftRightPair(
+        rightPercentValue: Number?,
+        leftLabel: String = DEFAULT_LEFT_MARKER,
+        rightLabel: String = DEFAULT_RIGHT_MARKER
+    ): String {
+        val state = calculateBalanceState(rightPercentValue)
+        if (state.isStale) return PLACEHOLDER
+        val resolvedLeft = leftLabel.ifBlank { DEFAULT_LEFT_MARKER }
+        val resolvedRight = rightLabel.ifBlank { DEFAULT_RIGHT_MARKER }
+        return "${state.leftPercent}% $resolvedLeft / ${state.rightPercent}% $resolvedRight"
+    }
+
+    /**
+     * Formats a raw Right-pedal percentage as a compact tabular L/R split (e.g. `"48/52"` or `"--"`).
+     */
+    @JvmStatic
+    fun formatCompactSplit(rightPercentValue: Number?): String {
+        val state = calculateBalanceState(rightPercentValue)
+        return if (state.isStale) PLACEHOLDER else "${state.leftPercent}/${state.rightPercent}"
+    }
+
+    /**
+     * Formats the compact Extrema table unit badge for `PEDAL_POWER_BALANCE` (e.g. `"% L/R"`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun formatCompactUnit(
+        leftLabel: String = DEFAULT_LEFT_MARKER,
+        rightLabel: String = DEFAULT_RIGHT_MARKER
+    ): String {
+        val resolvedLeft = leftLabel.ifBlank { DEFAULT_LEFT_MARKER }
+        val resolvedRight = rightLabel.ifBlank { DEFAULT_RIGHT_MARKER }
+        return "% $resolvedLeft/$resolvedRight"
+    }
 
     /**
      * Calculates the pedal balance state from a raw Right pedal percentage telemetry reading.

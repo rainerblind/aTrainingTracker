@@ -43,5 +43,6 @@ data class PathPoint @JvmOverloads constructor(
     val stepLengthM: Double? = null,
     val verticalRatioPct: Double? = null,
     val groundContactBalancePct: Double? = null,
-    val temperatureC: Double? = null
+    val temperatureC: Double? = null,
+    val pedalPowerBalancePct: Double? = null
 )

@@ -331,6 +331,7 @@ private fun telemetryChartKindLabel(kind: TelemetryChartKind, isRunning: Boolean
     TelemetryChartKind.SLOPE -> stringResource(R.string.graph_heading_slope)
     TelemetryChartKind.CADENCE -> stringResource(R.string.graph_heading_cadence)
     TelemetryChartKind.POWER -> stringResource(R.string.graph_heading_power)
+    TelemetryChartKind.PEDAL_POWER_BALANCE -> stringResource(R.string.graph_heading_pedal_power_balance)
     TelemetryChartKind.HEART_RATE -> stringResource(R.string.graph_heading_heart_rate)
     TelemetryChartKind.W_PRIME_BAL -> stringResource(R.string.w_prime_bal)
     TelemetryChartKind.HRV_DFA_A1 -> stringResource(R.string.hrv_dfa_a1)

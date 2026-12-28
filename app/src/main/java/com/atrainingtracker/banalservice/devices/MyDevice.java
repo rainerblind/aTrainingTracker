@@ -31,6 +31,7 @@ import com.atrainingtracker.util.LifecycleUtils;
 
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator;
 import com.atrainingtracker.banalservice.sensor.MyAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
@@ -101,6 +102,7 @@ public abstract class MyDevice {
     }
 
     protected void setBatteryPercentage(int percentage) {
+        if (!BleBatteryLevelValidator.isValidBatteryPercentage(percentage)) return;
         mBatteryPercentage = percentage;
         mDevicesDatabaseManager.setBatteryPercentage(mDeviceId, percentage);
     }

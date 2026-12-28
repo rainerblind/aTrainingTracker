@@ -40,6 +40,7 @@ import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
 import com.atrainingtracker.banalservice.devices.DeviceRegistryGateway
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.PairedRemoteDeviceRecord
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
@@ -274,11 +275,19 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                 }
             }
         }
-        // Reactively observe battery updates and refresh cache atomically (REQ-CON-007, REQ-SET-147.1)
+        // Reactively observe battery updates and refresh cache atomically (REQ-CON-007, REQ-CON-085.6, REQ-SET-147.1)
         repositoryScope.launch {
             deviceBatteryUpdates.collect { (deviceId, percentage) ->
+                if (!BleBatteryLevelValidator.isValidBatteryPercentage(percentage)) return@collect
+                val updatedIconRes = getBatteryStatusIconRes(percentage)
                 _allDevices.update { currentList ->
-                    currentList.map { if (it.id == deviceId) it.copy(batteryPercentage = percentage) else it }
+                    currentList.map {
+                        if (it.id == deviceId) {
+                            it.copy(batteryPercentage = percentage, batteryStatusIconRes = updatedIconRes)
+                        } else {
+                            it
+                        }
+                    }
                 }
             }
         }

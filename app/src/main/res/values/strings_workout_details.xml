@@ -166,4 +166,9 @@
     <string name="training_load_secondary_hr_format">(%1$d&#160;%2$s)</string>
     <string name="training_load_per_hour_label">Load / h</string>
     <string name="training_load_per_hour_format">%1$d&#160;/h</string>
+
+    <!-- L/R Pedal Power Balance Aftermath (REQ-REV-030 / ATT-10993) -->
+    <string name="graph_heading_pedal_power_balance">Pedal Power Balance</string>
+    <string name="pedal_power_balance_extrema_label">L/R Bal.</string>
+    <string name="pedal_power_balance_summary_title">Pedal Power Balance</string>
 </resources>

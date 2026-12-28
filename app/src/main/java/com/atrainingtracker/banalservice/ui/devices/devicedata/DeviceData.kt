@@ -28,6 +28,7 @@ import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.Manufacturer
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
 import com.atrainingtracker.banalservice.sensor.HrModality
 import com.atrainingtracker.banalservice.sensor.PrimaryHrSensorArbitrator
@@ -144,8 +145,10 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
 
     // for smartphone devices, we get the battery percentage from the system
     val batteryPercentage = when (rawData.protocol) {
-        Protocol.SMARTPHONE -> getSmartphoneBatteryPercentage(context)
-        else -> rawData.batteryPercentage
+        Protocol.SMARTPHONE -> BleBatteryLevelValidator.normalizeBatteryPercentage(
+            getSmartphoneBatteryPercentage(context)
+        )
+        else -> BleBatteryLevelValidator.normalizeBatteryPercentage(rawData.batteryPercentage)
     }
 
     val hrModality = if (rawData.deviceType == DeviceType.HRM) {
@@ -354,14 +357,21 @@ data class PowerFeatureDisplay(
     val isDeemphasized: Boolean
 )
 
+private const val BATTERY_ICON_FULL_MIN = 80
+private const val BATTERY_ICON_GOOD_MIN = 60
+private const val BATTERY_ICON_OK_MIN = 40
+private const val BATTERY_ICON_LOW_MIN = 20
+
 fun getBatteryStatusIconRes(batteryStatusPercentage: Int): Int {
+    if (!BleBatteryLevelValidator.isValidBatteryPercentage(batteryStatusPercentage)) {
+        return R.drawable.stat_sys_battery_unknown
+    }
     return when {
-        batteryStatusPercentage >= 80 -> R.drawable.stat_sys_battery_80
-        batteryStatusPercentage >= 60 -> R.drawable.stat_sys_battery_60
-        batteryStatusPercentage >= 40 -> R.drawable.stat_sys_battery_40
-        batteryStatusPercentage >= 20 -> R.drawable.stat_sys_battery_20
-        batteryStatusPercentage > 0 -> R.drawable.stat_sys_battery_10
-        else -> R.drawable.stat_sys_battery_unknown
+        batteryStatusPercentage >= BATTERY_ICON_FULL_MIN -> R.drawable.stat_sys_battery_80
+        batteryStatusPercentage >= BATTERY_ICON_GOOD_MIN -> R.drawable.stat_sys_battery_60
+        batteryStatusPercentage >= BATTERY_ICON_OK_MIN -> R.drawable.stat_sys_battery_40
+        batteryStatusPercentage >= BATTERY_ICON_LOW_MIN -> R.drawable.stat_sys_battery_20
+        else -> R.drawable.stat_sys_battery_10
     }
 }
 

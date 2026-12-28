@@ -82,6 +82,7 @@ class WorkoutDataMapper(
 
     // Define all sensors to check
     val sensorsToCheck = SensorType.CORE_METRICS +
+        SensorType.PEDAL_POWER_BALANCE +
         SensorType.values().filter { it.subCategory == SensorSubCategory.RUNNING_DYNAMICS }
 
     /**
@@ -730,6 +731,9 @@ class WorkoutDataMapper(
                 bSportType = bSportType,
                 getExtrema = ::getBatchVal
             ),
+            pedalPowerBalanceSummary = PedalPowerBalanceSummary.fromExtrema(
+                getExtrema = ::getBatchVal
+            ),
 
             dfaA1FreshBaseline = getBatchVal(SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_FRESH_BASELINE),
             dfaA1LateMean = getBatchVal(SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_LATE_MEAN),
@@ -814,21 +818,30 @@ class WorkoutDataMapper(
             sensorType == SensorType.HR -> R.drawable.ic_heart_rate
             sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm -> R.drawable.ic_speed
             sensorType == SensorType.CADENCE || isRunningDynamics -> R.drawable.ic_cadence
-            sensorType == SensorType.POWER -> R.drawable.ic_power
+            sensorType == SensorType.POWER || sensorType == SensorType.PEDAL_POWER_BALANCE -> R.drawable.ic_power
             sensorType == SensorType.ALTITUDE -> R.drawable.ic_altitude
             sensorType == SensorType.TEMPERATURE -> R.drawable.ic_temp_max
             else -> null
         }
 
+        val isPedalBalance = sensorType == SensorType.PEDAL_POWER_BALANCE
         val isPositiveOnly = sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm ||
             sensorType == SensorType.CADENCE || sensorType == SensorType.POWER || isRunningDynamics
-        val isMinRelevant = !isPositiveOnly || (
-            rawMinVal != null && rawMinVal.isFinite() && rawMinVal > 0.0 &&
-                min != null && min != "~~" && min != "--"
-            )
+        val isMinRelevant = if (isPedalBalance) {
+            com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath.isValidBalancePct(rawMinVal) &&
+                min != null && min != "--"
+        } else {
+            !isPositiveOnly || (
+                rawMinVal != null && rawMinVal.isFinite() && rawMinVal > 0.0 &&
+                    min != null && min != "~~" && min != "--"
+                )
+        }
+        val sensorLabel = context.getString(
+            if (isPedalBalance) R.string.pedal_power_balance_extrema_label else sensorType.shortNameId
+        )
 
         val data = ExtremaDataRow(
-            sensorLabel = context.getString(sensorType.shortNameId),
+            sensorLabel = sensorLabel,
             unitLabel = resolveExtremaUnitLabel(context, sensorType),
             minValue = min,
             minLatLng = minPos,
@@ -838,7 +851,7 @@ class WorkoutDataMapper(
             iconResId = iconResId,
             isMinRelevant = isMinRelevant,
             boldMin = sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE,
-            boldAvg = sensorType == SensorType.HR || isPositiveOnly,
+            boldAvg = sensorType == SensorType.HR || isPositiveOnly || isPedalBalance,
             boldMax = sensorType == SensorType.HR || sensorType == SensorType.POWER || sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE,
             sensorType = sensorType
         )

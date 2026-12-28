@@ -47,7 +47,8 @@ internal data class WorkoutPathCursorColumns(
     val stepLengthIdx: Int,
     val verticalRatioIdx: Int,
     val groundContactBalanceIdx: Int,
-    val temperatureIdx: Int
+    val temperatureIdx: Int,
+    val pedalPowerBalanceIdx: Int
 )
 
 /**
@@ -71,10 +72,13 @@ internal data class WorkoutPathTelemetryRow(
     val stepLengthM: Double?,
     val verticalRatioPct: Double?,
     val groundContactBalancePct: Double?,
-    val temperatureC: Double?
+    val temperatureC: Double?,
+    val pedalPowerBalancePct: Double?
 ) {
     /** Returns `true` when at least one non-coordinate telemetry channel is present on this row. */
-    fun hasAnyTelemetrySample(): Boolean =
+    fun hasAnyTelemetrySample(): Boolean = hasCoreTelemetrySample() || hasExtendedTelemetrySample()
+
+    private fun hasCoreTelemetrySample(): Boolean =
         hr != null ||
             power != null ||
             cadence != null ||
@@ -82,13 +86,16 @@ internal data class WorkoutPathTelemetryRow(
             slope != null ||
             altitude != null ||
             hrvDfaA1 != null ||
-            hrvRmssd != null ||
-            verticalOscillationCm != null ||
+            hrvRmssd != null
+
+    private fun hasExtendedTelemetrySample(): Boolean =
+        verticalOscillationCm != null ||
             groundContactTimeMs != null ||
             stepLengthM != null ||
             verticalRatioPct != null ||
             groundContactBalancePct != null ||
-            temperatureC != null
+            temperatureC != null ||
+            pedalPowerBalancePct != null
 
     /** Converts this telemetry row into a [PathPoint] anchored at [latLng]. */
     fun toPathPoint(latLng: LatLng): PathPoint = PathPoint(
@@ -110,7 +117,8 @@ internal data class WorkoutPathTelemetryRow(
         stepLengthM = stepLengthM,
         verticalRatioPct = verticalRatioPct,
         groundContactBalancePct = groundContactBalancePct,
-        temperatureC = temperatureC
+        temperatureC = temperatureC,
+        pedalPowerBalancePct = pedalPowerBalancePct
     )
 }
 
@@ -144,7 +152,8 @@ internal object WorkoutPathCursorExtractor {
         SensorType.STEP_LENGTH.name,
         SensorType.VERTICAL_RATIO.name,
         SensorType.GROUND_CONTACT_BALANCE.name,
-        SensorType.TEMPERATURE.name
+        SensorType.TEMPERATURE.name,
+        SensorType.PEDAL_POWER_BALANCE.name
     )
 
     /** Resolves all shared [PathPoint] column indices once per [cursor]. */
@@ -169,7 +178,8 @@ internal object WorkoutPathCursorExtractor {
             stepLengthIdx = cursor.getColumnIndex(SensorType.STEP_LENGTH.name),
             verticalRatioIdx = cursor.getColumnIndex(SensorType.VERTICAL_RATIO.name),
             groundContactBalanceIdx = cursor.getColumnIndex(SensorType.GROUND_CONTACT_BALANCE.name),
-            temperatureIdx = cursor.getColumnIndex(SensorType.TEMPERATURE.name)
+            temperatureIdx = cursor.getColumnIndex(SensorType.TEMPERATURE.name),
+            pedalPowerBalanceIdx = cursor.getColumnIndex(SensorType.PEDAL_POWER_BALANCE.name)
         )
 
     /** Reads one [WorkoutPathTelemetryRow] from [cursor] at its current row position. */
@@ -195,7 +205,8 @@ internal object WorkoutPathCursorExtractor {
         stepLengthM = cursor.optDouble(columns.stepLengthIdx),
         verticalRatioPct = cursor.optDouble(columns.verticalRatioIdx),
         groundContactBalancePct = cursor.optDouble(columns.groundContactBalanceIdx),
-        temperatureC = cursor.optDouble(columns.temperatureIdx)
+        temperatureC = cursor.optDouble(columns.temperatureIdx),
+        pedalPowerBalancePct = cursor.optDouble(columns.pedalPowerBalanceIdx)
     )
 
     private fun Cursor.optInt(idx: Int): Int? =

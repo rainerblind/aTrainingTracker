@@ -67,6 +67,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThre
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
+import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -84,6 +85,9 @@ private val TELEMETRY_CHART_KIND_PREDICATES:
     TelemetryChartKind.SLOPE to { path, _ -> TelemetryMetricUtils.hasSlopeData(path) },
     TelemetryChartKind.CADENCE to { path, _ -> TelemetryMetricUtils.hasCadenceData(path) },
     TelemetryChartKind.POWER to { path, _ -> TelemetryMetricUtils.hasPowerData(path) },
+    TelemetryChartKind.PEDAL_POWER_BALANCE to { path, _ ->
+        TelemetryMetricUtils.hasPedalPowerBalanceData(path)
+    },
     TelemetryChartKind.HEART_RATE to { path, _ -> TelemetryMetricUtils.hasHeartRateData(path) },
     TelemetryChartKind.W_PRIME_BAL to { path, cpEnabled ->
         cpEnabled && TelemetryMetricUtils.hasWPrimeBalData(path)
@@ -339,6 +343,8 @@ private data class TelemetryChartFormatters(
     val tempUnitLabel: String,
     val gctLeftShort: String,
     val gctRightShort: String,
+    val pedalLeftShort: String,
+    val pedalRightShort: String,
     val currentLocale: Locale
 )
 
@@ -370,6 +376,8 @@ private fun rememberTelemetryChartFormatters(unit: MyUnits): TelemetryChartForma
         ),
         gctLeftShort = stringResource(R.string.gct_balance_left_short),
         gctRightShort = stringResource(R.string.gct_balance_right_short),
+        pedalLeftShort = stringResource(R.string.pedal_balance_left_marker),
+        pedalRightShort = stringResource(R.string.pedal_balance_right_marker),
         currentLocale = currentLocale
     )
 }
@@ -563,7 +571,10 @@ private fun RunningDynamicsAndTempChartItem(
     fmt: TelemetryChartFormatters,
     multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
 ) {
-    val spec = resolveRunningDynamicsOrTempSpec(kind, unit, fmt) ?: return
+    val hasPowerChannelForBalance = remember(viewport.path, kind) {
+        kind == TelemetryChartKind.PEDAL_POWER_BALANCE && viewport.path.any { it.power != null }
+    }
+    val spec = resolveRunningDynamicsOrTempSpec(kind, unit, fmt, hasPowerChannelForBalance) ?: return
     StandardScalarChartSection(
         viewport = viewport,
         metricType = spec.metricType,
@@ -586,7 +597,8 @@ private class ScalarChartItemSpec(
 private fun resolveRunningDynamicsOrTempSpec(
     kind: TelemetryChartKind,
     unit: MyUnits,
-    fmt: TelemetryChartFormatters
+    fmt: TelemetryChartFormatters,
+    hasPowerChannelForBalance: Boolean = false
 ): ScalarChartItemSpec? = when (kind) {
     TelemetryChartKind.VERTICAL_OSCILLATION -> ScalarChartItemSpec(
         TelemetryMetricType.VERTICAL_OSCILLATION, R.string.vertical_oscillation, fmt.voUnitLabel
@@ -618,6 +630,19 @@ private fun resolveRunningDynamicsOrTempSpec(
         pt.groundContactBalancePct
             ?.takeIf { it.isFinite() && it > 0.0 && it <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT }
             ?.let { fmt.gctBalanceFormatter.format(it, fmt.currentLocale, fmt.gctLeftShort, fmt.gctRightShort) }
+    }
+    TelemetryChartKind.PEDAL_POWER_BALANCE -> ScalarChartItemSpec(
+        TelemetryMetricType.PEDAL_POWER_BALANCE, R.string.graph_heading_pedal_power_balance, fmt.percentUnitLabel
+    ) { pt ->
+        pt.pedalPowerBalancePct
+            ?.takeIf {
+                PedalPowerBalanceMath.isValidActiveBalanceSample(
+                    balancePct = it,
+                    powerWatts = pt.power?.toDouble(),
+                    hasPowerChannel = hasPowerChannelForBalance
+                )
+            }
+            ?.let { PedalPowerBalanceMath.formatLeftRightPair(it, fmt.pedalLeftShort, fmt.pedalRightShort) }
     }
     TelemetryChartKind.TEMPERATURE -> ScalarChartItemSpec(
         TelemetryMetricType.TEMPERATURE, R.string.graph_heading_temperature, fmt.tempUnitLabel

@@ -1,7 +1,7 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.47  
+**Version**: 1.0.49  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 29
+**Total Tests**: 30
 
 ---
 
@@ -439,6 +439,23 @@
   3. *Collapsible Summary Card Rendering, Stress Locales & Live Emulator Verification (`TST-REV-029.3`, `RunningDynamicsSummaryCardUiTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
      • Render `RunningDynamicsSummaryCard` and `WorkoutDetailTabbedContent` via Robolectric `createComposeRule()` verifying avg + min/max for Step Length (`m`/`ft`), VO (`cm`/`in`), VR (`%`), GCT (`ms`), visual `GroundContactBalanceBar`, collapse/expand toggle, zero rendering on cycling/non-RD workouts, `en`/`de`/`pl` `360.dp @ 1.3x` Light/Dark/AMOLED PNGs, and live `emulator-5554` scrolled below-the-fold screenshots audited via `read_file` (`Rule 8.5`).
 
+### TST-REV-030: **Aftermath L/R Pedal Power Balance Extrema Coasting Guard, Summary/Details Bar, Telemetry Chart & Map Scrubber Verification Suite (`ATT-10993`)** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-030` (`REQ-REV-030.1`..`REQ-REV-030.4`)
+- **Component**: `PedalPowerBalanceMath.kt`, `PedalPowerBalanceSummary.kt`, `WorkoutDetailsPedalBalanceSection.kt`, `WorkoutDataMapper.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSensorMergeRepository.kt`, `TelemetryChartStack.kt`, `TelemetryChartsConfigSheet.kt`, `MetricChartSpec.kt`, `FullScreenWorkoutScrubberModels.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `PedalPowerBalanceExtremaAndSummaryTest.kt`, `PedalPowerBalanceChartAndScrubberTest.kt`, `PedalPowerBalanceUiTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-10993` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Coasting-Guarded Extrema Persistence & Compact Extrema Table Formatting (`TST-REV-030.1`, `PedalPowerBalanceExtremaAndSummaryTest.kt`, `WorkoutCropExtremaRecomputerTest.kt`, `WorkoutDataMapperExtremaTest.kt`)*:
+     • Verify `WorkoutSamplesDatabaseManager.calcExtremaValue`, `WorkoutRepository.calculateAndSaveExtrema`, `WorkoutCropExtremaRecomputer.computeRetainedStats`, `WorkoutSensorMergeRepository`, and `PedalPowerBalanceSummary.fromPathPoints` compute `AVG`/`MIN`/`MAX` strictly from pedaling samples (`POWER > 0`), exclude coasting (`POWER == 0` / null-power `50%`) samples, omit extrema when balance is absent, and format `WorkoutExtrema` rows as compact L/R split (`48/52` with localized `[% L/R]` unit).
+  2. *Workout Summary & Details L/R Balance Bar Rendering & Auto-Hide (`TST-REV-030.2`, `PedalPowerBalanceUiTest.kt`)*:
+     • Render `WorkoutDetails` and `WorkoutDetailsPedalBalanceSection` via Robolectric `createComposeRule()` verifying `PedalPowerBalanceBar`, formatted average (`48% L / 52% R`), and min–max range render when balance data exists, and auto-hide cleanly (zero tags/nodes rendered) when absent.
+  3. *Telemetry Chart (`50/50` Reference Line), Config Sheet & Full-Screen Map Scrubber (`TST-REV-030.3`, `PedalPowerBalanceChartAndScrubberTest.kt`, `PedalPowerBalanceUiTest.kt`, `MetricChartSpecRegistryTest.kt`, `TelemetryChartStackVisibilityTest.kt`)*:
+     • Verify `TelemetryMetricType.PEDAL_POWER_BALANCE` & `TelemetryChartKind.PEDAL_POWER_BALANCE` series mapping (with coasting exclusion), symmetric Y-axis bounds around `50.0%`, `50/50` threshold dash, 3-tier symmetry bands, `TelemetryChartsConfigSheet` toggle/reorder label, `FullScreenScrubberMetric.PEDAL_POWER_BALANCE` availability/chip/readout (`48% L / 52% R`), and omission when balance data is absent.
+  4. *9-Locale Parity, Visual Self-Inspection & Live Emulator Verification (`TST-REV-030.4`, `TranslationParityTest.kt`, `PedalPowerBalanceUiTest.kt`)*:
+     • Verify `TranslationParityTest` passes across all 9 locales with zero emojis, capture & inspect `Rule 8.5` PNGs in `en` & `de` Light/Dark (`<= 720px`, `<= 250 KB`) covering Summary/Details bar, Telemetry Chart (`50/50` line), and Map Scrubber readout, and verify live `emulator-5554` launch & workout detail UI (`0` crashes in `logcat`).
+
 ---
 
 ## Change History
@@ -492,3 +509,5 @@
 | `1.0.45` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Promoted `TST-REV-020`, `TST-REV-021`, `TST-REV-026`, and `TST-REV-027` to `[Verified]` (symmetric with `REQ-REV-019`/`020`/`026`/`027` `v1.0.42`): `103/103` targeted tests PASS across 12 suites (`RacesAndEpicsModelsTest` `11/11`, `RacesAndEpicsUiTest` `18/18`, `RacesAndEpicsViewModelTest` `3/3`, `RaceHistoryEvaluatorTest` `11/11`, `RaceHistoryEvaluationUiTest` `11/11`, `ManualRaceEntryTest` `8/8`, `ManualRaceEntryUiTest` `9/9`, `ManualRaceEntrySameDayQueryTest` `3/3`, `TriathlonRaceUiTest` `7/7`, `CollapsingTabHeaderScaffoldTest` `3/3`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `7/7`), `:app:detekt` `0` findings, `6` `Rule 8.5` PNGs (`3` Robolectric + `3` live `emulator-5554`, `0` crashes/ANRs) inspected via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10737/`). |
 | `1.0.46` | 2026-12-23 | Lane 2 Author (`ATT-10738`, `--as agent1`) | `ATT-10738` | Refined `TST-REV-021` (`.1`–`.3`) and `TST-REV-027` (`.3`, `.4`) (`[Planned]`, symmetric with `REQ-REV-020`/`REQ-REV-027` `v1.0.43`): added unit & Robolectric Compose UI verification for adaptive `3–5` multi-year/single-season X-axis ticks + vertical gridlines, Triathlon discipline split selector (`Total | Swim | Bike | Run`) gating & leg progression (`Higher = faster`, leg PB, missing-split skip, Metric/Imperial leg pace/speed), selected-race callout Swim/Bike/Run breakdown across Light/Dark/AMOLED & `de` `360.dp @ 1.3x`, 9-locale parity, and live `emulator-5554` verification (`Rule 8.5`). |
 | `1.0.47` | 2026-12-23 | Lane 2 Author (`ATT-10738`, `--as agent1`) | `ATT-10738` | Promoted `TST-REV-021` and `TST-REV-027` to `[Verified]` (symmetric with `REQ-REV-020`/`REQ-REV-027` `v1.0.44`): `79/79` targeted tests PASS across 7 suites (`RaceHistoryEvaluatorTest` `13/13`, `RaceHistoryEvaluationUiTest` `15/15`, `RacesAndEpicsUiTest` `18/18`, `TriathlonRaceUiTest` `7/7`, `OfficialRaceResultUiTest` `7/7`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `7/7`), `:app:detekt` `0` findings, `0` touched compiler warnings, `6` `Rule 8.5` PNGs (`3` Robolectric + `3` live `emulator-5554`, `LOGCAT_CRASH_COUNT=0`) inspected via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10738/`). |
+| `1.0.48` | 2026-12-28 | Lane 2 Author (`ATT-10993`, `--as agent1`) | `ATT-10993` | Added `[Planned]` `TST-REV-030` (`.1`–`.4`, symmetric with `REQ-REV-030` `v1.0.45`) covering coasting-guarded `PEDAL_POWER_BALANCE` extrema persistence & table formatting, Workout Summary/Details `PedalPowerBalanceBar` rendering & auto-hide, Aftermath Telemetry Chart (`50/50` reference line) & Full-Screen Map Scrubber, 9-locale parity, `Rule 8.5` `en`/`de` Light/Dark PNGs, and live `emulator-5554` verification. |
+| `1.0.49` | 2026-12-28 | Lane 3 Author (`ATT-10993`, `--as agent1`) | `ATT-10993` | Promoted `TST-REV-030` (`.1`–`.4`, symmetric with `REQ-REV-030` `v1.0.46`) to `[Verified]` following `57/57` targeted unit, Robolectric Compose UI, and 9-locale `TranslationParityTest` PASS across 9 suites (`PedalPowerBalanceExtremaAndSummaryTest` `4/4`, `PedalPowerBalanceUiTest` `3/3`, `WorkoutDataMapperExtremaTest` `4/4`, `PedalPowerBalanceChartAndScrubberTest` `2/2`, `TelemetryChartStackVisibilityTest` `9/9`, `MetricChartSpecRegistryTest` `6/6`, `WorkoutCropExtremaRecomputerTest` `11/11`, `PedalPowerBalanceMathTest` `6/6`, `TranslationParityTest` `12/12`), `6` `Rule 8.5` PNGs (`4` live `emulator-5554` EN + DE stress locale + `2` Robolectric `en`/`de` `360.dp @ 1.3x` Light/Dark, `LOGCAT_CRASH_COUNT=0`) inspected via `read_file`, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10993/`. |

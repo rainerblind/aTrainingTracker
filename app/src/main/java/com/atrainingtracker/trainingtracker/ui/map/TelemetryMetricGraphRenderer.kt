@@ -91,7 +91,8 @@ internal data class TelemetryChartDomainState(
     val dataMax: Double,
     val visibleAverageValue: Double?,
     val canRenderFreshModelOverlay: Boolean,
-    val freshHrTrajectory: List<Double?>
+    val freshHrTrajectory: List<Double?>,
+    val hasPowerChannelForBalance: Boolean = false
 )
 
 /**
@@ -817,7 +818,8 @@ private fun DrawScope.drawPrimaryScrubMarker(
         point = nearestPoint,
         metricType = config.spec.metricType,
         unit = config.context.unit,
-        paceCeilingMinKm = config.context.paceCeilingMinKm
+        paceCeilingMinKm = config.context.paceCeilingMinKm,
+        hasPowerChannel = config.domain.hasPowerChannelForBalance
     ) ?: return
     val cursorY = valueToY(metricVal)
     val cursorColor = TelemetryZoneMath.resolveMetricZoneStrokeColor(

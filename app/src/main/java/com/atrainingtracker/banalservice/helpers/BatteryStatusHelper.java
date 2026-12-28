@@ -25,7 +25,9 @@ public class BatteryStatusHelper {
 
     @Deprecated // use fun within DeviceUiData instead.
     public static int getBatteryStatusImageId(int batteryStatusPercentage) {
-        if (batteryStatusPercentage >= 80) {
+        if (batteryStatusPercentage < 0 || batteryStatusPercentage > 100) {
+            return R.drawable.stat_sys_battery_unknown;
+        } else if (batteryStatusPercentage >= 80) {
             return R.drawable.stat_sys_battery_80;
         } else if (batteryStatusPercentage >= 60) {
             return R.drawable.stat_sys_battery_60;
@@ -33,15 +35,15 @@ public class BatteryStatusHelper {
             return R.drawable.stat_sys_battery_40;
         } else if (batteryStatusPercentage >= 20) {
             return R.drawable.stat_sys_battery_20;
-        } else if (batteryStatusPercentage > 0) {
-            return R.drawable.stat_sys_battery_10;
         } else {
-            return R.drawable.stat_sys_battery_unknown;
+            return R.drawable.stat_sys_battery_10;
         }
     }
 
     public static int getBatteryStatusNameId(int batteryStatusPercentage) {
-        if (batteryStatusPercentage >= 80) {
+        if (batteryStatusPercentage < 0 || batteryStatusPercentage > 100) {
+            return R.string.battery_level_unknown;
+        } else if (batteryStatusPercentage >= 80) {
             return R.string.battery_level_new;
         } else if (batteryStatusPercentage >= 60) {
             return R.string.battery_level_good;
@@ -49,10 +51,8 @@ public class BatteryStatusHelper {
             return R.string.battery_level_ok;
         } else if (batteryStatusPercentage >= 20) {
             return R.string.battery_level_low;
-        } else if (batteryStatusPercentage > 0) {
-            return R.string.battery_level_critical;
         } else {
-            return R.string.battery_level_unknown;
+            return R.string.battery_level_critical;
         }
     }
 

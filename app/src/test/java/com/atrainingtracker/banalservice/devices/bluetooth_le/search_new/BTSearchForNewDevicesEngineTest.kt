@@ -1650,5 +1650,69 @@ class BTSearchForNewDevicesEngineTest {
         assertTrue(com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.isCrankRevolutionDataSupported(saved))
         assertTrue(com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.isOffsetCompensationSupported(saved))
     }
+
+    @Suppress("DEPRECATION")
+    @Test
+    @Tst("TST-CON-086.2")
+    fun battery0x2A19_failedEmptyAndOutOfRangeRejectedWithBoundedPerAddressWarning_whileValid0To100Accepted_tstCon086_2() {
+        val engine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        val addr = "C1:22:33:44:55:91"
+        val gatt = mockk<BluetoothGatt>(relaxed = true)
+        val dev = mockk<BluetoothDevice>(relaxed = true)
+        every { gatt.device } returns dev
+        every { dev.address } returns addr
+        every { gatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_POWER)) } returns mockk(relaxed = true)
+        every { gatt.readCharacteristic(any()) } returns true
+
+        val batChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { batChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        every { batChar.getUuid() } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        // Deliberately stub getIntValue to 42 to prove empty-array fallback is NOT used
+        every { batChar.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0) } returns 42
+
+        engine.getGattsMap()[addr] = gatt
+        engine.getQueueMap()[addr] = java.util.LinkedList(listOf(batChar, batChar, batChar, batChar, batChar))
+
+        io.mockk.clearStaticMockk(Log::class, answers = false, recordedCalls = true)
+
+        // 1. Failed read (status != GATT_SUCCESS) even with {0x00} bytes -> rejected, 1 bounded Log.w
+        every { batChar.value } returns byteArrayOf(0x00)
+        every { batChar.getValue() } returns byteArrayOf(0x00)
+        engine.getGattCallback().onCharacteristicRead(gatt, batChar, BluetoothGatt.GATT_READ_NOT_PERMITTED)
+        engine.getGattCallback().onCharacteristicRead(gatt, batChar, byteArrayOf(0x00), BluetoothGatt.GATT_FAILURE)
+        drainPostedRunnables()
+        assertFalse("Failed 0x2A19 read must not populate mBatteryPercentage", engine.getBatteryMap().containsKey(addr))
+        verify(exactly = 1) { Log.w(any<String>(), match<String> { it.contains("0x2A19") && it.contains("failed") }) }
+
+        // 2. Empty array & out-of-range (255, 101) -> rejected, 1 bounded Log.w
+        engine.getQueueMap()[addr] = java.util.LinkedList(listOf(batChar, batChar, batChar))
+        engine.getGattCallback().onCharacteristicRead(gatt, batChar, byteArrayOf(), BluetoothGatt.GATT_SUCCESS)
+        engine.getGattCallback().onCharacteristicRead(gatt, batChar, byteArrayOf(0xFF.toByte()), BluetoothGatt.GATT_SUCCESS)
+        engine.getGattCallback().onCharacteristicRead(gatt, batChar, byteArrayOf(101.toByte()), BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        assertFalse("Invalid 0x2A19 payloads must not populate mBatteryPercentage", engine.getBatteryMap().containsKey(addr))
+        verify(exactly = 1) { Log.w(any<String>(), match<String> { it.contains("0x2A19") && it.contains("invalid") }) }
+
+        // 3. Completing discovery reports -1 (unknown)
+        engine.getQueueMap()[addr] = java.util.LinkedList()
+        engine.readNextCharacteristic(addr)
+        drainPostedRunnables()
+        verify(exactly = 1) { mockCallback.onNewDeviceFound(DeviceType.BIKE_POWER, addr, any(), any(), eq(-1)) }
+
+        // 4. resetTrackingState() clears per-address diagnostic latches and accepts valid 0..100 values
+        engine.resetTrackingState()
+        engine.getGattsMap()[addr] = gatt
+        for (valid in listOf(0, 1, 73, 100)) {
+            engine.getQueueMap()[addr] = java.util.LinkedList(listOf(batChar))
+            engine.getGattCallback().onCharacteristicRead(gatt, batChar, byteArrayOf(valid.toByte()), BluetoothGatt.GATT_SUCCESS)
+            drainPostedRunnables()
+            assertEquals(valid, engine.getBatteryMap()[addr])
+        }
+        // After resetTrackingState(), another failed read emits a fresh warning
+        engine.getQueueMap()[addr] = java.util.LinkedList(listOf(batChar))
+        engine.getGattCallback().onCharacteristicRead(gatt, batChar, byteArrayOf(0x00), BluetoothGatt.GATT_READ_NOT_PERMITTED)
+        drainPostedRunnables()
+        verify(exactly = 2) { Log.w(any<String>(), match<String> { it.contains("0x2A19") && it.contains("failed") }) }
+    }
 }
 
