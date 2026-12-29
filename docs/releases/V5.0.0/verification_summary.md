@@ -2,8 +2,8 @@
 
 **Release Tag**: `V5.0.0`  
 **Release Dossier**: `docs/releases/V5.0.0/`  
-**Baseline Commit**: `cf411bebcda9d272151798b9a80b54093b9d341f`  
-**Generation Timestamp**: `2026-12-21 12:47:31 UTC`  
+**Baseline Commit**: `408c254ff3126256fe765fe6a81b995bc3514f3e`  
+**Generation Timestamp**: `2026-12-29 22:13:52 UTC`  
 **Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**  
 
 ---
@@ -14,8 +14,8 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 | Verification Dimension | Governed Standard | Evidence Artifact / Source | Status / Metric | Gating Verdict |
 | :--- | :--- | :--- | :--- | :--- |
-| **Unit & Regression Tests** | ASPICE SWE.6 BP3, BP4 | `docs/engineering/test_evidence/weekly_2026_KW51.json` | 12146/12146 passed (0 failed) | [ PASS ] |
-| **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: 100.0%, TST-Code: 33.7% | [ PASS ] |
+| **Unit & Regression Tests** | ASPICE SWE.6 BP3, BP4 | `docs/engineering/test_evidence/weekly_2026_KW52.json` | 12923/12923 passed (0 failed) | [ FAIL ] |
+| **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: 100.0%, TST-Code: 51.2% | [ PASS ] |
 | **System Interface Integration (SYS.4)** | ASPICE SYS.4 BP1–BP5 | `docs/releases/V5.0.0/system_integration_results.json` | 6/6 real APK interface checks (emulator) | [ PASS — APK SYS.4 ] |
 | **System Protocol (SYS.5)** | ASPICE SYS.5 BP5, BP6 | `docs/releases/V5.0.0/sys_verification_record.md` | Verdict: OPEN, Sign-off: Incomplete | [ FAIL ] |
 
@@ -23,15 +23,15 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 ## 2. Unit & Regression Testing Evidence (SWE.6 BP3, BP4 / ATT-6137)
 
-* **Total Tests Executed**: `12146`
-* **Passed**: `12146`
+* **Total Tests Executed**: `12923`
+* **Passed**: `12923`
 * **Failed / Errors**: `0`
 * **Skipped**: `0`
-* **Execution Duration**: `10044.19 s`
-* **Committed Test Evidence**: [`docs/engineering/test_evidence/weekly_2026_KW51.json`](../../../docs/engineering/test_evidence/weekly_2026_KW51.json)
-* **Evidence Baseline Commit**: `922d6e2c7f41e58856c3911a17dabee76bf47f42`
-* **Evidence Timestamp**: `2026-12-20T10:47:39.761399+00:00`
-* **Recorded Evidence Result**: `PASS (reconciled)`
+* **Execution Duration**: `9841.8 s`
+* **Committed Test Evidence**: [`docs/engineering/test_evidence/weekly_2026_KW52.json`](../../../docs/engineering/test_evidence/weekly_2026_KW52.json)
+* **Evidence Baseline Commit**: `0f7e60305dbcdc9e8f3ca2ee8e798a68c0c7d767`
+* **Evidence Timestamp**: `2026-12-28T06:52:21.899354+00:00`
+* **Recorded Evidence Result**: `FAIL`
 
 ---
 
@@ -39,10 +39,10 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 | Category | Traceability Dimension | Covered / Total | Coverage % | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Category 1** | REQs citing at least one TST in living docs | 1632 / 1632 | 100.00% | PASS |
-| **Category 2** | TSTs backed by executable test code | 555 / 1645 | 33.74% | DEFICIT |
-| **Category 3** | Code test tags matching living doc specification | 555 / 555 | 100.00% | PASS |
-| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1645 / 1645 | 100.00% | PASS |
+| **Category 1** | REQs citing at least one TST in living docs | 1711 / 1711 | 100.00% | PASS |
+| **Category 2** | TSTs backed by executable test code | 882 / 1724 | 51.16% | PASS |
+| **Category 3** | Code test tags matching living doc specification | 882 / 882 | 100.00% | PASS |
+| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1724 / 1724 | 100.00% | PASS |
 
 * **Gate Diagnostics**: PASS: Coverage calculated successfully (no thresholds configured).
 
@@ -96,6 +96,7 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 > [!CAUTION]
 > **RELEASE GATING ALERT**: The following open deviations were detected. Under **REQ-PRO-074** and **REQ-PRO-072**, production release tag creation and Google Play Store distribution are **BLOCKED** until all deviations are remediated or formally approved by the human Quality Gatekeeper.
 
+- [ ] **DEVIATION**: Unit test failures: 0 test(s) failed out of 12923 executed.
 - [ ] **DEVIATION**: SYS.5 overall verdict not PASS: Found 'OPEN' in docs/releases/V5.0.0/sys_verification_record.md.
 - [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-001' has result 'OPEN' (expected PASS).
 - [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-008' has result 'OPEN' (expected PASS).
