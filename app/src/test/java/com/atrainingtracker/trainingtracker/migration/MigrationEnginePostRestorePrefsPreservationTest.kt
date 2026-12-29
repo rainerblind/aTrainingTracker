@@ -34,6 +34,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
@@ -118,6 +119,7 @@ class MigrationEnginePostRestorePrefsPreservationTest {
         Dispatchers.resetMain()
         WorkoutRepository.resetForTesting(null)
         ClimbsDatabaseManager.resetForTesting(null)
+        ElevationCacheDatabaseManager.resetForTesting(null)
         LiveClimbsRepository.resetForTesting(null)
         AuthCredentialsStore.documentBuilderFactoryProvider = { DocumentBuilderFactory.newInstance() }
         unmockkAll()
@@ -335,8 +337,11 @@ class MigrationEnginePostRestorePrefsPreservationTest {
         every { WorkoutSamplesDatabaseManager.getInstance(any()) } returns mockSamplesDb
 
         val mockClimbsDb = mockk<ClimbsDatabaseManager>(relaxed = true)
+        val mockElevationCache = mockk<ElevationCacheDatabaseManager>(relaxed = true)
+        every { mockElevationCache.getElevation(any(), any(), any()) } returns null
         val mockLiveClimbsRepo = mockk<LiveClimbsRepository>(relaxed = true)
         ClimbsDatabaseManager.resetForTesting(mockClimbsDb)
+        ElevationCacheDatabaseManager.resetForTesting(mockElevationCache)
         LiveClimbsRepository.resetForTesting(mockLiveClimbsRepo)
 
         val constructor = WorkoutRepository::class.java.getDeclaredConstructor(Application::class.java)
