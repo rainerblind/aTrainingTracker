@@ -1,16 +1,16 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.139  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.141  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 168
+**Total Tests**: 169
 
 ---
 
@@ -3147,10 +3147,29 @@
 
 ---
 
+### TST-DAT-056: **Cross-Variant Default `SharedPreferences` Remapping, Stale Cleanup, Sanitization Parity & Real-ART Restore Verification Suite (`ATT-11014`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-DAT-056` (`REQ-DAT-056.1`–`REQ-DAT-056.3`)
+- **Component**: `MigrationEngine.kt`, `AuthCredentialsStore.kt`
+- **Test Code**: `MigrationEngineCrossVariantPrefsRemapTest.kt`, `MigrationEnginePostRestorePrefsPreservationTest.kt`, `MigrationEngineCredentialSanitizationTest.kt`, `MigrationEngineLockSpaceRollbackTest.kt`, `BackupMigrationCycleTest.kt`, `DetailedDesignParityContractTest.kt`, `XmlParserLibcoreCompatAndroidTest.kt`
+- **Jira**: `ATT-11014`
+- **Verification Evidence**: `27/27` targeted JVM & contract unit tests PASS across `6` suites (`MigrationEngineCrossVariantPrefsRemapTest` `4/4`, `MigrationEnginePostRestorePrefsPreservationTest` `5/5`, `MigrationEngineCredentialSanitizationTest` `2/2`, `MigrationEngineLockSpaceRollbackTest` `5/5`, `BackupMigrationCycleTest` `8/8`, `DetailedDesignParityContractTest` `3/3`; `0` fail/err/skip) + `3/3` real Android ART `libcore` instrumented tests PASS on `emulator-5554` (`Pixel_8_Android_15(AVD) - 15`, `XmlParserLibcoreCompatAndroidTest` incl. `@Tst("TST-DAT-056.3")` `migrationEngine_remapsCrossVariantDefaultPrefsAndSanitizesOnRealAndroidLibcore`, `0` crash logcat, `G52-04`) + `:app:compileOpensourceDebugKotlin` & `:app:compilePlayDebugAndroidTestKotlin` PASS (`0` compiler warnings on touched files) + SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11014/`.
+- **Test Description**:
+  1. *Cross-Variant Remapping Matrix, Priority Determinism & Orphan `.xml.bak` Promotion (`TST-DAT-056.1`, `MigrationEngineCrossVariantPrefsRemapTest.kt`)*: Verify `MigrationEngine.remapCrossVariantDefaultPreferences()` and full `MigrationEngine.performFullRestore()` across `.debug -> play`, `play -> opensource`, `opensource -> play`, and `opensource.debug -> play`: assert user preferences and `migration_workout_clusters_v2=true` land in `${targetPackageName}_preferences.xml`, assert deterministic canonical priority when multiple other-variant files coexist in the archive, and assert orphan other-variant `.xml.bak` (and 0-byte `.xml` + non-empty `.xml.bak`) promotes to `${targetPackageName}_preferences.xml` with zero resurrected stale files. Tag `@Tst("TST-DAT-056.1")`.
+  2. *Same-Variant No-Op Preservation, Stale Other-Variant Removal & Non-Canonical File Protection (`TST-DAT-056.2`, `MigrationEngineCrossVariantPrefsRemapTest.kt`)*: Verify same-variant restores leave `${targetPackageName}_preferences.xml` (and same-variant `.xml.bak` promotion) intact with byte-for-byte preservation when clean, delete any stale other-variant canonical `.xml` and `.xml.bak` files, and leave non-canonical preference files (e.g., `offline_map_prefs.xml`, `com.other.app_preferences.xml`) untouched. Tag `@Tst("TST-DAT-056.2")`.
+  3. *Post-Remap Credential Sanitization, Fail-Closed XXE/I/O Abort & Real-Emulator ART Verification (`TST-DAT-056.3`, `MigrationEngineCrossVariantPrefsRemapTest.kt`, `XmlParserLibcoreCompatAndroidTest.kt`)*: Verify `AuthCredentialsStore.sanitizeStagedPreferencesDirectory()` runs on the remapped target XML (stripping `stravaToken`, `auth_credentials_prefs*`, resetting `uploadToDropbox`/`uploadToGoogleDrive`, stripping `climbs_workout_backfill_v1` when `Climbs.db` absent) and rejects XXE `<!DOCTYPE`/`<!ENTITY` or malformed XML pre-swap without modifying live `shared_prefs/`; run instrumented `androidTest` on `emulator-5554` (`G52-04`) restoring a cross-variant `com.atrainingtracker_preferences.xml` archive into `com.atrainingtracker.debug` on real Android ART `libcore` and verifying both credential sanitization and on-disk `${appContext.packageName}_preferences.xml` persistence with `0` crashes. Tag `@Tst("TST-DAT-056.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.141` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Promoted `TST-DAT-056` (`TST-DAT-056.1`–`.3`, `@Tst`-tagged across `MigrationEngineCrossVariantPrefsRemapTest.kt` `4/4` + real-ART `XmlParserLibcoreCompatAndroidTest.kt` `3/3` on `emulator-5554`) to `[Verified]` (`27/27` JVM + `3/3` ART PASS, `0` fail/err/skip, `0` crash logcat, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-11014/`). |
+| `1.0.140` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Added `[Planned]` `TST-DAT-056` (`TST-DAT-056.1`–`.3`, `@Tst`-tagged, symmetric with `REQ-DAT-056`) covering `.debug -> play`, `play -> opensource`, `opensource -> play`, `opensource.debug -> play`, orphan `.xml.bak` promotion, same-variant no-op, stale other-variant cleanup, post-remap credential/XXE sanitization, and `G52-04` real-emulator `androidTest` verification on `emulator-5554`. |
 | `1.0.139` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Promoted `TST-MIG-066` (`TST-MIG-066.7`) to `[Verified]` with method-level `@Tst("TST-MIG-066.7")` coverage (`MigrationEnginePostRestorePrefsPreservationTest.sanitizeStagedPreferencesDirectory_toleratesLibcoreUnsupportedXInclude_andPreservesXxeProtection` + real-ART `XmlParserLibcoreCompatAndroidTest.authCredentialsStore_sanitizesAndSerializesStagedXmlOnRealAndroidLibcore` on `emulator-5554`, `32/32` JVM + `2/2` ART PASS, `0` crash logcat, bundle `docs/engineering/test_evidence/tickets/ATT-10990/`). |
 | `1.0.138` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Amended `TST-MIG-066` (`[Planned]`, added `TST-MIG-066.7`) specifying unit simulation of Android `libcore` `setXIncludeAware` `UnsupportedOperationException` plus real-ART `XmlParserLibcoreCompatAndroidTest` verification on `emulator-5554`. |
 | `1.0.137` | 2026-12-25 | Lane 1 Author (`ATT-10258`, `--as agent1`) | `ATT-10258` | Promoted `TST-EXP-060` (`TST-EXP-060.1`–`.4`, `@Tst`-tagged across `ExportStatusGroupDialogTest.kt` `5/5`, `ExportNotificationManagerTest.kt` `6/6`, `ExportStatusRepositoryTest.kt` `4/4`, `ExportManagerTest.kt` `5/5`) to `[Verified]` (`71/71` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `11` suites, `0` fail/err/skip, `:app:compileOpensourceDebugKotlin` PASS, `:app:detekt` `0` unbaselined issues, `Rule 8.5` EN/DE-130% Compose PNGs + live `emulator-5554` smoke `CRASH_LOGCAT_CLEAN`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10258/`). |

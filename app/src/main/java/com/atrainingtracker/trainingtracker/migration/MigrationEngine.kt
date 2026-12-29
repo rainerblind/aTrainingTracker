@@ -33,6 +33,10 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
 import java.io.File
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
 import kotlin.concurrent.withLock
 
 /**
@@ -44,6 +48,14 @@ import kotlin.concurrent.withLock
 object MigrationEngine {
     private const val TAG = "MigrationEngine"
     private const val ROLLBACK_SPACE_HEADROOM_MULTIPLIER = 1.5
+    private const val ASCII_CONTROL_MAX = 0x1F
+    private const val ASCII_DEL = 0x7F
+    private const val DEFAULT_PREFS_SUFFIX = "_preferences.xml"
+    private const val PREFS_BACKUP_SUFFIX = ".bak"
+    private val CANONICAL_VARIANT_PACKAGES = listOf(
+        "com.atrainingtracker", "com.atrainingtracker.debug",
+        "com.atrainingtracker.opensource", "com.atrainingtracker.opensource.debug"
+    )
 
     interface ProgressListener {
         fun onProgress(message: String)
@@ -225,6 +237,61 @@ object MigrationEngine {
         return removedCount
     }
 
+    private fun isSafeTargetPackageName(pkg: String): Boolean =
+        pkg.isNotEmpty() && !pkg.contains('/') && !pkg.contains('\\') && !pkg.contains("..") &&
+            pkg.none { it.code <= ASCII_CONTROL_MAX || it.code == ASCII_DEL }
+
+    private fun isNonEmptyRegularFile(file: File): Boolean = file.toPath().let { path ->
+        Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(path) && file.length() > 0L
+    }
+
+    private fun moveFileAtomicallyWithFallback(source: File, destination: File) {
+        val (srcPath, dstPath) = source.toPath() to destination.toPath()
+        if (Files.isSymbolicLink(srcPath) || Files.isSymbolicLink(dstPath)) {
+            throw IOException("Refusing to remap symbolic link preference file: ${source.name}")
+        }
+        try { Files.move(srcPath, dstPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING) }
+        catch (_: AtomicMoveNotSupportedException) { Files.move(srcPath, dstPath, StandardCopyOption.REPLACE_EXISTING) }
+    }
+
+    private fun deleteStaleCanonicalPrefFile(file: File) {
+        val path = file.toPath()
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
+        if (!file.delete() && Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            throw IOException("Failed to delete stale other-variant preference file: ${file.name}")
+        }
+    }
+
+    /** Remaps cross-variant default prefs to `${targetPackageName}_preferences.xml` (`REQ-DAT-056`). */
+    @VisibleForTesting
+    internal fun remapCrossVariantDefaultPreferences(stagingPrefsDir: File, targetPackageName: String?) {
+        val safePackage = targetPackageName?.trim().orEmpty()
+        val stagingPath = stagingPrefsDir.toPath().toAbsolutePath().normalize()
+        val dirValid = stagingPrefsDir.isDirectory &&
+            !Files.isSymbolicLink(stagingPath) &&
+            isSafeTargetPackageName(safePackage)
+        if (!dirValid) return
+        val targetXml = File(stagingPrefsDir, "$safePackage$DEFAULT_PREFS_SUFFIX")
+        val targetBak = File(stagingPrefsDir, "$safePackage$DEFAULT_PREFS_SUFFIX$PREFS_BACKUP_SUFFIX")
+        if (targetXml.toPath().toAbsolutePath().normalize().parent != stagingPath) return
+        val otherPackages = CANONICAL_VARIANT_PACKAGES.filter { it != safePackage }
+        if (!isNonEmptyRegularFile(targetXml) && !isNonEmptyRegularFile(targetBak)) {
+            val source = otherPackages.firstNotNullOfOrNull { pkg ->
+                File(stagingPrefsDir, "$pkg$DEFAULT_PREFS_SUFFIX").takeIf(::isNonEmptyRegularFile)
+            } ?: otherPackages.firstNotNullOfOrNull { pkg ->
+                File(stagingPrefsDir, "$pkg$DEFAULT_PREFS_SUFFIX$PREFS_BACKUP_SUFFIX").takeIf(::isNonEmptyRegularFile)
+            }
+            if (source != null) {
+                moveFileAtomicallyWithFallback(source, targetXml)
+                Log.i(TAG, "Remapped cross-variant default preferences ${source.name} -> ${targetXml.name}")
+            }
+        }
+        otherPackages.forEach { pkg ->
+            deleteStaleCanonicalPrefFile(File(stagingPrefsDir, "$pkg$DEFAULT_PREFS_SUFFIX"))
+            deleteStaleCanonicalPrefFile(File(stagingPrefsDir, "$pkg$DEFAULT_PREFS_SUFFIX$PREFS_BACKUP_SUFFIX"))
+        }
+    }
+
     /**
      * Checkpoints WAL and closes active SQLite connections prior to file substitution (REQ-MIG-041.3).
      *
@@ -376,6 +443,7 @@ object MigrationEngine {
 
                 val restoredPrefs = File(tempDir, "shared_prefs")
                 if (restoredPrefs.exists()) {
+                    remapCrossVariantDefaultPreferences(restoredPrefs, context.packageName)
                     val hasGoogleAccount = hasActiveGoogleSignInAccount(context)
                     val additionalKeysToRemove = if (!climbsDbPresentInArchive) {
                         setOf(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1)
