@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
  * High-level manager to coordinate lookups across multiple database helpers.
@@ -60,7 +61,8 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
         @JvmStatic
         fun getInstance(context: Context): EquipmentAndSportTypeDiscoveryManager {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: EquipmentAndSportTypeDiscoveryManager(context.applicationContext).also {
+                val appContext = context.applicationContext ?: context
+                INSTANCE ?: EquipmentAndSportTypeDiscoveryManager(appContext).also {
                     INSTANCE = it
                 }
             }
@@ -109,6 +111,7 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
          * `BIKE`/`RUN` selection refine via sensors/moving-speed discovery within that `BSportType`.
          */
         @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
         fun resolveSnapshotSportTypeId(
             context: Context,
             banalService: BANALService.BANALServiceComm,
@@ -151,7 +154,8 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
                         discoveryManager.resolveSportType(deviceIds, effectiveBSport)
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 BANALService.getDefaultSportTypeId()
             }
         }

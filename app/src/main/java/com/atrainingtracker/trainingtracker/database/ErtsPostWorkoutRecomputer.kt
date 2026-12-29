@@ -136,6 +136,7 @@ object ErtsPostWorkoutRecomputer {
     const val MAX_PLAUSIBLE_ALTITUDE_M = 9000.0
     const val MAX_PLAUSIBLE_ASCENT_M = 20_000.0
 
+    @Suppress("TooGenericExceptionCaught")
     suspend fun recomputeWorkout(context: Context, workoutId: Long): Boolean = withContext(Dispatchers.IO) {
         try {
             val summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -232,9 +233,9 @@ object ErtsPostWorkoutRecomputer {
 
             Log.i(TAG, "Successfully completed ERTS post-workout recomputation for workout $workoutId ($baseFileName)")
             return@withContext true
-        } catch (t: Throwable) {
-            t.rethrowIfCancellation()
-            Log.e(TAG, "Error during ERTS post-workout recomputation for workout $workoutId", t)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Error during ERTS post-workout recomputation for workout $workoutId", e)
             return@withContext false
         }
     }

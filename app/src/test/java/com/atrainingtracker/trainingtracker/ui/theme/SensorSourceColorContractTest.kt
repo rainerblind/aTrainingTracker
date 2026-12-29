@@ -23,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.sqrt
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Contract and unit tests verifying the semantic green color tokens for SensorSourceDialog,
@@ -39,6 +40,7 @@ class SensorSourceColorContractTest {
     }
 
     @Test
+    @Tst("TST-UI-052")
     fun testSensorSourceTokens_haveExactMaterialGreenValues() {
         assertEquals(
             "SensorSourceActive must be Material Green 800 (#2E7D32)",
@@ -53,6 +55,7 @@ class SensorSourceColorContractTest {
     }
 
     @Test
+    @Tst("TST-UI-052")
     fun testSensorSourceTokens_meetWcagContrastRequirements() {
         val lightBackground = Color(0xFFFFFFFF)
         val darkSurface = Color(0xFF16161A)
@@ -96,6 +99,7 @@ class SensorSourceColorContractTest {
     }
 
     @Test
+    @Tst("TST-UI-052")
     fun testSensorSourceTokens_haveAdequateChromaticSeparation() {
         val distance = colorDistance(TTColor.SensorSourceActive, TTColor.SensorBackupActive)
         assertTrue(

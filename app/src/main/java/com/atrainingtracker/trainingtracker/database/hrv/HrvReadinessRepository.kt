@@ -167,7 +167,7 @@ class HrvReadinessRepository(
 
         @JvmStatic
         fun getInstance(context: Context): HrvReadinessRepository {
-            val appContext = context.applicationContext
+            val appContext = context.applicationContext ?: context
             return instance ?: synchronized(this) {
                 instance ?: HrvReadinessRepository(
                     databaseManager = HrvReadinessDatabaseManager.getInstance(appContext),

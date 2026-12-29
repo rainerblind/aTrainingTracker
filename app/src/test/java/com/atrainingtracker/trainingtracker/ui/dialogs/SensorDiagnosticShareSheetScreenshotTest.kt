@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -37,6 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Visual Compose screenshot test for [SensorDiagnosticShareSheet] (Rule 8.5, TST-EXP-044.5).
@@ -52,6 +53,7 @@ class SensorDiagnosticShareSheetScreenshotTest {
     val composeTestRule = createComposeRule()
 
     @Test
+    @Tst("TST-EXP-044.5")
     fun testCaptureDiagnosticShareSheetScreenshot() {
         // TST-EXP-044.5
         composeTestRule.setContent {

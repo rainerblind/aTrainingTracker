@@ -54,7 +54,7 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
     // Private constructor to prevent direct instantiation
     private LapsDatabaseManager(@NonNull Context context) {
         // The helper is instantiated with the application context to prevent leaks.
-        super(new LapsDbHelper(context.getApplicationContext()));
+        super(new LapsDbHelper(SqliteConnectionConfig.normalizeApplicationContext(context)));
     }
 
     /**
@@ -111,15 +111,18 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
      * @param averageSpeed The average speed of the lap in m/s.
      * @param name Optional lap name/title.
      * @param description Optional lap description.
+     * @return {@code true} if the lap row was persisted, {@code false} if rejected or failed.
      */
-    public void saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed, @Nullable String name, @Nullable String description) {
-        saveLap(workoutId, lapNr, timeStart, lapTime, lapDistance, averageSpeed, name, description, null);
+    public boolean saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed, @Nullable String name, @Nullable String description) {
+        return saveLap(workoutId, lapNr, timeStart, lapTime, lapDistance, averageSpeed, name, description, null);
     }
 
     /**
      * Inserts a new lap record with optional persisted Running Dynamics averages (`REQ-EXP-054.3`, `Laps.db` v4).
+     *
+     * @return {@code true} if the lap row was persisted, {@code false} if rejected or failed (`REQ-STB-061.2`).
      */
-    public void saveLap(
+    public boolean saveLap(
             long workoutId,
             long lapNr,
             @Nullable String timeStart,
@@ -135,7 +138,7 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
         // ATT-896 / REQ-TRK-002: Strict rejection of zero-duration / zero-distance laps
         if (lapTime <= 0 && lapDistance <= 0.0) {
             Log.w(TAG, "Rejecting zero-duration/zero-distance lap for workoutId: " + workoutId + ", lapNr: " + lapNr);
-            return;
+            return false;
         }
 
         double safeAverageSpeed = (Double.isNaN(averageSpeed) || Double.isInfinite(averageSpeed))
@@ -168,9 +171,11 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
         putRunningDynamics(values, runningDynamics);
 
         try {
-            getDatabase().insertOrThrow(Laps.TABLE, null, values);
+            long rowId = getDatabase().insertOrThrow(Laps.TABLE, null, values);
+            return rowId != -1L;
         } catch (Exception e) {
             Log.e(TAG, "Error saving lap for workoutId: " + workoutId, e);
+            return false;
         }
     }
 
@@ -204,8 +209,8 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
         return (columnIndex != -1 && !cursor.isNull(columnIndex)) ? cursor.getDouble(columnIndex) : null;
     }
 
-    public void saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed) {
-        saveLap(workoutId, lapNr, timeStart, lapTime, lapDistance, averageSpeed, null, null);
+    public boolean saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed) {
+        return saveLap(workoutId, lapNr, timeStart, lapTime, lapDistance, averageSpeed, null, null);
     }
 
     /**
@@ -216,9 +221,10 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
      * @param lapTime The total time of the lap in seconds.
      * @param lapDistance The total distance of the lap in meters.
      * @param averageSpeed The average speed of the lap in m/s.
+     * @return {@code true} if the lap row was persisted, {@code false} if rejected or failed.
      */
-    public void saveLap(long workoutId, long lapNr, int lapTime, double lapDistance, double averageSpeed) {
-        saveLap(workoutId, lapNr, null, lapTime, lapDistance, averageSpeed, null, null);
+    public boolean saveLap(long workoutId, long lapNr, int lapTime, double lapDistance, double averageSpeed) {
+        return saveLap(workoutId, lapNr, null, lapTime, lapDistance, averageSpeed, null, null);
     }
 
     /**
@@ -687,7 +693,7 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
 
         // Constructor
         public LapsDbHelper(Context context) {
-            super(context, DB_NAME, null, DB_VERSION);
+            super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
         }
 
         @Override

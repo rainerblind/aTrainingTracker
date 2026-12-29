@@ -57,10 +57,12 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
+import com.atrainingtracker.trainingtracker.ui.components.MmpHeatmapDrawCache
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpDensityHeatmap
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpMedianCurve
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpScrubOverlay
 import com.atrainingtracker.trainingtracker.ui.components.rememberMmpDensityHeatmapBitmap
+import com.atrainingtracker.trainingtracker.ui.components.rememberMmpHeatmapDrawCache
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpCurveChartMath
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpPlotPoint
@@ -219,6 +221,7 @@ internal fun AthleteMmpCurveCanvas(
         yAxisMaxWatts = maxWatts,
         isDarkTheme = isDarkSurface
     )
+    val heatmapDrawCache = rememberMmpHeatmapDrawCache()
 
     val latestBounds by rememberUpdatedState(bounds)
     val latestOnScrub by rememberUpdatedState(onScrubDurationChange)
@@ -279,7 +282,8 @@ internal fun AthleteMmpCurveCanvas(
             densityGrid = densityGrid,
             bounds = bounds,
             maxWatts = maxWatts,
-            isDarkSurface = isDarkSurface
+            isDarkSurface = isDarkSurface,
+            heatmapDrawCache = heatmapDrawCache
         )
         drawMmpHyperbolaOverlay(box, hyperbolaSamples, maxWatts, cpModelColor, buffers)
         drawMmpAllTimeReference(box, refPoints, onSurfaceVariantColor, buffers)
@@ -382,7 +386,8 @@ private fun DrawScope.drawMmpHeatmapAndMedian(
     densityGrid: MmpDensityGrid?,
     bounds: MmpXAxisBounds,
     maxWatts: Double,
-    isDarkSurface: Boolean
+    isDarkSurface: Boolean,
+    heatmapDrawCache: MmpHeatmapDrawCache
 ) {
     if (showDensityHeatmap && heatmapBitmap != null) {
         drawMmpDensityHeatmap(
@@ -403,7 +408,8 @@ private fun DrawScope.drawMmpHeatmapAndMedian(
             plotTop = box.top,
             plotWidth = box.width,
             plotHeight = box.height,
-            isDarkTheme = isDarkSurface
+            isDarkTheme = isDarkSurface,
+            drawCache = heatmapDrawCache
         )
     }
 }

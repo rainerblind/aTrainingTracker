@@ -3738,12 +3738,6 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                     }.onFailure { Log.e(TAG, "Error triggering post-crop export for workout $workoutId", it) }
                 }
 
-                // 10. Fragmentation check / incremental vacuum within crop's IO + mutex scope (post-commit)
-                val deletedRows = totalRows - expectedRetainedRows
-                if (deletedRows > 0.20 * totalRows) runCatchingCancellable {
-                    samplesManager.vacuumIfFragmented(deletedRows, totalRows)
-                }.onFailure { Log.w(TAG, "Post-crop vacuum skipped for workout $workoutId", it) }
-
                 Result.success(Unit)
             } catch (e: android.database.sqlite.SQLiteFullException) {
                 Log.e(TAG, "Disk full during crop operation for workout $workoutId", e)

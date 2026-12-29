@@ -134,7 +134,7 @@ class ElevationCacheDbHelper(context: Context) :
  */
 class ElevationCacheDatabaseManager private constructor(context: Context) {
 
-    private val dbHelper = ElevationCacheDbHelper(context.applicationContext)
+    private val dbHelper = ElevationCacheDbHelper(context.applicationContext ?: context)
 
     val database: SQLiteDatabase
         @Synchronized get() = dbHelper.writableDatabase
@@ -171,7 +171,8 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         @JvmStatic
         fun getInstance(context: Context): ElevationCacheDatabaseManager {
             return instance ?: synchronized(this) {
-                instance ?: ElevationCacheDatabaseManager(context.applicationContext).also {
+                val appContext = context.applicationContext ?: context
+                instance ?: ElevationCacheDatabaseManager(appContext).also {
                     instance = it
                 }
             }

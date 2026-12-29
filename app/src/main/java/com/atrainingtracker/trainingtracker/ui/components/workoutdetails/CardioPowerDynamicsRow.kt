@@ -47,74 +47,87 @@ internal fun CardioPowerDynamicsRow(
         modifier = modifier
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            val hr200StartInt = record.hr200Start.safeRoundToIntOrNull()
-            val hr200EndInt = record.hr200End?.safeRoundToIntOrNull()
-            val hr200Value = when {
-                hr200StartInt == null -> "--"
-                hr200EndInt != null -> stringResource(
-                    R.string.cardio_power_hr200_range_format,
-                    hr200StartInt,
-                    hr200EndInt
-                )
-                else -> stringResource(
-                    R.string.cardio_power_hr200_single_format,
-                    hr200StartInt
-                )
-            }
-            val driftSubtitle = record.deltaHr200?.safeRoundToIntOrNull()?.let { deltaInt ->
-                val deltaStr = if (deltaInt >= 0) "+$deltaInt" else "$deltaInt"
-                stringResource(R.string.cardio_power_drift_format, deltaStr)
-            }
-            MetricItem(
-                iconRes = null,
-                label = stringResource(R.string.cardio_power_hr200_label),
-                value = hr200Value,
-                secondaryValue = driftSubtitle,
-                layout = MetricLayout.VERTICAL,
-                modifier = Modifier.weight(1f)
-            )
-
-            val tauStartInt = record.tauStart.safeRoundToIntOrNull()
-            val tauEndInt = record.tauEnd?.safeRoundToIntOrNull()
-            val tauValue = when {
-                tauStartInt == null -> "--"
-                tauEndInt != null -> stringResource(
-                    R.string.cardio_power_tau_range_format,
-                    tauStartInt,
-                    tauEndInt
-                )
-                else -> stringResource(
-                    R.string.cardio_power_tau_single_format,
-                    tauStartInt
-                )
-            }
-            val deltaTauSubtitle = record.deltaTau?.safeRoundToIntOrNull()?.let { dTauInt ->
-                val dTauStr = if (dTauInt >= 0) "+$dTauInt" else "$dTauInt"
-                stringResource(R.string.cardio_power_tau_delta_format, dTauStr)
-            }
-            MetricItem(
-                iconRes = null,
-                label = stringResource(R.string.cardio_power_tau_label),
-                value = tauValue,
-                secondaryValue = deltaTauSubtitle,
-                layout = MetricLayout.VERTICAL,
-                modifier = Modifier.weight(1f)
-            )
-
+            CardioHr200Metric(record = record, modifier = Modifier.weight(1f))
+            CardioTauMetric(record = record, modifier = Modifier.weight(1f))
             val slope = record.aerobicSlopeStart?.takeIf { it.isFinite() }
             if (slope != null) {
-                val r2Subtitle = record.r2Start.takeIf { it.isFinite() }?.let {
-                    stringResource(R.string.cardio_power_r2_format, it)
-                }
-                MetricItem(
-                    iconRes = null,
-                    label = stringResource(R.string.cardio_power_slope_label),
-                    value = stringResource(R.string.cardio_power_slope_format, slope),
-                    secondaryValue = r2Subtitle,
-                    layout = MetricLayout.VERTICAL,
+                CardioSlopeMetric(
+                    slope = slope,
+                    r2Start = record.r2Start,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
     }
+}
+
+@Composable
+private fun CardioHr200Metric(
+    record: com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord,
+    modifier: Modifier = Modifier
+) {
+    val startInt = record.hr200Start.safeRoundToIntOrNull()
+    val endInt = record.hr200End?.safeRoundToIntOrNull()
+    val valueText = when {
+        startInt == null -> "--"
+        endInt != null -> stringResource(R.string.cardio_power_hr200_range_format, startInt, endInt)
+        else -> stringResource(R.string.cardio_power_hr200_single_format, startInt)
+    }
+    val driftSubtitle = record.deltaHr200?.safeRoundToIntOrNull()?.let { deltaInt ->
+        val deltaStr = if (deltaInt >= 0) "+$deltaInt" else "$deltaInt"
+        stringResource(R.string.cardio_power_drift_format, deltaStr)
+    }
+    MetricItem(
+        iconRes = null,
+        label = stringResource(R.string.cardio_power_hr200_label),
+        value = valueText,
+        secondaryValue = driftSubtitle,
+        layout = MetricLayout.VERTICAL,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun CardioTauMetric(
+    record: com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord,
+    modifier: Modifier = Modifier
+) {
+    val startInt = record.tauStart.safeRoundToIntOrNull()
+    val endInt = record.tauEnd?.safeRoundToIntOrNull()
+    val valueText = when {
+        startInt == null -> "--"
+        endInt != null -> stringResource(R.string.cardio_power_tau_range_format, startInt, endInt)
+        else -> stringResource(R.string.cardio_power_tau_single_format, startInt)
+    }
+    val deltaSubtitle = record.deltaTau?.safeRoundToIntOrNull()?.let { dTauInt ->
+        val dTauStr = if (dTauInt >= 0) "+$dTauInt" else "$dTauInt"
+        stringResource(R.string.cardio_power_tau_delta_format, dTauStr)
+    }
+    MetricItem(
+        iconRes = null,
+        label = stringResource(R.string.cardio_power_tau_label),
+        value = valueText,
+        secondaryValue = deltaSubtitle,
+        layout = MetricLayout.VERTICAL,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun CardioSlopeMetric(
+    slope: Double,
+    r2Start: Double,
+    modifier: Modifier = Modifier
+) {
+    val r2Subtitle = r2Start.takeIf { it.isFinite() }?.let {
+        stringResource(R.string.cardio_power_r2_format, it)
+    }
+    MetricItem(
+        iconRes = null,
+        label = stringResource(R.string.cardio_power_slope_label),
+        value = stringResource(R.string.cardio_power_slope_format, slope),
+        secondaryValue = r2Subtitle,
+        layout = MetricLayout.VERTICAL,
+        modifier = modifier
+    )
 }

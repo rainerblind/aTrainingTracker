@@ -18,49 +18,99 @@
 
 package com.atrainingtracker.trainingtracker.ui.theme
 
+import android.app.Application
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.VectorPainter
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Contract test enforcing REQ-UI-312 / TST-UI-272.2:
- * Guarded Compose Asset Resolution Contract Verification.
+ * Behavioral Compose tests verifying [safePainterResource] defensive asset resolution
+ * across valid resources, invalid/zero IDs, missing drawables, and vector fallbacks
+ * (REQ-UI-312, TST-UI-272.2).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class SafePainterResourceContractTest {
 
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
     @Test
-    fun testSafePainterResourceFileExistsAndDefinesSafeFunction() {
-        val projectDir = File(System.getProperty("user.dir") ?: ".")
-        val sourceFile = when {
-            File(projectDir, "src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt").exists() ->
-                File(projectDir, "src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt")
-            File(projectDir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt").exists() ->
-                File(projectDir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt")
-            else -> File(projectDir, "../app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt")
+    @Tst("TST-UI-272.2")
+    fun safePainterResource_resolvesValidDrawableWithoutCrashing() {
+        var resolved: Painter? = null
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    val painter = safePainterResource(id = R.drawable.ic_distance)
+                    resolved = painter
+                    Column {
+                        Image(painter = painter, contentDescription = null)
+                        Text("Valid Drawable")
+                    }
+                }
+            }
         }
+        composeTestRule.waitForIdle()
 
-        assertTrue("SafePainterResource.kt must exist: ${sourceFile.absolutePath}", sourceFile.exists())
-
-        val content = sourceFile.readText()
-        assertTrue("Must declare safePainterResource function", content.contains("fun safePainterResource("))
-        assertTrue("Must handle Resources.NotFoundException defensively", content.contains("Resources.NotFoundException"))
-        assertTrue("Must accept optional fallback ImageVector", content.contains("fallback: ImageVector? = null"))
-        assertTrue("Must return Painter", content.contains("): Painter"))
+        assertNotNull("Valid drawable must resolve to a non-null Painter", resolved)
+        composeTestRule.onNodeWithText("Valid Drawable").assertIsDisplayed()
     }
 
     @Test
-    fun testSafePainterResource_architectureGuaranteesCrashImmunity() {
-        val projectDir = File(System.getProperty("user.dir") ?: ".")
-        val sourceFile = when {
-            File(projectDir, "src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt").exists() ->
-                File(projectDir, "src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt")
-            File(projectDir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt").exists() ->
-                File(projectDir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt")
-            else -> File(projectDir, "../app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/SafePainterResource.kt")
+    @Tst("TST-UI-272.2")
+    fun safePainterResource_nonPositiveAndMissingIdsFallbackSafely() {
+        var zeroNoFallback: Painter? = null
+        var negativeWithFallback: Painter? = null
+        var missingWithFallback: Painter? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    zeroNoFallback = safePainterResource(id = 0)
+                    negativeWithFallback = safePainterResource(id = -1, fallback = Icons.Default.Info)
+                    missingWithFallback = safePainterResource(id = 0x7f08ffff, fallback = Icons.Default.Info)
+                    Text("Fallback Safe")
+                }
+            }
         }
-        val content = sourceFile.readText()
-        assertTrue("Must guard against non-positive IDs (id <= 0)", content.contains("id <= 0"))
-        assertTrue("Must delegate to fallback ImageVector when drawable is null", content.contains("rememberVectorPainter(image = fallback)"))
-        assertTrue("Must fallback to ColorPainter(Color.Transparent)", content.contains("ColorPainter(Color.Transparent)"))
+        composeTestRule.waitForIdle()
+
+        assertTrue(
+            "id == 0 without fallback must return transparent ColorPainter",
+            zeroNoFallback is ColorPainter
+        )
+        assertEquals(Color.Transparent, (zeroNoFallback as ColorPainter).color)
+        assertTrue(
+            "Negative id with fallback ImageVector must return VectorPainter",
+            negativeWithFallback is VectorPainter
+        )
+        assertTrue(
+            "Missing resource id with fallback ImageVector must return VectorPainter",
+            missingWithFallback is VectorPainter
+        )
+        composeTestRule.onNodeWithText("Fallback Safe").assertIsDisplayed()
     }
 }

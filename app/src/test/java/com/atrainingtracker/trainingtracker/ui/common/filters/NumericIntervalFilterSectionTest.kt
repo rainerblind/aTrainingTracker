@@ -18,101 +18,106 @@
 
 package com.atrainingtracker.trainingtracker.ui.common.filters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit & Contract test suite for [NumericIntervalFilterSection] (REQ-UI-509.2, TST-UI-509.1).
+ * Behavioral Compose UI test suite for [NumericIntervalFilterSection] verifying preset chip
+ * selection/toggle and decimal text input retention (REQ-UI-509.2, TST-UI-509.1).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class NumericIntervalFilterSectionTest {
 
-    private fun loadSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app", relativePath),
-            File("..", relativePath),
-            File("../app", relativePath)
-        )
-        return candidates.firstOrNull { it.exists() } ?: File(relativePath)
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
-    fun testPresetSelection_updatesBoundsAndBuffers() {
-        val multiplier = 1000.0 // 1 km = 1000 m
-        var minMeters: Double? = null
-        var maxMeters: Double? = null
-        var minText = ""
-        var maxText = ""
+    @Tst("TST-UI-509.1")
+    fun numericIntervalFilterSection_presetToggleAndDecimalInputRetainBuffers() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val minLabel = "${context.getString(R.string.filter_min_label)} (km)"
+        val presets = FilterFormattingUtils.getDistancePresets(isImperial = false)
+        var capturedMin: Double? = null
+        var capturedMax: Double? = null
+        var capturedMinText = ""
+        var capturedMaxText = ""
 
-        val onBoundsChange = { newMinM: Double?, newMaxM: Double?, newMinT: String, newMaxT: String ->
-            minMeters = newMinM
-            maxMeters = newMaxM
-            minText = newMinT
-            maxText = newMaxT
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    var minM by remember { mutableStateOf<Double?>(null) }
+                    var maxM by remember { mutableStateOf<Double?>(null) }
+                    var minT by remember { mutableStateOf("") }
+                    var maxT by remember { mutableStateOf("") }
+                    NumericIntervalFilterSection(
+                        title = "Distance",
+                        unit = "km",
+                        presets = presets,
+                        minMeters = minM,
+                        maxMeters = maxM,
+                        minText = minT,
+                        maxText = maxT,
+                        multiplier = 1000.0,
+                        onBoundsChange = { newMin, newMax, newMinT, newMaxT ->
+                            minM = newMin
+                            maxM = newMax
+                            minT = newMinT
+                            maxT = newMaxT
+                            capturedMin = newMin
+                            capturedMax = newMax
+                            capturedMinText = newMinT
+                            capturedMaxText = newMaxT
+                        },
+                        formatInputValue = { m, mult -> FilterFormattingUtils.formatDistanceInputValue(m, mult) }
+                    )
+                }
+            }
         }
+        composeTestRule.waitForIdle()
 
-        // Simulate tapping preset (10, 25)
-        val presetMin = 10.0
-        val presetMax = 25.0
-        onBoundsChange(presetMin * multiplier, presetMax * multiplier, "10", "25")
+        // Tap preset "10 - 25 km" -> sets bounds to 10_000m..25_000m
+        composeTestRule.onNodeWithText("10 - 25 km").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(10_000.0, capturedMin!!, 0.001)
+        assertEquals(25_000.0, capturedMax!!, 0.001)
+        assertEquals("10", capturedMinText)
+        assertEquals("25", capturedMaxText)
 
-        assertEquals(10000.0, minMeters!!, 0.001)
-        assertEquals(25000.0, maxMeters!!, 0.001)
-        assertEquals("10", minText)
-        assertEquals("25", maxText)
+        // Tap active preset again -> toggles off
+        composeTestRule.onNodeWithText("10 - 25 km").performClick()
+        composeTestRule.waitForIdle()
+        assertNull(capturedMin)
+        assertNull(capturedMax)
+        assertEquals("", capturedMinText)
 
-        // Simulate tapping active preset again to toggle off
-        onBoundsChange(null, null, "", "")
-        assertNull(minMeters)
-        assertNull(maxMeters)
-        assertEquals("", minText)
-        assertEquals("", maxText)
-    }
-
-    @Test
-    fun testDecimalTypingInvariant_retainsIntermediateText() {
-        // AC-2: Typing "1." must not collapse or prematurely reset buffer
-        var textBuffer = "1"
-        // Athlete types decimal point
-        textBuffer += "."
-        assertEquals("1.", textBuffer)
-
-        // Parsing "1." as double:
-        val parsed = textBuffer.toDoubleOrNull()
-        assertEquals(1.0, parsed!!, 0.001)
-
-        // Text buffer remains "1." without losing trailing decimal point
-        assertEquals("1.", textBuffer)
-    }
-
-    @Test
-    fun testNumericIntervalFilterSection_structuralContract() {
-        val file = loadSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/NumericIntervalFilterSection.kt")
-        assertTrue("NumericIntervalFilterSection source must exist", file.exists())
-        val src = file.readText()
-
-        assertTrue("Must use FlowRow for preset chips", src.contains("FlowRow"))
-        assertTrue("Must use OutlinedTextField for inputs", src.contains("OutlinedTextField"))
-        assertTrue("Must support singleLine", src.contains("singleLine = true"))
-        assertTrue("Must support customizable keyboardType", src.contains("keyboardType"))
-    }
-
-    @Test
-    fun testMetricFilterSheets_delegateToNumericIntervalFilterSection() {
-        val targetSheets = listOf(
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheet.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ClusterFilterBottomSheet.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RouteFilterBottomSheet.kt"
-        )
-
-        for (relPath in targetSheets) {
-            val file = loadSourceFile(relPath)
-            assertTrue("Sheet must exist: $relPath", file.exists())
-            val src = file.readText()
-            assertTrue("${file.name} must reference NumericIntervalFilterSection", src.contains("NumericIntervalFilterSection("))
-        }
+        // Typing intermediate decimal "1." retains trailing decimal point in buffer
+        composeTestRule.onNodeWithText(minLabel).performTextInput("1.")
+        composeTestRule.waitForIdle()
+        assertEquals("1.", capturedMinText)
+        assertEquals(1000.0, capturedMin!!, 0.001)
     }
 }

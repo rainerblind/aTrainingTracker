@@ -58,6 +58,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.lang.reflect.Modifier
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit test verifying [TrackingTabsViewModel] reactive state transitions and [MainActivityWithNavigation]
@@ -135,6 +136,7 @@ class TrackingTabsViewModelInteropTest {
     }
 
     @Test
+    @Tst("TST-UI-127")
     fun testSportSelectionTransitionsToConfiguration() = runTest(testDispatcher) {
         val viewModel = createViewModel()
         val job = launch { viewModel.activityType.collect() }
@@ -156,6 +158,7 @@ class TrackingTabsViewModelInteropTest {
     }
 
     @Test
+    @Tst("TST-UI-127")
     fun testHierarchicalBackNavigationFromConfigurationToPreview() = runTest(testDispatcher) {
         val viewModel = createViewModel()
         testScheduler.advanceUntilIdle()
@@ -173,6 +176,7 @@ class TrackingTabsViewModelInteropTest {
     }
 
     @Test
+    @Tst("TST-UI-127")
     fun testExitConfigurationFromPreviewReturnsToTracking() = runTest(testDispatcher) {
         val viewModel = createViewModel()
         val job = launch { viewModel.activityType.collect() }
@@ -196,6 +200,7 @@ class TrackingTabsViewModelInteropTest {
     }
 
     @Test
+    @Tst("TST-UI-127")
     fun testExitConfigurationSafeInTrackingMode() = runTest(testDispatcher) {
         val viewModel = createViewModel()
         testScheduler.advanceUntilIdle()
@@ -210,6 +215,7 @@ class TrackingTabsViewModelInteropTest {
     }
 
     @Test
+    @Tst("TST-UI-127")
     fun testMainActivityOnActivityTypeSelectedMethodContract() {
         val clazz = MainActivityWithNavigation::class.java
 

@@ -170,7 +170,7 @@ object DatabaseBackfillManager {
 
     private fun getMarkerFile(context: Context, fileName: String): File? {
         val appContext = context.applicationContext ?: context
-        val dir = try { appContext.filesDir } catch (_: Throwable) { null } ?: return null
+        val dir = try { appContext.filesDir } catch (_: Exception) { null } ?: return null
         return if (dir.path.isNullOrEmpty()) null else File(dir, fileName)
     }
 

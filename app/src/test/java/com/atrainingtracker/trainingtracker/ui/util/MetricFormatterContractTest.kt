@@ -32,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Architectural and unit contract tests verifying centralized metric distance and altitude formatting
@@ -53,6 +54,7 @@ class MetricFormatterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-327")
     fun metricFormatting_formatsDistanceAndAltitudeProperly() {
         TrainingApplication.setUnitForTesting(MyUnits.METRIC)
 
@@ -70,6 +72,7 @@ class MetricFormatterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-327")
     fun metricFormatting_largeTotalsUseThousandsGroupingSeparators() {
         val originalLocale = Locale.getDefault()
         try {
@@ -96,6 +99,7 @@ class MetricFormatterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-327")
     fun imperialFormatting_formatsDistanceInFeetAndMilesAndElevationInFeet() {
         TrainingApplication.setUnitForTesting(MyUnits.IMPERIAL)
 
@@ -116,6 +120,7 @@ class MetricFormatterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-327")
     fun returnNavigationState_formatsDistanceAndClimbWithUnits() {
         TrainingApplication.setUnitForTesting(MyUnits.METRIC)
         val metricState = ReturnNavigationState(
@@ -141,6 +146,7 @@ class MetricFormatterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-327")
     fun headlessNullSafety_formattersDoNotThrowNpeWhenApplicationContextIsNull() {
         TrainingApplication.setUnitForTesting(null)
 
@@ -154,6 +160,7 @@ class MetricFormatterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-327")
     fun sourceFiles_doNotContainHardcodedMetricTemplateStrings() {
         val filesToCheck = listOf(
             "app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/ForkDecisionCard.kt",

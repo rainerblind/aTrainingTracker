@@ -504,6 +504,7 @@ object WorkoutPhotoManager {
                     }
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Error importing Strava photo ${photo.uniqueId} for workout $workoutId", e)
             } finally {
                 tempFile?.let { if (it.exists()) it.delete() }

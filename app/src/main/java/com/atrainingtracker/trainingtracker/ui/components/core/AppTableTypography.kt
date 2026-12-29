@@ -25,39 +25,22 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 
 /**
- * Shared typography helpers and styles for tabular data, column headers, and metrics
- * (REQ-UI-148, ATT-939).
- */
-object AppTableTypography {
-
-    /**
-     * Standardized typography style for tabular headers based on [MaterialTheme.typography.labelSmall]
-     * with bottom baseline alignment and zero font padding.
-     */
-    @Composable
-    fun headerStyle(): TextStyle = appTableHeaderStyle()
-}
-
-/**
  * Extension function modifying a [TextStyle] to remove platform font padding
  * and align line height to the bottom, allowing pixel-perfect bottom baseline
  * alignment across adjacent table cells, icons, and micro-units.
  */
-fun TextStyle.withBottomBaselineAlignment(): TextStyle {
-    return this.copy(
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = LineHeightStyle(
-            alignment = LineHeightStyle.Alignment.Bottom,
-            trim = LineHeightStyle.Trim.Both
-        )
+fun TextStyle.withBottomBaselineAlignment(): TextStyle = copy(
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Bottom,
+        trim = LineHeightStyle.Trim.Both
     )
-}
+)
 
 /**
  * Returns the standardized typography style for table column headers.
  * Uses [MaterialTheme.typography.labelSmall] with bottom baseline alignment.
  */
 @Composable
-fun appTableHeaderStyle(): TextStyle {
-    return MaterialTheme.typography.labelSmall.withBottomBaselineAlignment()
-}
+fun appTableHeaderStyle(): TextStyle =
+    MaterialTheme.typography.labelSmall.withBottomBaselineAlignment()

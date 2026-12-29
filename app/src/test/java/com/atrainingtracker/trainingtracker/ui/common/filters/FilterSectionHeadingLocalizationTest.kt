@@ -25,6 +25,7 @@ import org.junit.Test
 import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Localization parity test for the filter section heading 'filter_section_start_at' (REQ-UI-208 / TST-UI-162).
@@ -74,6 +75,7 @@ class FilterSectionHeadingLocalizationTest {
     }
 
     @Test
+    @Tst("TST-UI-162")
     fun testFilterSectionStartAtExistsInAllLocalesWithExpectedValues() {
         val resDir = findResDir()
 

@@ -18,112 +18,91 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.core
 
+import android.app.Application
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit and structural contract tests verifying [LiveTrackingSheetContainer]
- * composition, design tokens, and layout integration (REQ-UI-366, TST-UI-329, ATT-3364).
+ * Behavioral Compose UI tests verifying [LiveTrackingSheetContainer] and [LiveTrackingEntitySheet]
+ * expand gesture behavior, slot rendering, and design tokens (REQ-UI-366, REQ-UI-383, TST-UI-329).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class LiveTrackingSheetContainerTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    @Tst("TST-UI-329")
+    fun liveTrackingSheetContainer_partiallyExpanded_clickInvokesOnExpand() {
+        var expandClicks = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    LiveTrackingSheetContainer(
+                        onExpand = { expandClicks++ },
+                        isPartiallyExpanded = true
+                    ) {
+                        LiveTrackingEntitySheet(
+                            headerContent = { mod -> Text("Olympiaberg Climb", modifier = mod) },
+                            telemetryHudContent = { mod -> Text("+12s ahead", modifier = mod) },
+                            elevationContent = { Text("Elevation Chart Slot") }
+                        )
+                    }
+                }
+            }
         }
-        dir
-    }
+        composeTestRule.waitForIdle()
 
-    private val containerFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/LiveTrackingSheetContainer.kt")
-    }
-
-    private val entitySheetFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/LiveTrackingEntitySheet.kt")
+        composeTestRule.onNodeWithText("Olympiaberg Climb").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("+12s ahead").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Elevation Chart Slot").assertIsDisplayed()
+        assertEquals("Clicking partially expanded sheet must invoke onExpand", 1, expandClicks)
     }
 
     @Test
-    fun testLiveTrackingSheetContainer_composableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.LiveTrackingSheetContainerKt")
-        assertNotNull("LiveTrackingSheetContainerKt class must exist", clazz)
+    @Tst("TST-UI-329")
+    fun liveTrackingSheetContainer_fullyExpanded_clickDoesNotInvokeOnExpand() {
+        var expandClicks = 0
 
-        val methods = clazz.declaredMethods
-        val containerMethod = methods.find { it.name.startsWith("LiveTrackingSheetContainer") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("LiveTrackingSheetContainer composable function must exist and be public", containerMethod)
-        assertTrue(Modifier.isPublic(containerMethod!!.modifiers))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    LiveTrackingSheetContainer(
+                        onExpand = { expandClicks++ },
+                        isPartiallyExpanded = false
+                    ) {
+                        Text("Expanded Live Segment")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Expanded Live Segment").assertIsDisplayed().performClick()
+        assertEquals("Clicking already-expanded sheet must not invoke onExpand", 0, expandClicks)
     }
 
     @Test
-    fun testLiveTrackingSheetContainer_sourceStructureAndTokens() {
-        assertTrue("LiveTrackingSheetContainer.kt must exist", containerFile.exists())
-        val content = containerFile.readText()
-
-        assertTrue(
-            "LiveTrackingSheetContainer must apply fillMaxWidth() and wrapContentHeight() (REQ-UI-270, REQ-UI-366)",
-            content.contains(".fillMaxWidth()") && content.contains(".wrapContentHeight()")
-        )
-        assertTrue(
-            "LiveTrackingSheetContainer must apply sheetContour() boundary stroke (REQ-UI-189, REQ-UI-366)",
-            content.contains(".sheetContour()")
-        )
-        assertTrue(
-            "LiveTrackingSheetContainer must apply surface background with BottomSheetDesign.SheetShape (REQ-UI-196, REQ-UI-366)",
-            content.contains(".background(MaterialTheme.colorScheme.surface, shape = BottomSheetDesign.SheetShape)")
-        )
-        assertTrue(
-            "LiveTrackingSheetContainer must conditionally wire clickable to onExpand when isPartiallyExpanded",
-            content.contains("if (isPartiallyExpanded)") &&
-            content.contains("Modifier.clickable(onClick = onExpand)")
-        )
-    }
-
-    @Test
-    fun testLiveTrackingEntitySheet_composableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.LiveTrackingEntitySheetKt")
-        assertNotNull("LiveTrackingEntitySheetKt class must exist", clazz)
-
-        val methods = clazz.declaredMethods
-        val entityMethod = methods.find { it.name.startsWith("LiveTrackingEntitySheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("LiveTrackingEntitySheet composable function must exist and be public", entityMethod)
-        assertTrue(Modifier.isPublic(entityMethod!!.modifiers))
-    }
-
-    @Test
-    fun testLiveTrackingEntitySheet_sourceStructureAndTokens() {
-        assertTrue("LiveTrackingEntitySheet.kt must exist", entitySheetFile.exists())
-        val content = entitySheetFile.readText()
-
-        assertTrue(
-            "LiveTrackingEntitySheet must apply fillMaxWidth() and wrapContentHeight() (REQ-UI-270, REQ-UI-383)",
-            content.contains(".fillMaxWidth()") && content.contains(".wrapContentHeight()")
-        )
-        assertTrue(
-            "LiveTrackingEntitySheet must apply MaterialTheme surface background (REQ-UI-196, REQ-UI-383)",
-            content.contains(".background(MaterialTheme.colorScheme.surface)")
-        )
-        assertTrue(
-            "LiveTrackingEntitySheet must render canonical 0.5.dp divider with 16.dp horizontal padding (REQ-UI-383)",
-            content.contains("HorizontalDivider(") &&
-            content.contains(".padding(horizontal = 16.dp)") &&
-            content.contains("thickness = 0.5.dp") &&
-            content.contains("color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)")
-        )
-        assertTrue(
-            "LiveTrackingEntitySheet must forward canonical slot paddings to header and HUD (REQ-UI-383)",
-            content.contains("headerContent(Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp))") &&
-            content.contains("telemetryHudContent(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))") &&
-            content.contains("elevationContent()")
-        )
-    }
-
-    @Test
-    fun testLiveTrackingSheetContainer_designTokensConformToRefinedSpecs() {
+    @Tst("TST-UI-329")
+    fun liveTrackingSheetContainer_designTokensConformToRefinedSpecs() {
         assertEquals("SheetCornerRadius must be 20.dp", 20.dp, BottomSheetDesign.SheetCornerRadius)
         assertEquals("PeekHeightLiveSegment must be 126.dp", 126.dp, BottomSheetDesign.PeekHeightLiveSegment)
         assertEquals("SheetTonalElevation must be 0.dp", 0.dp, BottomSheetDesign.SheetTonalElevation)

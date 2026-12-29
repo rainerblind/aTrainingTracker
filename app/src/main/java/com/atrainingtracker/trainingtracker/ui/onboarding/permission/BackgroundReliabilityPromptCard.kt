@@ -135,12 +135,12 @@ fun shouldShowPostWorkoutReliabilityPrompt(
     isJubileeModalActive: Boolean,
     isQuotaModalActive: Boolean,
     isGarageNudgeActive: Boolean = false
-): Boolean {
-    if (finishedWorkoutCount < 1) return false
-    if (hasDismissedPrompt != false) return false
-    if (isJubileeModalActive || isQuotaModalActive || isGarageNudgeActive) return false
-    return !hasBackgroundLocation || !isIgnoringBatteryOptimizations
-}
+): Boolean = finishedWorkoutCount >= 1 &&
+    hasDismissedPrompt == false &&
+    !isJubileeModalActive &&
+    !isQuotaModalActive &&
+    !isGarageNudgeActive &&
+    (!hasBackgroundLocation || !isIgnoringBatteryOptimizations)
 
 /**
  * Checks whether background location access is granted (always `true` below Android 10 / API 29).
@@ -299,9 +299,11 @@ private fun hasFineLocationPermission(context: Context): Boolean =
 internal fun shouldShowPermissionRationaleSafe(context: Context, permission: String): Boolean =
     context.findActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } ?: false
 
+private const val INSTANT_PERMISSION_DENIAL_MS = 500L
+
 internal fun shouldFallbackToSettingsOnDenial(context: Context, permission: String, launchElapsedMs: Long): Boolean {
     val elapsedMs = SystemClock.elapsedRealtime() - launchElapsedMs
-    return elapsedMs < 500L || !shouldShowPermissionRationaleSafe(context, permission)
+    return elapsedMs < INSTANT_PERMISSION_DENIAL_MS || !shouldShowPermissionRationaleSafe(context, permission)
 }
 
 private fun evaluateStepPermanentDenial(
@@ -647,103 +649,115 @@ fun BackgroundReliabilityPromptCard(
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("BackgroundReliabilityPromptCard"),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-        ) {
-            Column(
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp)
+                    .testTag("BackgroundReliabilityPromptCard"),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    BackgroundReliabilityPromptHeader(onDismissClick = onDismissClick)
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(R.string.background_reliability_prompt_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f)
+                        text = bodyText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.9f),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    IconButton(
-                        onClick = onDismissClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("BackgroundReliabilityPromptDismissIcon")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.background_reliability_prompt_dismiss_desc),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = bodyText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.9f),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = onDismissClick,
-                        modifier = Modifier.testTag("BackgroundReliabilityPromptDismissButton")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.permission_rationale_not_now),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Button(
-                        onClick = onEnableClick,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.testTag("BackgroundReliabilityPromptActionButton")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.background_reliability_prompt_action),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    BackgroundReliabilityPromptActions(
+                        onDismissClick = onDismissClick,
+                        onEnableClick = onEnableClick
+                    )
                 }
             }
+            if (visibleBottomSpacing > 0.dp) {
+                Spacer(modifier = Modifier.height(visibleBottomSpacing))
+            }
         }
-        if (visibleBottomSpacing > 0.dp) {
-            Spacer(modifier = Modifier.height(visibleBottomSpacing))
+    }
+}
+
+@Composable
+private fun BackgroundReliabilityPromptHeader(onDismissClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.Shield,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.background_reliability_prompt_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(
+            onClick = onDismissClick,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("BackgroundReliabilityPromptDismissIcon")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = stringResource(R.string.background_reliability_prompt_dismiss_desc),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
+                modifier = Modifier.size(18.dp)
+            )
         }
+    }
+}
+
+@Composable
+private fun BackgroundReliabilityPromptActions(
+    onDismissClick: () -> Unit,
+    onEnableClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(
+            onClick = onDismissClick,
+            modifier = Modifier.testTag("BackgroundReliabilityPromptDismissButton")
+        ) {
+            Text(
+                text = stringResource(R.string.permission_rationale_not_now),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Button(
+            onClick = onEnableClick,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.testTag("BackgroundReliabilityPromptActionButton")
+        ) {
+            Text(
+                text = stringResource(R.string.background_reliability_prompt_action),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
  * Manages milestone workout detection, automatic title augmentation,
@@ -144,8 +145,9 @@ object MilestoneAutoNamingManager {
             } else {
                 null
             }
-        } catch (t: Throwable) {
-            Log.e(TAG, "Error evaluating milestone for workout $workoutId", t)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Error evaluating milestone for workout $workoutId", e)
             return null
         }
     }

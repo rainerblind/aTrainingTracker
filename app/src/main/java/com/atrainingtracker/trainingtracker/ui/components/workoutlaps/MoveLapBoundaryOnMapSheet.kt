@@ -18,32 +18,60 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
-import androidx.compose.foundation.layout.*
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.trainingtracker.domain.laps.LapBoundaryMoveValidationResult
 import com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropWorkoutPreviewMath
-import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
@@ -51,10 +79,12 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val MOVE_SUBMIT_LOCK_TIMEOUT_MS = 3_000L
+private const val MOVE_LAP_MAP_HEIGHT_DP = 200
+private const val PREVIEW_WORKOUT_ID = 1L
 
 /**
- * Interactive bottom sheet allowing athletes to move an existing lap boundary between adjacent laps on the GPS track.
- * (REQ-UI-450 / ATT-908)
+ * Interactive bottom sheet allowing athletes to move an existing lap boundary between adjacent
+ * laps on the GPS track (REQ-UI-450 / ATT-908).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,9 +102,80 @@ fun MoveLapBoundaryOnMapSheet(
 ) {
     val (samples, isLoading) = rememberLapSheetSamples(workoutId, repository, providedSamples)
     var isMoving by remember { mutableStateOf(false) }
-    LaunchedEffect(isMoving) { if (isMoving) { delay(MOVE_SUBMIT_LOCK_TIMEOUT_MS); isMoving = false } }
+    LaunchedEffect(isMoving) {
+        if (isMoving) {
+            delay(MOVE_SUBMIT_LOCK_TIMEOUT_MS)
+            isMoving = false
+        }
+    }
+    val selection = rememberMoveBoundarySelectionState(
+        boundaryLapNr = boundaryLapNr,
+        samples = samples,
+        existingLaps = existingLaps
+    )
 
-    val maxBoundaryLap = if (existingLaps.isNotEmpty()) (existingLaps.size - 1).coerceAtLeast(1).toLong() else 1L
+    AppModalBottomSheet(
+        title = stringResource(R.string.move_lap_boundary_title),
+        iconPainter = safePainterResource(R.drawable.ic_lap_move_boundary),
+        scrollable = true,
+        onDismissRequest = { if (!isMoving) onDismiss() },
+        actions = {
+            MoveLapBoundaryActions(
+                isMoving = isMoving,
+                confirmEnabled = selection.validationResult.isValid && !isMoving && !isLoading,
+                onDismiss = onDismiss,
+                onConfirm = {
+                    if (selection.validationResult.isValid && !isMoving) {
+                        isMoving = true
+                        runCatchingCancellable {
+                            onBoundaryMoved(
+                                selection.currentBoundaryLapNr,
+                                selection.validationResult.clampedSampleIndex
+                            )
+                        }.onFailure { isMoving = false }
+                    }
+                }
+            )
+        }
+    ) {
+        MoveLapBoundarySheetGate(
+            isLoading = isLoading,
+            workoutId = workoutId,
+            bSportType = bSportType,
+            sportTypeId = sportTypeId,
+            samples = samples,
+            existingLaps = existingLaps,
+            currentBoundaryLapNr = selection.currentBoundaryLapNr,
+            onBoundaryLapNrChange = selection.onBoundaryLapNrChange,
+            bounds = selection.bounds,
+            selectedIndex = selection.selectedIndex,
+            onSelectedIndexChange = selection.onSelectedIndexChange,
+            validationResult = selection.validationResult,
+            modifier = modifier
+        )
+    }
+}
+
+private data class MoveBoundarySelectionState(
+    val currentBoundaryLapNr: Long,
+    val onBoundaryLapNrChange: (Long) -> Unit,
+    val bounds: BoundaryIndexBounds,
+    val selectedIndex: Int,
+    val onSelectedIndexChange: (Int) -> Unit,
+    val validationResult: LapBoundaryMoveValidationResult
+)
+
+@Composable
+private fun rememberMoveBoundarySelectionState(
+    boundaryLapNr: Long,
+    samples: List<CropSamplePoint>,
+    existingLaps: List<LapData>
+): MoveBoundarySelectionState {
+    val maxBoundaryLap = if (existingLaps.isNotEmpty()) {
+        (existingLaps.size - 1).coerceAtLeast(1).toLong()
+    } else {
+        1L
+    }
     var currentBoundaryLapNr by rememberSaveable(boundaryLapNr, existingLaps.size) {
         mutableLongStateOf(boundaryLapNr.coerceIn(1L, maxBoundaryLap))
     }
@@ -85,42 +186,26 @@ fun MoveLapBoundaryOnMapSheet(
         mutableIntStateOf(bounds.defaultJunctionIndex)
     }
     LaunchedEffect(currentBoundaryLapNr, bounds.minIndex, bounds.maxIndex) {
-        if (selectedIndex !in bounds.minIndex..bounds.maxIndex) selectedIndex = bounds.defaultJunctionIndex
+        if (selectedIndex !in bounds.minIndex..bounds.maxIndex) {
+            selectedIndex = bounds.defaultJunctionIndex
+        }
     }
     val validationResult = remember(samples, currentBoundaryLapNr, selectedIndex, existingLaps) {
-        LapSplitAndMoveCalculator.validateBoundaryMove(samples, currentBoundaryLapNr, selectedIndex, existingLaps)
-    }
-    val distanceFormatter = remember { DistanceFormatter() }
-
-    AppModalBottomSheet(
-        title = stringResource(R.string.move_lap_boundary_title),
-        iconPainter = safePainterResource(R.drawable.ic_lap_move_boundary),
-        scrollable = true,
-        onDismissRequest = { if (!isMoving) onDismiss() },
-        actions = {
-            MoveLapBoundaryActions(
-                isMoving = isMoving,
-                confirmEnabled = validationResult.isValid && !isMoving && !isLoading,
-                onDismiss = onDismiss,
-                onConfirm = {
-                    if (validationResult.isValid && !isMoving) {
-                        isMoving = true
-                        runCatchingCancellable {
-                            onBoundaryMoved(currentBoundaryLapNr, validationResult.clampedSampleIndex)
-                        }.onFailure { isMoving = false }
-                    }
-                }
-            )
-        }
-    ) {
-        MoveLapBoundarySheetGate(
-            isLoading = isLoading, workoutId = workoutId, bSportType = bSportType,
-            sportTypeId = sportTypeId, samples = samples, existingLaps = existingLaps,
-            currentBoundaryLapNr = currentBoundaryLapNr, onBoundaryLapNrChange = { currentBoundaryLapNr = it },
-            bounds = bounds, selectedIndex = selectedIndex, onSelectedIndexChange = { selectedIndex = it },
-            validationResult = validationResult, distanceFormatter = distanceFormatter
+        LapSplitAndMoveCalculator.validateBoundaryMove(
+            samples = samples,
+            boundaryLapNr = currentBoundaryLapNr,
+            newBoundaryIndex = selectedIndex,
+            existingLaps = existingLaps
         )
     }
+    return MoveBoundarySelectionState(
+        currentBoundaryLapNr = currentBoundaryLapNr,
+        onBoundaryLapNrChange = { currentBoundaryLapNr = it },
+        bounds = bounds,
+        selectedIndex = selectedIndex,
+        onSelectedIndexChange = { selectedIndex = it },
+        validationResult = validationResult
+    )
 }
 
 @Composable
@@ -150,6 +235,7 @@ internal fun rememberLapSheetSamples(
     return samples to isLoading
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun MoveLapBoundarySheetGate(
     isLoading: Boolean,
@@ -163,16 +249,20 @@ private fun MoveLapBoundarySheetGate(
     bounds: BoundaryIndexBounds,
     selectedIndex: Int,
     onSelectedIndexChange: (Int) -> Unit,
-    validationResult: com.atrainingtracker.trainingtracker.domain.laps.LapBoundaryMoveValidationResult,
-    distanceFormatter: DistanceFormatter
+    validationResult: LapBoundaryMoveValidationResult,
+    modifier: Modifier = Modifier
 ) {
     when {
         isLoading -> Box(
-            modifier = Modifier.fillMaxWidth().height(200.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .height(MOVE_LAP_MAP_HEIGHT_DP.dp),
             contentAlignment = Alignment.Center
         ) { CircularProgressIndicator() }
         samples.size < 2 || existingLaps.size < 2 -> Box(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -181,11 +271,18 @@ private fun MoveLapBoundarySheetGate(
             )
         }
         else -> MoveLapBoundaryBody(
-            workoutId = workoutId, bSportType = bSportType, sportTypeId = sportTypeId,
-            samples = samples, existingLaps = existingLaps, currentBoundaryLapNr = currentBoundaryLapNr,
-            onBoundaryLapNrChange = onBoundaryLapNrChange, bounds = bounds,
-            selectedIndex = selectedIndex, onSelectedIndexChange = onSelectedIndexChange,
-            validationResult = validationResult, distanceFormatter = distanceFormatter
+            workoutId = workoutId,
+            bSportType = bSportType,
+            sportTypeId = sportTypeId,
+            samples = samples,
+            existingLaps = existingLaps,
+            currentBoundaryLapNr = currentBoundaryLapNr,
+            onBoundaryLapNrChange = onBoundaryLapNrChange,
+            bounds = bounds,
+            selectedIndex = selectedIndex,
+            onSelectedIndexChange = onSelectedIndexChange,
+            validationResult = validationResult,
+            modifier = modifier
         )
     }
 }
@@ -252,6 +349,7 @@ private fun MoveLapBoundaryActions(
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun MoveLapBoundaryBody(
     workoutId: Long,
@@ -264,11 +362,13 @@ private fun MoveLapBoundaryBody(
     bounds: BoundaryIndexBounds,
     selectedIndex: Int,
     onSelectedIndexChange: (Int) -> Unit,
-    validationResult: com.atrainingtracker.trainingtracker.domain.laps.LapBoundaryMoveValidationResult,
-    distanceFormatter: DistanceFormatter
+    validationResult: LapBoundaryMoveValidationResult,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (existingLaps.size > 2) {
@@ -289,8 +389,7 @@ private fun MoveLapBoundaryBody(
             samples = samples,
             bounds = bounds,
             selectedIndex = selectedIndex,
-            onSelectedIndexChange = onSelectedIndexChange,
-            distanceFormatter = distanceFormatter
+            onSelectedIndexChange = onSelectedIndexChange
         )
         MoveLapBoundaryValidationAndPreviews(
             validationResult = validationResult,
@@ -302,7 +401,7 @@ private fun MoveLapBoundaryBody(
 
 @Composable
 private fun MoveLapBoundaryValidationAndPreviews(
-    validationResult: com.atrainingtracker.trainingtracker.domain.laps.LapBoundaryMoveValidationResult,
+    validationResult: LapBoundaryMoveValidationResult,
     currentBoundaryLapNr: Long,
     bSportType: BSportType
 ) {
@@ -328,14 +427,17 @@ private fun MoveLapBoundaryValidationAndPreviews(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            LapBoundaryPreviewCard(
+            LapPreviewCard(
                 title = stringResource(R.string.move_lap_boundary_lap_k_preview, currentBoundaryLapNr),
                 lap = lapK,
                 bSportType = bSportType,
                 modifier = Modifier.weight(1f)
             )
-            LapBoundaryPreviewCard(
-                title = stringResource(R.string.move_lap_boundary_lap_k_plus_1_preview, currentBoundaryLapNr + 1L),
+            LapPreviewCard(
+                title = stringResource(
+                    R.string.move_lap_boundary_lap_k_plus_1_preview,
+                    currentBoundaryLapNr + 1L
+                ),
                 lap = lapKPlus1,
                 bSportType = bSportType,
                 modifier = Modifier.weight(1f)
@@ -388,10 +490,17 @@ private fun MoveLapBoundaryMapPreview(
             CropWorkoutPreviewMath.downsamplePathPoints(preExtractedPathPoints)
         }
         val mapTrack = remember(downsampledPath) {
-            MapTrack(id = workoutId, type = TrackType.BEST, bSportType = bSportType, path = downsampledPath)
+            MapTrack(
+                id = workoutId,
+                type = TrackType.BEST,
+                bSportType = bSportType,
+                path = downsampledPath
+            )
         }
         Surface(
-            modifier = Modifier.fillMaxWidth().height(200.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(MOVE_LAP_MAP_HEIGHT_DP.dp),
             shape = RoundedCornerShape(12.dp),
             tonalElevation = 2.dp
         ) {
@@ -414,9 +523,9 @@ private fun MoveLapBoundarySliderSection(
     samples: List<CropSamplePoint>,
     bounds: BoundaryIndexBounds,
     selectedIndex: Int,
-    onSelectedIndexChange: (Int) -> Unit,
-    distanceFormatter: DistanceFormatter
+    onSelectedIndexChange: (Int) -> Unit
 ) {
+    val distanceFormatter = LocalMetricFormatter.current.distance
     Column(modifier = Modifier.fillMaxWidth()) {
         val currentDist = samples.getOrNull(selectedIndex)?.distanceTotalM ?: 0.0
         Row(
@@ -449,66 +558,21 @@ private fun MoveLapBoundarySliderSection(
     }
 }
 
+@Preview(name = "Move Lap Boundary Empty - Light", showBackground = true)
+@Preview(
+    name = "Move Lap Boundary Empty - Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
-private fun LapBoundaryPreviewCard(
-    title: String,
-    lap: LapData,
-    bSportType: BSportType,
-    modifier: Modifier = Modifier
-) {
-    val formatters = LocalMetricFormatter.current
-    val isRunning = bSportType == BSportType.RUN
-
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+private fun MoveLapBoundaryOnMapSheetEmptyPreview() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        MoveLapBoundaryOnMapSheet(
+            workoutId = PREVIEW_WORKOUT_ID,
+            bSportType = BSportType.BIKE,
+            providedSamples = emptyList(),
+            onDismiss = {},
+            onBoundaryMoved = { _, _ -> }
         )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            MetricItem(
-                iconRes = R.drawable.ic_lap_timer,
-                label = stringResource(R.string.lap_table_header_time),
-                value = formatters.time.format(lap.timeTotalS.toLong()),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            MetricItem(
-                iconRes = R.drawable.ic_distance,
-                label = stringResource(R.string.lap_table_header_distance),
-                value = formatters.distance.format_with_units(lap.distanceTotalM),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            val speedPaceFormatted = if (isRunning) {
-                if (lap.speedAverageMps > 0.001) {
-                    formatters.pace.format_with_units(1.0 / lap.speedAverageMps)
-                } else {
-                    "--"
-                }
-            } else {
-                formatters.speed.format_with_units(lap.speedAverageMps)
-            }
-
-            MetricItem(
-                iconRes = R.drawable.ic_speed,
-                label = stringResource(if (isRunning) R.string.pace_short else R.string.speed_short),
-                value = speedPaceFormatted,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     }
 }

@@ -41,7 +41,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -63,6 +63,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Robolectric Compose UI test suite for shared [RadarLightModeGrid] and dual-surface
@@ -85,6 +86,7 @@ class RadarLightModeGridTest {
     }
 
     @Test
+    @Tst("TST-CON-047", "TST-CON-048")
     fun testSharedGrid_nonStvzoRowMajorOrderAndCallbacks() {
         var autoClicked = false
         var selectedMode: RadarLightMode? = null
@@ -129,6 +131,7 @@ class RadarLightModeGridTest {
     }
 
     @Test
+    @Tst("TST-CON-047", "TST-CON-048")
     fun testSharedGrid_showActiveModeSubtitleGate_andStvzoBanner() {
         val activeFormatDayFlash = context.getString(
             R.string.radar_light_active_mode_format,
@@ -158,6 +161,7 @@ class RadarLightModeGridTest {
     }
 
     @Test
+    @Tst("TST-CON-047", "TST-CON-048")
     @Config(qualifiers = "w920dp-h1400dp-xxhdpi")
     fun testCaptureUnifiedRadarLightGridLightDarkStvzoPreview_Rule8_5() {
         composeTestRule.setContent {

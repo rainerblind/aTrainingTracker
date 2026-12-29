@@ -394,7 +394,7 @@ class SummariesManagerClusterWorkoutDataPort(
     ) {
         summariesManager.database.query(
             WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
-            null,
+            WorkoutSummariesDatabaseManager.CLUSTER_CANDIDATE_COLUMNS,
             "${WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID} = ?",
             arrayOf(clusterId.toString()),
             null,

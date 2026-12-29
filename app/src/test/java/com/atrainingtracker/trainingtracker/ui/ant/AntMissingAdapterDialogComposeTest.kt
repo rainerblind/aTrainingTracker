@@ -23,7 +23,7 @@ import android.content.Intent
 import android.os.Looper
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.datastore.core.DataStore
@@ -72,6 +72,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Compose UI & Robolectric [MainActivityWithNavigation] regression tests for
@@ -145,6 +146,7 @@ class AntMissingAdapterDialogComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun dismissMissingAdapterDialog_persistsSuppressionAfterDialogExitsComposition_andBlocksReopening(): Unit = runBlocking {
         val writeGate = CompletableDeferred<Unit>()
         val backing = ControllablePreferencesDataStore(writeGate = writeGate)
@@ -202,6 +204,7 @@ class AntMissingAdapterDialogComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun viewStatusAction_opensStatusSheetWithoutMutatingSuppressionPreference(): Unit = runBlocking {
         val backing = ControllablePreferencesDataStore()
         val store = TuningPreferencesDataStore.createForTesting(
@@ -245,6 +248,7 @@ class AntMissingAdapterDialogComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun coldStartBroadcast_beforeInitialDataStoreEmission_neverShowsWhenPersistedTrue() {
         val initialGate = CompletableDeferred<Unit>()
         val backing = ControllablePreferencesDataStore(
@@ -290,6 +294,7 @@ class AntMissingAdapterDialogComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun activityBroadcastLifecycle_dismissSuppressesRepeatedBroadcasts_andTuningReenableRestores() {
         runBlocking<Unit> {
         val backing = ControllablePreferencesDataStore(

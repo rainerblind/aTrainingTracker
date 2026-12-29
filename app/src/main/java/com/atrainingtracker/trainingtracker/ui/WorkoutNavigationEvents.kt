@@ -48,6 +48,7 @@ object WorkoutNavigationEvents {
     }
 
     // Clear the edit event after it's handled
+    @JvmStatic
     fun reset() {
         _navigateToEdit.tryEmit(null)
     }
@@ -87,7 +88,8 @@ object WorkoutNavigationEvents {
     val navigateToWorkoutLiveData: LiveData<Long?> by lazy { _navigateToWorkout.asLiveData() }
 
     /**
-     * Triggers navigation and focus to the workout item with [workoutId] in the workouts list (ATT-2337 / REQ-MIG-032).
+     * Triggers navigation and focus to the workout item with [workoutId] in the workouts list
+     * (ATT-2337 / REQ-MIG-032).
      */
     @JvmStatic
     fun triggerNavigateToWorkout(workoutId: Long) {

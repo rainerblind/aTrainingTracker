@@ -85,7 +85,7 @@ object FootPodPostWorkoutCalibrator {
     ): InMemoryRefinedFactor? {
         val invalidIds = workoutId <= 0L || deviceId <= 0L
         if (invalidIds || rawRows.size < 2 || smoothedOdometry.size != rawRows.size) return null
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         val devicesDb = DevicesDatabaseManager.getInstance(appContext)
         if (!devicesDb.isFootPodAutoCalibrateEnabled(deviceId)) return null
         val equipmentRepo = EquipmentRepository.getInstance(appContext)
@@ -197,7 +197,7 @@ object FootPodPostWorkoutCalibrator {
         val validOdometry = smoothedOdometry
             ?.takeIf { workoutId > 0L && rawRows.size >= 2 && it.size == rawRows.size }
             ?: return 0
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         val activeDeviceIds = ActiveDevicesDbHelper.getInstance(appContext)
             .getDatabaseIdsOfActiveDevices(workoutId)
         if (activeDeviceIds.isEmpty()) return 0
@@ -240,9 +240,9 @@ object FootPodPostWorkoutCalibrator {
                 ) {
                     updatedCount++
                 }
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                Log.w(TAG, "Post-workout foot pod calibration failed for device=$deviceId workout=$workoutId", t)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Post-workout foot pod calibration failed for device=$deviceId workout=$workoutId", e)
             }
         }
         return updatedCount

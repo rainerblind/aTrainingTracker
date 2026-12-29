@@ -46,7 +46,9 @@ import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
-import kotlin.math.roundToInt
+import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
+
+private const val WORKOUT_DETAILS_DIVIDER_ALPHA = 0.5f
 
 /**
  * Shared workout telemetry summary details rendered inside `WorkoutSummary` cards
@@ -58,13 +60,17 @@ fun WorkoutDetails(
     data: WorkoutDetailsData,
     modifier: Modifier = Modifier,
     enableCogganPowerMetrics: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_COGGAN_POWER_METRICS,
-    showCogganPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY,
+    showCogganPowerInWorkoutSummary: Boolean =
+        TuningPreferencesDefaults.DEFAULT_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY,
     enableAerobicEfficiencyModel: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_AEROBIC_EFFICIENCY_MODEL,
-    showAerobicEfficiencyInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY,
+    showAerobicEfficiencyInWorkoutSummary: Boolean =
+        TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY,
     enableCriticalPowerModel: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL,
-    showCriticalPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY,
+    showCriticalPowerInWorkoutSummary: Boolean =
+        TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY,
     enableCardioPowerDynamics: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS,
-    showCardioPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY
+    showCardioPowerInWorkoutSummary: Boolean =
+        TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY
 ) {
     val visibleSections = buildVisibleWorkoutDetailSections(
         data = data,
@@ -88,7 +94,7 @@ fun WorkoutDetails(
             if (index > 0) {
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = WORKOUT_DETAILS_DIVIDER_ALPHA)
                 )
             }
             section()
@@ -101,10 +107,11 @@ fun WorkoutDetails(
  * available data fields and feature flag toggles (`REQ-UI-415.2`, `REQ-UI-424.4`).
  *
  * Contract:
- * - Returns a guaranteed non-empty list of `@Composable () -> Unit` lambdas (Section 1 Active Time & Distance is always present).
- * - Each item in the list produces a self-contained domain row without external vertical margin or leading/trailing dividers.
- * - The calling composable is responsible for vertical arrangement (e.g. `Arrangement.spacedBy(12.dp)`)
- *   and rendering `HorizontalDivider` with `if (index > 0)` guards between adjacent visible sections.
+ * - Returns a guaranteed non-empty list of `@Composable () -> Unit` lambdas
+ *   (Section 1 Active Time & Distance is always present).
+ * - Each item produces a self-contained domain row without external vertical margin or leading/trailing dividers.
+ * - The calling composable handles vertical arrangement (`Arrangement.spacedBy(12.dp)`)
+ *   and renders `HorizontalDivider` with `if (index > 0)` guards between adjacent visible sections.
  */
 @Composable
 private fun buildVisibleWorkoutDetailSections(
@@ -116,7 +123,8 @@ private fun buildVisibleWorkoutDetailSections(
     enableCriticalPowerModel: Boolean,
     showCriticalPowerInWorkoutSummary: Boolean,
     enableCardioPowerDynamics: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS,
-    showCardioPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY
+    showCardioPowerInWorkoutSummary: Boolean =
+        TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY
 ): List<@Composable () -> Unit> = buildList {
     // Section 1: Active Time & Distance (always visible)
     add { MetricsTimeDistanceRow(data = data) }
@@ -131,7 +139,7 @@ private fun buildVisibleWorkoutDetailSections(
         add { TrainingLoadRow(trainingLoad = load, activeTimeSec = data.activeTimeSec) }
     }
 
-    // Section 3: Power Training Metrics (NP, IF, TSS, VI) (REQ-UI-402, REQ-UI-403, REQ-UI-404, REQ-UI-415, REQ-UI-424)
+    // Section 3: Power Training Metrics (NP, IF, TSS, VI)
     val powerSlots = resolvePowerMetricSlots(
         data = data,
         enableCogganPowerMetrics = enableCogganPowerMetrics,
@@ -152,12 +160,12 @@ private fun buildVisibleWorkoutDetailSections(
         add { WorkoutDetailsPedalBalanceSection(summary = balanceSummary) }
     }
 
-    // Section 4: Efficiency Factor (EF) & Aerobic Decoupling (Pw:Hr / Pa:Hr) (REQ-UI-400, REQ-UI-403, REQ-UI-404, REQ-UI-424)
+    // Section 4: Efficiency Factor (EF) & Aerobic Decoupling (Pw:Hr / Pa:Hr)
     if (shouldShowAerobicEfficiency(data, enableAerobicEfficiencyModel, showAerobicEfficiencyInWorkoutSummary)) {
         add { AerobicEfficiencyRow(data = data) }
     }
 
-    // Section 5: Anaerobic Battery (W'bal) Minimum & Empty-Tank Status (REQ-UI-399, REQ-UI-403, REQ-UI-404, REQ-UI-424)
+    // Section 5: Anaerobic Battery (W'bal) Minimum & Empty-Tank Status
     if (shouldShowAnaerobicBattery(data, enableCriticalPowerModel, showCriticalPowerInWorkoutSummary)) {
         add { AnaerobicBatteryRow(data = data) }
     }
@@ -179,11 +187,16 @@ private fun shouldShowAnaerobicBattery(
     data: WorkoutDetailsData,
     enableCriticalPowerModel: Boolean,
     showCriticalPowerInWorkoutSummary: Boolean
-): Boolean = enableCriticalPowerModel && showCriticalPowerInWorkoutSummary &&
-    data.minWPrimeBalKj != null && data.minWPrimeBalPct != null
+): Boolean {
+    val featureEnabled = enableCriticalPowerModel && showCriticalPowerInWorkoutSummary
+    val hasBatteryData = data.minWPrimeBalKj != null && data.minWPrimeBalPct != null
+    return featureEnabled && hasBatteryData
+}
 
 private fun shouldShowCardioPower(
-    data: WorkoutDetailsData, enabled: Boolean, showInSummary: Boolean
+    data: WorkoutDetailsData,
+    enabled: Boolean,
+    showInSummary: Boolean
 ): Boolean = enabled && showInSummary && data.cardioPowerDynamics != null
 
 @Composable
@@ -191,7 +204,7 @@ private fun MetricsTimeDistanceRow(
     data: WorkoutDetailsData,
     modifier: Modifier = Modifier
 ) {
-    val formatters = com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter.current
+    val formatters = LocalMetricFormatter.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -229,8 +242,8 @@ private fun MetricsTimeDistanceRow(
 
 /**
  * Canonical domain-grouped row layout following `docs/design_guidelines.md` Section 5.10 (`AltitudeRow` pattern):
- * Left column with `labelMedium` domain label + `24.dp` domain icon, `20.dp` horizontal spacer,
- * and right column of equal-weight `MetricItem(layout = MetricLayout.VERTICAL, modifier = Modifier.weight(1f))` rows.
+ * Left column with `labelMedium` domain label + `24.dp` domain icon, `20.dp` horizontal spacer, and right column
+ * of equal-weight `MetricItem(layout = MetricLayout.VERTICAL, modifier = Modifier.weight(1f))` rows.
  */
 @Composable
 internal fun WorkoutDomainRow(
@@ -272,7 +285,7 @@ private fun AltitudeRow(
     descentMeters: Long,
     modifier: Modifier = Modifier
 ) {
-    val formatters = com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter.current
+    val formatters = LocalMetricFormatter.current
 
     if (ascentMeters > 0 || descentMeters > 0) {
         WorkoutDomainRow(
@@ -301,9 +314,9 @@ private fun AltitudeRow(
 }
 
 /**
- * Grouped Power & Coggan Load row (`REQ-UI-404.2`, `REQ-UI-415.1`, `REQ-UI-424.4`, `docs/design_guidelines.md` Section 5.10).
- * Displays exclusively Coggan metrics (`NP` with `VI` secondary subtitle, `IF`, `TSS`) when `enableCogganPowerMetrics`
- * and `showCogganPowerInWorkoutSummary` are enabled in a single horizontal row of balanced equal-weight `MetricItem` columns.
+ * Grouped Power & Coggan Load row (`REQ-UI-404.2`, `REQ-UI-415.1`, `REQ-UI-424.4`).
+ * Displays Coggan metrics (`NP` with `VI` secondary subtitle, `IF`, `TSS`) when enabled in a single
+ * horizontal row of balanced equal-weight `MetricItem` columns.
  */
 @Composable
 private fun PowerTrainingMetricsSection(
@@ -469,19 +482,36 @@ private fun AnaerobicBatteryRow(
 @Preview(showBackground = true)
 @Composable
 private fun PreviewWorkoutDetails() {
-    ATrainingTrackerTheme {
+    ATrainingTrackerTheme(setWindowColors = false) {
         WorkoutDetails(
-            data = WorkoutDetailsData(
-                totalDistance = 42500.0, maxDisplacement = 18500.0,
-                activeTimeSec = 5400, totalTimeSec = 5700, avgSpeedMps = 7.87,
-                bSportType = BSportType.BIKE, ascentMeters = 620, descentMeters = 615,
-                normalizedPowerWatts = 215.0, intensityFactor = 0.78, tss = 91.0,
-                workKj = 1080.0, avgPowerToWeight = 2.87, variabilityIndex = 1.06,
-                efficiencyFactor = 1.48, aerobicDecouplingPct = 3.2,
-                isPowerBasedEfficiency = true, isAerobicDecouplingHighDrift = false,
-                minWPrimeBalKj = 4.2, minWPrimeBalPct = 21.0, isEmptyTankWarning = false
-            ),
-            enableCogganPowerMetrics = true, enableAerobicEfficiencyModel = true, enableCriticalPowerModel = true
+            data = PreviewWorkoutDetailsSample,
+            enableCogganPowerMetrics = true,
+            enableAerobicEfficiencyModel = true,
+            enableCriticalPowerModel = true
         )
     }
 }
+
+private val PreviewWorkoutDetailsSample = WorkoutDetailsData(
+    totalDistance = 42500.0,
+    maxDisplacement = 18500.0,
+    activeTimeSec = 5400,
+    totalTimeSec = 5700,
+    avgSpeedMps = 7.87,
+    bSportType = BSportType.BIKE,
+    ascentMeters = 620,
+    descentMeters = 615,
+    normalizedPowerWatts = 215.0,
+    intensityFactor = 0.78,
+    tss = 91.0,
+    workKj = 1080.0,
+    avgPowerToWeight = 2.87,
+    variabilityIndex = 1.06,
+    efficiencyFactor = 1.48,
+    aerobicDecouplingPct = 3.2,
+    isPowerBasedEfficiency = true,
+    isAerobicDecouplingHighDrift = false,
+    minWPrimeBalKj = 4.2,
+    minWPrimeBalPct = 21.0,
+    isEmptyTankWarning = false
+)

@@ -33,6 +33,7 @@ import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
  * Post-workout ERTS Running Dynamics recomputation and per-lap `Laps.db` v4 aggregator
@@ -249,8 +250,9 @@ object ErtsRunningDynamicsRecomputer {
                 table, proj, null, null, null, null, "${WorkoutSamplesDbHelper.C_ID} ASC"
             ).use { readLapAccumulatorsFromCursor(it, perLap, session) }
             if (hasRd) syncAccToLapsDb(context, workoutId, perLap, session, emptySet())
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed refreshing Laps.db Running Dynamics for workout $workoutId: ${t.message}")
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Failed refreshing Laps.db Running Dynamics for workout $workoutId: ${e.message}")
         }
     }
     private fun readLapAccumulatorsFromCursor(

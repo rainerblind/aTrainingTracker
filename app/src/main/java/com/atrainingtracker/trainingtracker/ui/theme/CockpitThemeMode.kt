@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.theme
 
+import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
+
 /**
  * Supported theme modes specifically for the live workout tracking cockpit (REQ-UI-168).
  */
@@ -63,15 +65,16 @@ data class CockpitThemeState(
  * - Renders in pure AMOLED dark theme if cockpit dark mode is active.
  *
  * Control Tracking View (Page 0 in TRACKING mode):
- * - Strictly follows the host OS / ambient system theme (isSystemDark), keeping Page 0 light when device is in light mode.
+ * - Strictly follows the host OS / ambient system theme (isSystemDark), keeping Page 0 light
+ *   when the device is in light mode.
  */
 fun resolveEffectiveCockpitThemeState(
-    screenMode: com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode,
+    screenMode: ScreenMode,
     currentPage: Int,
     cockpitThemeMode: CockpitThemeMode,
     isSystemDark: Boolean
 ): CockpitThemeState {
-    val isTelemetryTab = (screenMode != com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode.TRACKING) || (currentPage > 0)
+    val isTelemetryTab = (screenMode != ScreenMode.TRACKING) || (currentPage > 0)
     val isCockpitDark = resolveEffectiveCockpitDarkTheme(cockpitThemeMode, isSystemDark)
     return if (isTelemetryTab) {
         CockpitThemeState(darkTheme = isCockpitDark, amoled = isCockpitDark)

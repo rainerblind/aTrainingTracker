@@ -99,6 +99,7 @@ import com.atrainingtracker.trainingtracker.ui.components.drawMmpDensityHeatmap
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpMedianCurve
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpScrubOverlay
 import com.atrainingtracker.trainingtracker.ui.components.rememberMmpDensityHeatmapBitmap
+import com.atrainingtracker.trainingtracker.ui.components.rememberMmpHeatmapDrawCache
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
@@ -967,6 +968,7 @@ private fun WorkoutMmpCurveCanvas(
         yAxisMaxWatts = maxWatts,
         isDarkTheme = isDarkSurface
     )
+    val heatmapDrawCache = rememberMmpHeatmapDrawCache()
 
     val latestBounds by rememberUpdatedState(bounds)
     val latestOnScrub by rememberUpdatedState(onScrubDurationChange)
@@ -1137,7 +1139,8 @@ private fun WorkoutMmpCurveCanvas(
                 plotTop = topPadding,
                 plotWidth = plotWidth,
                 plotHeight = plotHeight,
-                isDarkTheme = isDarkSurface
+                isDarkTheme = isDarkSurface,
+                drawCache = heatmapDrawCache
             )
         }
 

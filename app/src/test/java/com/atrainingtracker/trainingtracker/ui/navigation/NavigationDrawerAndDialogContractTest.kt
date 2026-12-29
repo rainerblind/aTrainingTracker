@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -47,6 +47,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.lang.reflect.Field
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Robolectric & Compose UI tests for Navigation Drawer structure, EN/DE localization,
@@ -89,6 +90,7 @@ class NavigationDrawerAndDialogContractTest {
      * TST-NAV-001.1: Verify createDrawerGroups() returns all 6 canonical sections and expected placements.
      */
     @Test
+    @Tst("TST-NAV-001", "TST-NAV-001.1", "TST-NAV-001.2")
     fun testDrawerStructureAndGroupPlacement() {
         val groups = createDrawerGroups(R.string.tab_start, isDebug = false)
         assertEquals(
@@ -131,6 +133,7 @@ class NavigationDrawerAndDialogContractTest {
      * TST-NAV-001.2: Render AppNavigationDrawer, expand collapsible groups, and verify click dispatch.
      */
     @Test
+    @Tst("TST-NAV-001", "TST-NAV-001.1", "TST-NAV-001.2")
     fun testDrawerExpansionAndSelectionDispatch() {
         val selectedIds = mutableListOf<Int>()
 
@@ -185,6 +188,7 @@ class NavigationDrawerAndDialogContractTest {
      * TST-NAV-002.1 (EN): Verify rendered drawer terminology in English ("Equipment", "Synchronization", "Export, Import & Backup").
      */
     @Test
+    @Tst("TST-NAV-001", "TST-NAV-001.1", "TST-NAV-001.2")
     @Config(sdk = [34], qualifiers = "en-w412dp-h2200dp-xhdpi")
     fun testDrawerTerminologyLocalization_en() {
         composeTestRule.setContent {
@@ -215,6 +219,7 @@ class NavigationDrawerAndDialogContractTest {
      * TST-NAV-002.1 (DE): Verify rendered drawer terminology in German ("Ausrüstung", "Synchronisation", "Export, Import & Backup", "Offline-Karten").
      */
     @Test
+    @Tst("TST-NAV-001", "TST-NAV-001.1", "TST-NAV-001.2")
     @Config(sdk = [34], qualifiers = "de-w412dp-h2200dp-xhdpi")
     fun testDrawerTerminologyLocalization_de() {
         composeTestRule.setContent {
@@ -245,6 +250,7 @@ class NavigationDrawerAndDialogContractTest {
      * TST-NAV-003.1: Verify drawer_tracking_layouts maps to ACTIVITY_TYPE sheet and ActivityTypeSelectionDialog dispatches selection.
      */
     @Test
+    @Tst("TST-NAV-001", "TST-NAV-001.1", "TST-NAV-001.2")
     fun testTrackingTabsRouteAndActivityTypeSelectionDialog() {
         assertNull(NavRoutes.fromDrawerItemId(R.id.drawer_tracking_layouts))
         assertEquals(

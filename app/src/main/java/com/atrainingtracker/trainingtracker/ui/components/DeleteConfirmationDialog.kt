@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,9 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
  * A unified dialog for confirming the deletion of any item (REQ-UI-2807).
@@ -74,3 +77,30 @@ fun DeleteConfirmationDialog(
         }
     )
 }
+
+@Preview(showBackground = true, name = "Delete Dialog - Light")
+@Composable
+private fun PreviewDeleteConfirmationDialogLight() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        DeleteConfirmationDialog(
+            title = "Delete Workout",
+            message = "This action permanently removes the recorded workout.",
+            onConfirm = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Delete Dialog - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewDeleteConfirmationDialogDark() {
+    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+        DeleteConfirmationDialog(
+            title = "Delete Workout",
+            message = "This action permanently removes the recorded workout.",
+            onConfirm = {},
+            onDismiss = {}
+        )
+    }
+}
+

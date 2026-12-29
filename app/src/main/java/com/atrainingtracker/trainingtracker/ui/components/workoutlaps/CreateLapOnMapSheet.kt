@@ -18,30 +18,56 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
-import androidx.compose.foundation.layout.*
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator
+import com.atrainingtracker.trainingtracker.domain.laps.LapSplitValidationResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropWorkoutPreviewMath
-import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
@@ -49,10 +75,12 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val SPLIT_SUBMIT_LOCK_TIMEOUT_MS = 3_000L
+private const val CREATE_LAP_MAP_HEIGHT_DP = 200
+private const val PREVIEW_WORKOUT_ID = 1L
 
 /**
- * Interactive bottom sheet allowing athletes to create / split a lap directly along the recorded GPS polyline.
- * (REQ-UI-449 / ATT-907, with synergistic architecture for ATT-908)
+ * Interactive bottom sheet allowing athletes to create / split a lap directly along the recorded
+ * GPS polyline (REQ-UI-449 / ATT-907).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,8 +114,6 @@ fun CreateLapOnMapSheet(
         LapSplitAndMoveCalculator.validateSplit(samples, selectedIndex, existingLaps)
     }
 
-    val distanceFormatter = remember { DistanceFormatter() }
-
     AppModalBottomSheet(
         title = stringResource(R.string.create_lap_on_map_title),
         iconPainter = safePainterResource(R.drawable.ic_lap_split_scissors),
@@ -117,7 +143,7 @@ fun CreateLapOnMapSheet(
             selectedIndex = selectedIndex,
             onSelectedIndexChange = { selectedIndex = it },
             validationResult = validationResult,
-            distanceFormatter = distanceFormatter
+            modifier = modifier
         )
     }
 }
@@ -140,16 +166,20 @@ private fun CreateLapSheetBody(
     samples: List<CropSamplePoint>,
     selectedIndex: Int,
     onSelectedIndexChange: (Int) -> Unit,
-    validationResult: com.atrainingtracker.trainingtracker.domain.laps.LapSplitValidationResult,
-    distanceFormatter: DistanceFormatter
+    validationResult: LapSplitValidationResult,
+    modifier: Modifier = Modifier
 ) {
     when {
         isLoading -> Box(
-            modifier = Modifier.fillMaxWidth().height(200.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .height(CREATE_LAP_MAP_HEIGHT_DP.dp),
             contentAlignment = Alignment.Center
         ) { CircularProgressIndicator() }
         samples.size < 2 -> Box(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -165,7 +195,7 @@ private fun CreateLapSheetBody(
             selectedIndex = selectedIndex,
             onSelectedIndexChange = onSelectedIndexChange,
             validationResult = validationResult,
-            distanceFormatter = distanceFormatter
+            modifier = modifier
         )
     }
 }
@@ -206,11 +236,13 @@ private fun CreateLapSheetContent(
     samples: List<CropSamplePoint>,
     selectedIndex: Int,
     onSelectedIndexChange: (Int) -> Unit,
-    validationResult: com.atrainingtracker.trainingtracker.domain.laps.LapSplitValidationResult,
-    distanceFormatter: DistanceFormatter
+    validationResult: LapSplitValidationResult,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         CreateLapMapPreview(
@@ -223,8 +255,7 @@ private fun CreateLapSheetContent(
         CreateLapSliderSection(
             samples = samples,
             selectedIndex = selectedIndex,
-            onSelectedIndexChange = onSelectedIndexChange,
-            distanceFormatter = distanceFormatter
+            onSelectedIndexChange = onSelectedIndexChange
         )
         val errorMessage = validationResult.errorMessage
         if (!validationResult.isValid && errorMessage != null) {
@@ -290,10 +321,17 @@ private fun CreateLapMapPreview(
             CropWorkoutPreviewMath.downsamplePathPoints(preExtractedPathPoints)
         }
         val mapTrack = remember(downsampledPath) {
-            MapTrack(id = workoutId, type = TrackType.BEST, bSportType = bSportType, path = downsampledPath)
+            MapTrack(
+                id = workoutId,
+                type = TrackType.BEST,
+                bSportType = bSportType,
+                path = downsampledPath
+            )
         }
         Surface(
-            modifier = Modifier.fillMaxWidth().height(200.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(CREATE_LAP_MAP_HEIGHT_DP.dp),
             shape = RoundedCornerShape(12.dp),
             tonalElevation = 2.dp
         ) {
@@ -315,9 +353,9 @@ private fun CreateLapMapPreview(
 private fun CreateLapSliderSection(
     samples: List<CropSamplePoint>,
     selectedIndex: Int,
-    onSelectedIndexChange: (Int) -> Unit,
-    distanceFormatter: DistanceFormatter
+    onSelectedIndexChange: (Int) -> Unit
 ) {
+    val distanceFormatter = LocalMetricFormatter.current.distance
     Column(modifier = Modifier.fillMaxWidth()) {
         val currentDist = samples.getOrNull(selectedIndex)?.distanceTotalM ?: 0.0
         Row(
@@ -346,66 +384,21 @@ private fun CreateLapSliderSection(
     }
 }
 
+@Preview(name = "Create Lap Empty - Light", showBackground = true)
+@Preview(
+    name = "Create Lap Empty - Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
-private fun LapPreviewCard(
-    title: String,
-    lap: LapData,
-    bSportType: BSportType,
-    modifier: Modifier = Modifier
-) {
-    val formatters = LocalMetricFormatter.current
-    val isRunning = bSportType == BSportType.RUN
-
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+private fun CreateLapOnMapSheetEmptyPreview() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        CreateLapOnMapSheet(
+            workoutId = PREVIEW_WORKOUT_ID,
+            bSportType = BSportType.BIKE,
+            providedSamples = emptyList(),
+            onDismiss = {},
+            onSplitConfirmed = {}
         )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            MetricItem(
-                iconRes = R.drawable.ic_lap_timer,
-                label = stringResource(R.string.lap_table_header_time),
-                value = formatters.time.format(lap.timeTotalS.toLong()),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            MetricItem(
-                iconRes = R.drawable.ic_distance,
-                label = stringResource(R.string.lap_table_header_distance),
-                value = formatters.distance.format_with_units(lap.distanceTotalM),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            val speedPaceFormatted = if (isRunning) {
-                if (lap.speedAverageMps > 0.001) {
-                    formatters.pace.format_with_units(1.0 / lap.speedAverageMps)
-                } else {
-                    "--"
-                }
-            } else {
-                formatters.speed.format_with_units(lap.speedAverageMps)
-            }
-
-            MetricItem(
-                iconRes = R.drawable.ic_speed,
-                label = stringResource(if (isRunning) R.string.pace_short else R.string.speed_short),
-                value = speedPaceFormatted,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     }
 }

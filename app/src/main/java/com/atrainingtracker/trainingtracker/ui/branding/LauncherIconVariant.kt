@@ -24,7 +24,8 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 
 /**
- * Supported homescreen launcher icon variants with Option A badges & Variant C stadium overlays (REQ-UI-445 / ATT-1406 / ATT-5496).
+ * Supported homescreen launcher icon variants with Option A badges & Variant C stadium overlays
+ * (REQ-UI-445 / ATT-1406 / ATT-5496).
  *
  * Every variant combines authentic Cervélo P3C and classic stopwatch artwork with tier badges:
  * 1. Standard (Free): Modernized classic Cervélo P3C & stopwatch without badge overlays.
@@ -115,14 +116,13 @@ enum class LauncherIconVariant(
      * - Paid Play tiers (Bronze..Diamond) remain locked for [SupporterTier.OPEN_SOURCE] despite its rank,
      *   and otherwise unlock whenever the athlete's effective supporter tier rank >= icon tier rank.
      */
-    fun isUnlocked(effectiveTier: SupporterTier, isPioneer: Boolean): Boolean {
-        if (this == STANDARD) return true
-        if (this == OPEN_SOURCE) return effectiveTier == SupporterTier.OPEN_SOURCE
-        if (this == PIONEER) {
-            return isPioneer || effectiveTier == SupporterTier.PIONEER || effectiveTier == SupporterTier.DIAMOND
-        }
-        if (effectiveTier == SupporterTier.OPEN_SOURCE) return false
-        return effectiveTier.rank >= this.tier.rank
+    fun isUnlocked(effectiveTier: SupporterTier, isPioneer: Boolean): Boolean = when {
+        this == STANDARD -> true
+        this == OPEN_SOURCE -> effectiveTier == SupporterTier.OPEN_SOURCE
+        this == PIONEER ->
+            isPioneer || effectiveTier == SupporterTier.PIONEER || effectiveTier == SupporterTier.DIAMOND
+        effectiveTier == SupporterTier.OPEN_SOURCE -> false
+        else -> effectiveTier.rank >= this.tier.rank
     }
 
     companion object {

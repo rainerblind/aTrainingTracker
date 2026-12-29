@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 class ActiveFilterChipsRowClearAllContractTest {
 
@@ -35,6 +36,7 @@ class ActiveFilterChipsRowClearAllContractTest {
     }
 
     @Test
+    @Tst("TST-UI-468")
     fun testAllActiveFilterChipsRows_forbidPluralGuards_and_enforceUniformClearAll() {
         for (relPath in targetFiles) {
             val file = findSourceFile(relPath)

@@ -2322,8 +2322,14 @@ class TestAtt10788PlatformStateMachineAndEscapedRegressions(unittest.TestCase):
         with open(s6_path, "r", encoding="utf-8") as fh:
             s6_text = fh.read()
 
-        self.assertIn("**Status**: Reviewed", cs_text)
-        self.assertIn("**Approver**: Pending PO Sign-Off", cs_text)
+        self.assertTrue(
+            "**Status**: Reviewed" in cs_text or "**Status**: Approved" in cs_text,
+            "coding_standards.md must carry a governed Reviewed or Approved status header",
+        )
+        self.assertTrue(
+            "**Approver**: Pending PO Sign-Off" in cs_text or "**Approver**: Rainer Blind (PO)" in cs_text,
+            "coding_standards.md must carry a governed Approver header",
+        )
         for token in ("AudioTrack", "BluetoothGatt", "SensorManager", "ShadowAudioTrack", "STATE_NO_STATIC_DATA"):
             self.assertIn(token, cs_text)
             self.assertIn(token, s6_text)

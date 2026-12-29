@@ -24,6 +24,7 @@ import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthMan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit test for [NavigationDrawerController] state transitions and navigation item structure.
@@ -34,6 +35,7 @@ import org.junit.Test
 class NavigationDrawerStateTest {
 
     @Test
+    @Tst("TST-NAV-007", "TST-UI-274")
     fun testInitialDrawerState() {
         val controller = NavigationDrawerController()
         assertEquals("Default selected item must be start tracking", R.id.drawer_start_tracking, controller.selectedItemId)
@@ -41,6 +43,7 @@ class NavigationDrawerStateTest {
     }
 
     @Test
+    @Tst("TST-NAV-007", "TST-UI-274")
     fun testTrackingStateTransitions() {
         val controller = NavigationDrawerController()
 
@@ -58,6 +61,7 @@ class NavigationDrawerStateTest {
     }
 
     @Test
+    @Tst("TST-NAV-007", "TST-UI-274")
     fun testDrawerSelectionState() {
         val controller = NavigationDrawerController()
 
@@ -72,6 +76,7 @@ class NavigationDrawerStateTest {
     }
 
     @Test
+    @Tst("TST-NAV-007", "TST-UI-274")
     fun testDrawerItemStructureIntegrity() {
         val groups = createDrawerGroups(R.string.tab_start)
         val expectedCategories = listOf(
@@ -228,6 +233,7 @@ class NavigationDrawerStateTest {
     }
 
     @Test
+    @Tst("TST-NAV-007", "TST-UI-274")
     fun testCollapsibleDrawerInitialExpansionAndConsolidatedSelection() {
         val groups = createDrawerGroups(R.string.tab_start)
         val trainingGroup = groups.first { it.titleRes == R.string.drawer__training }

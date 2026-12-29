@@ -95,7 +95,7 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
     private volatile RowsSchemaCapabilities mCachedRowsSchema;
 
     private TrackingViewsDatabaseManager(@NonNull Context context) {
-        super(new TrackingViewsDbHelper(context.getApplicationContext()));
+        super(new TrackingViewsDbHelper(SqliteConnectionConfig.normalizeApplicationContext(context)));
     }
 
     @NonNull
@@ -1723,9 +1723,9 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
 
         // Constructor
         public TrackingViewsDbHelper(Context context) {
-            super(context, DB_NAME, null, DB_VERSION);
+            super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
 
-            mContext = context;
+            mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
             mHavePressureSensor = HavePressureSensor.havePressureSensor(mContext);
         }
 

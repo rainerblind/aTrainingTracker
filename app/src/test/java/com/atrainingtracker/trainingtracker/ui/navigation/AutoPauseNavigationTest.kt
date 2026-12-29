@@ -24,6 +24,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying navigation drawer item routing and placement for Auto-Pause
@@ -32,6 +33,7 @@ import org.junit.Test
 class AutoPauseNavigationTest {
 
     @Test
+    @Tst("TST-SET-080.1")
     fun testAutoPauseRouteBidirectionalResolution() {
         val resolvedRoute = NavRoutes.fromDrawerItemId(R.id.drawer_auto_pause)
         assertEquals(
@@ -54,6 +56,7 @@ class AutoPauseNavigationTest {
     }
 
     @Test
+    @Tst("TST-SET-080.1")
     fun testDrawerStructure_autoPauseDirectlyBelowSportTypes() {
         val groups = createDrawerGroups(R.string.tab_start)
         val settingsGroup = groups.firstOrNull { it.titleRes == R.string.drawer__settings }

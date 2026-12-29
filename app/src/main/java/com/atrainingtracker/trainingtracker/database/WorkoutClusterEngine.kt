@@ -44,7 +44,7 @@ import com.google.maps.android.PolyUtil
  */
 class WorkoutClusterEngine private constructor(context: Context) {
 
-    private val appContext = context.applicationContext
+    private val appContext = context.applicationContext ?: context
     private val clusterRepo get() = WorkoutClusterRepository.getInstance(appContext)
     private val previewStationCache = ClusterPreviewStationCache()
     private val dbManager = object {
@@ -90,7 +90,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
         @JvmStatic
         fun getInstance(context: Context): WorkoutClusterEngine {
             return instance ?: synchronized(this) {
-                instance ?: WorkoutClusterEngine(context.applicationContext).also { instance = it }
+                val appContext = context.applicationContext ?: context
+                instance ?: WorkoutClusterEngine(appContext).also { instance = it }
             }
         }
 

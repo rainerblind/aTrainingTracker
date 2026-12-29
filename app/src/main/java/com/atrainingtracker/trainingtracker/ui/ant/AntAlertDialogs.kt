@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.ant
 
+import android.content.res.Configuration
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -30,14 +31,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 /**
  * Modern Material 3 alert dialog informing the athlete that native ANT+ hardware is not detected (REQ-UI-323).
  *
- * Presents actionable guidance linking directly to [com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusSheet]
+ * Presents actionable guidance linking directly to
+ * [com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusSheet]
  * for USB-OTG and ANT+ USB stick setup instructions.
  *
  * @param onViewStatus Callback invoked when the athlete taps the primary action button to view ANT+ status.
@@ -158,3 +162,28 @@ fun AntMissingDependencyDialog(
         modifier = modifier
     )
 }
+
+@Preview(showBackground = true, name = "ANT Missing Adapter - Light")
+@Composable
+private fun PreviewAntMissingAdapterLight() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        AntMissingAdapterDialog(onViewStatus = {}, onDismiss = {})
+    }
+}
+
+@Preview(
+    showBackground = true,
+    name = "ANT Missing Dependency - Dark",
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+private fun PreviewAntMissingDependencyDark() {
+    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+        AntMissingDependencyDialog(
+            dependencyName = "ANT Radio Service",
+            onGoToStore = {},
+            onDismiss = {}
+        )
+    }
+}
+

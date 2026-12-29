@@ -32,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.BeforeClass
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying parameterized cluster routes, drawer item resolution,
@@ -63,6 +64,7 @@ class NavRoutesClusterTest {
     }
 
     @Test
+    @Tst("TST-UI-130")
     fun testLocationsRoute_withoutArguments_returnsBasePath() {
         assertEquals(NavRoutes.LOCATIONS, NavRoutes.locations(null))
         assertEquals(NavRoutes.LOCATIONS, NavRoutes.locations(-1L))
@@ -71,6 +73,7 @@ class NavRoutesClusterTest {
     }
 
     @Test
+    @Tst("TST-UI-130")
     fun testLocationsRoute_withValidClusterId_returnsParameterizedQuery() {
         assertEquals("locations?clusterId=42", NavRoutes.locations(42L))
         assertEquals("locations?clusterId=1", NavRoutes.locations(1L))
@@ -80,6 +83,7 @@ class NavRoutesClusterTest {
     }
 
     @Test
+    @Tst("TST-UI-130")
     fun testToDrawerItemId_withParameterizedRoutes_correctlyExtractsBaseRoute() {
         // Base route without query parameters
         assertEquals(R.id.drawer_my_locations, NavRoutes.toDrawerItemId("locations"))
@@ -100,6 +104,7 @@ class NavRoutesClusterTest {
     }
 
     @Test
+    @Tst("TST-UI-130")
     fun testWorkoutNavigationEvents_clusterDispatchAndReset() {
         // Initial state or reset
         WorkoutNavigationEvents.resetCluster()
@@ -115,6 +120,7 @@ class NavRoutesClusterTest {
     }
 
     @Test
+    @Tst("TST-UI-130")
     fun testMapRoute_parameterizedAndDrawerMapping() {
         assertEquals("map", NavRoutes.map(null))
         assertEquals("map", NavRoutes.map(-1L))
@@ -130,6 +136,7 @@ class NavRoutesClusterTest {
     }
 
     @Test
+    @Tst("TST-UI-130")
     fun testAthleteProfileRoute_parameterizedAndDrawerMapping_TST_HRV_058_1() {
         assertEquals("athlete_profile", NavRoutes.ATHLETE_PROFILE)
         assertEquals("tab", NavRoutes.ARG_TAB)

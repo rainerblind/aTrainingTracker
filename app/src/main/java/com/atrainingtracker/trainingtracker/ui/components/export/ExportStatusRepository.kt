@@ -68,7 +68,10 @@ class ExportStatusRepository private constructor(
         true
     )
 
-    fun getExportRows(fileBaseName: String): List<ExportStatusDatabaseManager.ExportRow> = dbManager.getExportRows(fileBaseName)
+    fun getExportStatusEntries(fileBaseName: String): List<ExportStatusEntry> =
+        dbManager.getExportRows(fileBaseName).map {
+            ExportStatusEntry(it.type, it.format, it.status, it.answer)
+        }
     fun getExportStatusEntriesForWorkouts(fileBaseNames: Collection<String>): Map<String, List<ExportStatusEntry>> =
         dbManager.getExportRowsForWorkouts(fileBaseNames).mapValues { (_, rows) ->
             rows.map { ExportStatusEntry(it.type, it.format, it.status, it.answer) }
@@ -149,7 +152,10 @@ class ExportStatusRepository private constructor(
                 }
             }
         }
-        registerStatusReceiver(receiver, IntentFilter(ExportStatusChangedBroadcaster.EXPORT_STATUS_CHANGED_INTENT))
+        registerStatusReceiver(
+            receiver,
+            IntentFilter(ExportStatusChangedBroadcaster.EXPORT_STATUS_CHANGED_INTENT)
+        )
         val refreshJob = launch(ioDispatcher) {
             while (refreshSignals.receiveCatching().isSuccess) {
                 val uiData = loadExportGroupsOffMain(fileBaseName) ?: continue
@@ -219,3 +225,4 @@ class ExportStatusRepository private constructor(
         }
     }
 }
+

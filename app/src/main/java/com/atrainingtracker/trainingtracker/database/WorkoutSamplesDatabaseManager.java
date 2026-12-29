@@ -65,8 +65,12 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
     private final WorkoutSamplesColumnCache mColumnCache = new WorkoutSamplesColumnCache();
 
     private WorkoutSamplesDatabaseManager(@NonNull Context context) {
-        super(new WorkoutSamplesDbHelper(context));
-        this.mContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        this(context, SqliteConnectionConfig.normalizeApplicationContext(context));
+    }
+
+    private WorkoutSamplesDatabaseManager(@NonNull Context rawContext, @Nullable Context appContext) {
+        super(new WorkoutSamplesDbHelper(appContext != null ? appContext : rawContext));
+        this.mContext = appContext != null ? appContext : rawContext;
     }
 
     @NonNull
@@ -405,17 +409,24 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
 
         SQLiteDatabase db = getDatabase();
         String table = getTableName(workoutName);
-
-        // first of all, delete an existing db.
-        // this is necessary when the user starts tracking twice within one minute (might be due to failures) (really necessary???)
-        db.execSQL("drop table if exists " + table);
-        mColumnCache.invalidateTable(table);
-
         String execSQL = "create table " + table + "(" + makeColumns(sensorTypes) + ")";
         if (DEBUG) Log.d(TAG, "execSQL: " + execSQL);
 
-        db.execSQL(execSQL);
-        mColumnCache.onTableCreated(db, table, sensorTypes);
+        boolean committed = false;
+        db.beginTransaction();
+        try {
+            // Delete any existing table atomically alongside CREATE so a CREATE failure rolls back DROP (REQ-STB-061.3).
+            db.execSQL("drop table if exists " + table);
+            db.execSQL(execSQL);
+            db.setTransactionSuccessful();
+            committed = true;
+        } finally {
+            db.endTransaction();
+            mColumnCache.invalidateTable(table);
+            if (committed) {
+                mColumnCache.onTableCreated(db, table, sensorTypes);
+            }
+        }
     }
 
     public void deleteWorkout(String baseFileName) {
@@ -699,32 +710,6 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         }
     }
 
-    /**
-     * Reclaims SQLite storage via incremental vacuum if deleted rows exceed 20% of total rows
-     * and the database is configured for INCREMENTAL auto-vacuum (mode 2).
-     */
-    public void vacuumIfFragmented(int deletedRows, int totalRows) {
-        if (totalRows > 0 && ((double) deletedRows / (double) totalRows) > 0.20) {
-            SQLiteDatabase db = getDatabase();
-            try (Cursor cursor = db.rawQuery("PRAGMA auto_vacuum;", null)) {
-                int autoVacuumMode = 0;
-                if (cursor != null && cursor.moveToFirst()) {
-                    autoVacuumMode = cursor.getInt(0);
-                }
-                // Mode 2 is INCREMENTAL auto-vacuum in SQLite
-                if (autoVacuumMode == 2) {
-                    db.execSQL("PRAGMA incremental_vacuum;");
-                    if (DEBUG) Log.d(TAG, "Incremental vacuum executed successfully.");
-                } else {
-                    if (DEBUG) Log.d(TAG, "Incremental vacuum skipped: auto_vacuum mode is " + autoVacuumMode + " (requires mode 2 / INCREMENTAL).");
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "Incremental vacuum check/execution failed: " + e.getMessage());
-            }
-        }
-    }
-
-
     public boolean existsTable(String baseFileName) {
         if (baseFileName == null || baseFileName.trim().isEmpty() || "null".equalsIgnoreCase(baseFileName.trim())) {
             return false;
@@ -961,7 +946,8 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             if (!localized.trim().isEmpty()) {
                 names.add(localized.trim());
             }
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            if (e instanceof java.util.concurrent.CancellationException) throw (java.util.concurrent.CancellationException) e;
         }
         try {
             SQLiteDatabase devicesDb = DevicesDatabaseManager.getInstance(mContext).getDatabase();
@@ -981,7 +967,8 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
                     }
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            if (e instanceof java.util.concurrent.CancellationException) throw (java.util.concurrent.CancellationException) e;
         }
         return names;
     }
@@ -1372,6 +1359,13 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
     }
 
     /**
+     * App-level safety ceiling for escaped workout sample table identifiers (`REQ-MIG-042`, `TST-MIG-039`,
+     * localized in `R.string.error_workout_table_name_too_long`). Retained intentionally as a bounded
+     * application contract (not a SQLite engine hard limit) to protect generated table names & filenames.
+     */
+    public static final int MAX_TABLE_NAME_LENGTH = 64;
+
+    /**
      * Resolves the quoted SQLite table identifier for the given workout {@code workoutName}.
      *
      * <p>Requirement {@code REQ-TRK-026.2} ({@code ATT-3980}): Strictly rejects {@code null}, empty/blank,
@@ -1380,7 +1374,8 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
      *
      * @param workoutName the workout {@code FILE_BASE_NAME}
      * @return the quoted SQLite table name {@code "\"<workoutName>\""}
-     * @throws IllegalArgumentException if {@code workoutName} is {@code null}, blank, or literal {@code "null"}
+     * @throws IllegalArgumentException if {@code workoutName} is {@code null}, blank, literal {@code "null"},
+     *                                  or exceeds {@link #MAX_TABLE_NAME_LENGTH} characters after escaping
      */
     @NonNull
     public static String getTableName(String workoutName) {
@@ -1388,14 +1383,15 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             throw new IllegalArgumentException("Invalid workout baseFileName for sample table: " + workoutName);
         }
         String escaped = workoutName.replace("\"", "\"\"");
-        if (escaped.length() > 64) {
-            String msg = "Workout table name exceeds SQLite identifier limit (64 chars): " + workoutName;
+        if (escaped.length() > MAX_TABLE_NAME_LENGTH) {
+            String msg = "Workout table name exceeds SQLite identifier limit (" + MAX_TABLE_NAME_LENGTH + " chars): " + workoutName;
             try {
                 Context appContext = TrainingApplication.getAppContext();
                 if (appContext != null) {
                     msg = appContext.getString(R.string.error_workout_table_name_too_long) + ": " + workoutName;
                 }
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                if (e instanceof java.util.concurrent.CancellationException) throw (java.util.concurrent.CancellationException) e;
             }
             throw new IllegalArgumentException(msg);
         }
@@ -1452,9 +1448,9 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
 
         // Constructor
         public WorkoutSamplesDbHelper(Context context) {
-            super(context, DB_NAME, null, DB_VERSION);
+            super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
             if (DEBUG) Log.d(TAG, "WorkoutSamplesDbHelper: " + DB_NAME);
-            mContext = context;
+            mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
         }
 
         @Override

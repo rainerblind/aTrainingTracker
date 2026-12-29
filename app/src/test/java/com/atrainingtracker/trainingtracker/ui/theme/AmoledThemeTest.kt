@@ -22,11 +22,13 @@ import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 // Linked test specs: TST-UI-121
 class AmoledThemeTest {
 
     @Test
+    @Tst("TST-UI-121")
     fun testAmoledDarkColorSchemeTokens() {
         assertEquals(Color(0xFF000000), AmoledDarkColorScheme.background)
         assertEquals(Color(0xFF000000), AmoledDarkColorScheme.surface)
@@ -46,6 +48,7 @@ class AmoledThemeTest {
     }
 
     @Test
+    @Tst("TST-UI-121")
     fun testStandardDarkColorSchemeIsolation() {
         // Ensure standard app dark mode is isolated from AMOLED mode and uses standard dark palette
         assertEquals(Color(0xFF121214), DarkBackground)

@@ -324,7 +324,7 @@ class AthleteMetricsDbHelper(context: Context) :
  */
 class AthleteMetricsDatabaseManager private constructor(context: Context) {
 
-    private val dbHelper = AthleteMetricsDbHelper(context.applicationContext)
+    private val dbHelper = AthleteMetricsDbHelper(context.applicationContext ?: context)
 
     val database: SQLiteDatabase
         @Synchronized get() = dbHelper.writableDatabase

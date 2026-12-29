@@ -18,12 +18,28 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
-import androidx.compose.animation.AnimatedVisibility
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -40,22 +56,26 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
+import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitCalculator
+import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitChartData
+import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitVisualizer
 import com.atrainingtracker.trainingtracker.ui.components.core.AppTableHeader
 import com.atrainingtracker.trainingtracker.ui.components.core.AppTableHeaderCell
 import com.atrainingtracker.trainingtracker.ui.components.core.BadgeBox
 import com.atrainingtracker.trainingtracker.ui.components.core.BadgeSpacer
-import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitCalculator
-import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitChartData
-import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitVisualizer
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import com.atrainingtracker.trainingtracker.ui.util.MetricFormatterContext
+
+private const val COLLAPSED_LAPS_THRESHOLD = 3
+private const val PREVIEW_LAP_THREE_NR = 3L
 
 /**
  * Pure UI state-driven composable rendering the workout laps section (REQ-UI-506.1).
  *
  * Decouples rendering from metric calculations and formatting during composition.
  */
+@Suppress("LongParameterList")
 @Composable
 fun WorkoutLaps(
     lapRows: List<LapRowUiState>,
@@ -77,10 +97,12 @@ fun WorkoutLaps(
     val visualizerLapClick: ((Long) -> Unit)? = onVisualizerLapClick ?: run {
         if (lapRows.any { it.onClick != null }) {
             { lapNr: Long ->
-                lapRows.find { it.lapNr == lapNr }?.onClick?.invoke()
-                Unit
+                val onClick = lapRows.find { it.lapNr == lapNr }?.onClick
+                if (onClick != null) onClick()
             }
-        } else null
+        } else {
+            null
+        }
     }
 
     Column(
@@ -88,53 +110,14 @@ fun WorkoutLaps(
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
-        // Section Header: "Laps (X)"
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(headerModifier)
-                .then(if (onHeaderClick != null) Modifier.clickable(onClick = onHeaderClick) else Modifier)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = stringResource(R.string.laps_header, lapRows.size),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onMoveBoundaryClick != null && lapRows.size >= 2) {
-                    IconButton(
-                        onClick = { onMoveBoundaryClick(1L) },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            painter = safePainterResource(R.drawable.ic_lap_move_boundary),
-                            contentDescription = stringResource(R.string.move_lap_boundary_action),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                if (onSplitLapClick != null) {
-                    IconButton(
-                        onClick = onSplitLapClick,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            painter = safePainterResource(R.drawable.ic_lap_split_scissors),
-                            contentDescription = stringResource(R.string.split_lap_action),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
+        WorkoutLapsHeaderRow(
+            lapCount = lapRows.size,
+            onMoveBoundaryClick = onMoveBoundaryClick,
+            onSplitLapClick = onSplitLapClick,
+            onHeaderClick = onHeaderClick,
+            headerModifier = headerModifier
+        )
 
-        // High-Aesthetic Lap & Interval Split Visualizer (REQ-UI-204 / ATT-1742 / REQ-UI-229 / ATT-1870)
         if (splitChartData != null && WorkoutLapsHelper.shouldShowVisualizer(lapDisplayMode)) {
             LapSplitVisualizer(
                 splitData = splitChartData,
@@ -147,53 +130,64 @@ fun WorkoutLaps(
         }
 
         if (WorkoutLapsHelper.shouldShowTable(lapDisplayMode)) {
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Table Header
-            LapTableHeader(
+            WorkoutLapsTableSection(
                 isRunningSport = isRunningSport,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                displayedRows = displayedRows,
+                totalLapCount = lapRows.size,
+                isExpanded = isExpanded,
+                onToggleExpanded = { isExpanded = !isExpanded }
             )
+        }
+    }
+}
 
-            // Split Table Rows
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-            ) {
-                displayedRows.forEachIndexed { index, row ->
-                    LapRow(
-                        uiState = row,
-                        modifier = Modifier.padding(vertical = 4.dp)
+@Composable
+private fun WorkoutLapsHeaderRow(
+    lapCount: Int,
+    onMoveBoundaryClick: ((boundaryLapNr: Long) -> Unit)?,
+    onSplitLapClick: (() -> Unit)?,
+    onHeaderClick: (() -> Unit)?,
+    headerModifier: Modifier
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(headerModifier)
+            .then(if (onHeaderClick != null) Modifier.clickable(onClick = onHeaderClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = stringResource(R.string.laps_header, lapCount),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onMoveBoundaryClick != null && lapCount >= 2) {
+                IconButton(
+                    onClick = { onMoveBoundaryClick(1L) },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        painter = safePainterResource(R.drawable.ic_lap_move_boundary),
+                        contentDescription = stringResource(R.string.move_lap_boundary_action),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
-
-                    if (index < displayedRows.size - 1) {
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                    }
                 }
             }
-
-            // Expandable toggle button if > 3 laps
-            if (lapRows.size > 3) {
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(
-                    onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .align(Alignment.Start)
+            if (onSplitLapClick != null) {
+                IconButton(
+                    onClick = onSplitLapClick,
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Text(
-                        text = if (!isExpanded) {
-                            stringResource(R.string.show_all_laps, lapRows.size)
-                        } else {
-                            stringResource(R.string.show_fewer_laps)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                    Icon(
+                        painter = safePainterResource(R.drawable.ic_lap_split_scissors),
+                        contentDescription = stringResource(R.string.split_lap_action),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -201,9 +195,64 @@ fun WorkoutLaps(
     }
 }
 
+@Composable
+private fun WorkoutLapsTableSection(
+    isRunningSport: Boolean,
+    displayedRows: List<LapRowUiState>,
+    totalLapCount: Int,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit
+) {
+    Spacer(modifier = Modifier.height(4.dp))
+
+    LapTableHeader(
+        isRunningSport = isRunningSport,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+    ) {
+        displayedRows.forEachIndexed { index, row ->
+            LapRow(
+                uiState = row,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+            if (index < displayedRows.size - 1) {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
+        }
+    }
+
+    if (totalLapCount > COLLAPSED_LAPS_THRESHOLD) {
+        Spacer(modifier = Modifier.height(4.dp))
+        TextButton(
+            onClick = onToggleExpanded,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = if (!isExpanded) {
+                    stringResource(R.string.show_all_laps, totalLapCount)
+                } else {
+                    stringResource(R.string.show_fewer_laps)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
 /**
  * Backward-compatible domain model overload of [WorkoutLaps] (REQ-UI-506.4).
  */
+@Suppress("LongParameterList")
 @Composable
 fun WorkoutLaps(
     laps: List<LapData>,
@@ -241,7 +290,9 @@ fun WorkoutLaps(
                 paceFormatter = { formatters.pace.format_with_units(it) },
                 speedFormatter = { formatters.speed.format_with_units(it) }
             )
-        } else null
+        } else {
+            null
+        }
     }
 
     WorkoutLaps(
@@ -270,34 +321,25 @@ private fun LapTableHeader(
     )
 
     AppTableHeader(modifier = modifier) {
-        // Col 1: Lap Name (weight 1.6f)
         AppTableHeaderCell(
             text = stringResource(R.string.lap_table_header_lap),
             modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_LAP_NAME)
         )
-
-        // Col 2: Duration (weight 0.85f)
         AppTableHeaderCell(
             text = stringResource(R.string.lap_table_header_time),
             textAlign = TextAlign.End,
             modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_TIME)
         )
-
-        // Col 3: Distance (weight 0.85f)
         AppTableHeaderCell(
             text = stringResource(R.string.lap_table_header_distance),
             textAlign = TextAlign.End,
             modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_DISTANCE)
         )
-
-        // Col 4: Pace / Speed unit (weight 1.1f)
         AppTableHeaderCell(
             text = speedPaceUnit,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_PACE_SPEED)
         )
-
-        // Col 5: Badge Spacer matching 26.dp Box in data rows
         BadgeSpacer()
     }
 }
@@ -320,6 +362,7 @@ fun LapRow(
     )
 }
 
+@Suppress("LongParameterList")
 @Composable
 fun LapRow(
     displayName: String,
@@ -338,10 +381,7 @@ fun LapRow(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Col 1: Lap Name & optional description (weight 1.6f)
-        Column(
-            modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_LAP_NAME)
-        ) {
+        Column(modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_LAP_NAME)) {
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.bodyMedium,
@@ -360,40 +400,19 @@ fun LapRow(
             }
         }
 
-        // Col 2: Duration (weight 0.85f)
-        Text(
+        LapNumericColumnText(
             text = timeFormatted,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
             modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_TIME)
         )
-
-        // Col 3: Distance (weight 0.85f)
-        Text(
+        LapNumericColumnText(
             text = distanceFormatted,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
             modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_DISTANCE)
         )
-
-        // Col 4: Pace or Speed (weight 1.1f)
-        Text(
+        LapNumericColumnText(
             text = speedPaceFormatted,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
             modifier = Modifier.weight(WorkoutLapsHelper.WEIGHT_PACE_SPEED)
         )
 
-        // Col 5: Badge (Rabbit / Hedgehog) (fixed 26.dp)
         BadgeBox(
             modifier = Modifier.padding(start = 4.dp),
             contentAlignment = Alignment.Center
@@ -413,135 +432,28 @@ fun LapRow(
     }
 }
 
-/**
- * Pure helper functions for lap badge computation and list display logic.
- */
-object WorkoutLapsHelper {
-    const val WEIGHT_LAP_NAME = 1.35f
-    const val WEIGHT_TIME = 0.9f
-    const val WEIGHT_DISTANCE = 1.2f
-    const val WEIGHT_PACE_SPEED = 0.8f
-    const val BADGE_WIDTH_DP = 26
-
-    enum class PerformanceBadge { FASTEST_RABBIT, SLOWEST_HEDGEHOG, NONE }
-
-    fun determineBadges(laps: List<LapData>): Map<Long, PerformanceBadge> {
-        val validSpeeds = laps.map { it.speedAverageMps }.filter { it > 0.001 }
-        val distinctSpeeds = validSpeeds.distinct()
-        if (distinctSpeeds.size <= 1) return emptyMap()
-
-        val fastestSpeed = validSpeeds.maxOrNull() ?: return emptyMap()
-        val slowestSpeed = validSpeeds.minOrNull() ?: return emptyMap()
-
-        return laps.associate { lap ->
-            val badge = when {
-                kotlin.math.abs(lap.speedAverageMps - fastestSpeed) < 1e-5 -> PerformanceBadge.FASTEST_RABBIT
-                kotlin.math.abs(lap.speedAverageMps - slowestSpeed) < 1e-5 -> PerformanceBadge.SLOWEST_HEDGEHOG
-                else -> PerformanceBadge.NONE
-            }
-            lap.lapNr to badge
-        }
-    }
-
-    fun getDisplayedLaps(laps: List<LapData>, isExpanded: Boolean): List<LapData> {
-        return if (isExpanded || laps.size <= 3) laps else laps.take(3)
-    }
-
-    fun getDisplayedRows(rows: List<LapRowUiState>, isExpanded: Boolean): List<LapRowUiState> {
-        return if (isExpanded || rows.size <= 3) rows else rows.take(3)
-    }
-
-    fun shouldShowVisualizer(mode: LapDisplayMode): Boolean =
-        mode == LapDisplayMode.VISUALIZER_ONLY
-
-    fun shouldShowTable(mode: LapDisplayMode): Boolean =
-        mode == LapDisplayMode.TABLE_ONLY
-
-    /**
-     * Pure mapper function converting domain [LapData] models and formatters into immutable [LapRowUiState]s.
-     */
-    fun buildLapRowUiStates(
-        laps: List<LapData>,
-        bSportType: BSportType = BSportType.UNKNOWN,
-        timeFormatter: (Long) -> String,
-        distanceFormatter: (Double) -> String,
-        paceFormatter: (Double) -> String,
-        speedFormatter: (Double) -> String,
-        fastestBadgeDescription: String? = null,
-        slowestBadgeDescription: String? = null,
-        onLapClick: ((LapData) -> Unit)? = null
-    ): List<LapRowUiState> {
-        if (laps.isEmpty()) return emptyList()
-        val isRunningSport = (bSportType == BSportType.RUN)
-        val badges = determineBadges(laps)
-
-        return laps.mapIndexed { index, lap ->
-            val lapIndex = index + 1
-            val displayName = lap.getDisplayName(lapIndex)
-            val badge = badges[lap.lapNr] ?: PerformanceBadge.NONE
-            val badgeEmoji = when (badge) {
-                PerformanceBadge.FASTEST_RABBIT -> "🐇"
-                PerformanceBadge.SLOWEST_HEDGEHOG -> "🦔"
-                PerformanceBadge.NONE -> null
-            }
-            val badgeDesc = when (badge) {
-                PerformanceBadge.FASTEST_RABBIT -> fastestBadgeDescription
-                PerformanceBadge.SLOWEST_HEDGEHOG -> slowestBadgeDescription
-                PerformanceBadge.NONE -> null
-            }
-
-            val speedPaceFormatted = if (isRunningSport) {
-                if (lap.speedAverageMps > 0.001) {
-                    paceFormatter(1.0 / lap.speedAverageMps)
-                } else {
-                    "--"
-                }
-            } else {
-                speedFormatter(lap.speedAverageMps)
-            }
-
-            LapRowUiState(
-                lapNr = lap.lapNr,
-                displayName = displayName,
-                description = lap.description,
-                timeFormatted = timeFormatter(lap.timeTotalS.toLong()),
-                distanceFormatted = distanceFormatter(lap.distanceTotalM),
-                speedPaceFormatted = speedPaceFormatted,
-                badgeEmoji = badgeEmoji,
-                badgeDescription = badgeDesc,
-                onClick = if (onLapClick != null) { { onLapClick(lap) } } else null
-            )
-        }
-    }
-
-    /**
-     * Overload using central [MetricFormatterContext].
-     */
-    fun buildLapRowUiStates(
-        laps: List<LapData>,
-        bSportType: BSportType = BSportType.UNKNOWN,
-        formatters: MetricFormatterContext,
-        fastestBadgeDescription: String? = null,
-        slowestBadgeDescription: String? = null,
-        onLapClick: ((LapData) -> Unit)? = null
-    ): List<LapRowUiState> {
-        return buildLapRowUiStates(
-            laps = laps,
-            bSportType = bSportType,
-            timeFormatter = { formatters.time.format(it) },
-            distanceFormatter = { formatters.distance.format_with_units(it) },
-            paceFormatter = { formatters.pace.format(it) },
-            speedFormatter = { formatters.speed.format(it) },
-            fastestBadgeDescription = fastestBadgeDescription,
-            slowestBadgeDescription = slowestBadgeDescription,
-            onLapClick = onLapClick
-        )
-    }
+@Composable
+private fun LapNumericColumnText(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+    )
 }
 
-// --- Previews ---
-
-@Preview(showBackground = true, name = "Workout Laps Preview")
+@Preview(showBackground = true, name = "Workout Laps - Light")
+@Preview(
+    showBackground = true,
+    name = "Workout Laps - Dark",
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
 private fun WorkoutLapsPreview() {
     val sampleRows = listOf(
@@ -551,7 +463,7 @@ private fun WorkoutLapsPreview() {
             timeFormatted = "04:45",
             distanceFormatted = "1.00 km",
             speedPaceFormatted = "4:45",
-            badgeEmoji = "🐇",
+            badgeEmoji = "\uD83D\uDC07",
             badgeDescription = "Fastest lap"
         ),
         LapRowUiState(
@@ -562,18 +474,20 @@ private fun WorkoutLapsPreview() {
             speedPaceFormatted = "5:12"
         ),
         LapRowUiState(
-            lapNr = 3L,
+            lapNr = PREVIEW_LAP_THREE_NR,
             displayName = "Lap 3",
             timeFormatted = "05:30",
             distanceFormatted = "1.00 km",
             speedPaceFormatted = "5:30",
-            badgeEmoji = "🦔",
+            badgeEmoji = "\uD83E\uDD94",
             badgeDescription = "Slowest lap"
         )
     )
-    WorkoutLaps(
-        lapRows = sampleRows,
-        isRunningSport = true,
-        lapDisplayMode = LapDisplayMode.TABLE_ONLY
-    )
+    ATrainingTrackerTheme(setWindowColors = false) {
+        WorkoutLaps(
+            lapRows = sampleRows,
+            isRunningSport = true,
+            lapDisplayMode = LapDisplayMode.TABLE_ONLY
+        )
+    }
 }

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying Dark Theme slate-blue tonal progression and graduated surface container hierarchy
@@ -30,6 +31,7 @@ import org.junit.Test
 class DarkThemeTonalHierarchyTest {
 
     @Test
+    @Tst("TST-UI-144.1")
     fun testDarkColorScheme_slateBlueHeaderAndTabProgression() {
         assertEquals(
             "primaryContainer must be DarkPrimaryContainer (#162032)",
@@ -54,6 +56,7 @@ class DarkThemeTonalHierarchyTest {
     }
 
     @Test
+    @Tst("TST-UI-144.1")
     fun testDarkColorScheme_graduatedSurfaceContainerElevation() {
         assertEquals(
             "background must be DarkBackground (#121214)",
@@ -93,6 +96,7 @@ class DarkThemeTonalHierarchyTest {
     }
 
     @Test
+    @Tst("TST-UI-144.1")
     fun testDarkColorScheme_cardSeparationFromBackground() {
         assertNotEquals(
             "Card surfaceContainerLow must not be identical to background canvas",

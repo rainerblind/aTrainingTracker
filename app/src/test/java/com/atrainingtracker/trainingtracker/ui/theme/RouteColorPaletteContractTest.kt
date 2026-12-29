@@ -27,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.math.sqrt
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Contract and unit tests verifying the Royal Blue route palette transition,
@@ -54,6 +55,7 @@ class RouteColorPaletteContractTest {
     }
 
     @Test
+    @Tst("TST-UI-266")
     fun testRouteColorTokens_haveExactRoyalBlueValues() {
         // Core tokens must strictly match the Material Blue Royal palette
         assertEquals(
@@ -79,6 +81,7 @@ class RouteColorPaletteContractTest {
     }
 
     @Test
+    @Tst("TST-UI-266")
     fun testClimbCategoryContrast_withRoyalBlueRoute() {
         val routeColor = TTColor.RouteSelected
 
@@ -104,6 +107,7 @@ class RouteColorPaletteContractTest {
     }
 
     @Test
+    @Tst("TST-UI-266")
     fun testStravaOrange_retainsHighContrastWithRoyalBlue() {
         val distance = colorDistance(TTColor.RouteSelected, TTColor.StravaOrange)
         assertTrue(
@@ -113,6 +117,7 @@ class RouteColorPaletteContractTest {
     }
 
     @Test
+    @Tst("TST-UI-266")
     fun testDesignGuidelines_codifiesRoyalBlueAndEliminatesGreenRouteMentions() {
         val file = findFile("docs/design_guidelines.md")
         assertTrue("docs/design_guidelines.md must exist", file.exists())

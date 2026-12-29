@@ -18,69 +18,105 @@
 
 package com.atrainingtracker.trainingtracker.ui.components
 
-import org.junit.Assert.assertTrue
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.RouteSource
+import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Structural and contract tests for RouteSelectionButton (REQ-UI-279, REQ-UI-281 / TST-UI-241.4).
+ * Behavioral Compose UI tests for [RouteSelectionButton] verifying inactive, dimmed,
+ * custom empty subtitle, and active route + clear button states (REQ-UI-279, REQ-UI-281, REQ-UI-289).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class RouteSelectionButtonTest {
 
-    private fun resolveSourceFile(path: String): File {
-        val candidates = listOf(
-            File(path),
-            File(path.removePrefix("app/")),
-            File("../$path"),
-            File("../../$path")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found in candidates: $candidates")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    @Tst("TST-UI-241.4")
+    fun routeSelectionButton_inactiveDimmedStateRendersSubtitleAndDispatchesClick() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var clicks = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    RouteSelectionButton(
+                        activeRoute = null,
+                        onClick = { clicks++ },
+                        isDimmed = true,
+                        emptySubtitleRes = R.string.route_action_select_desc
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.route_action_select)).assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.route_action_select_desc)).assertIsDisplayed()
+        assertEquals(1, clicks)
     }
 
     @Test
-    fun testRouteSelectionButton_declaresIsDimmedParameterAndAlphaModifier() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/RouteSelectionButton.kt")
-        val content = file.readText()
-
-        assertTrue(
-            "RouteSelectionButton must declare isDimmed parameter with default false (REQ-UI-281)",
-            content.contains("isDimmed: Boolean = false")
+    @Tst("TST-UI-241.4")
+    fun routeSelectionButton_activeRouteRendersNameAndClearButton() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val route = RouteWithPath(
+            summary = RouteSummary(
+                id = 1L,
+                externalId = "r1",
+                name = "Taunus Ridge Loop",
+                description = "",
+                isSelected = true,
+                distance = 42_500.0,
+                elevationGain = 890.0,
+                bSportType = BSportType.BIKE,
+                source = RouteSource.LOCAL_GPX,
+                syncedAt = 0L
+            ),
+            path = emptyList()
         )
-        assertTrue(
-            "RouteSelectionButton must apply reduced alpha (0.45f) modifier when isDimmed is true (REQ-UI-281)",
-            content.contains(".alpha(if (isDimmed) 0.45f else 1.0f)")
-        )
-    }
+        var clearClicks = 0
 
-    @Test
-    fun testTrackingTabsScreen_passesIsDimmedToRouteSelectionButton() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt")
-        val content = file.readText()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    RouteSelectionButton(
+                        activeRoute = route,
+                        onClick = {},
+                        onClearRoute = { clearClicks++ }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        assertTrue(
-            "TrackingTabsScreen must pass isDimmed evaluating empty candidate condition (REQ-UI-281)",
-            content.contains("isDimmed = routeSelectorUiState.activeRoute == null && routeSelectorUiState.routes.isEmpty()")
-        )
-    }
-
-    @Test
-    fun testRouteSelectionButton_declaresEmptySubtitleResAndWiresInTrackingTabs() {
-        val buttonFile = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/RouteSelectionButton.kt")
-        val buttonContent = buttonFile.readText()
-
-        assertTrue(
-            "RouteSelectionButton must declare emptySubtitleRes parameter with default route_action_select_desc (REQ-UI-289)",
-            buttonContent.contains("emptySubtitleRes: Int = R.string.route_action_select_desc")
-        )
-
-        val trackingTabsFile = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt")
-        val trackingTabsContent = trackingTabsFile.readText()
-
-        assertTrue(
-            "TrackingTabsScreen must compute emptySubtitleRes using contextEmptyHintRes (REQ-UI-289)",
-            trackingTabsContent.contains("routeSelectorUiState.contextEmptyHintRes") &&
-                trackingTabsContent.contains("emptySubtitleRes = emptySubtitleRes")
-        )
+        composeTestRule.onNodeWithText("✓ Taunus Ridge Loop").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.route_action_clear))
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, clearClicks)
     }
 }

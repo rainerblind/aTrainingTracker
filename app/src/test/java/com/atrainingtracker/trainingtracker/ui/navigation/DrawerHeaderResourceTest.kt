@@ -22,6 +22,7 @@ import com.atrainingtracker.R
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit test verifying resource availability and density-split immunity for the navigation drawer header.
@@ -31,12 +32,14 @@ import java.io.File
 class DrawerHeaderResourceTest {
 
     @Test
+    @Tst("TST-STB-006")
     fun testMenuHeaderBackgroundResourceIdIsValid() {
         val resourceId = R.drawable.menu_header_background
         assertTrue("R.drawable.menu_header_background must be a positive non-zero resource ID", resourceId > 0)
     }
 
     @Test
+    @Tst("TST-STB-006")
     fun testUniversalFallbackExistsInDrawableNodpi() {
         val nodpiFile = File("src/main/res/drawable-nodpi/menu_header_background.jpg")
         val altPath = File("app/src/main/res/drawable-nodpi/menu_header_background.jpg")
@@ -50,6 +53,7 @@ class DrawerHeaderResourceTest {
     }
 
     @Test
+    @Tst("TST-STB-006")
     fun testDensityBucketsContainMenuHeaderBackground() {
         val densities = listOf("drawable-mdpi", "drawable-hdpi", "drawable-xhdpi", "drawable-xxhdpi", "drawable-xxxhdpi")
         for (density in densities) {
@@ -63,6 +67,7 @@ class DrawerHeaderResourceTest {
     }
 
     @Test
+    @Tst("TST-STB-006")
     fun testLogo512AndHeaderBackgroundBothInNodpi() {
         val nodpiDir = File("src/main/res/drawable-nodpi").takeIf { it.exists() }
             ?: File("app/src/main/res/drawable-nodpi")

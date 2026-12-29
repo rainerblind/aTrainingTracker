@@ -18,7 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
@@ -43,6 +43,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Robolectric Compose UI verification for uniform 12.dp horizontal card spacing
@@ -57,6 +58,7 @@ class UnifiedCardSpacingUiTest {
     val composeTestRule = createComposeRule()
 
     @Test
+    @Tst("TST-UI-077")
     fun workoutRouteAndClusterCards_enforceUniformTwelveDpHorizontalPadding_TST_UI_077() {
         // TST-UI-077
         val context = ApplicationProvider.getApplicationContext<Context>()

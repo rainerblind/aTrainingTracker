@@ -46,8 +46,16 @@ fun resolvePowerMetricSlots(
     enableCogganPower: Boolean = enableCogganPowerMetrics,
     showCogganPower: Boolean = showCogganPowerInWorkoutSummary
 ): List<PowerMetricSlot> {
-    val effEnableCoggan = if (enableCogganPower != enableCogganPowerMetrics) enableCogganPower else enableCogganPowerMetrics
-    val effShowCoggan = if (showCogganPower != showCogganPowerInWorkoutSummary) showCogganPower else showCogganPowerInWorkoutSummary
+    val effEnableCoggan = if (enableCogganPower != enableCogganPowerMetrics) {
+        enableCogganPower
+    } else {
+        enableCogganPowerMetrics
+    }
+    val effShowCoggan = if (showCogganPower != showCogganPowerInWorkoutSummary) {
+        showCogganPower
+    } else {
+        showCogganPowerInWorkoutSummary
+    }
 
     val showCoggan = effEnableCoggan && effShowCoggan && data.normalizedPowerWatts != null
     val hasUnifiedTrainingLoad = data.trainingLoad != null &&

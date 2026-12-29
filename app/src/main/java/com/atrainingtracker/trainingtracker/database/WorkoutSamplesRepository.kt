@@ -58,7 +58,8 @@ open class WorkoutSamplesRepository(
 
         fun getInstance(context: Context): WorkoutSamplesRepository {
             return instance ?: synchronized(this) {
-                instance ?: WorkoutSamplesRepository(context.applicationContext).also { instance = it }
+                val appContext = context.applicationContext ?: context
+                instance ?: WorkoutSamplesRepository(appContext).also { instance = it }
             }
         }
 

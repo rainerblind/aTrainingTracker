@@ -75,6 +75,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Compose UI & excision contract test suite for ATT-8129 (REQ-UI-2801, TST-UI-2801):
@@ -105,6 +106,7 @@ class LegacyUiDecommissioningComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2801")
     fun retiredFragmentsSettingsDialogFragmentsAndBridges_areExcisedFromClasspathAndDisk_TST_UI_2801_1() {
         val retiredClasses = listOf(
             // 13 unreferenced screen Fragments
@@ -152,6 +154,7 @@ class LegacyUiDecommissioningComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2801")
     fun mainActivityWithNavigation_triggersPureComposeDialogStatesWithoutLegacyFields_TST_UI_2801_2() {
         val testDispatcher = UnconfinedTestDispatcher()
         Dispatchers.setMain(testDispatcher)
@@ -192,6 +195,7 @@ class LegacyUiDecommissioningComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2801")
     fun mainActivityWithNavigation_preservesPureComposeDialogFlagsAcrossRotation_TST_UI_2801_2() {
         val testDispatcher = UnconfinedTestDispatcher()
         Dispatchers.setMain(testDispatcher)
@@ -244,6 +248,7 @@ class LegacyUiDecommissioningComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2801")
     fun pureComposeDialogs_renderAndDispatchActions_andCaptureLightDarkPng_TST_UI_2801_2() {
         var resumeCount = 0
         var startNewCount = 0

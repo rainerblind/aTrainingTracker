@@ -127,27 +127,29 @@ class WorkoutClusterRepository internal constructor(
     private val _clusterMutationEvents = MutableSharedFlow<ClusterMutationEvent>(extraBufferCapacity = 16)
     val clusterMutationEvents: SharedFlow<ClusterMutationEvent> = _clusterMutationEvents.asSharedFlow()
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun notifyWorkoutRepository(action: suspend (WorkoutRepository) -> Unit) {
         try {
             action(WorkoutRepository.getInstance(context))
-        } catch (t: Throwable) {
-            t.rethrowIfCancellation()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
             if (DEBUG) {
                 runCatching {
-                    android.util.Log.w("WorkoutClusterRepo", "Failed to notify WorkoutRepository: ${t.message}")
+                    android.util.Log.w("WorkoutClusterRepo", "Failed to notify WorkoutRepository: ${e.message}")
                 }
             }
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun notifyRoutesRepository(action: suspend (RoutesRepository) -> Unit) {
         try {
             action(RoutesRepository.getInstance(context))
-        } catch (t: Throwable) {
-            t.rethrowIfCancellation()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
             if (DEBUG) {
                 runCatching {
-                    android.util.Log.w("WorkoutClusterRepo", "Failed to notify RoutesRepository: ${t.message}")
+                    android.util.Log.w("WorkoutClusterRepo", "Failed to notify RoutesRepository: ${e.message}")
                 }
             }
         }
@@ -157,13 +159,18 @@ class WorkoutClusterRepository internal constructor(
         // Fast, non-blocking asynchronous hydration directly from RouteClusters table (ATT-5074 / REQ-UI-322.5).
         // Populates _allClusters without blocking on heavy WorkoutSummaries aggregation or member hydration.
         repositoryScope.launch(ioDispatcher) {
+            @Suppress("TooGenericExceptionCaught")
             try {
                 if (_allClusters.value.isEmpty() && !hasCompletedFullRefresh.get()) {
                     loadAllClustersLightweight()
                 }
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                if (DEBUG) runCatching { android.util.Log.w("WorkoutClusterRepo", "Failed initial lightweight clusters load: ${t.message}") }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                if (DEBUG) {
+                    runCatching {
+                        android.util.Log.w("WorkoutClusterRepo", "Failed initial lightweight load: ${e.message}")
+                    }
+                }
             }
         }
     }
@@ -201,6 +208,7 @@ class WorkoutClusterRepository internal constructor(
                 }
 
                 val stats = if (_clusterStats.value.isEmpty()) {
+                    @Suppress("TooGenericExceptionCaught")
                     try {
                         summariesManager.getWorkoutClusterStatsForAllClusters().also { loadedStats ->
                             synchronized(statePublishLock) {
@@ -209,9 +217,13 @@ class WorkoutClusterRepository internal constructor(
                                 }
                             }
                         }
-                    } catch (t: Throwable) {
-                        t.rethrowIfCancellation()
-                        if (DEBUG) runCatching { android.util.Log.w("WorkoutClusterRepo", "Failed to hydrate cluster stats in lightweight load: ${t.message}") }
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        if (DEBUG) {
+                            runCatching {
+                                android.util.Log.w("WorkoutClusterRepo", "Failed to hydrate stats: ${e.message}")
+                            }
+                        }
                         emptyMap()
                     }
                 } else {
@@ -229,11 +241,16 @@ class WorkoutClusterRepository internal constructor(
                             break
                         }
                         val updated = cluster.copy(hitCount = statCount)
+                        @Suppress("TooGenericExceptionCaught")
                         try {
                             clusterDb.updateCluster(updated)
-                        } catch (t: Throwable) {
-                            t.rethrowIfCancellation()
-                            if (DEBUG) runCatching { android.util.Log.w("WorkoutClusterRepo", "Failed to heal cluster hitCount: ${t.message}") }
+                        } catch (e: Exception) {
+                            e.rethrowIfCancellation()
+                            if (DEBUG) {
+                                runCatching {
+                                    android.util.Log.w("WorkoutClusterRepo", "Failed to heal hitCount: ${e.message}")
+                                }
+                            }
                         }
                         healed.add(updated)
                     } else {
@@ -281,21 +298,44 @@ class WorkoutClusterRepository internal constructor(
         fun getInstance(context: Context): WorkoutClusterRepository {
             return instance ?: synchronized(this) {
                 instance ?: WorkoutClusterRepository(
-                    context = context.applicationContext,
+                    context = context.applicationContext ?: context,
                     repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
                     ownsRepositoryScope = true
                 ).also { instance = it }
             }
         }
 
+        /**
+         * Test-only singleton factory accepting an injected [CoroutineScope] (`REQ-STB-061.1`).
+         * Fails fast with [IllegalStateException] if the singleton is already initialized with a
+         * different [CoroutineScope] instead of silently ignoring [scope].
+         */
+        @androidx.annotation.VisibleForTesting
         @JvmStatic
         fun getInstance(context: Context, scope: CoroutineScope): WorkoutClusterRepository {
-            return instance ?: synchronized(this) {
-                instance ?: WorkoutClusterRepository(
-                    context = context.applicationContext,
-                    repositoryScope = scope,
-                    ownsRepositoryScope = false
-                ).also { instance = it }
+            val existing = instance
+            if (existing != null) {
+                check(existing.repositoryScope === scope) {
+                    "WorkoutClusterRepository singleton already initialized with a different CoroutineScope; " +
+                        "call resetForTesting(null) before injecting a custom scope."
+                }
+                return existing
+            }
+            return synchronized(this) {
+                val current = instance
+                if (current != null) {
+                    check(current.repositoryScope === scope) {
+                        "WorkoutClusterRepository singleton already initialized with a different CoroutineScope; " +
+                            "call resetForTesting(null) before injecting a custom scope."
+                    }
+                    current
+                } else {
+                    WorkoutClusterRepository(
+                        context = context.applicationContext ?: context,
+                        repositoryScope = scope,
+                        ownsRepositoryScope = false
+                    ).also { instance = it }
+                }
             }
         }
 
@@ -507,14 +547,14 @@ class WorkoutClusterRepository internal constructor(
      * on the persistent [repositoryScope] so it survives Activity destruction/rotation
      * (`REQ-SET-139.3`, `ATT-9789`).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun triggerDriftedClusterHealIfPending(): kotlinx.coroutines.Job = repositoryScope.launch(ioDispatcher) {
         try {
             healDriftedClustersIfPending()
-        } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
             if (DEBUG) {
-                runCatching { android.util.Log.w("WorkoutClusterRepo", "Drifted cluster heal failed: ${t.message}") }
+                runCatching { android.util.Log.w("WorkoutClusterRepo", "Drifted cluster heal failed: ${e.message}") }
             }
         }
     }
@@ -573,17 +613,20 @@ class WorkoutClusterRepository internal constructor(
      * after a member workout is deleted and [WorkoutClusterEngine.onWorkoutDeleted] has updated
      * `WorkoutClusters.db` (`REQ-DAT-049.3`, `REQ-PER-057.2`).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun syncClusterAfterWorkoutDeletion(clusterId: Long) {
         if (clusterId <= 0L) return
         val updatedCluster = try {
             clusterDb.getClusterById(clusterId)
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
             null
         }
         val updatedStats = if (updatedCluster != null && updatedCluster.hitCount > 0) {
             try {
                 summariesManager.getWorkoutClusterStats(clusterId)
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 null
             }
         } else {
@@ -807,6 +850,7 @@ class WorkoutClusterRepository internal constructor(
      * Enforces a domain-layer lock via [AtomicBoolean] to reject concurrent recalculations.
      * Decoupled from transient UI scopes to prevent cancellation if the user navigates away.
      */
+    @Suppress("TooGenericExceptionCaught")
     fun recalculateClustersAsync(
         endpointTol: Float? = null,
         apexTol: Float? = null,
@@ -838,9 +882,9 @@ class WorkoutClusterRepository internal constructor(
                         )
                 }
                 recalculateClustersWithProgress()
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                android.util.Log.e("WorkoutClusterRepo", "Error during cluster recalculation", t)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                android.util.Log.e("WorkoutClusterRepo", "Error during cluster recalculation", e)
             } finally {
                 isRecalculatingLock.set(false)
                 _migrationStatus.value = null

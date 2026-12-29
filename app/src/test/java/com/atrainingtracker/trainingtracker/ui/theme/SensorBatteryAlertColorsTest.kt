@@ -24,6 +24,7 @@ import org.junit.Test
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying semantic warning color contrast ratios against WCAG 2.1 standards
@@ -55,6 +56,7 @@ class SensorBatteryAlertColorsTest {
     }
 
     @Test
+    @Tst("TST-UI-316", "TST-UI-316.4")
     fun lightMode_warningColors_satisfyWcagContrastRequirements() {
         // [TST-UI-316.4]
         val container = LightWarningContainer
@@ -76,6 +78,7 @@ class SensorBatteryAlertColorsTest {
     }
 
     @Test
+    @Tst("TST-UI-316", "TST-UI-316.4")
     fun darkMode_warningColors_satisfyWcagContrastRequirements() {
         // [TST-UI-316.4]
         val container = DarkWarningContainer

@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Regression and invariant test for REQ-STB-007 / TST-STB-007 (ATT-1037).
@@ -16,6 +17,7 @@ import org.junit.Test
 class CoreDependencyAlignmentTest {
 
     @Test
+    @Tst("TST-STB-007")
     fun testTypeImpl34IsAbsentInCore1150() {
         // WindowInsetsCompat$TypeImpl34 was introduced in androidx.core:1.16.0-1.19.0
         // and unconditionally calls WindowInsets.Type.systemOverlays() on API 34.
@@ -32,6 +34,7 @@ class CoreDependencyAlignmentTest {
     }
 
     @Test
+    @Tst("TST-STB-007")
     fun testWindowInsetsCompatTypeConstantsAreAccessible() {
         // Verify standard insets type flags remain stable and functional in 1.15.0
         assertEquals(1, WindowInsetsCompat.Type.statusBars())
@@ -46,6 +49,7 @@ class CoreDependencyAlignmentTest {
     }
 
     @Test
+    @Tst("TST-STB-007")
     fun testWindowInsetsCompatConsumedSentinel() {
         assertNotNull(WindowInsetsCompat.CONSUMED)
     }

@@ -27,6 +27,7 @@ import java.security.MessageDigest
 import java.util.regex.Pattern
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.hypot
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Contract test validating Android Adaptive Icon architecture, safe-zone radius containment (33.0dp..34.5dp),
@@ -57,6 +58,7 @@ class AppIconAdaptiveContractTest {
     }
 
     @Test
+    @Tst("TST-UI-444")
     fun testAdaptiveIconResourcesAndManifest() {
         val manifestDoc = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
@@ -114,6 +116,7 @@ class AppIconAdaptiveContractTest {
     }
 
     @Test
+    @Tst("TST-UI-444")
     fun testSafeZoneContainmentAndBezierCurves() {
         val resDir = getResDir()
         val fgFile = File(resDir, "drawable/ic_launcher_foreground.xml")
@@ -190,6 +193,7 @@ class AppIconAdaptiveContractTest {
     }
 
     @Test
+    @Tst("TST-UI-444")
     fun testBrandColorIntegrity() {
         val resDir = getResDir()
         val fgFile = File(resDir, "drawable/ic_launcher_foreground.xml")
@@ -221,6 +225,7 @@ class AppIconAdaptiveContractTest {
     }
 
     @Test
+    @Tst("TST-UI-444")
     fun testInAppCallerParityAndMasterAssets() {
         val resDir = getResDir()
 

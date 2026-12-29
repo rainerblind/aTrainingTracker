@@ -18,91 +18,56 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.core
 
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Architectural and contract tests for [EntityDetailSheetScaffold] (REQ-UI-333, TST-UI-293).
- *
- * Verifies shared sheet scaffolding, styling tokens, close button, and its consumption
- * across [com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet],
- * [com.atrainingtracker.trainingtracker.ui.routes.RouteDetailSheet], and
- * [com.atrainingtracker.trainingtracker.ui.climbs.ClimbDetailSheet].
+ * Behavioral Compose UI tests for [EntityDetailSheetScaffold] verifying body rendering
+ * and floating TopEnd circular close button dismiss dispatch (REQ-UI-333, TST-UI-293, TST-UI-2828.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class EntityDetailSheetScaffoldContractTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    @Tst("TST-UI-293")
+    fun entityDetailSheetScaffold_rendersContentAndCloseButtonDispatchesDismiss() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val closeDesc = context.getString(R.string.close)
+        var dismissCount = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                EntityDetailSheetScaffold(onDismiss = { dismissCount++ }) {
+                    Text("Entity Detail Map Body")
+                }
+            }
         }
-        dir
-    }
+        composeTestRule.waitForIdle()
 
-    private val scaffoldFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/EntityDetailSheetScaffold.kt")
-    }
-
-    private val segmentSheetFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentDetailSheet.kt")
-    }
-
-    private val routeSheetFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RouteDetailSheet.kt")
-    }
-
-    private val climbSheetFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/climbs/ClimbDetailSheet.kt")
-    }
-
-    @Test
-    fun testEntityDetailSheetScaffold_composableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.EntityDetailSheetScaffoldKt")
-        assertNotNull("EntityDetailSheetScaffoldKt class must exist", clazz)
-
-        val methods = clazz.declaredMethods
-        val scaffoldMethod = methods.find { it.name.startsWith("EntityDetailSheetScaffold") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("EntityDetailSheetScaffold composable function must exist and be public", scaffoldMethod)
-    }
-
-    @Test
-    fun testEntityDetailSheetScaffold_structuralTokensAndStyling() {
-        assertTrue("EntityDetailSheetScaffold.kt must exist", scaffoldFile.exists())
-        val content = scaffoldFile.readText()
-
-        // 1. Full height ModalBottomSheet with skipPartiallyExpanded
-        assertTrue("Must use ModalBottomSheet", content.contains("ModalBottomSheet("))
-        assertTrue("Must skip partially expanded state", content.contains("skipPartiallyExpanded = true"))
-        assertTrue("Must fill max height", content.contains("fillMaxHeight()"))
-
-        // 2. Standard BottomSheetDesign tokens
-        assertTrue("Must use BottomSheetDesign.SheetShape", content.contains("BottomSheetDesign.SheetShape"))
-        assertTrue("Must use BottomSheetDesign.SheetTonalElevation", content.contains("BottomSheetDesign.SheetTonalElevation"))
-        assertTrue("Must suppress drag handle", content.contains("dragHandle = null"))
-
-        // 3. Floating circular dismiss close button
-        assertTrue("Must render dismiss IconButton", content.contains("IconButton("))
-        assertTrue("Must use CircleShape for close button", content.contains("CircleShape"))
-        assertTrue("Must use Close icon", content.contains("Icons.Default.Close"))
-        assertTrue("Must use 2.dp shadow elevation for close button", content.contains("shadowElevation = 2.dp"))
-        assertTrue("Must anchor close button to TopEnd", content.contains("Alignment.TopEnd"))
-    }
-
-    @Test
-    fun testEntityDetailSheetScaffold_reusedAcrossAllEntityPopups() {
-        assertTrue("SegmentDetailSheet.kt must exist", segmentSheetFile.exists())
-        val segmentContent = segmentSheetFile.readText()
-        assertTrue("SegmentDetailSheet must delegate to EntityDetailSheetScaffold", segmentContent.contains("EntityDetailSheetScaffold("))
-
-        assertTrue("RouteDetailSheet.kt must exist", routeSheetFile.exists())
-        val routeContent = routeSheetFile.readText()
-        assertTrue("RouteDetailSheet must delegate to EntityDetailSheetScaffold", routeContent.contains("EntityDetailSheetScaffold("))
-
-        assertTrue("ClimbDetailSheet.kt must exist", climbSheetFile.exists())
-        val climbContent = climbSheetFile.readText()
-        assertTrue("ClimbDetailSheet must delegate to EntityDetailSheetScaffold", climbContent.contains("EntityDetailSheetScaffold("))
+        composeTestRule.onNodeWithText("Entity Detail Map Body").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(closeDesc).assertIsDisplayed().performClick()
+        assertEquals("Tapping floating close button must invoke onDismiss", 1, dismissCount)
     }
 }

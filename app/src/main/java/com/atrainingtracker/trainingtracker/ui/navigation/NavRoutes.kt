@@ -70,7 +70,8 @@ object NavRoutes {
     const val SPORT_TYPES = "sport_types"
     const val AUTO_PAUSE = "auto_pause"
     const val TRAINING_ZONES = "training_zones"
-    const val TRAINING_ZONES_PATTERN = "training_zones?initialTab={initialTab}&promptReason={promptReason}&pushed={pushed}"
+    const val TRAINING_ZONES_PATTERN =
+        "training_zones?initialTab={initialTab}&promptReason={promptReason}&pushed={pushed}"
     const val ARG_INITIAL_TAB = "initialTab"
     const val ARG_PROMPT_REASON = "promptReason"
     const val ATHLETE_PROFILE = "athlete_profile"
@@ -133,13 +134,15 @@ object NavRoutes {
         if (pushed) "$TIPS_GUIDE?$ARG_PUSHED=true" else TIPS_GUIDE
 
     /**
-     * Builds a navigation route to the Developer Menu screen, optionally marking it as pushed contextual navigation (ATT-7659 / REQ-SET-087.2).
+     * Builds a navigation route to the Developer Menu screen, optionally marking it as pushed
+     * contextual navigation (ATT-7659 / REQ-SET-087.2).
      */
     fun developerMenu(pushed: Boolean = false): String =
         if (pushed) "$DEVELOPER_MENU?$ARG_PUSHED=true" else DEVELOPER_MENU
 
     /**
-     * Builds a navigation route to Training Zones, optionally parameterized with an initial tab and onboarding prompt reason (REQ-UI-374.3).
+     * Builds a navigation route to Training Zones, optionally parameterized with an initial tab
+     * and onboarding prompt reason (REQ-UI-374.3).
      */
     fun trainingZones(initialTab: Int = 0, promptReason: String? = null, pushed: Boolean = false): String {
         val base = if (initialTab != 0 || promptReason != null) {
@@ -157,7 +160,8 @@ object NavRoutes {
 
     /**
      * Builds a navigation route to the Morning HRV Check screen, optionally forcing the full HRV
-     * measurement UI regardless of the Start Screen toggle (e.g., when opened from Athlete Profile -> HRV tab; REQ-HRV-045.1).
+     * measurement UI regardless of the Start Screen toggle (e.g., when opened from Athlete
+     * Profile -> HRV tab; REQ-HRV-045.1).
      */
     fun morningHrv(forceFullHrv: Boolean = false): String =
         if (forceFullHrv) "$MORNING_HRV?$ARG_FORCE_FULL_HRV=true" else MORNING_HRV

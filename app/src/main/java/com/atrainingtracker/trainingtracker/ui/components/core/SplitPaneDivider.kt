@@ -38,66 +38,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 
 /**
- * Pure mathematical calculations and boundary constants for split pane viewports (REQ-UI-223 / ATT-1890).
- */
-object SplitPaneMath {
-    const val DEFAULT_SPLIT_FRACTION: Float = 0.50f
-    val MIN_MAP_HEIGHT: Dp = 120.dp
-    val MIN_LOWER_HEIGHT: Dp = 160.dp
-    val DIVIDER_TOUCH_HEIGHT: Dp = 48.dp
-    val GRIP_WIDTH: Dp = 32.dp
-    val GRIP_HEIGHT: Dp = 4.dp
-
-    fun calculateAvailableHeight(totalHeightPx: Float, dividerHeightPx: Float): Float {
-        if (!totalHeightPx.isFinite() || !dividerHeightPx.isFinite()) return 1f
-        return (totalHeightPx - dividerHeightPx).coerceAtLeast(1f)
-    }
-
-    fun calculateMinFraction(minTopHeightPx: Float, availableHeightPx: Float): Float {
-        if (!minTopHeightPx.isFinite() || !availableHeightPx.isFinite() || availableHeightPx <= 0f) {
-            return 0.05f
-        }
-        return (minTopHeightPx / availableHeightPx).coerceIn(0.05f, 0.95f)
-    }
-
-    fun calculateMaxFraction(minBottomHeightPx: Float, availableHeightPx: Float, minFraction: Float): Float {
-        val safeMin = if (minFraction.isFinite()) minFraction.coerceIn(0.05f, 0.95f) else 0.05f
-        if (!minBottomHeightPx.isFinite() || !availableHeightPx.isFinite() || availableHeightPx <= 0f) {
-            return 0.95f.coerceAtLeast(safeMin)
-        }
-        return (1f - (minBottomHeightPx / availableHeightPx)).coerceIn(safeMin, 0.95f)
-    }
-
-    fun updateFraction(
-        currentFraction: Float,
-        deltaPx: Float,
-        availableHeightPx: Float,
-        minFraction: Float,
-        maxFraction: Float
-    ): Float {
-        val safeMin = if (minFraction.isFinite()) minFraction.coerceIn(0.05f, 0.95f) else 0.05f
-        val safeMax = if (maxFraction.isFinite()) maxFraction.coerceIn(safeMin, 0.95f) else 0.95f.coerceAtLeast(safeMin)
-        val safeCurrent = if (currentFraction.isFinite()) {
-            currentFraction.coerceIn(safeMin, safeMax)
-        } else {
-            DEFAULT_SPLIT_FRACTION.coerceIn(safeMin, safeMax)
-        }
-        if (!deltaPx.isFinite() || !availableHeightPx.isFinite() || availableHeightPx <= 0f) {
-            return safeCurrent
-        }
-        val deltaFraction = deltaPx / availableHeightPx
-        return (safeCurrent + deltaFraction).coerceIn(safeMin, safeMax)
-    }
-}
-
-/**
  * A tactile, draggable horizontal divider composable for adjusting viewports in split layouts (REQ-UI-223 / ATT-1890).
- * Supports vertical dragging to adjust screen real estate and double-tap to reset to the balanced default (50/50 split).
+ * Supports vertical dragging to adjust screen real estate and double-tap to reset to the
+ * balanced default (50/50 split).
  */
 @Composable
 fun SplitPaneDivider(

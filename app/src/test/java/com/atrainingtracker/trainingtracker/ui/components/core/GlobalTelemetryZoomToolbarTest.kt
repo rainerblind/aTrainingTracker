@@ -18,111 +18,113 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.core
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.ElevationProfileZoomMath
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit and contract tests for [GlobalTelemetryZoomToolbar] verifying dimension defaults,
- * anchored zoom centroid calculations, reset mechanics, and structural completeness
- * as mandated by REQ-UI-225 and TST-UI-179 (ATT-1876).
+ * Behavioral Compose UI & math tests for [GlobalTelemetryZoomToolbar] verifying dimension defaults,
+ * zoom/pan/reset button callbacks, and centroid zoom math (REQ-UI-225, TST-UI-179, TST-UI-2828.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class GlobalTelemetryZoomToolbarTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
-    }
-
-    private val toolbarSourceFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/GlobalTelemetryZoomToolbar.kt")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
+    @Tst("TST-UI-179")
     fun testDefaults_toolbarHeight_is48dp() {
-        assertEquals("GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT must be 48.dp for WCAG touch target parity", 48.dp, GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT)
+        assertEquals(
+            "GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT must be 48.dp for WCAG touch target parity",
+            48.dp,
+            GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT
+        )
     }
 
     @Test
-    fun testZoomMath_zoomInStep_multipliesByOneAndHalf_andAnchorsCenter() {
-        val totalDist = 10000.0
-        val currentZoom = 2.0f
-        val currentStart = 2000.0
+    @Tst("TST-UI-179")
+    fun globalTelemetryZoomToolbar_rendersControlsAndDispatchesZoomPanAndReset() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val zoomUpdates = mutableListOf<Pair<Float, Double>>()
+        var panToggles = 0
 
-        val (newZoom, newStart) = ElevationProfileZoomMath.applyZoomAtCentroid(
-            totalDist = totalDist,
-            currentZoom = currentZoom,
-            targetZoom = currentZoom * 1.5f,
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    GlobalTelemetryZoomToolbar(
+                        zoomScale = 2.0f,
+                        startDist = 2000.0,
+                        totalSpan = 10_000.0,
+                        onZoomChanged = { z, s -> zoomUpdates.add(z to s) },
+                        isPanMode = false,
+                        onPanModeToggle = { panToggles++ }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("global_telemetry_zoom_toolbar").assertIsDisplayed()
+        composeTestRule.onNodeWithText("2.0x").assertIsDisplayed()
+
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.zoom_in)).performClick()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.zoom_out)).performClick()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.zoom_scrub_mode)).performClick()
+        composeTestRule.onNodeWithTag("global_telemetry_zoom_reset_button").performClick()
+
+        assertEquals(3, zoomUpdates.size)
+        assertEquals(3.0f, zoomUpdates[0].first, 0.01f)
+        assertTrue(zoomUpdates[1].first < 2.0f)
+        assertEquals(1.0f, zoomUpdates[2].first, 0.001f)
+        assertEquals(0.0, zoomUpdates[2].second, 0.001)
+        assertEquals(1, panToggles)
+    }
+
+    @Test
+    @Tst("TST-UI-179")
+    fun testZoomMath_clampsToMinAndMaxBounds() {
+        val (minZoom, minStart) = ElevationProfileZoomMath.applyZoomAtCentroid(
+            totalDist = 5000.0,
+            currentZoom = 1.2f,
+            targetZoom = 1.2f / 1.5f,
             centroidX = 0.5f,
             canvasWidth = 1.0f,
-            currentStartDist = currentStart
+            currentStartDist = 500.0
         )
+        assertEquals(ElevationProfileZoomMath.MIN_ZOOM, minZoom, 0.001f)
+        assertEquals(0.0, minStart, 0.001)
 
-        assertEquals(3.0f, newZoom, 0.001f)
-        assertTrue("New start dist must remain within [0, totalDist - visibleSpan]", newStart >= 0.0 && newStart <= totalDist - (totalDist / newZoom))
-    }
-
-    @Test
-    fun testZoomMath_zoomOutStep_dividesByOneAndHalf_andClampsToMinZoom() {
-        val totalDist = 5000.0
-        val currentZoom = 1.2f
-        val currentStart = 500.0
-
-        val (newZoom, newStart) = ElevationProfileZoomMath.applyZoomAtCentroid(
-            totalDist = totalDist,
-            currentZoom = currentZoom,
-            targetZoom = currentZoom / 1.5f,
+        val (maxZoom, _) = ElevationProfileZoomMath.applyZoomAtCentroid(
+            totalDist = 10_000.0,
+            currentZoom = 8.0f,
+            targetZoom = 8.0f * 1.5f,
             centroidX = 0.5f,
             canvasWidth = 1.0f,
-            currentStartDist = currentStart
+            currentStartDist = 1000.0
         )
-
-        assertEquals("Zooming out below 1.0f must clamp to MIN_ZOOM (1.0f)", ElevationProfileZoomMath.MIN_ZOOM, newZoom, 0.001f)
-        assertEquals("At 1.0f zoom, start distance must reset to 0.0", 0.0, newStart, 0.001)
-    }
-
-    @Test
-    fun testZoomMath_zoomInStep_clampsToMaxZoom() {
-        val totalDist = 10000.0
-        val currentZoom = 8.0f
-        val currentStart = 1000.0
-
-        val (newZoom, _) = ElevationProfileZoomMath.applyZoomAtCentroid(
-            totalDist = totalDist,
-            currentZoom = currentZoom,
-            targetZoom = currentZoom * 1.5f,
-            centroidX = 0.5f,
-            canvasWidth = 1.0f,
-            currentStartDist = currentStart
-        )
-
-        assertEquals("Zooming in beyond MAX_ZOOM must clamp to MAX_ZOOM (10.0f)", ElevationProfileZoomMath.MAX_ZOOM, newZoom, 0.001f)
-    }
-
-    @Test
-    fun testSourceCode_structuralParity() {
-        assertTrue("GlobalTelemetryZoomToolbar.kt must exist", toolbarSourceFile.exists())
-        val content = toolbarSourceFile.readText()
-
-        // 1. Zoom In and Zoom Out icons and string resources
-        assertTrue("Must reference Icons.Default.Remove and zoom_out", content.contains("Icons.Default.Remove") && content.contains("R.string.zoom_out"))
-        assertTrue("Must reference Icons.Default.Add and zoom_in", content.contains("Icons.Default.Add") && content.contains("R.string.zoom_in"))
-
-        // 2. Pan / Scrub toggle icons and string resources
-        assertTrue("Must reference Icons.Default.PanTool and zoom_pan_mode", content.contains("Icons.Default.PanTool") && content.contains("R.string.zoom_pan_mode"))
-        assertTrue("Must reference Icons.Default.TouchApp and zoom_scrub_mode", content.contains("Icons.Default.TouchApp") && content.contains("R.string.zoom_scrub_mode"))
-
-        // 3. Reset Pill with RestartAlt and zoom_reset
-        assertTrue("Must reference Icons.Default.RestartAlt and zoom_reset", content.contains("Icons.Default.RestartAlt") && content.contains("R.string.zoom_reset"))
-        assertTrue("Must format zoom scale string %.1fx", content.contains("\"%.1fx\""))
-
-        // 4. Fixed height allocation
-        assertTrue("Must use GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT", content.contains("GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT"))
+        assertEquals(ElevationProfileZoomMath.MAX_ZOOM, maxZoom, 0.001f)
     }
 }

@@ -32,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Automated unit test suite verifying Strava segment effort parsing,
@@ -52,6 +53,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testParserExtractsStarredAndSegmentIdFromNestedSegment() {
         val json = """
             {
@@ -87,6 +89,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testParserExtractsStarredAndSegmentIdFromFlatJson() {
         val json = """
             {
@@ -133,6 +136,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testHighlightClassification() {
         val prEffort = StravaSegmentEffort("PR Segment", 200, prRank = 2, komRank = null, isStarred = false)
         val komEffort = StravaSegmentEffort("KOM Segment", 150, prRank = null, komRank = 1, isStarred = false)
@@ -146,6 +150,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testSmallSegmentCountDoesNotTriggerAccordion() {
         val efforts = listOf(
             StravaSegmentEffort("Seg 1", 100, prRank = null, komRank = null),
@@ -160,6 +165,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testAllHighlightsDoesNotTriggerAccordion() {
         val efforts = listOf(
             StravaSegmentEffort("Seg 1", 100, prRank = 1, komRank = null),
@@ -179,6 +185,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testCollapsibleEligibilityAndFiltering() {
         val efforts = listOf(
             StravaSegmentEffort("PR 1", 100, prRank = 1, komRank = null),
@@ -211,6 +218,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testZeroHighlightsShowsEmptyInCollapsedView() {
         val efforts = (1..7).map {
             StravaSegmentEffort("Normal $it", 100, prRank = null, komRank = null)
@@ -229,6 +237,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testParserExtractsPrAndKomFromAchievementsArray() {
         val json = """
             {
@@ -266,6 +275,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testParserExtractsStarredDateFromSegment() {
         val json = """
             {
@@ -299,6 +309,7 @@ class StravaActivitySectionTest {
     // =========================================================================================
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortIsHighlight() {
         val pr1 = StravaBestEffort(name = "400m", elapsedTimeSec = 60, prRank = 1)
         val pr2 = StravaBestEffort(name = "1k", elapsedTimeSec = 180, prRank = 2)
@@ -314,6 +325,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortIsMileEffort() {
         val halfMile = StravaBestEffort("1/2 mile", 120)
         val halfMileHyphen = StravaBestEffort("1/2-mile", 120)
@@ -345,6 +357,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortEffectiveDistanceMeters() {
         val explicitDistance = StravaBestEffort("Custom", 100, distanceMeters = 1500.0)
         assertEquals(1500.0, explicitDistance.effectiveDistanceMeters, 0.001)
@@ -362,6 +375,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testParserExtractsBestEffortsWithDistanceAndAchievements() {
         val json = """
             {
@@ -439,6 +453,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortsCollapsedViewMetricFiltersMiles() {
         val efforts = listOf(
             StravaBestEffort("400m", 60, prRank = null),
@@ -467,6 +482,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortsLongestEffortAlwaysIncludedWhenReducedZeroPrs() {
         // Workout with 0 PRs
         val efforts = listOf(
@@ -486,6 +502,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortsLongestEffortIsPrDoesNotDuplicate() {
         val efforts = listOf(
             StravaBestEffort("400m", 60, prRank = null),
@@ -501,6 +518,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortsExpansionShowsAllEffortsInOriginalOrder() {
         val efforts = listOf(
             StravaBestEffort("400m", 60, prRank = null),
@@ -518,6 +536,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortsNotCollapsibleWhenAllEligibleAreHighlights() {
         // If all efforts are highlights and non-miles, collapsed == all -> no accordion
         val efforts = listOf(
@@ -531,6 +550,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBestEffortsAllMilesFallbackInMetricMode() {
         // If an activity only contains mile efforts (e.g. from an imperial runner), metric mode falls back to all miles
         val efforts = listOf(
@@ -546,6 +566,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testCelebrationBannerFiltersPr1AndKom1() {
         val efforts = listOf(
             StravaSegmentEffort("Segment A", 120, prRank = 1, komRank = null, isStarred = false, segmentId = 1L),
@@ -561,6 +582,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testCelebrationBannerOmittedWhenNoRank1() {
         val efforts = listOf(
             StravaSegmentEffort("Segment B", 240, prRank = 2, komRank = null, isStarred = false, segmentId = 2L),
@@ -577,6 +599,7 @@ class StravaActivitySectionTest {
     // =========================================================================================
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testMinimizeStripsSocialAndProfileFieldsPreservingAchievements() {
         val rawJson = """
             {
@@ -705,6 +728,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testMinimizeOmitsNullAndDefaultValues() {
         val effortNoPr = StravaSegmentEffort(
             name = "Test Segment",
@@ -741,6 +765,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testBackwardCompatibilityLegacyAndV2Parity() {
         val legacyJson = """
             {
@@ -791,6 +816,7 @@ class StravaActivitySectionTest {
     }
 
     @Test
+    @Tst("TST-EXP-010", "TST-UI-084", "TST-UI-097")
     fun testMalformedAndTruncatedJsonResilience() {
         // Null and blank strings
         assertNull(StravaActivityParser.parse(null))

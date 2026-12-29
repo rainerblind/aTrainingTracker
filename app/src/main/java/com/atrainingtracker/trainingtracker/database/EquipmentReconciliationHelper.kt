@@ -24,6 +24,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.inTransaction
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import java.util.Locale
 
 /**
@@ -334,6 +335,7 @@ object EquipmentReconciliationHelper {
         } catch (e: Exception) { Log.e(TAG, "Compensation failed for WorkoutSummaries.db", e) }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun notifyEquipmentObservers() {
         try {
             com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
@@ -342,7 +344,8 @@ object EquipmentReconciliationHelper {
                 .notifyCircumferenceHistoryChanged(null)
             com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
                 .notifyFootPodCalibrationHistoryChanged(null)
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
             // Non-fatal in headless JVM tests without initialized repository flow
         }
     }

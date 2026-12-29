@@ -24,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit and contract tests for root BackHandler task preservation and LIFO navigation hierarchy
@@ -32,6 +33,7 @@ import org.junit.Test
 class ATrainingTrackerAppNavigationTest {
 
     @Test
+    @Tst("TST-TRK-059.8", "TST-UI-517.3", "TST-UI-518.4")
     fun testRootBackNavigation_movesTaskToBackWhenOnRootTrackingWithoutBackstack() {
         var popBackStackCalled = false
         var navigateToDrawerStartTrackingCalled = false
@@ -62,6 +64,7 @@ class ATrainingTrackerAppNavigationTest {
     }
 
     @Test
+    @Tst("TST-TRK-059.8", "TST-UI-517.3", "TST-UI-518.4")
     fun testNonRootBackNavigation_redirectsToStartTrackingOrPopsBackstack() {
         var popBackStackCount = 0
         var navigateToStartTrackingCount = 0
@@ -91,6 +94,7 @@ class ATrainingTrackerAppNavigationTest {
     }
 
     @Test
+    @Tst("TST-TRK-059.8", "TST-UI-517.3", "TST-UI-518.4")
     fun testLayer3BackHandler_dispatchesViaOnBackPressedDispatcherLIFO() {
         val dispatcher = OnBackPressedDispatcher()
         var rootActionExecuted = false
@@ -108,6 +112,7 @@ class ATrainingTrackerAppNavigationTest {
     }
 
     @Test
+    @Tst("TST-TRK-059.8", "TST-UI-517.3", "TST-UI-518.4")
     fun testDrawerEdgeSwipeInterceptorPredicate_deactivatedWhenPushed() {
         // REQ-UI-517.2, TST-UI-517.3 (ATT-7313), REQ-UI-518.4, TST-UI-518.4 (ATT-7312)
         fun shouldEnableDrawerEdgeSwipe(
@@ -140,6 +145,7 @@ class ATrainingTrackerAppNavigationTest {
     }
 
     @Test
+    @Tst("TST-TRK-059.8", "TST-UI-517.3", "TST-UI-518.4")
     fun testPushedScreenBackAction_clearsContextualFiltersAndPopsBackstack() {
         // REQ-UI-517.2, TST-UI-517.3 (ATT-7313)
         var filtersCleared = false

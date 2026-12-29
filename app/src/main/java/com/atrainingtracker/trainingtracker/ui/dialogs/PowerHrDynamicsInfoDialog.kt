@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.dialogs
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,9 +48,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+
+private const val SECTION_CARD_SURFACE_ALPHA = 0.5f
 
 /**
  * Educational bottom sheet explaining 1st-Order Dynamical Power-to-Heart-Rate identification,
@@ -74,53 +80,55 @@ fun PowerHrDynamicsInfoDialog(
             }
         }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Section 1: Why standard ratios fail on hills
-            InfoSectionCard(
-                icon = Icons.Default.Info,
-                title = stringResource(R.string.cardio_power_info_lag_title),
-                body = stringResource(R.string.cardio_power_info_lag_desc)
-            )
+        PowerHrDynamicsInfoContent()
+    }
+}
 
-            // Section 2: Key Parameter Explanations
-            InfoMetricCard(
-                icon = Icons.Default.Speed,
-                title = stringResource(R.string.cardio_power_info_hr200_title),
-                body = stringResource(R.string.cardio_power_info_hr200_desc)
-            )
+@Composable
+internal fun PowerHrDynamicsInfoContent(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        InfoSectionCard(
+            icon = Icons.Default.Info,
+            title = stringResource(R.string.cardio_power_info_lag_title),
+            body = stringResource(R.string.cardio_power_info_lag_desc)
+        )
 
-            InfoMetricCard(
-                icon = Icons.Default.TrendingUp,
-                title = stringResource(R.string.cardio_power_info_drift_title),
-                body = stringResource(R.string.cardio_power_info_drift_desc)
-            )
+        InfoMetricCard(
+            icon = Icons.Default.Speed,
+            title = stringResource(R.string.cardio_power_info_hr200_title),
+            body = stringResource(R.string.cardio_power_info_hr200_desc)
+        )
 
-            InfoMetricCard(
-                icon = Icons.Default.Timeline,
-                title = stringResource(R.string.cardio_power_info_tau_title),
-                body = stringResource(R.string.cardio_power_info_tau_desc)
-            )
+        InfoMetricCard(
+            icon = Icons.Default.TrendingUp,
+            title = stringResource(R.string.cardio_power_info_drift_title),
+            body = stringResource(R.string.cardio_power_info_drift_desc)
+        )
 
-            InfoMetricCard(
-                icon = Icons.Default.TrendingUp,
-                title = stringResource(R.string.cardio_power_info_slope_title),
-                body = stringResource(R.string.cardio_power_info_slope_desc)
-            )
+        InfoMetricCard(
+            icon = Icons.Default.Timeline,
+            title = stringResource(R.string.cardio_power_info_tau_title),
+            body = stringResource(R.string.cardio_power_info_tau_desc)
+        )
 
-            // Section 3: Graph Overlay Interpretation
-            InfoSectionCard(
-                icon = Icons.Default.Timeline,
-                title = stringResource(R.string.cardio_power_info_overlay_title),
-                body = stringResource(R.string.cardio_power_info_overlay_desc)
-            )
+        InfoMetricCard(
+            icon = Icons.Default.TrendingUp,
+            title = stringResource(R.string.cardio_power_info_slope_title),
+            body = stringResource(R.string.cardio_power_info_slope_desc)
+        )
 
-            Spacer(modifier = Modifier.height(8.dp))
-        }
+        InfoSectionCard(
+            icon = Icons.Default.Timeline,
+            title = stringResource(R.string.cardio_power_info_overlay_title),
+            body = stringResource(R.string.cardio_power_info_overlay_desc)
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -134,7 +142,7 @@ private fun InfoSectionCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = SECTION_CARD_SURFACE_ALPHA)
         )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -208,3 +216,24 @@ private fun InfoMetricCard(
         }
     }
 }
+
+@Preview(showBackground = true, name = "Power-HR Info - Light")
+@Composable
+private fun PreviewPowerHrDynamicsInfoLight() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        Surface {
+            PowerHrDynamicsInfoContent(modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Power-HR Info - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewPowerHrDynamicsInfoDark() {
+    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+        Surface {
+            PowerHrDynamicsInfoContent(modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+

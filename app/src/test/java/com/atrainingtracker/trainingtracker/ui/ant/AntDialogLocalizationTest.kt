@@ -18,95 +18,89 @@
 
 package com.atrainingtracker.trainingtracker.ui.ant
 
+import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Locale
 
 /**
- * 9-language localization audit and typo regression test for ANT alert dialogs (REQ-UI-323 / TST-UI-283.4).
+ * 9-language runtime resource resolution & German typo regression tests for ANT alert dialogs
+ * (REQ-UI-323 / TST-UI-283.4). Uses Android `Resources` per locale without reading `src/main` files.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class AntDialogLocalizationTest {
 
     private val locales = listOf(
-        "values",
-        "values-de",
-        "values-es",
-        "values-fr",
-        "values-it",
-        "values-ja",
-        "values-nl",
-        "values-pl",
-        "values-pt"
+        Locale.ENGLISH,
+        Locale.GERMAN,
+        Locale("es"),
+        Locale.FRENCH,
+        Locale.ITALIAN,
+        Locale.JAPANESE,
+        Locale("nl"),
+        Locale("pl"),
+        Locale("pt")
     )
 
-    private val requiredKeys = listOf(
-        "ant_missing_adapter_title",
-        "ant_missing_adapter_message",
-        "ant_missing_dependency_title",
-        "ant_missing_dependency_message",
-        "ant_dialog_view_status",
-        "ant_dialog_dismiss"
+    private val requiredResIds = listOf(
+        R.string.ant_missing_adapter_title,
+        R.string.ant_missing_adapter_message,
+        R.string.ant_missing_dependency_title,
+        R.string.ant_missing_dependency_message,
+        R.string.ant_dialog_view_status,
+        R.string.ant_dialog_dismiss
     )
 
-    private fun resolveSourceFile(relativePath: String): File {
-        val direct = File(relativePath)
-        if (direct.exists()) return direct
-        val fromRepoRoot = File(System.getProperty("user.dir", "."), relativePath)
-        if (fromRepoRoot.exists()) return fromRepoRoot
-        val parent = File("..", relativePath)
-        if (parent.exists()) return parent
-        throw IllegalStateException("Cannot resolve source file: $relativePath from ${File(".").absolutePath}")
+    private fun localizedContext(locale: Locale): Context {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val config = Configuration(base.resources.configuration).apply { setLocale(locale) }
+        return base.createConfigurationContext(config)
     }
 
     @Test
+    @Tst("TST-UI-283.4")
     fun testAntDialogStringsParityAcrossAll9Locales() {
-        val factory = DocumentBuilderFactory.newInstance()
-
         for (locale in locales) {
-            val file = resolveSourceFile("app/src/main/res/$locale/strings.xml")
-            assertTrue("String resource file must exist for $locale", file.exists())
-
-            val builder = factory.newDocumentBuilder()
-            val doc = builder.parse(file)
-            val stringNodes = doc.getElementsByTagName("string")
-
-            val foundMap = mutableMapOf<String, String>()
-            for (i in 0 until stringNodes.length) {
-                val node = stringNodes.item(i)
-                val nameAttr = node.attributes.getNamedItem("name")?.nodeValue
-                if (nameAttr != null) {
-                    foundMap[nameAttr] = node.textContent
+            val ctx = localizedContext(locale)
+            for (resId in requiredResIds) {
+                val value = if (resId == R.string.ant_missing_dependency_message) {
+                    ctx.getString(resId, "ANT Radio Service")
+                } else {
+                    ctx.getString(resId)
                 }
-            }
-
-            for (key in requiredKeys) {
                 assertTrue(
-                    "Missing string resource '$key' in locale '$locale'",
-                    foundMap.containsKey(key)
-                )
-                val value = foundMap[key]
-                assertTrue(
-                    "String resource '$key' in locale '$locale' must not be blank",
-                    !value.isNullOrBlank()
+                    "Resolved string for locale '${locale.language}' must not be blank",
+                    value.isNotBlank()
                 )
             }
         }
     }
 
     @Test
+    @Tst("TST-UI-283.4")
     fun testGermanTypoCorrection_installiert() {
-        val file = resolveSourceFile("app/src/main/res/values-de/strings.xml")
-        val content = file.readText()
+        val deCtx = localizedContext(Locale.GERMAN)
+        val dependencyMessage = deCtx.getString(R.string.ant_missing_dependency_message, "ANT Radio Service")
+        val adapterMessage = deCtx.getString(R.string.ant_missing_adapter_message)
+        val combined = "$dependencyMessage $adapterMessage"
 
         assertTrue(
-            "values-de/strings.xml must contain the correctly spelled 'installiert'",
-            content.contains("installiert")
+            "German ANT dialog strings must use correctly spelled 'installiert': $combined",
+            combined.contains("installiert", ignoreCase = true)
         )
         assertFalse(
-            "values-de/strings.xml must NOT contain the typo 'intalliert'",
-            content.contains("intalliert")
+            "German ANT dialog strings must not contain typo 'intalliert'",
+            combined.contains("intalliert", ignoreCase = true)
         )
     }
 }

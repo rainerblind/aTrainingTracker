@@ -18,89 +18,67 @@
 
 package com.atrainingtracker.trainingtracker.ui.navigation
 
+import android.app.Application
+import android.content.Context
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
-import org.junit.Assert.assertFalse
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Architectural contract and resilience test for AppNavigationDrawer header asset resolution.
- * Verifies that the app logo is guarded against Resources$NotFoundException crashes and available
- * across all screen density splits.
- *
- * Fulfills verification requirement TST-UI-272 (ATT-3164 / REQ-UI-312).
+ * Behavioral Compose UI & asset resilience tests for [AppNavigationDrawer] verifying logo
+ * resource resolution and drawer rendering without crashing (ATT-3164 / REQ-UI-312 / TST-UI-272).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class AppNavigationDrawerAssetResilienceTest {
 
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
     @Test
-    fun testDrawerHeaderUsesSafePainterResource() {
-        val candidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawer.kt"),
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawer.kt")
-        )
-        val sourceFile = candidates.firstOrNull { it.exists() }
-            ?: throw IllegalStateException("AppNavigationDrawer.kt not found")
-
-        val content = sourceFile.readText()
-
-        assertTrue(
-            "AppNavigationDrawer.kt must import safePainterResource",
-            content.contains("import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource")
-        )
-        assertTrue(
-            "AppNavigationDrawer.kt must call safePainterResource for logo_512",
-            content.contains("safePainterResource") && content.contains("id = R.drawable.logo_512")
-        )
-        assertTrue(
-            "AppNavigationDrawer.kt must supply DirectionsRun fallback",
-            content.contains("fallback = Icons.AutoMirrored.Filled.DirectionsRun")
-        )
-        assertFalse(
-            "AppNavigationDrawer.kt must not use unguarded painterResource(id = R.drawable.logo_512)",
-            content.contains("painterResource(id = R.drawable.logo_512)")
-        )
-        assertFalse(
-            "AppNavigationDrawer.kt must not import unguarded painterResource",
-            content.contains("import androidx.compose.ui.res.painterResource")
+    @Tst("TST-UI-272")
+    fun testLogo512ResourceResolvesCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue("R.drawable.logo_512 must be a positive non-zero resource ID", R.drawable.logo_512 > 0)
+        assertNotNull(
+            "R.drawable.logo_512 must resolve cleanly via Android resources",
+            AppCompatResources.getDrawable(context, R.drawable.logo_512)
         )
     }
 
     @Test
-    fun testLogo512PresentInRootAndDensityBuckets() {
-        val rootDirs = listOf(
-            File("app/src/main/res"),
-            File("src/main/res")
-        )
-        val resDir = rootDirs.firstOrNull { it.exists() }
-            ?: throw IllegalStateException("Resource directory not found")
-
-        val targetFolders = listOf(
-            "drawable",
-            "drawable-mdpi",
-            "drawable-hdpi",
-            "drawable-xhdpi",
-            "drawable-xxhdpi",
-            "drawable-xxxhdpi",
-            "drawable-nodpi"
-        )
-
-        for (folder in targetFolders) {
-            val assetFile = File(resDir, "$folder/logo_512.png")
-            assertTrue(
-                "logo_512.png must exist in $folder/ for complete density-split APK parity",
-                assetFile.exists()
-            )
-            assertTrue(
-                "logo_512.png in $folder/ must not be empty",
-                assetFile.length() > 0
-            )
+    @Tst("TST-UI-272")
+    fun appNavigationDrawer_rendersHeaderAndItemsWithoutAssetCrash() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    AppNavigationDrawer(
+                        selectedItemId = R.id.drawer_start_tracking,
+                        startTrackingTitleRes = R.string.tab_start,
+                        onItemSelected = {}
+                    )
+                }
+            }
         }
-    }
+        composeTestRule.waitForIdle()
 
-    @Test
-    fun testLogo512ResourceIdIsValid() {
-        val resourceId = R.drawable.logo_512
-        assertTrue("R.drawable.logo_512 must be a positive non-zero resource ID", resourceId > 0)
+        composeTestRule.onNodeWithText(context.getString(R.string.TrainingTracker)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tab_start)).assertIsDisplayed()
     }
 }

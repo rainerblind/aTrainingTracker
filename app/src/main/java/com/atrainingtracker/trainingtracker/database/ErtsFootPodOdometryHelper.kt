@@ -189,7 +189,7 @@ internal object ErtsFootPodOdometryHelper {
         timestampsMs: LongArray, gnssSpeeds: DoubleArray, pauseGapMask: BooleanArray
     ): FootPodPass1Result {
         if (captures.isEmpty() || timestampsMs.isEmpty()) return FootPodPass1Result(null, emptyList())
-        val app = context.applicationContext
+        val app = context.applicationContext ?: context
         val devicesDb = DevicesDatabaseManager.getInstance(app)
         val equipRepo = EquipmentRepository.getInstance(app)
         val verifiedShoe = if (workoutId > 0L) {

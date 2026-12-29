@@ -334,7 +334,8 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
         @JvmStatic
         fun getInstance(context: Context): WorkoutClusterDatabaseManager {
             return instance ?: synchronized(this) {
-                instance ?: WorkoutClusterDatabaseManager(context.applicationContext).also { instance = it }
+                val appContext = context.applicationContext ?: context
+                instance ?: WorkoutClusterDatabaseManager(appContext).also { instance = it }
             }
         }
 
@@ -822,7 +823,7 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
         """
     }
 
-    internal class WorkoutClusterDbHelper(private val context: Context) : TrackingSQLiteOpenHelper(
+    internal class WorkoutClusterDbHelper(context: Context) : TrackingSQLiteOpenHelper(
         context, DB_NAME, null, DB_VERSION
     ) {
         override fun onCreate(db: SQLiteDatabase) {

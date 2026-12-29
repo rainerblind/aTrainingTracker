@@ -35,6 +35,24 @@ import kotlin.math.roundToInt
  */
 object FilterFormattingUtils {
 
+    private const val METERS_PER_KILOMETER = 1000.0
+    private const val ONE_DECIMAL_SCALE = 10.0
+
+    private const val DIST_PRESET_1 = 10.0
+    private const val DIST_PRESET_2 = 25.0
+    private const val DIST_PRESET_3 = 50.0
+    private const val DIST_PRESET_4 = 100.0
+
+    private const val ELEV_METRIC_1 = 100.0
+    private const val ELEV_METRIC_2 = 250.0
+    private const val ELEV_METRIC_3 = 500.0
+    private const val ELEV_METRIC_4 = 1000.0
+
+    private const val ELEV_IMPERIAL_1 = 500.0
+    private const val ELEV_IMPERIAL_2 = 1000.0
+    private const val ELEV_IMPERIAL_3 = 2000.0
+    private const val ELEV_IMPERIAL_4 = 4000.0
+
     /**
      * Reads whether the active application unit system is Imperial without stale unkeyed caching
      * (REQ-UI-508.1, REQ-UI-2816.3).
@@ -47,7 +65,7 @@ object FilterFormattingUtils {
      * Returns the distance multiplier to convert SI meters to user display units (km or mi).
      */
     fun getDistanceMultiplier(isImperial: Boolean): Double =
-        if (isImperial) BANALService.METER_PER_MILE else 1000.0
+        if (isImperial) BANALService.METER_PER_MILE else METERS_PER_KILOMETER
 
     /**
      * Returns the elevation multiplier to convert SI meters to user display units (m or ft).
@@ -95,7 +113,7 @@ object FilterFormattingUtils {
             Double.NaN
         }
         if (!value.isFinite()) return ""
-        val rounded = (Math.round(value * 10.0) / 10.0)
+        val rounded = Math.round(value * ONE_DECIMAL_SCALE) / ONE_DECIMAL_SCALE
         return if (rounded % 1.0 == 0.0) {
             rounded.toLong().toString()
         } else {
@@ -135,47 +153,42 @@ object FilterFormattingUtils {
      * Returns athletic presets for distance interval filtering (REQ-UI-508.1, REQ-UI-508.3).
      * Thresholds in the Triple are stored in SI meters (label, minMeters, maxMeters).
      */
-    fun getDistancePresets(isImperial: Boolean): List<Triple<String, Double?, Double?>> =
-        if (isImperial) {
-            listOf(
-                Triple("< 10 mi", null, 10.0 * BANALService.METER_PER_MILE),
-                Triple("10 - 25 mi", 10.0 * BANALService.METER_PER_MILE, 25.0 * BANALService.METER_PER_MILE),
-                Triple("25 - 50 mi", 25.0 * BANALService.METER_PER_MILE, 50.0 * BANALService.METER_PER_MILE),
-                Triple("50 - 100 mi", 50.0 * BANALService.METER_PER_MILE, 100.0 * BANALService.METER_PER_MILE),
-                Triple("> 100 mi", 100.0 * BANALService.METER_PER_MILE, null)
-            )
-        } else {
-            listOf(
-                Triple("< 10 km", null, 10000.0),
-                Triple("10 - 25 km", 10000.0, 25000.0),
-                Triple("25 - 50 km", 25000.0, 50000.0),
-                Triple("50 - 100 km", 50000.0, 100000.0),
-                Triple("> 100 km", 100000.0, null)
-            )
-        }
+    fun getDistancePresets(isImperial: Boolean): List<Triple<String, Double?, Double?>> {
+        val unitMeters = getDistanceMultiplier(isImperial)
+        val unitLabel = getDistanceUnit(isImperial)
+        return listOf(
+            Triple("< 10 $unitLabel", null, DIST_PRESET_1 * unitMeters),
+            Triple("10 - 25 $unitLabel", DIST_PRESET_1 * unitMeters, DIST_PRESET_2 * unitMeters),
+            Triple("25 - 50 $unitLabel", DIST_PRESET_2 * unitMeters, DIST_PRESET_3 * unitMeters),
+            Triple("50 - 100 $unitLabel", DIST_PRESET_3 * unitMeters, DIST_PRESET_4 * unitMeters),
+            Triple("> 100 $unitLabel", DIST_PRESET_4 * unitMeters, null)
+        )
+    }
 
     /**
      * Returns athletic presets for elevation gain filtering (REQ-UI-508.1, REQ-UI-508.3).
      * Thresholds in the Triple are stored in SI meters (label, minMeters, maxMeters).
      */
-    fun getElevationPresets(isImperial: Boolean): List<Triple<String, Double?, Double?>> =
-        if (isImperial) {
+    fun getElevationPresets(isImperial: Boolean): List<Triple<String, Double?, Double?>> {
+        val ftToMeters = BANALService.METER_PER_FOOT
+        return if (isImperial) {
             listOf(
-                Triple("< 500 ft", null, 500.0 * BANALService.METER_PER_FOOT),
-                Triple("500 - 1000 ft", 500.0 * BANALService.METER_PER_FOOT, 1000.0 * BANALService.METER_PER_FOOT),
-                Triple("1000 - 2000 ft", 1000.0 * BANALService.METER_PER_FOOT, 2000.0 * BANALService.METER_PER_FOOT),
-                Triple("2000 - 4000 ft", 2000.0 * BANALService.METER_PER_FOOT, 4000.0 * BANALService.METER_PER_FOOT),
-                Triple("> 4000 ft", 4000.0 * BANALService.METER_PER_FOOT, null)
+                Triple("< 500 ft", null, ELEV_IMPERIAL_1 * ftToMeters),
+                Triple("500 - 1000 ft", ELEV_IMPERIAL_1 * ftToMeters, ELEV_IMPERIAL_2 * ftToMeters),
+                Triple("1000 - 2000 ft", ELEV_IMPERIAL_2 * ftToMeters, ELEV_IMPERIAL_3 * ftToMeters),
+                Triple("2000 - 4000 ft", ELEV_IMPERIAL_3 * ftToMeters, ELEV_IMPERIAL_4 * ftToMeters),
+                Triple("> 4000 ft", ELEV_IMPERIAL_4 * ftToMeters, null)
             )
         } else {
             listOf(
-                Triple("< 100 m", null, 100.0),
-                Triple("100 - 250 m", 100.0, 250.0),
-                Triple("250 - 500 m", 250.0, 500.0),
-                Triple("500 - 1000 m", 500.0, 1000.0),
-                Triple("> 1000 m", 1000.0, null)
+                Triple("< 100 m", null, ELEV_METRIC_1),
+                Triple("100 - 250 m", ELEV_METRIC_1, ELEV_METRIC_2),
+                Triple("250 - 500 m", ELEV_METRIC_2, ELEV_METRIC_3),
+                Triple("500 - 1000 m", ELEV_METRIC_3, ELEV_METRIC_4),
+                Triple("> 1000 m", ELEV_METRIC_4, null)
             )
         }
+    }
 
     /**
      * Returns localized athletic presets for distance interval filtering from 9-locale resources (`REQ-UI-2820.3`).
@@ -199,11 +212,11 @@ object FilterFormattingUtils {
         }
         val unitMeters = getDistanceMultiplier(isImperial)
         return listOf(
-            Triple(stringResource(maxFmt, "10"), null, 10.0 * unitMeters),
-            Triple(stringResource(rangeFmt, "10", "25"), 10.0 * unitMeters, 25.0 * unitMeters),
-            Triple(stringResource(rangeFmt, "25", "50"), 25.0 * unitMeters, 50.0 * unitMeters),
-            Triple(stringResource(rangeFmt, "50", "100"), 50.0 * unitMeters, 100.0 * unitMeters),
-            Triple(stringResource(minFmt, "100"), 100.0 * unitMeters, null)
+            Triple(stringResource(maxFmt, "10"), null, DIST_PRESET_1 * unitMeters),
+            Triple(stringResource(rangeFmt, "10", "25"), DIST_PRESET_1 * unitMeters, DIST_PRESET_2 * unitMeters),
+            Triple(stringResource(rangeFmt, "25", "50"), DIST_PRESET_2 * unitMeters, DIST_PRESET_3 * unitMeters),
+            Triple(stringResource(rangeFmt, "50", "100"), DIST_PRESET_3 * unitMeters, DIST_PRESET_4 * unitMeters),
+            Triple(stringResource(minFmt, "100"), DIST_PRESET_4 * unitMeters, null)
         )
     }
 
@@ -230,19 +243,31 @@ object FilterFormattingUtils {
         val ftToMeters = BANALService.METER_PER_FOOT
         return if (isImperial) {
             listOf(
-                Triple(stringResource(maxFmt, "500"), null, 500.0 * ftToMeters),
-                Triple(stringResource(rangeFmt, "500", "1000"), 500.0 * ftToMeters, 1000.0 * ftToMeters),
-                Triple(stringResource(rangeFmt, "1000", "2000"), 1000.0 * ftToMeters, 2000.0 * ftToMeters),
-                Triple(stringResource(rangeFmt, "2000", "4000"), 2000.0 * ftToMeters, 4000.0 * ftToMeters),
-                Triple(stringResource(minFmt, "4000"), 4000.0 * ftToMeters, null)
+                Triple(stringResource(maxFmt, "500"), null, ELEV_IMPERIAL_1 * ftToMeters),
+                Triple(
+                    stringResource(rangeFmt, "500", "1000"),
+                    ELEV_IMPERIAL_1 * ftToMeters,
+                    ELEV_IMPERIAL_2 * ftToMeters
+                ),
+                Triple(
+                    stringResource(rangeFmt, "1000", "2000"),
+                    ELEV_IMPERIAL_2 * ftToMeters,
+                    ELEV_IMPERIAL_3 * ftToMeters
+                ),
+                Triple(
+                    stringResource(rangeFmt, "2000", "4000"),
+                    ELEV_IMPERIAL_3 * ftToMeters,
+                    ELEV_IMPERIAL_4 * ftToMeters
+                ),
+                Triple(stringResource(minFmt, "4000"), ELEV_IMPERIAL_4 * ftToMeters, null)
             )
         } else {
             listOf(
-                Triple(stringResource(maxFmt, "100"), null, 100.0),
-                Triple(stringResource(rangeFmt, "100", "250"), 100.0, 250.0),
-                Triple(stringResource(rangeFmt, "250", "500"), 250.0, 500.0),
-                Triple(stringResource(rangeFmt, "500", "1000"), 500.0, 1000.0),
-                Triple(stringResource(minFmt, "1000"), 1000.0, null)
+                Triple(stringResource(maxFmt, "100"), null, ELEV_METRIC_1),
+                Triple(stringResource(rangeFmt, "100", "250"), ELEV_METRIC_1, ELEV_METRIC_2),
+                Triple(stringResource(rangeFmt, "250", "500"), ELEV_METRIC_2, ELEV_METRIC_3),
+                Triple(stringResource(rangeFmt, "500", "1000"), ELEV_METRIC_3, ELEV_METRIC_4),
+                Triple(stringResource(minFmt, "1000"), ELEV_METRIC_4, null)
             )
         }
     }
@@ -263,15 +288,27 @@ object FilterFormattingUtils {
         val maxFormatted = maxMeters?.let { formatDistanceValue(it, multiplier, locale).ifEmpty { null } }
         return when {
             minFormatted != null && maxFormatted != null -> {
-                val resId = if (isImperial) R.string.filter_distance_interval_format_mi else R.string.filter_distance_interval_format
+                val resId = if (isImperial) {
+                    R.string.filter_distance_interval_format_mi
+                } else {
+                    R.string.filter_distance_interval_format
+                }
                 stringResource(resId, minFormatted, maxFormatted)
             }
             minFormatted != null -> {
-                val resId = if (isImperial) R.string.filter_min_distance_format_mi else R.string.filter_min_distance_format
+                val resId = if (isImperial) {
+                    R.string.filter_min_distance_format_mi
+                } else {
+                    R.string.filter_min_distance_format
+                }
                 stringResource(resId, minFormatted)
             }
             maxFormatted != null -> {
-                val resId = if (isImperial) R.string.filter_max_distance_format_mi else R.string.filter_max_distance_format
+                val resId = if (isImperial) {
+                    R.string.filter_max_distance_format_mi
+                } else {
+                    R.string.filter_max_distance_format
+                }
                 stringResource(resId, maxFormatted)
             }
             else -> ""
@@ -292,15 +329,27 @@ object FilterFormattingUtils {
         val maxFormatted = maxMeters?.let { formatElevationValue(it, multiplier).ifEmpty { null } }
         return when {
             minFormatted != null && maxFormatted != null -> {
-                val resId = if (isImperial) R.string.filter_elevation_interval_format_ft else R.string.filter_elevation_interval_format
+                val resId = if (isImperial) {
+                    R.string.filter_elevation_interval_format_ft
+                } else {
+                    R.string.filter_elevation_interval_format
+                }
                 stringResource(resId, minFormatted, maxFormatted)
             }
             minFormatted != null -> {
-                val resId = if (isImperial) R.string.filter_min_elevation_format_ft else R.string.filter_min_elevation_format
+                val resId = if (isImperial) {
+                    R.string.filter_min_elevation_format_ft
+                } else {
+                    R.string.filter_min_elevation_format
+                }
                 stringResource(resId, minFormatted)
             }
             maxFormatted != null -> {
-                val resId = if (isImperial) R.string.filter_max_elevation_format_ft else R.string.filter_max_elevation_format
+                val resId = if (isImperial) {
+                    R.string.filter_max_elevation_format_ft
+                } else {
+                    R.string.filter_max_elevation_format
+                }
                 stringResource(resId, maxFormatted)
             }
             else -> ""
@@ -347,3 +396,4 @@ object FilterFormattingUtils {
         }
     }
 }
+

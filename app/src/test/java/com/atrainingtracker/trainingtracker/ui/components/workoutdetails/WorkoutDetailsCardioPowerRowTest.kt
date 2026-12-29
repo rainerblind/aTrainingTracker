@@ -26,6 +26,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.roundToInt
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying CardioPowerDynamicsRow layout compliance, visibility gating, and formatting (REQ-REV-010 / TST-REV-011.2, TST-REV-011.4).
@@ -57,6 +58,7 @@ class WorkoutDetailsCardioPowerRowTest {
     }
 
     @Test
+    @Tst("TST-REV-011.2", "TST-REV-011.4")
     fun testVisibilityGatingWhenEnabledAndDataPresent() {
         val record = CardioPowerDynamicsRecord(
             workoutId = 1L,
@@ -78,6 +80,7 @@ class WorkoutDetailsCardioPowerRowTest {
     }
 
     @Test
+    @Tst("TST-REV-011.2", "TST-REV-011.4")
     fun testVisibilitySuppressionWhenMasterToggleDisabled() {
         val record = CardioPowerDynamicsRecord(
             workoutId = 1L,
@@ -99,6 +102,7 @@ class WorkoutDetailsCardioPowerRowTest {
     }
 
     @Test
+    @Tst("TST-REV-011.2", "TST-REV-011.4")
     fun testVisibilitySuppressionWhenCardToggleDisabled() {
         val record = CardioPowerDynamicsRecord(
             workoutId = 1L,
@@ -120,6 +124,7 @@ class WorkoutDetailsCardioPowerRowTest {
     }
 
     @Test
+    @Tst("TST-REV-011.2", "TST-REV-011.4")
     fun testVisibilitySuppressionWhenRecordNull() {
         val data = createDetailsData(cardioPowerDynamics = null)
 
@@ -133,6 +138,7 @@ class WorkoutDetailsCardioPowerRowTest {
     }
 
     @Test
+    @Tst("TST-REV-011.2", "TST-REV-011.4")
     fun testMetricsFormattingCalculations() {
         val record = CardioPowerDynamicsRecord(
             workoutId = 1L,
@@ -164,6 +170,7 @@ class WorkoutDetailsCardioPowerRowTest {
     }
 
     @Test
+    @Tst("TST-REV-011.2", "TST-REV-011.4")
     fun testFullWorkoutDetailsCardGatingImmuneToSummaryToggle() {
         val record = CardioPowerDynamicsRecord(
             workoutId = 1L,
@@ -188,6 +195,7 @@ class WorkoutDetailsCardioPowerRowTest {
     }
 
     @Test
+    @Tst("TST-REV-011.2", "TST-REV-011.4")
     fun testWorkoutDetailsGatingDecoupledWhenInvokedFromTabbedContent() {
         val record = CardioPowerDynamicsRecord(
             workoutId = 1L,
