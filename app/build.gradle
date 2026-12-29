@@ -82,11 +82,11 @@ android {
         minSdkVersion 26 // Android 8
         targetSdkVersion 37
         multiDexEnabled = true
-        versionName = "5.0.0"
+        versionName = "5.0.1-dev"
         if (betaVersionNameProp) {
             versionName = betaVersionNameProp
         }
-        versionCode = 277
+        versionCode = 278
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders = [MAPS_API_KEY: "AIzaSyPlaceholderMapsApiKeyForBuildTestingOnly00"]
     }
