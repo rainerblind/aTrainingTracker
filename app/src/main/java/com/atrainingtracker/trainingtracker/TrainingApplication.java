@@ -1576,16 +1576,46 @@ public class TrainingApplication extends Application {
         }
     }
 
+    private static final String SP_MIGRATION_WORKOUT_CLUSTERS = "migration_workout_clusters_v2";
+
     private void runWorkoutClusterMigration() {
-        final String SP_MIGRATION_WORKOUT_CLUSTERS = "migration_workout_clusters_v2";
-        if (!cSharedPreferences.getBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, false)) {
-            new Thread(() -> {
-                if (DEBUG) Log.i(TAG, "Starting Workout Cluster History Migration...");
-                WorkoutClusterEngine.getInstance(this)
-                        .migrateHistory(this);
-                cSharedPreferences.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
-                if (DEBUG) Log.i(TAG, "Workout Cluster History Migration Finished.");
-            }).start();
+        final SharedPreferences prefs = cSharedPreferences;
+        if (prefs == null || prefs.getBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, false)) {
+            return;
+        }
+        if (!getDatabasePath(WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper.DB_NAME).exists()
+                && !getDatabasePath(com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager.RoutesDbHelper.DB_NAME).exists()) {
+            prefs.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
+            return;
+        }
+        new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            executeWorkoutClusterMigrationIfPending();
+        }, "WorkoutClusterMigration").start();
+    }
+
+    /** Executes one-time resumable workout cluster history migration when pending (`REQ-STB-062.3`). */
+    @VisibleForTesting
+    protected boolean executeWorkoutClusterMigrationIfPending() {
+        final SharedPreferences prefs = cSharedPreferences;
+        if (prefs == null || prefs.getBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, false)) {
+            return false;
+        }
+        try {
+            WorkoutClusterEngine engine = WorkoutClusterEngine.getInstance(this);
+            if (!engine.hasPendingHistoryMigration(this)) {
+                prefs.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
+                if (DEBUG) Log.i(TAG, "Workout Cluster History Migration skipped (already migrated).");
+                return false;
+            }
+            if (DEBUG) Log.i(TAG, "Starting Workout Cluster History Migration...");
+            engine.migrateHistory(this);
+            prefs.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
+            if (DEBUG) Log.i(TAG, "Workout Cluster History Migration Finished.");
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "Workout Cluster History Migration failed; will resume on next launch.", e);
+            return false;
         }
     }
 

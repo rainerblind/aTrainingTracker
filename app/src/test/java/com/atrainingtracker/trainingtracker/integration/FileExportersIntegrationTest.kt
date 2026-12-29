@@ -84,14 +84,17 @@ class FileExportersIntegrationTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        WorkoutRepository.resetForTesting(null)
+        ExportStatusDatabaseManager.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        LapsDatabaseManager.resetForTesting(null)
         cleanupAll()
 
         TrainingApplication.setAppContextForTesting(context)
         TrainingApplication.setSharedPreferencesForTesting(
             PreferenceManager.getDefaultSharedPreferences(context)
         )
-        WorkoutRepository.resetForTesting(null)
-        ExportStatusDatabaseManager.resetForTesting(null)
 
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
@@ -109,7 +112,9 @@ class FileExportersIntegrationTest {
     fun tearDown() {
         WorkoutRepository.resetForTesting(null)
         ExportStatusDatabaseManager.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         WorkoutSamplesDatabaseManager.resetForTesting(null)
+        LapsDatabaseManager.resetForTesting(null)
         TrainingApplication.setAppContextForTesting(null)
         TrainingApplication.setSharedPreferencesForTesting(null)
         unmockkAll()

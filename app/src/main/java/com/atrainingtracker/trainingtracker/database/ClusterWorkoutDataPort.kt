@@ -121,6 +121,12 @@ data class WorkoutClusterExtremaPositions(
  */
 interface BatchedClusterWorkoutDataPort : ClusterWorkoutDataPort {
     fun getClusterExtremaPositionsForWorkouts(workoutIds: Collection<Long>): Map<Long, WorkoutClusterExtremaPositions>
+
+    /**
+     * Resolves persisted `clusterId` values for [workoutIds] in chunked `IN` queries (`<= 500` args),
+     * mapping `NULL` columns to `-1L` (`REQ-STB-062.2`).
+     */
+    fun getWorkoutClusterIds(workoutIds: Collection<Long>): Map<Long, Long>
 }
 
 /**
@@ -259,6 +265,36 @@ class SummariesManagerClusterWorkoutDataPort(
 
     override fun getWorkoutClusterId(workoutId: Long): Long =
         summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID) ?: -1L
+
+    override fun getWorkoutClusterIds(workoutIds: Collection<Long>): Map<Long, Long> {
+        if (workoutIds.isEmpty()) return emptyMap()
+        val result = HashMap<Long, Long>(workoutIds.size)
+        val db = summariesManager.database
+        val idCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID
+        val clusterCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID
+        val projection = arrayOf(idCol, clusterCol)
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(workoutIds)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            db.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                projection, "$idCol IN ($placeholders)", chunkArgs, null, null, null
+            ).use { cursor -> collectWorkoutClusterIdRows(cursor, idCol, clusterCol, result) }
+        }
+        return result
+    }
+
+    private fun collectWorkoutClusterIdRows(
+        cursor: android.database.Cursor,
+        idCol: String,
+        clusterCol: String,
+        result: MutableMap<Long, Long>
+    ) {
+        val idIdx = cursor.getColumnIndexOrThrow(idCol)
+        val clusterIdx = cursor.getColumnIndexOrThrow(clusterCol)
+        while (cursor.moveToNext()) {
+            result[cursor.getLong(idIdx)] = if (cursor.isNull(clusterIdx)) -1L else cursor.getLong(clusterIdx)
+        }
+    }
 
     override fun getWorkoutName(workoutId: Long): String? =
         summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME)

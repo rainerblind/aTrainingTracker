@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.156  
+**Version**: 1.0.158  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 73
+**Total Requirements**: 74
 **Total Requirements**: 52
 
 ---
@@ -827,6 +827,33 @@
   • *Given* a `CancellationException` or JVM `Error` thrown inside `WorkoutPhotoManager.importStravaPhotos` or any targeted `database/` helper, or a failing SQLite insert/zero-lap call to `LapsDatabaseManager.saveLap`, *When* executed, *Then* `CancellationException` and `Error` propagate uncaught and `LapsDatabaseManager.saveLap` returns `false` on failure/rejection and `true` on committed insert.
   • *Given* `WorkoutSummariesDatabaseManager` and `WorkoutSamplesDatabaseManager`, *When* inspected or executed, *Then* `sanitizeCorruptedAltitudeWorkouts` and `vacuumIfFragmented` no longer exist, `createNewTable` rolls back its `DROP` atomically if `CREATE` fails (preserving pre-existing table & invalidating `WorkoutSamplesColumnCache`), `getTableName` preserves `MAX_TABLE_NAME_LENGTH = 64`, `getCursorForAllWorkouts()` projects explicit `WORKOUT_LIST_COLUMNS` without `GC_DATA`/`B_SPORT`/`LAPS`/`EXTREMA_VALUES_CALCULATED`, and `getCursorForAllWorkoutsAsc()` projects strictly `CLUSTER_CANDIDATE_COLUMNS` (10 columns, omitting `ALTITUDE_STREAM`/`DISTANCE_STREAM`).
 - **Invariants**: `0` `DB_VERSION` bumps; `WorkoutSummariesDatabaseManager.java <= 3,148` LoC; `WorkoutSamplesDatabaseManager.java <= 1,500` LoC; `TrackingViewsDatabaseManager.java <= 2,631` LoC; all other modified files `<= 1,500` LoC; `0` semicolon-packed lines (`ATT-10656`); `0` `strings*.xml` edits; `detekt-baseline.xml` untouched.
+
+---
+
+### REQ-STB-062: Non-Monolithic Short-Batch Cluster History Migration, Incremental Resumability & Startup Short-Circuit Guard (`ATT-11015`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-062`
+- **System Requirement(s)**: Derived (SW-only: `SYSREQ-TRK-005`, `SYSREQ-TRK-013`) — Eliminates multi-minute SQLite write-connection starvation and startup migration restart loops in `WorkoutClusterEngine` / `TrainingApplication` without altering external sensors, RF protocols, HALs, permissions, foreground services, DB schema versions, or UI strings.
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `WorkoutClusterEngine.kt`, `WorkoutClusterHistoryMigrator.kt`, `WorkoutClusterMigrationSeedLoader.kt`, `ClusterWorkoutDataPort.kt`, `TrainingApplication.java`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Physical Pixel 10 `SYS-VRF-008` field testing (`ATT-8434`, `V5.0.0` `vc=276`, `1.2 GB` DB, ~1,000+ workouts) revealed that `WorkoutClusterEngine.migrateHistoryInternal()` held `clusterLock` and one monolithic nested `WorkoutSummaries -> Routes -> RouteClusters` SQLite transaction across the entire `O(N*C)` polyline-decoding and clustering loop (`120+ s`), starving `SQLiteConnectionPool` (`loadAllWorkouts`, `KnownLocationsDB-Thread`, `CyclingPowerMetrics-1Hz`) so the Workouts screen appeared empty until Android froze and `SIGKILL`ed the process before `migration_workout_clusters_v2 = true` persisted—triggering an infinite startup loop on every launch for Play Store V4.x $\rightarrow$ V5.0.0 upgraders.
+- **Description**:
+  1. *Non-Monolithic Short-Batch Migration & Lock-Free Scoring (`REQ-STB-062.1`)*: `WorkoutClusterEngine` (delegating to `WorkoutClusterHistoryMigrator`) SHALL execute history candidate scans, extrema preloads, polyline decoding (`PolyUtil.decode`), and cluster similarity scoring (`suggestCluster`) strictly outside `clusterLock` and outside SQLite write transactions, committing persistence strictly in short bounded chunk transactions (`MIGRATION_BATCH_SIZE = 15`) obeying canonical non-inverting order (`migrationLock -> clusterLock -> WorkoutSummaries.db -> Routes.db -> RouteClusters.db`) with `Thread.yield()` between chunks, strictly post-commit `ensureStartingLocationAnchor` (`REQ-STB-048.2.2`), `insertCluster > 0L` guards (`REQ-STB-048.4.1`), and pre-commit in-memory planning for `recalculateHistory` (`clearExistingClusters == true`) so Phase 1/2 crashes never wipe existing `RouteClusters.db` rows.
+  2. *Incremental Resumability & Skip-Already-Clustered Fast Path (`REQ-STB-062.2`)*: When `clearExistingClusters == false` (`migrateHistory`), `WorkoutClusterEngine` / `WorkoutClusterHistoryMigrator` SHALL load existing cluster IDs from `RouteClusters.db` and skip routes and workouts that already carry a valid persisted `clusterId > 0L` present in `RouteClusters.db` (using chunked `BatchedClusterWorkoutDataPort.getWorkoutClusterIds` without modifying `CLUSTER_CANDIDATE_COLUMNS` or `WorkoutSummariesDatabaseManager.java`) so OS-interrupted migrations resume cleanly from the first remaining unclustered eligible workout and restored already-migrated DBs finish without re-decoding or mutating clustered rows.
+  3. *Idempotent Startup Short-Circuit Guard (`REQ-STB-062.3`)*: `TrainingApplication.runWorkoutClusterMigration()` SHALL run on a named background thread (`"WorkoutClusterMigration"`), guard `cSharedPreferences != null`, query read-only `WorkoutClusterEngine.hasPendingHistoryMigration(context)` (treating already-clustered rows and ineligible indoor/short `<= 100 m` workouts as non-pending) to persist `migration_workout_clusters_v2 = true` immediately when zero unclustered eligible routes or workouts exist, and persist `migration_workout_clusters_v2 = true` strictly on clean completion while catching and logging exceptions without crashing or falsely marking migration complete.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  - *Original Requirement ID & Target*: Net-new `REQ-STB-062` (`.1`–`.3`), extending `[Verified]` `REQ-STB-048` (`ATT-10135`: `.2.2`, `.4.1`), `REQ-DAT-034.3`/`.4` (`ATT-371`/`ATT-392`), and `REQ-STB-061.3` (`ATT-10978`).
+  - *Historical Origin & Commit Trace*: `ATT-371`/`ATT-392` wrapped history migration in a single transaction for write throughput; `ATT-10135` (`REQ-STB-048`) enforced canonical `clusterLock -> WorkoutSummaries -> Routes -> RouteClusters` order, `insertCluster > 0L` guards, `recalculateHistory` rollback safety, and deferred start anchors.
+  - *Root Reason for Existing Formulation*: Prevent cross-DB deadlocks, prevent partial cluster wipes on `recalculateHistory` crash, and keep Geocoder RPCs outside locks/transactions.
+  - *Preservation of Core Invariants*: Canonical lock/tx order preserved; post-commit start anchors preserved (`TST-STB-048.2`); `recalculateHistory` crash safety preserved (`TST-STB-048.4`); `10`-column `CLUSTER_CANDIDATE_COLUMNS` untouched (`TST-STB-061.3`); `0` `DB_VERSION` bumps; `0` UI/string changes; direct cherry-pick compatibility onto `release/V5.0.0__276`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `>= 25` unclustered GPS workouts in real SQLite, *When* `migrateHistory(context)` executes, *Then* `WorkoutSummaries` write transactions commit in bounded chunks (`> 1` short transactions), polyline decoding and `suggestCluster()` execute strictly outside `clusterLock` and outside write transactions, concurrent reads succeed without starving, start anchors execute post-commit, and `recalculateHistory` preserves existing clusters if Phase 1/2 throws.
+  • *Given* a partially or fully migrated DB (including indoor/short workouts and an orphaned `clusterId` absent from `RouteClusters.db`), *When* `migrateHistory(context)` runs with `clearExistingClusters == false`, *Then* validly clustered routes/workouts are skipped with `0` polyline decodes or writes, remaining unclustered/orphaned eligible workouts are clustered cleanly, and re-running after interruption creates zero duplicate clusters.
+  • *Given* `migration_workout_clusters_v2 == false` in `TrainingApplication`, *When* `executeWorkoutClusterMigrationIfPending()` runs, *Then* an already-migrated DB (including indoor workouts) sets `migration_workout_clusters_v2 = true` immediately without running `migrateHistory`, a pending DB runs `migrateHistory` and sets the flag on clean completion, a thrown exception is caught/logged leaving the flag `false`, and `cSharedPreferences == null` returns safely.
+- **Invariants**: `0` `DB_VERSION` bumps; `WorkoutClusterEngine.kt <= 1,500` LoC; `WorkoutClusterHistoryMigrator.kt <= 350` LoC (`0` `.ui.*` imports); `WorkoutClusterMigrationSeedLoader.kt <= 1,500` LoC (`0` `.ui.*` imports); `ClusterWorkoutDataPort.kt <= 480` LoC; `WorkoutSummariesDatabaseManager.java` untouched; `0` semicolon-packed lines (`ATT-10656`); `0` `strings*.xml` edits; `detekt-baseline.xml` untouched.
 
 ---
 
@@ -2159,3 +2186,5 @@
 | `1.0.104` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Gate 3 (`ATT-10809`) Rev 1 hardening of `[Planned]` `REQ-STB-055`: chained `ActivityResult -> onResume -> onStop` suppression preservation (`ExternalNavState`), strictly off-Main `ActivityManager.appTasks` Binder IPC, and Layer 2 coverage across `PermissionOnboardingSheet.kt`, `DevicesTabbedScreen.kt`, and `ProcessExitReasonHelper.kt`. |
 | `1.0.105` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Promoted `REQ-STB-055` (`.1`, `.2`, `.3`, `.4.1`, `.4.2`) to `[Verified]` after Gate 3 (`ATT-10809`) PASS, Tier-1 targeted & behavioral Compose verification (`103/103` PASS across 10 suites, `@Tst("TST-STB-055.1"`–`.4")`), `:app:detekt` `0` unbaselined issues, all `11/11` Gate 3 LoC budgets met, and `tools/auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10635/`). |
 | `1.0.111` | 2026-12-24 | Lane 3 Author (`ATT-10840`, `--as agent1`) | `ATT-10840` | Added and verified `REQ-PRO-173` (`REQ-PRO-173.1`, `[Verified]`) for native `play` flavor release APK/AAB globs and fail-fast existence checks in `.github/workflows/android-release.yml`. |
+| `1.0.157` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Added `[Planned]` `REQ-STB-062` (`.1`–`.3`) for non-monolithic short-batch `WorkoutClusterEngine` history migration (`WorkoutClusterHistoryMigrator.kt`), lock/tx-free polyline decoding & scoring, incremental resumability (`clearExistingClusters == false`), and idempotent `TrainingApplication.runWorkoutClusterMigration()` startup short-circuit guard. |
+| `1.0.158` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Promoted `REQ-STB-062` (`.1`–`.3`, adding `WorkoutClusterMigrationSeedLoader.kt` `151` LoC alongside `WorkoutClusterHistoryMigrator.kt` `300/350` LoC and `WorkoutClusterEngine.kt` `1,494/1,500` LoC) to `[Verified]` after `210/210 PASS` across `32` targeted JVM/Robolectric/contract suites (`@Tst("TST-STB-062.1"`–`.3")`), `:app:detekt` `0` unbaselined issues, and `docs/engineering/test_evidence/tickets/ATT-11015/`. |

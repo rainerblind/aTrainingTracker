@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.282  
+**Version**: 1.0.284  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 190
+**Total Tests**: 191
 **Total Tests**: 169
 
 ---
@@ -2862,6 +2862,27 @@
 
 ---
 
+### TST-STB-062: **Non-Monolithic Short-Batch Cluster History Migration, Resumability & Startup Short-Circuit Suite (`ATT-11015`)** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-062` (`REQ-STB-062.1`–`REQ-STB-062.3`)
+- **Component**: `WorkoutClusterEngine.kt`, `WorkoutClusterHistoryMigrator.kt`, `WorkoutClusterMigrationSeedLoader.kt`, `ClusterWorkoutDataPort.kt`, `TrainingApplication.java`
+- **Jira**: `ATT-11015`
+- **Test Description**:
+  1. *Non-Monolithic Bounded Chunk Commits, Lock/Tx-Free Decode/Scoring & Crash-Safe Recalculation (`TST-STB-062.1`, `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`, `DatabaseResourceLockAndAtomicityTest.kt`, `WorkoutClusterEngineTest.kt`)*:
+     • Seed `32` unclustered GPS workouts (`> 2 * MIGRATION_BATCH_SIZE`) in real Robolectric SQLite behind an instrumented `ClusterWorkoutDataPort` recording `runInTransaction` counts and asserting `!Thread.holdsLock(clusterLock)` and `!summariesDb.inTransaction()` during `getWorkoutPolyline`, `getExtremaPosition`, `getClusterExtremaPositionsForWorkouts`, and `onPhase2Progress`.
+     • Execute `migrateHistory(context)` and assert `>= 3` bounded short `WorkoutSummaries` transactions commit (never 1 monolithic transaction), all 32 workouts receive valid clusters, concurrent `WorkoutSummaries.db` reads succeed between batches, `ensureStartingLocationAnchor` runs strictly post-commit (`TST-STB-048.2`), and `recalculateHistory(context, failingListener)` preserves pre-existing `RouteClusters` on Phase 1/2 exception (`TST-STB-048.4`). Tag `@Tst("TST-STB-062.1")`.
+  2. *Incremental Resumability, Already-Migrated Fast Skip & Orphan Healing (`TST-STB-062.2`, `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`)*:
+     • Simulate an interrupted migration by seeding 20 GPS workouts where workouts 1–10 already carry valid `clusterId > 0L` present in `RouteClusters.db` and workouts 11–20 carry `clusterId = -1L`; run `migrateHistory(context)` (`clearExistingClusters = false`) asserting 0 polyline decodes and 0 updates for workouts 1–10 while workouts 11–20 cluster cleanly without duplicating clusters.
+     • Seed a 100% migrated DB alongside indoor workouts (missing GPS endpoints) and a short (`50 m`) workout; execute `migrateHistory(context)` and assert `0` write transactions and unchanged clusters.
+     • Seed a workout carrying an orphaned `clusterId = 9999L` absent from `RouteClusters.db`; verify `migrateHistory(context)` re-clusters and heals its `clusterId` to a valid row. Tag `@Tst("TST-STB-062.2")`.
+  3. *Startup Short-Circuit Guard, Pref Persistence & Null/Exception Safety (`TST-STB-062.3`, `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`, `TrainingApplicationTrackingTest.kt`)*:
+     • Assert `WorkoutClusterEngine.hasPendingHistoryMigration(context)` returns `false` on empty DB and already-migrated DB (including indoor/short workouts), and `true` when any unclustered eligible GPS workout or valid route exists.
+     • Invoke `TrainingApplication.executeWorkoutClusterMigrationIfPending()` with `migration_workout_clusters_v2 = false` across four cases: (a) already-migrated DB short-circuits and sets pref `true` without calling `migrateHistory`, (b) pending DB runs `migrateHistory` and sets pref `true` on clean completion, (c) exception thrown during `migrateHistory` is caught/logged leaving pref `false` for retry on next launch, and (d) `cSharedPreferences == null` returns safely without NPE. Tag `@Tst("TST-STB-062.3")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3838,3 +3859,5 @@
 | `1.0.280` | 2026-12-28 | Lane 1 Author (`ATT-10977`, `--as agent1`) | `ATT-10977` | Promoted `TST-STB-060` (`TST-STB-060.1`–`.4`, symmetric with `REQ-STB-060` `v1.0.154`, `@Tst`-linked in `DatabaseMigrationWalAndConcurrencyHardeningTest.kt`) to `[Verified]` after `204/204 PASS` across `20` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `0` new PMD violations on touched Java files, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10977/`. |
 | `1.0.281` | 2026-12-28 | Lane 1 Author (`ATT-10978`, `--as agent1`) | `ATT-10978` | Added `[Planned]` `TST-STB-061` (`TST-STB-061.1`–`.3`, symmetric with `REQ-STB-061` `v1.0.155`) covering application-context normalization across `database/` helpers & fail-fast `WorkoutClusterRepository.getInstance(context, scope)`, `CancellationException`/`Error` propagation & `boolean` `LapsDatabaseManager.saveLap`, removal of `@Deprecated sanitizeCorruptedAltitudeWorkouts` & dead `vacuumIfFragmented`, transactional `createNewTable` (`MAX_TABLE_NAME_LENGTH = 64`), and explicit column projections in `getCursorForAllWorkouts*`. |
 | `1.0.282` | 2026-12-28 | Lane 1 Author (`ATT-10978`, `--as agent1`) | `ATT-10978` | Promoted `TST-STB-061` (`TST-STB-061.1`–`.3`, symmetric with `REQ-STB-061` `v1.0.156`, `@Tst`-linked in `DatabaseContextExceptionAndHygieneHardeningTest.kt`, corrected `WORKOUT_LIST_COLUMNS` count `35 -> 41`) to `[Verified]` after `220/220 PASS` across `25` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `check_static_analysis_baselines.py --require-pmd` PASS, Python safety linters PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10978/`. |
+| `1.0.283` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Added `[Planned]` `TST-STB-062` (`TST-STB-062.1`–`.3`, symmetric with `REQ-STB-062` `v1.0.157`) verifying non-monolithic short-batch cluster history commits, lock/tx-free polyline decode & scoring, crash-safe `recalculateHistory`, incremental resumability / orphan healing (`clearExistingClusters == false`), and `TrainingApplication` startup short-circuit / exception / null-prefs safety. |
+| `1.0.284` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Promoted `TST-STB-062` (`TST-STB-062.1`–`.3`, symmetric with `REQ-STB-062` `v1.0.158`, `@Tst`-linked in `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`) to `[Verified]` after `210/210 PASS` across `32` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11015/`. |

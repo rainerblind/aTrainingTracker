@@ -26,7 +26,6 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 
@@ -57,6 +56,7 @@ class WorkoutClusterEngine private constructor(context: Context) {
         fun deleteAllClusters() { clusterRepo.deleteAllClustersSync(); previewStationCache.invalidateAll() }
         fun isNameTaken(name: String, excludeId: Long = -1): Boolean = clusterRepo.isNameTaken(name, excludeId)
     }
+    internal val migrationLock = Any()
     internal val clusterLock = Any()
     private val recentTargetAssignments = LinkedHashMap<Long, Long>(RECENT_ASSIGNMENTS_CAPACITY, 0.75f, true)
 
@@ -642,180 +642,54 @@ class WorkoutClusterEngine private constructor(context: Context) {
     }
 
     /**
-     * O(1) Hierarchical sync pass for history (ATT-371/392, REQ-STB-048.2/REQ-STB-048.4).
+     * Read-only check returning `true` iff at least one valid route (`path.size >= 2`) or eligible
+     * GPS workout (`distance > 100 m` with `START`/`END`/`APEX` extrema) lacks a valid cluster ID
+     * present in `RouteClusters.db` (`REQ-STB-062.3`).
+     */
+    fun hasPendingHistoryMigration(context: Context): Boolean =
+        WorkoutClusterHistoryMigrator.hasPendingHistoryMigration(context, this)
+
+    /**
+     * Non-monolithic, resumable chunked sync pass for cluster history (`REQ-STB-062.1`–`.2`, `REQ-STB-048.2`).
      */
     @JvmOverloads
     fun migrateHistory(context: Context, listener: ClusterMigrationListener? = null) {
         migrateHistoryInternal(context, listener, clearExistingClusters = false)
     }
 
-    private fun migrateHistoryInternal(
+    internal fun migrateHistoryInternal(
         context: Context,
         listener: ClusterMigrationListener?,
-        clearExistingClusters: Boolean
+        clearExistingClusters: Boolean,
+        batchSize: Int = WorkoutClusterHistoryMigrator.MIGRATION_BATCH_SIZE
     ) {
-        val deferredStartAnchors = LinkedHashSet<LatLng>()
-        synchronized(clusterLock) {
-            val routesRepo = RoutesRepository.getInstance(context)
-            val routes = routesRepo.getAllRoutesFromDb()
-            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
-
-            // Canonical tx order: clusterLock -> WorkoutSummaries -> Routes -> RouteClusters (REQ-STB-048.4)
-            workoutRepo.runInTransaction {
-                routesRepo.runInTransaction {
-                    clusterRepo.runInTransaction {
-                        if (clearExistingClusters) {
-                            dbManager.deleteAllClusters()
-                        }
-                        routes.forEachIndexed { index, routeWithPath ->
-                            listener?.onPhase1Progress(index + 1, routes.size)
-                            val clusterId = learnFromRouteInternal(routeWithPath, deferredStartAnchors)
-                            if (clusterId > 0L) {
-                                routesRepo.updateRouteSummarySync(routeWithPath.summary.copy(clusterId = clusterId))
-                            }
-                        }
-                        if (routes.isEmpty()) {
-                            listener?.onPhase1Progress(0, 0)
-                        }
-
-                        val localClusters = dbManager.getAllClusters().toMutableList()
-                        workoutRepo.forEachWorkoutAscWithProgress { candidate, count, total ->
-                            if (count % 5 == 0 || count == total) {
-                                listener?.onPhase2Progress(count, total)
-                            }
-                            migrateSingleWorkoutCandidate(
-                                context, workoutRepo, localClusters, deferredStartAnchors, candidate
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        // Defer KnownLocations + Geocoder seeding strictly after locks & DB tx commit (REQ-STB-048.2).
-        for (start in deferredStartAnchors) {
-            ensureStartingLocationAnchor(start)
-        }
+        WorkoutClusterHistoryMigrator.migrateHistory(context, this, listener, clearExistingClusters, batchSize)
     }
 
-    private data class MigrationWorkoutContext(
-        val candidate: ClusterWorkoutCandidateDto,
-        val start: LatLng,
-        val end: LatLng,
-        val apex: LatLng,
-        val bounds: WorkoutBoundsDto,
-        val minAltPos: LatLng?,
-        val maxAltPos: LatLng?,
-        val minAltVal: Double?,
-        val maxAltVal: Double?,
-        val polyline: List<LatLng>?,
-        val isDefault: Boolean,
-        val normalizedName: String?
-    )
+    internal fun getAllClustersSync(): List<WorkoutCluster> = dbManager.getAllClusters()
+    internal fun insertClusterSync(cluster: WorkoutCluster): Long = dbManager.insertCluster(cluster)
+    internal fun updateClusterSync(cluster: WorkoutCluster) = dbManager.updateCluster(cluster)
+    internal fun deleteAllClustersSync() = dbManager.deleteAllClusters()
+    internal fun <T> runClusterTransaction(block: () -> T): T = clusterRepo.runInTransaction(block)
+    internal fun getWorkoutExtremaValueSync(
+        workoutId: Long,
+        sensorType: SensorType,
+        extremaType: ExtremaType
+    ): Double? = clusterRepo.getWorkoutExtremaValue(workoutId, sensorType, extremaType)
 
-    private fun migrateSingleWorkoutCandidate(
+    internal fun assignClusterForMigration(
         context: Context,
-        workoutRepo: ClusterWorkoutDataPort,
-        localClusters: MutableList<WorkoutCluster>,
-        deferredStartAnchors: MutableSet<LatLng>,
-        candidate: ClusterWorkoutCandidateDto
+        workoutId: Long,
+        clusterId: Long,
+        ignorePreviousCluster: Boolean = false
     ) {
-        val workoutId = candidate.workoutId
-        val start = workoutRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START)
-        val end = workoutRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END)
-        val apex = workoutRepo.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
-        val hasEndpoints = start != null && end != null && apex != null
-        if (!hasEndpoints || candidate.distance <= 100.0) return
-
-        val minAltPos = workoutRepo.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
-        val maxAltPos = workoutRepo.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
-        val hasAltPair = minAltPos != null && maxAltPos != null
-        val minAltVal = if (hasAltPair) {
-            clusterRepo.getWorkoutExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
-        } else null
-        val maxAltVal = if (hasAltPair) {
-            clusterRepo.getWorkoutExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
-        } else null
-
-        val isDefault = candidate.workoutName.isNullOrEmpty() || candidate.workoutName == candidate.fileBaseName
-        val normalizedName = if (!isDefault) stripHitCount(candidate.workoutName) else null
-        val sportType = SportTypesRepository.getInstance(context).getBSportType(candidate.sportId)
-        val polyline = StreamSummaryCalculator.decodePolylineOrNull(workoutRepo.getWorkoutPolyline(workoutId))
-        val match = suggestCluster(
-            start, end, apex, candidate.distance, normalizedName, sportType,
-            minAltPos, maxAltPos, localClusters, workoutPolyline = polyline,
-            minAltValue = minAltVal, maxAltValue = maxAltVal
+        assignClusterToWorkoutInternal(
+            context = context,
+            workoutId = workoutId,
+            clusterId = clusterId,
+            skipTargetRecompute = true,
+            ignorePreviousCluster = ignorePreviousCluster
         )
-        val ctx = MigrationWorkoutContext(
-            candidate, start, end, apex, workoutRepo.getWorkoutRouteBounds(workoutId),
-            minAltPos, maxAltPos, minAltVal, maxAltVal, polyline, isDefault, normalizedName
-        )
-        if (match != null) {
-            applyMigrationClusterMatch(context, localClusters, match, ctx)
-        } else {
-            applyMigrationNewCluster(context, localClusters, deferredStartAnchors, ctx)
-        }
-    }
-
-    private fun applyMigrationClusterMatch(
-        context: Context,
-        localClusters: MutableList<WorkoutCluster>,
-        match: WorkoutCluster,
-        ctx: MigrationWorkoutContext
-    ) {
-        val rawName = ctx.normalizedName ?: match.name
-        val finalName = if (match.name == rawName) rawName else findUniqueClusterName(rawName, match.id, localClusters)
-        val finalSport = if (!ctx.isDefault) ctx.candidate.sportId else match.probableSportId
-        val updated = match.withAddedWorkout(
-            start = ctx.start, end = ctx.end, apex = ctx.apex, distance = ctx.candidate.distance,
-            minLat = ctx.bounds.minLat, minLng = ctx.bounds.minLng,
-            maxLat = ctx.bounds.maxLat, maxLng = ctx.bounds.maxLng,
-            minAltPos = ctx.minAltPos, maxAltPos = ctx.maxAltPos
-        ).copy(
-            name = finalName,
-            probableSportId = finalSport,
-            bSportType = SportTypesRepository.getInstance(context).getBSportType(finalSport)
-        )
-        dbManager.updateCluster(updated)
-        assignClusterToWorkoutInternal(context, ctx.candidate.workoutId, updated.id, skipTargetRecompute = true)
-        upsertLocalClusterCache(localClusters, dbManager.getClusterById(updated.id) ?: updated)
-    }
-
-    private fun applyMigrationNewCluster(
-        context: Context,
-        localClusters: MutableList<WorkoutCluster>,
-        deferredStartAnchors: MutableSet<LatLng>,
-        ctx: MigrationWorkoutContext
-    ) {
-        val clusterName = if (!ctx.isDefault) {
-            ctx.normalizedName!!
-        } else {
-            resolveMigrationSeedName(context, ctx.start, ctx.candidate.fileBaseName)
-        }
-        val newId = learnFromWorkoutInternal(
-            ctx.start, ctx.end, ctx.apex, ctx.candidate.distance, clusterName, ctx.candidate.sportId,
-            minLat = ctx.bounds.minLat, minLng = ctx.bounds.minLng,
-            maxLat = ctx.bounds.maxLat, maxLng = ctx.bounds.maxLng,
-            minAltPos = ctx.minAltPos, maxAltPos = ctx.maxAltPos, cachedClusters = localClusters,
-            minAltValue = ctx.minAltVal, maxAltValue = ctx.maxAltVal, workoutPolyline = ctx.polyline,
-            deferredStartAnchors = deferredStartAnchors
-        )
-        if (newId > 0L) {
-            assignClusterToWorkoutInternal(context, ctx.candidate.workoutId, newId, skipTargetRecompute = true)
-            dbManager.getClusterById(newId)?.let { upsertLocalClusterCache(localClusters, it) }
-        }
-    }
-
-    private fun resolveMigrationSeedName(context: Context, start: LatLng, fileBaseName: String?): String {
-        val seedName = try {
-            val startLoc = KnownLocationsRepository.getInstance(context).getMyLocation(start)
-            WorkoutAutoNamingHelper.generateClusterSeedName(context, startLoc)
-        } catch (_: Exception) { null }
-        return seedName ?: context.getString(R.string.cluster_default_name_format, fileBaseName?.take(10) ?: "Workout")
-    }
-
-    private fun upsertLocalClusterCache(localClusters: MutableList<WorkoutCluster>, cluster: WorkoutCluster) {
-        val idx = localClusters.indexOfFirst { it.id == cluster.id }
-        if (idx != -1) localClusters[idx] = cluster else localClusters.add(cluster)
     }
 
     internal fun findUniqueClusterName(
@@ -859,7 +733,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
         forceIdentity: Boolean = false,
         customWorkoutName: String? = null,
         explicitPreviousClusterId: Long? = null,
-        skipTargetRecompute: Boolean = false
+        skipTargetRecompute: Boolean = false,
+        ignorePreviousCluster: Boolean = false
     ) {
         synchronized(clusterLock) {
             if (clusterId <= 0L) {
@@ -867,8 +742,12 @@ class WorkoutClusterEngine private constructor(context: Context) {
                 return
             }
             val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
-            val previousClusterId = explicitPreviousClusterId?.takeIf { it > 0L }
-                ?: workoutRepo.getWorkoutClusterId(workoutId)
+            val previousClusterId = if (ignorePreviousCluster) {
+                -1L
+            } else {
+                explicitPreviousClusterId?.takeIf { it > 0L }
+                    ?: workoutRepo.getWorkoutClusterId(workoutId)
+            }
             val cluster = dbManager.getClusterById(clusterId) ?: return
 
             // 1. Update WorkoutSummaries first so it remains the authoritative single source of truth
