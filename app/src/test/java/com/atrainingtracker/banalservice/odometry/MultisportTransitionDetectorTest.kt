@@ -838,4 +838,25 @@ class MultisportTransitionDetectorTest {
         assertNotNull("Phase 2 RUN -> BIKE with hasActiveBikeExclusiveHardware=true must bypass speed floor at 15 s", ev)
         assertEquals(BSportType.BIKE, ev!!.toSport)
     }
+
+    @Test
+    @Tst("TST-FIL-103.1")
+    fun testNonHardwareBikeWindow_rejectsSingleTeleportJumpWhilePreservingSteadyCycling_tstFil103_1() {
+        // 1. Single +12 m GPS unpin/teleport jump followed by flat 0 m ticks must NOT establish non-hardware BIKE
+        val teleportDet = MultisportTransitionDetector()
+        val dists = doubleArrayOf(0.0, 12.0, 12.0, 12.0, 12.0)
+        for (s in dists.indices) {
+            assertNull(tick(teleportDet, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, distM = dists[s]))
+        }
+        assertEquals("Single teleport jump with flat ticks must stay UNKNOWN", BSportType.UNKNOWN, teleportDet.currentEstablishedSport)
+
+        // 2. Steady non-hardware cycling (>= 2.5 m/s across multiple intervals) still establishes BIKE cleanly
+        val steadyDet = MultisportTransitionDetector()
+        var d = 0.0
+        for (s in 0..4) {
+            if (s > 0) d += 3.0
+            assertNull(tick(steadyDet, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, distM = d))
+        }
+        assertEquals("Steady non-hardware cycling must still establish BIKE", BSportType.BIKE, steadyDet.currentEstablishedSport)
+    }
 }

@@ -125,7 +125,10 @@ class KinematicDistanceIntegrator {
             onStationaryOrPausedNs(armPostPauseHold = true, epochNs = maxEpoch(epochNs, resumeFloorNs))
             return 0.0
         }
-        if (isStationary) { onStationaryOrPausedNs(armPostPauseHold = true, epochNs = epochNs); return 0.0 }
+        if (isStationary) {
+            onStationaryOrPausedNs(armPostPauseHold = false, epochNs = epochNs)
+            return 0.0
+        }
         if (!speedMps.isFinite() || !dtSec.isFinite() || dtSec <= 0.0) return 0.0
         if (pauseFreezeEpochNs != Long.MIN_VALUE && epochNs <= pauseFreezeEpochNs) return 0.0
         if (lastIntegratedEpochNs != Long.MIN_VALUE && epochNs <= lastIntegratedEpochNs) return 0.0
@@ -154,7 +157,10 @@ class KinematicDistanceIntegrator {
             wasPaused = true; onStationaryOrPausedNs(true, maxEpoch(epochNs, resumeFloorNs)); return
         }
         if (wasPaused) { wasPaused = false; onStationaryOrPausedNs(true, maxEpoch(epochNs, resumeFloorNs)) }
-        if (isStationary) { onStationaryOrPausedNs(armPostPauseHold = true, epochNs = epochNs); return }
+        if (isStationary) {
+            onStationaryOrPausedNs(armPostPauseHold = false, epochNs = epochNs)
+            return
+        }
         if (!speedMps.isFinite()) return
         if (pauseFreezeEpochNs != Long.MIN_VALUE && epochNs < pauseFreezeEpochNs) return
         if (lastIntegratedEpochNs == Long.MIN_VALUE) { lastIntegratedEpochNs = epochNs; return }
@@ -181,7 +187,14 @@ class KinematicDistanceIntegrator {
         isStationary: Boolean, suppressReservoir: Boolean, usedDirectedBaseline6B: Boolean,
         allowCatchUp: Boolean, isPaused: Boolean
     ) {
-        if (isStationary || isPaused) { onStationaryOrPaused(armPostPauseHold = true); return }
+        if (isPaused) {
+            onStationaryOrPaused(armPostPauseHold = true)
+            return
+        }
+        if (isStationary) {
+            onStationaryOrPaused(armPostPauseHold = false)
+            return
+        }
         if (!allowCatchUp) return
         if (postPauseCatchUpSkipFixes > 0) { postPauseCatchUpSkipFixes--; return }
         if (suppressReservoir) return

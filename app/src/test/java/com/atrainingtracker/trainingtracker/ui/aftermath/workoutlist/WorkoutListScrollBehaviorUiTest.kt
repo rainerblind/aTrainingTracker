@@ -311,7 +311,7 @@ class WorkoutListScrollBehaviorUiTest {
                 )
             }
         }
-        composeTestRule.waitForIdle()
+        awaitNodeDisplayed("Second Most Recent Ride")
 
         assertEquals(0, allListState.firstVisibleItemIndex)
         composeTestRule.onNodeWithText("Second Most Recent Ride").assertIsDisplayed()
@@ -319,6 +319,7 @@ class WorkoutListScrollBehaviorUiTest {
         // Prepend newly finished workout at index 0 while viewport is at top
         workoutsState.value = listOf(w3, w2, w1)
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed("Brand New Prepended Ride")
 
         assertEquals(
             "Prepending at top under DATE sort must keep allListState at index 0",
@@ -333,8 +334,10 @@ class WorkoutListScrollBehaviorUiTest {
             runBlocking { pagerState.scrollToPage(1) }
         }
         composeTestRule.waitForIdle()
+        awaitVisibleItems(bikeListState)
         assertEquals(0, bikeListState.firstVisibleItemIndex)
         assertEquals(w3.id, bikeListState.layoutInfo.visibleItemsInfo.firstOrNull()?.key)
+        awaitNodeDisplayed("Brand New Prepended Ride")
     }
 
     @Test
@@ -362,7 +365,7 @@ class WorkoutListScrollBehaviorUiTest {
                 }
             }
         }
-        composeTestRule.waitForIdle()
+        awaitNodeDisplayed("Prior Ride #5")
 
         // Simulate user having scrolled down before starting tracking (index > 0)
         repeat(4) {
@@ -374,6 +377,7 @@ class WorkoutListScrollBehaviorUiTest {
         // Tracking finishes -> post-tracking EditWorkoutScreen opens via WorkoutNavigationEvents
         WorkoutNavigationEvents.triggerEdit(newlyFinished.id)
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed(cancelLabel)
         composeTestRule.onNodeWithText(cancelLabel).assertIsDisplayed()
 
         // Repository async reloadWorkoutData prepends the newly finished workout at index 0 while EditWorkoutScreen is open
@@ -383,6 +387,7 @@ class WorkoutListScrollBehaviorUiTest {
         // User closes EditWorkoutScreen -> Workout List must scroll to index 0 showing the newly finished workout
         composeTestRule.onNodeWithText(cancelLabel).performClick()
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed("Newly Finished Evening Ride")
 
         composeTestRule.onNodeWithText("Newly Finished Evening Ride").assertIsDisplayed()
         assertNull(
@@ -421,6 +426,7 @@ class WorkoutListScrollBehaviorUiTest {
             }
         }
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed(cancelLabel)
         composeTestRule.onNodeWithText(cancelLabel).assertIsDisplayed()
 
         // Async reloadWorkoutData prepends newlyFinished at index 0 while EditWorkoutScreen is open
@@ -429,6 +435,7 @@ class WorkoutListScrollBehaviorUiTest {
 
         composeTestRule.onNodeWithText(cancelLabel).performClick()
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed("Freshly Completed Ride")
 
         val freshBounds = composeTestRule.onNodeWithText("Freshly Completed Ride")
             .assertIsDisplayed()
@@ -466,7 +473,7 @@ class WorkoutListScrollBehaviorUiTest {
                 }
             }
         }
-        composeTestRule.waitForIdle()
+        awaitNodeDisplayed("MidList Ride #6")
 
         // Scroll down until top item (#6) is off-screen and an older workout (#2) is visible
         repeat(4) {
@@ -474,6 +481,7 @@ class WorkoutListScrollBehaviorUiTest {
             composeTestRule.waitForIdle()
         }
         composeTestRule.onAllNodesWithText("MidList Ride #6").assertCountEquals(0)
+        awaitNodeDisplayed("MidList Ride #2")
         composeTestRule.onNodeWithText("MidList Ride #2").assertIsDisplayed()
 
         // Open EditWorkoutScreen manually via a visible older card's Edit button
@@ -484,11 +492,13 @@ class WorkoutListScrollBehaviorUiTest {
         }
         editButtons[visibleEditIndex].performClick()
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed(cancelLabel)
         composeTestRule.onNodeWithText(cancelLabel).assertIsDisplayed()
 
         // Dismiss manual EditWorkoutScreen -> must stay at scrolled position (NOT jump to index 0)
         composeTestRule.onNodeWithText(cancelLabel).performClick()
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed("MidList Ride #2")
 
         composeTestRule.onNodeWithText("MidList Ride #2").assertIsDisplayed()
         composeTestRule.onAllNodesWithText("MidList Ride #6").assertCountEquals(0)
@@ -497,9 +507,35 @@ class WorkoutListScrollBehaviorUiTest {
         val newTop = buildRideWorkout(9299L, "Background Strava Import", startTimeS = 5000L)
         allWorkoutsFlow.value = listOf(newTop) + initialList
         composeTestRule.waitForIdle()
+        awaitNodeDisplayed("MidList Ride #2")
 
         composeTestRule.onNodeWithText("MidList Ride #2").assertIsDisplayed()
         composeTestRule.onAllNodesWithText("Background Strava Import").assertCountEquals(0)
+    }
+
+    /**
+     * Synchronizes Compose UI assertions across `StandardTestDispatcher` frames, `LazyColumn`
+     * prepend/layout passes, and `Dispatchers.IO`-backed `produceState` / DataStore emissions
+     * under Kover instrumentation.
+     */
+    private fun awaitNodeDisplayed(text: String, timeoutMillis: Long = 5_000L) {
+        composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
+            runCatching {
+                composeTestRule.onNodeWithText(text).assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    /**
+     * Waits until [listState] has completed at least one layout pass with visible items.
+     */
+    private fun awaitVisibleItems(listState: LazyListState, timeoutMillis: Long = 5_000L) {
+        composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
+            listState.layoutInfo.visibleItemsInfo.isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
     }
 
     private fun scaleBitmapToMaxWidth(bitmap: Bitmap, maxWidthPx: Int): Bitmap {

@@ -236,21 +236,10 @@ class WorkoutClusterRepository internal constructor(
                 for (cluster in normalized) {
                     val statCount = stats[cluster.id]?.workoutCount ?: 0
                     if (cluster.hitCount == 0 && statCount > 0) {
-                        if (clusterStateVersion.get() != startVersion) {
+                        val updated = healZeroHitCountIfStillCurrent(cluster, statCount, startVersion)
+                        if (updated == null) {
                             staleDuringHeal = true
                             break
-                        }
-                        val updated = cluster.copy(hitCount = statCount)
-                        @Suppress("TooGenericExceptionCaught")
-                        try {
-                            clusterDb.updateCluster(updated)
-                        } catch (e: Exception) {
-                            e.rethrowIfCancellation()
-                            if (DEBUG) {
-                                runCatching {
-                                    android.util.Log.w("WorkoutClusterRepo", "Failed to heal hitCount: ${e.message}")
-                                }
-                            }
                         }
                         healed.add(updated)
                     } else {
@@ -1160,8 +1149,37 @@ class WorkoutClusterRepository internal constructor(
     fun getWorkoutExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): Double? =
         summariesManager.getExtremaValue(workoutId, sensorType, extremaType)
 
+    private fun healZeroHitCountIfStillCurrent(
+        cluster: WorkoutCluster,
+        statCount: Int,
+        startVersion: Long
+    ): WorkoutCluster? = synchronized(WorkoutClusterEngine.getInstance(context).clusterLock) {
+        if (clusterStateVersion.get() != startVersion) null
+        else persistHealedHitCount(cluster.copy(hitCount = statCount))
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun persistHealedHitCount(updated: WorkoutCluster): WorkoutCluster {
+        try {
+            clusterDb.updateCluster(updated)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            if (DEBUG) {
+                runCatching {
+                    android.util.Log.w("WorkoutClusterRepo", "Failed to heal hitCount: ${e.message}")
+                }
+            }
+        }
+        return updated
+    }
+
     fun <T> runInTransaction(block: () -> T): T {
-        return clusterDb.getDatabase().inTransaction { block() }
+        clusterStateVersion.incrementAndGet()
+        return try {
+            clusterDb.getDatabase().inTransaction { block() }
+        } finally {
+            clusterStateVersion.incrementAndGet()
+        }
     }
 }
 

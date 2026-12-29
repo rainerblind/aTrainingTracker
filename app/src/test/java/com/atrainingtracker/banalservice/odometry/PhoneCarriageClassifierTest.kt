@@ -4084,4 +4084,140 @@ class PhoneCarriageClassifierTest {
         assertTrue(hb.ertsBaroVarianceM2 < jb.ertsBaroVarianceM2 && jb.ertsBaroVarianceM2 < fp.ertsBaroVarianceM2)
         assertEquals((-1..7).toList(), PhoneCarriageMode.entries.map { it.code })
     }
+
+    @Tst("TST-FIL-103.1")
+    @Test
+    fun testSingleSpikeAndStaleGnssSilence_neverCommitUnestablishedBikeCarriage_tstFil103_1() {
+        // 1. Single 4.5 m/s spike + 5 s GNSS silence on unestablished session never commits BIKE_*
+        val singleClf = PhoneCarriageClassifier()
+        singleClf.setSportContext(SportContextHint.UNKNOWN)
+        singleClf.setStepDetectorRegistered(true)
+        singleClf.ingestGnssSpeed(4.5, bearingDeg = 90.0, accuracyMeters = 10.0, timestampMs = 1_000L)
+        for (t in 1_000L..6_000L step 100L) {
+            singleClf.ingestRotationVector(quaternionFromEulerXDeg(5.0), t)
+            singleClf.ingestGyro(0.05, 0.05, t)
+            if (t % 500L == 0L) {
+                val m = singleClf.classify(t)
+                assertFalse("Single GNSS spike + silence must never commit BIKE_* at t=$t (was $m)", m.isCyclingMode())
+            }
+        }
+
+        // 2. Mixed (0.5 m/s walking + single 5.5 m/s spike) -> mean=3.0 >= 2.0 but qualifyingCount=1 < 2 -> stays non-BIKE
+        val mixedClf = PhoneCarriageClassifier()
+        mixedClf.setSportContext(SportContextHint.UNKNOWN)
+        mixedClf.setStepDetectorRegistered(true)
+        for (t in 0L..5_000L step 100L) {
+            val sec = t / 1000.0
+            mixedClf.ingestRotationVector(quaternionFromEulerXDeg(76.0 + 18.0 * sin(2.0 * PI * 0.9 * sec)), t)
+            mixedClf.ingestGyro(0.65 * sin(2.0 * PI * 0.9 * sec), 0.75, t)
+            if (t % 1_000L == 0L) {
+                mixedClf.ingestGnssSpeed(0.5, bearingDeg = 90.0, accuracyMeters = 10.0, timestampMs = t)
+                mixedClf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, mixedClf.currentMode)
+        mixedClf.ingestGnssSpeed(5.5, bearingDeg = 90.0, accuracyMeters = 10.0, timestampMs = 6_000L)
+        for (t in 6_000L..9_500L step 500L) {
+            mixedClf.ingestRotationVector(quaternionFromEulerXDeg(5.0), t)
+            mixedClf.ingestGyro(0.20, 0.20, t)
+            assertFalse("Mixed 0.5+5.5 m/s single spike must not flip WALKING_TRANSITION -> BIKE_*", mixedClf.classify(t).isCyclingMode())
+        }
+
+        // 3. Unestablished WALKING_TRANSITION -> BIKE_* enforces 4.0 s mountHysteresisMs for < 3 fresh cycling fixes
+        //    (rejecting 2-spike urban flicker), while >= 3 consecutive fresh fixes commit cleanly in 2.0 s (REQ-FIL-053.2)
+        val dwellClf = PhoneCarriageClassifier()
+        dwellClf.setSportContext(SportContextHint.UNKNOWN)
+        dwellClf.setStepDetectorRegistered(true)
+        for (t in 0L..4_000L step 100L) {
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(75.0 + 16.0 * sin(2.0 * PI * 0.9 * (t / 1000.0))), t)
+            dwellClf.ingestGyro(0.6, 0.7, t)
+            if (t % 1_000L == 0L) { dwellClf.ingestGnssSpeed(1.0, 90.0, 8.0, t); dwellClf.classify(t) }
+        }
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, dwellClf.currentMode)
+        dwellClf.ingestGnssSpeed(4.5, 90.0, 8.0, 5_000L)
+        dwellClf.ingestGnssSpeed(4.5, 90.0, 8.0, 6_000L)
+        for (t in 5_000L..9_000L step 500L) {
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(5.0), t)
+            dwellClf.ingestGyro(0.18, 0.18, t)
+            assertFalse("2-spike flicker at t=$t must stay below 4.0 s WALK -> BIKE dwell", dwellClf.classify(t).isCyclingMode())
+        }
+        for (t in 11_000L..13_000L step 500L) {
+            if (t % 1_000L == 0L) dwellClf.ingestGnssSpeed(4.5, 90.0, 8.0, t)
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(5.0), t)
+            dwellClf.ingestGyro(0.18, 0.18, t)
+            dwellClf.classify(t)
+        }
+        assertTrue(
+            "3 consecutive fresh cycling fixes must commit BIKE_* after 2.0 s dwell (was ${dwellClf.currentMode})",
+            dwellClf.currentMode.isCyclingMode()
+        )
+
+        // 4. Post-stop Doppler-zero slow walk (!quietImu + 1.0 Hz hardware steps) exits STATIONARY into WALKING_TRANSITION,
+        //    while quietImu standstill stays STATIONARY
+        val walkExitClf = PhoneCarriageClassifier()
+        for (t in 0L..5_000L step 100L) {
+            walkExitClf.ingestRotationVector(quaternionFromEulerXDeg(80.0), t)
+            walkExitClf.ingestGyro(0.02, 0.02, t)
+            if (t % 1_000L == 0L) { walkExitClf.ingestGnssSpeed(0.0, null, 8.0, t); walkExitClf.classify(t) }
+        }
+        assertEquals(PhoneCarriageMode.STATIONARY, walkExitClf.currentMode)
+        var nextStepMs = 5_500L
+        for (t in 5_100L..12_000L step 100L) {
+            val sec = t / 1000.0
+            walkExitClf.ingestRotationVector(quaternionFromEulerXDeg(76.0 + 14.0 * sin(2.0 * PI * 0.55 * sec)), t)
+            walkExitClf.ingestGyro(0.55 * sin(2.0 * PI * 0.55 * sec), 0.60, t)
+            if (t >= nextStepMs) { walkExitClf.ingestStepEvent(t); nextStepMs += 1_000L } // 1.0 Hz slow walk (60 spm)
+            if (t % 1_000L == 0L) { walkExitClf.ingestGnssSpeed(0.0, null, 10.0, t); walkExitClf.classify(t) }
+        }
+        assertEquals("Non-quiet 1.0 Hz hardware walk at 0.0 m/s Doppler must exit STATIONARY -> WALKING_TRANSITION", PhoneCarriageMode.WALKING_TRANSITION, walkExitClf.currentMode)
+    }
+
+    @Tst("TST-FIL-103.2")
+    @Test
+    fun testNullEffectiveSpeedSlowWalkSteps_exitsStationaryIntoWalkingTransition_tstFil103_2() {
+        // Indoor-to-outdoor exit with untrusted acc=30 m and stale >6 s GNSS outage (effectiveSpeed == null)
+        // plus slow 1.0 Hz (60 spm, in [0.80, 1.15) Hz) hardware steps must exit STATIONARY -> WALKING_TRANSITION
+        // instead of short-circuiting to UNKNOWN, while quiet IMU without steps stays STATIONARY.
+        val clf = PhoneCarriageClassifier()
+        for (t in 0L..5_000L step 100L) {
+            clf.ingestRotationVector(quaternionFromEulerXDeg(80.0), t)
+            clf.ingestGyro(0.02, 0.02, t)
+            if (t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(0.0, null, 8.0, t)
+                clf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.STATIONARY, clf.currentMode)
+
+        // Phase A: Untrusted acc=30 m GNSS (effectiveSpeed == null) with quiet IMU keeps STATIONARY
+        for (t in 5_100L..8_000L step 100L) {
+            clf.ingestRotationVector(quaternionFromEulerXDeg(80.0), t)
+            clf.ingestGyro(0.02, 0.02, t)
+            if (t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(0.0, null, 30.0, t)
+                assertEquals(PhoneCarriageMode.STATIONARY, clf.classify(t))
+            }
+        }
+
+        // Phase B: Slow 1.0 Hz walk with untrusted acc=30 m then stale GNSS outage (>6 s) exits STATIONARY cleanly
+        var nextStepMs = 8_500L
+        for (t in 8_100L..16_000L step 100L) {
+            val sec = t / 1000.0
+            clf.ingestRotationVector(quaternionFromEulerXDeg(76.0 + 14.0 * sin(2.0 * PI * 0.55 * sec)), t)
+            clf.ingestGyro(0.55 * sin(2.0 * PI * 0.55 * sec), 0.60, t)
+            if (t >= nextStepMs) {
+                clf.ingestStepEvent(t)
+                nextStepMs += 1_000L // 1.0 Hz (< 1.15 Hz, >= WALK_STEP_MIN_HZ = 0.80 Hz)
+            }
+            if (t in 9_000L..10_000L && t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(0.5, null, 30.0, t) // untrusted -> effectiveSpeed == null
+            }
+            if (t % 1_000L == 0L) clf.classify(t)
+        }
+        assertEquals(
+            "Slow 1.0 Hz walk with effectiveSpeed == null must exit STATIONARY -> WALKING_TRANSITION",
+            PhoneCarriageMode.WALKING_TRANSITION,
+            clf.currentMode
+        )
+    }
 }

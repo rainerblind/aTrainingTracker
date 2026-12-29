@@ -128,6 +128,11 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val RUN_CYCLING_MASK_SPEED_MPS = 5.5
         private const val ACCEL_ONLY_CYCLING_GUARD_SPEED_MPS = 4.5
         private const val ACTIVE_FOOTSTRIKE_MIN_HZ = 2.25
+        private const val WALK_STEP_MIN_HZ = 0.80
+        private const val WALK_STEP_MAX_HZ = 2.30
+        private const val MIN_UNESTABLISHED_BIKE_GNSS_SAMPLES = 2
+        private const val MIN_FAST_WALK_TO_BIKE_GNSS_SAMPLES = 3
+        private const val UNESTABLISHED_BIKE_FRESH_MAX_AGE_MS = 1_200L
         private const val RUN_MIN_SPEED_MPS = 1.60
         private const val EASY_RUN_MIN_SPEED_MPS = 1.65
         private const val EASY_RUN_FALLBACK_SPEED_MPS = 1.75
@@ -163,7 +168,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     private data class RawEvaluation(
         val mode: PhoneCarriageMode,
         val unambiguousMotionExit: Boolean = false,
-        val waistExtractionCorroborated: Boolean = false
+        val waistExtractionCorroborated: Boolean = false,
+        val unestablishedBikeCommitAllowed: Boolean = true,
+        val fastWalkToBikeAllowed: Boolean = true
     )
     private data class GravityShiftWindow(
         val deltaDeg: Double,
@@ -603,9 +610,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             return committedMode
         }
 
+        val canCommitCandidate = !rawCandidate.isCyclingMode() || rawEval.unestablishedBikeCommitAllowed
         if (committedMode == PhoneCarriageMode.UNKNOWN) {
             val elapsedMs = effectiveNowMs - firstSampleTimestampMs
-            if (elapsedMs >= MIN_WARMUP_MS || hasStrongDirectEvidence(effectiveNowMs, rawCandidate)) {
+            if (canCommitCandidate && (elapsedMs >= MIN_WARMUP_MS || hasStrongDirectEvidence(effectiveNowMs, rawCandidate))) {
                 commitMode(rawCandidate, effectiveNowMs, seedCandidateSinceMs = effectiveNowMs)
             }
             return committedMode
@@ -639,7 +647,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             } else {
                 dismountHysteresisMs
             }
-            if (effectiveNowMs - nonStationarySinceMs >= exitDwellMs) {
+            if (canCommitCandidate && effectiveNowMs - nonStationarySinceMs >= exitDwellMs) {
                 commitMode(rawCandidate, effectiveNowMs)
             }
             return committedMode
@@ -652,7 +660,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             return committedMode
         }
 
-        val baseDwellMs = requiredDwellMs(committedMode, rawCandidate, rawEval.waistExtractionCorroborated)
+        val baseDwellMs = requiredDwellMs(
+            committedMode, rawCandidate, rawEval.waistExtractionCorroborated, rawEval.fastWalkToBikeAllowed
+        )
         val canTransition = if (isUnlikelyDirectSwap(committedMode, rawCandidate)) {
             val inStartupRefinement = candidateSinceMs - firstSampleTimestampMs <= STARTUP_REFINEMENT_WINDOW_MS ||
                 (cyclingRegimeSinceMs > Long.MIN_VALUE &&
@@ -666,7 +676,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         } else {
             effectiveNowMs - candidateSinceMs >= baseDwellMs
         }
-        if (canTransition) {
+        if (canTransition && canCommitCandidate) {
             commitMode(rawCandidate, effectiveNowMs)
         }
         return committedMode
@@ -707,13 +717,17 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
      * - `RUN_* -> WALKING_TRANSITION`: `mountHysteresisMs` (4.0 s default) to reject brief canopy GPS dips.
      * - Non-glance `RUN_WAIST_HIP -> RUN_HANDHELD`: `maxOf(mountHysteresisMs, 10_000L)` to suppress belt chatter.
      * - Other non-glance intra-run `RUN_* -> RUN_*`: `maxOf(mountHysteresisMs, 6_000L)`.
-     * - `WALKING_TRANSITION -> RUN_*`, `RUN_* -> STATIONARY`, `STATIONARY <-> *`, `BIKE_* <-> WALKING_TRANSITION`:
-     *   fast `dismountHysteresisMs` (2.0 s default).
+     * - `WALKING_TRANSITION -> BIKE_*` without established cycling hint (`sportHint != CYCLING`) and
+     *   `< 3` fresh cycling-speed GNSS fixes: `mountHysteresisMs` (4.0 s default; `REQ-FIL-103.1`)
+     *   to reject 1–2 spike bursts while preserving `2.0 s` dwell for `>= 3` fixes (`REQ-FIL-053.2`).
+     * - `WALKING_TRANSITION -> RUN_*`, `RUN_* -> STATIONARY`, `STATIONARY <-> *`, and cycling-hint
+     *   `BIKE_* <-> WALKING_TRANSITION`: fast `dismountHysteresisMs` (2.0 s default).
      */
     private fun requiredDwellMs(
         from: PhoneCarriageMode,
         to: PhoneCarriageMode,
-        waistExtractionCorroborated: Boolean = false
+        waistExtractionCorroborated: Boolean = false,
+        fastWalkToBikeAllowed: Boolean = true
     ): Long = when {
         from.isRunningMode() && to == PhoneCarriageMode.WALKING_TRANSITION -> mountHysteresisMs
         from == PhoneCarriageMode.RUN_WAIST_HIP && to == PhoneCarriageMode.RUN_HANDHELD ->
@@ -725,6 +739,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         from.isRunningMode() && to.isRunningMode() -> maxOf(mountHysteresisMs, INTRA_RUN_HYSTERESIS_MIN_MS)
         from == PhoneCarriageMode.BIKE_JERSEY_BACK && to == PhoneCarriageMode.BIKE_FRONT_POCKET ->
             maxOf(mountHysteresisMs, JERSEY_TO_FRONT_POCKET_HYSTERESIS_MIN_MS)
+        from == PhoneCarriageMode.WALKING_TRANSITION && to.isCyclingMode() &&
+            sportHint != SportContextHint.CYCLING && !fastWalkToBikeAllowed -> mountHysteresisMs
         from.isWalkingOrStationary() || to.isWalkingOrStationary() -> dismountHysteresisMs
         else -> mountHysteresisMs
     }
@@ -767,7 +783,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
 
         // Without any active speed/step reference: transition indoor GNSS outage + quiet IMU to STATIONARY
         // once a speed source/mode existed, while keeping pure IMU-only unit checks at neutral UNKNOWN (REQ-FIL-034.1).
-        if (effectiveSpeed == null && (effectiveRunStepFreqHz == null || effectiveRunStepFreqHz < 1.15)) {
+        if (effectiveSpeed == null && (effectiveRunStepFreqHz == null || effectiveRunStepFreqHz < WALK_STEP_MIN_HZ)) {
             return if (hadPriorSpeedOrMode && (hasOrientation || hasGyro) && quietImu) {
                 RawEvaluation(PhoneCarriageMode.STATIONARY)
             } else {
@@ -783,9 +799,14 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             (lastGnssTimestampMs > lastWheelTimestampMs + 1_500L && gnssSpeed != null && gnssSpeed <= WALK_MAX_SPEED_MPS)
         val wheelActiveMoving = wheelSpeed != null && wheelSpeed > 0.5 && !newerWalkEvidenceThanWheel
 
-        // 1. Stationary detection (bakery counter, indoor outage, stagnant cached fix, poor-accuracy spike; REQ-FIL-034.1, REQ-FIL-043.3)
+        // 1. Stationary detection (bakery counter, indoor outage, stagnant cached fix, poor-accuracy spike;
+        //    REQ-FIL-034.1, REQ-FIL-043.3, REQ-FIL-103.2)
+        val hasActiveWalkSteps = stepFreqHz != null && stepFreqHz in WALK_STEP_MIN_HZ..WALK_STEP_MAX_HZ
         val lowSpeed = effectiveSpeed != null && effectiveSpeed <= STATIONARY_SPEED_MPS
-        if (lowSpeed && (quietImu || (effectiveSpeed <= 0.10 && (wheelSpeed == null || wheelSpeed <= 0.10)))) {
+        val zeroSpeedNoWheel = !hasActiveWalkSteps &&
+            effectiveSpeed != null && effectiveSpeed <= 0.10 &&
+            (wheelSpeed == null || wheelSpeed <= 0.10)
+        if (lowSpeed && (quietImu || zeroSpeedNoWheel)) {
             return RawEvaluation(PhoneCarriageMode.STATIONARY)
         }
         val positionStagnant = isPositionStagnant(nowMs)
@@ -841,6 +862,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             noMovingWheel &&
             (effectiveSpeed == null || effectiveSpeed < runCyclingMaskSpeedMps)
         val suppressCyclingForFootstrikes = noMovingWheel && hasActiveRunningCadence
+        val unestablishedBikeCommitAllowed = wheelActiveMoving || isEstablishedCycling || effectiveSpeed == null ||
+            hasSustainedFreshBikeGnss(nowMs, bikeLowSpeedFloorMps)
+        val fastWalkToBikeAllowed = wheelActiveMoving || isEstablishedCycling || effectiveSpeed == null ||
+            hasSustainedFreshBikeGnss(nowMs, bikeLowSpeedFloorMps, MIN_FAST_WALK_TO_BIKE_GNSS_SAMPLES)
         val suppressCyclingForLowSpeed = !wheelActiveMoving &&
             bikeSpeedEvalMps != null &&
             bikeSpeedEvalMps < bikeLowSpeedFloorMps
@@ -849,9 +874,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             confirmedNoFootstrikes &&
             sportHint != SportContextHint.RUNNING
 
-        // 2. Walking / Transition dismount detection (independent of cycling sportHint, with easy-pace run guard; REQ-FIL-035.2)
+        // 2. Walking / Transition dismount detection (with easy-run guard; REQ-FIL-035.2, REQ-FIL-103.2)
         val walkingSpeedBand = effectiveSpeed != null && effectiveSpeed in WALK_MIN_SPEED_MPS..WALK_MAX_SPEED_MPS
-        val walkingStepBand = stepFreqHz != null && stepFreqHz in 1.15..2.30
+        val walkingStepBand = hasActiveWalkSteps
         val easyRunSuppressWalk = sportHint == SportContextHint.RUNNING &&
             effectiveSpeed != null &&
             effectiveSpeed >= EASY_RUN_MIN_SPEED_MPS &&
@@ -935,7 +960,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
                 } else {
                     PhoneCarriageMode.BIKE_HANDLEBAR
                 },
-                unambiguousMotionExit = unambiguousMotionExit
+                unambiguousMotionExit = unambiguousMotionExit,
+                unestablishedBikeCommitAllowed = unestablishedBikeCommitAllowed,
+                fastWalkToBikeAllowed = fastWalkToBikeAllowed
             )
         }
 
@@ -1009,7 +1036,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         } else {
             bestMode
         }
-        return RawEvaluation(selectedMode, unambiguousMotionExit, waistExtractionCorroborated)
+        return RawEvaluation(
+            selectedMode, unambiguousMotionExit, waistExtractionCorroborated,
+            unestablishedBikeCommitAllowed, fastWalkToBikeAllowed
+        )
     }
 
     private fun isTimestampWithin(nowMs: Long, tsMs: Long, maxAgeMs: Long): Boolean {
@@ -1048,6 +1078,26 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             }
         }
         return if (count > 0) sum / count else null
+    }
+
+    private fun hasSustainedFreshBikeGnss(
+        nowMs: Long,
+        minSpeedMps: Double,
+        minSamples: Int = MIN_UNESTABLISHED_BIKE_GNSS_SAMPLES
+    ): Boolean {
+        if (gnssSpeedSamples.isEmpty()) return false
+        val cutoff = nowMs - BIKE_SPEED_FLOOR_WINDOW_MS
+        var count = 0
+        var lastQualifyingTs = Long.MIN_VALUE
+        for (s in gnssSpeedSamples) {
+            if (s.timestampMs >= cutoff && s.speedMps >= minSpeedMps && s.timestampMs != lastQualifyingTs) {
+                count++
+                lastQualifyingTs = s.timestampMs
+            }
+        }
+        return count >= minSamples &&
+            lastQualifyingTs != Long.MIN_VALUE &&
+            (nowMs - lastQualifyingTs) in 0L..UNESTABLISHED_BIKE_FRESH_MAX_AGE_MS
     }
 
     private fun hasRecentHighSpeedSample(nowMs: Long, windowMs: Long, minSpeedMps: Double): Boolean {

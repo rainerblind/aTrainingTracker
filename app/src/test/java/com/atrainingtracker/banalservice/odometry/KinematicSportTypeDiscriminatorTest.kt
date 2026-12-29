@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.odometry
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -441,6 +442,91 @@ class KinematicSportTypeDiscriminatorTest {
             BSportType.BIKE,
             disc.inferredBSportType
         )
+    }
+
+    @Tst("TST-FIL-103.1")
+    @Test
+    fun testSingleSpikeStaleHoldMultiHourRatchetAndHwWalkVeto_neverFlipBikeWhilePreservingCycling_tstFil103_1() {
+        // 1. Single 5.33 m/s urban-canyon spike + 6 s GNSS alley silence must NOT re-score or flip BIKE
+        val singleSpike = KinematicSportTypeDiscriminator()
+        var ts = 10_000L
+        feedQuietImuSecond(singleSpike, ts, gyroMag = 0.04)
+        singleSpike.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, ts)
+        singleSpike.onSpeedSample(5.33, ts, accuracyMeters = 12.0)
+        for (sec in 1..6) {
+            ts += 1_000L
+            feedQuietImuSecond(singleSpike, ts, gyroMag = 0.04)
+            singleSpike.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, ts)
+        }
+        assertEquals("Single spike + 6 s silence must record 0.0 s coasting", 0.0, singleSpike.coastingSeconds, 1e-6)
+        assertEquals("Single spike + 6 s silence must stay UNKNOWN", BSportType.UNKNOWN, singleSpike.inferredBSportType)
+
+        // 2. Post-gap 3.0 s dtSec amplification at 5.33 m/s must NOT flip BIKE in 1 tick
+        val gapSpike = KinematicSportTypeDiscriminator()
+        gapSpike.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, 1_000L)
+        gapSpike.onSpeedSample(1.1, 1_000L, accuracyMeters = 8.0)
+        gapSpike.onCarriageMode(PhoneCarriageMode.BIKE_HANDLEBAR, 4_000L)
+        gapSpike.onSpeedSample(5.33, 4_000L, accuracyMeters = 10.0)
+        gapSpike.evaluate(5_000L)
+        assertEquals("Single post-gap 5.33 m/s spike must stay UNKNOWN", BSportType.UNKNOWN, gapSpike.inferredBSportType)
+
+        // 3. 3.5-h urban walk with periodic 2-s multipath bursts every 15 min separated by slow strolls (<= 0.8 m/s),
+        //    GNSS silence, and >= 15 s STATIONARY stops must decay uncommitted evidence and never ratchet to BIKE
+        val longWalk = KinematicSportTypeDiscriminator()
+        var wTs = 1_000L
+        for (burst in 0 until 14) {
+            // Brief 2-s multipath burst with BIKE_FRONT_POCKET flicker at 5.4 m/s
+            for (s in 0 until 2) {
+                feedQuietImuSecond(longWalk, wTs, gyroMag = 0.05)
+                longWalk.onCarriageMode(PhoneCarriageMode.BIKE_FRONT_POCKET, wTs)
+                longWalk.onSpeedSample(5.4, wTs, accuracyMeters = 12.0)
+                wTs += 1_000L
+            }
+            // Followed by 20 s of slow <= 0.7 m/s strolling, 5 s GNSS silence, and 20 s STATIONARY shop stop
+            for (s in 0 until 20) {
+                longWalk.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, wTs)
+                longWalk.onSpeedSample(0.65, wTs, accuracyMeters = 10.0)
+                wTs += 1_000L
+            }
+            for (s in 0 until 5) {
+                longWalk.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, wTs)
+                wTs += 1_000L
+            }
+            for (s in 0 until 20) {
+                longWalk.onCarriageMode(PhoneCarriageMode.STATIONARY, wTs)
+                longWalk.onSpeedSample(0.0, wTs, accuracyMeters = 10.0)
+                wTs += 1_000L
+            }
+            wTs += 850_000L // advance ~15 min
+        }
+        assertEquals("3.5-h walk with periodic bursts must never ratchet to BIKE", BSportType.UNKNOWN, longWalk.inferredBSportType)
+
+        // 4. Active hardware walking steps (1.4 Hz in 0.8..2.0 Hz) veto non-hardware highBikeSpeed & BIKE_* votes
+        //    without flipping into RUN
+        val hwWalk = KinematicSportTypeDiscriminator()
+        var hTs = 1_000L
+        var nextStep = 1_000L
+        for (sec in 0 until 12) {
+            while (nextStep <= hTs + 1_000L) {
+                hwWalk.onStepDetected(nextStep)
+                nextStep += 714L // 1.40 Hz walking cadence
+            }
+            hwWalk.onCarriageMode(PhoneCarriageMode.BIKE_FRONT_POCKET, hTs)
+            hwWalk.onSpeedSample(5.4, hTs, accuracyMeters = 10.0)
+            hTs += 1_000L
+        }
+        assertEquals("Hardware 1.4 Hz walking steps must veto non-hw BIKE without locking RUN", BSportType.UNKNOWN, hwWalk.inferredBSportType)
+
+        // 5. Genuine BIKE_FRONT_POCKET cycling without hardware steps still infers BIKE promptly
+        val bikePocket = KinematicSportTypeDiscriminator()
+        var bTs = 1_000L
+        for (sec in 0 until 10) {
+            bikePocket.onGyroSample(0.85, bTs)
+            bikePocket.onCarriageMode(PhoneCarriageMode.BIKE_FRONT_POCKET, bTs)
+            bikePocket.onSpeedSample(4.8, bTs, accuracyMeters = 6.0)
+            bTs += 1_000L
+        }
+        assertEquals("Genuine BIKE_FRONT_POCKET cycling must still infer BIKE", BSportType.BIKE, bikePocket.inferredBSportType)
     }
 
     private fun feedQuietImuSecond(disc: KinematicSportTypeDiscriminator, startMs: Long, gyroMag: Double) {

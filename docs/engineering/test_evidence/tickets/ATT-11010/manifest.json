@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2b2dd0fb11122dd6b637838af9fa405d03b239d8",
+  "files": {
+    "evidence_summary.json": "b681131bcd5b0eef632f820001eb07099116cdae65b5f6461301e28d1aa84ee0",
+    "junit_summary.json": "a8684f510cbcfc0ed14ab92c49e0fb07b0342c60c95b1ca44e418a611373819a",
+    "python_junit_summary.json": "f3abc2e5b02b3b4195f2c278485cdfa899a4c51b80f99f3c9006f0431e69836f"
+  },
+  "generated_by": {
+    "script_sha256": "b68294aee66397ec6b6de7b55a9eb4a8ceaba3d1f6c282f589ec45c31ffb7e37",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "f2d6549f466045d175a04e1ed3438196244aa923",
+  "integrated_source_tree_sha": "4b287d3e204c9400ad3a5a9044285e501e786c889394e56c3668b5be2898d497",
+  "integrated_sprint": "sprint/2026-12-29_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "2b2dd0fb11122dd6b637838af9fa405d03b239d8",
+  "run_started_utc": "2026-12-29T11:03:06.856116+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-11010"
+}
