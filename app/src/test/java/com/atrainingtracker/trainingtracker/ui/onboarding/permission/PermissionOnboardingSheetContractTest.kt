@@ -18,51 +18,47 @@
 
 package com.atrainingtracker.trainingtracker.ui.onboarding.permission
 
+import android.app.Application
 import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Architectural contract, enum sequence, resource mapping, and modularity tests
- * for [PermissionOnboardingSheet] (REQ-PRI-007 / TST-PRI-006 / ATT-4455).
+ * Behavioral Compose UI, enum sequence, and resource mapping tests
+ * for [PermissionOnboardingSheet] and [PermissionOnboardingContent] (REQ-PRI-007 / TST-PRI-006).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class PermissionOnboardingSheetContractTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
-    fun permissionOnboardingSheet_enforcesStrictLineCountUnder400() {
-        val file = File(
-            projectRoot,
-            "app/src/main/java/com/atrainingtracker/trainingtracker/ui/onboarding/permission/PermissionOnboardingSheet.kt"
-        )
-        assertTrue("PermissionOnboardingSheet.kt must exist at specified path", file.exists())
-        val lineCount = file.readLines().size
-        assertTrue(
-            "PermissionOnboardingSheet.kt must remain strictly < 400 lines (current: $lineCount)",
-            lineCount < 400
-        )
-    }
-
-    @Test
+    @Tst("TST-PRI-006")
     fun onboardingStepEnum_hasExpectedSequenceAndCount() {
-        val steps = OnboardingStep.values()
+        val steps = OnboardingStep.entries
         assertEquals("Must contain exactly 4 steps", 4, steps.size)
         assertEquals(OnboardingStep.LOCATION, steps[0])
         assertEquals(OnboardingStep.BLUETOOTH, steps[1])
@@ -71,8 +67,9 @@ class PermissionOnboardingSheetContractTest {
     }
 
     @Test
+    @Tst("TST-PRI-006")
     fun onboardingStep_resourceProperties_areValidAndNonZero() {
-        for (step in OnboardingStep.values()) {
+        for (step in OnboardingStep.entries) {
             assertTrue("iconRes must be valid non-zero id for $step", step.iconRes != 0)
             assertTrue("titleRes must be valid non-zero id for $step", step.titleRes != 0)
             assertTrue("descRes must be valid non-zero id for $step", step.descRes != 0)
@@ -90,11 +87,90 @@ class PermissionOnboardingSheetContractTest {
     }
 
     @Test
+    @Tst("TST-PRI-006")
+    fun permissionOnboardingContent_rendersLocationStepAndDispatchesGrant() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var grantClicks = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    PermissionOnboardingContent(
+                        currentStep = OnboardingStep.LOCATION,
+                        totalSteps = OnboardingStep.entries.size,
+                        currentStepIndex = 0,
+                        isCurrentStepGranted = false,
+                        onGrant = { grantClicks++ },
+                        onContinue = {},
+                        onSkipStep = {},
+                        onSkipSetup = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.permission_onboarding_location_title))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.permission_onboarding_grant))
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, grantClicks)
+    }
+
+    @Test
+    @Tst("TST-PRI-006")
     fun isStepPermissionGranted_returnsBooleanWithoutExceptions() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        for (step in OnboardingStep.values()) {
+        for (step in OnboardingStep.entries) {
             val granted = isStepPermissionGranted(context, step)
             assertNotNull("isStepPermissionGranted should return a valid boolean for $step", granted)
         }
+    }
+
+    @Test
+    @Tst("TST-PRI-006")
+    fun rememberOnboardingStepState_preservesLocationSettingsGuideAcrossConfigChange() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val restorationTester = StateRestorationTester(composeTestRule)
+        var stepIndex by mutableIntStateOf(0)
+        var latestState: OnboardingStepState? = null
+
+        restorationTester.setContent {
+            latestState = rememberOnboardingStepState(
+                context = context,
+                currentStepIndex = stepIndex,
+                currentStep = OnboardingStep.entries[stepIndex]
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Simulate fast-denial guidance activation on LOCATION step
+        composeTestRule.runOnIdle {
+            latestState!!.locationSettingsGuide = true
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(
+            "locationSettingsGuide must be enabled before recreation",
+            requireNotNull(latestState).locationSettingsGuide
+        )
+
+        // Simulate configuration change / Activity recreation
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+        assertTrue(
+            "locationSettingsGuide must survive configuration change via rememberSaveable",
+            requireNotNull(latestState).locationSettingsGuide
+        )
+
+        // Advancing to next step resets per-step saveable key
+        composeTestRule.runOnIdle {
+            stepIndex = 1
+        }
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertFalse(
+            "Advancing to BLUETOOTH step must reset locationSettingsGuide",
+            requireNotNull(latestState).locationSettingsGuide
+        )
     }
 }

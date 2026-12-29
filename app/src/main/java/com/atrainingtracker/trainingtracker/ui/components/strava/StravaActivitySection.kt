@@ -15,16 +15,29 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.strava
 
-import androidx.compose.foundation.BorderStroke
+import android.content.res.Configuration
+import android.database.sqlite.SQLiteException
+import android.util.Log
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,26 +45,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
-import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
-import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
-import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivity
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityParser
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaBestEffort
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaSegmentEffort
-import com.atrainingtracker.trainingtracker.MyUnits
-import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.aftermath.effectiveDistanceMeters
 import com.atrainingtracker.trainingtracker.ui.aftermath.isHighlight
 import com.atrainingtracker.trainingtracker.ui.aftermath.isMileEffort
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
+import java.util.Locale
+
+private const val STRAVA_SECTION_LOG_TAG = "StravaActivitySection"
+private const val COLLAPSIBLE_SEGMENTS_THRESHOLD = 4
 
 @Composable
 fun StravaActivitySection(
@@ -62,23 +75,8 @@ fun StravaActivitySection(
     val activity = remember(rawActivityJson) {
         StravaActivityParser.parse(rawActivityJson)
     } ?: return
-
-    val starredState = androidx.compose.runtime.produceState(
-        initialValue = Pair(emptySet<Long>(), emptySet<String>()),
-        key1 = context
-    ) {
-        value = try {
-            val summaries = SegmentsRepository.getInstance(context).getAllSegmentSummaries()
-            Pair(
-                summaries.map { it.stravaId }.toSet(),
-                summaries.map { it.name.trim().lowercase() }.toSet()
-            )
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            Pair(emptySet<Long>(), emptySet<String>())
-        }
-    }
-    val (starredIds, starredNames) = starredState.value
+    val (starredIds, starredNames) = rememberStarredStravaSegments(context)
+    val isMetric = resolveIsMetricUnit()
 
     Column(
         modifier = modifier
@@ -89,33 +87,14 @@ fun StravaActivitySection(
             .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // --- Header Row ---
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painter = safePainterResource(R.drawable.logo_square_strava),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = Color.Unspecified
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.strava_results_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
+        StravaHeaderRow()
         val timeFormatter = remember { TimeFormatter() }
-
-        // --- ATT-912 / REQ-EXP-010: Celebration Banner for new Personal Bests (PR #1 / KOM) ---
         val newPrEfforts = remember(activity.segmentEfforts) {
             activity.segmentEfforts.filter { it.prRank == 1 || it.komRank == 1 }
         }
         if (newPrEfforts.isNotEmpty()) {
             SegmentPrCelebrationBanner(newPrEfforts, timeFormatter = timeFormatter)
         }
-
-        // --- Status message if no efforts/segments are available ---
         if (activity.segmentEfforts.isEmpty() && activity.bestEfforts.isEmpty()) {
             Text(
                 text = stringResource(R.string.strava_uploaded_no_records),
@@ -123,411 +102,221 @@ fun StravaActivitySection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
-        // --- Best Efforts (e.g. for runs) ---
         if (activity.bestEfforts.isNotEmpty()) {
-            val prCount = activity.bestEfforts.count { it.prRank != null }
-            val bestEffortsTitle = if (prCount > 0) {
-                pluralStringResource(R.plurals.strava_best_efforts_with_prs_format, prCount, prCount)
-            } else {
-                stringResource(R.string.strava_best_efforts)
-            }
-            Text(
-                text = bestEffortsTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
+            StravaBestEffortsBlock(
+                bestEfforts = activity.bestEfforts,
+                isMetric = isMetric,
+                timeFormatter = timeFormatter
             )
-
-            val isMetric = try {
-                TrainingApplication.getUnit() == MyUnits.METRIC
-            } catch (_: Exception) {
-                true
-            }
-
-            val totalBestEfforts = activity.bestEfforts.size
-            val eligibleEfforts = remember(activity.bestEfforts, isMetric) {
-                if (isMetric) {
-                    val nonMiles = activity.bestEfforts.filter { !it.isMileEffort }
-                    if (nonMiles.isNotEmpty()) nonMiles else activity.bestEfforts
-                } else {
-                    activity.bestEfforts
-                }
-            }
-
-            val longestEffort = remember(eligibleEfforts) {
-                eligibleEfforts.maxByOrNull { it.effectiveDistanceMeters } ?: eligibleEfforts.lastOrNull()
-            }
-
-            val reducedBestEfforts = remember(eligibleEfforts, longestEffort) {
-                eligibleEfforts.filter { effort ->
-                    effort.isHighlight || effort == longestEffort
-                }
-            }
-
-            val isCollapsible = totalBestEfforts > reducedBestEfforts.size
-            var isExpanded by rememberSaveable { mutableStateOf(false) }
-
-            val displayedBestEfforts = if (!isCollapsible || isExpanded) {
-                activity.bestEfforts
-            } else {
-                reducedBestEfforts
-            }
-
-            displayedBestEfforts.forEach { effort ->
-                BestEffortRow(effort = effort, timeFormatter = timeFormatter)
-            }
-
-            if (isCollapsible) {
-                val hiddenCount = totalBestEfforts - displayedBestEfforts.size
-                val buttonText = if (!isExpanded) {
-                    stringResource(R.string.strava_show_all_best_efforts_format, totalBestEfforts, hiddenCount)
-                } else {
-                    stringResource(R.string.strava_show_less_best_efforts_format, reducedBestEfforts.size)
-                }
-
-                TextButton(
-                    onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp)
-                ) {
-                    Text(
-                        text = buttonText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
         }
-
-        // --- Segment Efforts ---
         if (activity.segmentEfforts.isNotEmpty()) {
-            val prCount = activity.segmentEfforts.count { it.prRank != null }
-            val segmentTitle = if (prCount > 0) {
-                pluralStringResource(R.plurals.strava_segments_with_prs_format, prCount, prCount)
-            } else {
-                stringResource(R.string.strava_segments_title)
-            }
-            Text(
-                text = segmentTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
+            StravaSegmentEffortsBlock(
+                segmentEfforts = activity.segmentEfforts,
+                starredIds = starredIds,
+                starredNames = starredNames,
+                timeFormatter = timeFormatter
             )
-
-            val totalSegments = activity.segmentEfforts.size
-            val highlightEfforts = remember(activity.segmentEfforts, starredIds, starredNames) {
-                activity.segmentEfforts.filter { effort ->
-                    effort.isHighlight ||
-                        (effort.segmentId != null && starredIds.contains(effort.segmentId)) ||
-                        starredNames.contains(effort.name.trim().lowercase())
-                }
-            }
-            val isCollapsible = totalSegments > 4 && totalSegments > highlightEfforts.size
-            var isExpanded by rememberSaveable { mutableStateOf(false) }
-
-            val displayedSegments = if (!isCollapsible || isExpanded) {
-                activity.segmentEfforts
-            } else {
-                highlightEfforts
-            }
-
-            if (!isExpanded && isCollapsible && highlightEfforts.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.strava_no_highlights),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            displayedSegments.forEach { effort ->
-                val isEffortStarred = effort.isStarred ||
-                    (effort.segmentId != null && starredIds.contains(effort.segmentId)) ||
-                    starredNames.contains(effort.name.trim().lowercase())
-                SegmentEffortRow(effort = effort, isStarred = isEffortStarred, timeFormatter = timeFormatter)
-            }
-
-            if (isCollapsible) {
-                val hiddenCount = totalSegments - displayedSegments.size
-                val buttonText = if (!isExpanded) {
-                    stringResource(R.string.strava_show_all_segments_format, totalSegments, hiddenCount)
-                } else {
-                    stringResource(R.string.strava_show_less_segments_format, highlightEfforts.size)
-                }
-
-                TextButton(
-                    onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp)
-                ) {
-                    Text(
-                        text = buttonText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
         }
-
-        // --- Mandatory Branding ---
         PoweredByStrava(
             height = 16.dp,
-            modifier = Modifier.align(Alignment.End).padding(top = 4.dp)
+            modifier = Modifier
+                .align(Alignment.End)
+                .padding(top = 4.dp)
         )
     }
 }
 
-/**
- * Renders a prominent celebratory highlight card at the top of the Strava results section
- * when one or more personal records (PR #1) or course records (KOM) were achieved.
- */
 @Composable
-internal fun SegmentPrCelebrationBanner(
-    efforts: List<StravaSegmentEffort>,
-    modifier: Modifier = Modifier,
-    timeFormatter: TimeFormatter = remember { TimeFormatter() }
+private fun rememberStarredStravaSegments(
+    context: android.content.Context
+): Pair<Set<Long>, Set<String>> {
+    val starredState = produceState(
+        initialValue = Pair(emptySet<Long>(), emptySet<String>()),
+        key1 = context
+    ) {
+        value = try {
+            val summaries = SegmentsRepository.getInstance(context).getAllSegmentSummaries()
+            Pair(
+                summaries.map { it.stravaId }.toSet(),
+                summaries.map { it.name.trim().lowercase(Locale.ROOT) }.toSet()
+            )
+        } catch (e: SQLiteException) {
+            Log.w(STRAVA_SECTION_LOG_TAG, "Failed to load starred Strava segments", e)
+            Pair(emptySet(), emptySet())
+        } catch (e: IllegalStateException) {
+            Log.w(STRAVA_SECTION_LOG_TAG, "SegmentsRepository unavailable", e)
+            Pair(emptySet(), emptySet())
+        }
+    }
+    return starredState.value
+}
+
+@Composable
+private fun StravaHeaderRow() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painter = safePainterResource(R.drawable.logo_square_strava),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = Color.Unspecified
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.strava_results_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun StravaBestEffortsBlock(
+    bestEfforts: List<StravaBestEffort>,
+    isMetric: Boolean,
+    timeFormatter: TimeFormatter
 ) {
-    val tf = timeFormatter
-    val title = if (efforts.size == 1) {
-        stringResource(R.string.strava_new_pr_banner_title_single)
+    val prCount = bestEfforts.count { it.prRank != null }
+    val bestEffortsTitle = if (prCount > 0) {
+        pluralStringResource(R.plurals.strava_best_efforts_with_prs_format, prCount, prCount)
     } else {
-        stringResource(R.string.strava_new_pr_banner_title_multiple, efforts.size)
+        stringResource(R.string.strava_best_efforts)
+    }
+    Text(
+        text = bestEffortsTitle,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.secondary
+    )
+
+    val reducedBestEfforts = remember(bestEfforts, isMetric) {
+        computeReducedBestEfforts(bestEfforts, isMetric)
+    }
+    val totalBestEfforts = bestEfforts.size
+    val isCollapsible = totalBestEfforts > reducedBestEfforts.size
+    var isExpanded by rememberSaveable { mutableStateOf(false) }
+    val displayedBestEfforts = if (!isCollapsible || isExpanded) bestEfforts else reducedBestEfforts
+
+    displayedBestEfforts.forEach { effort ->
+        BestEffortRow(effort = effort, timeFormatter = timeFormatter)
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = TTColor.Gold.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, TTColor.Gold.copy(alpha = 0.45f))
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            efforts.forEach { effort ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (effort.komRank == 1) {
-                            Icon(
-                                painter = safePainterResource(R.drawable.ic_crown),
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = TTColor.Gold
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.WorkspacePremium,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = TTColor.Gold
-                            )
-                        }
-                        Text(
-                            text = effort.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = tf.format(effort.elapsedTimeSec.toLong()),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+    if (isCollapsible) {
+        val hiddenCount = totalBestEfforts - displayedBestEfforts.size
+        val buttonText = if (!isExpanded) {
+            stringResource(R.string.strava_show_all_best_efforts_format, totalBestEfforts, hiddenCount)
+        } else {
+            stringResource(R.string.strava_show_less_best_efforts_format, reducedBestEfforts.size)
         }
+        StravaExpandToggleButton(text = buttonText, onClick = { isExpanded = !isExpanded })
     }
 }
 
-@Composable
-private fun BestEffortRow(
-    effort: StravaBestEffort,
-    timeFormatter: TimeFormatter = remember { TimeFormatter() }
-) {
-    val tf = timeFormatter
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = effort.name, style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (effort.prRank != null) {
-                RankBadge(effort.prRank)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                text = tf.format(effort.elapsedTimeSec.toLong()),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
+private fun resolveIsMetricUnit(): Boolean = try {
+    TrainingApplication.getUnit() == MyUnits.METRIC
+} catch (_: IllegalStateException) {
+    true
+} catch (_: NullPointerException) {
+    true
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SegmentEffortRow(
+private fun computeReducedBestEfforts(
+    bestEfforts: List<StravaBestEffort>,
+    isMetric: Boolean
+): List<StravaBestEffort> {
+    val eligibleEfforts = if (isMetric) {
+        bestEfforts.filter { !it.isMileEffort }.ifEmpty { bestEfforts }
+    } else {
+        bestEfforts
+    }
+    val longestEffort = eligibleEfforts.maxByOrNull { it.effectiveDistanceMeters } ?: eligibleEfforts.lastOrNull()
+    return eligibleEfforts.filter { effort -> effort.isHighlight || effort == longestEffort }
+}
+
+private fun isEffortMatchedInStarred(
     effort: StravaSegmentEffort,
-    isStarred: Boolean = false,
-    timeFormatter: TimeFormatter = remember { TimeFormatter() }
+    starredIds: Set<Long>,
+    starredNames: Set<String>
+): Boolean = (effort.segmentId != null && starredIds.contains(effort.segmentId)) ||
+    starredNames.contains(effort.name.trim().lowercase(Locale.ROOT))
+
+@Composable
+private fun StravaSegmentEffortsBlock(
+    segmentEfforts: List<StravaSegmentEffort>,
+    starredIds: Set<Long>,
+    starredNames: Set<String>,
+    timeFormatter: TimeFormatter
 ) {
-    val tf = timeFormatter
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isStarred) {
-                Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .padding(end = 4.dp),
-                    tint = TTColor.Gold
-                )
-            }
-            Text(
-                text = effort.name,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Overall Rank (KOM / Top 10)
-            effort.komRank?.let { rank ->
-                OverallRankBadge(rank)
-                Spacer(Modifier.width(8.dp))
-            }
-            
-            // Personal Record Rank
-            effort.prRank?.let { rank ->
-                RankBadge(rank)
-                Spacer(Modifier.width(8.dp))
-            }
+    val prCount = segmentEfforts.count { it.prRank != null }
+    val segmentTitle = if (prCount > 0) {
+        pluralStringResource(R.plurals.strava_segments_with_prs_format, prCount, prCount)
+    } else {
+        stringResource(R.string.strava_segments_title)
+    }
+    Text(
+        text = segmentTitle,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.secondary
+    )
 
-            Text(
-                text = tf.format(effort.elapsedTimeSec.toLong()),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
-            )
+    val totalSegments = segmentEfforts.size
+    val highlightEfforts = remember(segmentEfforts, starredIds, starredNames) {
+        segmentEfforts.filter { effort ->
+            effort.isHighlight || isEffortMatchedInStarred(effort, starredIds, starredNames)
         }
+    }
+    val isCollapsible = totalSegments > COLLAPSIBLE_SEGMENTS_THRESHOLD &&
+        totalSegments > highlightEfforts.size
+    var isExpanded by rememberSaveable { mutableStateOf(false) }
+    val displayedSegments = if (!isCollapsible || isExpanded) segmentEfforts else highlightEfforts
+
+    if (!isExpanded && isCollapsible && highlightEfforts.isEmpty()) {
+        Text(
+            text = stringResource(R.string.strava_no_highlights),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    displayedSegments.forEach { effort ->
+        SegmentEffortRow(
+            effort = effort,
+            isStarred = effort.isStarred || isEffortMatchedInStarred(effort, starredIds, starredNames),
+            timeFormatter = timeFormatter
+        )
+    }
+
+    if (isCollapsible) {
+        val hiddenCount = totalSegments - displayedSegments.size
+        val buttonText = if (!isExpanded) {
+            stringResource(R.string.strava_show_all_segments_format, totalSegments, hiddenCount)
+        } else {
+            stringResource(R.string.strava_show_less_segments_format, highlightEfforts.size)
+        }
+        StravaExpandToggleButton(text = buttonText, onClick = { isExpanded = !isExpanded })
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OverallRankBadge(rank: Int) {
-    val color = when (rank) {
-        1 -> TTColor.Gold
-        2 -> TTColor.Silver
-        3 -> TTColor.Bronze
-        else -> MaterialTheme.colorScheme.tertiary
-    }
-    
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-        tooltip = {
-            PlainTooltip {
-                Text(
-                    if (rank == 1) stringResource(R.string.strava_kom_description)
-                    else stringResource(R.string.strava_overall_rank_description, rank)
-                )
-            }
-        },
-        state = rememberTooltipState()
+private fun StravaExpandToggleButton(
+    text: String,
+    onClick: () -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (rank <= 3) {
-                Icon(
-                    painter = safePainterResource(R.drawable.ic_crown),
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = color
-                )
-                Spacer(Modifier.width(2.dp))
-            }
-            
-            Text(
-                text = if (rank == 1) {
-                    stringResource(R.string.strava_kom_short)
-                } else {
-                    stringResource(R.string.strava_rank_format, rank)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = color
-            )
-        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RankBadge(rank: Int) {
-    val color = when (rank) {
-        1 -> TTColor.Gold
-        2 -> TTColor.Silver
-        3 -> TTColor.Bronze
-        else -> MaterialTheme.colorScheme.primary
-    }
-
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-        tooltip = {
-            PlainTooltip {
-                Text(stringResource(R.string.strava_pr_description, rank))
-            }
-        },
-        state = rememberTooltipState()
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Default.WorkspacePremium,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = color
-            )
-            Spacer(Modifier.width(2.dp))
-            Text(
-                text = stringResource(R.string.strava_pr_rank_format, rank),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = color
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true)
+@Preview(name = "Strava PRs - Light", showBackground = true)
+@Preview(name = "Strava PRs - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewStravaActivitySection() {
     val dummyJson = """
@@ -545,12 +334,12 @@ private fun PreviewStravaActivitySection() {
         }
     """.trimIndent()
 
-    MaterialTheme {
+    ATrainingTrackerTheme(setWindowColors = false) {
         StravaActivitySection(rawActivityJson = dummyJson)
     }
 }
 
-@Preview(showBackground = true)
+@Preview(name = "Strava Top 10 - Light", showBackground = true)
 @Composable
 private fun PreviewStravaActivitySection2() {
     val dummyJson = """
@@ -568,12 +357,12 @@ private fun PreviewStravaActivitySection2() {
         }
     """.trimIndent()
 
-    MaterialTheme {
+    ATrainingTrackerTheme(setWindowColors = false) {
         StravaActivitySection(rawActivityJson = dummyJson)
     }
 }
 
-@Preview(showBackground = true)
+@Preview(name = "Strava No PRs - Light", showBackground = true)
 @Composable
 private fun PreviewStravaActivitySectionNoPRs() {
     val dummyJson = """
@@ -586,12 +375,12 @@ private fun PreviewStravaActivitySectionNoPRs() {
         }
     """.trimIndent()
 
-    MaterialTheme {
+    ATrainingTrackerTheme(setWindowColors = false) {
         StravaActivitySection(rawActivityJson = dummyJson)
     }
 }
 
-@Preview(showBackground = true)
+@Preview(name = "Strava Empty - Light", showBackground = true)
 @Composable
 private fun PreviewStravaActivitySectionNoSegments() {
     val dummyJson = """
@@ -602,7 +391,7 @@ private fun PreviewStravaActivitySectionNoSegments() {
         }
     """.trimIndent()
 
-    MaterialTheme {
+    ATrainingTrackerTheme(setWindowColors = false) {
         StravaActivitySection(rawActivityJson = dummyJson)
     }
 }

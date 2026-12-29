@@ -18,60 +18,91 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.core
 
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit tests verifying AppDialogActions composable signatures, contract compliance,
- * and unified bottom sheet presentation according to REQ-UI-150 and TST-UI-103 (ATT-1034).
+ * Behavioral Compose UI tests verifying [AppDialogActions] button layouts, enable states,
+ * and callback dispatch per REQ-UI-150, REQ-UI-2807, and TST-UI-103.
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class AppDialogActionsIntegrityTest {
 
-    @Test
-    fun testAppDialogActions_exposesSaveCancelConfirmAndCancelOnly() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions")
-        val methods = clazz.declaredMethods
-
-        val saveCancel = methods.find { it.name.startsWith("SaveCancel") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("AppDialogActions.SaveCancel must exist and be public", saveCancel)
-
-        val confirm = methods.find { it.name.startsWith("Confirm") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("AppDialogActions.Confirm must exist and be public", confirm)
-
-        val cancelOnly = methods.find { it.name.startsWith("CancelOnly") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("AppDialogActions.CancelOnly must exist and be public", cancelOnly)
-
-        val destructiveConfirm = methods.find { it.name.startsWith("DestructiveConfirmButton") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("AppDialogActions.DestructiveConfirmButton must exist and be public (REQ-UI-2807.1)", destructiveConfirm)
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
-    fun testEditRouteScreen_existsAndPreservesContract() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.EditRouteScreenKt")
-        val editRouteMethod = clazz.declaredMethods.find { it.name == "EditRouteScreen" && Modifier.isPublic(it.modifiers) }
-        assertNotNull("EditRouteScreen composable method must exist and be public", editRouteMethod)
-        assertTrue(Modifier.isPublic(editRouteMethod!!.modifiers))
+    @Tst("TST-UI-103")
+    fun appDialogActions_allVariantsRenderAndInvokeCallbacks() {
+        var saveCount = 0
+        var cancelCount = 0
+        var confirmCount = 0
+        var cancelOnlyCount = 0
+        var destructiveCount = 0
 
-        // Ensure 3 required parameters: routeSummary, onSave, onCancel
-        val paramTypes = editRouteMethod.parameterTypes
-        assertTrue("EditRouteScreen must accept RouteSummary", paramTypes.any { it.name.contains("RouteSummary") })
-    }
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    Column {
+                        AppDialogActions.SaveCancel(
+                            onSave = { saveCount++ },
+                            onCancel = { cancelCount++ },
+                            saveText = "Save Now",
+                            cancelText = "Discard"
+                        )
+                        AppDialogActions.Confirm(
+                            onConfirm = { confirmCount++ },
+                            confirmText = "Acknowledge"
+                        )
+                        AppDialogActions.CancelOnly(
+                            onCancel = { cancelOnlyCount++ },
+                            cancelText = "Dismiss Sheet"
+                        )
+                        AppDialogActions.DestructiveConfirmButton(
+                            onClick = { destructiveCount++ },
+                            text = "Delete Forever"
+                        )
+                        AppDialogActions.SaveCancel(
+                            onSave = {},
+                            onCancel = {},
+                            saveText = "Disabled Save",
+                            cancelText = "Ignore",
+                            saveEnabled = false
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
 
-    @Test
-    fun testPreImportTuningBottomSheet_existsAndPreservesContract() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.migration.ImportBackupTabsScreenKt")
-        val tuningMethod = clazz.declaredMethods.find { it.name == "PreImportTuningBottomSheet" }
-        assertNotNull("PreImportTuningBottomSheet composable method must exist", tuningMethod)
-    }
+        composeTestRule.onNodeWithText("Save Now").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("Discard").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("Acknowledge").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("Dismiss Sheet").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("Delete Forever").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("Disabled Save").assertIsNotEnabled()
 
-    @Test
-    fun testAppModalBottomSheet_supportsHeaderActions() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheetKt")
-        val method = clazz.declaredMethods.find { it.name.startsWith("AppModalBottomSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("AppModalBottomSheet composable method must exist", method)
-        // Check that method parameter count allows headerActions
-        assertTrue("AppModalBottomSheet parameters should accommodate headerActions", method!!.parameterTypes.size >= 8)
+        assertEquals(1, saveCount)
+        assertEquals(1, cancelCount)
+        assertEquals(1, confirmCount)
+        assertEquals(1, cancelOnlyCount)
+        assertEquals(1, destructiveCount)
     }
 }

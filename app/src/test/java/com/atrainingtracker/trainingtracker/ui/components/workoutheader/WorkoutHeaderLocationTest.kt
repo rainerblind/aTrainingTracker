@@ -24,6 +24,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying favorite location indicators in [WorkoutHeaderData]
@@ -53,6 +54,7 @@ class WorkoutHeaderLocationTest {
     }
 
     @Test
+    @Tst("TST-UI-137.2")
     fun defaultLocations_areNull() {
         val headerData = createBaseHeaderData()
         assertNull("startLocationName should default to null", headerData.startLocationName)
@@ -63,6 +65,7 @@ class WorkoutHeaderLocationTest {
     }
 
     @Test
+    @Tst("TST-UI-137.2")
     fun pointToPointLocations_arePreservedAndDistinct() {
         val headerData = createBaseHeaderData(
             startLocationName = "Zuhause",
@@ -79,6 +82,7 @@ class WorkoutHeaderLocationTest {
     }
 
     @Test
+    @Tst("TST-UI-137.2")
     fun roundTripLocations_arePreservedAndIdentical() {
         val headerData = createBaseHeaderData(
             startLocationName = "Zuhause",
@@ -95,6 +99,7 @@ class WorkoutHeaderLocationTest {
     }
 
     @Test
+    @Tst("TST-UI-137.2")
     fun singleEndpointLocation_startOnly_isPreserved() {
         val headerData = createBaseHeaderData(
             startLocationName = "Zuhause",
@@ -111,6 +116,7 @@ class WorkoutHeaderLocationTest {
     }
 
     @Test
+    @Tst("TST-UI-137.2")
     fun singleEndpointLocation_destinationOnly_isPreserved() {
         val headerData = createBaseHeaderData(
             startLocationName = null,

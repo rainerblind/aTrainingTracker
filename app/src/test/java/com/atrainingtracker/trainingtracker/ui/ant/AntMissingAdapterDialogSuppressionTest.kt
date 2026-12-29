@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.ant
 
 import android.util.Log
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -31,23 +32,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 /**
- * Unit and structural contract test verifying persistent suppression of the missing ANT adapter dialog
- * and Advanced Settings warning toggle (REQ-UI-353 / TST-UI-313 / ATT-3220).
+ * Behavioral unit test suite verifying persistent suppression of the missing ANT adapter dialog
+ * (REQ-UI-353 / TST-UI-313 / ATT-3220).
  */
 class AntMissingAdapterDialogSuppressionTest {
-
-    private fun resolveSourceFile(relativePath: String): File {
-        val direct = File(relativePath)
-        if (direct.exists()) return direct
-        val fromRepoRoot = File(System.getProperty("user.dir", "."), relativePath)
-        if (fromRepoRoot.exists()) return fromRepoRoot
-        val parent = File("..", relativePath)
-        if (parent.exists()) return parent
-        throw IllegalStateException("Cannot resolve source file: $relativePath from ${File(".").absolutePath}")
-    }
 
     @Before
     fun setUp() {
@@ -100,6 +90,7 @@ class AntMissingAdapterDialogSuppressionTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun testShowANTAdapterMissingDialog_whenUnsuppressed_showsMissingAdapterDialog() {
         val (activity, getDialogState) = createMockActivity(suppressed = false, loaded = true)
 
@@ -109,6 +100,7 @@ class AntMissingAdapterDialogSuppressionTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun testShowANTAdapterMissingDialog_whenSuppressed_discardsBroadcast() {
         val (activity, getDialogState) = createMockActivity(suppressed = true, loaded = true)
 
@@ -118,6 +110,7 @@ class AntMissingAdapterDialogSuppressionTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun testShowANTAdapterMissingDialog_whenAlreadyShowing_doesNotOverwriteExistingState() {
         val existingState = AntDialogState.MissingDependency("ANT Radio Service", "com.dsi.ant.service.socket")
         val (activity, getDialogState) = createMockActivity(
@@ -132,6 +125,7 @@ class AntMissingAdapterDialogSuppressionTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun testOnAntMissingAdapterDialogDismissed_blocksImmediateRepeatedBroadcastsBeforeDataStoreCompletes() {
         val (activity, getDialogState) = createMockActivity(
             suppressed = false,
@@ -172,6 +166,7 @@ class AntMissingAdapterDialogSuppressionTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun testColdStartBroadcast_beforeHydration_respectsPersistedTrueSuppression() {
         val (activity, getDialogState) = createMockActivity(suppressed = false, loaded = false)
 
@@ -185,6 +180,7 @@ class AntMissingAdapterDialogSuppressionTest {
     }
 
     @Test
+    @Tst("TST-UI-313")
     fun testColdStartBroadcast_beforeHydration_flushesWhenPersistedFalse() {
         val (activity, getDialogState) = createMockActivity(suppressed = false, loaded = false)
 
@@ -198,102 +194,5 @@ class AntMissingAdapterDialogSuppressionTest {
             getDialogState()
         )
     }
-
-    @Test
-    fun testMainActivityWithNavigation_structuralSuppressionWiring() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt")
-        val content = file.readText()
-
-        assertTrue(
-            "MainActivityWithNavigation must declare isAntMissingAdapterDialogSuppressed",
-            content.contains("var isAntMissingAdapterDialogSuppressed")
-        )
-        assertTrue(
-            "MainActivityWithNavigation must collect suppressAntMissingAdapterDialogFlow",
-            content.contains("suppressAntMissingAdapterDialogFlow.collect")
-        )
-        assertTrue(
-            "showANTAdapterMissingDialog must guard with isAntMissingAdapterDialogSuppressed",
-            content.contains("isAntMissingAdapterDialogSuppressed")
-        )
-    }
-
-    @Test
-    fun testATrainingTrackerApp_structuralDismissalPersistenceWiring() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/ATrainingTrackerApp.kt")
-        val content = file.readText()
-
-        assertTrue(
-            "ATrainingTrackerApp must setSuppressAntMissingAdapterDialog(true) on dismiss",
-            content.contains("setSuppressAntMissingAdapterDialog(true)")
-        )
-        val missingAdapterBranch = content.substringAfter("is AntDialogState.MissingAdapter ->")
-            .substringBefore("is AntDialogState.MissingDependency ->")
-        assertFalse(
-            "MissingAdapter branch must NOT create a branch-local rememberCoroutineScope() that cancels on dismiss",
-            missingAdapterBranch.contains("rememberCoroutineScope")
-        )
-    }
-
-    @Test
-    fun testSensorSearchTuningSection_structuralToggleWiring() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/SensorSearchTuningSection.kt")
-        val content = file.readText()
-
-        assertTrue(
-            "SensorSearchTuningSection must declare showAntMissingAdapterWarnings parameter",
-            content.contains("showAntMissingAdapterWarnings: Boolean")
-        )
-        assertTrue(
-            "SensorSearchTuningSection must declare onShowAntMissingAdapterWarningsChange callback",
-            content.contains("onShowAntMissingAdapterWarningsChange: (Boolean) -> Unit")
-        )
-        assertTrue(
-            "SensorSearchTuningSection must bind tuning_show_ant_missing_adapter_warnings_title",
-            content.contains("R.string.tuning_show_ant_missing_adapter_warnings_title")
-        )
-        assertTrue(
-            "SensorSearchTuningSection must bind tuning_show_ant_missing_adapter_warnings_desc",
-            content.contains("R.string.tuning_show_ant_missing_adapter_warnings_desc")
-        )
-    }
-
-    @Test
-    fun testSensorsGpsFilterSection_toggleRemoved() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/SensorsGpsFilterSection.kt")
-        val content = file.readText()
-
-        assertFalse(
-            "SensorsGpsFilterSection must not declare showAntMissingAdapterWarnings (relocated to SensorSearchTuningSection)",
-            content.contains("showAntMissingAdapterWarnings")
-        )
-        assertFalse(
-            "SensorsGpsFilterSection must not bind tuning_show_ant_missing_adapter_warnings_title",
-            content.contains("tuning_show_ant_missing_adapter_warnings_title")
-        )
-    }
-
-    @Test
-    fun testAdvancedTuningHosts_structuralBindingWiring() {
-        val screenFile = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningScreen.kt")
-        val screenContent = screenFile.readText()
-
-        assertTrue(
-            "AdvancedTuningScreen must hold showAntMissingAdapterWarnings state",
-            screenContent.contains("var showAntMissingAdapterWarnings by remember")
-        )
-        assertTrue(
-            "AdvancedTuningScreen must load showAntMissingAdapterWarnings from tuningConfig",
-            screenContent.contains("config.showAntMissingAdapterWarnings")
-        )
-        assertTrue(
-            "AdvancedTuningScreen must save inverted value to suppressAntMissingAdapterDialog",
-            screenContent.contains("suppressAntMissingAdapterDialog = !showAntMissingAdapterWarnings")
-        )
-        assertTrue(
-            "AdvancedTuningScreen must route showAntMissingAdapterWarnings to SensorSearchTuningSection",
-            screenContent.contains("SensorSearchTuningSection(") &&
-                screenContent.contains("showAntMissingAdapterWarnings = showAntMissingAdapterWarnings")
-        )
-    }
 }
+

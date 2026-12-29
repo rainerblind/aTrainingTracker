@@ -58,8 +58,11 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import java.util.Locale
 
+private const val DIMMED_BUTTON_ALPHA = 0.45f
+
 /**
- * Branded route selection entry point button for the Control Tracking screen (REQ-UI-279 / ATT-2458, REQ-UI-281 / ATT-2460).
+ * Branded route selection entry point button for the Control Tracking screen
+ * (REQ-UI-279 / ATT-2458, REQ-UI-281 / ATT-2460).
  *
  * Adheres strictly to Rule 23 design tokens and Section 5.4 green domain semantic accent guidelines:
  * - 12.dp rounded corners
@@ -88,7 +91,7 @@ fun RouteSelectionButton(
         tonalElevation = 1.dp,
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (isDimmed) 0.45f else 1.0f)
+            .alpha(if (isDimmed) DIMMED_BUTTON_ALPHA else 1.0f)
     ) {
         Row(
             modifier = Modifier
@@ -101,91 +104,118 @@ fun RouteSelectionButton(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                // Branded Route Icon Container (36.dp box, 8.dp radius, subtle green tint)
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .background(
-                            color = TTColor.RouteSelected.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(8.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = safePainterResource(id = R.drawable.ic_route),
-                        contentDescription = null,
-                        tint = TTColor.RouteSelected,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
+                RouteSelectionBadgeIcon()
                 Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    if (activeRoute != null) {
-                        Text(
-                            text = "✓ ${activeRoute.summary.name}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val subtitleText = if (returnNavState != null && returnNavState.hasRemainingMetrics) {
-                            "${returnNavState.formattedRemainingDistance} (${returnNavState.formattedClockTime})"
-                        } else {
-                            val formatters = LocalMetricFormatter.current
-                            val distStr = formatters.distance.format_with_units(activeRoute.summary.distance)
-                            val eleStr = "+${formatters.altitude.format_with_units(activeRoute.summary.elevationGain)}"
-                            stringResource(id = R.string.route_metrics_format, distStr, eleStr)
-                        }
-                        Text(
-                            text = subtitleText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(id = R.string.route_action_select),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(id = emptySubtitleRes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            if (activeRoute != null && onClearRoute != null) {
-                IconButton(
-                    onClick = onClearRoute,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(id = R.string.route_action_clear),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Default.ArrowForwardIos,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(16.dp)
+                RouteSelectionLabelColumn(
+                    activeRoute = activeRoute,
+                    emptySubtitleRes = emptySubtitleRes,
+                    returnNavState = returnNavState,
+                    modifier = Modifier.weight(1f)
                 )
             }
+            RouteSelectionTrailingAction(
+                hasActiveRoute = activeRoute != null,
+                onClearRoute = onClearRoute
+            )
         }
+    }
+}
+
+@Composable
+private fun RouteSelectionBadgeIcon() {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .background(
+                color = TTColor.RouteSelected.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(8.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = safePainterResource(id = R.drawable.ic_route),
+            contentDescription = null,
+            tint = TTColor.RouteSelected,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun RouteSelectionLabelColumn(
+    activeRoute: RouteWithPath?,
+    emptySubtitleRes: Int,
+    returnNavState: ReturnNavigationState?,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        if (activeRoute != null) {
+            Text(
+                text = "✓ ${activeRoute.summary.name}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val subtitleText = if (returnNavState != null && returnNavState.hasRemainingMetrics) {
+                "${returnNavState.formattedRemainingDistance} (${returnNavState.formattedClockTime})"
+            } else {
+                val formatters = LocalMetricFormatter.current
+                val distStr = formatters.distance.format_with_units(activeRoute.summary.distance)
+                val eleStr = "+${formatters.altitude.format_with_units(activeRoute.summary.elevationGain)}"
+                stringResource(id = R.string.route_metrics_format, distStr, eleStr)
+            }
+            Text(
+                text = subtitleText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Text(
+                text = stringResource(id = R.string.route_action_select),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(id = emptySubtitleRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RouteSelectionTrailingAction(
+    hasActiveRoute: Boolean,
+    onClearRoute: (() -> Unit)?
+) {
+    if (hasActiveRoute && onClearRoute != null) {
+        IconButton(
+            onClick = onClearRoute,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = stringResource(id = R.string.route_action_clear),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+        Icon(
+            imageVector = Icons.AutoMirrored.Default.ArrowForwardIos,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 

@@ -26,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying [AppTableHeader] typography and styling rules
@@ -34,6 +35,7 @@ import org.junit.Test
 class AppTableHeaderTest {
 
     @Test
+    @Tst("TST-UI-101")
     fun testWithBottomBaselineAlignment_disablesFontPaddingAndAlignsBottom() {
         val baseStyle = TextStyle()
         val styled = baseStyle.withBottomBaselineAlignment()
@@ -56,6 +58,7 @@ class AppTableHeaderTest {
     }
 
     @Test
+    @Tst("TST-UI-101")
     fun testWithBottomBaselineAlignment_preservesExistingProperties() {
         val customStyle = TextStyle(
             color = androidx.compose.ui.graphics.Color.Red,

@@ -19,12 +19,24 @@
 package com.atrainingtracker.trainingtracker.ui.components.workoutextrema
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -36,11 +48,13 @@ import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.core.BadgeBox
 import com.atrainingtracker.trainingtracker.ui.components.core.withBottomBaselineAlignment
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 private const val EXTREMA_LABEL_COLUMN_WEIGHT = 4.3f
 private const val EXTREMA_VALUE_COLUMN_WEIGHT = 1.9f
+private const val PREVIEW_WORKOUT_ID = 123L
 
 /**
  * Pure UI state-driven composable rendering the workout extrema values section (REQ-UI-506.3).
@@ -59,7 +73,6 @@ fun WorkoutExtrema(
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
-        // --- Table Header (Flat and Subtle) ---
         ExtremaRow(
             label = "",
             min = stringResource(R.string.min),
@@ -70,7 +83,6 @@ fun WorkoutExtrema(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
         )
 
-        // --- Table Data Rows ---
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -86,7 +98,7 @@ fun WorkoutExtrema(
                     HorizontalDivider(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(start = 28.dp) // Align divider with text after icon
+                        modifier = Modifier.padding(start = 28.dp)
                     )
                 }
             }
@@ -140,26 +152,14 @@ private fun ExtremaRow(
     boldMax: Boolean = false,
     isHeader: Boolean = false
 ) {
-    val style = if (isHeader) {
-        MaterialTheme.typography.labelSmall
-    } else {
-        MaterialTheme.typography.bodyLarge
-    }
-
-    val color = if (isHeader) {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-
-    // World-class typography: disable font padding to allow true baseline alignment
+    val style = if (isHeader) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodyLarge
+    val color = if (isHeader) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
     val baseStyle = style.withBottomBaselineAlignment()
 
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom
     ) {
-        // Column 0: Icon
         BadgeBox(contentAlignment = Alignment.BottomStart) {
             if (iconResId != null && !isHeader) {
                 Icon(
@@ -171,136 +171,184 @@ private fun ExtremaRow(
             }
         }
 
-        // Column 1: Sensor Label + Unit
-        Row(
-            modifier = Modifier.weight(EXTREMA_LABEL_COLUMN_WEIGHT),
-            verticalAlignment = Alignment.Bottom
-        ) {
+        ExtremaLabelColumn(
+            label = label,
+            unit = unit,
+            isHeader = isHeader,
+            baseStyle = baseStyle,
+            color = color
+        )
+
+        ExtremaValueCell(
+            value = min,
+            isBold = boldMin && !isHeader,
+            baseStyle = baseStyle,
+            color = color
+        )
+        ExtremaValueCell(
+            value = avg,
+            isBold = (boldAvg && !isHeader) || (isHeader && avg == "Ø"),
+            baseStyle = baseStyle,
+            color = color
+        )
+        ExtremaValueCell(
+            value = max,
+            isBold = boldMax && !isHeader,
+            baseStyle = baseStyle,
+            color = color
+        )
+    }
+}
+
+@Composable
+private fun RowScope.ExtremaLabelColumn(
+    label: String,
+    unit: String,
+    isHeader: Boolean,
+    baseStyle: TextStyle,
+    color: Color
+) {
+    Row(
+        modifier = Modifier.weight(EXTREMA_LABEL_COLUMN_WEIGHT),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f, fill = false),
+            style = if (isHeader) baseStyle else baseStyle.copy(fontSize = 16.sp),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (unit.isNotEmpty() && !isHeader) {
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = label,
-                modifier = Modifier.weight(1f, fill = false),
-                style = if (isHeader) baseStyle else baseStyle.copy(fontSize = 16.sp),
-                color = if (isHeader) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                text = "[$unit]",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
-            if (unit.isNotEmpty() && !isHeader) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "[$unit]",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
-
-        // Column 2: Min
-        val isMinDash = min == "-"
-        Text(
-            text = min,
-            modifier = Modifier.weight(EXTREMA_VALUE_COLUMN_WEIGHT),
-            style = if (boldMin && !isHeader && !isMinDash) baseStyle.copy(fontWeight = FontWeight.Bold) else baseStyle,
-            color = if (isMinDash) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Disabled) else color,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        // Column 3: Average
-        val isAvgDash = avg == "-"
-        Text(
-            text = avg,
-            modifier = Modifier.weight(EXTREMA_VALUE_COLUMN_WEIGHT),
-            style = if (((boldAvg && !isHeader) || (isHeader && avg == "Ø")) && !isAvgDash) baseStyle.copy(fontWeight = FontWeight.Bold) else baseStyle,
-            color = if (isAvgDash) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Disabled) else color,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        // Column 4: Max
-        val isMaxDash = max == "-"
-        Text(
-            text = max,
-            modifier = Modifier.weight(EXTREMA_VALUE_COLUMN_WEIGHT),
-            style = if (boldMax && !isHeader && !isMaxDash) baseStyle.copy(fontWeight = FontWeight.Bold) else baseStyle,
-            color = if (isMaxDash) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Disabled) else color,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
-// --- Previews ---
+@Composable
+private fun RowScope.ExtremaValueCell(
+    value: String,
+    isBold: Boolean,
+    baseStyle: TextStyle,
+    color: Color
+) {
+    val isDash = value == "-"
+    Text(
+        text = value,
+        modifier = Modifier.weight(EXTREMA_VALUE_COLUMN_WEIGHT),
+        style = if (isBold && !isDash) baseStyle.copy(fontWeight = FontWeight.Bold) else baseStyle,
+        color = if (isDash) {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Disabled)
+        } else {
+            color
+        },
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+    )
+}
 
-@Preview(showBackground = true, name = "Core Performance Metrics (UI State)")
+private fun sampleExtremaUiState(): ExtremaUiState = ExtremaUiState(
+    workoutId = PREVIEW_WORKOUT_ID,
+    rows = listOf(
+        ExtremaRowUiState(
+            label = "Power",
+            unit = "W",
+            min = "-",
+            avg = "215",
+            max = "640",
+            iconResId = R.drawable.ic_power,
+            boldAvg = true,
+            boldMax = true
+        ),
+        ExtremaRowUiState(
+            label = "Heart Rate",
+            unit = "bpm",
+            min = "65",
+            avg = "142",
+            max = "185",
+            iconResId = R.drawable.ic_heart_rate,
+            boldAvg = true,
+            boldMax = true
+        ),
+        ExtremaRowUiState(
+            label = "Speed",
+            unit = "km/h",
+            min = "-",
+            avg = "24.5",
+            max = "52.1",
+            iconResId = R.drawable.ic_speed,
+            boldAvg = true
+        ),
+        ExtremaRowUiState(
+            label = "Cadence",
+            unit = "rpm",
+            min = "-",
+            avg = "85",
+            max = "112",
+            iconResId = R.drawable.ic_cadence,
+            boldAvg = true
+        ),
+        ExtremaRowUiState(
+            label = "Altitude",
+            unit = "m",
+            min = "150",
+            avg = "210",
+            max = "410",
+            iconResId = R.drawable.ic_altitude,
+            boldMin = true,
+            boldMax = true
+        )
+    )
+)
+
+@Preview(showBackground = true, name = "Core Performance Metrics - Light")
 @Composable
 private fun PreviewAllCoreSensorsUiState() {
-    MaterialTheme {
-        WorkoutExtrema(
-            uiState = ExtremaUiState(
-                workoutId = 123L,
-                rows = listOf(
-                    ExtremaRowUiState(label = "Power", unit = "W", min = "-", avg = "215", max = "640", iconResId = R.drawable.ic_power, boldAvg = true, boldMax = true),
-                    ExtremaRowUiState(label = "Heart Rate", unit = "bpm", min = "65", avg = "142", max = "185", iconResId = R.drawable.ic_heart_rate, boldAvg = true, boldMax = true),
-                    ExtremaRowUiState(label = "Speed", unit = "km/h", min = "-", avg = "24.5", max = "52.1", iconResId = R.drawable.ic_speed, boldAvg = true),
-                    ExtremaRowUiState(label = "Pace", unit = "min/km", min = "4:30", avg = "5:12", max = "6:45", iconResId = R.drawable.ic_speed, boldAvg = true),
-                    ExtremaRowUiState(label = "Cadence", unit = "rpm", min = "-", avg = "85", max = "112", iconResId = R.drawable.ic_cadence, boldAvg = true),
-                    ExtremaRowUiState(
-                        label = "GCT Bal.",
-                        unit = "% L",
-                        min = "46.8",
-                        avg = "50.9",
-                        max = "53.5",
-                        iconResId = R.drawable.ic_cadence,
-                        boldAvg = true
-                    ),
-                    ExtremaRowUiState(label = "Altitude", unit = "m", min = "150", avg = "210", max = "410", iconResId = R.drawable.ic_altitude, boldMin = true, boldMax = true),
-                    ExtremaRowUiState(label = "Temp", unit = "°C", min = "18", avg = "22", max = "25", iconResId = R.drawable.ic_temp_max, boldMin = true, boldMax = true)
-                )
-            )
-        )
+    ATrainingTrackerTheme(setWindowColors = false) {
+        Surface {
+            WorkoutExtrema(uiState = sampleExtremaUiState())
+        }
     }
 }
 
-@Preview(showBackground = true, name = "Core Performance Metrics (Domain)")
+@Preview(
+    showBackground = true,
+    name = "Core Performance Metrics - Dark",
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
-private fun PreviewAllCoreSensors() {
-    MaterialTheme {
-        WorkoutExtrema(
-            data = ExtremaData(
-                workoutId = 123L,
-                dataRows = listOf(
-                    ExtremaDataRow(sensorLabel = "Power", unitLabel = "W", minValue = "0", avgValue = "215", maxValue = "640", iconResId = R.drawable.ic_power, isMinRelevant = false, boldAvg = true, boldMax = true),
-                    ExtremaDataRow(sensorLabel = "Heart Rate", unitLabel = "bpm", minValue = "65", avgValue = "142", maxValue = "185", iconResId = R.drawable.ic_heart_rate, boldAvg = true, boldMax = true),
-                    ExtremaDataRow(sensorLabel = "Speed", unitLabel = "km/h", minValue = "0.0", avgValue = "24.5", maxValue = "52.1", iconResId = R.drawable.ic_speed, isMinRelevant = false, boldAvg = true),
-                    ExtremaDataRow(sensorLabel = "Pace", unitLabel = "min/km", minValue = "4:30", avgValue = "5:12", maxValue = "6:45", iconResId = R.drawable.ic_speed, isMinRelevant = true, boldAvg = true),
-                    ExtremaDataRow(sensorLabel = "Cadence", unitLabel = "rpm", minValue = "0", avgValue = "85", maxValue = "112", iconResId = R.drawable.ic_cadence, isMinRelevant = false, boldAvg = true),
-                    ExtremaDataRow(sensorLabel = "Altitude", unitLabel = "m", minValue = "150", avgValue = "210", maxValue = "410", iconResId = R.drawable.ic_altitude, boldMin = true, boldMax = true),
-                    ExtremaDataRow(sensorLabel = "Temp", unitLabel = "°C", minValue = "18", avgValue = "22", maxValue = "25", iconResId = R.drawable.ic_temp_max, boldMin = true, boldMax = true)
-                )
-            )
-        )
+private fun PreviewAllCoreSensorsDark() {
+    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+        Surface {
+            WorkoutExtrema(uiState = sampleExtremaUiState())
+        }
     }
 }
 
 @Preview(showBackground = true, name = "Calculating State")
 @Composable
 private fun PreviewWorkoutExtremaCalculating() {
-    MaterialTheme {
-        WorkoutExtrema(
-            data = ExtremaData(
-                workoutId = 123L,
-                dataRows = emptyList()
+    ATrainingTrackerTheme(setWindowColors = false) {
+        Surface {
+            WorkoutExtrema(
+                data = ExtremaData(
+                    workoutId = PREVIEW_WORKOUT_ID,
+                    dataRows = emptyList()
+                )
             )
-        )
+        }
     }
 }
+

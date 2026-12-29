@@ -30,7 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /**
- * Shared canonical internal layout structure for live tracking bottom sheets (Segments & Climbs) in the cockpit (REQ-UI-383, ATT-3576).
+ * Shared canonical internal layout structure for live tracking bottom sheets (Segments & Climbs)
+ * in the cockpit (REQ-UI-383, ATT-3576).
  *
  * Enforces a single authoritative vertical hierarchy:
  * 1. Unbroken [MaterialTheme.colorScheme.surface] container background wrapping content height.

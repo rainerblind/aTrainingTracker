@@ -18,18 +18,37 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutdetails
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Verification suite for WorkoutDetails single-line power row and domain row visual separation
- * (`REQ-UI-415`, `REQ-UI-424`, `TST-UI-378`, `TST-UI-388`, ATT-4042, ATT-4432).
+ * Behavioral Compose UI & unit verification suite for [WorkoutDetails] single-line Coggan power
+ * row, feature-flag gating, and battery omission (`REQ-UI-415`, `REQ-UI-424`, `TST-UI-378`, `TST-UI-388`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class WorkoutDetailsLayoutTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     private fun createBaseData(
         normalizedPowerWatts: Double? = null,
@@ -37,29 +56,34 @@ class WorkoutDetailsLayoutTest {
         tss: Double? = null,
         workKj: Double? = null,
         avgPowerToWeight: Double? = null,
-        variabilityIndex: Double? = null
-    ): WorkoutDetailsData {
-        return WorkoutDetailsData(
-            totalDistance = 42000.0,
-            maxDisplacement = 18000.0,
-            activeTimeSec = 5400,
-            totalTimeSec = 5700,
-            avgSpeedMps = 7.78,
-            bSportType = BSportType.BIKE,
-            ascentMeters = 500,
-            descentMeters = 480,
-            normalizedPowerWatts = normalizedPowerWatts,
-            intensityFactor = intensityFactor,
-            tss = tss,
-            workKj = workKj,
-            avgPowerToWeight = avgPowerToWeight,
-            variabilityIndex = variabilityIndex
-        )
-    }
+        variabilityIndex: Double? = null,
+        efficiencyFactor: Double? = null,
+        minWPrimeBalKj: Double? = null,
+        minWPrimeBalPct: Double? = null
+    ): WorkoutDetailsData = WorkoutDetailsData(
+        totalDistance = 42_000.0,
+        maxDisplacement = 18_000.0,
+        activeTimeSec = 5400,
+        totalTimeSec = 5700,
+        avgSpeedMps = 7.78,
+        bSportType = BSportType.BIKE,
+        ascentMeters = 500,
+        descentMeters = 480,
+        normalizedPowerWatts = normalizedPowerWatts,
+        intensityFactor = intensityFactor,
+        tss = tss,
+        workKj = workKj,
+        avgPowerToWeight = avgPowerToWeight,
+        variabilityIndex = variabilityIndex,
+        efficiencyFactor = efficiencyFactor,
+        minWPrimeBalKj = minWPrimeBalKj,
+        minWPrimeBalPct = minWPrimeBalPct
+    )
 
     @Test
-    fun `TST-UI-378_1 testResolvePowerMetricSlots FullCogganTrio`() {
-        val data = createBaseData(
+    @Tst("TST-UI-378.1")
+    fun resolvePowerMetricSlots_fullCogganAndGatingCases() {
+        val full = createBaseData(
             normalizedPowerWatts = 220.0,
             intensityFactor = 0.85,
             tss = 95.0,
@@ -67,245 +91,84 @@ class WorkoutDetailsLayoutTest {
             avgPowerToWeight = 3.1,
             variabilityIndex = 1.05
         )
-
-        val slots = resolvePowerMetricSlots(data, enableCogganPowerMetrics = true)
-
         assertEquals(
-            listOf(
-                PowerMetricSlot.NORMALIZED_POWER,
-                PowerMetricSlot.INTENSITY_FACTOR,
-                PowerMetricSlot.TSS
-            ),
-            slots
+            listOf(PowerMetricSlot.NORMALIZED_POWER, PowerMetricSlot.INTENSITY_FACTOR, PowerMetricSlot.TSS),
+            resolvePowerMetricSlots(full, enableCogganPowerMetrics = true)
         )
+        assertTrue(resolvePowerMetricSlots(full, enableCogganPowerMetrics = false).isEmpty())
+
+        val npOnly = createBaseData(normalizedPowerWatts = 220.0, workKj = 1100.0, avgPowerToWeight = 3.1)
+        assertEquals(listOf(PowerMetricSlot.NORMALIZED_POWER), resolvePowerMetricSlots(npOnly, enableCogganPowerMetrics = true))
+
+        val noNp = createBaseData(workKj = 1100.0, avgPowerToWeight = 3.1)
+        assertTrue(resolvePowerMetricSlots(noNp, enableCogganPowerMetrics = true).isEmpty())
     }
 
     @Test
-    fun `TST-UI-378_1 testResolvePowerMetricSlots MissingFtpReturnsOnlyNPWithoutBasicPowerFallback`() {
-        // When athlete has no FTP configured in profile, IF and TSS are null.
-        // Under REQ-UI-424.3, returns strictly Normalized Power without falling back to basic power.
+    @Tst("TST-UI-388.2")
+    fun workoutDetails_rendersEnabledSectionsAndOmitsDisabledOrNullSections() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val data = createBaseData(
-            normalizedPowerWatts = 220.0,
-            intensityFactor = null,
-            tss = null,
-            workKj = 1100.0,
-            avgPowerToWeight = 3.1,
-            variabilityIndex = 1.05
-        )
-
-        val slots = resolvePowerMetricSlots(data, enableCogganPowerMetrics = true)
-
-        assertEquals(
-            listOf(
-                PowerMetricSlot.NORMALIZED_POWER
-            ),
-            slots
-        )
-    }
-
-    @Test
-    fun `TST-UI-378_1 testResolvePowerMetricSlots MissingFtpPartialPhysics`() {
-        // NP present, IF/TSS null
-        val data = createBaseData(
-            normalizedPowerWatts = 220.0,
-            intensityFactor = null,
-            tss = null,
-            workKj = 1100.0,
-            avgPowerToWeight = null
-        )
-
-        val slots = resolvePowerMetricSlots(data, enableCogganPowerMetrics = true)
-
-        assertEquals(
-            listOf(
-                PowerMetricSlot.NORMALIZED_POWER
-            ),
-            slots
-        )
-    }
-
-    @Test
-    fun `TST-UI-378_1 testResolvePowerMetricSlots DisabledCogganOrMissingNpReturnsEmpty`() {
-        // When Coggan NP is null, returns emptyList() (zero basic power fallback)
-        val data = createBaseData(
-            normalizedPowerWatts = null,
-            workKj = 1100.0,
-            avgPowerToWeight = 3.1
-        )
-
-        val slots = resolvePowerMetricSlots(data, enableCogganPowerMetrics = true)
-
-        assertTrue(slots.isEmpty())
-
-        // When Coggan is disabled even if NP is present, returns emptyList()
-        val dataWithNp = createBaseData(
             normalizedPowerWatts = 220.0,
             intensityFactor = 0.85,
             tss = 95.0,
-            workKj = 1100.0,
-            avgPowerToWeight = 3.1
-        )
-        val slotsDisabled = resolvePowerMetricSlots(dataWithNp, enableCogganPowerMetrics = false)
-
-        assertTrue(slotsDisabled.isEmpty())
-    }
-
-    @Test
-    fun `TST-UI-378_1 testResolvePowerMetricSlots AllNull`() {
-        val data = createBaseData()
-
-        val slots = resolvePowerMetricSlots(data, enableCogganPowerMetrics = true)
-
-        assertTrue(slots.isEmpty())
-    }
-
-    @Test
-    fun `TST-UI-378_2 and TST-UI-378_3 WorkoutDetails source contract verifies single-line row, dividers, and modularity`() {
-        val candidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/WorkoutDetails.kt"),
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/WorkoutDetails.kt")
-        )
-        val file = candidates.firstOrNull { it.exists() }
-        assertTrue("WorkoutDetails.kt must exist", file != null && file.exists())
-        val content = file!!.readText()
-
-        // 1. Modularity: strictly under 500 lines
-        val lineCount = content.lines().size
-        assertTrue("WorkoutDetails.kt line count ($lineCount) must be < 500 lines", lineCount < 500)
-
-        // 2. Anti-pattern removal
-        assertFalse("WorkoutDetails must not use FlowRow", content.contains("FlowRow("))
-        assertFalse("WorkoutDetails must not use surfaceContainerHighest", content.contains("surfaceContainerHighest"))
-
-        // 3. Single-line Power row contract: PowerTrainingMetricsSection renders at most one Row
-        val powerSectionStart = content.indexOf("fun PowerTrainingMetricsSection(")
-        assertTrue("PowerTrainingMetricsSection must exist", powerSectionStart != -1)
-        val nextComposable = content.indexOf("@Composable", powerSectionStart + 30)
-        val powerSectionContent = if (nextComposable != -1) {
-            content.substring(powerSectionStart, nextComposable)
-        } else {
-            content.substring(powerSectionStart)
-        }
-
-        // Must define and use resolvePowerMetricSlots (either in WorkoutDetails.kt or dedicated PowerMetricSlot.kt)
-        val powerSlotCandidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/PowerMetricSlot.kt"),
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/PowerMetricSlot.kt")
-        )
-        val powerSlotFile = powerSlotCandidates.firstOrNull { it.exists() }
-        val allContent = content + "\n" + (powerSlotFile?.readText() ?: "")
-        assertTrue("Must declare resolvePowerMetricSlots", allContent.contains("fun resolvePowerMetricSlots("))
-        assertTrue("Must declare enum PowerMetricSlot", allContent.contains("enum class PowerMetricSlot"))
-
-        // PowerTrainingMetricsSection must handle exclusively Coggan slots (zero basic power branches)
-        assertFalse("PowerTrainingMetricsSection must not contain WORK_KJ", powerSectionContent.contains("WORK_KJ"))
-        assertFalse("PowerTrainingMetricsSection must not contain POWER_TO_WEIGHT", powerSectionContent.contains("POWER_TO_WEIGHT"))
-
-        // Count Row calls in PowerTrainingMetricsSection - should be exactly 1 horizontal Row (inside WorkoutDomainRow)
-        val rowOccurrences = Regex("\\bRow\\s*\\(").findAll(powerSectionContent).count()
-        assertEquals(
-            "PowerTrainingMetricsSection must render exactly one Row for single-line horizontal layout (REQ-UI-415.1)",
-            1,
-            rowOccurrences
+            efficiencyFactor = 1.48,
+            minWPrimeBalKj = null,
+            minWPrimeBalPct = null
         )
 
-        // 4. Visual Separation with HorizontalDivider and First-Element Guard
-        assertTrue(
-            "WorkoutDetails must import HorizontalDivider",
-            content.contains("import androidx.compose.material3.HorizontalDivider")
-        )
-        assertTrue(
-            "WorkoutDetails must render HorizontalDivider with vertical padding between visible sections with index guard",
-            content.contains("HorizontalDivider(") &&
-                content.contains("Modifier.padding(vertical = 6.dp)") &&
-                content.contains("MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)")
-        )
-        assertTrue(
-            "WorkoutDetails must guard divider with index > 0 to eliminate leading/trailing dividers",
-            content.contains("if (index > 0)") || content.contains("if (idx > 0)")
-        )
-
-        // 5. Spacing token is 12.dp
-        assertTrue(
-            "WorkoutDetails Column must use Arrangement.spacedBy(12.dp)",
-            content.contains("verticalArrangement = Arrangement.spacedBy(12.dp)")
-        )
-    }
-
-    @Test
-    fun `TST-UI-378_4 Divider count invariant guarantees zero dividers for single section and N-1 dividers for N sections`() {
-        fun countDividers(sectionCount: Int): Int {
-            var dividers = 0
-            for (index in 0 until sectionCount) {
-                if (index > 0) {
-                    dividers++
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    WorkoutDetails(
+                        data = data,
+                        enableCogganPowerMetrics = true,
+                        showCogganPowerInWorkoutSummary = true,
+                        enableAerobicEfficiencyModel = true,
+                        showAerobicEfficiencyInWorkoutSummary = false,
+                        enableCriticalPowerModel = true,
+                        showCriticalPowerInWorkoutSummary = true
+                    )
                 }
             }
-            return dividers
         }
+        composeTestRule.waitForIdle()
 
-        assertEquals("Single section must render exactly 0 dividers (no leading/trailing)", 0, countDividers(1))
-        assertEquals("Two sections must render exactly 1 divider", 1, countDividers(2))
-        assertEquals("Five sections must render exactly 4 dividers", 4, countDividers(5))
-        assertEquals("Zero sections must render exactly 0 dividers", 0, countDividers(0))
+        // Coggan Power visible
+        composeTestRule.onNodeWithText(context.getString(R.string.normalized_power_short)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tss_short)).assertIsDisplayed()
+
+        // Aerobic efficiency hidden because showAerobicEfficiencyInWorkoutSummary = false
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_ef_short)).assertDoesNotExist()
+
+        // Anaerobic battery hidden because minWPrimeBalKj/Pct are null
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_w_prime_min_kj_label)).assertDoesNotExist()
     }
 
     @Test
-    fun `TST-UI-388_2 testWorkoutDetails_gatingAndDividerIntegrity`() {
-        val candidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/WorkoutDetails.kt"),
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/WorkoutDetails.kt")
-        )
-        val file = candidates.firstOrNull { it.exists() }
-        assertTrue("WorkoutDetails.kt must exist", file != null && file.exists())
-        val content = file!!.readText()
-
-        // 1. Signature checks: basic power parameters completely removed (REQ-UI-424.4)
-        assertFalse("Must NOT declare enableBasicPowerMetrics in WorkoutDetails", content.contains("enableBasicPowerMetrics"))
-        assertFalse("Must NOT declare showBasicPowerInWorkoutSummary in WorkoutDetails", content.contains("showBasicPowerInWorkoutSummary"))
-        assertTrue("Must declare showCogganPowerInWorkoutSummary in WorkoutDetails", content.contains("showCogganPowerInWorkoutSummary: Boolean"))
-        assertTrue("Must declare showAerobicEfficiencyInWorkoutSummary in WorkoutDetails", content.contains("showAerobicEfficiencyInWorkoutSummary: Boolean"))
-        assertTrue("Must declare showCriticalPowerInWorkoutSummary in WorkoutDetails", content.contains("showCriticalPowerInWorkoutSummary: Boolean"))
-
-        // 2. Gating checks
-        assertTrue(
-            "AerobicEfficiencyRow must be gated on showAerobicEfficiencyInWorkoutSummary",
-            content.contains("enableAerobicEfficiencyModel && showAerobicEfficiencyInWorkoutSummary")
-        )
-        assertTrue(
-            "AnaerobicBatteryRow must be gated on showCriticalPowerInWorkoutSummary",
-            content.contains("enableCriticalPowerModel && showCriticalPowerInWorkoutSummary")
+    @Tst("TST-TRK-031.7")
+    fun workoutDetails_rendersAnaerobicBatteryWhenWPrimePresent() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val data = createBaseData(
+            normalizedPowerWatts = 240.0,
+            minWPrimeBalKj = 12.4,
+            minWPrimeBalPct = 62.0
         )
 
-        // 3. Strict modularity limit: strictly < 500 lines (REQ-UI-415.3, REQ-UI-424.5)
-        val lineCount = content.lines().size
-        assertTrue(
-            "WorkoutDetails.kt must remain strictly < 500 lines (actual: $lineCount)",
-            lineCount < 500
-        )
-    }
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    WorkoutDetails(
+                        data = data,
+                        enableCriticalPowerModel = true,
+                        showCriticalPowerInWorkoutSummary = true
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
 
-    @Test
-    fun `TST-TRK-031_7 testWorkoutDetails_noPowerData_omitsAnaerobicBatteryRowAndDivider`() {
-        val candidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/WorkoutDetails.kt"),
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutdetails/WorkoutDetails.kt")
-        )
-        val file = candidates.firstOrNull { it.exists() }
-        assertTrue("WorkoutDetails.kt must exist", file != null && file.exists())
-        val content = file!!.readText()
-
-        // 1. Verify AnaerobicBatteryRow requires non-null minWPrimeBalKj and minWPrimeBalPct
-        assertTrue(
-            "AnaerobicBatteryRow must be gated on non-null minWPrimeBalKj and minWPrimeBalPct",
-            content.contains("data.minWPrimeBalKj != null && data.minWPrimeBalPct != null")
-        )
-
-        // 2. Modularity budget invariant: strictly < 500 lines
-        val lineCount = content.lines().size
-        assertTrue(
-            "WorkoutDetails.kt must remain strictly < 500 lines (actual: $lineCount)",
-            lineCount < 500
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_w_prime_min_kj_label)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_w_prime_min_pct_label)).assertIsDisplayed()
     }
 }

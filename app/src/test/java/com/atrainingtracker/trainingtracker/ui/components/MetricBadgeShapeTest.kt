@@ -18,48 +18,50 @@
 
 package com.atrainingtracker.trainingtracker.ui.components
 
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import android.app.Application
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit and contract tests for [MetricBadge] shape customization (REQ-UI-352, TST-UI-312.2).
+ * Behavioral Compose UI tests for [MetricBadge] default and custom shape rendering
+ * (REQ-UI-352, TST-UI-312.2, TST-UI-2828.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class MetricBadgeShapeTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    @Tst("TST-UI-312.2")
+    fun metricBadge_rendersDefaultAndCustomShapes() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    Row {
+                        MetricBadge(text = "Cat 2")
+                        MetricBadge(text = "PR", shape = CircleShape)
+                    }
+                }
+            }
         }
-        dir
-    }
+        composeTestRule.waitForIdle()
 
-    private val metricBadgeFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/MetricBadge.kt")
-    }
-
-    @Test
-    fun testMetricBadge_composableSupportsCustomShape() {
-        assertTrue("MetricBadge.kt must exist", metricBadgeFile.exists())
-        val content = metricBadgeFile.readText()
-
-        assertTrue(
-            "MetricBadge must declare shape parameter with default RoundedCornerShape(4.dp)",
-            content.contains("shape: Shape = RoundedCornerShape(4.dp)")
-        )
-        assertTrue(
-            "MetricBadge must apply shape parameter to Surface",
-            content.contains("shape = shape")
-        )
-    }
-
-    @Test
-    fun testMetricBadge_reflectionCheck() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.MetricBadgeKt")
-        assertNotNull("MetricBadgeKt class must exist", clazz)
-        val method = clazz.declaredMethods.find { it.name.startsWith("MetricBadge") }
-        assertNotNull("MetricBadge composable function must exist", method)
+        composeTestRule.onNodeWithText("Cat 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("PR").assertIsDisplayed()
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit and contract tests for [CollapsingAppBarNestedScrollConnection] verifying
@@ -40,12 +41,14 @@ class CollapsingAppBarNestedScrollConnectionTest {
     }
 
     @Test
+    @Tst("TST-SET-017", "TST-UI-213", "TST-UI-225")
     fun testInitialState_isUncollapsed() {
         assertEquals(300, connection.appBarMaxHeight)
         assertEquals(0, connection.appBarOffset)
     }
 
     @Test
+    @Tst("TST-SET-017", "TST-UI-213", "TST-UI-225")
     fun testUpwardScroll_consumesInPreScroll_andCollapses() {
         val consumed = connection.onPreScroll(
             available = Offset(0f, -100f),
@@ -58,6 +61,7 @@ class CollapsingAppBarNestedScrollConnectionTest {
     }
 
     @Test
+    @Tst("TST-SET-017", "TST-UI-213", "TST-UI-225")
     fun testUpwardScroll_clampsAtMaxHeight() {
         val consumed = connection.onPreScroll(
             available = Offset(0f, -500f),
@@ -77,6 +81,7 @@ class CollapsingAppBarNestedScrollConnectionTest {
     }
 
     @Test
+    @Tst("TST-SET-017", "TST-UI-213", "TST-UI-225")
     fun testDownwardScroll_consumesInPreScroll_andExpandsImmediately() {
         // First collapse partially
         connection.onPreScroll(Offset(0f, -200f), NestedScrollSource.UserInput)
@@ -93,6 +98,7 @@ class CollapsingAppBarNestedScrollConnectionTest {
     }
 
     @Test
+    @Tst("TST-SET-017", "TST-UI-213", "TST-UI-225")
     fun testDownwardScroll_clampsAtZero_andDefersExcessToChild() {
         // Partially collapsed to -100
         connection.onPreScroll(Offset(0f, -100f), NestedScrollSource.UserInput)
@@ -118,6 +124,7 @@ class CollapsingAppBarNestedScrollConnectionTest {
     }
 
     @Test
+    @Tst("TST-SET-017", "TST-UI-213", "TST-UI-225")
     fun testDownwardScroll_whenQuickReturnDisabled_defersToPostScroll() {
         val nonQuickConnection = CollapsingAppBarNestedScrollConnection(
             initialAppBarMaxHeight = 300,
@@ -146,6 +153,7 @@ class CollapsingAppBarNestedScrollConnectionTest {
     }
 
     @Test
+    @Tst("TST-SET-017", "TST-UI-213", "TST-UI-225")
     fun testSubPixelPrecision_accumulatesWithoutIntegerTruncationJitter() {
         // Dispatch fractional sub-pixel deltas (< 1px)
         val delta1 = connection.onPreScroll(Offset(0f, -0.4f), NestedScrollSource.UserInput)

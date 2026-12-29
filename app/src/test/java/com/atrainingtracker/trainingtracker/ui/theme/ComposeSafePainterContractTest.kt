@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Architectural contract test enforcing REQ-UI-380 / TST-UI-339.2:
@@ -58,6 +59,7 @@ class ComposeSafePainterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-339.2")
     fun testAllTargetComposeComponents_existAndUseSafePainterResource() {
         for (relPath in targetFiles) {
             val file = resolveSourceFile(relPath)
@@ -80,6 +82,7 @@ class ComposeSafePainterContractTest {
     }
 
     @Test
+    @Tst("TST-UI-339.2")
     fun testAllTargetComposeComponents_supplySemanticFallbackVector() {
         for (relPath in targetFiles) {
             val file = resolveSourceFile(relPath)

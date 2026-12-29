@@ -36,8 +36,8 @@ class ExportStatusDataProvider(private val context: Context) {
      * Collects all export rows for [fileBaseName] and creates UI group data for [exportType].
      */
     fun createGroupData(fileBaseName: String, exportType: ExportType): ExportStatusGroupData {
-        val allRows = ExportStatusRepository.getInstance(context).getExportRows(fileBaseName)
-        return createGroupDataFromRows(exportType, allRows)
+        val allEntries = ExportStatusRepository.getInstance(context).getExportStatusEntries(fileBaseName)
+        return createGroupDataFromEntries(exportType, allEntries)
     }
 
     /**
@@ -45,8 +45,10 @@ class ExportStatusDataProvider(private val context: Context) {
      * canonical [ORDERED_EXPORT_TYPES] order (`REQ-EXP-060.2`, `REQ-EXP-060.3`).
      */
     fun createOrderedGroupDataList(fileBaseName: String): List<ExportStatusGroupData> {
-        val allRows = ExportStatusRepository.getInstance(context).getExportRows(fileBaseName)
-        return createOrderedGroupDataList(allRows)
+        val allEntries = ExportStatusRepository.getInstance(context).getExportStatusEntries(fileBaseName)
+        return ORDERED_EXPORT_TYPES
+            .map { type -> createGroupDataFromEntries(type, allEntries) }
+            .filter { it.hasContent }
     }
 
     /**

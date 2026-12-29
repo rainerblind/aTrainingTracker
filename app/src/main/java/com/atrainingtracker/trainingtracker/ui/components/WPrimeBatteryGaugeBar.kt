@@ -59,6 +59,8 @@ val W_PRIME_BATTERY_TERMINAL_WIDTH: Dp = 2.dp
 val W_PRIME_BATTERY_TERMINAL_HEIGHT: Dp = 6.dp
 val W_PRIME_BATTERY_CORNER_RADIUS: Dp = 3.dp
 private const val W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION = 0.45f
+private const val W_PRIME_BATTERY_STALE_ALPHA = 0.35f
+private const val W_PRIME_BATTERY_ANIMATION_MS = 300
 private val W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET: Dp = 2.dp
 
 internal data class WPrimeCapsuleGeometry(
@@ -127,11 +129,11 @@ fun WPrimeBatteryGaugeBar(
     barHeight: Dp = W_PRIME_BATTERY_GAUGE_HEIGHT
 ) {
     val isStale = state.isStale || state.batteryFraction == null
-    val trackAlpha = if (isStale) 0.35f else 1.0f
+    val trackAlpha = if (isStale) W_PRIME_BATTERY_STALE_ALPHA else 1.0f
 
     val animatedFractionState = animateFloatAsState(
         targetValue = if (isStale) 0f else state.batteryFraction,
-        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = W_PRIME_BATTERY_ANIMATION_MS, easing = FastOutSlowInEasing),
         label = "wPrimeBatteryFill"
     )
 
@@ -146,102 +148,113 @@ fun WPrimeBatteryGaugeBar(
             .testTag("w_prime_battery_container"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Battery Capsule Body + Terminal Nipple
-        Box(
+        WPrimeBatteryCapsuleCanvas(
+            animatedFractionProvider = { animatedFractionState.value },
+            bodyBgColor = bodyBgColor,
+            fillColor = fillColor,
+            outlineColor = outlineColor,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .testTag("w_prime_battery_capsule")
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("w_prime_battery_canvas")
-            ) {
-                val totalWidth = size.width
-                val totalHeight = size.height
-                val terminalWidthPx = W_PRIME_BATTERY_TERMINAL_WIDTH.toPx()
-                val strokeWidthPx = 1.dp.toPx()
-                val cornerRadiusPx = W_PRIME_BATTERY_CORNER_RADIUS.toPx()
-                val endPaddingPx = W_PRIME_BATTERY_END_PADDING.toPx()
-
-                // Read animated fraction in draw phase (REQ-UI-2800.13) and clamp geometry (REQ-UI-2816.3)
-                val animatedFraction = animatedFractionState.value
-                val geometry = computeWPrimeCapsuleGeometry(
-                    totalWidth = totalWidth,
-                    totalHeight = totalHeight,
-                    terminalWidthPx = terminalWidthPx,
-                    terminalMinHeightPx = W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx(),
-                    terminalInsetPx = W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET.toPx(),
-                    strokeWidthPx = strokeWidthPx,
-                    endPaddingPx = endPaddingPx,
-                    animatedFraction = animatedFraction
-                )
-                if (!geometry.canDrawCapsule) return@Canvas
-
-                // 1. Draw capsule body background
-                drawRoundRect(
-                    color = bodyBgColor,
-                    topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
-                    size = Size(geometry.capsuleWidth, geometry.capsuleHeight),
-                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                    style = Fill
-                )
-
-                // 2. Draw animated fill inside capsule body
-                if (geometry.fillWidth > 0f && geometry.fillHeight > 0f) {
-                    val fillCornerRadius = (cornerRadiusPx - strokeWidthPx).coerceAtLeast(1f)
-                    drawRoundRect(
-                        color = fillColor,
-                        topLeft = Offset(strokeWidthPx, strokeWidthPx),
-                        size = Size(geometry.fillWidth, geometry.fillHeight),
-                        cornerRadius = CornerRadius(fillCornerRadius, fillCornerRadius),
-                        style = Fill
-                    )
-                }
-
-                // 3. Draw capsule body outline
-                drawRoundRect(
-                    color = outlineColor,
-                    topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
-                    size = Size(geometry.capsuleWidth, geometry.capsuleHeight),
-                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                    style = Stroke(width = strokeWidthPx)
-                )
-
-                // 4. Draw positive terminal nipple on the right
-                if (geometry.canDrawNipple) {
-                    drawRoundRect(
-                        color = outlineColor,
-                        topLeft = Offset(geometry.bodyWidth, geometry.nippleTop),
-                        size = Size(geometry.terminalWidth, geometry.terminalHeight),
-                        cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
-                        style = Fill
-                    )
-                }
-            }
-        }
-
-        // Percentage Text Badge (displayed when showBadge == true)
+        )
         if (showBadge) {
-            val badgeText = if (!isStale) {
-                stringResource(R.string.w_prime_battery_pct, state.percentage)
-            } else {
-                "--%"
-            }
-
-            Text(
-                text = badgeText,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = trackAlpha),
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-                textAlign = TextAlign.End,
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .widthIn(min = W_PRIME_BATTERY_BADGE_MIN_WIDTH)
-                    .testTag("w_prime_battery_badge")
+            WPrimeBatteryBadge(
+                isStale = isStale,
+                percentage = state.percentage,
+                trackAlpha = trackAlpha
             )
         }
     }
+}
+
+@Composable
+private fun WPrimeBatteryCapsuleCanvas(
+    animatedFractionProvider: () -> Float,
+    bodyBgColor: Color,
+    fillColor: Color,
+    outlineColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("w_prime_battery_canvas")
+        ) {
+            val strokeWidthPx = 1.dp.toPx()
+            val cornerRadiusPx = W_PRIME_BATTERY_CORNER_RADIUS.toPx()
+            // Read animated fraction in draw phase (REQ-UI-2800.13) and clamp geometry (REQ-UI-2816.3)
+            val geometry = computeWPrimeCapsuleGeometry(
+                totalWidth = size.width,
+                totalHeight = size.height,
+                terminalWidthPx = W_PRIME_BATTERY_TERMINAL_WIDTH.toPx(),
+                terminalMinHeightPx = W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx(),
+                terminalInsetPx = W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET.toPx(),
+                strokeWidthPx = strokeWidthPx,
+                endPaddingPx = W_PRIME_BATTERY_END_PADDING.toPx(),
+                animatedFraction = animatedFractionProvider()
+            )
+            if (!geometry.canDrawCapsule) return@Canvas
+
+            drawRoundRect(
+                color = bodyBgColor,
+                topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
+                size = Size(geometry.capsuleWidth, geometry.capsuleHeight),
+                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                style = Fill
+            )
+            if (geometry.fillWidth > 0f && geometry.fillHeight > 0f) {
+                val fillCornerRadius = (cornerRadiusPx - strokeWidthPx).coerceAtLeast(1f)
+                drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(strokeWidthPx, strokeWidthPx),
+                    size = Size(geometry.fillWidth, geometry.fillHeight),
+                    cornerRadius = CornerRadius(fillCornerRadius, fillCornerRadius),
+                    style = Fill
+                )
+            }
+            drawRoundRect(
+                color = outlineColor,
+                topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
+                size = Size(geometry.capsuleWidth, geometry.capsuleHeight),
+                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                style = Stroke(width = strokeWidthPx)
+            )
+            if (geometry.canDrawNipple) {
+                drawRoundRect(
+                    color = outlineColor,
+                    topLeft = Offset(geometry.bodyWidth, geometry.nippleTop),
+                    size = Size(geometry.terminalWidth, geometry.terminalHeight),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+                    style = Fill
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WPrimeBatteryBadge(
+    isStale: Boolean,
+    percentage: Int,
+    trackAlpha: Float
+) {
+    val badgeText = if (!isStale) {
+        stringResource(R.string.w_prime_battery_pct, percentage)
+    } else {
+        "--%"
+    }
+    Text(
+        text = badgeText,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = trackAlpha),
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+        textAlign = TextAlign.End,
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .widthIn(min = W_PRIME_BATTERY_BADGE_MIN_WIDTH)
+            .testTag("w_prime_battery_badge")
+    )
 }

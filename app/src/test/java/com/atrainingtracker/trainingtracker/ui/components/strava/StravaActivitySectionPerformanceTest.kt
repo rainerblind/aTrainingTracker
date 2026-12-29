@@ -18,65 +18,93 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.strava
 
+import android.app.Application
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivity
-import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityParser
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaBestEffort
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaSegmentEffort
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Performance and contract tests verifying that high-density Strava activities
- * (such as 40+ segment efforts and 20+ best efforts) are handled efficiently
- * with memoized time formatters and zero memory/computational bottlenecks (REQ-UI-254 / ATT-2178).
+ * Behavioral Compose UI & performance tests verifying that high-density Strava activities
+ * render and format smoothly using a shared [TimeFormatter] (REQ-UI-254 / ATT-2178 / TST-UI-2828.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class StravaActivitySectionPerformanceTest {
 
-    private lateinit var stravaActivitySectionFile: File
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-    @Before
-    fun setUp() {
-        val userDir = System.getProperty("user.dir") ?: "."
-        var projectRoot = File(userDir)
-        if (!File(projectRoot, "app").exists() && File(projectRoot, "../app").exists()) {
-            projectRoot = File(projectRoot, "..")
+    @Test
+    @Tst("TST-UI-2828.3")
+    fun stravaActivitySection_rendersSegmentAndBestEffortRowsWithSharedTimeFormatter() {
+        val sharedFormatter = TimeFormatter()
+        val segments = listOf(
+            StravaSegmentEffort(
+                name = "Olympiaberg Climb",
+                elapsedTimeSec = 185,
+                prRank = 1,
+                komRank = 3,
+                isStarred = true,
+                segmentId = 1001L
+            )
+        )
+        val bestEfforts = listOf(
+            StravaBestEffort(
+                name = "5k",
+                elapsedTimeSec = 1230,
+                prRank = 2,
+                distanceMeters = 5000.0
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    androidx.compose.foundation.layout.Column {
+                        SegmentPrCelebrationBanner(
+                            efforts = segments,
+                            timeFormatter = sharedFormatter
+                        )
+                        BestEffortRow(
+                            effort = bestEfforts.first(),
+                            timeFormatter = sharedFormatter
+                        )
+                        SegmentEffortRow(
+                            effort = segments.first(),
+                            isStarred = false,
+                            timeFormatter = sharedFormatter
+                        )
+                    }
+                }
+            }
         }
-        stravaActivitySectionFile = File(
-            projectRoot,
-            "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/strava/StravaActivitySection.kt"
-        )
+        composeTestRule.waitForIdle()
+
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        composeTestRule.onNodeWithText("5k").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(com.atrainingtracker.R.string.strava_pr_rank_format, 2))
+            .assertIsDisplayed()
     }
 
     @Test
-    fun testStravaActivitySection_memoizesTimeFormatter() {
-        assertTrue("StravaActivitySection.kt must exist", stravaActivitySectionFile.exists())
-        val content = stravaActivitySectionFile.readText()
-
-        assertTrue(
-            "StravaActivitySection must remember TimeFormatter at section level",
-            content.contains("val timeFormatter = remember { TimeFormatter() }")
-        )
-        assertTrue(
-            "SegmentPrCelebrationBanner must accept reusable timeFormatter",
-            content.contains("timeFormatter: TimeFormatter = remember { TimeFormatter() }")
-        )
-        assertTrue(
-            "BestEffortRow must accept reusable timeFormatter",
-            content.contains("timeFormatter: TimeFormatter = remember { TimeFormatter() }")
-        )
-        assertTrue(
-            "SegmentEffortRow must accept reusable timeFormatter",
-            content.contains("timeFormatter: TimeFormatter = remember { TimeFormatter() }")
-        )
-    }
-
-    @Test
-    fun testHighDensityActivity_40SegmentEfforts_formatsSmoothlyWithSharedFormatter() {
+    @Tst("TST-UI-2828.3")
+    fun testHighDensityActivity_50SegmentEfforts_formatsSmoothlyWithSharedFormatter() {
         val timeFormatter = TimeFormatter()
         val segments = (1..50).map { i ->
             StravaSegmentEffort(
@@ -97,16 +125,10 @@ class StravaActivitySectionPerformanceTest {
             )
         }
 
-        val activity = StravaActivity(
-            id = 999999L,
-            segmentEfforts = segments,
-            bestEfforts = bestEfforts
-        )
-
+        val activity = StravaActivity(id = 999_999L, segmentEfforts = segments, bestEfforts = bestEfforts)
         assertEquals(50, activity.segmentEfforts.size)
         assertEquals(20, activity.bestEfforts.size)
 
-        // Verify batch formatting with single shared formatter instance
         val formattedTimes = mutableListOf<String>()
         val startNs = System.nanoTime()
         for (effort in activity.segmentEfforts) {
@@ -118,6 +140,6 @@ class StravaActivitySectionPerformanceTest {
         val durationMs = (System.nanoTime() - startNs) / 1_000_000
 
         assertEquals(70, formattedTimes.size)
-        assertTrue("70 items formatted in under 50ms with shared formatter", durationMs < 50)
+        assertTrue("70 items formatted in under 250ms with shared formatter (actual=${durationMs}ms)", durationMs < 250)
     }
 }

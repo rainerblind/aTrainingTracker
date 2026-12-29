@@ -18,78 +18,96 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.core
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit tests verifying [AppModalBottomSheet] contract, dynamic close button logic,
- * and component existence in core package (REQ-UI-148, REQ-UI-473, TST-UI-101, TST-UI-473).
+ * Behavioral Compose UI tests verifying [AppBottomSheetContent] dynamic close button contract,
+ * header actions slot, and [AppTableHeader] rendering (REQ-UI-148, REQ-UI-473, TST-UI-101, TST-UI-473).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class AppModalBottomSheetTest {
 
-    @Test
-    fun testAppModalBottomSheet_functionExistsInCorePackage() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheetKt")
-        assertNotNull("AppModalBottomSheetKt class must exist in core package", clazz)
-
-        val methods = clazz.declaredMethods
-        val appModalBottomSheetMethod = methods.find { it.name.startsWith("AppModalBottomSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("AppModalBottomSheet function must exist", appModalBottomSheetMethod)
-        assertTrue("AppModalBottomSheet function must be public", Modifier.isPublic(appModalBottomSheetMethod!!.modifiers))
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
-    fun testAppBottomSheetContent_functionExistsInCorePackage() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheetKt")
-        assertNotNull("AppModalBottomSheetKt class must exist in core package", clazz)
+    @Tst("TST-UI-473")
+    fun appBottomSheetContent_withoutActions_showsCloseButtonAndInvokesDismiss() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val closeDesc = context.getString(R.string.close)
+        var dismissCount = 0
 
-        val methods = clazz.declaredMethods
-        val appBottomSheetContentMethod = methods.find { it.name.startsWith("AppBottomSheetContent") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("AppBottomSheetContent function must exist", appBottomSheetContentMethod)
-        assertTrue("AppBottomSheetContent function must be public", Modifier.isPublic(appBottomSheetContentMethod!!.modifiers))
-    }
-
-    @Test
-    fun testAppModalBottomSheet_dynamicCloseButtonContractLogic() {
-        // REQ-UI-473.1: showCloseButton defaults dynamically to (actions == null)
-        fun computeDefaultShowCloseButton(actionsPresent: Boolean): Boolean {
-            val actions: Any? = if (actionsPresent) Any() else null
-            return actions == null
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    AppBottomSheetContent(
+                        title = "Header Only Sheet",
+                        onDismissRequest = { dismissCount++ },
+                        headerActions = {
+                            TextButton(onClick = {}) { Text("Extra") }
+                        }
+                    ) {
+                        Text("Body Content")
+                    }
+                }
+            }
         }
+        composeTestRule.waitForIdle()
 
-        // When actions == null (e.g., header-only dialogs like ActivityTypeSelectionDialog), close button is true
-        assertTrue("When actions == null, showCloseButton default must be true", computeDefaultShowCloseButton(actionsPresent = false))
-
-        // When actions != null (e.g., Save/Cancel action bar present), close button is false to avoid duplicate dismissal controls
-        assertFalse("When actions != null, showCloseButton default must be false", computeDefaultShowCloseButton(actionsPresent = true))
+        composeTestRule.onNodeWithText("Header Only Sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Extra").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Body Content").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(closeDesc).assertIsDisplayed().performClick()
+        assertEquals(1, dismissCount)
     }
 
     @Test
-    fun testActivityTypeSelectionDialog_functionExistsInSettingsPackage() {
-        // REQ-UI-473.2, TST-UI-473.2: ActivityTypeSelectionDialog exists and compiles cleanly
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.settings.trackingtabs.ActivityTypeSelectionDialogKt")
-        assertNotNull("ActivityTypeSelectionDialogKt class must exist", clazz)
+    @Tst("TST-UI-473")
+    fun appBottomSheetContent_withActions_hidesDefaultCloseButton() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val closeDesc = context.getString(R.string.close)
 
-        val methods = clazz.declaredMethods
-        val dialogMethod = methods.find { it.name.startsWith("ActivityTypeSelectionDialog") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("ActivityTypeSelectionDialog function must exist", dialogMethod)
-        assertTrue("ActivityTypeSelectionDialog function must be public", Modifier.isPublic(dialogMethod!!.modifiers))
-    }
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    AppBottomSheetContent(
+                        title = "Action Sheet",
+                        onDismissRequest = {},
+                        actions = {
+                            AppDialogActions.Confirm(onConfirm = {}, confirmText = "Done")
+                        }
+                    ) {
+                        Text("Action Body")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
 
-    @Test
-    fun testAppTableHeader_functionExistsInCorePackage() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.core.AppTableHeaderKt")
-        assertNotNull("AppTableHeaderKt class must exist in core package", clazz)
-
-        val methods = clazz.declaredMethods
-        val appTableHeaderMethod = methods.find { it.name == "AppTableHeader" }
-        assertNotNull("AppTableHeader function must exist", appTableHeaderMethod)
-
-        val appTableHeaderCellMethod = methods.find { it.name.startsWith("AppTableHeaderCell") }
-        assertNotNull("AppTableHeaderCell function must exist", appTableHeaderCellMethod)
+        composeTestRule.onNodeWithText("Action Sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Done").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(closeDesc).assertDoesNotExist()
     }
 }

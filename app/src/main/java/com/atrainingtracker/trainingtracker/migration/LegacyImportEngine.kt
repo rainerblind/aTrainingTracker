@@ -1274,7 +1274,7 @@ object LegacyImportEngine {
             // ATT-602: Ensure export status entries exist for this workout in ExportStatusDatabaseManager
             try {
                 val exportStatusRepo = ExportStatusRepository.getInstance(context)
-                val existingRows = exportStatusRepo.getExportRows(baseFileName)
+                val existingRows = exportStatusRepo.getExportStatusEntries(baseFileName)
                 Log.i(TAG, "Existing export status rows for $baseFileName: count=${existingRows.size}")
                 if (existingRows.isEmpty()) {
                     exportManager.newWorkout(baseFileName)

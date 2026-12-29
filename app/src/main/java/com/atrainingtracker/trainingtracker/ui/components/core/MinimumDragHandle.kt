@@ -33,7 +33,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * A unified, minimal drag handle for modal and scaffold bottom sheets (REQ-UI-148, REQ-UI-189, REQ-UI-196, ATT-939, ATT-1588, ATT-1644).
+ * A unified, minimal drag handle for modal and scaffold bottom sheets
+ * (REQ-UI-148, REQ-UI-189, REQ-UI-196, ATT-939, ATT-1588, ATT-1644).
  *
  * Provides a standardized, subtle drag pill (32dp x 3dp) with 8dp top and 4dp bottom padding,
  * ensuring clear touch affordance without excessive vertical footprint or commanding visual weight.

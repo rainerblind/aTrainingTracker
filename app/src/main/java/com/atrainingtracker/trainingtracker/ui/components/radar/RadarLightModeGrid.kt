@@ -93,66 +93,87 @@ fun RadarLightModeGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (isStvzo) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(TTColor.RadarDisconnectedAmber.copy(alpha = 0.15f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .testTag("RadarLightStvzoNotice")
-            ) {
-                Text(
-                    text = stringResource(R.string.radar_light_stvzo_notice),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            RadarStvzoNoticeBanner()
         }
-
-        val activeAutoSubtitle = if (isAutoMode && showActiveModeSubtitle) {
-            stringResource(R.string.radar_light_active_mode_format, stringResource(currentMode.titleResId))
-        } else {
-            null
-        }
-        val autoTile = LightTileSpec(
-            testTag = "RadarLightMode_AUTO",
-            label = stringResource(R.string.radar_light_control_mode_smart),
-            subtitle = activeAutoSubtitle,
-            icon = Icons.Default.AutoAwesome,
-            iconTint = TTColor.RadarLightBadgeAuto,
-            isSelected = isAutoMode,
-            onClick = onAutoSelected
+        val lightTiles = buildRadarLightTileSpecs(
+            currentMode = currentMode,
+            availableModes = availableModes,
+            isAutoMode = isAutoMode,
+            showActiveModeSubtitle = showActiveModeSubtitle,
+            onModeSelected = onModeSelected,
+            onAutoSelected = onAutoSelected
         )
-        val orderedModes = buildList<RadarLightMode?> {
-            if (RadarLightMode.OFF in availableModes) {
-                add(RadarLightMode.OFF)
-            }
-            add(null) // Smart Auto (top-right when OFF is present)
-            availableModes.filterTo(this) { it != RadarLightMode.OFF }
-        }
-        val lightTiles = orderedModes.map { mode ->
-            if (mode == null) {
-                autoTile
-            } else {
-                val (modeIcon, modeColor) = resolveLightVisuals(mode)
-                LightTileSpec(
-                    testTag = "RadarLightMode_${mode.name}",
-                    label = stringResource(mode.titleResId),
-                    subtitle = null,
-                    icon = modeIcon,
-                    iconTint = modeColor,
-                    isSelected = !isAutoMode && mode == currentMode,
-                    onClick = { onModeSelected(mode) }
-                )
-            }
-        }
-
         // Row 1 places OFF (top-left) and Smart Auto (top-right), followed by ascending-intensity manual modes
         // in 2-column row-major order: Non-StVZO [OFF, AUTO], [PELOTON, SOLID], [NIGHT_FLASH, DAY_FLASH];
         // StVZO [OFF, AUTO], [SOLID].
         lightTiles.chunked(2).forEach { pair ->
             RadarLightTileRow(pair = pair)
+        }
+    }
+}
+
+@Composable
+private fun RadarStvzoNoticeBanner() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(TTColor.RadarDisconnectedAmber.copy(alpha = 0.15f))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("RadarLightStvzoNotice")
+    ) {
+        Text(
+            text = stringResource(R.string.radar_light_stvzo_notice),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun buildRadarLightTileSpecs(
+    currentMode: RadarLightMode,
+    availableModes: List<RadarLightMode>,
+    isAutoMode: Boolean,
+    showActiveModeSubtitle: Boolean,
+    onModeSelected: (RadarLightMode) -> Unit,
+    onAutoSelected: () -> Unit
+): List<LightTileSpec> {
+    val activeAutoSubtitle = if (isAutoMode && showActiveModeSubtitle) {
+        stringResource(R.string.radar_light_active_mode_format, stringResource(currentMode.titleResId))
+    } else {
+        null
+    }
+    val autoTile = LightTileSpec(
+        testTag = "RadarLightMode_AUTO",
+        label = stringResource(R.string.radar_light_control_mode_smart),
+        subtitle = activeAutoSubtitle,
+        icon = Icons.Default.AutoAwesome,
+        iconTint = TTColor.RadarLightBadgeAuto,
+        isSelected = isAutoMode,
+        onClick = onAutoSelected
+    )
+    val orderedModes = buildList<RadarLightMode?> {
+        if (RadarLightMode.OFF in availableModes) add(RadarLightMode.OFF)
+        add(null)
+        availableModes.filterTo(this) { it != RadarLightMode.OFF }
+    }
+    return orderedModes.map { mode ->
+        if (mode == null) {
+            autoTile
+        } else {
+            val (modeIcon, modeColor) = resolveLightVisuals(mode)
+            LightTileSpec(
+                testTag = "RadarLightMode_${mode.name}",
+                label = stringResource(mode.titleResId),
+                subtitle = null,
+                icon = modeIcon,
+                iconTint = modeColor,
+                isSelected = !isAutoMode && mode == currentMode,
+                onClick = { onModeSelected(mode) }
+            )
         }
     }
 }
@@ -238,46 +259,62 @@ private fun RadarLightModeTile(
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(TTColor.RadarLightContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = spec.icon,
-                    contentDescription = null,
-                    tint = spec.iconTint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
+            RadarLightTileIcon(icon = spec.icon, tint = spec.iconTint)
             Spacer(modifier = Modifier.width(6.dp))
+            RadarLightTileLabels(
+                spec = spec,
+                contentColor = contentColor,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = spec.label,
-                    style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto),
-                    color = contentColor,
-                    fontWeight = if (spec.isSelected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (spec.subtitle != null) {
-                    Text(
-                        text = spec.subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (spec.isSelected) {
-                            contentColor.copy(alpha = 0.85f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+@Composable
+private fun RadarLightTileIcon(icon: ImageVector, tint: Color) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(TTColor.RadarLightContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun RadarLightTileLabels(
+    spec: LightTileSpec,
+    contentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = spec.label,
+            style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto),
+            color = contentColor,
+            fontWeight = if (spec.isSelected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (spec.subtitle != null) {
+            Text(
+                text = spec.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (spec.isSelected) {
+                    contentColor.copy(alpha = 0.85f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

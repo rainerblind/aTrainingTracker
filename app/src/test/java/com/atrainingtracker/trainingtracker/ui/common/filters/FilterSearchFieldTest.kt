@@ -18,64 +18,76 @@
 
 package com.atrainingtracker.trainingtracker.ui.common.filters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit & Contract test suite for [FilterSearchField] (REQ-UI-509.1, TST-UI-509.1).
+ * Behavioral Compose UI test suite for [FilterSearchField] (REQ-UI-509.1, TST-UI-509.1).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class FilterSearchFieldTest {
 
-    private fun loadSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app", relativePath),
-            File("..", relativePath),
-            File("../app", relativePath)
-        )
-        return candidates.firstOrNull { it.exists() } ?: File(relativePath)
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
-    fun testQueryClearing_resetsToEmptyString() {
-        var query = "Morning Run"
-        val onQueryChange: (String) -> Unit = { query = it }
+    @Tst("TST-UI-509.1")
+    fun filterSearchField_hidesClearWhenBlank_showsClearWhenPopulated_andClearsQuery() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clearDesc = context.getString(R.string.clear)
+        var latestQuery = ""
 
-        // Simulate clear icon click
-        onQueryChange("")
-        assertEquals("", query)
-    }
-
-    @Test
-    fun testFilterSearchField_structuralContract() {
-        val file = loadSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/FilterSearchField.kt")
-        assertTrue("FilterSearchField source must exist", file.exists())
-        val src = file.readText()
-
-        assertTrue("Must use OutlinedTextField", src.contains("OutlinedTextField"))
-        assertTrue("Must use Icons.Default.Search for leading icon", src.contains("Icons.Default.Search"))
-        assertTrue("Must use Icons.Default.Close for clear trailing icon", src.contains("Icons.Default.Close"))
-        assertTrue("Must check query.isNotBlank() for clear icon visibility", src.contains("query.isNotBlank()"))
-        assertTrue("Must invoke onQueryChange(\"\") when clear is clicked", src.contains("onQueryChange(\"\")"))
-    }
-
-    @Test
-    fun testAllFilterBottomSheets_delegateToFilterSearchField() {
-        val targetSheets = listOf(
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheet.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ClusterFilterBottomSheet.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RouteFilterBottomSheet.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/segments/segmentlist/SegmentFilterBottomSheet.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsFilterBottomSheet.kt"
-        )
-
-        for (relPath in targetSheets) {
-            val file = loadSourceFile(relPath)
-            assertTrue("Sheet must exist: $relPath", file.exists())
-            val src = file.readText()
-            assertTrue("${file.name} must reference FilterSearchField", src.contains("FilterSearchField("))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    var query by remember { mutableStateOf("") }
+                    FilterSearchField(
+                        query = query,
+                        onQueryChange = {
+                            query = it
+                            latestQuery = it
+                        },
+                        label = "Search workouts"
+                    )
+                }
+            }
         }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Search workouts").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(clearDesc).assertDoesNotExist()
+
+        composeTestRule.onNodeWithText("Search workouts").performTextInput("Morning Run")
+        composeTestRule.waitForIdle()
+        assertEquals("Morning Run", latestQuery)
+
+        composeTestRule.onNodeWithContentDescription(clearDesc).assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("", latestQuery)
+        composeTestRule.onNodeWithContentDescription(clearDesc).assertDoesNotExist()
     }
 }

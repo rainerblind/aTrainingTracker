@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Structural contract test verifying that [WorkoutFilterBottomSheet] and [ClusterFilterBottomSheet]
@@ -43,6 +44,7 @@ class FilterSectionHeadingLayoutTest {
     }
 
     @Test
+    @Tst("TST-UI-162")
     fun testWorkoutFilterBottomSheetUsesStartAtHeading() {
         val content = loadSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheet.kt")
 
@@ -70,6 +72,7 @@ class FilterSectionHeadingLayoutTest {
     }
 
     @Test
+    @Tst("TST-UI-162")
     fun testClusterFilterBottomSheetUsesStartAtHeading() {
         val content = loadSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ClusterFilterBottomSheet.kt")
 
@@ -87,6 +90,7 @@ class FilterSectionHeadingLayoutTest {
     }
 
     @Test
+    @Tst("TST-UI-162")
     fun testKnownLocationsScreenPreservesKnownLocationsTitle() {
         val content = loadSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsScreen.kt")
 

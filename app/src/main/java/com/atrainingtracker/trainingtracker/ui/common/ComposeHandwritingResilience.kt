@@ -2,14 +2,16 @@ package com.atrainingtracker.trainingtracker.ui.common
 
 import android.os.Build
 import android.util.Log
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
  * Defensive runtime guard that intercepts and neutralizes platform class linkage failures
  * (`NoClassDefFoundError` on `android.view.inputmethod.SelectGesture`) during Jetpack Compose
  * text input focus on fragmented Android 14+ OEM platforms (ATT-3163, REQ-UI-342).
  *
- * When focusing any non-password text field in Compose, Compose's internal [androidx.compose.foundation.text.input.internal.EditorInfo_androidKt.update]
- * queries `StylusHandwriting_androidKt.isStylusHandwritingSupported` (which naively checks `Build.VERSION.SDK_INT >= 34`).
+ * When focusing any non-password text field in Compose, Compose's internal
+ * [androidx.compose.foundation.text.input.internal.EditorInfo_androidKt.update] queries
+ * `StylusHandwriting_androidKt.isStylusHandwritingSupported` (which naively checks `Build.VERSION.SDK_INT >= 34`).
  * If true, it invokes `EditorInfoApi34.setHandwritingGestures`, referencing `SelectGesture.class`. On fragmented
  * devices where `SelectGesture` was omitted by the OEM from `framework.jar`, ART throws an uncatchable
  * `NoClassDefFoundError` that crashes the application process.
@@ -20,6 +22,7 @@ import android.util.Log
  */
 object ComposeHandwritingResilience {
     private const val TAG = "ComposeResilience"
+    private const val ANDROID_14_API_LEVEL = 34
 
     /**
      * Installs the runtime guard. Probes for `android.view.inputmethod.SelectGesture` on Android 14+ (API 34+)
@@ -27,7 +30,7 @@ object ComposeHandwritingResilience {
      */
     @JvmStatic
     fun install() {
-        if (Build.VERSION.SDK_INT < 34) {
+        if (Build.VERSION.SDK_INT < ANDROID_14_API_LEVEL) {
             // Android versions below API 34 have isStylusHandwritingSupported set to false by default.
             return
         }
@@ -56,6 +59,10 @@ object ComposeHandwritingResilience {
      *
      * @return `true` if the field was successfully updated to `false`, `false` otherwise.
      */
+    // Defensive OEM/JVM reflection guard (REQ-UI-342): catches RuntimeException subclasses such as
+    // InaccessibleObjectException, UnsupportedOperationException, NullPointerException, ClassCastException,
+    // and SecurityException while strictly rethrowing CancellationException.
+    @Suppress("TooGenericExceptionCaught")
     @JvmStatic
     fun disableComposeStylusHandwriting(): Boolean {
         return try {
@@ -72,14 +79,21 @@ object ComposeHandwritingResilience {
                 // Fall through to Unsafe reflection
             }
 
-            // Attempt 2: Dynamic sun.misc.Unsafe reflection (bypasses JVM 17+ static final field restrictions without compile-time imports)
+            // Attempt 2: Dynamic sun.misc.Unsafe reflection (bypasses JVM 17+ static final
+            // field restrictions without compile-time imports)
             val unsafeClass = Class.forName("sun.misc.Unsafe")
             val theUnsafeField = unsafeClass.getDeclaredField("theUnsafe")
             theUnsafeField.isAccessible = true
             val unsafe = theUnsafeField.get(null)
 
-            val staticFieldBaseMethod = unsafeClass.getMethod("staticFieldBase", java.lang.reflect.Field::class.java)
-            val staticFieldOffsetMethod = unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field::class.java)
+            val staticFieldBaseMethod = unsafeClass.getMethod(
+                "staticFieldBase",
+                java.lang.reflect.Field::class.java
+            )
+            val staticFieldOffsetMethod = unsafeClass.getMethod(
+                "staticFieldOffset",
+                java.lang.reflect.Field::class.java
+            )
             val putBooleanMethod = unsafeClass.getMethod(
                 "putBoolean",
                 Any::class.java,
@@ -93,8 +107,15 @@ object ComposeHandwritingResilience {
 
             logI("Compose isStylusHandwritingSupported disabled via dynamic Unsafe.")
             true
-        } catch (t: Throwable) {
-            logW("Could not adjust Compose isStylusHandwritingSupported: ${t.message}")
+        } catch (e: ReflectiveOperationException) {
+            logW("Could not adjust Compose isStylusHandwritingSupported: ${e.message}")
+            false
+        } catch (e: LinkageError) {
+            logW("Could not adjust Compose isStylusHandwritingSupported: ${e.message}")
+            false
+        } catch (e: RuntimeException) {
+            e.rethrowIfCancellation()
+            logW("Could not adjust Compose isStylusHandwritingSupported: ${e.message}")
             false
         }
     }

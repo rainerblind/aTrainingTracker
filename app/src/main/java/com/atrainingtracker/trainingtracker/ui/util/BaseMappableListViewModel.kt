@@ -43,6 +43,7 @@ abstract class BaseMappableListViewModel<T, S>(
     private val distanceSortOrder: S? = null
 ) : AndroidViewModel(application) where S : Enum<S>, S : MappableSortOrder {
 
+    @Suppress("VariableNaming")
     protected val _sortOrder = MutableStateFlow(initialSortOrder)
     val sortOrder: StateFlow<S> = _sortOrder.asStateFlow()
 

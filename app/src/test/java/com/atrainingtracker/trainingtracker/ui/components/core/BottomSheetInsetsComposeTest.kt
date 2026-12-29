@@ -43,6 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Compose WindowInsets tests verifying:
@@ -60,6 +61,7 @@ class BottomSheetInsetsComposeTest {
     val composeTestRule = createComposeRule()
 
     @Test
+    @Tst("TST-UI-2799.3")
     fun testFilterBottomSheetBody_shiftsInputUpwardBySingleImeInset_tstUi2799_3() {
         lateinit var rootView: android.view.View
 
@@ -115,6 +117,7 @@ class BottomSheetInsetsComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2799.3")
     fun testAppBottomSheetContent_appliesBottomNavigationAndImeInsetsStrictlyOnce_tstUi2799_3() {
         lateinit var rootView: android.view.View
 

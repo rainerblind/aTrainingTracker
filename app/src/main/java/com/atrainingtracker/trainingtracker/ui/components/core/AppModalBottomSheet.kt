@@ -79,13 +79,13 @@ import com.atrainingtracker.R
  * @param sheetState Bottom sheet state controller.
  * @param icon Optional leading icon (vector) displayed before the title.
  * @param iconPainter Optional leading icon (painter/drawable) displayed before the title.
- * @param iconTint Tint applied to the leading icon (defaults to primary; use [Color.Unspecified] for multi-color sport logos).
+ * @param iconTint Tint applied to the leading icon (defaults to primary; use [Color.Unspecified] for sport logos).
  * @param scrollable Whether the content body should automatically provide vertical scrolling.
  * @param headerActions Optional composable slot for actions in the header row.
  * @param actions Optional composable slot for bottom action buttons (horizontal [RowScope]).
  *        Per Rule 73, whenever a dialog has >= 3 buttons or long localized labels, stack CTAs
  *        vertically in [content] and place only a single dismiss action in [actions].
- * @param showCloseButton Whether to render a close button in the top right (defaults to `true` when [actions] is null, and `false` when [actions] is provided; can be explicitly overridden).
+ * @param showCloseButton Whether to render a top-right close button (defaults to `actions == null`).
  * @param content Composable slot containing the main content.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,11 +137,11 @@ fun AppModalBottomSheet(
  * @param modifier Optional modifier applied to the root container.
  * @param icon Optional leading icon (vector) displayed before the title.
  * @param iconPainter Optional leading icon (painter/drawable) displayed before the title.
- * @param iconTint Tint applied to the leading icon (defaults to primary; use [Color.Unspecified] for multi-color sport logos).
+ * @param iconTint Tint applied to the leading icon (defaults to primary; use [Color.Unspecified] for sport logos).
  * @param scrollable Whether the content body should automatically provide vertical scrolling.
  * @param headerActions Optional composable slot for actions in the header row.
  * @param actions Optional composable slot for bottom action buttons.
- * @param showCloseButton Whether to render a close button in the top right (defaults to `true` when [actions] is null, and `false` when [actions] is provided; can be explicitly overridden).
+ * @param showCloseButton Whether to render a top-right close button (defaults to `actions == null`).
  * @param content Composable slot containing the main content.
  */
 @Composable
@@ -163,7 +163,10 @@ fun AppBottomSheetContent(
         shape = BottomSheetDesign.SheetShape,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = BottomSheetDesign.SheetTonalElevation,
-        border = BorderStroke(BottomSheetDesign.BorderWidth, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        border = BorderStroke(
+            BottomSheetDesign.BorderWidth,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = SHEET_CONTENT_BORDER_ALPHA)
+        )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             MinimumDragHandle(
@@ -185,6 +188,8 @@ fun AppBottomSheetContent(
     }
 }
 
+private const val SHEET_CONTENT_BORDER_ALPHA = 0.6f
+
 @Composable
 private fun AppBottomSheetBody(
     title: String,
@@ -204,85 +209,25 @@ private fun AppBottomSheetBody(
             .navigationBarsPadding()
             .imePadding()
     ) {
-        // Header Bar: Icon, Title, and Close button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = iconTint
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                } else if (iconPainter != null) {
-                    Icon(
-                        painter = iconPainter,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = iconTint
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (headerActions != null) {
-                    headerActions()
-                }
-                if (showCloseButton) {
-                    IconButton(onClick = onDismissRequest) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.close)
-                        )
-                    }
-                }
-            }
-        }
+        AppBottomSheetHeaderRow(
+            title = title,
+            icon = icon,
+            iconPainter = iconPainter,
+            iconTint = iconTint,
+            headerActions = headerActions,
+            showCloseButton = showCloseButton,
+            onDismissRequest = onDismissRequest
+        )
 
         HorizontalDivider()
 
-        // Content Body
-        if (scrollable) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                content()
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (actions != null) Modifier.weight(1f, fill = false) else Modifier)
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                content()
-            }
-        }
+        AppBottomSheetContentSlot(
+            scrollable = scrollable,
+            hasActions = actions != null,
+            content = content,
+            modifier = Modifier.weight(1f, fill = false)
+        )
 
-        // Optional Bottom Action Bar
         if (actions != null) {
             HorizontalDivider()
             Row(
@@ -297,3 +242,96 @@ private fun AppBottomSheetBody(
         }
     }
 }
+
+@Composable
+private fun AppBottomSheetHeaderRow(
+    title: String,
+    icon: ImageVector?,
+    iconPainter: Painter?,
+    iconTint: Color,
+    headerActions: (@Composable RowScope.() -> Unit)?,
+    showCloseButton: Boolean,
+    onDismissRequest: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = iconTint
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            } else if (iconPainter != null) {
+                Icon(
+                    painter = iconPainter,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = iconTint
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (headerActions != null) {
+                headerActions()
+            }
+            if (showCloseButton) {
+                IconButton(onClick = onDismissRequest) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.close)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppBottomSheetContentSlot(
+    scrollable: Boolean,
+    hasActions: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (scrollable) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            content()
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (hasActions) modifier else Modifier)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            content()
+        }
+    }
+}
+

@@ -43,18 +43,18 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSource
  * @property finished Completion state of the workout recording.
  */
 data class WorkoutHeaderData(
-    val workoutName: String,    // TODO: Add Id?
+    val workoutName: String,
     val formattedDate: String,
     val formattedTime: String,
-    val startTimeS: Long,        // start time in seconds  // TODO: really necessary?
-    val bSportType: BSportType,  // necessary to get the icon and the text for an indoor activity
-    var sportName: String,
-    var equipmentName: String?,
-    var commute: Boolean,
-    var trainer: Boolean,
-    var race: Boolean = false,
-    var epic: Boolean = false,
-    var source: WorkoutSource = WorkoutSource.TRACKED,
+    val startTimeS: Long,
+    val bSportType: BSportType,
+    val sportName: String,
+    val equipmentName: String?,
+    val commute: Boolean,
+    val trainer: Boolean,
+    val race: Boolean = false,
+    val epic: Boolean = false,
+    val source: WorkoutSource = WorkoutSource.TRACKED,
     val uploadToStrava: Int,
     val stravaSportName: String? = null,
     val clusterId: Long = -1L,

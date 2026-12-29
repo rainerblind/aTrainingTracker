@@ -18,28 +18,42 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.export
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit and contract verification suite for `ATT-3938` (`REQ-UI-407`, `TST-UI-370`):
- * Smart auto-collapse (`isExpanded = false`) and inline expansion of `ExportStatus`.
+ * Behavioral Compose UI & unit verification suite for `ATT-3938` (`REQ-UI-407`, `TST-UI-370`):
+ * Smart auto-collapse (`isExpanded = false`) and inline expansion of [ExportStatus].
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class ExportStatusCollapseTest {
 
-    private fun resolveProjectFile(relativePath: String): File {
-        val direct = File(relativePath)
-        if (direct.exists()) return direct
-        val fromAppParent = File("..", relativePath)
-        if (fromAppParent.exists()) return fromAppParent
-        return direct
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
+    @Tst("TST-UI-370")
     fun classificationProperties_identifyFullySucceededAndAttentionGroups() {
         val succeededGroup = ExportStatusGroupData(
             hasContent = true,
@@ -80,60 +94,61 @@ class ExportStatusCollapseTest {
     }
 
     @Test
+    @Tst("TST-UI-370")
     fun formatCollapsedSucceededSummary_and_filterAttentionGroups_handleAllCases() {
-        val fileOk = ExportStatusGroupData(
-            hasContent = true,
-            groupTitle = "File",
-            succeededLine = "✅ Successfully wrote the CSV, GPX, TCX, and FIT files."
-        )
-        val dropboxOk = ExportStatusGroupData(
-            hasContent = true,
-            groupTitle = "Dropbox",
-            succeededLine = "✅ Successfully uploaded the CSV, GPX, TCX, and FIT files to Dropbox."
-        )
-        val communitiesOk = ExportStatusGroupData(
-            hasContent = true,
-            groupTitle = "Communities",
-            succeededLine = "✅ Successfully uploaded to Strava."
-        )
+        val fileOk = ExportStatusGroupData(hasContent = true, groupTitle = "File", succeededLine = "OK")
+        val dropboxOk = ExportStatusGroupData(hasContent = true, groupTitle = "Dropbox", succeededLine = "OK")
+        val communitiesOk = ExportStatusGroupData(hasContent = true, groupTitle = "Communities", succeededLine = "OK")
 
-        // Case 1: All active export groups succeeded -> 1-line summary, zero attention groups
         val allSucceeded = listOf(fileOk, dropboxOk, communitiesOk)
-        assertEquals(
-            "File, Dropbox, Communities",
-            formatCollapsedSucceededSummary(allSucceeded)
-        )
+        assertEquals("File, Dropbox, Communities", formatCollapsedSucceededSummary(allSucceeded))
         assertTrue(filterAttentionGroups(allSucceeded).isEmpty())
 
-        // Case 2: File & Dropbox succeeded, Communities failed -> partial summary + attention group surfaced
         val communitiesFailed = ExportStatusGroupData(
             hasContent = true,
             groupTitle = "Communities",
-            failedLine = "❌ Uploading to Strava failed."
+            failedLine = "Failed"
         )
         val mixedList = listOf(fileOk, dropboxOk, communitiesFailed)
-        assertEquals(
-            "File, Dropbox",
-            formatCollapsedSucceededSummary(mixedList)
-        )
+        assertEquals("File, Dropbox", formatCollapsedSucceededSummary(mixedList))
         val attention = filterAttentionGroups(mixedList)
         assertEquals(1, attention.size)
         assertEquals("Communities", attention.first().groupTitle)
-
-        // Case 3: No group fully succeeded yet -> summary is null, all in-progress groups surfaced
         assertNull(formatCollapsedSucceededSummary(listOf(communitiesFailed)))
     }
 
     @Test
-    fun exportStatusGroupKt_containsSmartCollapseAndAnimatedVisibilityContract() {
-        val file = resolveProjectFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusGroup.kt")
-        assertTrue("ExportStatusGroup.kt must exist", file.exists())
-        val content = file.readText()
+    @Tst("TST-UI-370")
+    fun exportStatus_startsCollapsedShowingSummaryAndAttention_thenExpandsOnHeaderClick() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fileOk = ExportStatusGroupData(
+            hasContent = true,
+            groupTitle = "File",
+            succeededLine = "Wrote FIT file"
+        )
+        val stravaFailed = ExportStatusGroupData(
+            hasContent = true,
+            groupTitle = "Communities",
+            failedLine = "Strava upload failed"
+        )
 
-        assertTrue("Must use AnimatedVisibility for inline expansion", content.contains("AnimatedVisibility(visible = isExpanded)"))
-        assertTrue("Must use formatCollapsedSucceededSummary", content.contains("formatCollapsedSucceededSummary(activeExports)"))
-        assertTrue("Must use filterAttentionGroups", content.contains("filterAttentionGroups(activeExports)"))
-        assertTrue("Must use ExpandMore and ExpandLess chevrons", content.contains("Icons.Default.ExpandMore") && content.contains("Icons.Default.ExpandLess"))
-        assertTrue("Must preserve ExportDetailsDialog", content.contains("fun ExportDetailsDialog("))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    ExportStatus(exportStatuses = listOf(fileOk, stravaFailed))
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Collapsed by default: succeeded summary + attention group visible, succeeded detail line hidden
+        composeTestRule.onNodeWithText("File").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Strava upload failed").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Wrote FIT file").assertDoesNotExist()
+
+        // Tap header -> expands inline to reveal succeeded group details
+        composeTestRule.onNodeWithText(context.getString(R.string.export_status)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Wrote FIT file").assertIsDisplayed()
     }
 }

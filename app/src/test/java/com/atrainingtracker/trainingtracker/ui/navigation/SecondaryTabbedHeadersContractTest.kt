@@ -22,6 +22,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Structural and contract tests verifying that secondary tabbed headers and settings/support screens
@@ -47,6 +48,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testDevicesTabbedScreen_headerNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/banalservice/ui/devices/devicetabs/DevicesTabbedScreen.kt")
         val content = file.readText()
@@ -61,6 +63,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testEquipmentTabsScreen_headerNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreen.kt")
         val content = file.readText()
@@ -75,6 +78,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testImportBackupTabsScreen_headerNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt")
         val content = file.readText()
@@ -89,6 +93,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testSportTypesTabsScreen_headerNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/banalservice/ui/sporttype/SportTypesTabsScreen.kt")
         val content = file.readText()
@@ -103,6 +108,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testZoneSettingsScreen_contextAwareNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsScreen.kt")
         val content = file.readText()
@@ -115,6 +121,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testAdvancedTuningScreen_contextAwareNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningScreen.kt")
         val content = file.readText()
@@ -126,6 +133,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testSupporterScreen_contextAwareNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterScreen.kt")
         val content = file.readText()
@@ -138,6 +146,7 @@ class SecondaryTabbedHeadersContractTest {
     }
 
     @Test
+    @Tst("TST-UI-518.2", "TST-UI-518.3")
     fun testTipsGuideScreen_contextAwareNavigationContract() {
         val file = findProjectFile("src/main/java/com/atrainingtracker/trainingtracker/ui/help/TipsGuideScreen.kt")
         val content = file.readText()

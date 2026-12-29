@@ -41,6 +41,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Modifier
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit test for Jetpack Compose Single-Activity Navigation architecture (ATT-1083).
@@ -53,6 +54,7 @@ import java.lang.reflect.Modifier
 class SingleActivityNavigationTest {
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testNavRoutesConstantsIntegrity() {
         assertEquals("start_tracking", NavRoutes.START_TRACKING)
         assertEquals("workouts", NavRoutes.WORKOUTS)
@@ -76,6 +78,7 @@ class SingleActivityNavigationTest {
     }
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testNavRoutesPushedContracts() {
         // REQ-UI-517.1, TST-UI-517.1 (ATT-7313)
         assertEquals("workouts", NavRoutes.workouts(pushed = false))
@@ -122,6 +125,7 @@ class SingleActivityNavigationTest {
     }
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testNavRoutesMorningHrvForceFullOverride_TST_HRV_045() {
         // REQ-HRV-045.1, TST-HRV-045.1 (ATT-8846)
         assertEquals("morning_hrv", NavRoutes.MORNING_HRV)
@@ -139,6 +143,7 @@ class SingleActivityNavigationTest {
     }
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testDrawerItemIdToRouteMapping() {
         assertEquals(NavRoutes.START_TRACKING, NavRoutes.fromDrawerItemId(R.id.drawer_start_tracking))
         assertEquals(NavRoutes.WORKOUTS, NavRoutes.fromDrawerItemId(R.id.drawer_workouts))
@@ -171,6 +176,7 @@ class SingleActivityNavigationTest {
     }
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testRouteToDrawerItemIdMapping() {
         assertEquals(R.id.drawer_start_tracking, NavRoutes.toDrawerItemId(NavRoutes.START_TRACKING))
         assertEquals(R.id.drawer_workouts, NavRoutes.toDrawerItemId(NavRoutes.WORKOUTS))
@@ -197,6 +203,7 @@ class SingleActivityNavigationTest {
     }
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testSettingsBottomSheetTypeMapping() {
         assertEquals(SettingsBottomSheetType.STRAVA, NavRoutes.toSettingsBottomSheetType(R.id.drawer_strava))
         assertEquals(SettingsBottomSheetType.DROPBOX, NavRoutes.toSettingsBottomSheetType(R.id.drawer_dropbox))
@@ -216,6 +223,7 @@ class SingleActivityNavigationTest {
     }
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testNavigationDrawerControllerSingleActivityState() {
         val controller = NavigationDrawerController()
 
@@ -243,6 +251,7 @@ class SingleActivityNavigationTest {
     }
 
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testMainActivitySingleActivityPublicApiCompliance() {
         val clazz = MainActivityWithNavigation::class.java
 
@@ -290,6 +299,7 @@ class SingleActivityNavigationTest {
      * - Open state -> gesturesEnabled = true (preserves full-screen swipe-to-close & scrim dismissal)
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testDrawerGesturesEnabledMapping() {
         // Closed state
         val isDrawerOpenClosed = false
@@ -308,6 +318,7 @@ class SingleActivityNavigationTest {
      * Validates that opening gestures are permitted only within the leftmost 40dp margin.
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testEdgeSwipeThresholdBounds() {
         val edgeThresholdDp = 40f
 
@@ -330,6 +341,7 @@ class SingleActivityNavigationTest {
      * Verifies NavigationDrawerController single source of truth delegation and backward-compatible fallback (REQ-UI-162 / TST-UI-114).
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testNavigationDrawerControllerActionDelegationAndFallback() {
         val controller = NavigationDrawerController()
 
@@ -375,6 +387,7 @@ class SingleActivityNavigationTest {
      * Verifies scoped BackHandler visibility predicates across all 4 permutations of the DrawerState matrix (REQ-UI-162 / TST-UI-114).
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testScopedBackHandlerVisibilityPredicatesAnd4StateMatrix() {
         fun computeIsDrawerVisible(current: DrawerValue, target: DrawerValue): Boolean {
             return current != DrawerValue.Closed || target != DrawerValue.Closed
@@ -416,6 +429,7 @@ class SingleActivityNavigationTest {
      * Verifies rapid double-tap back press handling and cooperative CancellationException resilience (REQ-UI-162 / TST-UI-114).
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testRapidDoubleBackPressCancellationSafety() = runBlocking {
         var drawerValue = DrawerValue.Open
         var targetValue = DrawerValue.Open
@@ -468,6 +482,7 @@ class SingleActivityNavigationTest {
      * Verifies deadlock safety timeout (400ms) with snapTo fallback (INV-UI-04 / REQ-UI-162 / TST-UI-114).
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testDeadlockSafetyTimeoutAndStarvationFallback() = runBlocking {
         var simulatedDrawerValue = DrawerValue.Open
         var fallbackExecuted = false
@@ -497,6 +512,7 @@ class SingleActivityNavigationTest {
      * overlay callback upon drawer closure fully restores NavHost destination popping.
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testOnBackPressedDispatcherDynamicLIFOPrecedence() {
         val dispatcher = OnBackPressedDispatcher()
         var navHostPopCount = 0
@@ -547,6 +563,7 @@ class SingleActivityNavigationTest {
      * Verifies comprehensive drawer visibility predicate across all animation phases (REQ-UI-162 / TST-UI-114 / ATT-1335).
      */
     @Test
+    @Tst("TST-HRV-045.1", "TST-MAP-075.3", "TST-NAV-009")
     fun testIsDrawerVisibleComprehensivePredicate() {
         fun computeIsDrawerVisible(current: DrawerValue, target: DrawerValue, isAnimationRunning: Boolean): Boolean {
             return current != DrawerValue.Closed || target != DrawerValue.Closed || isAnimationRunning

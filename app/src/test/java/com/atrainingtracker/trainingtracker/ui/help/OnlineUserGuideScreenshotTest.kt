@@ -93,6 +93,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.sin
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Generates and validates authentic 1080x2400 German Jetpack Compose screenshots for the
@@ -110,6 +111,7 @@ class OnlineUserGuideScreenshotTest {
     val composeTestRule = createComposeRule()
 
     @Test
+    @Tst("TST-UI-2828.3")
     fun captureWorkoutDetailOverview_de() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -127,6 +129,7 @@ class OnlineUserGuideScreenshotTest {
     }
 
     @Test
+    @Tst("TST-UI-2828.3")
     fun captureRadarOverlayAndLightSheet_de() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -144,6 +147,7 @@ class OnlineUserGuideScreenshotTest {
     }
 
     @Test
+    @Tst("TST-UI-2828.3")
     fun captureAttFusedUnifiedConfig_de() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -161,6 +165,7 @@ class OnlineUserGuideScreenshotTest {
     }
 
     @Test
+    @Tst("TST-UI-2828.3")
     fun captureHrvDfaA1ZonesTab_de() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -178,6 +183,7 @@ class OnlineUserGuideScreenshotTest {
     }
 
     @Test
+    @Tst("TST-UI-2828.3")
     fun captureAftermathHrvDfaA1_de() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {

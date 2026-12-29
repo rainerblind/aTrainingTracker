@@ -18,10 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.components
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollbar
 import com.atrainingtracker.trainingtracker.ui.components.core.calculateAccumulatedProgress
 import com.atrainingtracker.trainingtracker.ui.components.core.calculateScrollProgress
-import com.atrainingtracker.trainingtracker.ui.components.core.calculateTargetIndex
 import com.atrainingtracker.trainingtracker.ui.components.core.calculateTargetIndexFromProgress
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -29,10 +29,10 @@ import org.junit.Test
 /**
  * Unit tests verifying [FastScrollbar] scroll calculations and index targeting (ATT-861, REQ-UI-139, TST-UI-092).
  */
-// Linked test specs: TST-UI-093
 class FastScrollbarTest {
 
     @Test
+    @Tst("TST-UI-093")
     fun calculateScrollProgress_zeroOrInvalidItems_returnsZero() {
         assertEquals(0f, calculateScrollProgress(firstVisibleIndex = 0, firstVisibleOffset = 0, itemSize = 100, totalItems = 0), 0.001f)
         assertEquals(0f, calculateScrollProgress(firstVisibleIndex = 0, firstVisibleOffset = 0, itemSize = 0, totalItems = 10), 0.001f)
@@ -40,6 +40,7 @@ class FastScrollbarTest {
     }
 
     @Test
+    @Tst("TST-UI-093")
     fun calculateScrollProgress_atStartOfList_returnsZero() {
         val progress = calculateScrollProgress(
             firstVisibleIndex = 0,
@@ -51,8 +52,8 @@ class FastScrollbarTest {
     }
 
     @Test
+    @Tst("TST-UI-093")
     fun calculateScrollProgress_midwayThroughList_calculatesAccurateFraction() {
-        // 10 items total. At index 5 with 0 offset -> 5/10 = 0.5f
         val progress = calculateScrollProgress(
             firstVisibleIndex = 5,
             firstVisibleOffset = 0,
@@ -63,8 +64,8 @@ class FastScrollbarTest {
     }
 
     @Test
+    @Tst("TST-UI-093")
     fun calculateScrollProgress_partialItemOffset_addsFractionalProgress() {
-        // Index 2, offset 100px of 200px itemSize = 2.5 items. Total 10 -> 2.5 / 10 = 0.25f
         val progress = calculateScrollProgress(
             firstVisibleIndex = 2,
             firstVisibleOffset = 100,
@@ -75,6 +76,7 @@ class FastScrollbarTest {
     }
 
     @Test
+    @Tst("TST-UI-093")
     fun calculateScrollProgress_exceedingBounds_isCoercedBetweenZeroAndOne() {
         val negativeProgress = calculateScrollProgress(
             firstVisibleIndex = -5,
@@ -94,68 +96,21 @@ class FastScrollbarTest {
     }
 
     @Test
-    fun calculateTargetIndex_zeroTotalItems_returnsZero() {
-        assertEquals(0, calculateTargetIndex(currentProgress = 0.5f, deltaProgress = 0.1f, totalItems = 0))
-    }
-
-    @Test
-    fun calculateTargetIndex_dragDownwards_increasesTargetIndex() {
-        // Start at progress 0.2 (index 2 out of 10), drag downwards by +0.3 delta -> new progress 0.5 -> target index 5
-        val target = calculateTargetIndex(
-            currentProgress = 0.2f,
-            deltaProgress = 0.3f,
-            totalItems = 10
-        )
-        assertEquals(5, target)
-    }
-
-    @Test
-    fun calculateTargetIndex_dragUpwards_decreasesTargetIndex() {
-        // Start at progress 0.8, drag upwards by -0.4 delta -> new progress 0.4 -> target index 4
-        val target = calculateTargetIndex(
-            currentProgress = 0.8f,
-            deltaProgress = -0.4f,
-            totalItems = 10
-        )
-        assertEquals(4, target)
-    }
-
-    @Test
-    fun calculateTargetIndex_dragPastTopBoundary_clampsToZero() {
-        val target = calculateTargetIndex(
-            currentProgress = 0.1f,
-            deltaProgress = -0.5f,
-            totalItems = 20
-        )
-        assertEquals(0, target)
-    }
-
-    @Test
-    fun calculateTargetIndex_dragPastBottomBoundary_clampsToTotalMinusOne() {
-        val target = calculateTargetIndex(
-            currentProgress = 0.8f,
-            deltaProgress = 0.5f,
-            totalItems = 20
-        )
-        assertEquals(19, target)
-    }
-
-    @Test
+    @Tst("TST-UI-093")
     fun calculateAccumulatedProgress_continuousSmallDeltas_accumulatesWithoutTruncation() {
         var progress = 0.0f
         val trackLengthPx = 2000.0f
         val frameDeltaPx = 5.0f
 
-        // Simulate 60 frames of 5px movements (total 300px)
         for (i in 1..60) {
             progress = calculateAccumulatedProgress(progress, frameDeltaPx, trackLengthPx)
         }
 
-        // 300px / 2000px = 0.15f
         assertEquals(0.15f, progress, 0.001f)
     }
 
     @Test
+    @Tst("TST-UI-093")
     fun calculateAccumulatedProgress_boundsClamping_clampsBetweenZeroAndOne() {
         val clampedBottom = calculateAccumulatedProgress(currentProgress = 0.9f, dragDeltaY = 500f, trackLengthPx = 1000f)
         assertEquals(1.0f, clampedBottom, 0.001f)
@@ -168,6 +123,7 @@ class FastScrollbarTest {
     }
 
     @Test
+    @Tst("TST-UI-093")
     fun calculateTargetIndexFromProgress_mapsCleanlyAcrossEntireList() {
         val totalItems = 20
 
@@ -177,6 +133,17 @@ class FastScrollbarTest {
     }
 
     @Test
+    @Tst("TST-UI-093")
+    fun calculateTargetIndexFromProgress_dragDownAndUp_updatesTargetIndex() {
+        val downProgress = calculateAccumulatedProgress(currentProgress = 0.2f, dragDeltaY = 300f, trackLengthPx = 1000f)
+        assertEquals(5, calculateTargetIndexFromProgress(progress = downProgress, totalItems = 10))
+
+        val upProgress = calculateAccumulatedProgress(currentProgress = 0.8f, dragDeltaY = -400f, trackLengthPx = 1000f)
+        assertEquals(4, calculateTargetIndexFromProgress(progress = upProgress, totalItems = 10))
+    }
+
+    @Test
+    @Tst("TST-UI-093")
     fun calculateTargetIndexFromProgress_edgeCases_handlesZeroAndOneItem() {
         assertEquals(0, calculateTargetIndexFromProgress(progress = 0.5f, totalItems = 0))
         assertEquals(0, calculateTargetIndexFromProgress(progress = 0.5f, totalItems = 1))

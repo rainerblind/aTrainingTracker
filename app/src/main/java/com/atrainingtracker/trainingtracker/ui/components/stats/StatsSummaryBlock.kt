@@ -32,13 +32,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+
+private const val DISTANCE_COLUMN_WEIGHT = 1.1f
+private const val ASCENT_COLUMN_WEIGHT = 0.9f
 
 @Composable
 fun StatsSummaryBlock(
@@ -57,8 +63,13 @@ fun StatsSummaryBlock(
             .padding(vertical = 4.dp) // Add slight padding for touch target
     ) {
         // Section Title (e.g., "All Time (42 workouts)")
+        val workoutCountText = pluralStringResource(
+            R.plurals.workout_periods__workouts,
+            stats.totalWorkouts,
+            stats.totalWorkouts
+        )
         Text(
-            text = "${stats.secondaryTitle} (${pluralStringResource(R.plurals.workout_periods__workouts, stats.totalWorkouts, stats.totalWorkouts)})",
+            text = "${stats.secondaryTitle} ($workoutCountText)",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary
         )
@@ -84,7 +95,7 @@ fun StatsSummaryBlock(
                 value = stats.totalDistanceWithUnits,
                 layout = MetricLayout.VERTICAL,
                 isPrimary = false,
-                modifier = Modifier.weight(1.1f) // Slightly more weight for potentially long distance strings
+                modifier = Modifier.weight(DISTANCE_COLUMN_WEIGHT) // Slightly more weight for long distance strings
             )
             MetricItem(
                 iconRes = null,
@@ -92,7 +103,7 @@ fun StatsSummaryBlock(
                 value = stats.totalAscentWithUnits,
                 layout = MetricLayout.VERTICAL,
                 isPrimary = false,
-                modifier = Modifier.weight(0.9f)
+                modifier = Modifier.weight(ASCENT_COLUMN_WEIGHT)
             )
         }
     }
@@ -100,7 +111,7 @@ fun StatsSummaryBlock(
 
 @Composable
 fun UsageItem(label: String, date: String, alignEnd: Boolean = false) {
-    Column(horizontalAlignment = if (alignEnd) androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start) {
+    Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
         Text(
             text = date,
             style = MaterialTheme.typography.bodyMedium,
@@ -114,7 +125,7 @@ fun UsageItem(label: String, date: String, alignEnd: Boolean = false) {
     }
 }
 
-@androidx.compose.ui.tooling.preview.Preview(showBackground = true, name = "Full Stats (Metric)")
+@Preview(showBackground = true, name = "Full Stats (Metric)")
 @Composable
 fun PreviewStatsSummaryFull() {
     val mockData = StatsData(
@@ -125,18 +136,20 @@ fun PreviewStatsSummaryFull() {
         timeWithUnits = "42:34:00",
         totalAscentWithUnits = "15.400 m"
     )
-    androidx.compose.material3.Surface(
-        modifier = androidx.compose.ui.Modifier.padding(16.dp),
-        color = androidx.compose.material3.MaterialTheme.colorScheme.surface
-    ) {
-        StatsSummaryBlock(
-            stats = mockData,
-            onStatsClick = {}
-        )
+    ATrainingTrackerTheme(setWindowColors = false) {
+        androidx.compose.material3.Surface(
+            modifier = Modifier.padding(16.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            StatsSummaryBlock(
+                stats = mockData,
+                onStatsClick = {}
+            )
+        }
     }
 }
 
-@androidx.compose.ui.tooling.preview.Preview(showBackground = true, name = "Minimal Stats (Imperial)")
+@Preview(showBackground = true, name = "Minimal Stats (Imperial)")
 @Composable
 fun PreviewStatsSummaryMinimal() {
     val mockData = StatsData(
@@ -147,13 +160,15 @@ fun PreviewStatsSummaryMinimal() {
         timeWithUnits = "42:34:00",
         totalAscentWithUnits = "4,500 ft"
     )
-    androidx.compose.material3.Surface(
-        modifier = androidx.compose.ui.Modifier.padding(16.dp),
-        color = androidx.compose.material3.MaterialTheme.colorScheme.surface
-    ) {
-        StatsSummaryBlock(
-            stats = mockData,
-            onStatsClick = {}
-        )
+    ATrainingTrackerTheme(setWindowColors = false) {
+        androidx.compose.material3.Surface(
+            modifier = Modifier.padding(16.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            StatsSummaryBlock(
+                stats = mockData,
+                onStatsClick = {}
+            )
+        }
     }
 }

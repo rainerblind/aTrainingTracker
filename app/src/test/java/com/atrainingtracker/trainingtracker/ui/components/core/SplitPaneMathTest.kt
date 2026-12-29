@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.components.core
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Pure unit tests for [SplitPaneMath] verifying split fraction boundary clamping,
@@ -29,11 +30,13 @@ import org.junit.Test
 class SplitPaneMathTest {
 
     @Test
+    @Tst("TST-UI-177.1")
     fun testDefaultSplitFraction_isFiftyPercent() {
         assertEquals(0.50f, SplitPaneMath.DEFAULT_SPLIT_FRACTION, 0.0001f)
     }
 
     @Test
+    @Tst("TST-UI-177.1")
     fun testCalculateAvailableHeight_subtractsDividerHeight() {
         val totalHeight = 1200f
         val dividerHeight = 48f
@@ -46,6 +49,7 @@ class SplitPaneMathTest {
     }
 
     @Test
+    @Tst("TST-UI-177.1")
     fun testCalculateBounds_returnsClampedFractions() {
         val availableHeight = 1000f
         val minTopPx = 200f
@@ -68,6 +72,7 @@ class SplitPaneMathTest {
     }
 
     @Test
+    @Tst("TST-UI-177.1")
     fun testUpdateFraction_normalDrag_adjustsFractionSmoothly() {
         val availableHeight = 1000f
         val minFraction = 0.15f
@@ -96,6 +101,7 @@ class SplitPaneMathTest {
     }
 
     @Test
+    @Tst("TST-UI-177.1")
     fun testUpdateFraction_extremeDeltas_clampsToSafeBounds() {
         val availableHeight = 1000f
         val minFraction = 0.20f

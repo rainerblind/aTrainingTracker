@@ -29,7 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 /**
- * Shared container composable for live tracking bottom sheets (Segments & Climbs) in the cockpit (REQ-UI-366, ATT-3364).
+ * Shared container composable for live tracking bottom sheets (Segments & Climbs) in the cockpit
+ * (REQ-UI-366, ATT-3364).
  *
  * Encapsulates the canonical sheet contouring, shape, surface container background, and
  * click-to-expand gesture logic when in partially expanded state:

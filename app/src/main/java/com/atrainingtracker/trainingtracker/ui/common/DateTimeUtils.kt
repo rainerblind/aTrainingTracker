@@ -1,5 +1,6 @@
 package com.atrainingtracker.trainingtracker.ui.common
 
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -39,7 +40,7 @@ object DateTimeUtils {
             val parsedDate = LocalDate.parse(datePart)
             val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
             parsedDate.format(formatter)
-        } catch (e: Exception) {
+        } catch (_: DateTimeException) {
             dateString
         }
     }
@@ -89,25 +90,27 @@ object DateTimeUtils {
             "de" -> "d. MMM"
             "ja" -> "M月d日"
             "fr", "es", "it", "nl", "pl", "pt" -> "d MMM"
-            else -> {
-                try {
-                    val shortPattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
-                        FormatStyle.SHORT,
-                        null,
-                        IsoChronology.INSTANCE,
-                        locale
-                    )
-                    val dIdx = shortPattern.indexOf('d').let { if (it >= 0) it else shortPattern.indexOf('D') }
-                    val mIdx = shortPattern.indexOf('M').let { if (it >= 0) it else shortPattern.indexOf('L') }
-                    if (dIdx in 0..<mIdx) {
-                        if (shortPattern.contains("d.")) "d. MMM" else "d MMM"
-                    } else {
-                        "MMM d"
-                    }
-                } catch (_: Exception) {
-                    "MMM d"
-                }
+            else -> inferDateRangePatternFromShortSkeleton(locale)
+        }
+    }
+
+    private fun inferDateRangePatternFromShortSkeleton(locale: Locale): String {
+        return try {
+            val shortPattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
+                FormatStyle.SHORT,
+                null,
+                IsoChronology.INSTANCE,
+                locale
+            )
+            val dIdx = shortPattern.indexOf('d').let { if (it >= 0) it else shortPattern.indexOf('D') }
+            val mIdx = shortPattern.indexOf('M').let { if (it >= 0) it else shortPattern.indexOf('L') }
+            when {
+                dIdx !in 0..<mIdx -> "MMM d"
+                shortPattern.contains("d.") -> "d. MMM"
+                else -> "d MMM"
             }
+        } catch (_: Exception) {
+            "MMM d"
         }
     }
 

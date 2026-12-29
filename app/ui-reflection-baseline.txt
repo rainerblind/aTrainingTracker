@@ -37,17 +37,6 @@ com/atrainingtracker/trainingtracker/ui/aftermath/zones/GradeZoneDistributionCar
 com/atrainingtracker/trainingtracker/ui/aftermath/zones/TelemetryHistogramCardTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/zones/ZoneDistributionCardTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/zones/ZoneDistributionStackedBarTest.kt
-com/atrainingtracker/trainingtracker/ui/common/ComposeHandwritingResilienceTest.kt
-com/atrainingtracker/trainingtracker/ui/components/MetricBadgeShapeTest.kt
-com/atrainingtracker/trainingtracker/ui/components/core/AppDialogActionsIntegrityTest.kt
-com/atrainingtracker/trainingtracker/ui/components/core/AppModalBottomSheetTest.kt
-com/atrainingtracker/trainingtracker/ui/components/core/BottomSheetVisualContractTest.kt
-com/atrainingtracker/trainingtracker/ui/components/core/CoreComponentsIntegrityTest.kt
-com/atrainingtracker/trainingtracker/ui/components/core/EntityDetailSheetScaffoldContractTest.kt
-com/atrainingtracker/trainingtracker/ui/components/core/LiveTrackingSheetContainerTest.kt
-com/atrainingtracker/trainingtracker/ui/components/core/MinimumDragHandleTest.kt
-com/atrainingtracker/trainingtracker/ui/components/workoutlaps/CreateLapOnMapSheetTest.kt
-com/atrainingtracker/trainingtracker/ui/components/workoutlaps/MoveLapBoundaryOnMapSheetTest.kt
 com/atrainingtracker/trainingtracker/ui/map/DarkMapStyleResolutionTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseRetirementContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/autopause/AutoPauseTabsScreenContractTest.kt

@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.navigation
 
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,10 +34,10 @@ import org.junit.Test
  * Traceability:
  * - TST-UI-117.1: Drawer item routes to NavRoutes.START_LOCATIONS and closes drawer.
  */
-// Linked test specs: TST-UI-463
 class AppNavigationDrawerTest {
 
     @Test
+    @Tst("TST-UI-463")
     fun testStartLocationsRouteResolution() {
         val resolvedRoute = NavRoutes.fromDrawerItemId(R.id.drawer_start_locations)
         assertEquals(
@@ -54,6 +55,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testStartLocationsDrawerItemDoesNotTriggerBottomSheet() {
         val bottomSheetType = NavRoutes.toBottomSheetType(R.id.drawer_start_locations)
         assertNull(
@@ -63,6 +65,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testDrawerControllerSelectionAndCloseTransition() {
         val controller = NavigationDrawerController()
         var drawerCloseCalled = false
@@ -85,6 +88,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testDrawerMapsGroupItemOrderingAndIcons() {
         val groups = createDrawerGroups(R.string.tab_start)
         val mapsGroup = groups.firstOrNull { it.titleRes == R.string.drawer__maps }
@@ -119,6 +123,7 @@ class AppNavigationDrawerTest {
     // --- TST-UI-135: Theme-Aware Icon Contrast Tinting Verification (ATT-1547 / REQ-UI-123) ---
 
     @Test
+    @Tst("TST-UI-463")
     fun testDrawerGroups_monochromeItems_enableTinting() {
         val groups = createDrawerGroups(R.string.tab_start)
         val allItems = groups.flatMap { it.items }
@@ -136,6 +141,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testDrawerGroups_partnerBrandItems_exemptFromTinting() {
         val groups = createDrawerGroups(R.string.tab_start)
         val allItems = groups.flatMap { it.items }
@@ -165,28 +171,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
-    fun testDrawerItemView_appliesConditionalColorFilter() {
-        val relativePath = "app/src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawer.kt"
-        val candidates = listOf(
-            java.io.File(relativePath),
-            java.io.File("../$relativePath"),
-            java.io.File("../../$relativePath")
-        )
-        val sourceFile = candidates.firstOrNull { it.exists() }
-        assertTrue("AppNavigationDrawer.kt source file must exist", sourceFile != null && sourceFile.exists())
-
-        val sourceContent = sourceFile!!.readText()
-        assertTrue(
-            "DrawerItemView must apply conditional colorFilter based on item.tintIcon",
-            sourceContent.contains("colorFilter = if (item.tintIcon) ColorFilter.tint(contentColor) else null")
-        )
-        assertTrue(
-            "AppNavigationDrawer.kt must import androidx.compose.ui.graphics.ColorFilter",
-            sourceContent.contains("import androidx.compose.ui.graphics.ColorFilter")
-        )
-    }
-
-    @Test
+    @Tst("TST-UI-463")
     fun testThemeTokens_contrastRatioExceedsWcagAA() {
         fun linearize(channel: Double): Double {
             return if (channel <= 0.04045) channel / 12.92 else Math.pow((channel + 0.055) / 1.055, 2.4)
@@ -226,56 +211,8 @@ class AppNavigationDrawerTest {
         )
     }
 
-    // --- TST-UI-140: Defensive Resource Resolution & Crash Prevention Verification (ATT-1592 / REQ-UI-123) ---
-
     @Test
-    fun testDrawerItemView_defensiveExceptionHandling_sourceCodeInspection() {
-        val relativePath = "app/src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawer.kt"
-        val candidates = listOf(
-            java.io.File(relativePath),
-            java.io.File("../$relativePath"),
-            java.io.File("../../$relativePath")
-        )
-        val sourceFile = candidates.firstOrNull { it.exists() }
-        assertTrue("AppNavigationDrawer.kt source file must exist", sourceFile != null && sourceFile.exists())
-
-        val sourceContent = sourceFile!!.readText()
-        assertTrue(
-            "AppNavigationDrawer.kt must import android.content.res.Resources",
-            sourceContent.contains("import android.content.res.Resources")
-        )
-        assertTrue(
-            "DrawerItemView must catch Resources.NotFoundException to prevent density crashes",
-            sourceContent.contains("catch (e: Resources.NotFoundException)")
-        )
-        assertTrue(
-            "DrawerItemView must catch general Throwable as an ultimate safety net",
-            sourceContent.contains("catch (e: Throwable)")
-        )
-    }
-
-    @Test
-    fun testRootFallbackAssets_stravaAndDropbox_exist() {
-        val stravaRelative = "app/src/main/res/drawable/logo_square_strava.png"
-        val dropboxRelative = "app/src/main/res/drawable/dropbox_logo_blue.png"
-
-        val stravaFile = listOf(
-            java.io.File(stravaRelative),
-            java.io.File("../$stravaRelative"),
-            java.io.File("../../$stravaRelative")
-        ).firstOrNull { it.exists() }
-
-        val dropboxFile = listOf(
-            java.io.File(dropboxRelative),
-            java.io.File("../$dropboxRelative"),
-            java.io.File("../../$dropboxRelative")
-        ).firstOrNull { it.exists() }
-
-        assertTrue("Root fallback logo_square_strava.png must exist in res/drawable/", stravaFile != null && stravaFile.length() > 0)
-        assertTrue("Root fallback dropbox_logo_blue.png must exist in res/drawable/", dropboxFile != null && dropboxFile.length() > 0)
-    }
-
-    @Test
+    @Tst("TST-UI-463")
     fun testDrawerGroups_allDrawerItems_haveNonZeroResourceIds() {
         val groups = createDrawerGroups(R.string.tab_start)
         assertTrue("Drawer must define groups", groups.isNotEmpty())
@@ -293,6 +230,7 @@ class AppNavigationDrawerTest {
     // --- TST-UI-360 / REQ-UI-397.1 (superseding ATT-1646): Advanced Tuning merged at bottom of Settings ---
 
     @Test
+    @Tst("TST-UI-463")
     fun testDrawerGroups_expertSettings_placedInDedicatedBottomGroup() {
         val groups = createDrawerGroups(R.string.tab_start, isDebug = false)
         assertTrue("Drawer must define groups", groups.isNotEmpty())
@@ -326,6 +264,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testDrawerGroups_generalSettings_doesNotContainAdvancedTuning() {
         val groups = createDrawerGroups(R.string.tab_start)
         val settingsGroup = groups.firstOrNull { it.titleRes == R.string.drawer__settings }
@@ -339,6 +278,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testDrawerGroups_settingsContainsTipsGuide() {
         val groups = createDrawerGroups(R.string.tab_start)
         val infoSupportGroup = groups.firstOrNull { it.titleRes == R.string.drawer__info_support }
@@ -355,6 +295,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testDeveloperMenuDrawerItem_presentWhenDebug_absentWhenRelease() {
         // REQ-SET-087.2 / TST-SET-087.3 (ATT-8106: placed in Settings directly below Expert Settings)
         val debugGroups = createDrawerGroups(R.string.tab_start, isDebug = true)
@@ -396,6 +337,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testDeveloperMenuRouteResolution() {
         // REQ-SET-087.2 / TST-SET-087.3
         assertEquals(
@@ -421,6 +363,7 @@ class AppNavigationDrawerTest {
     }
 
     @Test
+    @Tst("TST-UI-463")
     fun testOfflineMapsDrawerItemAndRouteResolution() {
         // REQ-MAP-072.4, REQ-UI-513.2 / TST-MAP-075.3, TST-UI-513.1 (ATT-9862)
         val groups = createDrawerGroups(R.string.tab_start, isDebug = false)

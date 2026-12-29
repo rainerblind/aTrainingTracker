@@ -12,32 +12,60 @@ package com.atrainingtracker.trainingtracker.ui.dialogs
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import android.widget.Toast
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.exporter.SensorDiagnosticBundlePackager
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import java.io.File
 
 private const val SENSOR_DIAGNOSTIC_SHEET_TAG = "SensorDiagnosticShare"
+private const val GPS_CARD_SURFACE_ALPHA = 0.5f
+private const val NOTES_MIN_LINES = 3
+private const val NOTES_MAX_LINES = 5
 
 /**
  * Material 3 diagnostic bundle share sheet for Polar raw sensor telemetry (REQ-EXP-044.2, REQ-EXP-044.4).
@@ -92,8 +120,10 @@ fun SensorDiagnosticShareSheet(
 }
 
 /**
- * Stateless content presentation for [SensorDiagnosticShareSheet], facilitating visual unit testing (TST-EXP-044.5).
+ * Stateless content presentation for [SensorDiagnosticShareSheet],
+ * facilitating visual unit testing (TST-EXP-044.5).
  */
+@Suppress("UnusedParameter")
 @Composable
 fun SensorDiagnosticShareSheetContent(
     fileBaseName: String,
@@ -118,74 +148,102 @@ fun SensorDiagnosticShareSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = stringResource(R.string.diagnostic_include_gps_location),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Text(
-                        text = stringResource(R.string.diagnostic_include_gps_description),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = includeGps,
-                    onCheckedChange = onIncludeGpsChange,
-                    modifier = Modifier.testTag("diagnostic_gps_switch")
-                )
-            }
-        }
+        SensorDiagnosticGpsToggleCard(
+            includeGps = includeGps,
+            onIncludeGpsChange = onIncludeGpsChange
+        )
 
         OutlinedTextField(
             value = notes,
             onValueChange = onNotesChange,
             label = { Text(stringResource(R.string.diagnostic_symptom_notes)) },
             placeholder = { Text(stringResource(R.string.diagnostic_symptom_notes_placeholder)) },
-            minLines = 3,
-            maxLines = 5,
+            minLines = NOTES_MIN_LINES,
+            maxLines = NOTES_MAX_LINES,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("diagnostic_notes_input")
         )
 
-        if (isPackaging) {
-            Row(
+        SensorDiagnosticShareAction(
+            isPackaging = isPackaging,
+            onShareClick = onShareClick
+        )
+    }
+}
+
+@Composable
+private fun SensorDiagnosticGpsToggleCard(
+    includeGps: Boolean,
+    onIncludeGpsChange: (Boolean) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = GPS_CARD_SURFACE_ALPHA)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                    .weight(1f)
+                    .padding(end = 8.dp)
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = stringResource(R.string.diagnostic_bundle_packaging),
-                    style = MaterialTheme.typography.bodyMedium
+                    text = stringResource(R.string.diagnostic_include_gps_location),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Text(
+                    text = stringResource(R.string.diagnostic_include_gps_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        } else {
-            Button(
-                onClick = onShareClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("diagnostic_share_button")
-            ) {
-                Icon(Icons.Default.Share, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.diagnostic_share_button))
-            }
+            Switch(
+                checked = includeGps,
+                onCheckedChange = onIncludeGpsChange,
+                modifier = Modifier.testTag("diagnostic_gps_switch")
+            )
+        }
+    }
+}
+
+@Composable
+private fun SensorDiagnosticShareAction(
+    isPackaging: Boolean,
+    onShareClick: () -> Unit
+) {
+    if (isPackaging) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.diagnostic_bundle_packaging),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    } else {
+        Button(
+            onClick = onShareClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("diagnostic_share_button")
+        ) {
+            Icon(Icons.Default.Share, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(stringResource(R.string.diagnostic_share_button))
         }
     }
 }
@@ -225,8 +283,11 @@ internal suspend fun executeDiagnosticBundleShare(
 
 internal fun formatDiagnosticBundleCreateError(context: Context, error: Throwable): String {
     val detail = error.message?.trim().orEmpty()
-    return if (detail.isNotEmpty()) context.getString(R.string.diagnostic_bundle_create_failed, detail)
-    else context.getString(R.string.diagnostic_bundle_create_failed_generic)
+    return if (detail.isNotEmpty()) {
+        context.getString(R.string.diagnostic_bundle_create_failed, detail)
+    } else {
+        context.getString(R.string.diagnostic_bundle_create_failed_generic)
+    }
 }
 
 @Suppress("TooGenericExceptionCaught")
@@ -260,3 +321,44 @@ internal fun shareDiagnosticBundle(context: Context, zipFile: File, fileBaseName
         }
         false
     }
+
+@Preview(showBackground = true, name = "Sensor Diagnostic Share - Light")
+@Composable
+private fun PreviewSensorDiagnosticShareLight() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        Surface {
+            SensorDiagnosticShareSheetContent(
+                fileBaseName = "2026-12-28_10-00-00",
+                includeGps = true,
+                onIncludeGpsChange = {},
+                notes = "HR dropouts after 45 minutes.",
+                onNotesChange = {},
+                isPackaging = false,
+                onShareClick = {}
+            )
+        }
+    }
+}
+
+@Preview(
+    showBackground = true,
+    name = "Sensor Diagnostic Share Packaging - Dark",
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+private fun PreviewSensorDiagnosticShareDark() {
+    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+        Surface {
+            SensorDiagnosticShareSheetContent(
+                fileBaseName = "2026-12-28_10-00-00",
+                includeGps = false,
+                onIncludeGpsChange = {},
+                notes = "",
+                onNotesChange = {},
+                isPackaging = true,
+                onShareClick = {}
+            )
+        }
+    }
+}
+

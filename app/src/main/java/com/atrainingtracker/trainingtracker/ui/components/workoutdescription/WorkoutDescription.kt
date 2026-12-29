@@ -18,8 +18,19 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutdescription
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
+
+private const val DESCRIPTION_MAX_LINES = 3
 
 @Composable
 fun WorkoutDescription(
@@ -35,29 +49,24 @@ fun WorkoutDescription(
     modifier: Modifier = Modifier
 ) {
     // Only render the Column if at least one field is not null/blank
-    if (!data.description.isNullOrBlank() ||
+    val hasContent = !data.description.isNullOrBlank() ||
         !data.goal.isNullOrBlank() ||
-        !data.method.isNullOrBlank()) {
-
+        !data.method.isNullOrBlank()
+    if (hasContent) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Description Row
             DescriptionRow(
                 iconRes = R.drawable.ic_workout_description,
                 text = data.description
             )
-
-            // Goal Row
             DescriptionRow(
                 iconRes = R.drawable.ic_workout_goal,
                 text = data.goal
             )
-
-            // Method Row
             DescriptionRow(
                 iconRes = R.drawable.ic_workout_method,
                 text = data.method
@@ -71,7 +80,6 @@ private fun DescriptionRow(
     iconRes: Int,
     text: String?
 ) {
-    // Replicates "android:visibility="gone"" logic
     if (!text.isNullOrBlank()) {
         Row(
             modifier = Modifier
@@ -86,45 +94,47 @@ private fun DescriptionRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.width(8.dp)) // Matches android:drawablePadding="8dp"
+            Spacer(modifier = Modifier.width(8.dp))
 
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3, // Matches android:maxLines="3"
-                overflow = TextOverflow.Ellipsis // Matches android:ellipsize="end"
+                maxLines = DESCRIPTION_MAX_LINES,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
-// --- Previews ---
-
-@Preview(showBackground = true)
+@Preview(showBackground = true, name = "Full Content - Light")
 @Composable
 private fun PreviewWorkoutDescription() {
-    MaterialTheme {
-        WorkoutDescription(
-            data = DescriptionData(
-                description = "A short run through the forest to test the new shoes.",
-                goal = "Keep a steady pace below 6:00 min/km.",
-                method = "Fartlek with 5 intervals."
+    ATrainingTrackerTheme(setWindowColors = false) {
+        Surface {
+            WorkoutDescription(
+                data = DescriptionData(
+                    description = "A short run through the forest to test the new shoes.",
+                    goal = "Keep a steady pace below 6:00 min/km.",
+                    method = "Fartlek with 5 intervals."
+                )
             )
-        )
+        }
     }
 }
 
-@Preview(showBackground = true, name = "Partial Content")
+@Preview(showBackground = true, name = "Partial Content - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewWorkoutDescriptionPartial() {
-    MaterialTheme {
-        WorkoutDescription(
-            data = DescriptionData(
-                description = "Just a quick test description.",
-                method = null,
-                goal = null
+    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+        Surface {
+            WorkoutDescription(
+                data = DescriptionData(
+                    description = "Just a quick test description.",
+                    method = null,
+                    goal = null
+                )
             )
-        )
+        }
     }
 }

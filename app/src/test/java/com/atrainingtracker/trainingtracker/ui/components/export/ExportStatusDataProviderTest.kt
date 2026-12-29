@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying ExportStatusDataProvider missing format synthesis (FIT with UNWANTED)
@@ -63,6 +64,7 @@ class ExportStatusDataProviderTest {
     }
 
     @Test
+    @Tst("TST-EXP-015.3", "TST-EXP-015.4")
     fun testCreateGroupData_whenLegacyRowsMissingFit_synthesizesFitWithUnwantedStatus() {
         val fileBaseName = "2026-10-04-12-00-00"
 
@@ -104,6 +106,7 @@ class ExportStatusDataProviderTest {
     }
 
     @Test
+    @Tst("TST-EXP-015.3", "TST-EXP-015.4")
     fun testCreateGroupData_whenFitRowPresent_usesActualDatabaseStatus() {
         val fileBaseName = "2026-10-04-12-00-00"
 
@@ -133,6 +136,7 @@ class ExportStatusDataProviderTest {
     }
 
     @Test
+    @Tst("TST-EXP-015.3", "TST-EXP-015.4")
     fun testCreateGroupData_whenNoRowsForExportType_returnsHasContentFalse() {
         val fileBaseName = "2026-10-04-12-00-00"
         every { mockDbManager.getExportRows(fileBaseName) } returns emptyList()
@@ -143,6 +147,7 @@ class ExportStatusDataProviderTest {
     }
 
     @Test
+    @Tst("TST-EXP-015.3", "TST-EXP-015.4")
     fun testCreateGroupData_whenCommunityRowsMissingHealthConnect_synthesizesHealthConnectWithUnwantedStatus() {
         val fileBaseName = "2026-11-13-10-00-00"
 
@@ -172,6 +177,7 @@ class ExportStatusDataProviderTest {
     }
 
     @Test
+    @Tst("TST-EXP-015.3", "TST-EXP-015.4")
     fun testCreateGroupData_whenCommunityBothStravaAndHealthConnectSuccess_formatsPluralCommunityLine() {
         val fileBaseName = "2026-11-13-10-00-00"
 
@@ -199,6 +205,7 @@ class ExportStatusDataProviderTest {
     }
 
     @Test
+    @Tst("TST-EXP-015.3", "TST-EXP-015.4")
     fun testCreateGroupDataFromRows_preloadedRows_matchesCreateGroupDataWithoutDbCall_TST_DAT_041_1() {
         val fileBaseName = "2026-11-21-06-00-00"
         val rows = listOf(

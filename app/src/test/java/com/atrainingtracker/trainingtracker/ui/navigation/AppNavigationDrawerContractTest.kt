@@ -18,82 +18,71 @@
 
 package com.atrainingtracker.trainingtracker.ui.navigation
 
+import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import org.w3c.dom.Element
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.Locale
 
 /**
- * Contract test suite verifying `REQ-UI-487` (`TST-UI-487`):
- * Navigation Drawer Units Disambiguation, Units Dialog Imperial Parity & Distinct Power Iconography.
+ * Behavioral Compose UI & runtime resource verification suite for `REQ-UI-487` (`TST-UI-487`)
+ * and `REQ-UI-496` (`TST-UI-496`): Navigation Drawer Units Disambiguation, Health Connect item,
+ * Imperial parity, distinct Bike Power iconography, and drawer rendering.
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class AppNavigationDrawerContractTest {
 
-    private fun resolveResDir(): File {
-        val projectDir = File(System.getProperty("user.dir") ?: ".")
-        return when {
-            File(projectDir, "src/main/res").exists() -> File(projectDir, "src/main/res")
-            File(projectDir, "app/src/main/res").exists() -> File(projectDir, "app/src/main/res")
-            else -> File(projectDir, "../app/src/main/res")
-        }
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private fun localizedContext(locale: Locale): Context {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        return base.createConfigurationContext(
+            Configuration(base.resources.configuration).apply { setLocale(locale) }
+        )
     }
 
-    private fun parseStringResource(file: File, stringName: String): String? {
-        val dbFactory = DocumentBuilderFactory.newInstance()
-        val dBuilder = dbFactory.newDocumentBuilder()
-        val doc = dBuilder.parse(file)
-        doc.documentElement.normalize()
-
-        val stringNodes = doc.getElementsByTagName("string")
-        for (i in 0 until stringNodes.length) {
-            val item = stringNodes.item(i)
-            if (item is Element && item.getAttribute("name") == stringName) {
-                return item.textContent
-            }
-        }
-        return null
-    }
-
-    /**
-     * TST-UI-487.1: Verify German navigation drawer disambiguation between
-     * measurement units (Maßeinheiten) and workout sessions (Einheiten).
-     */
     @Test
+    @Tst("TST-UI-487.1")
     fun testGermanNavigationDrawerUnitsDisambiguation() {
-        val resDir = resolveResDir()
-        val deStrings = File(resDir, "values-de/strings.xml")
-        assertTrue("values-de/strings.xml must exist", deStrings.exists())
+        val deCtx = localizedContext(Locale.GERMAN)
+        val prefsUnits = deCtx.getString(R.string.prefsUnitsTitle)
+        val tabWorkouts = deCtx.getString(R.string.tab_workouts)
 
-        val prefsUnits = parseStringResource(deStrings, "prefsUnitsTitle")
-        val tabWorkouts = parseStringResource(deStrings, "tab_workouts")
-
-        assertNotNull("prefsUnitsTitle must exist in values-de", prefsUnits)
-        assertNotNull("tab_workouts must exist in values-de", tabWorkouts)
         assertEquals("prefsUnitsTitle in German must be 'Maßeinheiten'", "Maßeinheiten", prefsUnits)
         assertEquals("tab_workouts in German must be 'Einheiten'", "Einheiten", tabWorkouts)
         assertNotEquals("prefsUnitsTitle must not collide with tab_workouts in German", prefsUnits, tabWorkouts)
 
-        // Verify English base strings
-        val enStrings = File(resDir, "values/strings.xml")
-        assertEquals("prefsUnitsTitle in English must be 'Units'", "Units", parseStringResource(enStrings, "prefsUnitsTitle"))
-        assertEquals("tab_workouts in English must be 'Workouts'", "Workouts", parseStringResource(enStrings, "tab_workouts"))
+        val enCtx = localizedContext(Locale.ENGLISH)
+        assertEquals("Units", enCtx.getString(R.string.prefsUnitsTitle))
+        assertEquals("Workouts", enCtx.getString(R.string.tab_workouts))
     }
 
-    /**
-     * TST-SET-103.4: Verify Health Connect drawer item configuration and route resolution.
-     */
     @Test
+    @Tst("TST-SET-103.4")
     fun testHealthConnectNavigationDrawerContract() {
-        // Verify R.id.drawer_health_connect resolves to SettingsBottomSheetType.HEALTH_CONNECT
         assertEquals(SettingsBottomSheetType.HEALTH_CONNECT, NavRoutes.toBottomSheetType(R.id.drawer_health_connect))
 
-        // Verify AppNavigationDrawer groups contain drawer_health_connect under online communities
         val groups = createDrawerGroups(R.string.tab_start)
         val onlineCommunitiesGroup = groups.firstOrNull { it.titleRes == R.string.prefsOnlineCommunities }
         assertNotNull("prefsOnlineCommunities group must exist", onlineCommunitiesGroup)
@@ -104,111 +93,43 @@ class AppNavigationDrawerContractTest {
         assertEquals(false, healthConnectItem.tintIcon)
     }
 
-    /**
-     * TST-UI-487.2: Verify units dialog imperial option localization across locales.
-     */
     @Test
+    @Tst("TST-UI-487.2")
     fun testUnitsSettingsDialogImperialLocalizationParity() {
-        val resDir = resolveResDir()
-
-        val deStrings = File(resDir, "values-de/strings.xml")
-        assertEquals(
-            "German imperial unit option must be 'Imperial (Meilen)'",
-            "Imperial (Meilen)",
-            parseStringResource(deStrings, "units_type_imperial")
-        )
-
-        val jaStrings = File(resDir, "values-ja/strings.xml")
-        assertEquals(
-            "Japanese imperial unit option must be 'ヤードポンド法 (マイル)'",
-            "ヤードポンド法 (マイル)",
-            parseStringResource(jaStrings, "units_type_imperial")
-        )
-
-        val enStrings = File(resDir, "values/strings.xml")
-        assertEquals(
-            "English imperial unit option must be 'imperial (mile)'",
-            "imperial (mile)",
-            parseStringResource(enStrings, "units_type_imperial")
-        )
+        assertEquals("Imperial (Meilen)", localizedContext(Locale.GERMAN).getString(R.string.units_type_imperial))
+        assertEquals("ヤードポンド法 (マイル)", localizedContext(Locale.JAPANESE).getString(R.string.units_type_imperial))
+        assertEquals("imperial (mile)", localizedContext(Locale.ENGLISH).getString(R.string.units_type_imperial))
     }
 
-    /**
-     * TST-UI-487.3: Verify ActivityType BIKE_POWER maps to distinct vector drawable bsport_bike_power.
-     */
     @Test
+    @Tst("TST-UI-487.3")
     fun testActivityTypeBikePowerIconDistinctness() {
-        assertEquals(
-            "BIKE_POWER must use distinct R.drawable.bsport_bike_power",
-            R.drawable.bsport_bike_power,
-            ActivityType.BIKE_POWER.logoId
-        )
-        assertEquals(
-            "BIKE_SPEED_AND_CADENCE must use R.drawable.bsport_bike",
-            R.drawable.bsport_bike,
-            ActivityType.BIKE_SPEED_AND_CADENCE.logoId
-        )
-        assertNotEquals(
-            "BIKE_POWER and BIKE_SPEED_AND_CADENCE icons must be distinct",
-            ActivityType.BIKE_POWER.logoId,
-            ActivityType.BIKE_SPEED_AND_CADENCE.logoId
-        )
+        assertEquals(R.drawable.bsport_bike_power, ActivityType.BIKE_POWER.logoId)
+        assertEquals(R.drawable.bsport_bike, ActivityType.BIKE_SPEED_AND_CADENCE.logoId)
+        assertNotEquals(ActivityType.BIKE_POWER.logoId, ActivityType.BIKE_SPEED_AND_CADENCE.logoId)
     }
 
-    private fun resolveAppNavigationDrawerFile(): File {
-        val projectDir = File(System.getProperty("user.dir") ?: ".")
-        val candidates = listOf(
-            File(projectDir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawer.kt"),
-            File(projectDir, "src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawer.kt"),
-            File(projectDir, "../app/src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/AppNavigationDrawer.kt")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: throw IllegalStateException("Cannot find AppNavigationDrawer.kt in candidate paths: $candidates")
-    }
-
-    /**
-     * TST-UI-496.1: Verify DrawerHeader specifies height 76.dp + statusBarHeight and anchors
-     * background image with Alignment.BottomCenter and ContentScale.FillWidth (REQ-UI-496.1, REQ-UI-496.2).
-     */
     @Test
-    fun testDrawerHeaderHeightAndAlignmentContract_REQ_UI_496_1() {
-        val drawerFile = resolveAppNavigationDrawerFile()
-        assertTrue("AppNavigationDrawer.kt must exist", drawerFile.exists())
-        val content = drawerFile.readText()
+    @Tst("TST-UI-496.1")
+    fun drawerHeaderAndItems_renderAndDispatchSelection() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var selectedId: Int? = null
 
-        assertTrue(
-            "DrawerHeader must specify total height 76.dp + statusBarHeight (REQ-UI-496.1)",
-            content.contains(".height(76.dp + statusBarHeight)")
-        )
-        assertTrue(
-            "DrawerHeader must anchor menu_header_background with Alignment.BottomCenter (REQ-UI-496.2)",
-            content.contains("alignment = Alignment.BottomCenter")
-        )
-        assertTrue(
-            "DrawerHeader background image must use ContentScale.FillWidth (REQ-UI-496.2)",
-            content.contains("contentScale = ContentScale.FillWidth")
-        )
-    }
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                Surface {
+                    AppNavigationDrawer(
+                        selectedItemId = R.id.drawer_start_tracking,
+                        startTrackingTitleRes = R.string.tab_start,
+                        onItemSelected = { selectedId = it }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
 
-    /**
-     * TST-UI-496.2: Verify DrawerHeader branding row padding and Rule 72 launcher icon invariant (REQ-UI-496.3).
-     */
-    @Test
-    fun testDrawerHeaderBrandingRowAndRule72Invariant_REQ_UI_496_2() {
-        val drawerFile = resolveAppNavigationDrawerFile()
-        val content = drawerFile.readText()
-
-        assertTrue(
-            "DrawerHeader Row padding must be top = statusBarHeight, bottom = 24.dp (REQ-UI-496.3)",
-            content.contains("padding(start = 16.dp, end = 16.dp, top = statusBarHeight, bottom = 24.dp)")
-        )
-        assertTrue(
-            "Launcher icon slot must preserve 46.dp size invariant (REQ-UI-496.3, Rule 72)",
-            content.contains("Modifier.size(46.dp)")
-        )
-        assertTrue(
-            "Supporter tier launcher icon must preserve 1.81f safe-zone scaling invariant (REQ-UI-496.3, Rule 72)",
-            content.contains("scaleX = 1.81f") && content.contains("scaleY = 1.81f")
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.TrainingTracker)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tab_workouts)).assertIsDisplayed().performClick()
+        assertEquals(R.id.drawer_workouts, selectedId)
     }
 }

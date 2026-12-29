@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests for [CockpitThemeMode] resolution logic (TST-UI-120).
@@ -29,6 +30,7 @@ import org.junit.Test
 class CockpitThemeModeTest {
 
     @Test
+    @Tst("TST-UI-120")
     fun testFromId_resolvesExpectedModes() {
         assertEquals(CockpitThemeMode.SYSTEM, CockpitThemeMode.fromId("system"))
         assertEquals(CockpitThemeMode.ALWAYS_DARK, CockpitThemeMode.fromId("always_dark"))
@@ -37,12 +39,14 @@ class CockpitThemeModeTest {
     }
 
     @Test
+    @Tst("TST-UI-120")
     fun testResolveEffectiveCockpitDarkTheme_systemMode_followsSystem() {
         assertFalse(resolveEffectiveCockpitDarkTheme(CockpitThemeMode.SYSTEM, isSystemDark = false))
         assertTrue(resolveEffectiveCockpitDarkTheme(CockpitThemeMode.SYSTEM, isSystemDark = true))
     }
 
     @Test
+    @Tst("TST-UI-120")
     fun testResolveEffectiveCockpitDarkTheme_alwaysDark_alwaysTrue() {
         assertTrue(resolveEffectiveCockpitDarkTheme(CockpitThemeMode.ALWAYS_DARK, isSystemDark = false))
         assertTrue(resolveEffectiveCockpitDarkTheme(CockpitThemeMode.ALWAYS_DARK, isSystemDark = true))

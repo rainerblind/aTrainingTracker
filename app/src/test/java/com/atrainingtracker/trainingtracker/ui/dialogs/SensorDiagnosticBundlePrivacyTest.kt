@@ -27,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.util.zip.ZipFile
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying strict GPS coordinate stripping and privacy toggle enforcement in
@@ -66,6 +67,7 @@ class SensorDiagnosticBundlePrivacyTest {
     }
 
     @Test
+    @Tst("TST-EXP-044.4", "TST-EXP-045.4")
     fun testGPSStripping_whenOptedOut_omitsCoordinatesFromCsvAndSummary() = runBlocking {
         // TST-EXP-044.4
         val result = SensorDiagnosticBundlePackager.createBundle(
@@ -107,6 +109,7 @@ class SensorDiagnosticBundlePrivacyTest {
     }
 
     @Test
+    @Tst("TST-EXP-044.4", "TST-EXP-045.4")
     fun testGPSPreservation_whenOptedIn_includesCoordinates() = runBlocking {
         // TST-EXP-044.4
         val result = SensorDiagnosticBundlePackager.createBundle(
@@ -138,6 +141,7 @@ class SensorDiagnosticBundlePrivacyTest {
 
     // REQ-EXP-045.4 / TST-EXP-045.4: .phone_raw.csv.gz omitted when includeGps=false, included when true
     @Test
+    @Tst("TST-EXP-044.4", "TST-EXP-045.4")
     fun testPhoneRawSidecar_omittedWhenIncludeGpsFalseAndIncludedWhenTrue_TST_EXP_045_4() = runBlocking {
         val phoneSidecar = com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
             .getSidecarFile(context, testBaseName)!!

@@ -18,8 +18,12 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.strava
 
+import android.content.res.Configuration
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -31,6 +35,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
@@ -41,9 +46,12 @@ fun PoweredByStrava(
     useWhite: Boolean = MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE_THRESHOLD,
     height: Dp = 42.dp
 ) {
-    val resId = if (useWhite) R.drawable.api_logo_pwrdby_strava_horiz_white 
-                else R.drawable.api_logo_pwrdby_strava_horiz_orange
-    
+    val resId = if (useWhite) {
+        R.drawable.api_logo_pwrdby_strava_horiz_white
+    } else {
+        R.drawable.api_logo_pwrdby_strava_horiz_orange
+    }
+
     // Use a Box with mandatory height to force scaling of the content
     Box(
         modifier = modifier.height(height),
@@ -53,23 +61,26 @@ fun PoweredByStrava(
             painter = safePainterResource(id = resId),
             contentDescription = stringResource(R.string.strava_powered_by),
             contentScale = ContentScale.FillHeight,
-            modifier = Modifier.fillMaxHeight().wrapContentWidth()
+            modifier = Modifier
+                .fillMaxHeight()
+                .wrapContentWidth()
         )
     }
 }
 
-@Preview(showBackground = true, name = "Large Logo")
+@Preview(showBackground = true, name = "Large Logo - Light")
 @Composable
 private fun PreviewPoweredByStravaLarge() {
-    MaterialTheme {
+    ATrainingTrackerTheme(setWindowColors = false) {
         PoweredByStrava(height = 42.dp)
     }
 }
 
-@Preview(showBackground = true, name = "Compact Logo")
+@Preview(showBackground = true, name = "Compact Logo - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewPoweredByStravaCompact() {
-    MaterialTheme {
+    ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
         PoweredByStrava(height = 16.dp)
     }
 }
+

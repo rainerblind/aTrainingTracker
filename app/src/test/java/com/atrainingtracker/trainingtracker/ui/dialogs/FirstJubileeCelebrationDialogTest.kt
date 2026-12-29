@@ -32,11 +32,11 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Test
-import java.io.File
 
 /**
- * Contract and behavioral tests for [FirstJubileeCelebrationDialog] and [FirstJubileeActionHelper]
+ * Behavioral tests for [FirstJubileeCelebrationDialog] visibility rules and [FirstJubileeActionHelper]
  * (REQ-REV-003, REQ-REV-005, TST-REV-003, TST-REV-006 / ATT-2308).
  */
 class FirstJubileeCelebrationDialogTest {
@@ -46,64 +46,8 @@ class FirstJubileeCelebrationDialogTest {
         unmockkAll()
     }
 
-    private fun resolveSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app", relativePath),
-            File("../app", relativePath)
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: File(relativePath)
-    }
-
     @Test
-    fun testFirstJubileeCelebrationDialog_sourceContractVerification() {
-        val file = resolveSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/dialogs/FirstJubileeCelebrationDialog.kt")
-        assertTrue("FirstJubileeCelebrationDialog.kt must exist at ${file.absolutePath}", file.exists())
-        val content = file.readText()
-
-        // 1. Trophy icon
-        assertTrue("Dialog must use EmojiEvents icon", content.contains("EmojiEvents"))
-
-        // 2. Multi-channel actions: Google Play Review, Feedback Email, Pro Appeal
-        assertTrue("Dialog must contain In-App Review action", content.contains("onRequestInAppReview"))
-        assertTrue("Dialog must contain email feedback action", content.contains("onSendFeedbackEmail"))
-        assertTrue("Dialog must contain Pro supporter appeal action", content.contains("onNavigateToSupporter"))
-
-        // 3. Free and Pioneer tier gating: supporter appeal must be visible for FREE and PIONEER
-        assertTrue(
-            "Supporter appeal must check FREE and PIONEER tiers",
-            content.contains("supporterTier == SupporterTier.FREE || supporterTier == SupporterTier.PIONEER")
-        )
-        assertTrue(
-            "Supporter appeal must be conditionally gated by showFinancialSupport",
-            content.contains("if (showFinancialSupport)")
-        )
-
-        // 3b. Strict vertical ordering: Email Feedback -> Play Store Review -> Financial Support
-        val emailIdx = content.indexOf("jubilee_email_feedback_prompt")
-        val reviewIdx = content.indexOf("jubilee_review_prompt")
-        val supportIdx = content.indexOf("if (showFinancialSupport)")
-        assertTrue("Email feedback section must precede Google Play review section", emailIdx in 1 until reviewIdx)
-        assertTrue("Google Play review section must precede financial support section", reviewIdx in 1 until supportIdx)
-
-        // 4. In-App Review delegated to flavor-scoped PlayInAppReviewLauncher (REQ-BLD-004.3)
-        assertTrue(
-            "Action helper must delegate In-App Review to PlayInAppReviewLauncher",
-            content.contains("PlayInAppReviewLauncher.launch")
-        )
-
-        // 5. Store fallback URI
-        assertTrue("Action helper must have Play Store market fallback", content.contains("market://details?id="))
-
-        // 6. Context unwrapping helper
-        assertTrue("Dialog file must contain findActivity helper", content.contains("fun Context.findActivity()"))
-
-        // 7. BuildConfig.DEBUG immediate fallback
-        assertTrue("Action helper must check BuildConfig.DEBUG", content.contains("BuildConfig.DEBUG"))
-    }
-
-    @Test
+    @Tst("TST-REV-003")
     fun testJubileePromptResources_exist() {
         // Assert generated R resource identifier exists without source-file text grepping (Section 5.4)
         assertTrue(
@@ -121,6 +65,7 @@ class FirstJubileeCelebrationDialogTest {
     }
 
     @Test
+    @Tst("TST-REV-003")
     fun testFinancialSupportVisibilityLogic_visibleForFreeAndPioneerOnly() {
         val freeVisible = com.atrainingtracker.trainingtracker.monetization.SupporterTier.FREE == com.atrainingtracker.trainingtracker.monetization.SupporterTier.FREE || com.atrainingtracker.trainingtracker.monetization.SupporterTier.FREE == com.atrainingtracker.trainingtracker.monetization.SupporterTier.PIONEER
         val pioneerVisible = com.atrainingtracker.trainingtracker.monetization.SupporterTier.PIONEER == com.atrainingtracker.trainingtracker.monetization.SupporterTier.FREE || com.atrainingtracker.trainingtracker.monetization.SupporterTier.PIONEER == com.atrainingtracker.trainingtracker.monetization.SupporterTier.PIONEER
@@ -138,6 +83,7 @@ class FirstJubileeCelebrationDialogTest {
     }
 
     @Test
+    @Tst("TST-REV-003")
     fun testContext_findActivity_unwrapsContextWrappers() {
         val mockActivity = mockk<Activity>()
         assertEquals(mockActivity, mockActivity.findActivity())
@@ -161,6 +107,7 @@ class FirstJubileeCelebrationDialogTest {
     }
 
     @Test
+    @Tst("TST-REV-003")
     fun testFirstJubileeActionHelper_debugBuildLaunchesPlayStoreFallback() {
         mockkStatic(Uri::class)
         val mockMarketUri = mockk<Uri>(relaxed = true)
@@ -188,6 +135,7 @@ class FirstJubileeCelebrationDialogTest {
     }
 
     @Test
+    @Tst("TST-REV-003")
     fun testFirstJubileeActionHelper_openPlayStorePage_fallsBackToWebWhenMarketThrows() {
         mockkStatic(Uri::class)
         val mockMarketUri = mockk<Uri>(relaxed = true)
@@ -216,6 +164,7 @@ class FirstJubileeCelebrationDialogTest {
     }
 
     @Test
+    @Tst("TST-REV-003")
     fun testFirstJubileeActionHelper_feedbackEmailIntentCreation() {
         mockkStatic(Uri::class)
         val mockUri = mockk<Uri>(relaxed = true)
@@ -248,19 +197,7 @@ class FirstJubileeCelebrationDialogTest {
         unmockkStatic(Uri::class)
     }
 
-    @Test
-    fun testSupporterDebugSection_containsJubileePreviewTrigger() {
-        val file = resolveSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/SupporterDebugSection.kt")
-        assertTrue("SupporterDebugSection.kt must exist at ${file.absolutePath}", file.exists())
-        val content = file.readText()
-
-        assertTrue("Must check BuildConfig.DEBUG", content.contains("BuildConfig.DEBUG"))
-        assertTrue("Must include preview jubilee dialog trigger", content.contains("showPreviewJubileeDialog"))
-        assertTrue("Must contain debug_jubilee_preview_button", content.contains("debug_jubilee_preview_button"))
-        assertTrue("Must present FirstJubileeCelebrationDialog in preview", content.contains("FirstJubileeCelebrationDialog"))
-    }
-
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2811.2")
+    @Tst("TST-UI-2811.2")
     @Test
     fun testFirstJubileeActionHelper_openPlayStorePage_stripsDebugBeforeOpensourceSuffix_tstUi2811_2() {
         for (pkg in listOf("com.atrainingtracker.opensource", "com.atrainingtracker.opensource.debug")) {
@@ -289,7 +226,7 @@ class FirstJubileeCelebrationDialogTest {
         }
     }
 
-    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2811.2")
+    @Tst("TST-UI-2811.2")
     @Test
     fun testOpenSourceTierHidesPlayReviewAndFinancialSupport_tstUi2811_2() {
         val openSource = com.atrainingtracker.trainingtracker.monetization.SupporterTier.OPEN_SOURCE

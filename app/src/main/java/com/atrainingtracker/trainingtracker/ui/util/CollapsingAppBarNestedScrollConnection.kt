@@ -27,7 +27,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import kotlin.math.roundToInt
 
 /**
- * Coordinated collapsing app bar nested scroll connection (REQ-UI-250 / ATT-2150, REQ-UI-254 / ATT-2178, REQ-UI-266 / ATT-2304).
+ * Coordinated collapsing app bar nested scroll connection
+ * (REQ-UI-250 / ATT-2150, REQ-UI-254 / ATT-2178, REQ-UI-266 / ATT-2304).
  *
  * Implements non-blocking, sub-pixel precision scroll dispatch:
  * 1. Upward gestures (`available.y < 0`): Consumed in [onPreScroll] to smoothly collapse the app bar
@@ -61,7 +62,7 @@ class CollapsingAppBarNestedScrollConnection(
             }
         }
 
-    // This holds the current translation of the bar in Pixels (rounded from rawOffset for 100% caller compatibility)
+    // Current translation of the bar in pixels (rounded from rawOffset for caller compatibility)
     var appBarOffset by mutableIntStateOf(0)
         private set
 
@@ -69,28 +70,9 @@ class CollapsingAppBarNestedScrollConnection(
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         val delta = available.y
-        if (quickReturn) {
-            // Immediate bidirectional scroll dispatch (Quick Return - REQ-UI-266 / ATT-2304):
-            // 1. Upward gestures (delta < 0f): smoothly collapse the app bar while rawOffset > -appBarMaxHeight.
-            // 2. Downward gestures (delta > 0f): immediately expand the app bar while rawOffset < 0f.
-            if ((delta < 0f && rawOffset > -appBarMaxHeight) || (delta > 0f && rawOffset < 0f)) {
-                val newRaw = (rawOffset + delta).coerceIn(-appBarMaxHeight.toFloat(), 0f)
-                val consumed = newRaw - rawOffset
-                rawOffset = newRaw
-                appBarOffset = newRaw.roundToInt()
-                return Offset(0f, consumed)
-            }
-        } else {
-            // Only consume upward scroll (collapse) in onPreScroll when quick return is disabled
-            if (delta < 0f && rawOffset > -appBarMaxHeight) {
-                val newRaw = (rawOffset + delta).coerceIn(-appBarMaxHeight.toFloat(), 0f)
-                val consumed = newRaw - rawOffset
-                rawOffset = newRaw
-                appBarOffset = newRaw.roundToInt()
-                return Offset(0f, consumed)
-            }
-        }
-        return Offset.Zero
+        val canCollapse = delta < 0f && rawOffset > -appBarMaxHeight
+        val canQuickReturn = quickReturn && delta > 0f && rawOffset < 0f
+        return if (canCollapse || canQuickReturn) consumeVerticalDelta(delta) else Offset.Zero
     }
 
     override fun onPostScroll(
@@ -99,14 +81,15 @@ class CollapsingAppBarNestedScrollConnection(
         source: NestedScrollSource
     ): Offset {
         val delta = available.y
-        // Consume downward scroll in onPostScroll when child container is at top boundary (or if quickReturn is disabled)
-        if (delta > 0f && rawOffset < 0f) {
-            val newRaw = (rawOffset + delta).coerceIn(-appBarMaxHeight.toFloat(), 0f)
-            val consumedY = newRaw - rawOffset
-            rawOffset = newRaw
-            appBarOffset = newRaw.roundToInt()
-            return Offset(0f, consumedY)
-        }
-        return Offset.Zero
+        // Consume downward scroll when child container is at top boundary (or if quickReturn is disabled)
+        return if (delta > 0f && rawOffset < 0f) consumeVerticalDelta(delta) else Offset.Zero
+    }
+
+    private fun consumeVerticalDelta(delta: Float): Offset {
+        val newRaw = (rawOffset + delta).coerceIn(-appBarMaxHeight.toFloat(), 0f)
+        val consumedY = newRaw - rawOffset
+        rawOffset = newRaw
+        appBarOffset = newRaw.roundToInt()
+        return Offset(0f, consumedY)
     }
 }

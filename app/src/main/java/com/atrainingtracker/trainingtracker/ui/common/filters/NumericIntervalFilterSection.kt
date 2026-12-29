@@ -105,33 +105,57 @@ fun NumericIntervalFilterSection(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = minText,
-                onValueChange = { str ->
-                    val parsed = parseNonNegativeLocalizedDecimal(str)?.times(multiplier)
-                    onBoundsChange(parsed, maxMeters, str, maxText)
-                },
-                label = { Text("${stringResource(R.string.filter_min_label)} ($unit)") },
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = maxText,
-                onValueChange = { str ->
-                    val parsed = parseNonNegativeLocalizedDecimal(str)?.times(multiplier)
-                    onBoundsChange(minMeters, parsed, minText, str)
-                },
-                label = { Text("${stringResource(R.string.filter_max_label)} ($unit)") },
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        NumericIntervalInputsRow(
+            unit = unit,
+            minMeters = minMeters,
+            maxMeters = maxMeters,
+            minText = minText,
+            maxText = maxText,
+            multiplier = multiplier,
+            keyboardType = keyboardType,
+            onBoundsChange = onBoundsChange
+        )
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun NumericIntervalInputsRow(
+    unit: String,
+    minMeters: Double?,
+    maxMeters: Double?,
+    minText: String,
+    maxText: String,
+    multiplier: Double,
+    keyboardType: KeyboardType,
+    onBoundsChange: (minMeters: Double?, maxMeters: Double?, minText: String, maxText: String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedTextField(
+            value = minText,
+            onValueChange = { str ->
+                val parsed = parseNonNegativeLocalizedDecimal(str)?.times(multiplier)
+                onBoundsChange(parsed, maxMeters, str, maxText)
+            },
+            label = { Text("${stringResource(R.string.filter_min_label)} ($unit)") },
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            singleLine = true,
+            modifier = Modifier.weight(1f)
+        )
+        OutlinedTextField(
+            value = maxText,
+            onValueChange = { str ->
+                val parsed = parseNonNegativeLocalizedDecimal(str)?.times(multiplier)
+                onBoundsChange(minMeters, parsed, minText, str)
+            },
+            label = { Text("${stringResource(R.string.filter_max_label)} ($unit)") },
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            singleLine = true,
+            modifier = Modifier.weight(1f)
+        )
     }
 }

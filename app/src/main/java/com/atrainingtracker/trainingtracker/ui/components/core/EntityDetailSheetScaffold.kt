@@ -55,6 +55,9 @@ import com.atrainingtracker.R
  * @param modifier Optional modifier applied to the root container.
  * @param content Content slot composed inside a full-size [BoxScope].
  */
+private const val CLOSE_BUTTON_Z_INDEX = 10f
+private const val CLOSE_BUTTON_SURFACE_ALPHA = 0.85f
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EntityDetailSheetScaffold(
@@ -86,11 +89,11 @@ fun EntityDetailSheetScaffold(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
-                    .zIndex(10f)
+                    .zIndex(CLOSE_BUTTON_Z_INDEX)
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = CLOSE_BUTTON_SURFACE_ALPHA),
                     shadowElevation = 2.dp
                 ) {
                     Icon(
@@ -103,3 +106,4 @@ fun EntityDetailSheetScaffold(
         }
     }
 }
+

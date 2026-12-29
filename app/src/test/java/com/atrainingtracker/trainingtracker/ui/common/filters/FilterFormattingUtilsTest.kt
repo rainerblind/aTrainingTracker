@@ -23,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit test suite verifying [FilterFormattingUtils] unit conversions, rounding consistency,
@@ -33,6 +34,7 @@ class FilterFormattingUtilsTest {
     // --- REQ-UI-508.1 / TST-UI-508.1: Distance Rounding & Formatting ---
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testFormatDistanceValue_stripsTrailingZeroForIntegers() {
         val multiplierKm = FilterFormattingUtils.getDistanceMultiplier(isImperial = false)
         val multiplierMi = FilterFormattingUtils.getDistanceMultiplier(isImperial = true)
@@ -47,6 +49,7 @@ class FilterFormattingUtilsTest {
     }
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testFormatDistanceValue_roundsToMaxOneDecimalPlace() {
         val multiplierKm = FilterFormattingUtils.getDistanceMultiplier(isImperial = false)
         val multiplierMi = FilterFormattingUtils.getDistanceMultiplier(isImperial = true)
@@ -64,6 +67,7 @@ class FilterFormattingUtilsTest {
     }
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testFormatDistanceInputValue_handlesNullAndZero() {
         val multiplier = FilterFormattingUtils.getDistanceMultiplier(isImperial = false)
         assertEquals("", FilterFormattingUtils.formatDistanceInputValue(null, multiplier))
@@ -73,6 +77,7 @@ class FilterFormattingUtilsTest {
     // --- REQ-UI-508.1 / TST-UI-508.1: Elevation Rounding & Formatting ---
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testFormatElevationValue_roundsToInteger() {
         val multiplierM = FilterFormattingUtils.getElevationMultiplier(isImperial = false)
         val multiplierFt = FilterFormattingUtils.getElevationMultiplier(isImperial = true)
@@ -88,6 +93,7 @@ class FilterFormattingUtilsTest {
     }
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testFormatElevationInputValue_handlesNullAndZero() {
         val multiplier = FilterFormattingUtils.getElevationMultiplier(isImperial = false)
         assertEquals("", FilterFormattingUtils.formatElevationInputValue(null, multiplier))
@@ -97,6 +103,7 @@ class FilterFormattingUtilsTest {
     // --- REQ-UI-508.2 / TST-UI-508.2: Chip Label Formatting ---
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testFormatDistanceFilterString_metricAndImperial() {
         // Metric intervals
         assertEquals(
@@ -130,6 +137,7 @@ class FilterFormattingUtilsTest {
     }
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testFormatElevationFilterString_metricAndImperial() {
         // Metric elevation chips
         assertEquals(
@@ -165,6 +173,7 @@ class FilterFormattingUtilsTest {
     // --- REQ-UI-508.3 / TST-UI-508.3: Presets & Two-Way Meter Conversions ---
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testGetDistancePresets_providesAthleticThresholds() {
         val metricPresets = FilterFormattingUtils.getDistancePresets(isImperial = false)
         assertEquals(5, metricPresets.size)
@@ -196,6 +205,7 @@ class FilterFormattingUtilsTest {
     }
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testGetElevationPresets_providesAthleticThresholds() {
         val metricPresets = FilterFormattingUtils.getElevationPresets(isImperial = false)
         assertEquals(5, metricPresets.size)
@@ -223,6 +233,7 @@ class FilterFormattingUtilsTest {
     }
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testInputToMeterConversionAndBack_preservesAccuracy() {
         val imperialDistMultiplier = FilterFormattingUtils.getDistanceMultiplier(isImperial = true)
         val enteredMiles = 5.5
@@ -242,6 +253,7 @@ class FilterFormattingUtilsTest {
     }
 
     @Test
+    @Tst("TST-UI-508", "TST-UI-508.1", "TST-UI-508.2")
     fun testUnitAbbreviations() {
         assertEquals("km", FilterFormattingUtils.getDistanceUnit(isImperial = false))
         assertEquals("mi", FilterFormattingUtils.getDistanceUnit(isImperial = true))

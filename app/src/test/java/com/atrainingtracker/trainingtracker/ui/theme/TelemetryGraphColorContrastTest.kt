@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying WCAG 2.1 non-text contrast (>= 3.0:1) and theme-aware resolution
@@ -30,6 +31,7 @@ import org.junit.Test
 class TelemetryGraphColorContrastTest {
 
     @Test
+    @Tst("TST-UI-530.1")
     fun paletteColors_containExactlyEightDistinctFixedColors() {
         assertEquals(8, TelemetryGraphColor.PALETTE_COLORS.size)
         assertTrue(TelemetryGraphColor.THEME_DEFAULT !in TelemetryGraphColor.PALETTE_COLORS)
@@ -39,6 +41,7 @@ class TelemetryGraphColorContrastTest {
     }
 
     @Test
+    @Tst("TST-UI-530.1")
     fun allPaletteColors_meetWcagNonTextContrastOnLightDarkAndAmoled() {
         for (token in TelemetryGraphColor.PALETTE_COLORS) {
             val lightRatio = TTColor.calculateContrastRatio(token.lightColor, LightSurface)
@@ -68,6 +71,7 @@ class TelemetryGraphColorContrastTest {
     }
 
     @Test
+    @Tst("TST-UI-530.1")
     fun emeraldToken_fixesWPrimeBalLightContrastWhilePreservingDarkToken() {
         val rawWPrimeOnWhite = TTColor.calculateContrastRatio(TTColor.WPrimeBalGreen, LightSurface)
         assertTrue("Raw WPrimeBalGreen on white is below 3.0 ($rawWPrimeOnWhite)", rawWPrimeOnWhite < 3.0)
@@ -78,6 +82,7 @@ class TelemetryGraphColorContrastTest {
     }
 
     @Test
+    @Tst("TST-UI-530.1")
     fun resolveColor_respectsThemeDefaultAndSurfaceLuminance() {
         assertEquals(
             LightColorScheme.primary,

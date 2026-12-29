@@ -28,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying [BottomSheetDesign] design tokens and contracts (REQ-UI-189, TST-UI-143.1, ATT-1588).
@@ -37,6 +38,7 @@ class BottomSheetDesignTest {
     private val density = Density(1f, 1f)
 
     @Test
+    @Tst("TST-UI-143.1")
     fun testBottomSheetDesign_tokenConstants() {
         assertEquals("SheetCornerRadius must be 20.dp", 20.dp, BottomSheetDesign.SheetCornerRadius)
         assertEquals("SheetShadowElevation must be 8.dp", 8.dp, BottomSheetDesign.SheetShadowElevation)
@@ -47,6 +49,7 @@ class BottomSheetDesignTest {
     }
 
     @Test
+    @Tst("TST-UI-143.1")
     fun testBottomSheetDesign_sheetShapeCurvature() {
         val shape = BottomSheetDesign.SheetShape
         assertTrue("SheetShape must be a RoundedCornerShape", shape is RoundedCornerShape)
@@ -66,12 +69,14 @@ class BottomSheetDesignTest {
     }
 
     @Test
+    @Tst("TST-UI-143.1")
     fun testBottomSheetDesign_sheetContourModifier() {
         val modifier = Modifier.sheetContour()
         assertNotNull("sheetContour extension must return a non-null modifier", modifier)
     }
 
     @Test
+    @Tst("TST-UI-143.1")
     fun testBottomSheetDesign_peekHeightBaselineConstants() {
         assertEquals("PeekHeightWorkout must be 140.dp", 140.dp, BottomSheetDesign.PeekHeightWorkout)
         assertEquals("PeekHeightRoute must be 112.dp", 112.dp, BottomSheetDesign.PeekHeightRoute)

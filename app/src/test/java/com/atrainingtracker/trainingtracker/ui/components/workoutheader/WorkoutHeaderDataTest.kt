@@ -22,6 +22,7 @@ import com.atrainingtracker.banalservice.BSportType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying [WorkoutHeaderData] data model defaults and property mappings (ATT-503, REQ-SET-058).
@@ -29,6 +30,7 @@ import org.junit.Test
 class WorkoutHeaderDataTest {
 
     @Test
+    @Tst("TST-SET-059", "TST-SET-060")
     fun defaultClusterId_isNegativeOne() {
         val headerData = WorkoutHeaderData(
             workoutName = "Evening Run",
@@ -49,6 +51,7 @@ class WorkoutHeaderDataTest {
     }
 
     @Test
+    @Tst("TST-SET-059", "TST-SET-060")
     fun customClusterIdAndName_arePreserved() {
         val headerData = WorkoutHeaderData(
             workoutName = "Morning Cycle",
@@ -71,6 +74,7 @@ class WorkoutHeaderDataTest {
     }
 
     @Test
+    @Tst("TST-SET-059", "TST-SET-060")
     fun onEditWorkoutCallback_receivesCorrectWorkoutId() {
         val targetWorkoutId = 12345L
         var editedWorkoutId: Long? = null
@@ -83,6 +87,7 @@ class WorkoutHeaderDataTest {
     }
 
     @Test
+    @Tst("TST-SET-059", "TST-SET-060")
     fun workoutBodyClick_routesToMapNavigation_andRemainsIsolatedFromEdit() {
         // Verify click isolation (ATT-850, REQ-SET-071, TST-SET-060)
         var mapClicked = false
@@ -115,6 +120,7 @@ class WorkoutHeaderDataTest {
     }
 
     @Test
+    @Tst("TST-SET-059", "TST-SET-060")
     fun mapScreenNavigationPrecedence_presentsEditImmediately_andRestoresMapOnDismiss() {
         // Verify precedence: edit over map, and map over list (ATT-850, REQ-SET-071, TST-SET-060)
         var selectedWorkoutForDetails: Long? = null

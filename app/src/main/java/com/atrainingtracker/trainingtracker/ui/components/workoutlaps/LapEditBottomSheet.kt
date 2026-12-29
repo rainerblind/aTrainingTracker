@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -28,75 +29,75 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.components.MetricItem
-import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
-import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
-import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
-import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
-import com.atrainingtracker.trainingtracker.ui.map.LapSegmentUtils
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
-import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
-import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
-import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
-import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
-import com.google.maps.android.PolyUtil
-import com.google.maps.android.compose.*
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+private const val SHEET_EXPAND_DURATION_MS = 250
+private const val SHEET_COLLAPSE_DURATION_MS = 300
+private const val SCRIM_MAX_ALPHA = 0.4f
+private const val FLING_VELOCITY_THRESHOLD_PX = 800f
+private const val DISMISS_SNAP_EXTRA_DP = 60
+private const val PREVIEW_LAP1_TIME_S = 600
+private const val PREVIEW_LAP1_DIST_M = 2000.0
+private const val PREVIEW_LAP1_SPEED_MPS = 3.33
+private const val PREVIEW_LAP2_TIME_S = 620
+private const val PREVIEW_LAP2_DIST_M = 2000.0
+private const val PREVIEW_LAP2_SPEED_MPS = 3.22
+
 /**
  * Modal bottom sheet for inspecting and editing individual lap details (ATT-511).
- *
- * Behavior:
- * 1. Initial popup height matches the edit controls exactly: the bottom of the comments/description
- *    text field aligns with the top of the navigation bar, and the map is not shown initially.
- * 2. Swiping the popup upwards smoothly expands it up to the status bar, revealing the map segment.
- * 3. Swiping downwards collapses it back to the initial height, or dismisses when swiped down further.
- * 4. Cancel & Store action buttons are positioned above the sequential (< Previous / Next >) navigation row.
  */
+@Suppress("LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LapEditBottomSheet(
@@ -115,54 +116,18 @@ fun LapEditBottomSheet(
     var currentLapNr by rememberSaveable { mutableLongStateOf(initialLapNr) }
     val currentLap = laps.find { it.lapNr == currentLapNr } ?: laps.first()
     val currentIndex = laps.indexOf(currentLap).coerceAtLeast(0)
-    val totalLaps = laps.size
-    val lapDisplayIndex = currentIndex + 1
-
-    val draftEdits = remember(workoutData.id) { mutableStateMapOf<Long, Pair<String, String>>() }
-    var nameText by remember(currentLapNr) {
-        mutableStateOf(draftEdits[currentLapNr]?.first ?: (currentLap.name ?: ""))
-    }
-    var descriptionText by remember(currentLapNr) {
-        mutableStateOf(draftEdits[currentLapNr]?.second ?: (currentLap.description ?: ""))
-    }
+    val draftController = rememberLapEditDraftController(workoutData.id, laps, currentLap)
     var showDeleteConfirmation by remember { mutableStateOf(false) }
-
-    val formatters = LocalMetricFormatter.current
     val isRunningSport = (workoutData.bSportType == BSportType.RUN)
-
-    fun stashCurrentDraft() {
-        val origName = (currentLap.name ?: "").trim()
-        val origDesc = (currentLap.description ?: "").trim()
-        if (nameText.trim() != origName || descriptionText.trim() != origDesc) {
-            draftEdits[currentLap.lapNr] = nameText to descriptionText
-        } else {
-            draftEdits.remove(currentLap.lapNr)
-        }
-    }
-
-    fun commitAllDrafts() {
-        stashCurrentDraft()
-        if (draftEdits.isEmpty()) {
-            val cleanName = nameText.trim().ifEmpty { null }
-            val cleanDesc = descriptionText.trim().ifEmpty { null }
-            onSaveLap(currentLap.lapNr, cleanName, cleanDesc)
-        } else {
-            val validLapNrs = laps.mapTo(mutableSetOf()) { it.lapNr }
-            draftEdits.forEach { (lapNr, pair) ->
-                if (lapNr in validLapNrs) {
-                    onSaveLap(
-                        lapNr,
-                        pair.first.trim().ifEmpty { null },
-                        pair.second.trim().ifEmpty { null }
-                    )
-                }
-            }
-        }
-    }
-
     val coroutineScope = rememberCoroutineScope()
     var isClosing by remember { mutableStateOf(false) }
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+
+    val model = buildLapEditSheetModel(
+        workoutData, currentLap, currentIndex, isRunningSport, isPlayServiceAvailable,
+        draftController, onSaveLap, { currentLapNr = laps[it].lapNr },
+        onMoveBoundaryClick, onDeleteLapClick?.let { { showDeleteConfirmation = true } }
+    )
 
     Dialog(
         onDismissRequest = {
@@ -171,617 +136,11 @@ fun LapEditBottomSheet(
                 currentOnDismissRequest()
             }
         },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        // Inherit enclosing MaterialTheme (Light/Dark/AMOLED) without clobbering host window colors (REQ-UI-2816.2)
-        val density = LocalDensity.current
-        val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
-        val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-        ) {
-            val screenHeightPx = constraints.maxHeight.toFloat()
-            val offsetY = remember { Animatable(screenHeightPx) }
-            var editControlsHeightPx by remember { mutableFloatStateOf(0f) }
-            var dragHandleHeightPx by remember { mutableFloatStateOf(0f) }
-            val topPaddingPx = with(density) { 4.dp.toPx() }
-
-            // Partial offset: height from top such that the bottom of the comments text field
-            // aligns exactly with the top of the navigation bar.
-            val totalEditControlsHeightPx = dragHandleHeightPx + topPaddingPx + editControlsHeightPx
-            val partialOffset = if (editControlsHeightPx > 0f && dragHandleHeightPx > 0f) {
-                (screenHeightPx - navBarBottomPx - totalEditControlsHeightPx).coerceAtLeast(statusBarTopPx)
-            } else {
-                screenHeightPx
-            }
-            val expandedOffset = statusBarTopPx
-            val hiddenOffset = screenHeightPx
-
-            var isExpanded by remember { mutableStateOf(false) }
-
-            // Animate sheet into view and keep synced with measured partialOffset
-            LaunchedEffect(partialOffset, isExpanded) {
-                if (!isClosing && partialOffset < screenHeightPx) {
-                    if (isExpanded) {
-                        offsetY.animateTo(
-                            targetValue = expandedOffset,
-                            animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
-                        )
-                    } else {
-                        offsetY.animateTo(
-                            targetValue = partialOffset,
-                            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-                        )
-                    }
-                }
-            }
-
-            fun animateDismiss() {
-                if (!isClosing) {
-                    isClosing = true
-                    coroutineScope.launch {
-                        offsetY.animateTo(
-                            targetValue = hiddenOffset,
-                            animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
-                        )
-                        currentOnDismissRequest()
-                    }
-                }
-            }
-
-            BackHandler(enabled = true) {
-                if (isExpanded) {
-                    coroutineScope.launch {
-                        isExpanded = false
-                        offsetY.animateTo(partialOffset, animationSpec = tween(250))
-                    }
-                } else {
-                    animateDismiss()
-                }
-            }
-
-            // Scrim: darkens as sheet rises
-            val scrimAlpha = if (hiddenOffset > partialOffset) {
-                (0.4f * ((hiddenOffset - offsetY.value) / (hiddenOffset - partialOffset)).coerceIn(0f, 1f))
-            } else 0f
-
-            val currentAnimateDismiss by rememberUpdatedState(::animateDismiss)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = scrimAlpha))
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            currentAnimateDismiss()
-                        }
-                    }
-            )
-
-            // Sheet Draggable state
-            val draggableState = rememberDraggableState { delta ->
-                coroutineScope.launch {
-                    val newOffset = (offsetY.value + delta).coerceIn(expandedOffset, hiddenOffset)
-                    offsetY.snapTo(newOffset)
-                }
-            }
-
-            fun handleDragEnd(velocity: Float = 0f) {
-                coroutineScope.launch {
-                    val currentVal = offsetY.value
-                    val midPoint = (partialOffset + expandedOffset) / 2f
-                    if (velocity < -800f) {
-                        // Strong swipe upwards -> expand
-                        isExpanded = true
-                        offsetY.animateTo(expandedOffset, animationSpec = tween(250, easing = FastOutSlowInEasing))
-                    } else if (velocity > 800f) {
-                        // Strong swipe downwards
-                        if (isExpanded && currentVal < partialOffset) {
-                            isExpanded = false
-                            offsetY.animateTo(partialOffset, animationSpec = tween(250, easing = FastOutSlowInEasing))
-                        } else {
-                            animateDismiss()
-                        }
-                    } else {
-                        // Position-based snap
-                        if (currentVal < midPoint) {
-                            isExpanded = true
-                            offsetY.animateTo(expandedOffset, animationSpec = tween(250, easing = FastOutSlowInEasing))
-                        } else if (currentVal < partialOffset + with(density) { 60.dp.toPx() }) {
-                            isExpanded = false
-                            offsetY.animateTo(partialOffset, animationSpec = tween(250, easing = FastOutSlowInEasing))
-                        } else {
-                            animateDismiss()
-                        }
-                    }
-                }
-            }
-
-            // Bottom sheet Surface
-            Surface(
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .offset { IntOffset(0, offsetY.value.roundToInt()) }
-                    .heightIn(max = with(density) { (screenHeightPx - statusBarTopPx).toDp() })
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .draggable(
-                            state = draggableState,
-                            orientation = Orientation.Vertical,
-                            onDragStopped = { velocity -> handleDragEnd(velocity) }
-                        )
-                ) {
-                    // Top Drag Handle (tappable to toggle, draggable)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onSizeChanged { size ->
-                                dragHandleHeightPx = size.height.toFloat()
-                            }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                coroutineScope.launch {
-                                    if (isExpanded) {
-                                        isExpanded = false
-                                        offsetY.animateTo(partialOffset, animationSpec = tween(250))
-                                    } else {
-                                        isExpanded = true
-                                        offsetY.animateTo(expandedOffset, animationSpec = tween(250))
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        BottomSheetDefaults.DragHandle()
-                    }
-
-                    // Main Sheet Content
-                    val scrollState = rememberScrollState()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(scrollState, enabled = isExpanded)
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Section 1 to 6: Edit Controls (Measured for initial partial popup height)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onSizeChanged { size ->
-                                    editControlsHeightPx = size.height.toFloat()
-                                },
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            // 1. Top Header: Title
-                            Text(
-                                text = stringResource(R.string.edit_lap_title, lapDisplayIndex),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-
-                            // 2. Action Bar: Cancel & Store (Toggled above sequential navigation row)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { animateDismiss() },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.cancel),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Button(
-                                    onClick = {
-                                        commitAllDrafts()
-                                        animateDismiss()
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.save),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // 3. Sequential Lap Navigation Bar (< Previous | X / Y | Next >)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (currentIndex > 0) {
-                                            stashCurrentDraft()
-                                            currentLapNr = laps[currentIndex - 1].lapNr
-                                        }
-                                    },
-                                    enabled = currentIndex > 0,
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(Icons.Default.ChevronLeft, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.previous_lap),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Text(
-                                    text = "$lapDisplayIndex / $totalLaps",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-
-                                OutlinedButton(
-                                    onClick = {
-                                        if (currentIndex < totalLaps - 1) {
-                                            stashCurrentDraft()
-                                            currentLapNr = laps[currentIndex + 1].lapNr
-                                        }
-                                    },
-                                    enabled = currentIndex < totalLaps - 1,
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.next_lap),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(Icons.Default.ChevronRight, contentDescription = null)
-                                }
-                            }
-
-                            // Move Lap Boundary Action (REQ-UI-450.1 / ATT-908)
-                            if (onMoveBoundaryClick != null && totalLaps >= 2) {
-                                val boundaryTargetLap = if (currentIndex < totalLaps - 1) currentLap.lapNr else laps[currentIndex - 1].lapNr
-                                OutlinedButton(
-                                    onClick = {
-                                        onMoveBoundaryClick(boundaryTargetLap)
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        painter = safePainterResource(R.drawable.ic_lap_move_boundary),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.move_lap_boundary_action),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // Delete / Merge Lap Action (REQ-UI-454.1 / ATT-5482)
-                            if (onDeleteLapClick != null && totalLaps >= 2) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        showDeleteConfirmation = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    )
-                                ) {
-                                    Icon(
-                                        painter = safePainterResource(R.drawable.ic_delete),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.delete_lap_action),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // 4. Split Metrics Card
-                            val speedPaceFormatted = if (isRunningSport) {
-                                if (currentLap.speedAverageMps > 0.001) {
-                                    formatters.pace.format_with_units(1.0 / currentLap.speedAverageMps)
-                                } else {
-                                    "--"
-                                }
-                            } else {
-                                formatters.speed.format_with_units(currentLap.speedAverageMps)
-                            }
-
-                            OutlinedCard(
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceAround
-                                ) {
-                                    MetricItem(
-                                        iconRes = R.drawable.ic_time_active,
-                                        label = stringResource(R.string.time_active),
-                                        value = formatters.time.format(currentLap.timeTotalS.toLong()),
-                                        layout = MetricLayout.VERTICAL,
-                                        iconSize = 22.dp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MetricItem(
-                                        iconRes = R.drawable.ic_distance,
-                                        label = stringResource(R.string.distance),
-                                        value = formatters.distance.format_with_units(currentLap.distanceTotalM),
-                                        layout = MetricLayout.VERTICAL,
-                                        iconSize = 22.dp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MetricItem(
-                                        iconRes = R.drawable.ic_speed,
-                                        label = if (isRunningSport) stringResource(R.string.pace) else stringResource(R.string.speed),
-                                        value = speedPaceFormatted,
-                                        layout = MetricLayout.VERTICAL,
-                                        iconSize = 22.dp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-
-                            // 5. Quick-Tag Preset Chips
-                            val quickTags = listOf(
-                                stringResource(R.string.quick_tag_warmup),
-                                stringResource(R.string.quick_tag_interval),
-                                stringResource(R.string.quick_tag_recovery),
-                                stringResource(R.string.quick_tag_hill_climb),
-                                stringResource(R.string.quick_tag_tempo),
-                                stringResource(R.string.quick_tag_sprint),
-                                stringResource(R.string.quick_tag_cooldown)
-                            )
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                quickTags.forEach { tag ->
-                                    val isSelected = (nameText.trim() == tag)
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = {
-                                            nameText = tag
-                                        },
-                                        label = { Text(text = tag) }
-                                    )
-                                }
-                            }
-
-                            // 6. Text Fields: Name & Description (Comments)
-                            OutlinedTextField(
-                                value = nameText,
-                                onValueChange = { nameText = it },
-                                label = { Text(stringResource(R.string.lap_name_label)) },
-                                placeholder = { Text(stringResource(R.string.lap_placeholder_format, lapDisplayIndex)) },
-                                singleLine = true,
-                                trailingIcon = {
-                                    if (nameText.isNotEmpty()) {
-                                        IconButton(onClick = { nameText = "" }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Clear,
-                                                contentDescription = stringResource(R.string.clear)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            OutlinedTextField(
-                                value = descriptionText,
-                                onValueChange = { descriptionText = it },
-                                label = { Text(stringResource(R.string.lap_description_label)) },
-                                minLines = 2,
-                                maxLines = 4,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        // Navigation bar height spacer ensures the map begins below the bottom of the screen
-                        // at the initial partial height, so it is revealed smoothly when swiped up.
-                        Spacer(modifier = Modifier.height(with(density) { navBarBottomPx.toDp() }))
-
-                        // Section 7: Map Segment (Always included in popup, revealed when swiped up)
-                        if (workoutData.mapPolyline.isNotEmpty()) {
-                            val context = LocalContext.current
-                            val mapsReadinessState = rememberGoogleMapsReadinessState()
-                            val allPoints = remember(workoutData.mapPolyline) {
-                                try {
-                                    PolyUtil.decode(workoutData.mapPolyline)
-                                } catch (e: Exception) {
-                                    emptyList()
-                                }
-                            }
-                            val allDistances = remember(workoutData.encodedDistances) {
-                                try {
-                                    NumericalEncodingUtils.decodeDoubles(workoutData.encodedDistances)
-                                } catch (e: Exception) {
-                                    emptyList()
-                                }
-                            }
-
-                            val (startDistM, endDistM) = remember(workoutData.laps, currentLap.lapNr) {
-                                LapSegmentUtils.calculateLapDistanceRange(workoutData.laps, currentLap.lapNr)
-                            }
-                            val lapSegment = remember(allPoints, allDistances, startDistM, endDistM) {
-                                LapSegmentUtils.sliceLapSegment(allPoints, allDistances, startDistM, endDistM)
-                            }
-                            val workoutBounds = remember(allPoints) {
-                                LapSegmentUtils.calculateWorkoutBounds(allPoints)
-                            }
-
-                            if (allPoints.isNotEmpty()) {
-                                OutlinedCard(
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(200.dp)
-                                ) {
-                                    val isMapsUnavailable = !isPlayServiceAvailable ||
-                                        mapsReadinessState == MapsReadinessState.UNAVAILABLE
-                                    if (isMapsUnavailable) {
-                                        GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize())
-                                    } else if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
-                                        GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize())
-                                    } else {
-                                        val cameraPositionState = rememberCameraPositionState()
-                                        var isMapLoaded by remember { mutableStateOf(false) }
-                                        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                                        val offlineBaseMapState = rememberOfflineBaseMapState(
-                                            isDark = isDark,
-                                            targetPoints = allPoints,
-                                            targetBounds = workoutBounds,
-                                            checkTargetCoverage = true,
-                                            coveredWhenNoTargetGeometry = false
-                                        )
-
-                                        LaunchedEffect(workoutBounds, isMapLoaded) {
-                                            if (isMapLoaded && workoutBounds != null) {
-                                                try {
-                                                    cameraPositionState.animate(
-                                                        CameraUpdateFactory.newLatLngBounds(workoutBounds, 70),
-                                                        durationMs = 500
-                                                    )
-                                                } catch (e: Exception) {
-                                                    e.rethrowIfCancellation()
-                                                    try {
-                                                        cameraPositionState.move(
-                                                            CameraUpdateFactory.newLatLngBounds(workoutBounds, 70)
-                                                        )
-                                                    } catch (ignored: Exception) {
-                                                        ignored.rethrowIfCancellation()
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Box(modifier = Modifier.fillMaxSize()) {
-                                            val mapCanvasColor = if (isDark) {
-                                                TTColor.DarkMapCanvas
-                                            } else {
-                                                TTColor.LightMapCanvas
-                                            }
-                                            GoogleMap(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(mapCanvasColor),
-                                                cameraPositionState = cameraPositionState,
-                                                mapViewFactory = ::CleanupMapView,
-                                                uiSettings = MapUiSettings(
-                                                    zoomControlsEnabled = false,
-                                                    compassEnabled = false,
-                                                    mapToolbarEnabled = false,
-                                                    myLocationButtonEnabled = false,
-                                                    scrollGesturesEnabled = true,
-                                                    zoomGesturesEnabled = true,
-                                                    rotationGesturesEnabled = false,
-                                                    tiltGesturesEnabled = false
-                                                ),
-                                                properties = offlineBaseMapState.mapProperties,
-                                                onMapLoaded = { isMapLoaded = true }
-                                            ) {
-                                                OfflineBaseTileOverlay(offlineBaseMapState)
-                                                // Full workout polyline in subtle muted color
-                                                Polyline(
-                                                    points = allPoints,
-                                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                                    width = 5f,
-                                                    zIndex = 1f
-                                                )
-
-                                                // Highlighted active lap segment in vibrant primary color
-                                                if (lapSegment.isNotEmpty()) {
-                                                    Polyline(
-                                                        points = lapSegment,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        width = 10f,
-                                                        zIndex = 2f
-                                                    )
-
-                                                    lapSegment.firstOrNull()?.let { startPoint ->
-                                                        Marker(
-                                                            state = remember(startPoint) { MarkerState(position = startPoint) },
-                                                            icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) },
-                                                            zIndex = 3f
-                                                        )
-                                                    }
-
-                                                    lapSegment.lastOrNull()?.let { stopPoint ->
-                                                        Marker(
-                                                            state = remember(stopPoint) { MarkerState(position = stopPoint) },
-                                                            icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) },
-                                                            zIndex = 3f
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
-                                            OfflineOsmAttributionOverlay(offlineBaseMapState)
-                                        }
-                                    }
-                                }
-                            } else {
-                                NoGpsTrackCard()
-                            }
-                        } else {
-                            NoGpsTrackCard()
-                        }
-
-                        // Navigation bar padding and bottom margin
-                        Spacer(modifier = Modifier.navigationBarsPadding())
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
-                }
-            }
-        }
+        LapEditSheetContainer(
+            model, isClosing, { isClosing = it }, { currentOnDismissRequest() }, coroutineScope, modifier
+        )
     }
 
     if (showDeleteConfirmation && onDeleteLapClick != null) {
@@ -793,36 +152,505 @@ fun LapEditBottomSheet(
                 showDeleteConfirmation = false
                 onDeleteLapClick(boundaryLapNr)
             },
-            onDismiss = {
-                showDeleteConfirmation = false
-            }
+            onDismiss = { showDeleteConfirmation = false }
         )
     }
 }
 
+@Suppress("LongParameterList")
+private fun buildLapEditSheetModel(
+    workoutData: WorkoutData,
+    currentLap: LapData,
+    currentIndex: Int,
+    isRunningSport: Boolean,
+    isPlayServiceAvailable: Boolean,
+    draftController: LapEditDraftController,
+    onSaveLap: (lapNr: Long, name: String?, description: String?) -> Unit,
+    onSelectIndex: (Int) -> Unit,
+    onMoveBoundaryClick: ((Long) -> Unit)?,
+    onDeleteLapRequest: (() -> Unit)?
+): LapEditSheetModel = LapEditSheetModel(
+    workoutData = workoutData,
+    currentLap = currentLap,
+    currentIndex = currentIndex,
+    totalLaps = workoutData.laps.size,
+    isRunningSport = isRunningSport,
+    isPlayServiceAvailable = isPlayServiceAvailable,
+    nameText = draftController.nameText,
+    descriptionText = draftController.descriptionText,
+    onNameChange = { draftController.nameText = it },
+    onDescriptionChange = { draftController.descriptionText = it },
+    onCommitDrafts = { draftController.commitAll(onSaveLap) },
+    onNavigateToIndex = { targetIdx ->
+        draftController.stashCurrent()
+        onSelectIndex(targetIdx)
+    },
+    onMoveBoundaryClick = onMoveBoundaryClick?.let { cb ->
+        { cb(resolveBoundaryMoveTargetLap(workoutData.laps, currentIndex)) }
+    },
+    onDeleteLapRequest = onDeleteLapRequest
+)
+
+private data class LapEditSheetModel(
+    val workoutData: WorkoutData,
+    val currentLap: LapData,
+    val currentIndex: Int,
+    val totalLaps: Int,
+    val isRunningSport: Boolean,
+    val isPlayServiceAvailable: Boolean,
+    val nameText: String,
+    val descriptionText: String,
+    val onNameChange: (String) -> Unit,
+    val onDescriptionChange: (String) -> Unit,
+    val onCommitDrafts: () -> Unit,
+    val onNavigateToIndex: (Int) -> Unit,
+    val onMoveBoundaryClick: (() -> Unit)?,
+    val onDeleteLapRequest: (() -> Unit)?
+)
+
+private fun resolveBoundaryMoveTargetLap(laps: List<LapData>, currentIndex: Int): Long =
+    if (currentIndex < laps.lastIndex) laps[currentIndex].lapNr else laps[currentIndex - 1].lapNr
+
+private class LapEditDraftController(
+    private val laps: List<LapData>,
+    private val currentLap: LapData,
+    private val draftEdits: MutableMap<Long, Pair<String, String>>
+) {
+    var nameText by mutableStateOf(draftEdits[currentLap.lapNr]?.first ?: (currentLap.name ?: ""))
+    var descriptionText by mutableStateOf(draftEdits[currentLap.lapNr]?.second ?: (currentLap.description ?: ""))
+
+    fun stashCurrent() {
+        val origName = (currentLap.name ?: "").trim()
+        val origDesc = (currentLap.description ?: "").trim()
+        if (nameText.trim() != origName || descriptionText.trim() != origDesc) {
+            draftEdits[currentLap.lapNr] = nameText to descriptionText
+        } else {
+            draftEdits.remove(currentLap.lapNr)
+        }
+    }
+
+    fun commitAll(onSaveLap: (lapNr: Long, name: String?, description: String?) -> Unit) {
+        stashCurrent()
+        if (draftEdits.isEmpty()) {
+            onSaveLap(currentLap.lapNr, nameText.trim().ifEmpty { null }, descriptionText.trim().ifEmpty { null })
+        } else {
+            val validLapNrs = laps.mapTo(mutableSetOf()) { it.lapNr }
+            draftEdits.forEach { (lapNr, pair) ->
+                if (lapNr in validLapNrs) {
+                    onSaveLap(lapNr, pair.first.trim().ifEmpty { null }, pair.second.trim().ifEmpty { null })
+                }
+            }
+        }
+    }
+}
+
 @Composable
-private fun NoGpsTrackCard() {
-    OutlinedCard(
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+private fun rememberLapEditDraftController(
+    workoutId: Long,
+    laps: List<LapData>,
+    currentLap: LapData
+): LapEditDraftController {
+    val draftEdits = remember(workoutId) { mutableStateMapOf<Long, Pair<String, String>>() }
+    return remember(currentLap.lapNr, laps) {
+        LapEditDraftController(laps = laps, currentLap = currentLap, draftEdits = draftEdits)
+    }
+}
+
+private enum class SheetDragAction { EXPAND, COLLAPSE, DISMISS }
+
+private fun resolveSheetDragAction(
+    velocity: Float,
+    currentVal: Float,
+    isExpanded: Boolean,
+    partialOffset: Float,
+    expandedOffset: Float,
+    dismissThresholdPx: Float
+): SheetDragAction {
+    val midPoint = (partialOffset + expandedOffset) / 2f
+    return when {
+        velocity < -FLING_VELOCITY_THRESHOLD_PX -> SheetDragAction.EXPAND
+        velocity > FLING_VELOCITY_THRESHOLD_PX && isExpanded && currentVal < partialOffset -> SheetDragAction.COLLAPSE
+        velocity > FLING_VELOCITY_THRESHOLD_PX -> SheetDragAction.DISMISS
+        currentVal < midPoint -> SheetDragAction.EXPAND
+        currentVal < dismissThresholdPx -> SheetDragAction.COLLAPSE
+        else -> SheetDragAction.DISMISS
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LapEditSheetContainer(
+    model: LapEditSheetModel,
+    isClosing: Boolean,
+    onSetClosing: (Boolean) -> Unit,
+    onDismissImmediate: () -> Unit,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().imePadding()) {
+        val screenHeightPx = constraints.maxHeight.toFloat()
+        val offsetY = remember { Animatable(screenHeightPx) }
+        var editControlsHeightPx by remember { mutableFloatStateOf(0f) }
+        var dragHandleHeightPx by remember { mutableFloatStateOf(0f) }
+        val topPaddingPx = with(density) { 4.dp.toPx() }
+        val partialOffset = computePartialSheetOffset(
+            screenHeightPx, statusBarTopPx, navBarBottomPx, dragHandleHeightPx, editControlsHeightPx, topPaddingPx
+        )
+        var isExpanded by remember { mutableStateOf(false) }
+        val dismissAction: () -> Unit = {
+            animateSheetDismiss(isClosing, onSetClosing, coroutineScope, offsetY, screenHeightPx, onDismissImmediate)
+        }
+
+        LapEditSheetEffects(
+            offsetY, isClosing, isExpanded, partialOffset, statusBarTopPx, screenHeightPx,
+            coroutineScope, { isExpanded = false }, dismissAction
+        )
+        LapEditSheetScrim(offsetY.value, partialOffset, screenHeightPx, dismissAction)
+
+        val dismissThresholdPx = partialOffset + with(density) { DISMISS_SNAP_EXTRA_DP.dp.toPx() }
+        LapEditSheetSurface(
+            model, offsetY, screenHeightPx, statusBarTopPx, navBarBottomPx, isExpanded,
+            onToggleExpanded = {
+                isExpanded = !isExpanded
+                animateSheetOffset(coroutineScope, offsetY, if (isExpanded) statusBarTopPx else partialOffset)
+            },
+            onDragDelta = { delta ->
+                coroutineScope.launch {
+                    offsetY.snapTo((offsetY.value + delta).coerceIn(statusBarTopPx, screenHeightPx))
+                }
+            },
+            onDragStopped = { velocity ->
+                handleSheetDragStopped(
+                    velocity, offsetY, isExpanded, partialOffset, statusBarTopPx, dismissThresholdPx,
+                    coroutineScope, { isExpanded = it }, dismissAction
+                )
+            },
+            onDragHandleHeightChanged = { dragHandleHeightPx = it },
+            onEditControlsHeightChanged = { editControlsHeightPx = it },
+            onCancel = dismissAction,
+            onSave = { commitAndDismiss(model, dismissAction) },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+}
+
+private fun commitAndDismiss(model: LapEditSheetModel, dismissAction: () -> Unit) {
+    model.onCommitDrafts()
+    dismissAction()
+}
+
+private fun animateSheetOffset(
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    offsetY: Animatable<Float, *>,
+    target: Float
+) {
+    coroutineScope.launch {
+        offsetY.animateTo(target, animationSpec = tween(SHEET_EXPAND_DURATION_MS, easing = FastOutSlowInEasing))
+    }
+}
+
+@Suppress("LongParameterList")
+private fun handleSheetDragStopped(
+    velocity: Float,
+    offsetY: Animatable<Float, *>,
+    isExpanded: Boolean,
+    partialOffset: Float,
+    expandedOffset: Float,
+    dismissThresholdPx: Float,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    onSetExpanded: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val action = resolveSheetDragAction(
+        velocity, offsetY.value, isExpanded, partialOffset, expandedOffset, dismissThresholdPx
+    )
+    when (action) {
+        SheetDragAction.EXPAND -> {
+            onSetExpanded(true)
+            animateSheetOffset(coroutineScope, offsetY, expandedOffset)
+        }
+        SheetDragAction.COLLAPSE -> {
+            onSetExpanded(false)
+            animateSheetOffset(coroutineScope, offsetY, partialOffset)
+        }
+        SheetDragAction.DISMISS -> onDismiss()
+    }
+}
+
+@Suppress("LongParameterList")
+private fun computePartialSheetOffset(
+    screenHeightPx: Float,
+    statusBarTopPx: Float,
+    navBarBottomPx: Float,
+    dragHandleHeightPx: Float,
+    editControlsHeightPx: Float,
+    topPaddingPx: Float
+): Float = if (editControlsHeightPx > 0f && dragHandleHeightPx > 0f) {
+    val totalHeight = dragHandleHeightPx + topPaddingPx + editControlsHeightPx
+    (screenHeightPx - navBarBottomPx - totalHeight).coerceAtLeast(statusBarTopPx)
+} else {
+    screenHeightPx
+}
+
+@Suppress("LongParameterList")
+private fun animateSheetDismiss(
+    isClosing: Boolean,
+    onSetClosing: (Boolean) -> Unit,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    offsetY: Animatable<Float, *>,
+    hiddenOffset: Float,
+    onDismissImmediate: () -> Unit
+) {
+    if (!isClosing) {
+        onSetClosing(true)
+        coroutineScope.launch {
+            offsetY.animateTo(
+                targetValue = hiddenOffset,
+                animationSpec = tween(durationMillis = SHEET_EXPAND_DURATION_MS, easing = FastOutSlowInEasing)
             )
-            Text(
-                text = stringResource(R.string.no_gps_track_available),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            onDismissImmediate()
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun LapEditSheetEffects(
+    offsetY: Animatable<Float, *>,
+    isClosing: Boolean,
+    isExpanded: Boolean,
+    partialOffset: Float,
+    expandedOffset: Float,
+    screenHeightPx: Float,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    onCollapse: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    LaunchedEffect(partialOffset, isExpanded) {
+        if (!isClosing && partialOffset < screenHeightPx) {
+            val target = if (isExpanded) expandedOffset else partialOffset
+            val duration = if (isExpanded) SHEET_EXPAND_DURATION_MS else SHEET_COLLAPSE_DURATION_MS
+            offsetY.animateTo(
+                targetValue = target,
+                animationSpec = tween(durationMillis = duration, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+    BackHandler(enabled = true) {
+        if (isExpanded) {
+            coroutineScope.launch {
+                onCollapse()
+                offsetY.animateTo(partialOffset, animationSpec = tween(SHEET_EXPAND_DURATION_MS))
+            }
+        } else {
+            onDismiss()
+        }
+    }
+}
+
+@Composable
+private fun LapEditSheetScrim(
+    offsetYValue: Float,
+    partialOffset: Float,
+    hiddenOffset: Float,
+    onTapDismiss: () -> Unit
+) {
+    val scrimAlpha = if (hiddenOffset > partialOffset) {
+        SCRIM_MAX_ALPHA * ((hiddenOffset - offsetYValue) / (hiddenOffset - partialOffset)).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val currentOnDismiss by rememberUpdatedState(onTapDismiss)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = scrimAlpha))
+            .pointerInput(Unit) { detectTapGestures { currentOnDismiss() } }
+    )
+}
+
+@Suppress("LongParameterList")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LapEditSheetSurface(
+    model: LapEditSheetModel,
+    offsetY: Animatable<Float, *>,
+    screenHeightPx: Float,
+    statusBarTopPx: Float,
+    navBarBottomPx: Float,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onDragDelta: (Float) -> Unit,
+    onDragStopped: (Float) -> Unit,
+    onDragHandleHeightChanged: (Float) -> Unit,
+    onEditControlsHeightChanged: (Float) -> Unit,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val draggableState = rememberDraggableState(onDelta = onDragDelta)
+    Surface(
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .offset { IntOffset(0, offsetY.value.roundToInt()) }
+            .heightIn(max = with(density) { (screenHeightPx - statusBarTopPx).toDp() })
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().draggable(
+                state = draggableState,
+                orientation = Orientation.Vertical,
+                onDragStopped = { onDragStopped(it) }
+            )
+        ) {
+            LapEditSheetDragHandle(onToggleExpanded, onDragHandleHeightChanged)
+            LapEditSheetScrollBody(
+                model, navBarBottomPx, isExpanded, onCancel, onSave, onEditControlsHeightChanged
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LapEditSheetDragHandle(
+    onToggleExpanded: () -> Unit,
+    onHeightChanged: (Float) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { onHeightChanged(it.height.toFloat()) }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggleExpanded
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        BottomSheetDefaults.DragHandle()
+    }
+}
+
+@Composable
+private fun LapEditSheetScrollBody(
+    model: LapEditSheetModel,
+    navBarBottomPx: Float,
+    isExpanded: Boolean,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onEditControlsHeightChanged: (Float) -> Unit
+) {
+    val density = LocalDensity.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState(), enabled = isExpanded)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        LapEditFormControls(
+            currentLap = model.currentLap,
+            currentIndex = model.currentIndex,
+            totalLaps = model.totalLaps,
+            isRunningSport = model.isRunningSport,
+            nameText = model.nameText,
+            descriptionText = model.descriptionText,
+            onNameChange = model.onNameChange,
+            onDescriptionChange = model.onDescriptionChange,
+            onCancel = onCancel,
+            onSave = onSave,
+            onPreviousLap = {
+                if (model.currentIndex > 0) model.onNavigateToIndex(model.currentIndex - 1)
+            },
+            onNextLap = {
+                if (model.currentIndex < model.totalLaps - 1) model.onNavigateToIndex(model.currentIndex + 1)
+            },
+            onMoveBoundaryClick = model.onMoveBoundaryClick,
+            onDeleteLapRequest = model.onDeleteLapRequest,
+            modifier = Modifier.onSizeChanged { onEditControlsHeightChanged(it.height.toFloat()) }
+        )
+        Spacer(modifier = Modifier.height(with(density) { navBarBottomPx.toDp() }))
+        LapEditMapSection(model.workoutData, model.currentLap, model.isPlayServiceAvailable)
+        Spacer(modifier = Modifier.navigationBarsPadding())
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Preview(name = "Lap Edit Form - Light", showBackground = true)
+@Preview(
+    name = "Lap Edit Form - Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+private fun LapEditFormControlsPreview() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        Surface {
+            LapEditFormControls(
+                currentLap = LapData(
+                    workoutId = 1L,
+                    lapNr = 1L,
+                    timeTotalS = PREVIEW_LAP1_TIME_S,
+                    distanceTotalM = PREVIEW_LAP1_DIST_M,
+                    speedAverageMps = PREVIEW_LAP1_SPEED_MPS,
+                    name = "Interval 1",
+                    description = "Strong cadence"
+                ),
+                currentIndex = 0,
+                totalLaps = 2,
+                isRunningSport = true,
+                nameText = "Interval 1",
+                descriptionText = "Strong cadence",
+                onNameChange = {},
+                onDescriptionChange = {},
+                onCancel = {},
+                onSave = {},
+                onPreviousLap = {},
+                onNextLap = {},
+                onMoveBoundaryClick = {},
+                onDeleteLapRequest = {},
+                modifier = Modifier.padding(16.dp)
+            )
+        }
+    }
+}
+
+@Preview(name = "Lap Edit Form Single Lap - Light", showBackground = true)
+@Composable
+private fun LapEditFormSingleLapPreview() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        Surface {
+            LapEditFormControls(
+                currentLap = LapData(
+                    workoutId = 1L,
+                    lapNr = 2L,
+                    timeTotalS = PREVIEW_LAP2_TIME_S,
+                    distanceTotalM = PREVIEW_LAP2_DIST_M,
+                    speedAverageMps = PREVIEW_LAP2_SPEED_MPS
+                ),
+                currentIndex = 0,
+                totalLaps = 1,
+                isRunningSport = false,
+                nameText = "",
+                descriptionText = "",
+                onNameChange = {},
+                onDescriptionChange = {},
+                onCancel = {},
+                onSave = {},
+                onPreviousLap = {},
+                onNextLap = {},
+                onMoveBoundaryClick = null,
+                onDeleteLapRequest = null,
+                modifier = Modifier.padding(16.dp)
             )
         }
     }

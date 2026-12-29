@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -62,6 +62,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Compose UI and excision contract tests verifying modernized modal bottom sheet dialogs,
@@ -90,6 +91,7 @@ class ModalBottomSheetDialogsIntegrityTest {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Test
+    @Tst("TST-UI-102", "TST-UI-104", "TST-UI-106")
     fun testAppModalBottomSheet_supportsPainterAndVectorIcons() {
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -117,6 +119,7 @@ class ModalBottomSheetDialogsIntegrityTest {
     }
 
     @Test
+    @Tst("TST-UI-102", "TST-UI-104", "TST-UI-106")
     fun testLegacySettingsDialogFragmentsAndAppBottomSheetDialogFragment_areEliminated() {
         val retiredFragmentClasses = listOf(
             "com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetDialogFragment",
@@ -147,6 +150,7 @@ class ModalBottomSheetDialogsIntegrityTest {
     }
 
     @Test
+    @Tst("TST-UI-102", "TST-UI-104", "TST-UI-106")
     fun testAppBottomSheetContent_rendersHeaderAndBody() {
         var dismissed = false
         composeTestRule.setContent {
@@ -171,6 +175,7 @@ class ModalBottomSheetDialogsIntegrityTest {
     }
 
     @Test
+    @Tst("TST-UI-102", "TST-UI-104", "TST-UI-106")
     fun testSettingsDialogs_renderAndHandleDismiss_behavioral() {
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.getDisplayOptions() } returns emptySet()
@@ -212,6 +217,7 @@ class ModalBottomSheetDialogsIntegrityTest {
     }
 
     @Test
+    @Tst("TST-UI-102", "TST-UI-104", "TST-UI-106")
     fun testCenteredDialogInvariants_retainedAsExpected() {
         var deleteConfirmed = false
         var showDelete by mutableStateOf(false)

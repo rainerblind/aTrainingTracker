@@ -16,10 +16,18 @@
  * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
-package com.atrainingtracker.trainingtracker.ui.components.workoutdescription
+package com.atrainingtracker.trainingtracker.ui.components.core
 
-data class DescriptionData(
-    val description: String?,
-    val goal: String?,
-    val method: String?
-)
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * Standard dimension constants and design tokens for [GlobalTelemetryZoomToolbar] (REQ-UI-225 / ATT-1876).
+ */
+object GlobalTelemetryZoomToolbarDefaults {
+    /**
+     * Standard vertical height allocated to the sticky global zoom toolbar
+     * (`>= 48.dp` WCAG touch target, `REQ-UI-2820.4`).
+     */
+    val TOOLBAR_HEIGHT: Dp = 48.dp
+}

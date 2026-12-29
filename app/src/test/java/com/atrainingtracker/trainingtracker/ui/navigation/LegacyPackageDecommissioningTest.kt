@@ -42,6 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.StringWriter
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral & classpath decommissioning verification suite for `ATT-8130` (`REQ-UI-2802`, `TST-UI-2802`):
@@ -61,6 +62,7 @@ class LegacyPackageDecommissioningTest {
     val composeRule = createComposeRule()
 
     @Test
+    @Tst("TST-STB-024", "TST-UI-2802")
     fun testDecommissionedScreensHelpersOpenCsvAndPebble_absentFromClasspath_TST_UI_2802_1() {
         val excisedClasses = listOf(
             "com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningDialogKt",
@@ -121,6 +123,7 @@ class LegacyPackageDecommissioningTest {
     }
 
     @Test
+    @Tst("TST-STB-024", "TST-UI-2802")
     fun testRfc4180CsvWriter_preservesExactQuotingEscapingAndNullParity_TST_UI_2802_2() {
         val buffer = StringWriter()
         Rfc4180CsvWriter(buffer).use { writer ->
@@ -138,6 +141,7 @@ class LegacyPackageDecommissioningTest {
     }
 
     @Test
+    @Tst("TST-STB-024", "TST-UI-2802")
     fun testZoneLivePreviewTileCard_rendersSharedHrAndHrvPreviewsCleanly_TST_UI_2802_3() {
         val previewState = SensorFieldState(
             configHash = 0,
@@ -166,6 +170,7 @@ class LegacyPackageDecommissioningTest {
     }
 
     @Test
+    @Tst("TST-STB-024", "TST-UI-2802")
     fun testBtleRadarDevice_rejectsDecommissionedSyntheticFormats_TST_UI_2802_4() {
         assertFalse(
             "isV1Heartbeat must reject decommissioned synthetic 0x00 byte",

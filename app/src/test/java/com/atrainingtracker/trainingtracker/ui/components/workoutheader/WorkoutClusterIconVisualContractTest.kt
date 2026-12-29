@@ -18,105 +18,94 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutheader
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import android.app.Application
+import android.content.Context
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Visual and architectural contract test enforcing favorite route icon disambiguation
- * for clusters in workout headers and editor (ATT-3277, REQ-SET-058, REQ-SET-059, TST-SET-064).
- *
- * Enforces:
- * 1. [WorkoutHeader.kt] renders [R.drawable.ic_favorite_route] for both clustered and unclustered cluster rows.
- * 2. [WorkoutHeader.kt] retains [R.drawable.my_locations] for start and destination endpoint rows.
- * 3. [EditWorkoutScreen.kt] renders [R.drawable.ic_favorite_route] as the leading icon for the selected route field.
- * 4. Vector asset `ic_favorite_route.xml` exists and contains valid path definitions.
+ * Behavioral Compose UI & drawable resource verification for cluster & endpoint icons
+ * in [WorkoutHeader] (ATT-3277, REQ-SET-058, REQ-SET-059, TST-SET-064, TST-SET-057).
  */
-// Linked test specs: TST-SET-057
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class WorkoutClusterIconVisualContractTest {
 
-    private val headerSourceFile: File by lazy {
-        listOf(
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt"),
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt")
-        ).firstOrNull { it.exists() } ?: File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt")
-    }
-
-    private val editWorkoutSourceFile: File by lazy {
-        listOf(
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutScreen.kt"),
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutScreen.kt"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutScreen.kt")
-        ).firstOrNull { it.exists() } ?: File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutScreen.kt")
-    }
-
-    private val favoriteRouteDrawableFile: File by lazy {
-        listOf(
-            File("src/main/res/drawable/ic_favorite_route.xml"),
-            File("app/src/main/res/drawable/ic_favorite_route.xml"),
-            File("../app/src/main/res/drawable/ic_favorite_route.xml")
-        ).firstOrNull { it.exists() } ?: File("app/src/main/res/drawable/ic_favorite_route.xml")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
-    fun testVectorAsset_icFavoriteRouteExists() {
-        assertTrue("ic_favorite_route.xml vector asset must exist", favoriteRouteDrawableFile.exists())
-        val xmlContent = favoriteRouteDrawableFile.readText()
-        assertTrue("ic_favorite_route.xml must be a vector drawable", xmlContent.contains("<vector"))
-        assertTrue("ic_favorite_route.xml must contain path data", xmlContent.contains("pathData"))
-    }
-
-    @Test
-    fun testWorkoutHeader_usesFavoriteRouteIconForClusters() {
-        assertTrue("WorkoutHeader.kt source file must exist", headerSourceFile.exists())
-        val content = headerSourceFile.readText()
-
-        // Cluster button and unclustered row must use ic_favorite_route
-        assertTrue(
-            "WorkoutHeader.kt must use ic_favorite_route for cluster display",
-            content.contains("R.drawable.ic_favorite_route")
+    @Tst("TST-SET-057")
+    fun drawableResources_favoriteRouteAndMyLocationsLoadCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertNotNull(
+            "R.drawable.ic_favorite_route must resolve as a valid drawable",
+            AppCompatResources.getDrawable(context, R.drawable.ic_favorite_route)
         )
-
-        // Cluster button specifically must reference ic_favorite_route
-        val clusterButtonSnippet = content.substringAfter("Workout Cluster Info", "").substringBefore("// 2. BOTTOM CONTENT", "")
-        assertTrue(
-            "Cluster button section in WorkoutHeader.kt must use R.drawable.ic_favorite_route",
-            clusterButtonSnippet.contains("R.drawable.ic_favorite_route")
-        )
-        assertFalse(
-            "Cluster button section in WorkoutHeader.kt must NOT use R.drawable.my_locations",
-            clusterButtonSnippet.contains("R.drawable.my_locations")
+        assertNotNull(
+            "R.drawable.my_locations must resolve as a valid drawable",
+            AppCompatResources.getDrawable(context, R.drawable.my_locations)
         )
     }
 
     @Test
-    fun testWorkoutHeader_preservesMyLocationPinForEndpoints() {
-        assertTrue("WorkoutHeader.kt source file must exist", headerSourceFile.exists())
-        val content = headerSourceFile.readText()
-
-        // Endpoint location rows must continue to use my_locations
-        val locationSnippet = content.substringAfter("startLoc != null && endLoc != null", "").substringBefore("// 4. Action / Menu Button Area", "")
-        assertTrue(
-            "WorkoutHeader.kt start/destination endpoint rows must preserve R.drawable.my_locations",
-            locationSnippet.contains("iconRes = R.drawable.my_locations")
+    @Tst("TST-SET-057")
+    fun workoutHeader_rendersClusterChipAndEndpointsAndDispatchesClusterClick() {
+        var clickedClusterId: Long? = null
+        val data = WorkoutHeaderData(
+            workoutName = "Evening Valley Ride",
+            formattedDate = "28.12.2026",
+            formattedTime = "17:15",
+            sportName = "Cycling",
+            bSportType = BSportType.BIKE,
+            clusterId = 7L,
+            clusterName = "Isar Valley Loop",
+            startLocationName = "Home",
+            endLocationName = "Grünwald",
+            finished = true,
+            commute = false,
+            trainer = false,
+            startTimeS = 1_760_000_000L,
+            equipmentName = "Road Bike",
+            uploadToStrava = 1,
+            stravaSportName = "Ride"
         )
-    }
 
-    @Test
-    fun testEditWorkoutScreen_usesFavoriteRouteIconForSelectedRouteField() {
-        assertTrue("EditWorkoutScreen.kt source file must exist", editWorkoutSourceFile.exists())
-        val content = editWorkoutSourceFile.readText()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    WorkoutHeader(
+                        data = data,
+                        onExport = {},
+                        onSaveAsRoute = {},
+                        onDeleteRequest = {},
+                        onClusterClick = { clickedClusterId = it }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        val routeFieldSnippet = content.substringAfter("cluster_naming__selected_route_label", "").substringBefore("trailingIcon", "")
-        assertTrue(
-            "EditWorkoutScreen.kt Selected Route field must use R.drawable.ic_favorite_route as leading icon",
-            routeFieldSnippet.contains("R.drawable.ic_favorite_route")
-        )
-        assertFalse(
-            "EditWorkoutScreen.kt Selected Route field must NOT use R.drawable.my_locations",
-            routeFieldSnippet.contains("R.drawable.my_locations")
-        )
+        composeTestRule.onNodeWithText("Isar Valley Loop").assertIsDisplayed().performClick()
+        assertEquals(7L, clickedClusterId)
+        composeTestRule.onNodeWithText("Home", substring = true).assertIsDisplayed()
     }
 }

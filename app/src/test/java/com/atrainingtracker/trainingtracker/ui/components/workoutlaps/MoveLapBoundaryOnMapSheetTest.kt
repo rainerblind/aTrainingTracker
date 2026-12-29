@@ -18,37 +18,45 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Contract and integration tests verifying [MoveLapBoundaryOnMapSheet] composable existence,
- * parameters, design tokens, and functional boundary move preview behavior
- * (REQ-UI-450, TST-UI-450.3, ATT-908).
+ * Behavioral Compose UI & domain tests verifying [WorkoutLaps] move-boundary action,
+ * shared [LapPreviewCard] rendering, and [LapSplitAndMoveCalculator.validateBoundaryMove]
+ * (REQ-UI-450, TST-UI-450.3, TST-UI-2828.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class MoveLapBoundaryOnMapSheetTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
-    }
-
-    private val sheetSourceFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/MoveLapBoundaryOnMapSheet.kt")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     private fun createPoint(
         rowId: Long,
@@ -69,87 +77,65 @@ class MoveLapBoundaryOnMapSheetTest {
     )
 
     @Test
-    fun testMoveLapBoundaryOnMapSheet_composableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.components.workoutlaps.MoveLapBoundaryOnMapSheetKt")
-        assertNotNull("MoveLapBoundaryOnMapSheetKt class must exist", clazz)
+    @Tst("TST-UI-450.3")
+    fun workoutLaps_moveBoundaryActionButton_triggersOnMoveBoundaryClick() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val moveDesc = context.getString(R.string.move_lap_boundary_action)
+        val movedBoundaries = mutableListOf<Long>()
+        val rows = listOf(
+            LapRowUiState(1L, "Lap 1", null, "05:00", "1.50", "5:00", null, null),
+            LapRowUiState(2L, "Lap 2", null, "03:20", "1.00", "5:00", null, null)
+        )
 
-        val method = clazz.declaredMethods.find {
-            it.name.startsWith("MoveLapBoundaryOnMapSheet") && Modifier.isPublic(it.modifiers)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    WorkoutLaps(
+                        lapRows = rows,
+                        isRunningSport = false,
+                        lapDisplayMode = LapDisplayMode.TABLE_ONLY,
+                        onMoveBoundaryClick = { movedBoundaries.add(it) }
+                    )
+                }
+            }
         }
-        assertNotNull("MoveLapBoundaryOnMapSheet composable method must exist and be public", method)
-        assertTrue(Modifier.isPublic(method!!.modifiers))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithContentDescription(moveDesc).assertIsDisplayed().performClick()
+        assertEquals(listOf(1L), movedBoundaries)
     }
 
     @Test
-    fun testMoveLapBoundaryOnMapSheet_sourceStructureAndContract() {
-        assertTrue("MoveLapBoundaryOnMapSheet.kt must exist", sheetSourceFile.exists())
-        val content = sheetSourceFile.readText()
-
-        // Verify key structural components
-        assertTrue("Must use AppModalBottomSheet", content.contains("AppModalBottomSheet("))
-        assertTrue("Must use PathPreviewMap for track preview", content.contains("PathPreviewMap("))
-        assertTrue("Must use TrackType.BEST for canonical blue track (ATT-5480)", content.contains("type = TrackType.BEST"))
-        assertTrue("Must pass ic_lap_move_boundary as apexIconRes to PathPreviewMap (ATT-5480)", content.contains("apexIconRes = R.drawable.ic_lap_move_boundary"))
-        assertTrue("Must use ic_lap_move_boundary on confirm button (ATT-5480)", content.contains("R.drawable.ic_lap_move_boundary"))
-        assertTrue("Must use Slider for fine scrubber adjustment", content.contains("Slider("))
-        assertTrue("Must use LapSplitAndMoveCalculator for validation", content.contains("LapSplitAndMoveCalculator.validateBoundaryMove"))
-
-        // Verify resource token references (no hardcoded strings)
-        assertTrue("Must reference move_lap_boundary_title", content.contains("R.string.move_lap_boundary_title"))
-        assertTrue("Must reference move_lap_boundary_confirm", content.contains("R.string.move_lap_boundary_confirm"))
-        assertTrue("Must reference move_lap_boundary_lap_k_preview", content.contains("R.string.move_lap_boundary_lap_k_preview"))
-        assertTrue("Must reference move_lap_boundary_lap_k_plus_1_preview", content.contains("R.string.move_lap_boundary_lap_k_plus_1_preview"))
-        assertTrue("Must reference move_lap_boundary_slider_label", content.contains("R.string.move_lap_boundary_slider_label"))
-
-        // Verify zero hardcoded color hex codes (#AARRGGBB or Color(0x...))
-        assertFalse("Must not contain hardcoded Color(0x...)", content.contains("Color(0x"))
-        assertFalse("Must not contain hardcoded hex color literals", Regex("#[0-9a-fA-F]{6,8}").containsMatchIn(content))
-    }
-
-    @Test
-    fun testWorkoutLaps_exposesOnMoveBoundaryClick() {
-        val workoutLapsFile = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/WorkoutLaps.kt")
-        assertTrue("WorkoutLaps.kt must exist", workoutLapsFile.exists())
-        val content = workoutLapsFile.readText()
-
-        assertTrue(
-            "WorkoutLaps must accept onMoveBoundaryClick callback",
-            content.contains("onMoveBoundaryClick: ((boundaryLapNr: Long) -> Unit)? = null")
+    @Tst("TST-UI-450.3")
+    fun lapPreviewCard_rendersCustomLapNameForCyclingSpeed() {
+        val lap = LapData(
+            id = 1,
+            workoutId = 10,
+            lapNr = 1,
+            timeTotalS = 400,
+            distanceTotalM = 2000.0,
+            speedAverageMps = 5.0,
+            name = "Tempo Block"
         )
-        assertTrue(
-            "WorkoutLaps must display move boundary action button",
-            content.contains("R.string.move_lap_boundary_action")
-        )
-    }
-
-    @Test
-    fun testLapSplitVisualizer_exposesOnMoveBoundaryClick() {
-        val visualizerFile = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/splits/LapSplitVisualizer.kt")
-        assertTrue("LapSplitVisualizer.kt must exist", visualizerFile.exists())
-        val content = visualizerFile.readText()
-
-        assertTrue(
-            "LapSplitVisualizerCard must accept onMoveBoundaryClick callback",
-            content.contains("onMoveBoundaryClick: ((boundaryLapNr: Long) -> Unit)? = null")
-        )
-    }
-
-    @Test
-    fun testLapEditBottomSheet_exposesOnMoveBoundaryClick() {
-        val editFile = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/LapEditBottomSheet.kt")
-        assertTrue("LapEditBottomSheet.kt must exist", editFile.exists())
-        val content = editFile.readText()
-
-        assertTrue(
-            "LapEditBottomSheet must accept onMoveBoundaryClick callback",
-            content.contains("onMoveBoundaryClick: ((boundaryLapNr: Long) -> Unit)? = null")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    LapPreviewCard(
+                        title = "Lap 1 Preview",
+                        lap = lap,
+                        bSportType = BSportType.BIKE
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Lap 1 Preview").assertIsDisplayed()
+        composeTestRule.onNodeWithText("06:40", substring = true).assertIsDisplayed()
     }
 
     @Test
     @Tst("TST-UI-450.3")
     fun testMoveLapBoundaryValidationAndPreviewLogic() {
-        // Build mock samples for 2 laps: Lap 1 has samples 0..2, Lap 2 has samples 3..5
         val samples = listOf(
             createPoint(rowId = 1, index = 0, timeS = 0, distM = 0.0, lapNr = 1),
             createPoint(rowId = 2, index = 1, timeS = 100, distM = 500.0, lapNr = 1),
@@ -163,8 +149,12 @@ class MoveLapBoundaryOnMapSheetTest {
             LapData(id = 2, workoutId = 10, lapNr = 2, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Lap 2")
         )
 
-        // Shifting boundary between Lap 1 and Lap 2 forward to index 4 (conserves full 500s / 2500m)
-        val result = LapSplitAndMoveCalculator.validateBoundaryMove(samples, boundaryLapNr = 1L, newBoundaryIndex = 4, existingLaps = existingLaps)
+        val result = LapSplitAndMoveCalculator.validateBoundaryMove(
+            samples = samples,
+            boundaryLapNr = 1L,
+            newBoundaryIndex = 4,
+            existingLaps = existingLaps
+        )
         assertTrue("Boundary move to index 4 must be valid", result.isValid)
         assertEquals(4, result.clampedSampleIndex)
 

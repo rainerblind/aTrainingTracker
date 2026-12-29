@@ -23,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Unit tests verifying conditional display logic for LapDisplayMode (REQ-UI-229, TST-UI-183, TST-UI-191, ATT-1870, ATT-1988).
@@ -30,18 +31,21 @@ import org.junit.Test
 class WorkoutLapsDisplayModeTest {
 
     @Test
+    @Tst("TST-UI-183", "TST-UI-191")
     fun testShouldShowVisualizer_acrossAllDisplayModes() {
         assertTrue("VISUALIZER_ONLY must show split visualizer", WorkoutLapsHelper.shouldShowVisualizer(LapDisplayMode.VISUALIZER_ONLY))
         assertFalse("TABLE_ONLY must hide split visualizer", WorkoutLapsHelper.shouldShowVisualizer(LapDisplayMode.TABLE_ONLY))
     }
 
     @Test
+    @Tst("TST-UI-183", "TST-UI-191")
     fun testShouldShowTable_acrossAllDisplayModes() {
         assertTrue("TABLE_ONLY must show lap table", WorkoutLapsHelper.shouldShowTable(LapDisplayMode.TABLE_ONLY))
         assertFalse("VISUALIZER_ONLY must hide lap table", WorkoutLapsHelper.shouldShowTable(LapDisplayMode.VISUALIZER_ONLY))
     }
 
     @Test
+    @Tst("TST-UI-183", "TST-UI-191")
     fun testLapClickContract_retainsLapDataAcrossModes() {
         val lap1 = LapData(id = 10, workoutId = 1, lapNr = 1, timeTotalS = 180, distanceTotalM = 500.0, speedAverageMps = 2.77)
         val lap2 = LapData(id = 11, workoutId = 1, lapNr = 2, timeTotalS = 200, distanceTotalM = 500.0, speedAverageMps = 2.50)

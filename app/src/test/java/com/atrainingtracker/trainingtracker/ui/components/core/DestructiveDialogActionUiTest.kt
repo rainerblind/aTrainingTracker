@@ -64,6 +64,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Compose UI, pixel-chromaticity, borderless-fill, and Rule 8.5 Light/Dark/AMOLED
@@ -148,6 +149,7 @@ class DestructiveDialogActionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2807")
     fun destructiveConfirmButton_rendersRedErrorPixelsInLightDarkAndAmoled_TST_UI_2807_1() {
         var clickedCount = 0
         composeTestRule.setContent {
@@ -195,6 +197,7 @@ class DestructiveDialogActionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2807")
     @Config(sdk = [34], qualifiers = "de-w420dp-h840dp-xhdpi")
     fun destructiveConfirmButton_rendersGermanStressLocaleSingleLineWithoutWrap_TST_UI_2807_1() {
         composeTestRule.setContent {
@@ -240,6 +243,7 @@ class DestructiveDialogActionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2807")
     fun deleteConfirmationDialog_deleteOldWorkoutsStep2_rendersRedButtonAndCallbacks_TST_UI_2807_2() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val deleteLabel = context.getString(R.string.delete)
@@ -277,6 +281,7 @@ class DestructiveDialogActionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2807")
     @Config(sdk = [34], qualifiers = "de-w420dp-h840dp-xhdpi")
     fun deleteConfirmationDialog_deleteOldWorkoutsStep2_darkAmoledGerman_TST_UI_2807_2() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -311,6 +316,7 @@ class DestructiveDialogActionUiTest {
     }
 
     @Test
+    @Tst("TST-UI-2807")
     fun deleteConfirmationDialog_darkThemeAndDisabledDestructiveButtonState_TST_UI_2807_2() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val deleteLabel = context.getString(R.string.delete)

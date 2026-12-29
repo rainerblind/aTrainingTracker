@@ -19,10 +19,13 @@
 package com.atrainingtracker.trainingtracker.ui.dialogs
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -49,15 +52,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+
+private const val JUBILEE_LOG_TAG = "FirstJubileeAction"
+private const val SUPPORTER_CARD_CONTAINER_ALPHA = 0.45f
+private const val PREVIEW_MILESTONE_COUNT = 100
 
 /**
  * Celebratory Material 3 dialog presented upon reaching the athlete's very first
@@ -113,115 +121,103 @@ fun FirstJubileeCelebrationDialog(
             textAlign = TextAlign.Center
         )
 
-        // Section 1 (Top): Personal Feedback via Email
-        Text(
-            text = stringResource(R.string.jubilee_email_feedback_prompt),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
+        JubileeFeedbackSection(onSendFeedbackEmail = onSendFeedbackEmail)
 
-        OutlinedButton(
-            onClick = onSendFeedbackEmail,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Email,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Text(text = stringResource(R.string.jubilee_action_email_feedback))
-        }
-
-        // Section 2 (Middle): Google Play Store Review (suppressed in Open Source Edition, REQ-UI-2811.2)
         if (showPlayStoreReview) {
-            Text(
-                text = stringResource(R.string.jubilee_review_prompt),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                onClick = onRequestInAppReview,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Star,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(text = stringResource(R.string.jubilee_action_review))
-            }
+            JubileePlayStoreReviewSection(onRequestInAppReview = onRequestInAppReview)
         }
 
-        // Section 3 (Bottom): Financial Support Card (Free & Pioneer Tiers)
         if (showFinancialSupport) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-                ),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.jubilee_supporter_appeal_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                    Text(
-                        text = stringResource(R.string.jubilee_supporter_appeal_message),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                    FilledTonalButton(
-                        onClick = onNavigateToSupporter,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.VolunteerActivism,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(text = stringResource(R.string.jubilee_action_upgrade_pro))
-                    }
-                }
-            }
+            JubileeSupporterAppealCard(onNavigateToSupporter = onNavigateToSupporter)
         }
     }
 }
 
-/**
- * Backward compatibility overload forwarding [isProActive] to [FirstJubileeCelebrationDialog].
- */
 @Composable
-fun FirstJubileeCelebrationDialog(
-    count: Int,
-    sportName: String,
-    isProActive: Boolean,
-    onRequestInAppReview: () -> Unit,
-    onSendFeedbackEmail: () -> Unit,
-    onNavigateToSupporter: () -> Unit,
-    onDismiss: () -> Unit
-) = FirstJubileeCelebrationDialog(
-    count = count,
-    sportName = sportName,
-    supporterTier = if (isProActive) SupporterTier.SILVER else SupporterTier.FREE,
-    onRequestInAppReview = onRequestInAppReview,
-    onSendFeedbackEmail = onSendFeedbackEmail,
-    onNavigateToSupporter = onNavigateToSupporter,
-    onDismiss = onDismiss
-)
+private fun JubileeFeedbackSection(onSendFeedbackEmail: () -> Unit) {
+    Text(
+        text = stringResource(R.string.jubilee_email_feedback_prompt),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedButton(
+        onClick = onSendFeedbackEmail,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Email,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(text = stringResource(R.string.jubilee_action_email_feedback))
+    }
+}
+
+@Composable
+private fun JubileePlayStoreReviewSection(onRequestInAppReview: () -> Unit) {
+    Text(
+        text = stringResource(R.string.jubilee_review_prompt),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Button(
+        onClick = onRequestInAppReview,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Star,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(text = stringResource(R.string.jubilee_action_review))
+    }
+}
+
+@Composable
+private fun JubileeSupporterAppealCard(onNavigateToSupporter: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = SUPPORTER_CARD_CONTAINER_ALPHA)
+        ),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.jubilee_supporter_appeal_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            Text(
+                text = stringResource(R.string.jubilee_supporter_appeal_message),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            FilledTonalButton(
+                onClick = onNavigateToSupporter,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.VolunteerActivism,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(text = stringResource(R.string.jubilee_action_upgrade_pro))
+            }
+        }
+    }
+}
 
 /**
  * Unwraps nested [ContextWrapper] instances (e.g. from Compose theming or dependency injection)
@@ -271,13 +267,25 @@ object FirstJubileeActionHelper {
         }
         try {
             context.startActivity(intent)
-        } catch (e: Exception) {
-            val webUri = Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, webUri).apply {
+        } catch (_: ActivityNotFoundException) {
+            openPlayStoreWebFallback(context, packageName)
+        } catch (_: SecurityException) {
+            openPlayStoreWebFallback(context, packageName)
+        }
+    }
+
+    private fun openPlayStoreWebFallback(context: Context, packageName: String) {
+        val webUri = Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, webUri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                })
-            } catch (ignored: Exception) {}
+                }
+            )
+        } catch (_: ActivityNotFoundException) {
+            // No browser available on device; fail gracefully without crashing
+        } catch (_: SecurityException) {
+            // Security restriction opening browser; fail gracefully without crashing
         }
     }
 
@@ -294,8 +302,44 @@ object FirstJubileeActionHelper {
         }
         try {
             context.startActivity(intent)
-        } catch (e: Exception) {
-            // Intent couldn't be resolved
+        } catch (e: ActivityNotFoundException) {
+            Log.w(JUBILEE_LOG_TAG, "No email app available for jubilee feedback", e)
+        } catch (e: SecurityException) {
+            Log.w(JUBILEE_LOG_TAG, "Security error launching email app for jubilee feedback", e)
         }
     }
 }
+
+@Preview(name = "Jubilee Free - Light", showBackground = true)
+@Preview(name = "Jubilee Free - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun FirstJubileeCelebrationDialogFreePreview() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        FirstJubileeCelebrationDialog(
+            count = PREVIEW_MILESTONE_COUNT,
+            sportName = "Bike",
+            supporterTier = SupporterTier.FREE,
+            onRequestInAppReview = {},
+            onSendFeedbackEmail = {},
+            onNavigateToSupporter = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(name = "Jubilee Gold - Light", showBackground = true)
+@Composable
+private fun FirstJubileeCelebrationDialogGoldPreview() {
+    ATrainingTrackerTheme(setWindowColors = false) {
+        FirstJubileeCelebrationDialog(
+            count = PREVIEW_MILESTONE_COUNT,
+            sportName = "Run",
+            supporterTier = SupporterTier.GOLD,
+            onRequestInAppReview = {},
+            onSendFeedbackEmail = {},
+            onNavigateToSupporter = {},
+            onDismiss = {}
+        )
+    }
+}
+

@@ -19,7 +19,8 @@
 package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
 /**
- * Configurable display modes for the workout lap overview section in detailed workout cards (REQ-UI-229 / ATT-1870 / ATT-1988).
+ * Configurable display modes for the workout lap overview section in detailed workout cards
+ * (REQ-UI-229 / ATT-1870 / ATT-1988).
  */
 enum class LapDisplayMode {
     /** Only classic numeric table rows and header are displayed. */

@@ -24,7 +24,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,10 +45,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /**
- * Contract and behavioral tests for [WorkoutDiagnosticBottomSheet] and diagnostic actions
+ * Behavioral Compose UI & unit tests for [WorkoutDiagnosticBottomSheet] and diagnostic actions
  * (REQ-TRK-053.4, TST-TRK-053.4, ATT-5886, TST-STB-035.3, ATT-9941).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -58,45 +57,6 @@ class WorkoutDiagnosticBottomSheetTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
-
-    private fun resolveSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app", relativePath),
-            File("../app", relativePath)
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: File(relativePath)
-    }
-
-    @Test
-    fun testWorkoutDiagnosticBottomSheet_structuralContractVerification() {
-        val file = resolveSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/dialogs/WorkoutDiagnosticBottomSheet.kt")
-        assertTrue("WorkoutDiagnosticBottomSheet.kt must exist at ${file.absolutePath}", file.exists())
-        val content = file.readText()
-
-        // 1. Must use AppModalBottomSheet
-        assertTrue("Must use AppModalBottomSheet", content.contains("AppModalBottomSheet"))
-
-        // 2. Must use WarningAmber icon
-        assertTrue("Must use WarningAmber icon", content.contains("WarningAmber"))
-
-        // 3. Must contain plain explanation card with testTag
-        assertTrue("Must contain testTag EXPLANATION", content.contains("WorkoutDiagnosticTestTags.EXPLANATION"))
-
-        // 4. Must contain technical details section with copy button
-        assertTrue("Must contain testTag DETAILS_TOGGLE", content.contains("WorkoutDiagnosticTestTags.DETAILS_TOGGLE"))
-        assertTrue("Must contain testTag COPY_BUTTON", content.contains("WorkoutDiagnosticTestTags.COPY_BUTTON"))
-
-        // 5. Must contain primary email bug report button
-        assertTrue("Must contain testTag EMAIL_BUTTON", content.contains("WorkoutDiagnosticTestTags.EMAIL_BUTTON"))
-        assertTrue("Must contain mailto:rainer.blind@gmail.com", content.contains("mailto:rainer.blind@gmail.com"))
-
-        // 6. Must contain clear warning button and confirmation dialog
-        assertTrue("Must contain testTag CLEAR_BUTTON", content.contains("WorkoutDiagnosticTestTags.CLEAR_BUTTON"))
-        assertTrue("Must contain testTag CONFIRM_CLEAR", content.contains("WorkoutDiagnosticTestTags.CONFIRM_CLEAR"))
-        assertTrue("Must contain AlertDialog confirmation", content.contains("AlertDialog"))
-    }
 
     @Test
     @Tst("TST-STB-035.3")
@@ -133,6 +93,7 @@ class WorkoutDiagnosticBottomSheetTest {
     }
 
     @Test
+    @Tst("TST-TRK-053.4")
     fun testCategoryExplanationMapping() {
         // Sample write category
         val sampleJson = """[{"stage":"SAMPLE_WRITE","exceptionClass":"SQLiteException","message":"disk error","count":1}]"""

@@ -38,7 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -58,6 +58,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Compose UI tests for [WorkoutHeader] detail action icon uniformity, global-vs-unit
@@ -123,6 +124,7 @@ class WorkoutDetailHeaderActionsComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2786")
     fun workoutHeader_detailActionsOrderedLeftToRight_globalPillBeforePerWorkoutActions() {
         var tabsClicks = 0
         var clusterClicks = 0
@@ -191,6 +193,7 @@ class WorkoutDetailHeaderActionsComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2786")
     fun workoutHeader_nonOverlapReservationOn360dp_withLongTitleAndDiagnosticBadge() {
         val longTitle = "Long Endurance Ride Through Alpine Passes With Multiple Loops"
         composeTestRule.setContent {
@@ -227,6 +230,7 @@ class WorkoutDetailHeaderActionsComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2786")
     fun workoutHeader_summaryDefaults_omitGlobalTabsAndClusterSwapIcons() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -254,6 +258,7 @@ class WorkoutDetailHeaderActionsComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2786")
     fun workoutHeader_nonOverlapReservationOn360dp_withCustomActions() {
         val longTitle = "Long Alpine Ridge Climb With Custom Header Actions Slot"
         val customActionTag = "custom_header_action_pill"
@@ -293,6 +298,7 @@ class WorkoutDetailHeaderActionsComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2786")
     fun workoutClusterSelectionItem_hidesScoreBracketsWhenNaN() {
         val cluster = WorkoutCluster(
             id = 9L,
@@ -403,6 +409,7 @@ class WorkoutDetailHeaderActionsComposeTest {
     }
 
     @Test
+    @Tst("TST-UI-2786")
     fun captureLightAndDarkPreviewPng_forRule85Inspection() {
         composeTestRule.setContent {
             Row(

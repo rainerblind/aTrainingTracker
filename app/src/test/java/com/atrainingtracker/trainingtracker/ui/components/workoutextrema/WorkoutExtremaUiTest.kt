@@ -30,7 +30,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -58,6 +58,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 import kotlin.math.abs
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Robolectric Compose UI verification for [WorkoutExtrema] (`REQ-UI-011`, `REQ-UI-054`):
@@ -98,6 +99,7 @@ class WorkoutExtremaUiTest {
     )
 
     @Test
+    @Tst("TST-UI-011", "TST-UI-012", "TST-UI-013")
     fun workoutExtrema_verifiesBracketsNotationTypographyHierarchyAlignmentAndAlphas_TST_UI_011_015_019_020_059() {
         // TST-UI-011, TST-UI-012, TST-UI-013, TST-UI-014, TST-UI-015, TST-UI-019, TST-UI-020, TST-UI-059
         composeTestRule.setContent {
@@ -159,6 +161,7 @@ class WorkoutExtremaUiTest {
     }
 
     @Test
+    @Tst("TST-UI-011", "TST-UI-012", "TST-UI-013")
     fun resolveExtremaUnitLabel_andFormatExtremaSensorValue_groundContactBalanceAcrossAll9Locales_ATT_10485() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val expectedByLocale = listOf(
@@ -185,6 +188,7 @@ class WorkoutExtremaUiTest {
     }
 
     @Test
+    @Tst("TST-UI-011", "TST-UI-012", "TST-UI-013")
     fun workoutExtrema_groundContactBalance_rendersSingleLineWithoutOverlapAt360dpAnd130PctDe_ATT_10485() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val deContext = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "de", 1.3f)
@@ -270,6 +274,7 @@ class WorkoutExtremaUiTest {
     }
 
     @Test
+    @Tst("TST-UI-011", "TST-UI-012", "TST-UI-013")
     fun workoutExtrema_groundContactBalance_rendersCleanlyInEnglishAt360dp_ATT_10485() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val enContext = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "en", 1.0f)

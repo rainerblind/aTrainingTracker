@@ -17,7 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -38,6 +38,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 
 /**
  * Behavioral Robolectric Compose UI verification for [WorkoutDetails], [SegmentDetails], and [MetricItem]:
@@ -62,6 +63,7 @@ class WorkoutDetailsAndMetricUiTest {
     }
 
     @Test
+    @Tst("TST-UI-021", "TST-UI-030", "TST-UI-031")
     fun workoutDetailsAndSegmentDetails_verifyElevationAscentOmissionHierarchyAndMetricEmphasis_TST_UI_021_030_031_059_060() {
         // TST-UI-021, TST-UI-030, TST-UI-031, TST-UI-059, TST-UI-060
         val context = ApplicationProvider.getApplicationContext<Context>()

@@ -60,27 +60,44 @@ object BottomSheetDesign {
 
     // --- Standardized Peek Height Baselines (REQ-UI-221, ATT-1645) ---
 
-    /** Calibrated baseline for single workout detail peeks in analytical map screens (Heatmap & Period Map) cleanly framing WorkoutHeader. */
+    /**
+     * Calibrated baseline for single workout detail peeks in analytical map screens
+     * (Heatmap & Period Map) cleanly framing WorkoutHeader.
+     */
     val PeekHeightWorkout: Dp = 140.dp
 
-    /** Calibrated baseline for route detail peeks without description framing RouteSummaryHeader and visibility switch. */
+    /** Calibrated baseline for route detail peeks without description framing RouteSummaryHeader and switch. */
     val PeekHeightRoute: Dp = 112.dp
 
-    /** Calibrated baseline for route detail peeks with an active description string, ensuring complete visibility of description text above navigation bars. */
+    /**
+     * Calibrated baseline for route detail peeks with an active description string,
+     * ensuring complete visibility of description text above navigation bars.
+     */
     val PeekHeightRouteWithDescription: Dp = 152.dp
 
-    /** Calibrated baseline for segment detail peeks framing SegmentHeader and full 3-row SegmentDetails without cut-offs. */
+    /**
+     * Calibrated baseline for segment detail peeks framing SegmentHeader and full 3-row
+     * SegmentDetails without cut-offs.
+     */
     val PeekHeightSegment: Dp = 192.dp
 
-    /** Calibrated baseline for climb detail peeks framing ClimbHeader and full 3-row ClimbDetails without cut-offs (REQ-UI-2794, ATT-9553). */
+    /**
+     * Calibrated baseline for climb detail peeks framing ClimbHeader and full 3-row
+     * ClimbDetails without cut-offs (REQ-UI-2794, ATT-9553).
+     */
     val PeekHeightClimb: Dp = 192.dp
 
     /** Calibrated baseline for favorite location (Lieblingsort) peeks framing KnownLocationOnMapSheet. */
     val PeekHeightKnownLocation: Dp = 108.dp
 
-    /** Calibrated baseline for active live segment tracking peek framing live delta and target metrics without prematurely revealing elevation chart. */
+    /**
+     * Calibrated baseline for active live segment tracking peek framing live delta and target
+     * metrics without prematurely revealing elevation chart.
+     */
     val PeekHeightLiveSegment: Dp = 126.dp
 }
+
+private const val DEFAULT_SHEET_BORDER_ALPHA = 0.6f
 
 /**
  * Applies top contour clipping and a subtle boundary border stroke to bottom sheets.
@@ -97,7 +114,9 @@ fun Modifier.sheetContour(
     shape: Shape = BottomSheetDesign.SheetShape,
     borderWidth: Dp = BottomSheetDesign.BorderWidth
 ): Modifier = composed {
-    val strokeColor = borderColor ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val strokeColor = borderColor ?: MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = DEFAULT_SHEET_BORDER_ALPHA
+    )
     this
         .clip(shape)
         .border(
@@ -106,3 +125,4 @@ fun Modifier.sheetContour(
             shape = shape
         )
 }
+

@@ -18,70 +18,105 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.workoutheader
 
+import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.Locale
 
 /**
- * Architectural and visual contract tests verifying WorkoutHeader export menu FIT support
- * and 9-language localization parity (REQ-EXP-018, TST-EXP-015.5, TST-EXP-015.6, ATT-2310).
+ * Behavioral Compose UI & 9-locale resource verification for [WorkoutHeader] export menu
+ * FIT support (REQ-EXP-018, TST-EXP-015.5, TST-EXP-015.6, ATT-2310).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class WorkoutHeaderExportMenuContractTest {
 
-    private val headerSourceFile: File by lazy {
-        listOf(
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt"),
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt")
-        ).firstOrNull { it.exists() } ?: File("src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutheader/WorkoutHeader.kt")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-    private val resDir: File by lazy {
-        listOf(
-            File("src/main/res"),
-            File("app/src/main/res"),
-            File("../app/src/main/res")
-        ).firstOrNull { it.exists() } ?: File("src/main/res")
+    @Test
+    @Tst("TST-EXP-015.5")
+    fun workoutHeader_exportMenuIncludesFitAndDispatchesFileFormatFit() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val exportedFormats = mutableListOf<FileFormat>()
+        val data = WorkoutHeaderData(
+            workoutName = "Tempo Ride",
+            formattedDate = "28.12.2026",
+            formattedTime = "09:00",
+            sportName = "Cycling",
+            bSportType = BSportType.BIKE,
+            finished = true,
+            commute = false,
+            trainer = false,
+            startTimeS = 1_760_000_000L,
+            equipmentName = null,
+            uploadToStrava = 0,
+            stravaSportName = null
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                Surface {
+                    WorkoutHeader(
+                        data = data,
+                        onExport = { exportedFormats.add(it) },
+                        onSaveAsRoute = {},
+                        onDeleteRequest = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.ExportFiles))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.fitWrite)).assertIsDisplayed().performClick()
+        assertEquals(listOf(FileFormat.FIT), exportedFormats)
     }
 
     @Test
-    fun testWorkoutHeader_standardFormatsIncludesFit() {
-        assertTrue("WorkoutHeader.kt source file must exist", headerSourceFile.exists())
-        val content = headerSourceFile.readText()
-
-        assertTrue(
-            "WorkoutHeader standardFormats must register FileFormat.FIT to R.string.fitWrite",
-            content.contains("FileFormat.FIT to R.string.fitWrite")
+    @Tst("TST-EXP-015.6")
+    fun fitWrite_resolvesNonBlankAcrossAll9Locales() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val locales = listOf(
+            Locale.ENGLISH,
+            Locale.GERMAN,
+            Locale.forLanguageTag("es"),
+            Locale.FRENCH,
+            Locale.ITALIAN,
+            Locale.JAPANESE,
+            Locale.forLanguageTag("nl"),
+            Locale.forLanguageTag("pl"),
+            Locale.forLanguageTag("pt")
         )
-    }
-
-    @Test
-    fun testFitWrite_localizationParityAcrossAll9Locales() {
-        val targetLocales = listOf(
-            "values",
-            "values-de",
-            "values-es",
-            "values-fr",
-            "values-it",
-            "values-ja",
-            "values-nl",
-            "values-pl",
-            "values-pt"
-        )
-
-        for (locale in targetLocales) {
-            val stringsFile = File(resDir, "$locale/strings.xml")
-            assertTrue("strings.xml for locale '$locale' must exist at ${stringsFile.path}", stringsFile.exists())
-
-            val content = stringsFile.readText()
-            assertTrue(
-                "Locale '$locale' must define string resource 'fitWrite'",
-                content.contains("name=\"fitWrite\"")
-            )
-            // Ensure not empty
-            val pattern = """<string name="fitWrite">([^<]+)</string>""".toRegex()
-            val match = pattern.find(content)
-            assertTrue("Locale '$locale' must have non-blank content for fitWrite", match != null && match.groupValues[1].isNotBlank())
+        for (locale in locales) {
+            val cfg = Configuration(base.resources.configuration).apply { setLocale(locale) }
+            val text = base.createConfigurationContext(cfg).getString(R.string.fitWrite)
+            assertTrue("fitWrite must be non-blank for locale ${locale.language}", text.isNotBlank())
         }
     }
 }
