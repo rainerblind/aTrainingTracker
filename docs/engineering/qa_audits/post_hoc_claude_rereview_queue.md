@@ -223,6 +223,7 @@
 | P2 | `ATT-10503` | `3d5e0099` | 2026-12-26 | `tier-a` · Q50-04: Raise _sanitize_provenance_token quota_probe 160-char truncation cap to prevent mid-UUID and Opus stall evidence loss | `claude_quota_exhausted` (rev `3302f597-85cd-40df-8b74-0e29086f2e5d`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10269` | `8e11715b` | 2026-12-26 | `severity-critical` · Fix SportingJourneyShareSheet & PhotoStrip native Bitmap leaks, non-atomic PNG export & hardcoded English share text, plus SportingJourne... | `claude_quota_exhausted` (rev `96310eed-a747-4f23-ae23-648b5ea3330e`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10270` | `Pending merge` | 2026-12-26 | `severity-critical` · Fix SportingJourneyBadgeQueries standalone RaceResults omission, Canvas coerceIn empty-range & Calculator NaN crashes, static resolveIsIm... | `claude_quota_exhausted` (rev `9b1643ad-c6e1-4fa0-bffc-7a4519d78cb6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10978` | `c243ad8b` | 2026-12-29 | `severity-major` · Fix database/ raw Context retention leaks, residual CancellationException/Throwable swallows, and dead auto_vacuum/deprecated hazards | `anthropic_upstream_outage` (probe `c334a869-a619-4256-9624-9e7666d19c50`, opus `7a500c67-f26c-4058-ba63-ccfeb73d6545`, rev `f65e49b1-12c4-4477-991b-731c6eee8720`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
