@@ -1,8 +1,8 @@
 # System Verification Sign-Off Record: Release V5.0.0 (ASPICE SYS.5)
 
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Approved  
-**Release Tag**: `V5.0.0` (versionCode `276`)  
+**Release Tag**: `V5.0.0` (versionCode `277`; bumped from `276` after KW52 Play Beta consumed `vc=276`, zero code delta)  
 **Execution Date**: `2026-12-10 .. 2026-12-29`  
 **Test Lead / Quality Engineer**: `Rainer Blind (PO) & Quality Assurance Verification Team`  
 **ASPICE Compliance**: Target: Level 2 (assessed CL 0; full 8/8 SYS.5 physical hardware verification PASS)  

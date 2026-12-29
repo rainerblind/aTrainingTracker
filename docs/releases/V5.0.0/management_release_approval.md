@@ -1,7 +1,7 @@
 # SPL.2 Management Release Approval: V5.0.0 (APPROVED)
 
-- **Release Tag**: `V5.0.0` / `V5.0.0__276` (Dossier: `docs/releases/V5.0.0/`)
-- **Release Branch**: `release/V5.0.0__276` (`versionName = "5.0.0"`, `versionCode = 276`)
+- **Release Tag**: `V5.0.0` / `V5.0.0__277` (Dossier: `docs/releases/V5.0.0/`)
+- **Release Branch**: `release/V5.0.0__277` (`versionName = "5.0.0"`, `versionCode = 277`; bumped from `276` because `276` was consumed by `2026-KW52` Open Testing Beta `ATT-10810`, zero code delta vs Pixel 10 verified build `62524568`)
 - **Base Release Ref**: `V4.9.41`
 - **Decision**: **`APPROVED`**
 - **Approver**: `Rainer Blind (PO)`
