@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.database.hrv
 
+import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -39,6 +40,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.writer.CSVFileWriter
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -46,6 +48,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Arrays
 
 /**
@@ -53,6 +56,7 @@ import java.util.Arrays
  * and bias-free rMSSD evaluation (REQ-PER-034.3).
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class HrvPostWorkoutRecomputerTest {
 
     private lateinit var context: Context
@@ -63,7 +67,12 @@ class HrvPostWorkoutRecomputerTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        WorkoutRepository.resetForTesting(null)
+        WorkoutRrRepository.resetForTesting(null)
         WorkoutRrDatabaseManager.resetForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        DevicesDatabaseManager.resetForTesting()
         rrDbManager = WorkoutRrDatabaseManager.getInstance(context)
         samplesDbManager = WorkoutSamplesDatabaseManager.getInstance(context)
         summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -83,7 +92,12 @@ class HrvPostWorkoutRecomputerTest {
     @After
     fun tearDown() {
         rrDbManager.deleteAll()
+        WorkoutRepository.resetForTesting(null)
+        WorkoutRrRepository.resetForTesting(null)
         WorkoutRrDatabaseManager.resetForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        DevicesDatabaseManager.resetForTesting()
     }
 
     @Test

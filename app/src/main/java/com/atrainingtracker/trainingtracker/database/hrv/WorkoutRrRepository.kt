@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.database.hrv
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.database.SqliteConnectionConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -93,11 +94,7 @@ class WorkoutRrRepository private constructor(
 
         @JvmStatic
         fun getInstance(context: Context): WorkoutRrRepository {
-            val appContext = try {
-                context.applicationContext ?: context
-            } catch (_: Throwable) {
-                context
-            }
+            val appContext = SqliteConnectionConfig.normalizeApplicationContext(context) ?: context
             return instance ?: synchronized(this) {
                 instance ?: WorkoutRrRepository {
                     WorkoutRrDatabaseManager.getInstance(appContext)

@@ -18,11 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
@@ -37,6 +39,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -47,6 +50,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * in WorkoutClusterEngine (REQ-DAT-034.3, REQ-DAT-034.4, TST-DAT-029.3, TST-DAT-029.4).
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class WorkoutClusterEngineOptimizationTest {
 
     private lateinit var context: Context
@@ -69,16 +73,26 @@ class WorkoutClusterEngineOptimizationTest {
         mockkStatic(KnownLocationsDatabaseManager::class)
         every { KnownLocationsDatabaseManager.getInstance(any()) } returns mockKnownLocationsDb
 
+        WorkoutClusterEngine.resetForTesting(null)
+        WorkoutClusterRepository.resetForTesting(null)
+        WorkoutClusterDatabaseManager.resetForTesting(null)
+        RoutesRepository.resetForTesting()
+        RoutesDatabaseManager.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         context.deleteDatabase("WorkoutClusters.db")
         context.deleteDatabase("Routes.db")
         context.deleteDatabase("WorkoutSummaries.db")
-        WorkoutClusterEngine.resetForTesting(null)
         engine = WorkoutClusterEngine.getInstance(context)
     }
 
     @After
     fun tearDown() {
         WorkoutClusterEngine.resetForTesting(null)
+        WorkoutClusterRepository.resetForTesting(null)
+        WorkoutClusterDatabaseManager.resetForTesting(null)
+        RoutesRepository.resetForTesting()
+        RoutesDatabaseManager.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         TrainingApplication.setAppContextForTesting(null)
         TrainingApplication.setSharedPreferencesForTesting(null)
         unmockkAll()

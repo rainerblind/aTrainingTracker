@@ -22,6 +22,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.database.TrackingSQLiteOpenHelper;
 import android.provider.BaseColumns;
 import android.util.Log;
@@ -45,7 +46,7 @@ public class ActiveDevicesDbHelper extends TrackingSQLiteOpenHelper {
         if (sInstance == null) {
             synchronized (ActiveDevicesDbHelper.class) {
                 if (sInstance == null) {
-                    sInstance = new ActiveDevicesDbHelper(context.getApplicationContext());
+                    sInstance = new ActiveDevicesDbHelper(SqliteConnectionConfig.normalizeApplicationContext(context));
                 }
             }
         }
@@ -72,7 +73,7 @@ public class ActiveDevicesDbHelper extends TrackingSQLiteOpenHelper {
 
     // Constructor
     public ActiveDevicesDbHelper(Context context) {
-        super(context, DB_NAME, null, DB_VERSION);
+        super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
     }
 
     // Called only once, first time the DB is created

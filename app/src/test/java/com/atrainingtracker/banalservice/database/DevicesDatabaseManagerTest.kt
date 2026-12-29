@@ -59,6 +59,7 @@ class DevicesDatabaseManagerTest {
         every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
         mockContext = mockk(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
         mockDb = mockk(relaxed = true)
         every { mockDb.isOpen } returns true
 

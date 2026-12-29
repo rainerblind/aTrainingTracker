@@ -124,7 +124,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             if (cInstance != null && cInstance != instance) {
                 try {
                     cInstance.closeDatabase();
-                } catch (Throwable ignored) {
+                } catch (Exception ignored) {
                 }
             }
             cInstance = instance;
@@ -584,25 +584,95 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
-     * Returns a cursor for all workouts sorted descending (newest first).
+     * Explicit column projection for workout list hydration ({@link #getCursorForAllWorkouts()}),
+     * matching every column read by {@code WorkoutDataMapper.readCursorSnapshot} while excluding
+     * unused legacy columns ({@code GC_DATA}, {@code B_SPORT}, {@code LAPS}, {@code EXTREMA_VALUES_CALCULATED})
+     * ({@code REQ-STB-061.3}).
+     */
+    public static final String[] WORKOUT_LIST_COLUMNS = new String[]{
+            WorkoutSummaries.C_ID,
+            WorkoutSummaries.SPORT_ID,
+            WorkoutSummaries.EQUIPMENT_ID,
+            WorkoutSummaries.TIME_START,
+            WorkoutSummaries.FILE_BASE_NAME,
+            WorkoutSummaries.DISTANCE_TOTAL_m,
+            WorkoutSummaries.MAP_POLYLINE,
+            WorkoutSummaries.ALTITUDE_STREAM,
+            WorkoutSummaries.DISTANCE_STREAM,
+            WorkoutSummaries.WORKOUT_NAME,
+            WorkoutSummaries.CLUSTER_ID,
+            WorkoutSummaries.FINISHED,
+            WorkoutSummaries.COMMUTE,
+            WorkoutSummaries.TRAINER,
+            WorkoutSummaries.RACE,
+            WorkoutSummaries.EPIC,
+            WorkoutSummaries.EXCLUDE_FROM_PRS,
+            WorkoutSummaries.POWER_OUTLIER_STATE,
+            WorkoutSummaries.SOURCE,
+            WorkoutSummaries.UPLOAD_TO_STRAVA,
+            WorkoutSummaries.BOUND_MIN_LAT,
+            WorkoutSummaries.BOUND_MIN_LNG,
+            WorkoutSummaries.BOUND_MAX_LAT,
+            WorkoutSummaries.BOUND_MAX_LNG,
+            WorkoutSummaries.TIME_ACTIVE_s,
+            WorkoutSummaries.TIME_TOTAL_s,
+            WorkoutSummaries.SPEED_AVERAGE_mps,
+            WorkoutSummaries.ASCENDING,
+            WorkoutSummaries.DESCENDING,
+            WorkoutSummaries.DESCRIPTION,
+            WorkoutSummaries.GOAL,
+            WorkoutSummaries.METHOD,
+            WorkoutSummaries.CALORIES,
+            WorkoutSummaries.RECORDING_ERRORS,
+            WorkoutSummaries.RPE,
+            WorkoutSummaries.FEEL,
+            WorkoutSummaries.POLAR_SYNC_PENDING,
+            WorkoutSummaries.POLAR_DEVICE_ID,
+            WorkoutSummaries.POLAR_EXERCISE_ID,
+            WorkoutSummaries.POLAR_EXPECTED_START_MS,
+            WorkoutSummaries.POLAR_EXPECTED_END_MS
+    };
+
+    /**
+     * Explicit 10-column projection for ascending full-history cluster scans ({@link #getCursorForAllWorkoutsAsc()}),
+     * matching {@code ClusterWorkoutCandidateDto.fromCursor} and omitting large {@code ALTITUDE_STREAM},
+     * {@code DISTANCE_STREAM}, {@code GC_DATA}, and text columns from 2 MB {@code CursorWindow}s ({@code REQ-STB-061.3}).
+     */
+    public static final String[] CLUSTER_CANDIDATE_COLUMNS = new String[]{
+            WorkoutSummaries.C_ID,
+            WorkoutSummaries.WORKOUT_NAME,
+            WorkoutSummaries.FILE_BASE_NAME,
+            WorkoutSummaries.SPORT_ID,
+            WorkoutSummaries.DISTANCE_TOTAL_m,
+            WorkoutSummaries.MAP_POLYLINE,
+            WorkoutSummaries.BOUND_MIN_LAT,
+            WorkoutSummaries.BOUND_MIN_LNG,
+            WorkoutSummaries.BOUND_MAX_LAT,
+            WorkoutSummaries.BOUND_MAX_LNG
+    };
+
+    /**
+     * Returns a cursor for all workouts sorted descending (newest first), projecting only
+     * {@link #WORKOUT_LIST_COLUMNS}.
      */
     @CursorProvider
     public Cursor getCursorForAllWorkouts() {
         return getDatabase().query(
                 WorkoutSummaries.TABLE,
-                null, null, null, null, null,
+                WORKOUT_LIST_COLUMNS, null, null, null, null,
                 WorkoutSummaries.TIME_START + " DESC"
         );
     }
 
     /**
-     * Returns a cursor for all workouts sorted ascending (oldest first).
+     * Returns a cursor for all workouts sorted ascending (oldest first), projecting only
+     * {@link #CLUSTER_CANDIDATE_COLUMNS}.
      */
     @CursorProvider
     public Cursor getCursorForAllWorkoutsAsc() {
         return getDatabase().query(
                 WorkoutSummaries.TABLE,
-                null, null, null, null, null,
+                CLUSTER_CANDIDATE_COLUMNS, null, null, null, null,
                 WorkoutSummaries.TIME_START + " ASC"
         );
     }
@@ -1571,112 +1641,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
-     * Sanitizes historical workouts contaminated with runaway altitude shifts (REQ-CON-017).
-     *
-     * @deprecated Automated background mutation of historical workout altitude data is prohibited (REQ-CON-017, ATT-3990).
-     * Database opening MUST remain passive and side-effect free to preserve legitimate mountain climbs.
-     * @return count of sanitized workouts
-     */
-    @Deprecated
-    public int sanitizeCorruptedAltitudeWorkouts() {
-        SQLiteDatabase db = getDatabase();
-        int repairedCount = 0;
-
-        // 1. Identify corrupted workout IDs
-        List<Long> corruptedWorkoutIds = new ArrayList<>();
-        String query = "SELECT max_t." + WorkoutSummaries.WORKOUT_ID + " FROM " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " max_t "
-                + " JOIN " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " min_t ON max_t." + WorkoutSummaries.WORKOUT_ID + " = min_t." + WorkoutSummaries.WORKOUT_ID
-                + " WHERE max_t." + WorkoutSummaries.SENSOR_TYPE + " = 'ALTITUDE' AND max_t." + WorkoutSummaries.EXTREMA_TYPE + " = 'MAX' AND max_t." + WorkoutSummaries.VALUE + " > 4000.0 "
-                + " AND min_t." + WorkoutSummaries.SENSOR_TYPE + " = 'ALTITUDE' AND min_t." + WorkoutSummaries.EXTREMA_TYPE + " = 'MIN' AND min_t." + WorkoutSummaries.VALUE + " < 1000.0";
-
-        try (Cursor cursor = db.rawQuery(query, null)) {
-            while (cursor.moveToNext()) {
-                corruptedWorkoutIds.add(cursor.getLong(0));
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to query corrupted altitude workouts: " + e.getMessage());
-            return 0;
-        }
-
-        if (corruptedWorkoutIds.isEmpty()) {
-            return 0;
-        }
-
-        db.beginTransaction();
-        try {
-            for (long workoutId : corruptedWorkoutIds) {
-                String stream = getString(workoutId, WorkoutSummaries.ALTITUDE_STREAM);
-                if (stream == null || stream.isEmpty()) continue;
-
-                List<Double> alts = NumericalEncodingUtils.INSTANCE.decodeDoubles(stream);
-                if (alts.isEmpty()) continue;
-
-                // Find valid baseline from first point < 1500m
-                double validBaseline = -1.0;
-                for (double alt : alts) {
-                    if (alt >= -500.0 && alt < 1500.0) {
-                        validBaseline = alt;
-                        break;
-                    }
-                }
-                if (validBaseline < 0) {
-                    validBaseline = 500.0;
-                }
-
-                // Replace corrupted leading points (> 2000m) with validBaseline
-                List<Double> sanitizedAlts = new ArrayList<>(alts.size());
-                double minAlt = Double.MAX_VALUE;
-                double maxAlt = -Double.MAX_VALUE;
-                double sumAlt = 0.0;
-
-                for (double alt : alts) {
-                    double sanitized = (alt > 2000.0) ? validBaseline : alt;
-                    sanitizedAlts.add(sanitized);
-                    if (sanitized < minAlt) minAlt = sanitized;
-                    if (sanitized > maxAlt) maxAlt = sanitized;
-                    sumAlt += sanitized;
-                }
-
-                if (sanitizedAlts.isEmpty()) continue;
-                double avgAlt = sumAlt / sanitizedAlts.size();
-
-                // Update stream
-                ContentValues streamValues = new ContentValues();
-                streamValues.put(WorkoutSummaries.ALTITUDE_STREAM, NumericalEncodingUtils.INSTANCE.encodeDoubles(sanitizedAlts));
-                db.update(WorkoutSummaries.TABLE, streamValues, WorkoutSummaries.C_ID + "=?", new String[]{String.valueOf(workoutId)});
-
-                // Update Extrema
-                updateExtremaValue(db, workoutId, SensorType.ALTITUDE, ExtremaType.MIN, minAlt, null);
-                updateExtremaValue(db, workoutId, SensorType.ALTITUDE, ExtremaType.MAX, maxAlt, null);
-                updateExtremaValue(db, workoutId, SensorType.ALTITUDE, ExtremaType.AVG, avgAlt, null);
-
-                // Sanitize raw samples table if available
-                String baseFileName = getString(workoutId, WorkoutSummaries.FILE_BASE_NAME);
-                if (baseFileName != null && !baseFileName.isEmpty() && mContext != null) {
-                    try {
-                        String samplesTable = WorkoutSamplesDatabaseManager.getTableName(baseFileName);
-                        WorkoutSamplesDatabaseManager samplesManager = WorkoutSamplesDatabaseManager.getInstance(mContext);
-                        SQLiteDatabase samplesDb = samplesManager.getDatabase();
-                        samplesDb.execSQL("UPDATE " + samplesTable + " SET " + SensorType.ALTITUDE.name()
-                                + " = " + validBaseline + " WHERE " + SensorType.ALTITUDE.name() + " > 2000.0");
-                    } catch (Exception ex) {
-                        Log.w(TAG, "Could not sanitize raw samples table for workout " + workoutId + ": " + ex.getMessage());
-                    }
-                }
-
-                repairedCount++;
-                Log.i(TAG, "Sanitized corrupted altitude workout " + workoutId + ": max updated to " + maxAlt + "m");
-            }
-            db.setTransactionSuccessful();
-        } finally {
-            db.endTransaction();
-        }
-
-        return repairedCount;
-    }
-
-
-    /**
      * Persists the list of sensor types that were active during a workout, idempotently
      * deduplicating against existing {@code AccumulatedSensors} rows for {@code workoutId}
      * inside a transaction ({@code REQ-TRK-084.3}).
@@ -1871,8 +1835,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         if (baseFileName != null && !baseFileName.trim().isEmpty()) {
             try {
                 com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner.deleteSidecar(mContext, baseFileName);
-            } catch (Throwable t) {
-                Log.w(TAG, "Error deleting polar raw sidecar for " + baseFileName + ": " + t.getMessage());
+            } catch (Exception e) {
+                if (e instanceof java.util.concurrent.CancellationException) throw (java.util.concurrent.CancellationException) e;
+                Log.w(TAG, "Error deleting polar raw sidecar for " + baseFileName + ": " + e.getMessage());
             }
         }
 
@@ -2607,9 +2572,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
         // Constructor
         public WorkoutSummariesDbHelper(Context context) {
-            super(context, DB_NAME, null, DB_VERSION);
+            super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
 
-            this.mContext = context.getApplicationContext();
+            this.mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
         }
         // TODO: add location (latitude and longitude) and add them when needed
 

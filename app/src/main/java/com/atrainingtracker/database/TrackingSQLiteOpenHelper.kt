@@ -146,6 +146,17 @@ object SqliteConnectionConfig {
         }
     }
 
+    /** Normalizes any Android [Context] to its process-wide application context (`REQ-STB-061.1`). */
+    @JvmStatic
+    fun normalizeApplicationContext(context: Context?): Context? {
+        if (context == null) return null
+        return try {
+            context.applicationContext ?: context
+        } catch (_: RuntimeException) {
+            context
+        }
+    }
+
     /** Logs and rejects unsupported database schema downgrades fail-closed (`REQ-STB-060.1`). */
     @JvmStatic
     fun throwUnsupportedDowngrade(dbName: String?, oldVersion: Int, newVersion: Int): Nothing {
@@ -166,7 +177,7 @@ abstract class TrackingSQLiteOpenHelper(
     name: String?,
     factory: SQLiteDatabase.CursorFactory?,
     version: Int
-) : SQLiteOpenHelper(context, name, factory, version) {
+) : SQLiteOpenHelper(SqliteConnectionConfig.normalizeApplicationContext(context), name, factory, version) {
 
     @Volatile
     private var cachedDb: SQLiteDatabase? = null

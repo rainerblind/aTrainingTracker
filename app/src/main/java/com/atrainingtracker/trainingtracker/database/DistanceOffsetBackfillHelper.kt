@@ -81,7 +81,7 @@ object DistanceOffsetBackfillHelper {
     )
 
     private fun getMarkerFile(context: Context, fileName: String): File? {
-        val dir = try { (context.applicationContext ?: context).filesDir } catch (_: Throwable) { null }
+        val dir = try { (context.applicationContext ?: context).filesDir } catch (_: Exception) { null }
         return if (dir == null || dir.path.isNullOrEmpty()) null else File(dir, fileName)
     }
 

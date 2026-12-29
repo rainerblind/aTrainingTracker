@@ -80,7 +80,8 @@ class SportTypeEquipmentLinkManager private constructor(context: Context) {
 
         fun getInstance(context: Context): SportTypeEquipmentLinkManager {
             return instance ?: synchronized(this) {
-                instance ?: SportTypeEquipmentLinkManager(context.applicationContext).also { instance = it }
+                val appContext = context.applicationContext ?: context
+                instance ?: SportTypeEquipmentLinkManager(appContext).also { instance = it }
             }
         }
 

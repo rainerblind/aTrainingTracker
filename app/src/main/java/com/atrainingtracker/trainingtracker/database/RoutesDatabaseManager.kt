@@ -126,7 +126,8 @@ class RoutesDatabaseManager private constructor(context: Context) {
         @JvmStatic
         fun getInstance(context: Context): RoutesDatabaseManager {
             return instance ?: synchronized(this) {
-                instance ?: RoutesDatabaseManager(context.applicationContext).also {
+                val appContext = context.applicationContext ?: context
+                instance ?: RoutesDatabaseManager(appContext).also {
                     instance = it
                 }
             }

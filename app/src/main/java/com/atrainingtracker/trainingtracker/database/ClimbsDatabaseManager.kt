@@ -925,7 +925,8 @@ class ClimbsDatabaseManager @VisibleForTesting internal constructor(
 
         fun getInstance(context: Context): ClimbsDatabaseManager {
             return instance ?: synchronized(this) {
-                instance ?: ClimbsDatabaseManager(context.applicationContext).also { instance = it }
+                val appContext = context.applicationContext ?: context
+                instance ?: ClimbsDatabaseManager(appContext).also { instance = it }
             }
         }
 

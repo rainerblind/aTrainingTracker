@@ -190,7 +190,7 @@ class HrvReadinessDbHelper(context: Context) :
  */
 class HrvReadinessDatabaseManager private constructor(context: Context) {
 
-    private val dbHelper = HrvReadinessDbHelper(context.applicationContext)
+    private val dbHelper = HrvReadinessDbHelper(context.applicationContext ?: context)
 
     val database: SQLiteDatabase
         @Synchronized get() = dbHelper.writableDatabase
@@ -204,7 +204,8 @@ class HrvReadinessDatabaseManager private constructor(context: Context) {
         @JvmStatic
         fun getInstance(context: Context): HrvReadinessDatabaseManager {
             return instance ?: synchronized(this) {
-                instance ?: HrvReadinessDatabaseManager(context.applicationContext).also {
+                val appContext = context.applicationContext ?: context
+                instance ?: HrvReadinessDatabaseManager(appContext).also {
                     instance = it
                 }
             }

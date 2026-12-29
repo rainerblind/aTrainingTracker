@@ -72,8 +72,8 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
 
     // Private constructor
     private KnownLocationsDatabaseManager(@NonNull Context context) {
-        super(new KnownLocationsDbHelper(context.getApplicationContext()));
-        mContext = context.getApplicationContext();
+        super(new KnownLocationsDbHelper(SqliteConnectionConfig.normalizeApplicationContext(context)));
+        mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
     }
 
     @NonNull
@@ -917,7 +917,7 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
 
         // Constructor
         public KnownLocationsDbHelper(Context context) {
-            super(context, DB_NAME, null, DB_VERSION);
+            super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
         }
 
         @Override

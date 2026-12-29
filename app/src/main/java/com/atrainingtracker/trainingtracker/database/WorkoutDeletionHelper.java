@@ -23,6 +23,7 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository;
 
@@ -56,7 +57,7 @@ public class WorkoutDeletionHelper {
      */
     @androidx.annotation.VisibleForTesting
     public WorkoutDeletionHelper(@NonNull Context context, @NonNull WorkoutRepository workoutRepository) {
-        this.mContext = context.getApplicationContext();
+        this.mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
         this.mWorkoutRepository = workoutRepository;
     }
 

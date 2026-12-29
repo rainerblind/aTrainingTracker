@@ -59,6 +59,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.database.SqliteSchemaUtils;
 import java.util.LinkedList;
 import java.util.List;
@@ -79,8 +80,8 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
 
     @androidx.annotation.VisibleForTesting
     protected DevicesDatabaseManager(@NonNull Context context) {
-        super(new DevicesDbHelper(context.getApplicationContext()));
-        this.mContext = context.getApplicationContext();
+        super(new DevicesDbHelper(SqliteConnectionConfig.normalizeApplicationContext(context)));
+        this.mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
     }
 
     @NonNull
@@ -1333,8 +1334,8 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
 
         // Constructor
         public DevicesDbHelper(Context context) {
-            super(context, DB_NAME, null, DB_VERSION);
-            mContext = context;
+            super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
+            mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
         }
 
         // Called only once, first time the DB is created

@@ -85,6 +85,7 @@ object HrvPostWorkoutRecomputer {
         workoutId: Long,
         artifactGateThresholdPercent: Double? = null
     ): Boolean = withContext(Dispatchers.IO) {
+        @Suppress("TooGenericExceptionCaught")
         try {
             val effectiveGateThreshold = resolveEffectiveArtifactGateThreshold(context, artifactGateThresholdPercent)
             val summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -166,9 +167,9 @@ object HrvPostWorkoutRecomputer {
                         sampleRows.add(SampleTimeRow(rowId, parsedTs))
                     }
                 }
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                Log.w(TAG, "Table $tableName not available or query failed: ${t.message}")
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Table $tableName not available or query failed: ${e.message}")
                 return@withContext false
             }
 
@@ -343,9 +344,9 @@ object HrvPostWorkoutRecomputer {
                     hrvAccumulated.add(SensorType.HRV_SDNN)
                 }
                 WorkoutRepository.getInstance(context).addAccumulatedSensorTypes(workoutId, hrvAccumulated)
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                Log.w(TAG, "Could not upsert HRV accumulated sensor types for workout $workoutId: ${t.message}")
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Could not upsert HRV accumulated sensor types for workout $workoutId: ${e.message}")
             }
 
             // 4. Compute and persist Autonomic Durability & Drift (REQ-PER-038, ATT-4970)
@@ -375,23 +376,23 @@ object HrvPostWorkoutRecomputer {
                         }
                     }
                 }
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                Log.w(TAG, "Autonomic durability calculation skipped or failed: ${t.message}")
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Autonomic durability calculation skipped or failed: ${e.message}")
             }
 
             try {
                 WorkoutRepository.getInstance(context).refreshWorkout(workoutId)
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                Log.w(TAG, "Could not refresh WorkoutRepository after HRV recomputation: ${t.message}")
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Could not refresh WorkoutRepository after HRV recomputation: ${e.message}")
             }
 
             Log.i(TAG, "Recomputed centered HRV streams for workout $workoutId ($baseFileName): ${dfaValues.size} DFA, ${rmssdValues.size} rMSSD samples")
             return@withContext true
-        } catch (t: Throwable) {
-            t.rethrowIfCancellation()
-            Log.e(TAG, "Error recomputing centered HRV streams for workout $workoutId: ${t.message}", t)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Error recomputing centered HRV streams for workout $workoutId: ${e.message}", e)
             return@withContext false
         }
     }
@@ -589,6 +590,7 @@ object HrvPostWorkoutRecomputer {
      * [DevicesDatabaseManager] entry typed [DeviceType.HRV_METRICS], while respecting physical
      * [DeviceType.HRM] overrides when explicitly registered in `Devices.db`.
      */
+    @Suppress("TooGenericExceptionCaught")
     internal fun resolveTargetVirtualHrvMetricsColumns(
         context: Context,
         existingCols: Set<String>
@@ -596,8 +598,18 @@ object HrvPostWorkoutRecomputer {
         val perDeviceByKey = collectPerDeviceHrvColumns(existingCols)
         if (perDeviceByKey.isEmpty()) return emptyList()
 
-        val devicesDb = try { DevicesDatabaseManager.getInstance(context) } catch (_: Throwable) { null }
-        val cachedDevices = try { devicesDb?.allDevicesForCache } catch (_: Throwable) { null }
+        val devicesDb = try {
+            DevicesDatabaseManager.getInstance(context)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            null
+        }
+        val cachedDevices = try {
+            devicesDb?.allDevicesForCache
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            null
+        }
 
         val resolved = mutableListOf<HrvColumnBinding>()
         for ((_, devPair) in perDeviceByKey) {
@@ -623,7 +635,7 @@ object HrvPostWorkoutRecomputer {
      * whenever `<colDev>` exists in `Devices.db` (excluding non-H10 devices without falling back to
      * `isPolarH10Name`), and requires `matchingH10DeviceNames.size == 1` in the workout table.
      */
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "TooGenericExceptionCaught")
     internal fun resolveTargetH10PerDeviceHrvColumns(
         context: Context,
         tableName: String,
@@ -632,8 +644,18 @@ object HrvPostWorkoutRecomputer {
         val perDeviceByKey = collectPerDeviceHrvColumns(existingCols)
         if (perDeviceByKey.isEmpty()) return emptyList()
 
-        val devicesDb = try { DevicesDatabaseManager.getInstance(context) } catch (_: Throwable) { null }
-        val cachedDevices = try { devicesDb?.allDevicesForCache } catch (_: Throwable) { null }
+        val devicesDb = try {
+            DevicesDatabaseManager.getInstance(context)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            null
+        }
+        val cachedDevices = try {
+            devicesDb?.allDevicesForCache
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            null
+        }
 
         val matchingH10Entries = mutableListOf<Pair<String, List<HrvColumnBinding>>>()
         for ((_, devPair) in perDeviceByKey) {

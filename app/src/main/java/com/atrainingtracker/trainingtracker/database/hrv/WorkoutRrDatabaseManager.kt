@@ -41,7 +41,7 @@ data class BeatQualityFlagUpdate(
  */
 class WorkoutRrDatabaseManager private constructor(context: Context) {
 
-    private val dbHelper = WorkoutRrDbHelper(context.applicationContext)
+    private val dbHelper = WorkoutRrDbHelper(context.applicationContext ?: context)
 
     val database: SQLiteDatabase
         @Synchronized get() = dbHelper.writableDatabase
@@ -53,7 +53,8 @@ class WorkoutRrDatabaseManager private constructor(context: Context) {
         @JvmStatic
         fun getInstance(context: Context): WorkoutRrDatabaseManager {
             return instance ?: synchronized(this) {
-                instance ?: WorkoutRrDatabaseManager(context.applicationContext).also {
+                val appContext = context.applicationContext ?: context
+                instance ?: WorkoutRrDatabaseManager(appContext).also {
                     instance = it
                 }
             }

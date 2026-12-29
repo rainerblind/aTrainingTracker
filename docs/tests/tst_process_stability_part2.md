@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.280  
+**Version**: 1.0.282  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 189
+**Total Tests**: 190
 **Total Tests**: 169
 
 ---
@@ -2839,6 +2839,29 @@
 
 ---
 
+### TST-STB-061: **`database/` Context Normalization, Cancellation/Error Propagation, `saveLap` Return & Operational Hygiene Suite (`ATT-10978`)** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-061` (`REQ-STB-061.1`–`REQ-STB-061.3`)
+- **Component**: `TrackingSQLiteOpenHelper.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSummariesDatabaseManager.java`, `EquipmentDbHelper.java`, `TrackingViewsDatabaseManager.java`, `LapsDatabaseManager.java`, `WorkoutClusterRepository.kt`, `WorkoutPhotoManager.kt`, `FootPodPostWorkoutCalibrator.kt`, `ErtsFootPodOdometryHelper.kt`, `ErtsRunningDynamicsRecomputer.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`, `MilestoneAutoNamingManager.kt`, `EquipmentReconciliationHelper.kt`, `HrvPostWorkoutRecomputer.kt`, `WorkoutRrRepository.kt`, `ClusterWorkoutDataPort.kt`, `WorkoutRepository.kt`
+- **Jira**: `ATT-10978`
+- **Test Description**:
+  1. *Application-Context Normalization & `WorkoutClusterRepository` Scope Guard (`TST-STB-061.1`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`, `TrackOnMapClusterActionViewModelTest.kt`)*:
+     • Wrap an application `Context` in a distinct Activity-like `ContextWrapper` and instantiate `WorkoutSamplesDbHelper`, `WorkoutSamplesDatabaseManager`, `EquipmentDbHelper`, `TrackingViewsDbHelper`, `WorkoutSummariesDbHelper`, `KnownLocationsDbHelper`, `LapsDbHelper`, and `TrackingSQLiteOpenHelper` subclasses; assert the retained `mContext` / normalized context equals `applicationContext` (never the wrapper) and falls back cleanly when `applicationContext == null`.
+     • Verify `FootPodPostWorkoutCalibrator` (`estimateRefinedFactorInMemory`, `calibratePostWorkout`) and `ErtsFootPodOdometryHelper` (`buildPass1FootPodAggregation`) operate without `NullPointerException` when `context.applicationContext` returns `null`.
+     • Verify `WorkoutClusterRepository.getInstance(context, scopeA)` returns the same instance when re-invoked with `scopeA`, and throws `IllegalStateException` when re-invoked with a distinct `scopeB` without `resetForTesting(null)`. Tag `@Tst("TST-STB-061.1")`.
+  2. *`CancellationException` / JVM `Error` Propagation & `LapsDatabaseManager.saveLap` Status Surfacing (`TST-STB-061.2`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`, `LapsDatabaseManagerTest.kt`, `WorkoutPhotoManagerTest.kt`)*:
+     • Inject a `CancellationException` inside `WorkoutPhotoManager.importStravaPhotos` and assert cancellation propagates uncaught instead of being swallowed and returning `0`.
+     • Inject `CancellationException` and JVM `AssertionError` / `OutOfMemoryError` into narrowed `database/` catch sites (`ErtsRunningDynamicsRecomputer`, `EquipmentAndSportTypeDiscoveryManager`, `MilestoneAutoNamingManager`, `WorkoutClusterRepository.syncClusterAfterWorkoutDeletion`, `WorkoutSamplesDatabaseManager.resolveBarometricDeviceNames`/`getTableName`, `EquipmentReconciliationHelper`, `HrvPostWorkoutRecomputer`, `WorkoutRrRepository.getInstance`, `WorkoutSummariesDatabaseManager.deleteWorkout`) and assert `CancellationException` and `Error` propagate uncaught while recoverable `Exception`s degrade gracefully.
+     • Verify `LapsDatabaseManager.saveLap(...)` returns `true` on valid SQLite insert, `false` on zero-duration/zero-distance rejection (`REQ-TRK-002`), and `false` when `SQLiteDatabase.insertOrThrow` throws `SQLiteException`. Tag `@Tst("TST-STB-061.2")`.
+  3. *Dead-Code Removal, Transactional `createNewTable`, `MAX_TABLE_NAME_LENGTH = 64` & `getCursorForAllWorkouts*` Column Projections (`TST-STB-061.3`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`, `WorkoutSummariesDatabaseManagerSanitizationTest.kt`, `WorkoutSamplesDatabaseManagerEscapingTest.kt`)*:
+     • Assert via reflection that `sanitizeCorruptedAltitudeWorkouts` no longer exists on `WorkoutSummariesDatabaseManager` and `vacuumIfFragmented` no longer exists on `WorkoutSamplesDatabaseManager`, while `WorkoutSummariesDbHelper.onOpen` remains passive (`REQ-CON-017`).
+     • Verify `WorkoutSamplesDatabaseManager.createNewTable` wraps `DROP` + `CREATE` in a SQLite transaction: when `CREATE TABLE` fails on a pre-existing table, the `DROP` rolls back so existing rows survive intact and `WorkoutSamplesColumnCache` is invalidated; verify `MAX_TABLE_NAME_LENGTH == 64` contract remains green.
+     • Query real Robolectric `WorkoutSummaries.db` via `getCursorForAllWorkouts()` and `getCursorForAllWorkoutsAsc()`: assert `getCursorForAllWorkouts()` returns all 41 columns required by `WorkoutDataMapper.readCursorSnapshot(cursor)` while omitting `GC_DATA`, `B_SPORT`, `LAPS`, and `EXTREMA_VALUES_CALCULATED`, and assert `getCursorForAllWorkoutsAsc()` returns strictly the 10 columns required by `ClusterWorkoutCandidateDto.fromCursor(cursor)` (omitting `ALTITUDE_STREAM`, `DISTANCE_STREAM`, `GC_DATA`, `DESCRIPTION`, `RECORDING_ERRORS`). Tag `@Tst("TST-STB-061.3")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3813,3 +3836,5 @@
 | `1.0.278` | 2026-12-28 | Lane 1 Author (`ATT-10977`, `--as agent1`) | `ATT-10977` | Added `[Planned]` `TST-STB-060` (`TST-STB-060.1`–`.4`, symmetric with `REQ-STB-060` `v1.0.152`) covering fail-fast idempotent `onUpgrade`, schema parity & fail-closed `onDowngrade`, explicit WAL + `PRAGMA busy_timeout = 5000` across open & `ATT-289` quiesce/reopen, backfill shared-lock/marker-durability/batch-reopen safety, and TOCTOU/pre-tx DataStore/cross-DB cursor-lock/`ioDispatcher`/static UTC parser/FootPod rollback verification. |
 | `1.0.279` | 2026-12-28 | Lane 1 Author (`ATT-10977`, `--as agent1`) | `ATT-10977` | Gate 3 (`ATT-11009`) Rev 2 alignment of `[Planned]` `TST-STB-060.3`–`.4`: added `!db.inTransaction()` `onConfigure` pre-load assertion for `TrackingViewsDbHelper` v18, explicit `<= SEED_BATCH_SIZE` (`500`) chunking assertion for `seedFromSegments`, loop-termination assertion on `doneFile` failure, and skipped `CALIBRATION_FACTOR_CHANGED` broadcast assertion on FootPod rollback. |
 | `1.0.280` | 2026-12-28 | Lane 1 Author (`ATT-10977`, `--as agent1`) | `ATT-10977` | Promoted `TST-STB-060` (`TST-STB-060.1`–`.4`, symmetric with `REQ-STB-060` `v1.0.154`, `@Tst`-linked in `DatabaseMigrationWalAndConcurrencyHardeningTest.kt`) to `[Verified]` after `204/204 PASS` across `20` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `0` new PMD violations on touched Java files, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10977/`. |
+| `1.0.281` | 2026-12-28 | Lane 1 Author (`ATT-10978`, `--as agent1`) | `ATT-10978` | Added `[Planned]` `TST-STB-061` (`TST-STB-061.1`–`.3`, symmetric with `REQ-STB-061` `v1.0.155`) covering application-context normalization across `database/` helpers & fail-fast `WorkoutClusterRepository.getInstance(context, scope)`, `CancellationException`/`Error` propagation & `boolean` `LapsDatabaseManager.saveLap`, removal of `@Deprecated sanitizeCorruptedAltitudeWorkouts` & dead `vacuumIfFragmented`, transactional `createNewTable` (`MAX_TABLE_NAME_LENGTH = 64`), and explicit column projections in `getCursorForAllWorkouts*`. |
+| `1.0.282` | 2026-12-28 | Lane 1 Author (`ATT-10978`, `--as agent1`) | `ATT-10978` | Promoted `TST-STB-061` (`TST-STB-061.1`–`.3`, symmetric with `REQ-STB-061` `v1.0.156`, `@Tst`-linked in `DatabaseContextExceptionAndHygieneHardeningTest.kt`, corrected `WORKOUT_LIST_COLUMNS` count `35 -> 41`) to `[Verified]` after `220/220 PASS` across `25` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `check_static_analysis_baselines.py --require-pmd` PASS, Python safety linters PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10978/`. |

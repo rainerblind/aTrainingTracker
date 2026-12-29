@@ -129,9 +129,9 @@ object WheelCircumferencePostWorkoutCalibrator {
         for (deviceId in candidateDevices) {
             try {
                 if (calibrateSingleDevice(ctx, deviceId)) persistedCount++
-            } catch (t: Throwable) {
-                t.rethrowIfCancellation()
-                safeLog(true, "Wheel calibration failed workout=%d device=%d: %s", workoutId, deviceId, t.message ?: "")
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                safeLog(true, "Wheel calibration failed workout=%d device=%d: %s", workoutId, deviceId, e.message ?: "")
             }
         }
         return persistedCount

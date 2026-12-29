@@ -45,6 +45,7 @@ import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository;
 
 import java.util.ArrayList;
 import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.database.SqliteSchemaUtils;
 import java.util.LinkedList;
 import java.util.List;
@@ -68,8 +69,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
     @androidx.annotation.VisibleForTesting
     protected SportTypeDatabaseManager(@NonNull Context context) {
-        super(new SportTypeDbHelper(context.getApplicationContext()));
-        this.mContext = context.getApplicationContext();
+        super(new SportTypeDbHelper(SqliteConnectionConfig.normalizeApplicationContext(context)));
+        this.mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
     }
 
     @NonNull
@@ -1047,8 +1048,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         // Constructor
         public SportTypeDbHelper(Context context) {
 
-            super(context, DB_NAME, null, DB_VERSION);
-            mContext = context;
+            super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
+            mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
         }
 
         /**
