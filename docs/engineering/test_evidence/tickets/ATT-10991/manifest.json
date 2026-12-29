@@ -14,7 +14,7 @@
     "tool": "tools/auto_gate.py",
     "version": "2.0.0"
   },
-  "integrated_commit": "685a45b757200019363e24b7a3ef634ded6ac860",
+  "integrated_commit": "bc3544e203629d95eb57b810ce751ca929ad789e",
   "integrated_source_tree_sha": "2ac8a3d5ff9635e233e1f749283fcd1c5bb308b5afc6ba69099b981e14db8daa",
   "integrated_sprint": "sprint/2026-12-28_01_Fr\u00fch",
   "integration_ancestry_verified": true,

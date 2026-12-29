@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 66
+**Total Requirements**: 67
 
 ---
 
@@ -426,6 +426,32 @@
   - *Given* a malicious archive exceeding `100.0:1` compression ratio above `10 MiB`, exceeding the `4 GiB` single-file / `8 GiB` total ceiling, exceeding dynamic usable storage headroom, exceeding `10,000` entries, or containing Zip-Slip / symlink / duplicate / non-whitelisted entries, *When* `SecureZipExtractor.extractBackupArchive()` runs, *Then* extraction throws `SecurityException` and recursively purges the destination staging directory.
   - *Given* a workout `.zip` archive exceeding `512 MiB` single-file or `1 GiB` total uncompressed bytes, *When* `SecureZipExtractor.extractWorkoutArchive()` runs, *Then* extraction continues to throw `SecurityException` and purges the staging directory.
 - **Invariants**: `MAX_SINGLE_FILE_BYTES = 512 MiB`, `MAX_TOTAL_UNCOMPRESSED_BYTES = 1 GiB`, `MAX_ENTRY_COUNT = 10_000`, `MAX_COMPRESSION_RATIO = 100.0`, `MIN_BYTES_FOR_RATIO_CHECK = 10 MiB`, all 2..5-arg `@JvmOverloads` signatures of `extractBackupArchive()`, `MigrationEngine` 2-call `usableSpaceProvider` contract, and `0` SQLite/UI/`strings*.xml` changes remain strictly preserved.
+
+### REQ-DAT-056: Cross-Variant Default `SharedPreferences` Remapping & Stale-Variant Cleanup on `.attbackup` Restore (`ATT-11014`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-DAT-056`
+- **System Requirement(s)**: `SYSREQ-DEX-002`, `SYSREQ-DEX-005`, `SYSREQ-DEX-006`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `MigrationEngine.kt`, `AuthCredentialsStore.kt` (`MigrationEngine.kt <= 600 / 1,500` LoC)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Restoring a `.attbackup` archive created by one build variant (such as `com.atrainingtracker.debug`) into another variant (such as Play Release `com.atrainingtracker` or `com.atrainingtracker.opensource`) previously left the archived default preference XML orphaned under the source package filename, losing all default user settings and re-triggering completed one-shot migrations (`ATT-11014`, Pixel 10 `V5.0.0` `ATT-8434` / `SYS-VRF-008`).
+- **Description**:
+  - **REQ-DAT-056.1** (*Deterministic Cross-Variant Default Preferences Remapping*): When restoring a full backup whose staged `shared_prefs` directory lacks a non-empty default preferences file (`.xml` or `.xml.bak`) for the active application package, the restore pipeline SHALL deterministically promote the highest-priority non-empty canonical aTrainingTracker variant default preferences file (`com.atrainingtracker_preferences.xml`, `com.atrainingtracker.debug_preferences.xml`, `com.atrainingtracker.opensource_preferences.xml`, or `com.atrainingtracker.opensource.debug_preferences.xml`, falling back to its `.xml.bak` companion) to `${packageName}_preferences.xml` prior to preference sanitization and atomic swap.
+  - **REQ-DAT-056.2** (*Same-Variant Preservation & Stale Other-Variant Removal*): During pre-swap staged preferences preparation, the restore pipeline SHALL preserve any existing non-empty target-package default preferences file intact while deleting all stale canonical other-variant default preferences `.xml` and `.xml.bak` files without modifying non-canonical preference files.
+  - **REQ-DAT-056.3** (*Post-Remap Credential Sanitization & Pre-Swap Fail-Closed Protection*): Following cross-variant default preferences remapping and stale-variant removal, the restore pipeline SHALL execute disk-only credential stripping, cloud-flag reset, and XXE-hardened XML validation on the remapped target preferences file before live directory swap, aborting without modifying live storage if any remap, deletion, or validation operation fails.
+- **Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Refines `REQ-MIG-066.1` (`req_data_migration_export_part2.md:351`) and `REQ-DAT-032.3` targeting `MigrationEngine.kt:377-390`.
+  2. *Historical Origin & Commit Trace*: `5e66b2fa` (`ATT-10199`) moved preference sanitization to pre-swap disk-only DOM via `AuthCredentialsStore.sanitizeStagedPreferencesDirectory`; `ATT-10990` guarded `isXIncludeAware` for Android `libcore`.
+  3. *Root Reason for Existing Formulation*: Eliminate post-swap in-memory `SharedPreferencesImpl` cache clobbering and enforce XXE-hardened credential stripping on disk prior to directory swap.
+  4. *Preservation of Core Invariants*: Executing variant remapping strictly on disk in `tempDir/shared_prefs` before `AuthCredentialsStore.sanitizeStagedPreferencesDirectory` and before `swapStarted = true` preserves zero post-swap `SharedPreferences` writes, XXE fail-closed behavior, credential stripping, and atomic pre-swap abort.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a `.attbackup` archive containing `shared_prefs/com.atrainingtracker.debug_preferences.xml` with user preferences, `migration_workout_clusters_v2=true`, `stravaToken`, and `uploadToDropbox=true`, *When* `MigrationEngine.performFullRestore()` executes in package `com.atrainingtracker`, *Then* live `shared_prefs/com.atrainingtracker_preferences.xml` preserves user settings and `migration_workout_clusters_v2=true`, strips `stravaToken`, resets `uploadToDropbox=false`, and deletes `com.atrainingtracker.debug_preferences.xml`.
+  - *Given* cross-variant restores across `play -> opensource`, `opensource -> play`, and `opensource.debug -> play`, or an archive with multiple canonical variant files or an orphan other-variant `.xml.bak`, *When* full restore executes, *Then* the target `${packageName}_preferences.xml` is populated deterministically and zero stale other-variant canonical `.xml`/`.xml.bak` files remain.
+  - *Given* a same-variant archive whose `${packageName}_preferences.xml` already exists alongside a non-canonical preference file and/or a stale other-variant canonical file, *When* full restore executes, *Then* the target file and non-canonical file remain preserved while only stale other-variant canonical files are deleted.
+  - *Given* a cross-variant archive whose source variant XML contains `<!DOCTYPE`/`<!ENTITY` or malformed XML, *When* full restore executes, *Then* sanitization fails closed pre-swap leaving live `shared_prefs/` unmodified.
+- **Invariants**: Exact 4-variant canonical list only (never wildcard non-default `shared_prefs/*.xml`); zero post-swap `SharedPreferences` reads/writes; `BackupManager.createBackup()` archive format unchanged; `0` SQLite schema, UI, or `strings*.xml` changes.
 
 ### REQ-MIG-059: Integrated Export Tab 0 in `ImportBackupTabsScreen` & Consolidated Drawer Entry (`ATT-8103`) [Verified]
 - **Target Release**: `V5.0.0`
