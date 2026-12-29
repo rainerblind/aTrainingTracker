@@ -780,13 +780,16 @@ object OfflineTelemetryReplayHarness {
                                             ?.let { latchedWorldYawRate = it }
                                     }
                                     val isVeh = vehicleDrivingDetector.isVehicleDrivingCurrentlyActive
-                                    val pocketStatGyro = pocketWalkingPdr.isStationaryPinningActive(
+                                    val hasHwStepsGyro = currentMode == PhoneCarriageMode.WALKING_TRANSITION &&
+                                        classifier.currentStepFrequencyHz(tMs) != null
+                                    val pocketStatGyro = if (hasHwStepsGyro) false
+                                    else pocketWalkingPdr.isStationaryPinningActive(
                                         tMs, currentMode, wheelStateGyro.isAnyWheelFreshlyMoving, isVeh
                                     )
                                     val outageZupt = pocketStatGyro || KinematicDistanceIntegrator.shouldForceOutageZupt(
                                         tMs, lastFreshMovingGnssMs, currentMode.profile.forceStationaryPinning,
                                         wheelStateGyro.isAnyWheelFreshlyMoving
-                                    ) { hasActiveLocomotion(tMs) }
+                                    ) { hasActiveLocomotion(tMs) || hasHwStepsGyro }
                                     val shouldFreezeEkf = outageZupt &&
                                         (odometryEkf.speedMps > 0.0 || lastFreshMovingGnssMs != Long.MIN_VALUE || outageZuptApplied)
                                     if (shouldFreezeEkf) {
@@ -932,6 +935,20 @@ object OfflineTelemetryReplayHarness {
                             val accValid = acc > 0.0 && acc <= config.gnssMaxAccuracyM
                             val gnssAltValid = blackoutFb == null && accValid &&
                                 acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS && alt.isFinite()
+                            val accTrustedRaw = blackoutFb == null && acc > 0.0 && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
+                            val gnssDispSpeed = if (blackoutFb == null) {
+                                directedBaselineEstimator.computeRawGnssDisplacementSpeedMps(lat, lon, acc, tMs)
+                            } else null
+                            val hasHwStepsGnss = classifier.currentStepFrequencyHz(tMs) != null
+                            val accelAtRestGnss = isAccelAtRest(tMs)
+                            val wheelStateGnss = wheelFreshnessTracker.evaluateAt(tMs, 2.136, freshGnssForBraking(tMs))
+                            if (wheelStateGnss.shouldNotifyClassifierZero) classifier.ingestWheelSpeed(0.0, tMs)
+                            val pdrWalkGnss = pocketWalkingPdr.isConfirmedWalking(tMs)
+                            val pdrStatGnss = pocketWalkingPdr.isConfirmedStationary(tMs)
+                            val hasDopplerZeroWalkMotion = blackoutFb == null && accTrustedRaw &&
+                                spd.isFinite() && spd in 0.0..0.1 && !accelAtRestGnss &&
+                                !wheelStateGnss.isWheelConfirmedStationary &&
+                                (hasHwStepsGnss || pdrWalkGnss || ((gnssDispSpeed ?: 0.0) > 0.35 && !pdrStatGnss))
                             if (blackoutFb == null) {
                                 hasLastAcceptedGnss = true; lastAcceptedGnssElapsedNs = r.elapsedRealtimeNs
                                 lastAcceptedGnssEpochMs = r.epochMs; lastAcceptedGnssLat = lat; lastAcceptedGnssLon = lon
@@ -939,8 +956,11 @@ object OfflineTelemetryReplayHarness {
                                 if (gnssAltValid) { lastGnssAlt = alt; lastGnssAltMs = tMs; lastGnssAltAcc = acc }
                                 lastGnssSpeed = spd; lastGnssBearing = brg; lastGnssAcc = acc
                                 if (spd >= config.motionSpeedThresholdMps && firstMotionCueMs == null) firstMotionCueMs = tMs
+                                val classifierSpd = if (hasDopplerZeroWalkMotion && (gnssDispSpeed ?: 0.0) > 0.35) {
+                                    min(gnssDispSpeed!!, 2.0)
+                                } else spd
                                 classifier.ingestGnssSpeed(
-                                    spd, if (brg.isFinite()) brg else null, if (acc.isFinite()) acc else null, tMs,
+                                    classifierSpd, if (brg.isFinite()) brg else null, if (acc.isFinite()) acc else null, tMs,
                                     if (accValid) lat else null, if (accValid) lon else null
                                 )
                                 vehicleDrivingDetector.onGnssSample(
@@ -955,27 +975,32 @@ object OfflineTelemetryReplayHarness {
                                 }
                             }
 
-                            val accTrustedRaw = blackoutFb == null && acc > 0.0 && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
                             if (accTrustedRaw && spd.isFinite() && spd >= 0.0) {
                                 lastTrustedGnssSpd = spd; lastTrustedGnssTsMs = tMs; lastTrustedGnssAcc = acc
                             }
-                            val wheelStateGnss = wheelFreshnessTracker.evaluateAt(tMs, 2.136, freshGnssForBraking(tMs))
-                            if (wheelStateGnss.shouldNotifyClassifierZero) classifier.ingestWheelSpeed(0.0, tMs)
                             if (blackoutFb == null) {
                                 pocketWalkingPdr.recordGnssSpeedForZuptVeto(
-                                    acc, spd.isFinite(), accTrustedRaw && spd.isFinite(), spd, null, tMs
+                                    acc, spd.isFinite(), accTrustedRaw && spd.isFinite(), spd, gnssDispSpeed, tMs
                                 )
                             }
+                            val isWalkCorroboratedGnss = !accelAtRestGnss && currentMode == PhoneCarriageMode.WALKING_TRANSITION &&
+                                (hasHwStepsGnss || pdrWalkGnss || ((lastPhoneCadence ?: 0.0) >= 35.0 && !pdrStatGnss))
+                            val movingByGnssReplay = (accTrustedRaw && spd > 0.25) ||
+                                (hasDopplerZeroWalkMotion && (gnssDispSpeed ?: 0.0) > 0.35)
                             val isStatByClass = blackoutFb == null && currentMode.profile.forceStationaryPinning &&
-                                !wheelStateGnss.isAnyWheelFreshlyMoving && !(accTrustedRaw && spd > 0.25)
-                            val pocketStatGnss = blackoutFb == null && pocketWalkingPdr.isStationaryPinningActive(
-                                tMs, currentMode, wheelStateGnss.isAnyWheelFreshlyMoving,
-                                vehicleDrivingDetector.isVehicleDrivingCurrentlyActive,
-                                accTrustedRaw && spd.isFinite(), spd, acc
-                            )
+                                !wheelStateGnss.isAnyWheelFreshlyMoving && !movingByGnssReplay
+                            val pocketStatGnss = blackoutFb == null &&
+                                !(currentMode == PhoneCarriageMode.WALKING_TRANSITION && hasHwStepsGnss) &&
+                                pocketWalkingPdr.isStationaryPinningActive(
+                                    tMs, currentMode, wheelStateGnss.isAnyWheelFreshlyMoving,
+                                    vehicleDrivingDetector.isVehicleDrivingCurrentlyActive,
+                                    accTrustedRaw && spd.isFinite(), spd, acc
+                                )
+                            val activeNonStatWalkOrDisp = currentMode != PhoneCarriageMode.STATIONARY &&
+                                (isWalkCorroboratedGnss || (!accelAtRestGnss && (gnssDispSpeed ?: 0.0) > 0.35))
                             val isStatGnss = isStatByClass || pocketStatGnss ||
                                 (wheelStateGnss.isWheelConfirmedStationary && (!accTrustedRaw || spd <= 0.6)) ||
-                                (accTrustedRaw && spd <= 0.1 && (isAccelAtRest(tMs) || odometryEkf.speedMps <= 0.1))
+                                (accTrustedRaw && spd <= 0.1 && (accelAtRestGnss || (!activeNonStatWalkOrDisp && odometryEkf.speedMps <= 0.1)))
                             if (blackoutFb == null) {
                                 pocketWalkingPdr.observeCleanGnssChord(
                                     lat, lon, acc, tMs, currentMode,
@@ -1012,7 +1037,7 @@ object OfflineTelemetryReplayHarness {
                                         coldStartHelper.recordInitialAnchor(acc)
                                     } else if (isStatGnss) {
                                         odometryEkf.applyZeroVelocityUpdate(tMs)
-                                        kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = true)
+                                        kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = false)
                                     }
                                 }
                                 if (rLat != null && rLon != null) {
@@ -1024,7 +1049,7 @@ object OfflineTelemetryReplayHarness {
                                         eastM, northM, effAcc, tMs, accTrustedRaw && spd.isFinite() && spd >= 0.0,
                                         if (spd.isFinite()) spd else 0.0, if (brg.isFinite()) brg else null,
                                         wheelStateGnss.isAnyWheelFreshlyMoving, isStatGnss,
-                                        isStatByClass, activeMotion
+                                        isStatByClass, activeMotion, 0.0, gnssDispSpeed ?: Double.NaN, isWalkCorroboratedGnss
                                     )
                                     val minChordSpd = if (currentMode == PhoneCarriageMode.WALKING_TRANSITION) {
                                         CanopyHeadingRecoveryHelper.WALKING_CANOPY_CHORD_MIN_SPEED_MPS
@@ -1037,8 +1062,19 @@ object OfflineTelemetryReplayHarness {
                                     if (isStatGnss) {
                                         odometryEkf.applyZeroVelocityUpdate(tMs)
                                     } else {
+                                        val dopplerZeroWalkFallback = spd.isFinite() && spd in 0.0..0.1 && !wheelSuppresses6B &&
+                                            currentMode == PhoneCarriageMode.WALKING_TRANSITION && isWalkCorroboratedGnss
+                                        val hasGnssWalkChord = baselineEst != null ||
+                                            (gnssDispSpeed != null && gnssDispSpeed > 0.1) ||
+                                            cold.directedWalkSpeedMps != null
+                                        val walkDispVar = ((acc * 0.04) * (acc * 0.04)).coerceIn(0.16, 0.36)
                                         if (fallback.useFusedPosition && baselineEst == null && fallback.fallbackSpeedMps.isFinite()) {
                                             odometryEkf.updateSpeed(fallback.fallbackSpeedMps, fallback.fallbackSpeedVariance, tMs)
+                                        } else if (dopplerZeroWalkFallback) {
+                                            if (baselineEst == null) {
+                                                val walkSpd = gnssDispSpeed?.takeIf { it > 0.1 } ?: cold.directedWalkSpeedMps
+                                                walkSpd?.let { odometryEkf.updateSpeed(min(it, 3.0), walkDispVar, tMs) }
+                                            }
                                         } else if (spd.isFinite() && spd >= 0.0) {
                                             val openSky = acc.isFinite() && acc > 0.0 && acc <= 10.0
                                             val wActive = wheelStateGnss.isAnyWheelFreshlyMoving && wheelStateGnss.maxFreshWheelSpeedMps > 0.0
@@ -1051,6 +1087,12 @@ object OfflineTelemetryReplayHarness {
                                                 val bypassHuber = wheelStateGnss.hasStaleHeldWheel && spd < odometryEkf.speedMps
                                                 odometryEkf.updateSpeed(spd, effDopplerVar, tMs, bypassHuber)
                                             }
+                                            if (!wheelSuppresses6B && baselineEst == null && isWalkCorroboratedGnss &&
+                                                acc > DirectedGnssBaselineEstimator.DEGRADED_ACCURACY_THRESHOLD_M &&
+                                                cold.directedWalkSpeedMps != null
+                                            ) {
+                                                odometryEkf.updateSpeed(cold.directedWalkSpeedMps, walkDispVar, tMs)
+                                            }
                                         }
                                         if (baselineEst != null) {
                                             odometryEkf.updateSpeed(baselineEst.speedMps, baselineEst.variance, tMs)
@@ -1058,10 +1100,21 @@ object OfflineTelemetryReplayHarness {
                                         canopyChord.canopySpeedMps?.let {
                                             odometryEkf.updateSpeed(it, canopyChord.canopySpeedVar, tMs)
                                         }
-                                        pocketWalkingPdr.evaluateDegradedSpeedPrior(
-                                            acc, tMs, currentMode, odometryEkf.speedMps, wheelSuppresses6B,
-                                            vehicleDrivingDetector.isVehicleDrivingCurrentlyActive
-                                        )?.let { odometryEkf.updateSpeed(it.speedMps, it.speedVariance, tMs) }
+                                        val pdrPrior = if (dopplerZeroWalkFallback) {
+                                            pocketWalkingPdr.evaluateSpeedPrior(
+                                                tMs, currentMode, odometryEkf.speedMps, false,
+                                                vehicleDrivingDetector.isVehicleDrivingCurrentlyActive
+                                            ).takeIf {
+                                                it.active && it.isConfirmedWalking &&
+                                                    (!hasGnssWalkChord || it.speedVariance <= PocketWalkingPdrEstimator.CALIBRATED_SPEED_VAR)
+                                            }
+                                        } else {
+                                            pocketWalkingPdr.evaluateDegradedSpeedPrior(
+                                                acc, tMs, currentMode, odometryEkf.speedMps, wheelSuppresses6B,
+                                                vehicleDrivingDetector.isVehicleDrivingCurrentlyActive
+                                            )
+                                        }
+                                        pdrPrior?.let { odometryEkf.updateSpeed(it.speedMps, it.speedVariance, tMs) }
                                         if (wheelStateGnss.hasStaleHeldWheel && wheelStateGnss.physicalUpperBoundSpeedMps.isFinite() &&
                                             currentMode != PhoneCarriageMode.WALKING_TRANSITION
                                         ) {

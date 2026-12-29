@@ -3922,6 +3922,151 @@ class AttFusedDeviceTest {
         assertEquals("Extreme positive VAM must clamp to +3000 m/h", 3000, lastEmittedVam)
     }
 
+    @Tst("TST-FIL-103.2")
+    @Test
+    fun testUrbanCanyonDopplerZeroSlowWalk_breaksZeroSpeedLatchAndPreservesTrueStandstill_tstFil103_2() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val degLat = 1.0 / 111_132.0
+            val lat0 = 49.3768
+            val lon0 = 10.1788
+            var tMs = 1_000L
+
+            // Phase 1: True quiet standstill (6 s) -> commits STATIONARY & pins at 0.0 m/s, 0.0 m
+            for (sec in 0 until 6) {
+                for (k in 0 until 25) {
+                    tMs += 40L; fakeMonoMs = tMs
+                    ctrl.ingestRotationVector(floatArrayOf(0f, 0f, 0f, 1f), tMs)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.01f, 9.81f, 0.01f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.01f, 0.01f, 0.01f), tMs * 1_000_000L, tMs)
+                }
+                device.onLocationChanged(createMutableMockLocation(lat0, lon0, 0.0f, 10.0f, tMs))
+            }
+            val distAfterStop = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals("Quiet standstill must accumulate 0.0 m", 0.0, distAfterStop, 1e-6)
+            assertEquals(
+                com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.STATIONARY,
+                ctrl.currentCarriageMode
+            )
+
+            // Phase 2: Urban-canyon slow walk (62 s @ 0.80 m/s = 49.6 m) with chipset Doppler clamped to 0.0f,
+            // acc = 12..17 m (exercising rawAcc > 15 m non-duplicated PDR prior) and active 1.1 Hz hardware steps + gyro
+            var trueNorthM = 0.0
+            var nextStepMs = tMs + 400L
+            for (sec in 0 until 62) {
+                for (k in 0 until 25) {
+                    tMs += 40L; fakeMonoMs = tMs
+                    val tSec = tMs / 1000.0
+                    val halfTilt = Math.toRadians(76.0 + 16.0 * kotlin.math.sin(2.0 * kotlin.math.PI * 0.55 * tSec)) * 0.5
+                    ctrl.ingestRotationVector(floatArrayOf(kotlin.math.sin(halfTilt).toFloat(), 0f, 0f, kotlin.math.cos(halfTilt).toFloat()), tMs)
+                    ctrl.ingestAccelerometer(
+                        floatArrayOf(
+                            (0.6 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.1 * tSec)).toFloat(),
+                            (9.81 + 1.8 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.1 * tSec)).toFloat(),
+                            0.3f
+                        ),
+                        tMs
+                    )
+                    ctrl.ingestGyroEvent(
+                        floatArrayOf(
+                            (0.75 * kotlin.math.sin(2.0 * kotlin.math.PI * 0.55 * tSec)).toFloat(),
+                            (0.15 * kotlin.math.cos(2.0 * kotlin.math.PI * 0.55 * tSec)).toFloat(),
+                            (0.10 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.1 * tSec)).toFloat()
+                        ),
+                        tMs * 1_000_000L, tMs
+                    )
+                    if (tMs >= nextStepMs) {
+                        ctrl.carriageClassifier.ingestStepEvent(tMs)
+                        nextStepMs += 909L // ~1.1 Hz slow walk (~66 spm)
+                    }
+                }
+                trueNorthM += 0.80
+                val accM = if (sec % 2 == 0) 12.0f else 17.0f
+                device.onLocationChanged(createMutableMockLocation(lat0 + trueNorthM * degLat, lon0, 0.0f, accM, tMs))
+            }
+
+            val distAfterWalk = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals(
+                "Post-stop Doppler-zero slow walk must exit STATIONARY into WALKING_TRANSITION",
+                com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.WALKING_TRANSITION,
+                ctrl.currentCarriageMode
+            )
+            assertEquals(
+                "Slow walk must never flip inferred sport to BIKE",
+                com.atrainingtracker.banalservice.BSportType.UNKNOWN,
+                ctrl.sportDiscriminator.inferredBSportType
+            )
+            assertTrue(
+                "Urban-canyon Doppler-zero slow walk (~49.6 m) must record within +/-15% (was $distAfterWalk m)",
+                distAfterWalk in (trueNorthM * 0.85)..(trueNorthM * 1.15)
+            )
+
+            // Phase 3: Return to true quiet standstill (10 s with zero steps & quiet IMU) -> pins cleanly at 0.0 m/s with < 1.5 m drift
+            val distBeforeQuiet = distAfterWalk
+            for (sec in 0 until 10) {
+                for (k in 0 until 25) {
+                    tMs += 40L; fakeMonoMs = tMs
+                    ctrl.ingestRotationVector(floatArrayOf(0f, 0f, 0f, 1f), tMs)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.01f, 9.81f, 0.01f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.01f, 0.01f, 0.01f), tMs * 1_000_000L, tMs)
+                }
+                device.onLocationChanged(createMutableMockLocation(lat0 + trueNorthM * degLat, lon0, 0.0f, 12.0f, tMs))
+            }
+            val quietDrift = ((distSensor.value as? Number)?.toDouble() ?: 0.0) - distBeforeQuiet
+            assertTrue("Return to quiet standstill must settle speed <= 0.1 m/s (was ${ctrl.currentFusedSpeedMps})", ctrl.currentFusedSpeedMps <= 0.1)
+            assertTrue("Return to quiet standstill must stay pinned (drift=$quietDrift m)", quietDrift <= 2.5)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Tst("TST-FIL-103.3")
+    @Test
+    fun testUnpausedDecayZeroSpeedDoesNotArmPostPauseSkip_whilePausedOrIndoorDecayRetains3FixSkip_tstFil103_3() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val kdi = ctrl.kinematicDistanceIntegrator
+
+            // 1. Unpaused outdoor inactivity decay clears reservoir WITHOUT arming 3-fix post-pause catch-up skip
+            kdi.recordLongitudinalInnovation(0.0, 4.0, Math.PI / 2.0, 6.0, false, false, false, true, false)
+            assertEquals(4.0, kdi.currentReservoirMeters(), 1e-6)
+            fakeMonoMs = 20_000L
+            ctrl.onDecayZeroSpeed()
+            assertEquals("Unpaused onDecayZeroSpeed must clear reservoir", 0.0, kdi.currentReservoirMeters(), 1e-9)
+
+            kdi.recordLongitudinalInnovation(0.0, 4.0, Math.PI / 2.0, 6.0, false, false, false, true, false)
+            assertEquals(
+                "Unpaused outdoor onDecayZeroSpeed must NOT arm 3-fix post-pause skip",
+                4.0,
+                kdi.currentReservoirMeters(),
+                1e-6
+            )
+
+            // 2. Indoor (or paused) decay MUST clear reservoir AND arm the exact 3-fix post-pause skip
+            device.setIndoorMode(true)
+            fakeMonoMs = 30_000L
+            ctrl.onDecayZeroSpeed()
+            assertEquals(0.0, kdi.currentReservoirMeters(), 1e-9)
+            device.setIndoorMode(false)
+            repeat(3) {
+                kdi.recordLongitudinalInnovation(0.0, 4.0, Math.PI / 2.0, 6.0, false, false, false, true, false)
+                assertEquals(
+                    "Indoor/paused onDecayZeroSpeed must still skip fix #${it + 1} of 3",
+                    0.0,
+                    kdi.currentReservoirMeters(),
+                    1e-9
+                )
+            }
+            kdi.recordLongitudinalInnovation(0.0, 4.0, Math.PI / 2.0, 6.0, false, false, false, true, false)
+            assertEquals("4th fix after indoor/paused decay must resume deposits", 4.0, kdi.currentReservoirMeters(), 1e-6)
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

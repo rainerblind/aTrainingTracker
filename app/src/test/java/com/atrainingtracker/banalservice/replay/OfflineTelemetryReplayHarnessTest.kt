@@ -3357,4 +3357,88 @@ class OfflineTelemetryReplayHarnessTest {
             )
         }
     }
+
+    @Tst("TST-FIL-103.4")
+    @Test
+    fun replay_att11010RothenburgUrbanSlowWalkAndSpikeImmunity_tstFil103_4() {
+        // Deterministic 15-min Rothenburg-profile urban sightseeing walk:
+        // alternating 30-s quiet stops and 90-s slow alley legs (0.65-1.05 m/s, acc 10-16 m, Doppler clamped 0.0 m/s)
+        // punctuated by single-fix 5.2 m/s multipath spikes + 5 s GNSS alley silence every leg.
+        val baseEpochMs = 1_798_455_484_000L
+        val lat0 = 49.3768
+        val lon0 = 10.1788
+        val degPerMeterLat = 1.0 / 111_132.0
+        val rows = ArrayList<PhoneRawTelemetryRow>(50_000)
+        var trueDistM = 0.0
+        var nextStepMs = baseEpochMs + 800L
+
+        for (sec in 0 until 900) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val cyclePos = sec % 120
+            val isStop = cyclePos < 30
+            val isSpike = cyclePos == 60
+            val isAlleySilence = cyclePos in 61..65
+            val trueSpd = if (isStop) 0.0 else if (cyclePos < 75) 0.75 else 1.00
+            if (sec > 0) trueDistM += trueSpd
+
+            if (!isAlleySilence) {
+                val reportedSpd = when {
+                    isStop -> 0.0
+                    isSpike -> 5.25
+                    cyclePos % 3 == 0 -> 0.0 // clamped chipset Doppler in narrow alleys
+                    else -> trueSpd
+                }
+                val accM = if (isSpike) 12.0 else if (cyclePos % 2 == 0) 11.0 else 15.5
+                rows.add(
+                    PhoneRawTelemetryRow(
+                        tNs, epochMs, PhoneRawChannel.GNSS,
+                        lat0 + trueDistM * degPerMeterLat, lon0, 425.0, reportedSpd, 0.0, accM
+                    )
+                )
+            }
+
+            // 25 Hz IMU stream (sufficient for uniform 50 Hz resampler) + hardware walk steps on moving legs
+            for (k in 0 until 25) {
+                val sNs = tNs + k * 40_000_000L
+                val sMs = epochMs + k * 40L
+                val tSec = sec + k * 0.04
+                if (isStop) {
+                    rows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                    rows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.GYRO, 0.01, 0.01, 0.01))
+                    rows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ACC, 0.01, 9.81, 0.01))
+                } else {
+                    val halfTilt = Math.toRadians(76.0 + 16.0 * sin(2.0 * PI * 0.55 * tSec)) * 0.5
+                    rows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ROTVEC, sin(halfTilt), 0.0, 0.0, cos(halfTilt)))
+                    rows.add(
+                        PhoneRawTelemetryRow(
+                            sNs, sMs, PhoneRawChannel.GYRO,
+                            0.75 * sin(2.0 * PI * 0.55 * tSec),
+                            0.15 * cos(2.0 * PI * 0.55 * tSec),
+                            0.10 * sin(2.0 * PI * 1.15 * tSec)
+                        )
+                    )
+                    rows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ACC, 0.5 * sin(2.0 * PI * 1.15 * tSec), 9.81 + 1.8 * sin(2.0 * PI * 1.15 * tSec), 0.3))
+                    if (sMs >= nextStepMs) {
+                        rows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.STEP, 1.0))
+                        nextStepMs = sMs + 870L // ~1.15 Hz slow sightseeing walk
+                    }
+                }
+            }
+        }
+
+        val res = OfflineTelemetryReplayHarness.replayParsed(
+            rows, emptyList(), ReplayConfig(enableErtsSmoothing = false)
+        )
+        val relErr = kotlin.math.abs(res.scorecard.ekfTotalDistanceM - trueDistM) / trueDistM
+        org.junit.Assert.assertNotEquals(
+            "Rothenburg urban slow walk with periodic spikes must never flip to BIKE",
+            BSportType.BIKE,
+            res.scorecard.inferredSport
+        )
+        assertTrue(
+            "Rothenburg urban slow walk distance (${res.scorecard.ekfTotalDistanceM} m) must stay within +/-15% of true ($trueDistM m; err=${relErr * 100}%)",
+            relErr <= 0.15
+        )
+    }
 }

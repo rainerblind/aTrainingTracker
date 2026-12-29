@@ -183,6 +183,7 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
 
         private const val HW_STEP_MIN_HZ = 2.0
         private const val HW_STEP_MAX_HZ = 3.65
+        private const val HW_WALK_STEP_MIN_HZ = 0.80
         private const val ACC_IMPACT_MIN_HZ = 2.35
         private const val ACC_IMPACT_MAX_HZ = 3.65
         private const val MIN_STEP_LENGTH_M = 0.60
@@ -199,6 +200,12 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
 
         private const val EVAL_INTERVAL_MS = 1_000L
         private const val SPEED_STALE_MS = 6_000L
+        private const val MAX_CONSECUTIVE_BIKE_SPEED_GAP_MS = 2_500L
+        private const val MIN_FRESH_COAST_OR_HIGH_SPEED_STREAK = 3
+        private const val MIN_FRESH_BIKE_CARRIAGE_STREAK = 2
+        private const val NON_HW_BIKE_MAX_DT_SEC = 1.5
+        private const val PRE_COMMIT_DECAY_PER_SEC = 0.5
+        private const val PRE_COMMIT_STATIONARY_CLEAR_MS = 15_000L
         private const val IMU_STALE_MS = 2_500L
         private const val STEP_WINDOW_MS = 5_000L
         private const val STEP_STALE_MS = 2_200L
@@ -227,6 +234,12 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
 
     private var lastSpeedMps: Double = Double.NaN
     private var lastSpeedTimestampMs: Long = Long.MIN_VALUE
+    private var lastSpeedScoredTimestampMs: Long = Long.MIN_VALUE
+    private var lastAcceptedNonHwSpeedTimestampMs: Long = Long.MIN_VALUE
+    private var freshCoastSpeedStreak: Int = 0
+    private var freshHighBikeSpeedStreak: Int = 0
+    private var freshBikeCarriageSpeedStreak: Int = 0
+    private var stationaryWithoutBikeHwSinceMs: Long = Long.MIN_VALUE
     private var lastExternalBikeSpeedMps: Double = 0.0
     private var lastExternalBikeSpeedTimestampMs: Long = Long.MIN_VALUE
     private var lastAccTimestampMs: Long = Long.MIN_VALUE
@@ -327,6 +340,10 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
         if (mode == PhoneCarriageMode.STATIONARY && !hasActiveExternalBikeHardware(timestampMs)) {
             coastingStreakStartMs = Long.MIN_VALUE
             coastingCreditedInStreak = false
+            clearNonHwSpeedStreaks()
+            if (stationaryWithoutBikeHwSinceMs == Long.MIN_VALUE) stationaryWithoutBikeHwSinceMs = timestampMs
+        } else if (mode != PhoneCarriageMode.STATIONARY) {
+            stationaryWithoutBikeHwSinceMs = Long.MIN_VALUE
         }
         return evaluateIfDue(timestampMs)
     }
@@ -359,6 +376,8 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
         if (stationaryWithoutBikeHw) {
             coastingStreakStartMs = Long.MIN_VALUE
             coastingCreditedInStreak = false
+            clearNonHwSpeedStreaks()
+            if (stationaryWithoutBikeHwSinceMs == Long.MIN_VALUE) stationaryWithoutBikeHwSinceMs = timestampMs
             if (speedMps <= MovingSpeedHistogram.MIN_MOVING_SPEED_MPS &&
                 (lastSpeedTimestampMs == Long.MIN_VALUE || timestampMs >= lastSpeedTimestampMs)
             ) {
@@ -370,6 +389,9 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
         if (lastSpeedTimestampMs == Long.MIN_VALUE || timestampMs >= lastSpeedTimestampMs) {
             lastSpeedMps = speedMps
             lastSpeedTimestampMs = timestampMs
+            if (!isExternalBikeHardware && !activeBikeHw) {
+                updateNonHwSpeedStreaks(speedMps, timestampMs)
+            }
             if (speedMps <= COASTING_MIN_SPEED_MPS) {
                 coastingStreakStartMs = Long.MIN_VALUE
                 coastingCreditedInStreak = false
@@ -398,6 +420,9 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
         stepTimestampsMs.clear()
         lastSpeedMps = Double.NaN
         lastSpeedTimestampMs = Long.MIN_VALUE
+        lastSpeedScoredTimestampMs = Long.MIN_VALUE
+        clearNonHwSpeedStreaks()
+        stationaryWithoutBikeHwSinceMs = Long.MIN_VALUE
         lastExternalBikeSpeedMps = 0.0
         lastExternalBikeSpeedTimestampMs = Long.MIN_VALUE
         lastAccTimestampMs = Long.MIN_VALUE
@@ -443,14 +468,36 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
             gyroRingSize >= 5
         val gyroRms = if (gyroFresh) sqrt(gyroMagSqSum / gyroRingSize) else null
 
-        // Stationary or neutral low-speed periods produce zero drift (protects multi-stop errand rides; REQ-FIL-049.1)
-        val stationaryWithoutBikeHw = lastCarriageMode == PhoneCarriageMode.STATIONARY &&
-            !hasActiveExternalBikeHardware(timestampMs)
-        if (stationaryWithoutBikeHw || speedMps == null || speedMps <= MovingSpeedHistogram.MIN_MOVING_SPEED_MPS) {
+        val activeBikeHw = hasActiveExternalBikeHardware(timestampMs)
+        val hwWalkingActive = !activeBikeHw && hwStepHz != null && hwStepHz in HW_WALK_STEP_MIN_HZ..HW_STEP_MIN_HZ
+        // Stationary or neutral low-speed periods: zero drift for committed rides (protects 20-min bakery stops;
+        // REQ-FIL-049.1), while uncommitted (UNKNOWN) positive bike evidence decays across slow walks/silence/stops
+        // (REQ-FIL-103.1).
+        val stationaryWithoutBikeHw = lastCarriageMode == PhoneCarriageMode.STATIONARY && !activeBikeHw
+        if (stationaryWithoutBikeHw) {
+            if (stationaryWithoutBikeHwSinceMs == Long.MIN_VALUE) stationaryWithoutBikeHwSinceMs = timestampMs
+            if (committedSportType == BSportType.UNKNOWN &&
+                (timestampMs - stationaryWithoutBikeHwSinceMs) >= PRE_COMMIT_STATIONARY_CLEAR_MS
+            ) {
+                evidenceScore = 0.0
+            }
             coastingStreakStartMs = Long.MIN_VALUE
             coastingCreditedInStreak = false
             return committedSportType
         }
+        stationaryWithoutBikeHwSinceMs = Long.MIN_VALUE
+        if (speedMps == null || speedMps <= MovingSpeedHistogram.MIN_MOVING_SPEED_MPS) {
+            if (committedSportType == BSportType.UNKNOWN && !activeBikeHw && evidenceScore > 0.0) {
+                evidenceScore = max(0.0, evidenceScore - PRE_COMMIT_DECAY_PER_SEC * dtSec)
+            }
+            coastingStreakStartMs = Long.MIN_VALUE
+            coastingCreditedInStreak = false
+            return committedSportType
+        }
+
+        val hasFreshSpeed = lastSpeedTimestampMs != lastSpeedScoredTimestampMs
+        val speedGapStale = !activeBikeHw && (timestampMs - lastSpeedTimestampMs) > MAX_CONSECUTIVE_BIKE_SPEED_GAP_MS
+        val bikeDtSec = if (activeBikeHw) dtSec else min(dtSec, NON_HW_BIKE_MAX_DT_SEC)
 
         // 1. Coasting / Freewheeling detection (v > 3.0 m/s for >= 3.0 s, near-zero step & low oscillation)
         val noStepForCoast = hwStepHz == null || hwStepHz < COASTING_MAX_STEP_HZ
@@ -464,27 +511,29 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
 
         var deltaScore = 0.0
         var confirmedCoasting = false
-        if (isCoastingTick) {
+        if (!isCoastingTick || hwWalkingActive || speedGapStale) {
+            coastingStreakStartMs = Long.MIN_VALUE
+            coastingCreditedInStreak = false
+        } else if (activeBikeHw || hasFreshSpeed) {
             if (coastingStreakStartMs == Long.MIN_VALUE) {
                 coastingStreakStartMs = timestampMs
                 coastingCreditedInStreak = false
             } else {
                 val streakMs = timestampMs - coastingStreakStartMs
-                if (streakMs >= COASTING_MIN_DURATION_MS) {
+                val coastStreakConfirmed = activeBikeHw ||
+                    freshCoastSpeedStreak >= MIN_FRESH_COAST_OR_HIGH_SPEED_STREAK
+                if (streakMs >= COASTING_MIN_DURATION_MS && coastStreakConfirmed) {
                     confirmedCoasting = true
                     if (!coastingCreditedInStreak) {
                         coastingCreditedInStreak = true
                         totalCoastingSeconds += streakMs / 1000.0
                         deltaScore += 4.0
                     } else {
-                        totalCoastingSeconds += dtSec
-                        deltaScore += 3.0 * dtSec
+                        totalCoastingSeconds += bikeDtSec
+                        deltaScore += 3.0 * bikeDtSec
                     }
                 }
             }
-        } else {
-            coastingStreakStartMs = Long.MIN_VALUE
-            coastingCreditedInStreak = false
         }
 
         // 2. Step-length & permission-free 50-Hz ACC footstrike coherence
@@ -502,6 +551,10 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
             maxOf(MIN_BIKE_CARRIAGE_VOTE_SPEED_MPS, priors.maxWalkSpeedMps)
         )
         val highBikeSpeedMps = priors.maxRunSpeedMps.coerceIn(HIGH_BIKE_SPEED_MPS, SportSpeedPriors.MAX_RUN_MAX_MPS)
+        val allowNonHwHighBike = activeBikeHw ||
+            (!hwWalkingActive && hasFreshSpeed && freshHighBikeSpeedStreak >= MIN_FRESH_COAST_OR_HIGH_SPEED_STREAK)
+        val allowNonHwBikeCarriage = activeBikeHw ||
+            (!hwWalkingActive && hasFreshSpeed && freshBikeCarriageSpeedStreak >= MIN_FRESH_BIKE_CARRIAGE_STREAK)
 
         var hasPhysiologicalRunFootstrike = false
         if (activeStepHz != null && activeStepHz > 0.0) {
@@ -514,12 +567,12 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
                     else -> 2.2
                 }
                 deltaScore -= runWeight * dtSec
-            } else if (speedMps > highBikeSpeedMps && stepLengthM > BIKE_CYCLE_DISTANCE_M) {
-                deltaScore += 2.0 * dtSec
+            } else if (speedMps > highBikeSpeedMps && stepLengthM > BIKE_CYCLE_DISTANCE_M && allowNonHwHighBike) {
+                deltaScore += 2.0 * bikeDtSec
             }
-        } else if (!confirmedCoasting && speedMps > highBikeSpeedMps) {
-            // High speed (> highBikeSpeedMps) with zero step/footstrike coherence -> cycling
-            deltaScore += 2.0 * dtSec
+        } else if (!confirmedCoasting && speedMps > highBikeSpeedMps && allowNonHwHighBike) {
+            // Sustained high speed (> highBikeSpeedMps) with zero step/footstrike coherence -> cycling
+            deltaScore += 2.0 * bikeDtSec
         }
 
         // 3. Carriage mode coupling (subordinated to active physiological footstrikes & bounded cycling speed floor)
@@ -528,10 +581,10 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
                 PhoneCarriageMode.BIKE_HANDLEBAR,
                 PhoneCarriageMode.BIKE_JERSEY_BACK,
                 PhoneCarriageMode.BIKE_FRONT_POCKET -> {
-                    // Prevent walking-speed pocket carriage flickers from falsely latching BIKE
-                    // while preserving steep 2.0 m/s uphill MTB climbs (REQ-FIL-030.1, REQ-FIL-046.1, REQ-FIL-047.2).
-                    if (speedMps >= bikeCarriageVoteFloorMps) {
-                        deltaScore += 1.2 * dtSec
+                    // Prevent walking-speed & single-spike carriage flickers from falsely latching BIKE
+                    // while preserving steep 2.0 m/s uphill MTB climbs (REQ-FIL-030.1, REQ-FIL-047.2, REQ-FIL-103.1).
+                    if (speedMps >= bikeCarriageVoteFloorMps && allowNonHwBikeCarriage) {
+                        deltaScore += 1.2 * bikeDtSec
                     }
                 }
                 PhoneCarriageMode.RUN_WAIST_HIP,
@@ -550,7 +603,13 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
             deltaScore -= 0.4 * dtSec
         }
 
-        evidenceScore = (evidenceScore + deltaScore).coerceIn(-SCORE_CLAMP, SCORE_CLAMP)
+        val shouldDecayPreCommit = committedSportType == BSportType.UNKNOWN && !activeBikeHw
+        if (shouldDecayPreCommit && deltaScore == 0.0 && evidenceScore > 0.0) {
+            evidenceScore = max(0.0, evidenceScore - PRE_COMMIT_DECAY_PER_SEC * dtSec)
+        } else {
+            evidenceScore = (evidenceScore + deltaScore).coerceIn(-SCORE_CLAMP, SCORE_CLAMP)
+        }
+        if (hasFreshSpeed) lastSpeedScoredTimestampMs = lastSpeedTimestampMs
         if (evidenceScore >= ENTER_SCORE_THRESHOLD) {
             committedSportType = BSportType.BIKE
         } else if (evidenceScore <= -ENTER_SCORE_THRESHOLD) {
@@ -558,6 +617,29 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
         }
         return committedSportType
     }
+
+    private fun clearNonHwSpeedStreaks() {
+        lastAcceptedNonHwSpeedTimestampMs = Long.MIN_VALUE
+        freshCoastSpeedStreak = 0
+        freshHighBikeSpeedStreak = 0
+        freshBikeCarriageSpeedStreak = 0
+    }
+
+    private fun updateNonHwSpeedStreaks(speedMps: Double, timestampMs: Long) {
+        val lastTs = lastAcceptedNonHwSpeedTimestampMs
+        if (lastTs != Long.MIN_VALUE && timestampMs <= lastTs) return
+        val withinGap = lastTs != Long.MIN_VALUE && (timestampMs - lastTs) <= MAX_CONSECUTIVE_BIKE_SPEED_GAP_MS
+        val priors = sportSpeedPriors
+        val bikeFloor = minOf(priors.minBikeSpeedMps, maxOf(MIN_BIKE_CARRIAGE_VOTE_SPEED_MPS, priors.maxWalkSpeedMps))
+        val highBike = priors.maxRunSpeedMps.coerceIn(HIGH_BIKE_SPEED_MPS, SportSpeedPriors.MAX_RUN_MAX_MPS)
+        freshCoastSpeedStreak = nextStreak(speedMps > COASTING_MIN_SPEED_MPS, freshCoastSpeedStreak, withinGap)
+        freshHighBikeSpeedStreak = nextStreak(speedMps > highBike, freshHighBikeSpeedStreak, withinGap)
+        freshBikeCarriageSpeedStreak = nextStreak(speedMps >= bikeFloor, freshBikeCarriageSpeedStreak, withinGap)
+        lastAcceptedNonHwSpeedTimestampMs = timestampMs
+    }
+
+    private fun nextStreak(matched: Boolean, previous: Int, withinGap: Boolean): Int =
+        if (matched) (if (withinGap) previous + 1 else 1) else 0
 
     private fun hasActiveExternalBikeHardware(nowMs: Long): Boolean =
         nowMs >= 0L &&
