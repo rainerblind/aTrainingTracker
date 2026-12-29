@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_workout_card_rpe_feel">RPE e sensazione</string>
+    <string name="tuning_rpe_feel_desc">Valuta lo sforzo percepito (Borg CR10 1–10) e la sensazione soggettiva (1–5) per le schede di riepilogo e il carico di sessione RPE</string>
+    <string name="workout_rpe_title">Sforzo percepito (RPE 1–10)</string>
+    <string name="workout_feel_title">Sensazione</string>
+    <string name="srpe_load_badge">sRPE: %d</string>
+
+    <string name="rpe_anchor_1">1 — Molto leggero</string>
+    <string name="rpe_anchor_2">2 — Leggero</string>
+    <string name="rpe_anchor_3">3 — Moderato</string>
+    <string name="rpe_anchor_4">4 — Abbastanza duro</string>
+    <string name="rpe_anchor_5">5 — Duro</string>
+    <string name="rpe_anchor_6">6 — Duro a molto duro</string>
+    <string name="rpe_anchor_7">7 — Molto duro</string>
+    <string name="rpe_anchor_8">8 — Estremamente duro</string>
+    <string name="rpe_anchor_9">9 — Quasi massimale</string>
+    <string name="rpe_anchor_10">10 — Massimale</string>
+
+    <string name="feel_anchor_1">Pessimo</string>
+    <string name="feel_anchor_2">Pesante</string>
+    <string name="feel_anchor_3">Normale</string>
+    <string name="feel_anchor_4">Buono</string>
+    <string name="feel_anchor_5">Ottimo</string>
+</resources>

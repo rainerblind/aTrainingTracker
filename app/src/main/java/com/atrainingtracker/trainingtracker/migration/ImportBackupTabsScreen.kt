@@ -21,18 +21,19 @@ package com.atrainingtracker.trainingtracker.migration
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
-import android.util.Log
+import androidx.annotation.StringRes
 import androidx.preference.PreferenceManager
-import java.text.DateFormat
-import java.util.Date
+import java.util.Locale
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -41,30 +42,33 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialog
 import com.atrainingtracker.trainingtracker.ui.clusters.ClusterTuningContent
 import com.atrainingtracker.trainingtracker.ui.clusters.ClusterInfoDialog
@@ -72,25 +76,98 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import androidx.compose.material.icons.outlined.Info
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
-import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_PRIMARY_ROUTE_WIDTH_DP
+import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
+import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.*
 import android.widget.Toast
 import com.google.maps.android.PolyUtil
-import com.google.maps.android.compose.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal const val CLUSTER_NAMING_PREVIEW_MAP_TAG = "cluster_naming_preview_map"
+internal const val IMPORT_PROGRESS_CARD_TAG = "import_progress_card"
+internal const val IMPORT_PROGRESS_LABEL_TAG = "import_progress_label"
+internal const val IMPORT_LOADING_CARD_TAG = "import_loading_card"
+internal const val IMPORT_LOADING_LABEL_TAG = "import_loading_label"
+private const val CLUSTER_NAMING_PREVIEW_BOUNDS_PADDING_PX = 50
+private const val CLUSTER_NAMING_PREVIEW_STROKE_WIDTH_PX = 5f
+private val OVERLAY_LINE_BREAK_REGEX = Regex("[ \\t]*[\\r\\n\\u2028\\u2029]+[ \\t]*")
+
+/**
+ * Normalizes embedded line breaks into single spaces so transient import/loading overlay cards
+ * never expand vertically when workout titles or status messages contain CR/LF characters (`ATT-10638`).
+ */
+internal fun normalizeSingleLineOverlayText(raw: String): String =
+    raw.replace(OVERLAY_LINE_BREAK_REGEX, " ").trim()
+
 data class MappingData(val uri: Uri, val analysis: ImportEngine.AnalysisResult)
+
+/**
+ * Sealed UI state representing a pending destructive full-restore confirmation dialog (`REQ-UI-2790.1`).
+ */
+sealed interface PendingRestoreSource {
+    data class LocalFile(val uri: Uri) : PendingRestoreSource
+    data object AutomaticLocalBackup : PendingRestoreSource
+    data object Dropbox : PendingRestoreSource
+    data object GoogleDrive : PendingRestoreSource
+}
+
+/**
+ * Sealed UI state representing an informational cloud-connection status dialog (`REQ-UI-2790.1`, `REQ-MIG-036.13`).
+ */
+sealed interface CloudInfoDialog {
+    @get:StringRes val titleRes: Int
+    @get:StringRes val messageRes: Int
+
+    data object DropboxDisconnected : CloudInfoDialog {
+        override val titleRes: Int = R.string.Dropbox
+        override val messageRes: Int = R.string.dropbox_disconnected_status
+    }
+
+    data object GoogleDriveDisconnected : CloudInfoDialog {
+        override val titleRes: Int = R.string.google_drive
+        override val messageRes: Int = R.string.google_drive_disconnected_status
+    }
+
+    data object NoCloudConnected : CloudInfoDialog {
+        override val titleRes: Int = R.string.cloud_backup_no_provider_dialog_title
+        override val messageRes: Int = R.string.cloud_backup_no_provider_dialog_message
+    }
+}
+
+/**
+ * Sealed UI state representing a resolved import source awaiting pre-import tuning confirmation (`REQ-UI-2790.1`).
+ */
+sealed interface PendingImportSource {
+    val showStravaUploadOption: Boolean get() = true
+
+    data class DropboxBulk(val format: String) : PendingImportSource
+    data class LegacyFiles(val uris: List<Uri>, val format: String) : PendingImportSource
+    data class FitFiles(val uris: List<Uri>) : PendingImportSource
+    data class StravaArchive(val uri: Uri) : PendingImportSource {
+        override val showStravaUploadOption: Boolean = false
+    }
+    data class Directory(val uri: Uri, val format: String) : PendingImportSource
+}
 
 // Format-specific MIME type definitions (ATT-2622, ATT-2740 / REQ-UI-294)
 val FIT_MIME_TYPES = arrayOf("application/vnd.ant.fit", "application/fit", "application/octet-stream")
 val TCX_MIME_TYPES = arrayOf("application/vnd.garmin.tcx+xml", "application/xml", "text/xml", "application/octet-stream")
 val GPX_MIME_TYPES = arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream")
+
+/**
+ * Canonical tab indices for [ImportBackupTabsScreen] (`REQ-MIG-059`).
+ */
+object ImportBackupTabIndex {
+    const val EXPORT = 0
+    const val IMPORT = 1
+    const val AUTO_IMPORT = 2
+    const val BACKUP = 3
+    const val RESTORE = 4
+    const val TAB_COUNT = 5
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,47 +175,50 @@ fun ImportBackupTabsScreen(
     viewModel: BackupRestoreViewModel,
     onNavigateToWorkout: ((Long) -> Unit)? = { workoutId ->
         com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents.triggerNavigateToWorkout(workoutId)
-    }
+    },
+    onMenuClick: (() -> Unit)? = null,
+    onBackClick: (() -> Unit)? = null,
+    initialTab: Int = ImportBackupTabIndex.EXPORT
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val uiState by viewModel.uiState.collectAsState()
     val activeInteraction by viewModel.activeInteraction.collectAsState()
     val queueCount by viewModel.pendingInteractionsCount.collectAsState()
     
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(pageCount = { 3 })
+    val safeInitialTab = initialTab.coerceIn(0, ImportBackupTabIndex.TAB_COUNT - 1)
+    val pagerState = rememberPagerState(
+        initialPage = safeInitialTab,
+        pageCount = { ImportBackupTabIndex.TAB_COUNT }
+    )
     
     val tabs = listOf(
+        stringResource(R.string.tab_export),
         stringResource(R.string.tab_import),
+        stringResource(R.string.tab_auto_import),
         stringResource(R.string.tab_backup),
         stringResource(R.string.tab_restore)
     )
 
-    var showRestoreConfirm by remember { mutableStateOf(false) }
-    var showDropboxRestoreConfirm by remember { mutableStateOf(false) }
-    var showAutomaticBackupRestoreConfirm by remember { mutableStateOf(false) }
-    var showGoogleDriveRestoreConfirm by remember { mutableStateOf(false) }
-    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingRestoreSource by remember { mutableStateOf<PendingRestoreSource?>(null) }
+    var cloudInfoDialog by remember { mutableStateOf<CloudInfoDialog?>(null) }
     var showMappingDialog by remember { mutableStateOf<MappingData?>(null) }
-    
-    // ATT-315 / ATT-2623: Pre-import Tuning & Format Scoping state
-    var showTuningDialogForBulk by remember { mutableStateOf(false) }
-    var pendingDropboxFormat by remember { mutableStateOf("all") }
-    var pendingSingleLegacyUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingLegacyUris by remember { mutableStateOf<List<Uri>?>(null) }
-    var pendingFitUris by remember { mutableStateOf<List<Uri>?>(null) }
+    var showStravaExportGuide by remember { mutableStateOf(false) }
+
+    // ATT-315 / ATT-2623 / ATT-6040: Pre-import Tuning & SAF Pre-Picker Format state
+    var pendingImportSource by remember { mutableStateOf<PendingImportSource?>(null) }
     var pendingSingleLegacyFormat by remember { mutableStateOf("auto") }
-    var pendingDirectoryUri by remember { mutableStateOf<Uri?>(null) }
     var pendingDirectoryFormat by remember { mutableStateOf("fit") }
-    var showDropboxDisconnectedDialog by remember { mutableStateOf(false) }
-    var showGoogleDriveDisconnectedDialog by remember { mutableStateOf(false) }
-    var showNoCloudConnectedDialog by remember { mutableStateOf(false) }
     var resumeTrigger by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 resumeTrigger++
+                if (com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.hasInitializedInstance()) {
+                    viewModel.refreshClusteringPreferences()
+                }
             }
         }
         val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(context)
@@ -156,14 +236,24 @@ fun ImportBackupTabsScreen(
         }
     }
 
-    val isDropboxConnected = remember(uiState, resumeTrigger, showDropboxDisconnectedDialog, showNoCloudConnectedDialog) {
-        TrainingApplication.uploadToDropbox() && TrainingApplication.uploadBackupToDropbox() && TrainingApplication.readDropboxCredential() != null
+    val isDropboxConnected = remember(uiState, resumeTrigger, cloudInfoDialog) {
+        TrainingApplication.uploadToDropbox() && TrainingApplication.readDropboxCredential() != null
     }
-    val isGoogleDriveConnected = remember(uiState, resumeTrigger, showGoogleDriveDisconnectedDialog, showNoCloudConnectedDialog) {
-        TrainingApplication.uploadToGoogleDrive() && TrainingApplication.uploadBackupToGoogleDrive()
+    val isGoogleDriveConnected = remember(uiState, resumeTrigger, cloudInfoDialog) {
+        GoogleDriveAuthManager.isSupported && TrainingApplication.uploadToGoogleDrive()
     }
-    
+    val isDropboxBackupEnabled = remember(isDropboxConnected, uiState, resumeTrigger, cloudInfoDialog) {
+        isDropboxConnected && TrainingApplication.uploadBackupToDropbox()
+    }
+    val isGoogleDriveBackupEnabled = remember(isGoogleDriveConnected, uiState, resumeTrigger, cloudInfoDialog) {
+        isGoogleDriveConnected && TrainingApplication.uploadBackupToGoogleDrive()
+    }
+    val autoBackupTimestamp by viewModel.automaticBackupTimestamp.collectAsState()
     val isBusy = uiState is BackupRestoreViewModel.UiState.Loading || uiState is BackupRestoreViewModel.UiState.Progress
+
+    LaunchedEffect(pagerState.currentPage, isBusy, resumeTrigger) {
+        viewModel.refreshAutomaticBackupTimestamp(context)
+    }
 
     val createBackupChooserTitle = stringResource(R.string.create_backup)
 
@@ -179,7 +269,7 @@ fun ImportBackupTabsScreen(
             } catch (e: Exception) {
                 // Ignore if provider doesn't support persistable permission
             }
-            pendingDirectoryUri = uri
+            pendingImportSource = PendingImportSource.Directory(uri, pendingDirectoryFormat)
         }
     }
 
@@ -187,8 +277,7 @@ fun ImportBackupTabsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri?.let {
-            restoreUri = it
-            showRestoreConfirm = true
+            pendingRestoreSource = PendingRestoreSource.LocalFile(it)
         }
     }
 
@@ -204,19 +293,24 @@ fun ImportBackupTabsScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val validUris = uris.filter { uri ->
-                val fileName = ImportFileValidator.resolveDisplayName(context, uri)
-                ImportFileValidator.isMatchingFormat(fileName, pendingSingleLegacyFormat)
-            }
-            if (validUris.size < uris.size) {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.invalid_workout_file_format, pendingSingleLegacyFormat.uppercase()),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            if (validUris.isNotEmpty()) {
-                pendingLegacyUris = validUris
+            val targetFormat = pendingSingleLegacyFormat
+            scope.launch {
+                val validUris = withContext(Dispatchers.IO) {
+                    uris.filter { uri ->
+                        val fileName = ImportFileValidator.resolveDisplayName(context, uri)
+                        ImportFileValidator.isMatchingFormat(fileName, targetFormat)
+                    }
+                }
+                if (validUris.size < uris.size) {
+                    Toast.makeText(
+                        context,
+                        appContext.getString(R.string.invalid_workout_file_format, targetFormat.uppercase(Locale.ROOT)),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                if (validUris.isNotEmpty()) {
+                    pendingImportSource = PendingImportSource.LegacyFiles(validUris, targetFormat)
+                }
             }
         }
     }
@@ -225,19 +319,45 @@ fun ImportBackupTabsScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val validUris = uris.filter { uri ->
-                val fileName = ImportFileValidator.resolveDisplayName(context, uri)
-                ImportFileValidator.isMatchingFormat(fileName, "fit")
+            scope.launch {
+                val validUris = withContext(Dispatchers.IO) {
+                    uris.filter { uri ->
+                        val fileName = ImportFileValidator.resolveDisplayName(context, uri)
+                        ImportFileValidator.isMatchingFormat(fileName, "fit")
+                    }
+                }
+                if (validUris.size < uris.size) {
+                    Toast.makeText(
+                        context,
+                        appContext.getString(R.string.invalid_workout_file_format, "FIT"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                if (validUris.isNotEmpty()) {
+                    pendingImportSource = PendingImportSource.FitFiles(validUris)
+                }
             }
-            if (validUris.size < uris.size) {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.invalid_workout_file_format, "FIT"),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            if (validUris.isNotEmpty()) {
-                pendingFitUris = validUris
+        }
+    }
+
+    val pickStravaArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val isValidZip = withContext(Dispatchers.IO) {
+                    val fileName = ImportFileValidator.resolveDisplayName(context, uri)
+                    ImportFileValidator.isMatchingFormat(fileName, "zip")
+                }
+                if (isValidZip) {
+                    pendingImportSource = PendingImportSource.StravaArchive(uri)
+                } else {
+                    Toast.makeText(
+                        context,
+                        appContext.getString(R.string.invalid_workout_file_format, "ZIP"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -261,27 +381,61 @@ fun ImportBackupTabsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(start = 4.dp, end = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = stringResource(R.string.import_backup),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (onBackClick != null) {
+                                    IconButton(onClick = onBackClick) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = stringResource(R.string.back),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                } else if (onMenuClick != null) {
+                                    IconButton(onClick = onMenuClick) {
+                                        Icon(
+                                            imageVector = Icons.Default.Menu,
+                                            contentDescription = stringResource(R.string.navigation_drawer_open),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(R.string.import_backup),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 4.dp)
+                                )
+                            }
                         }
                     }
                     
                     PrimaryScrollableTabRow(
                         selectedTabIndex = pagerState.currentPage,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        edgePadding = 16.dp,
                         divider = {}
                     ) {
                         tabs.forEachIndexed { index, title ->
                             Tab(
                                 selected = pagerState.currentPage == index,
                                 onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                                text = { Text(text = title) }
+                                text = {
+                                    Text(
+                                        text = title,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -301,7 +455,10 @@ fun ImportBackupTabsScreen(
                 verticalAlignment = Alignment.Top
             ) { pageIndex ->
                 when (pageIndex) {
-                    0 -> ImportTabContent(
+                    ImportBackupTabIndex.EXPORT -> ExportTabContent(
+                        resumeTrigger = resumeTrigger
+                    )
+                    ImportBackupTabIndex.IMPORT -> ImportTabContent(
                         isBusy = isBusy,
                         isDropboxConnected = isDropboxConnected,
                         onLocalImportClick = { format ->
@@ -327,18 +484,29 @@ fun ImportBackupTabsScreen(
                         },
                         onDropboxScanClick = { format ->
                             if (isDropboxConnected) {
-                                pendingDropboxFormat = format
-                                showTuningDialogForBulk = true
+                                pendingImportSource = PendingImportSource.DropboxBulk(format)
                             } else {
-                                showDropboxDisconnectedDialog = true
+                                cloudInfoDialog = CloudInfoDialog.DropboxDisconnected
                             }
+                        },
+                        onStravaArchiveClick = {
+                            pickStravaArchiveLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                        },
+                        onStravaArchiveGuideClick = {
+                            showStravaExportGuide = true
                         }
                     )
-                    1 -> BackupTabContent(
+                    ImportBackupTabIndex.AUTO_IMPORT -> AutoImportTabContent(
                         viewModel = viewModel,
                         isBusy = isBusy,
                         isDropboxConnected = isDropboxConnected,
-                        isGoogleDriveConnected = isGoogleDriveConnected,
+                        isGoogleDriveConnected = isGoogleDriveConnected
+                    )
+                    ImportBackupTabIndex.BACKUP -> BackupTabContent(
+                        viewModel = viewModel,
+                        isBusy = isBusy,
+                        isDropboxConnected = isDropboxBackupEnabled,
+                        isGoogleDriveConnected = isGoogleDriveBackupEnabled,
                         onCreateBackupClick = {
                             viewModel.createBackup(context) { uri ->
                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -350,37 +518,36 @@ fun ImportBackupTabsScreen(
                             }
                         },
                         onUploadToCloudClick = {
-                            if (isDropboxConnected || isGoogleDriveConnected) {
+                            if (isDropboxBackupEnabled || isGoogleDriveBackupEnabled) {
                                 viewModel.uploadToCloud(context)
                             } else {
-                                showNoCloudConnectedDialog = true
+                                cloudInfoDialog = CloudInfoDialog.NoCloudConnected
                             }
                         }
                     )
-                    2 -> {
-                        val autoBackupTimestamp = remember(pagerState.currentPage, isBusy) {
-                            viewModel.getAutomaticBackupTimestamp(context)
-                        }
+                    ImportBackupTabIndex.RESTORE -> {
                         RestoreTabContent(
                             isBusy = isBusy,
                             isDropboxConnected = isDropboxConnected,
                             isGoogleDriveConnected = isGoogleDriveConnected,
                             automaticBackupTimestamp = autoBackupTimestamp,
                             onIncrementalImportClick = { pickImportLauncher.launch(arrayOf("*/*")) },
-                            onAutomaticBackupRestoreClick = { showAutomaticBackupRestoreConfirm = true },
+                            onAutomaticBackupRestoreClick = {
+                                pendingRestoreSource = PendingRestoreSource.AutomaticLocalBackup
+                            },
                             onLocalRestoreClick = { pickFullRestoreLauncher.launch(arrayOf("*/*")) },
                             onDropboxRestoreClick = {
                                 if (isDropboxConnected) {
-                                    showDropboxRestoreConfirm = true
+                                    pendingRestoreSource = PendingRestoreSource.Dropbox
                                 } else {
-                                    showDropboxDisconnectedDialog = true
+                                    cloudInfoDialog = CloudInfoDialog.DropboxDisconnected
                                 }
                             },
                             onGoogleDriveRestoreClick = {
                                 if (isGoogleDriveConnected) {
-                                    showGoogleDriveRestoreConfirm = true
+                                    pendingRestoreSource = PendingRestoreSource.GoogleDrive
                                 } else {
-                                    showGoogleDriveDisconnectedDialog = true
+                                    cloudInfoDialog = CloudInfoDialog.GoogleDriveDisconnected
                                 }
                             }
                         )
@@ -390,150 +557,47 @@ fun ImportBackupTabsScreen(
         }
     }
 
-    // Dialogs remain unchanged
-    if (showRestoreConfirm) {
+    // Sealed Restore Confirmation Dialog (REQ-UI-2790.1)
+    pendingRestoreSource?.let { source ->
         AlertDialog(
-            onDismissRequest = { showRestoreConfirm = false },
+            onDismissRequest = { pendingRestoreSource = null },
             containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.restore_warning_title)) },
             text = { Text(stringResource(R.string.restore_warning_message)) },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
-                        showRestoreConfirm = false
-                        restoreUri?.let { viewModel.performFullRestore(context, it) }
+                        pendingRestoreSource = null
+                        when (source) {
+                            is PendingRestoreSource.LocalFile -> viewModel.performFullRestore(context, source.uri)
+                            PendingRestoreSource.AutomaticLocalBackup -> viewModel.restoreFromLocalBackup(context)
+                            PendingRestoreSource.Dropbox -> viewModel.restoreFromDropbox(context)
+                            PendingRestoreSource.GoogleDrive -> viewModel.restoreFromGoogleDrive(context)
+                        }
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.restore_backup))
-                }
+                    text = stringResource(R.string.restore_backup),
+                    maxLines = 2
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showRestoreConfirm = false }) {
+                TextButton(onClick = { pendingRestoreSource = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
         )
     }
 
-    if (showAutomaticBackupRestoreConfirm) {
+    // Sealed Cloud Connection Informational Dialog (REQ-UI-2790.1, REQ-MIG-036.13)
+    cloudInfoDialog?.let { info ->
         AlertDialog(
-            onDismissRequest = { showAutomaticBackupRestoreConfirm = false },
+            onDismissRequest = { cloudInfoDialog = null },
             containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.restore_warning_title)) },
-            text = { Text(stringResource(R.string.restore_warning_message)) },
+            title = { Text(stringResource(info.titleRes)) },
+            text = { Text(stringResource(info.messageRes)) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        showAutomaticBackupRestoreConfirm = false
-                        viewModel.restoreFromLocalBackup(context)
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.restore_backup))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAutomaticBackupRestoreConfirm = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
-
-    if (showDropboxRestoreConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDropboxRestoreConfirm = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.restore_warning_title)) },
-            text = { Text(stringResource(R.string.restore_warning_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDropboxRestoreConfirm = false
-                        viewModel.restoreFromDropbox(context)
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.restore_backup))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDropboxRestoreConfirm = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
-
-    if (showGoogleDriveRestoreConfirm) {
-        AlertDialog(
-            onDismissRequest = { showGoogleDriveRestoreConfirm = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.restore_warning_title)) },
-            text = { Text(stringResource(R.string.restore_warning_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showGoogleDriveRestoreConfirm = false
-                        viewModel.restoreFromGoogleDrive(context)
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.restore_backup))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGoogleDriveRestoreConfirm = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
-
-    if (showDropboxDisconnectedDialog) {
-        AlertDialog(
-            onDismissRequest = { showDropboxDisconnectedDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.Dropbox)) },
-            text = { Text(stringResource(R.string.dropbox_disconnected_status)) },
-            confirmButton = {
-                TextButton(onClick = { showDropboxDisconnectedDialog = false }) {
-                    Text(stringResource(R.string.OK))
-                }
-            }
-        )
-    }
-
-    if (showGoogleDriveDisconnectedDialog) {
-        AlertDialog(
-            onDismissRequest = { showGoogleDriveDisconnectedDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.google_drive)) },
-            text = { Text(stringResource(R.string.google_drive_disconnected_status)) },
-            confirmButton = {
-                TextButton(onClick = { showGoogleDriveDisconnectedDialog = false }) {
-                    Text(stringResource(R.string.OK))
-                }
-            }
-        )
-    }
-
-    if (showNoCloudConnectedDialog) {
-        AlertDialog(
-            onDismissRequest = { showNoCloudConnectedDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.cloud_backup_no_provider_dialog_title)) },
-            text = { Text(stringResource(R.string.cloud_backup_no_provider_dialog_message)) },
-            confirmButton = {
-                TextButton(onClick = { showNoCloudConnectedDialog = false }) {
+                TextButton(onClick = { cloudInfoDialog = null }) {
                     Text(stringResource(R.string.OK))
                 }
             }
@@ -554,74 +618,47 @@ fun ImportBackupTabsScreen(
         )
     }
 
-    // ATT-316: Foreground Interaction Overlay
+    // ATT-316 / ATT-5560: Foreground Interaction Overlay
     activeInteraction?.let { interaction ->
         ClusterNamingDialog(
             state = interaction,
             queueCount = queueCount,
-            onConfirm = { clusterId, name -> viewModel.provideClusterDecision(clusterId, name) },
-            onDismiss = { viewModel.provideClusterDecision(null, null) }
+            onConfirm = { decision -> viewModel.provideClusterDecision(decision) },
+            onDismiss = { customWorkoutName -> viewModel.provideClusterDecision(null, null, customWorkoutName) }
         )
     }
 
-    // ATT-315 / ATT-793 / ATT-2623: Pre-import Tuning Bottom Sheets
-    if (showTuningDialogForBulk) {
+    // ATT-315 / ATT-793 / ATT-2623 / ATT-6040: Unified Pre-import Tuning Bottom Sheet (REQ-UI-2790.1)
+    pendingImportSource?.let { source ->
         PreImportTuningBottomSheet(
             viewModel = viewModel,
+            showStravaUploadOption = source.showStravaUploadOption,
             onConfirm = {
-                showTuningDialogForBulk = false
-                viewModel.bulkRecoverLegacyData(context, pendingDropboxFormat)
-            },
-            onDismiss = { showTuningDialogForBulk = false }
-        )
-    }
-
-    pendingSingleLegacyUri?.let { uri ->
-        PreImportTuningBottomSheet(
-            viewModel = viewModel,
-            onConfirm = {
-                viewModel.importLegacyFile(context, uri, pendingSingleLegacyFormat)
-                pendingSingleLegacyUri = null
-            },
-            onDismiss = { pendingSingleLegacyUri = null }
-        )
-    }
-
-    pendingLegacyUris?.let { uris ->
-        PreImportTuningBottomSheet(
-            viewModel = viewModel,
-            onConfirm = {
-                if (uris.size == 1) {
-                    val uri = uris.first()
-                    viewModel.importLegacyFile(context, uri, pendingSingleLegacyFormat)
-                } else {
-                    viewModel.importWorkoutFiles(context, uris, pendingSingleLegacyFormat)
+                pendingImportSource = null
+                when (source) {
+                    is PendingImportSource.DropboxBulk -> viewModel.bulkRecoverLegacyData(context, source.format)
+                    is PendingImportSource.LegacyFiles -> {
+                        if (source.uris.size == 1) {
+                            viewModel.importLegacyFile(context, source.uris.first(), source.format)
+                        } else {
+                            viewModel.importWorkoutFiles(context, source.uris, source.format)
+                        }
+                    }
+                    is PendingImportSource.FitFiles -> viewModel.importFitFiles(context, source.uris)
+                    is PendingImportSource.StravaArchive -> viewModel.importStravaArchive(context, source.uri)
+                    is PendingImportSource.Directory -> viewModel.importWorkoutDirectory(context, source.uri, source.format)
                 }
-                pendingLegacyUris = null
             },
-            onDismiss = { pendingLegacyUris = null }
+            onDismiss = { pendingImportSource = null }
         )
     }
 
-    pendingFitUris?.let { uris ->
-        PreImportTuningBottomSheet(
-            viewModel = viewModel,
-            onConfirm = {
-                viewModel.importFitFiles(context, uris)
-                pendingFitUris = null
+    if (showStravaExportGuide) {
+        StravaBulkExportGuideBottomSheet(
+            onOpenBrowser = {
+                StravaBulkExportBrowserLauncher.openStravaAccountSettingsInBrowser(context)
             },
-            onDismiss = { pendingFitUris = null }
-        )
-    }
-
-    pendingDirectoryUri?.let { uri ->
-        PreImportTuningBottomSheet(
-            viewModel = viewModel,
-            onConfirm = {
-                viewModel.importWorkoutDirectory(context, uri, pendingDirectoryFormat)
-                pendingDirectoryUri = null
-            },
-            onDismiss = { pendingDirectoryUri = null }
+            onDismiss = { showStravaExportGuide = false }
         )
     }
 }
@@ -630,6 +667,7 @@ fun ImportBackupTabsScreen(
 @Composable
 fun PreImportTuningBottomSheet(
     viewModel: BackupRestoreViewModel,
+    showStravaUploadOption: Boolean = true,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -691,11 +729,18 @@ fun PreImportTuningBottomSheet(
                 viewModel.useAltitudePosForClustering = it
                 viewModel.saveClusteringTolerances()
             },
+            clusterScoreThreshold = viewModel.clusterScoreThreshold,
+            onClusterScoreThresholdChange = { viewModel.clusterScoreThreshold = it },
+            askOnNewClusterDuringImport = viewModel.askOnNewClusterDuringImport,
+            onAskOnNewClusterDuringImportChange = {
+                viewModel.askOnNewClusterDuringImport = it
+                viewModel.saveClusteringTolerances()
+            },
             onValueChangeFinished = { viewModel.saveClusteringTolerances() },
             isDialog = false
         )
 
-        if (TrainingApplication.uploadToStrava()) {
+        if (showStravaUploadOption && TrainingApplication.uploadToStrava()) {
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 4.dp),
                 color = MaterialTheme.colorScheme.outlineVariant
@@ -738,11 +783,13 @@ fun PreImportTuningBottomSheet(
 @Composable
 fun PreImportTuningDialog(
     viewModel: BackupRestoreViewModel,
+    showStravaUploadOption: Boolean = true,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
     PreImportTuningBottomSheet(
         viewModel = viewModel,
+        showStravaUploadOption = showStravaUploadOption,
         onConfirm = onConfirm,
         onDismiss = onDismiss
     )
@@ -753,16 +800,28 @@ fun PreImportTuningDialog(
 fun ClusterNamingDialog(
     state: BackupRestoreViewModel.ClusterInteraction,
     queueCount: Int,
-    onConfirm: (Long?, String?) -> Unit,
-    onDismiss: () -> Unit
+    onConfirm: (LegacyImportEngine.ClusterDecision) -> Unit,
+    onDismiss: (String?) -> Unit
 ) {
     val localContext = LocalContext.current
     
     // ATT-316 Refinement: Key the internal state to the 'state' (the interaction object)
     // to ensure the dialog resets when moving to the next item in the queue.
-    var name by remember(state) { mutableStateOf("") }
+    var workoutNameInput by remember(state) { mutableStateOf(state.workoutName ?: "") }
+    var name by remember(state) { mutableStateOf(WorkoutClusterEngine.stripHitCount(state.workoutName ?: "")) }
     var selectedCluster by remember(state) { mutableStateOf<WorkoutCluster?>(null) }
     var showSelectionDialog by remember(state) { mutableStateOf(false) }
+
+    // ATT-5818 / Rule 77 / REQ-UI-462.4: Read-only OutlinedTextField consumes taps before bubbling to outer Modifier.clickable.
+    // Use MutableInteractionSource to trigger selection sheet on PressInteraction.Release.
+    val routePickerInteractionSource = remember(state) { MutableInteractionSource() }
+    LaunchedEffect(routePickerInteractionSource) {
+        routePickerInteractionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Release) {
+                showSelectionDialog = true
+            }
+        }
+    }
 
     val clusterRepo = remember { WorkoutClusterRepository.getInstance(localContext) }
     val existingClusters by clusterRepo.allClusters.collectAsState()
@@ -773,405 +832,348 @@ fun ClusterNamingDialog(
         clusterRepo.refreshClusters()
     }
 
-    val decodedPoints = remember(state.polyline) { PolyUtil.decode(state.polyline) }
-    val bounds = remember(decodedPoints, state.start, state.end, state.apex) {
-        val b = LatLngBounds.builder()
-        var hasPoints = false
-        decodedPoints.forEach {
-            b.include(it)
-            hasPoints = true
-        }
-        state.start?.let { b.include(it); hasPoints = true }
-        state.end?.let { b.include(it); hasPoints = true }
-        state.apex?.let { b.include(it); hasPoints = true }
-        if (!hasPoints) null else {
-            try {
-                b.build()
-            } catch (e: Exception) {
-                null
-            }
+    val decodedPoints = remember(state.polyline) {
+        if (state.polyline.isNotEmpty()) {
+            runCatching { PolyUtil.decode(state.polyline) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
         }
     }
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(bounds?.center ?: LatLng(0.0, 0.0), 12f)
+    val trackColor = MaterialTheme.colorScheme.primary
+    val previewPolylines = remember(decodedPoints, trackColor) {
+        if (decodedPoints.isNotEmpty()) {
+            listOf(
+                PreviewPolyline(
+                    points = decodedPoints,
+                    color = trackColor,
+                    widthPx = CLUSTER_NAMING_PREVIEW_STROKE_WIDTH_PX,
+                    roundCaps = true,
+                    widthDp = PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                    cased = true
+                )
+            )
+        } else {
+            emptyList()
+        }
     }
-    var isMapLoaded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state, bounds, isMapLoaded) {
-        if (isMapLoaded && bounds != null) {
-            try {
-                cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, 50))
-            } catch (e: Exception) {
-                Log.w("ImportBackupTabsScreen", "CameraUpdateFactory animation failed, falling back to static bounds center: ${e.message}")
-                cameraPositionState.position = CameraPosition.fromLatLngZoom(bounds.center, 12f)
-            }
+    val sportTypesById by produceState<Map<Long, SimpleSportTypeInfo>>(initialValue = emptyMap(), localContext) {
+        value = withContext(Dispatchers.IO) {
+            SportTypesRepository.getInstance(localContext).getSportTypes(null).associateBy { it.id }
+        }
+    }
+    val sportName by produceState(initialValue = "", state.bSportType, localContext) {
+        value = withContext(Dispatchers.IO) {
+            val sportId = SportTypesRepository.getSportTypeId(state.bSportType)
+            SportTypesRepository.getInstance(localContext).getUIName(sportId)
         }
     }
 
     if (showSelectionDialog) {
-        val clusterEngine = remember { WorkoutClusterEngine.getInstance(localContext) }
-        val candidatesWithScores = remember(existingClusters, state) {
-            clusterEngine.scoreClusters(
-                existingClusters,
-                state.start,
-                state.end,
-                state.apex,
-                state.distance,
-                workoutName = state.workoutName,
-                candidateSportTypes = if (state.candidateSportTypes.isNotEmpty()) state.candidateSportTypes else if (state.bSportType != BSportType.UNKNOWN) setOf(state.bSportType) else emptySet(),
-                minAltPos = state.minAltPos,
-                maxAltPos = state.maxAltPos
-            )
-        }
-
-        WorkoutClusterSelectionDialog(
-            title = stringResource(R.string.cluster_naming__select_existing_route),
-            candidates = candidatesWithScores,
-            onSelect = { 
-                selectedCluster = it
-                showSelectionDialog = false
-            },
+        ClusterSelectionOverlay(
+            existingClusters = existingClusters,
+            state = state,
+            sportTypesById = sportTypesById,
+            onSelect = { selectedCluster = it; showSelectionDialog = false },
             onDismiss = { showSelectionDialog = false },
-            sportNameResolver = { SportTypeDatabaseManager.getInstance(localContext).getUIName(it) },
-            bSportTypeResolver = { SportTypeDatabaseManager.getInstance(localContext).getBSportType(it) }
+            onCreateNew = { selectedCluster = null; showSelectionDialog = false }
         )
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        title = { 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.cluster_naming__title))
-                if (queueCount > 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                    Badge { Text("$queueCount") }
+    AppModalBottomSheet(
+        onDismissRequest = { onDismiss(workoutNameInput.trim().takeIf { it.isNotEmpty() }) },
+        title = stringResource(R.string.cluster_naming__title),
+        headerActions = if (queueCount > 1) {
+            {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ) {
+                    Text(
+                        text = stringResource(R.string.cluster_naming__task_count, 1, queueCount),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
                 }
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.cluster_naming__found_recurring, state.date))
+        } else null,
+        scrollable = true
+    ) {
+        Text(stringResource(R.string.cluster_naming__found_recurring, state.date))
 
-                // --- ATT-304: Show sport type & distance ---
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val distanceFormatter = remember { DistanceFormatter() }
-                    MetricItem(
-                        iconRes = R.drawable.ic_distance,
-                        value = distanceFormatter.format_with_units(state.distance),
-                        isPrimary = true
-                    )
-                    
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(
-                            painter = painterResource(id = state.bSportType.iconResId),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            tint = Color.Unspecified
-                        )
-                        val sportName = remember(state.bSportType) {
-                            val sportId = SportTypeDatabaseManager.getSportTypeId(state.bSportType)
-                            SportTypeDatabaseManager.getInstance(localContext).getUIName(sportId)
-                        }
-                        Text(
-                            text = sportName,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
+        // --- ATT-304: Show sport type & distance ---
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val distanceFormatter = remember { DistanceFormatter() }
+            MetricItem(
+                iconRes = R.drawable.ic_distance,
+                value = distanceFormatter.format_with_units(state.distance),
+                isPrimary = true
+            )
+            
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(
+                    painter = painterResource(id = state.bSportType.iconResId),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = Color.Unspecified
+                )
+                Text(
+                    text = sportName,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        
+        PathPreviewMap(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .testTag(CLUSTER_NAMING_PREVIEW_MAP_TAG),
+            start = state.start,
+            end = state.end,
+            apex = state.apex,
+            startTitle = stringResource(R.string.marker_start),
+            endTitle = stringResource(R.string.marker_end),
+            apexTitle = stringResource(R.string.marker_max_distance),
+            additionalPaths = previewPolylines,
+            boundsPaddingPx = CLUSTER_NAMING_PREVIEW_BOUNDS_PADDING_PX,
+            bSportType = state.bSportType
+        )
 
-                    if (queueCount > 1) {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) {
-                            Text(
-                                text = stringResource(R.string.cluster_naming__task_count, 1, queueCount),
-                                modifier = Modifier.padding(horizontal = 4.dp)
+        // ATT-5560: Workout Name Display & Inline Editing
+        OutlinedTextField(
+            value = workoutNameInput,
+            onValueChange = { workoutNameInput = it },
+            label = { Text(stringResource(R.string.cluster_naming__workout_name_label)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        // --- ATT-305: Same dropdown (using button + dialog pattern) ---
+        Text(stringResource(R.string.cluster_naming__assignment_label), style = MaterialTheme.typography.labelLarge)
+        
+        OutlinedTextField(
+            value = selectedCluster?.name ?: stringResource(R.string.cluster_naming__create_new),
+            onValueChange = {},
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth(),
+            interactionSource = routePickerInteractionSource,
+            label = { Text(stringResource(R.string.cluster_naming__selected_route_label)) },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectedCluster != null) {
+                        IconButton(onClick = { selectedCluster = null }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = stringResource(R.string.clear)
                             )
                         }
                     }
-                }
-                
-                val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                val mapProperties = remember(isDark, localContext) {
-                    DarkMapStyle.resolveMapProperties(isDark, localContext)
-                }
-                
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(8.dp)).background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
-                    GoogleMap(
-                        modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
-                        cameraPositionState = cameraPositionState,
-                        properties = mapProperties,
-                        onMapLoaded = { isMapLoaded = true },
-                        uiSettings = MapUiSettings(zoomControlsEnabled = false, myLocationButtonEnabled = false)
-                    ) {
-                        Polyline(
-                            points = decodedPoints,
-                            color = MaterialTheme.colorScheme.primary,
-                            width = 5f,
-                            jointType = JointType.ROUND,
-                            startCap = RoundCap(),
-                            endCap = RoundCap()
-                        )
-                        Marker(
-                            state = remember(state.start) { MarkerState(position = state.start) }, 
-                            title = stringResource(R.string.marker_start),
-                            icon = remember { createSensorMarker(localContext, R.drawable.control_start, TTColor.StartPoint) }
-                        )
-                        Marker(
-                            state = remember(state.end) { MarkerState(position = state.end) }, 
-                            title = stringResource(R.string.marker_end),
-                            icon = remember { createSensorMarker(localContext, R.drawable.control_stop, TTColor.EndPoint) }
-                        )
-                        Marker(
-                            state = remember(state.apex) { MarkerState(position = state.apex) }, 
-                            title = stringResource(R.string.marker_max_distance),
-                            icon = remember { createSensorMarker(localContext, R.drawable.ic_distance, TTColor.ApexPoint) }
-                        )
+                    IconButton(onClick = { showSelectionDialog = true }) {
+                        Icon(painter = painterResource(id = R.drawable.my_locations), contentDescription = stringResource(R.string.select_route))
                     }
                 }
+            }
+        )
 
-                // --- ATT-305: Same dropdown (using button + dialog pattern) ---
-                Text(stringResource(R.string.cluster_naming__assignment_label), style = MaterialTheme.typography.labelLarge)
-                
-                OutlinedTextField(
-                    value = selectedCluster?.name ?: stringResource(R.string.cluster_naming__create_new),
-                    onValueChange = {},
-                    readOnly = true,
-                    modifier = Modifier.fillMaxWidth().clickable { showSelectionDialog = true },
-                    label = { Text(stringResource(R.string.cluster_naming__selected_route_label)) },
-                    trailingIcon = {
-                        IconButton(onClick = { showSelectionDialog = true }) {
-                            Icon(painter = painterResource(id = R.drawable.my_locations), contentDescription = stringResource(R.string.select_route))
-                        }
-                    }
-                )
+        if (selectedCluster == null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(stringResource(R.string.cluster_naming__new_name_prompt), style = MaterialTheme.typography.labelLarge)
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.cluster_naming__new_route_name_label)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
 
-                if (selectedCluster == null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(stringResource(R.string.cluster_naming__new_name_prompt), style = MaterialTheme.typography.labelLarge)
-                    TextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.cluster_naming__new_route_name_label)) },
-                        modifier = Modifier.fillMaxWidth()
+        // ATT-5560 / Rule 73: Vertically stacked full-width action buttons
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(
+            onClick = { 
+                val customWorkoutName = workoutNameInput.trim().takeIf { it.isNotEmpty() }
+                if (selectedCluster != null) {
+                    onConfirm(
+                        LegacyImportEngine.ClusterDecision(
+                            clusterId = selectedCluster!!.id,
+                            newClusterName = null,
+                            customWorkoutName = customWorkoutName
+                        )
+                    )
+                } else {
+                    onConfirm(
+                        LegacyImportEngine.ClusterDecision(
+                            clusterId = null,
+                            newClusterName = name.trim().takeIf { it.isNotEmpty() },
+                            customWorkoutName = customWorkoutName
+                        )
                     )
                 }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { 
-                if (selectedCluster != null) {
-                    onConfirm(selectedCluster!!.id, null)
-                } else {
-                    onConfirm(null, name.takeIf { it.isNotBlank() })
-                }
-            }) {
-                Text(stringResource(R.string.OK))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cluster_naming__leave_unclustered))
-            }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.save))
         }
-    )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                onDismiss(workoutNameInput.trim().takeIf { it.isNotEmpty() })
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.cluster_naming__leave_unclustered))
+        }
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ImportMappingDialog(
-    analysis: ImportEngine.AnalysisResult,
-    onConfirm: (Map<Long, Long>, Map<Long, Long>) -> Unit,
-    onDismiss: () -> Unit
+private fun ClusterSelectionOverlay(
+    existingClusters: List<WorkoutCluster>,
+    state: BackupRestoreViewModel.ClusterInteraction,
+    sportTypesById: Map<Long, SimpleSportTypeInfo>,
+    onSelect: (WorkoutCluster) -> Unit,
+    onDismiss: () -> Unit,
+    onCreateNew: () -> Unit
 ) {
-    val context = LocalContext.current
-    val localSportTypes = remember { SportTypeDatabaseManager.getInstance(context).getSportTypes(null) }
-    val localEquipment = remember { com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.getInstance(context).equipmentItems }
-
-    val sportMapping = remember {
-        mutableStateMapOf<Long, Long>().apply {
-            analysis.sportTypes.forEach { source ->
-                val exactMatch = localSportTypes.find { it.name.equals(source.name, ignoreCase = true) }
-                this[source.id] = exactMatch?.id ?: SportTypeDatabaseManager.getSportTypeId(source.bSportType)
-            }
+    val localContext = LocalContext.current
+    val clusterEngine = remember(localContext) { WorkoutClusterEngine.getInstance(localContext) }
+    val candidatesWithScores by produceState<List<Pair<WorkoutCluster, Double>>>(emptyList(), existingClusters, state) {
+        val sports = state.candidateSportTypes.ifEmpty {
+            if (state.bSportType != BSportType.UNKNOWN) setOf(state.bSportType) else emptySet()
+        }
+        value = withContext(Dispatchers.Default) {
+            clusterEngine.scoreClusters(
+                existingClusters, state.start, state.end, state.apex, state.distance,
+                workoutName = state.workoutName, candidateSportTypes = sports,
+                minAltPos = state.minAltPos, maxAltPos = state.maxAltPos
+            )
         }
     }
-
-    val equipMapping = remember {
-        mutableStateMapOf<Long, Long>().apply {
-            analysis.equipment.forEach { source ->
-                val exactMatch = localEquipment.find { it.name.equals(source.name, ignoreCase = true) }
-                this[source.id] = exactMatch?.id ?: -1L
-            }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        title = { Text(stringResource(R.string.import_map_data_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                if (analysis.sportTypes.isNotEmpty()) {
-                    Text(stringResource(R.string.sport_types), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    analysis.sportTypes.forEach { source ->
-                        Column {
-                            Text("${source.name} (${source.bSportType})", style = MaterialTheme.typography.labelMedium)
-                            var expanded by remember { mutableStateOf(false) }
-                            val currentTarget = localSportTypes.find { it.id == sportMapping[source.id] }
-                            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                                TextField(
-                                    value = currentTarget?.name ?: stringResource(R.string.unknown),
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                                    modifier = Modifier.menuAnchor().fillMaxWidth(),
-                                    colors = ExposedDropdownMenuDefaults.textFieldColors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    )
-                                )
-                                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                    localSportTypes.forEach { local ->
-                                        DropdownMenuItem(text = { Text(local.name) }, onClick = {
-                                            sportMapping[source.id] = local.id
-                                            expanded = false
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (analysis.equipment.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(stringResource(R.string.equipment), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    analysis.equipment.forEach { source ->
-                        Column {
-                            Text("${source.name} (${source.bSportType})", style = MaterialTheme.typography.labelMedium)
-                            var expanded by remember { mutableStateOf(false) }
-                            val currentTarget = localEquipment.find { it.id == equipMapping[source.id] }
-                            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                                TextField(
-                                    value = currentTarget?.name ?: stringResource(R.string.none),
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                                    modifier = Modifier.menuAnchor().fillMaxWidth(),
-                                    colors = ExposedDropdownMenuDefaults.textFieldColors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    )
-                                )
-                                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.none)) }, onClick = {
-                                        equipMapping[source.id] = -1L
-                                        expanded = false
-                                    })
-                                    localEquipment.forEach { local ->
-                                        DropdownMenuItem(text = { Text(local.name) }, onClick = {
-                                            equipMapping[source.id] = local.id
-                                            expanded = false
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(sportMapping.toMap(), equipMapping.toMap()) }) {
-                Text(stringResource(R.string.OK))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
+    val unknownSportLabel = stringResource(R.string.unknown)
+    WorkoutClusterSelectionDialog(
+        title = stringResource(R.string.cluster_naming__select_existing_route),
+        candidates = candidatesWithScores, onSelect = onSelect, onDismiss = onDismiss,
+        sportNameResolver = { sportTypesById[it]?.name ?: unknownSportLabel },
+        bSportTypeResolver = { sportTypesById[it]?.bSportType ?: BSportType.UNKNOWN },
+        onCreateNew = onCreateNew
     )
 }
 
 @Composable
-private fun StateOverlaySection(
+internal fun StateOverlaySection(
     uiState: BackupRestoreViewModel.UiState,
     onClearState: () -> Unit,
     onNavigateToWorkout: ((Long) -> Unit)? = null
 ) {
+    val bodyStyle = MaterialTheme.typography.bodyMedium
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         when (val state = uiState) {
-            is BackupRestoreViewModel.UiState.Loading -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(text = state.message ?: stringResource(R.string.please_wait), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            is BackupRestoreViewModel.UiState.Progress -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        LinearProgressIndicator(progress = { state.current.toFloat() / state.total.toFloat() }, modifier = Modifier.fillMaxWidth())
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(text = stringResource(R.string.import_processing_format, state.name), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            is BackupRestoreViewModel.UiState.Success -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = state.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        if (state.importedWorkoutId != null) {
-                            TextButton(onClick = {
-                                val workoutId = state.importedWorkoutId
-                                onClearState()
-                                onNavigateToWorkout?.invoke(workoutId)
-                            }) {
-                                Text(stringResource(R.string.action_view_workout))
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
-                    }
-                }
-            }
-            is BackupRestoreViewModel.UiState.Error -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = state.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
-                    }
+            is BackupRestoreViewModel.UiState.Loading -> StateLoadingCard(state)
+            is BackupRestoreViewModel.UiState.Progress -> StateProgressCard(state)
+            is BackupRestoreViewModel.UiState.Success -> StateSuccessCard(state, onClearState, onNavigateToWorkout)
+            is BackupRestoreViewModel.UiState.Error -> StateOverlayCard(MaterialTheme.colorScheme.errorContainer) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.message, Modifier.weight(1f), style = bodyStyle)
+                    TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
                 }
             }
             else -> {}
+        }
+    }
+}
+
+@Composable
+private fun StateOverlayCard(
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = containerColor),
+        content = content
+    )
+}
+
+@Composable
+private fun StateLoadingCard(state: BackupRestoreViewModel.UiState.Loading) {
+    val rawMessage = state.message ?: stringResource(R.string.please_wait)
+    val sanitizedMessage = normalizeSingleLineOverlayText(rawMessage)
+    StateOverlayCard(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.testTag(IMPORT_LOADING_CARD_TAG)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = sanitizedMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                minLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(IMPORT_LOADING_LABEL_TAG)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StateProgressCard(state: BackupRestoreViewModel.UiState.Progress) {
+    val safeProgress = if (state.total <= 0) 0f else (state.current.toFloat() / state.total.toFloat()).coerceIn(0f, 1f)
+    val sanitizedName = normalizeSingleLineOverlayText(state.name)
+    val label = stringResource(R.string.import_processing_format, sanitizedName)
+    StateOverlayCard(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.testTag(IMPORT_PROGRESS_CARD_TAG)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            LinearProgressIndicator(progress = { safeProgress }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                minLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(IMPORT_PROGRESS_LABEL_TAG)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StateSuccessCard(
+    state: BackupRestoreViewModel.UiState.Success,
+    onClearState: () -> Unit,
+    onNavigateToWorkout: ((Long) -> Unit)?
+) {
+    StateOverlayCard(MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(state.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            state.importedWorkoutId?.let { workoutId ->
+                TextButton(onClick = { onClearState(); onNavigateToWorkout?.invoke(workoutId) }) {
+                    Text(stringResource(R.string.action_view_workout))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
         }
     }
 }
@@ -1247,6 +1249,13 @@ private fun FormatImportCard(
                 colors = scanButtonColors,
                 border = scanBorder
             ) {
+                Icon(
+                    painter = painterResource(R.drawable.dropbox_logo_blue),
+                    contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(dropboxButtonText)
             }
         }
@@ -1254,17 +1263,94 @@ private fun FormatImportCard(
 }
 
 @Composable
-private fun ImportTabContent(
+private fun StravaArchiveImportCard(
+    title: String,
+    description: String,
+    buttonText: String,
+    onClick: () -> Unit,
+    guideButtonText: String,
+    onGuideClick: () -> Unit,
+    isBusy: Boolean
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isBusy
+            ) {
+                Icon(Icons.Default.CloudUpload, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(buttonText)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(
+                onClick = onGuideClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(STRAVA_ARCHIVE_GUIDE_BUTTON_TAG)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = guideButtonText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ImportTabContent(
     isBusy: Boolean,
     isDropboxConnected: Boolean,
     onLocalImportClick: (format: String) -> Unit,
     onFolderImportClick: (format: String) -> Unit,
-    onDropboxScanClick: (format: String) -> Unit
+    onDropboxScanClick: (format: String) -> Unit,
+    onStravaArchiveClick: () -> Unit,
+    onStravaArchiveGuideClick: () -> Unit = {}
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // --- Strava Bulk Export Card (REQ-MIG-048, REQ-MIG-071) ---
+        StravaArchiveImportCard(
+            title = stringResource(R.string.import_strava_archive_title),
+            description = stringResource(R.string.import_strava_archive_description),
+            buttonText = stringResource(R.string.import_strava_archive_button),
+            onClick = onStravaArchiveClick,
+            guideButtonText = stringResource(R.string.import_strava_archive_guide_button),
+            onGuideClick = onStravaArchiveGuideClick,
+            isBusy = isBusy
+        )
+
         // --- FIT Importer Card (REQ-DAT-019 / REQ-UI-293 / REQ-UI-362 / REQ-UI-363) ---
         FormatImportCard(
             title = stringResource(R.string.import_fit_title),

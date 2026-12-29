@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3b390250981f615d0b33dd2c75928a988ddbfb29",
+  "files": {
+    "evidence_summary.json": "75365004728cff32b4e13ca8f824930aee4f678b489d302decb2ad3eb25e9244",
+    "junit_summary.json": "03ef0d315b473e09dca36f3e985cb04632d34251e743ef2d280f3526d17fdc3e",
+    "python_junit_summary.json": "2428c951aecc2b470eab2e97b56f0f4cf294023dca88282706304d9d16aa4fac",
+    "screenshots/ATT-10606_edit_device_de_dark.png": "45fc1e4b38256277c5a9a2d0084bcee41173f1e75c373aafac95beccea1fed65",
+    "screenshots/ATT-10606_edit_device_de_light.png": "c9a41b14ab9856919dde77eb422ae641da2ab442f335fa5db6dc2f1d06d0cf1b",
+    "screenshots/ATT-10606_quick_switch_de_amoled.png": "3729d61210b344260e09cf13868551bfec7a5d42a76804f26e9ed6512ba96b62"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "4df495b656049fcbbf0eda3d70818e08fdca15bc",
+  "integrated_source_tree_sha": "9093e8247699a52d013239abbf177e29a71c113b04a7337b0f7ac76299a80b05",
+  "integrated_sprint": "sprint/2026-12-17_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "3b390250981f615d0b33dd2c75928a988ddbfb29",
+  "run_started_utc": "2026-12-17T11:34:33.981797+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10606"
+}

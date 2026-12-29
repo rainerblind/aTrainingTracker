@@ -18,22 +18,47 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le;
 
+import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Looper;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
+import androidx.core.content.ContextCompat;
+
 import com.atrainingtracker.banalservice.BANALService;
+import com.atrainingtracker.util.LifecycleUtils;
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper;
 import com.atrainingtracker.banalservice.devices.DeviceType;
+import com.atrainingtracker.banalservice.devices.power.DefaultPowerMeterTimeoutScheduler;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationCallback;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationClient;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationError;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCrankLengthCallback;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterSnapshotListener;
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
 
-public class BTLEBikePowerDevice extends MyBTLEDevice {
-    protected static final int MAX_IDENTICAL = 4;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
+
+public class BTLEBikePowerDevice extends MyBTLEDevice implements PowerMeterCalibrationClient {
+    private static final int CPS_WHEEL_TIME_RESOLUTION_HZ = 2048;
     private static final boolean DEBUG = BANALService.getDebug(false);
 
     private static final int PEDAL_POWER_BALANCE_SUPPORTED_MASK = 1;
@@ -44,6 +69,9 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
     private static final int EXTREME_ANGLES_SUPPORTED_MASK = 1 << 5;
     private static final int TOP_AND_BOTTOM_DEAD_SPOT_ANGLES_SUPPORTED_MASK = 1 << 6;
     private static final int ACCUMULATED_ENERGY_SUPPORTED_MASK = 1 << 7;
+    private static final int OFFSET_COMPENSATION_SUPPORTED_MASK = 1 << 9;
+    private static final int CRANK_LENGTH_ADJUSTMENT_SUPPORTED_MASK = 1 << 12;
+    private static final int ENHANCED_OFFSET_COMPENSATION_SUPPORTED_MASK = 1 << 19;
 
     private static final int PEDAL_POWER_BALANCE_PRESENT_MASK = 1;
     private static final int PEDAL_POWER_BALANCE_REFERENCE_MASK = 1 << 1;
@@ -76,16 +104,7 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
     private static final int ACCUMULATED_ENERGY_WIDTH = 2;
 
 
-    // some variables to calc the speed, distance, and cadence
-    protected boolean mLastWheelRevolutionsValid = false;
-    protected boolean mLastCrankRevolutionsValid = false;
-    protected long mInitWheelRevolutions = 0;
-    protected long mLastWheelRevolutions = 0;
-    protected long mLastWheelEventTime = 0;
-    protected long mLastCrankRevolutions = 0;
-    protected long mLastCrankEventTime = 0;
-    protected int mIdenticalWheelTime = 0;
-    protected int mIdenticalCrankTime = 0;
+    protected final CscRevolutionTracker mCscRevolutionTracker = new CscRevolutionTracker(CPS_WHEEL_TIME_RESOLUTION_HZ);
     protected MySensor<Double> mCadenceSensor;
     protected MySensor<Double> mSpeedSensor;
     protected MySensor<Double> mPaceSensor;
@@ -97,6 +116,34 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
     protected boolean mIsWheelRevolutionDataSupported = false;
     protected boolean mIsCrankRevolutionDataSupported = false;
     private final String TAG = BTLEBikePowerDevice.class.getName();
+    private final BlePowerStreamWatchdog mPowerStreamWatchdog = new BlePowerStreamWatchdog();
+    private final AtomicReference<Runnable> mStalenessRunnable = new AtomicReference<>(null);
+    private final AtomicReference<Runnable> mSilentWatchdogRunnable = new AtomicReference<>(null);
+    private volatile LongSupplier mClockMs = BlePowerStreamWatchdog::defaultMonotonicClockMs;
+    private volatile BluetoothGattCharacteristic mControlPointCharacteristic;
+    private final BleCyclingPowerControlPointController mControlPointController;
+    private final BlePowerBalanceDecoder mBalanceDecoder = new BlePowerBalanceDecoder();
+    private volatile BlePowerBalanceScaleMode mBalanceScaleMode = BlePowerBalanceScaleMode.AUTO;
+    private volatile boolean mBalanceIdentityLoaded = false;
+    private volatile String mCachedBalanceDeviceName = null;
+    private volatile String mCachedBalanceManufacturerName = null;
+    private final BroadcastReceiver mBalanceScaleChangedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            long targetDeviceId = intent.getLongExtra(BANALService.DEVICE_ID, -1L);
+            if (targetDeviceId != getDeviceId()) return;
+            int rawCode = intent.getIntExtra(
+                    BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE,
+                    BlePowerBalanceScaleMode.AUTO.getStorageCode()
+            );
+            BlePowerBalanceScaleMode nextMode = BlePowerBalanceScaleMode.fromStorageCode(rawCode);
+            mBalanceScaleMode = nextMode;
+            mBalanceDecoder.resetSession();
+            Log.i(TAG, "Updated BLE pedal power balance scale mode live for deviceId="
+                    + getDeviceId() + " to " + nextMode);
+        }
+    };
 
 
     /**
@@ -104,6 +151,21 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
      **/
     public BTLEBikePowerDevice(Context context, MySensorManager mySensorManager, long deviceID, String address) {
         super(context, mySensorManager, DeviceType.BIKE_POWER, deviceID, address);
+        mControlPointController = new BleCyclingPowerControlPointController(
+                deviceID,
+                (requestId, payload) -> {
+                    enqueueControlPointWrite(requestId, payload);
+                    return kotlin.Unit.INSTANCE;
+                },
+                DefaultPowerMeterTimeoutScheduler.INSTANCE,
+                System::currentTimeMillis
+        );
+        ContextCompat.registerReceiver(
+                context,
+                mBalanceScaleChangedReceiver,
+                new IntentFilter(BikePowerSensorsHelper.ACTION_POWER_BALANCE_SCALE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+        );
 
         if (DEBUG) Log.i(TAG, "BTLEBikePowerDevice, deviceId=" + deviceID + ", address=" + address);
         addSensors();
@@ -113,37 +175,14 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
         return (feature & mask) != 0;
     }
 
-    public static boolean isPowerBalanceSupported(int feature) {
-        return isFeatureSupported(feature, PEDAL_POWER_BALANCE_SUPPORTED_MASK);
-    }
-
-    public static boolean isAccumulatedTorqueSupported(int feature) {
-        return isFeatureSupported(feature, ACCUMULATED_TORQUE_SUPPORTED_MASK);
-    }
-
-    public static boolean isWheelRevolutionDataSupported(int feature) {
-        return isFeatureSupported(feature, WHEEL_REVOLUTION_DATA_SUPPORTED_MASK);
-    }
-
-    public static boolean isCrankRevolutionDataSupported(int feature) {
-        return isFeatureSupported(feature, CRANK_REVOLUTION_DATA_SUPPORTED_MASK);
-    }
-
-    public static boolean isExtremeMagnitudesSupported(int feature) {
-        return isFeatureSupported(feature, EXTREME_MAGNITUDES_SUPPORTED_MASK);
-    }
-
-    public static boolean isExtremeAnglesSupported(int feature) {
-        return isFeatureSupported(feature, EXTREME_ANGLES_SUPPORTED_MASK);
-    }
-
-    public static boolean isTopAndBottomDeadSpotAnglesSupported(int feature) {
-        return isFeatureSupported(feature, TOP_AND_BOTTOM_DEAD_SPOT_ANGLES_SUPPORTED_MASK);
-    }
-
-    public static boolean isAccumulatedEnergySupported(int feature) {
-        return isFeatureSupported(feature, ACCUMULATED_ENERGY_SUPPORTED_MASK);
-    }
+    public static boolean isPowerBalanceSupported(int feature) { return isFeatureSupported(feature, PEDAL_POWER_BALANCE_SUPPORTED_MASK); }
+    public static boolean isAccumulatedTorqueSupported(int feature) { return isFeatureSupported(feature, ACCUMULATED_TORQUE_SUPPORTED_MASK); }
+    public static boolean isWheelRevolutionDataSupported(int feature) { return isFeatureSupported(feature, WHEEL_REVOLUTION_DATA_SUPPORTED_MASK); }
+    public static boolean isCrankRevolutionDataSupported(int feature) { return isFeatureSupported(feature, CRANK_REVOLUTION_DATA_SUPPORTED_MASK); }
+    public static boolean isExtremeMagnitudesSupported(int feature) { return isFeatureSupported(feature, EXTREME_MAGNITUDES_SUPPORTED_MASK); }
+    public static boolean isExtremeAnglesSupported(int feature) { return isFeatureSupported(feature, EXTREME_ANGLES_SUPPORTED_MASK); }
+    public static boolean isTopAndBottomDeadSpotAnglesSupported(int feature) { return isFeatureSupported(feature, TOP_AND_BOTTOM_DEAD_SPOT_ANGLES_SUPPORTED_MASK); }
+    public static boolean isAccumulatedEnergySupported(int feature) { return isFeatureSupported(feature, ACCUMULATED_ENERGY_SUPPORTED_MASK); }
 
     private static boolean isFeaturePresent(int feature, int mask) {
         return (feature & mask) != 0;
@@ -215,6 +254,15 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
         if (isAccumulatedEnergySupported(feature)) {
             sensorFlags = BikePowerSensorsHelper.addAccumulatedEnergyFlag(sensorFlags);
         }
+        if (isFeatureSupported(feature, OFFSET_COMPENSATION_SUPPORTED_MASK)) {
+            sensorFlags = BikePowerSensorsHelper.addOffsetCompensationFlag(sensorFlags);
+        }
+        if (isFeatureSupported(feature, CRANK_LENGTH_ADJUSTMENT_SUPPORTED_MASK)) {
+            sensorFlags = BikePowerSensorsHelper.addCrankLengthAdjustmentFlag(sensorFlags);
+        }
+        if (isFeatureSupported(feature, ENHANCED_OFFSET_COMPENSATION_SUPPORTED_MASK)) {
+            sensorFlags = BikePowerSensorsHelper.addEnhancedOffsetCompensationFlag(sensorFlags);
+        }
 
         return sensorFlags;
     }
@@ -231,6 +279,8 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
         addPowerSensor();
 
         int sensorFlags = DevicesDatabaseManager.getInstance(mContext).getBikePowerSensorFlags(getDeviceId());
+        mBalanceScaleMode = BikePowerSensorsHelper.getPowerBalanceScaleMode(sensorFlags);
+        ensureBalanceIdentityLoaded();
         if (BikePowerSensorsHelper.isPowerBalanceSupported(sensorFlags)) {
             mIsPowerBalanceSupported = true;
             addPowerBalanceSensor();
@@ -286,6 +336,402 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
         }
     }
 
+    @Override
+    protected void configureServices(BluetoothGatt gatt) {
+        super.configureServices(gatt);
+        cancelPendingRunnable(mStalenessRunnable);
+        long watchdogGen = mPowerStreamWatchdog.onConnected();
+        if (!mIsShutDown && !isGattPaused()) {
+            scheduleSilentWatchdogTimer(watchdogGen, mPowerStreamWatchdog.getSilentWatchdogTimeoutMs());
+            BANALService.getPowerMeterControlBridge().registerClient(getDeviceId(), this);
+            configureControlPointAndFeatures(gatt);
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void configureControlPointAndFeatures(@Nullable BluetoothGatt gatt) {
+        if (gatt == null || mIsShutDown) return;
+        BluetoothGattService powerService = gatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_POWER));
+        if (powerService == null) {
+            mControlPointCharacteristic = null;
+            runOnControlHandler(() -> mControlPointController.onServiceConfigured(false, false));
+            return;
+        }
+        BluetoothGattCharacteristic featureChar =
+                powerService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_FEATURE);
+        if (featureChar != null) {
+            enqueueReadCharacteristic(featureChar);
+        }
+        BluetoothGattCharacteristic cpChar =
+                powerService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_CONTROL_POINT);
+        mControlPointCharacteristic = cpChar;
+        if (cpChar == null) {
+            runOnControlHandler(() -> mControlPointController.onServiceConfigured(false, false));
+            return;
+        }
+        boolean notifySet = false;
+        try {
+            notifySet = gatt.setCharacteristicNotification(cpChar, true);
+        } catch (SecurityException e) {
+            Log.w(TAG, "Missing BLUETOOTH_CONNECT permission enabling 0x2A66 indications", e);
+        }
+        BluetoothGattDescriptor cccd = cpChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG);
+        if (!notifySet || cccd == null) {
+            runOnControlHandler(() -> mControlPointController.onServiceConfigured(true, false));
+            return;
+        }
+        runOnControlHandler(() -> mControlPointController.onServiceConfigured(true, true));
+        final WriteDescriptorOp delegate = new WriteDescriptorOp(cccd, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE);
+        enqueueGattOperation(activeGatt -> {
+            boolean ok = delegate.execute(activeGatt);
+            if (!ok) {
+                runOnControlHandler(() -> mControlPointController.onCccdWriteResult(false));
+            }
+            return ok;
+        });
+    }
+
+    private void enqueueControlPointWrite(final long requestId, final byte[] payload) {
+        final BluetoothGattCharacteristic cpChar = mControlPointCharacteristic;
+        if (cpChar == null || mIsShutDown || isGattPaused()
+                || !BANALService.hasBluetoothConnectPermission(mContext, getBuildVersionSdkInt())) {
+            runOnControlHandler(() -> mControlPointController.onWriteFailed(requestId));
+            return;
+        }
+        enqueueGattOperation(activeGatt -> {
+            if (activeGatt == null || mIsShutDown || isGattPaused()) {
+                runOnControlHandler(() -> mControlPointController.onWriteFailed(requestId));
+                return false;
+            }
+            cpChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            cpChar.setValue(payload);
+            boolean ok;
+            try {
+                ok = activeGatt.writeCharacteristic(cpChar);
+            } catch (SecurityException e) {
+                Log.w(TAG, "Missing BLUETOOTH_CONNECT permission writing 0x2A66 control point", e);
+                ok = false;
+            }
+            if (!ok) {
+                runOnControlHandler(() -> mControlPointController.onWriteFailed(requestId));
+            }
+            return ok;
+        });
+    }
+
+    private void runOnControlHandler(@NonNull Runnable task) {
+        if (mHandler == null) {
+            task.run();
+            return;
+        }
+        Looper handlerLooper;
+        try {
+            handlerLooper = mHandler.getLooper();
+        } catch (RuntimeException e) {
+            task.run();
+            return;
+        }
+        if (handlerLooper == null || Looper.myLooper() == handlerLooper) {
+            task.run();
+        } else {
+            mHandler.post(task);
+        }
+    }
+
+    @NonNull
+    @Override
+    public PowerMeterControlSnapshot getControlSnapshot() {
+        return mControlPointController.getSnapshot();
+    }
+
+    @Override
+    public void setSnapshotListener(@Nullable PowerMeterSnapshotListener listener) {
+        runOnControlHandler(() -> mControlPointController.setSnapshotListener(listener));
+    }
+
+    @Override
+    public void requestManualZeroOffset(@Nullable PowerMeterCalibrationCallback callback) {
+        runOnControlHandler(() -> mControlPointController.requestManualZeroOffset(callback));
+    }
+
+    @Override
+    public void requestCrankLength(@Nullable PowerMeterCrankLengthCallback callback) {
+        runOnControlHandler(() -> mControlPointController.requestCrankLength(callback));
+    }
+
+    @Override
+    public void setCrankLength(double crankLengthMm, @Nullable PowerMeterCrankLengthCallback callback) {
+        runOnControlHandler(() -> mControlPointController.setCrankLength(crankLengthMm, callback));
+    }
+
+    @Override
+    public void cancelPendingRequests(@NonNull PowerMeterCalibrationError reason) {
+        runOnControlHandler(() -> mControlPointController.cancelPendingRequests(reason));
+    }
+
+    @Override
+    protected void onOtherCharacteristicUpdate(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic) {
+        if (mIsShutDown || isGattPaused() || gatt == null || gatt != mBluetoothGatt || characteristic == null) {
+            return;
+        }
+        byte[] value = characteristic.getValue();
+        if (value == null) return;
+        final byte[] snapshotBytes = value.clone();
+        if (BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_FEATURE.equals(characteristic.getUuid())) {
+            runOnControlHandler(() -> {
+                if (mIsShutDown || isGattPaused() || gatt != mBluetoothGatt) return;
+                CyclingPowerFeatureCapabilities caps = BleCyclingPowerControlPointCodec.decodeFeatureFlags(snapshotBytes);
+                if (caps == null) return;
+                int merged = DevicesDatabaseManager.getInstance(mContext).getBikePowerSensorFlags(getDeviceId())
+                        | btFeature2BikePowerSensorFlags(caps.getRawBitmask());
+                DevicesDatabaseManager.getInstance(mContext).putBikePowerSensorFlags(getDeviceId(), merged);
+                mControlPointController.onFeaturesRead(caps);
+            });
+        } else if (BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_CONTROL_POINT.equals(characteristic.getUuid())) {
+            runOnControlHandler(() -> {
+                if (mIsShutDown || isGattPaused() || gatt != mBluetoothGatt) return;
+                mControlPointController.onIndicationReceived(snapshotBytes);
+            });
+        }
+    }
+
+    @Override
+    protected void onCharacteristicWriteCompleted(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic, int status) {
+        if (mIsShutDown || isGattPaused() || gatt == null || gatt != mBluetoothGatt || characteristic == null) {
+            return;
+        }
+        if (BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_CONTROL_POINT.equals(characteristic.getUuid())
+                && status != BluetoothGatt.GATT_SUCCESS) {
+            runOnControlHandler(() -> {
+                if (mIsShutDown || gatt != mBluetoothGatt) return;
+                mControlPointController.onWriteFailed(null);
+            });
+        }
+    }
+
+    @Override
+    protected void onDescriptorWriteCompleted(BluetoothGatt gatt, BluetoothGattDescriptor descriptor, int status) {
+        if (mIsShutDown || isGattPaused() || gatt == null || gatt != mBluetoothGatt || descriptor == null) {
+            return;
+        }
+        BluetoothGattCharacteristic parentChar = descriptor.getCharacteristic();
+        if (parentChar != null
+                && BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG.equals(descriptor.getUuid())
+                && BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_CONTROL_POINT.equals(parentChar.getUuid())) {
+            final boolean success = status == BluetoothGatt.GATT_SUCCESS;
+            runOnControlHandler(() -> {
+                if (mIsShutDown || gatt != mBluetoothGatt) return;
+                mControlPointController.onCccdWriteResult(success);
+            });
+            return;
+        }
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            return;
+        }
+        if (parentChar != null
+                && BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG.equals(descriptor.getUuid())
+                && BluetoothConstants.getCharacteristicUUID(DeviceType.BIKE_POWER).equals(parentChar.getUuid())
+                && mPowerStreamWatchdog.consumeCccdFailureRetry()) {
+            Log.w(TAG, "Bike Power 0x2A63 CCCD write failed (status=" + status + ") for " + getAddress() + "; retrying once");
+            reenablePowerCccdNotifications(gatt);
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void reenablePowerCccdNotifications(@Nullable BluetoothGatt gatt) {
+        if (gatt == null || mIsShutDown) return;
+        BluetoothGattService powerService = gatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_POWER));
+        if (powerService == null) return;
+        BluetoothGattCharacteristic powerChar = powerService.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.BIKE_POWER));
+        if (powerChar == null) return;
+        try {
+            gatt.setCharacteristicNotification(powerChar, true);
+        } catch (SecurityException e) {
+            Log.w(TAG, "Missing BLUETOOTH_CONNECT permission re-enabling Bike Power notifications", e);
+            return;
+        }
+        BluetoothGattDescriptor descriptor = powerChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG);
+        if (descriptor != null) {
+            enqueueWriteDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+        }
+    }
+
+    private void handleValidPowerMeasurement(long nowMs) {
+        BlePowerStreamWatchdog.PacketDecision decision = mPowerStreamWatchdog.onValidPacketReceived(nowMs);
+        if (decision.getCancelSilentWatchdog()) cancelPendingRunnable(mSilentWatchdogRunnable);
+        if (!mIsShutDown && mState == State.CONNECTED_WITH_SERVICE && !isGattPaused()) {
+            scheduleStalenessTimer(decision.getStalenessGeneration(), decision.getStalenessDelayMs());
+        }
+    }
+
+    private void postGuardedTimer(AtomicReference<Runnable> slot, Runnable next, long delayMs, BooleanSupplier stillValid) {
+        Runnable previous = slot.getAndSet(next);
+        if (previous != null) mHandler.removeCallbacks(previous);
+        mHandler.postDelayed(next, delayMs);
+        if (mIsShutDown || !stillValid.getAsBoolean()) {
+            slot.compareAndSet(next, null);
+            mHandler.removeCallbacks(next);
+        }
+    }
+
+    private void scheduleStalenessTimer(final long expectedGeneration, long delayMs) {
+        if (mHandler == null || mIsShutDown) return;
+        Runnable next = new Runnable() { @Override public void run() { onStalenessTimerFired(expectedGeneration, this); } };
+        postGuardedTimer(mStalenessRunnable, next, delayMs, () -> mPowerStreamWatchdog.getStalenessGeneration() == expectedGeneration);
+    }
+
+    private void onStalenessTimerFired(long expectedGeneration, Runnable self) {
+        if (mIsShutDown || mState != State.CONNECTED_WITH_SERVICE || isGattPaused()) return;
+        BlePowerStreamWatchdog.StalenessDecision decision =
+                mPowerStreamWatchdog.evaluateStaleness(expectedGeneration, mClockMs.getAsLong());
+        if (decision.getRescheduleDelayMs() >= 0L) {
+            scheduleStalenessTimer(expectedGeneration, decision.getRescheduleDelayMs());
+            return;
+        }
+        if (!decision.getShouldClearSensors()) return;
+        mStalenessRunnable.compareAndSet(self, null);
+        clearStaleInstantaneousSensors();
+        if (decision.getArmSilentWatchdogGeneration() != BlePowerStreamWatchdog.NO_GENERATION
+                && !mIsShutDown && mState == State.CONNECTED_WITH_SERVICE && !isGattPaused()) {
+            scheduleSilentWatchdogTimer(decision.getArmSilentWatchdogGeneration(), decision.getSilentWatchdogDelayMs());
+        }
+    }
+
+    private void clearStaleInstantaneousSensors() {
+        if (mPowerSensor != null) mPowerSensor.newValue(null);
+        if (mPowerBalanceSensor != null) mPowerBalanceSensor.newValue(null);
+        if (mCadenceSensor != null) mCadenceSensor.newValue(null);
+        if (mSpeedSensor != null) mSpeedSensor.newValue(null);
+        if (mPaceSensor != null) mPaceSensor.newValue(null);
+    }
+
+    private void scheduleSilentWatchdogTimer(final long expectedGeneration, long delayMs) {
+        if (mHandler == null || mIsShutDown) return;
+        Runnable next = new Runnable() { @Override public void run() { onSilentWatchdogTimeout(expectedGeneration, this); } };
+        postGuardedTimer(mSilentWatchdogRunnable, next, delayMs, () -> mPowerStreamWatchdog.getSilentWatchdogGeneration() == expectedGeneration);
+    }
+
+    private void onSilentWatchdogTimeout(long expectedGeneration, Runnable self) {
+        if (mIsShutDown || mState != State.CONNECTED_WITH_SERVICE
+                || mPowerStreamWatchdog.getSilentWatchdogGeneration() != expectedGeneration) return;
+        if (isGattPaused()) {
+            scheduleSilentWatchdogTimer(expectedGeneration, mPowerStreamWatchdog.getSilentWatchdogTimeoutMs());
+            return;
+        }
+        BleHrmSilentConnectionWatchdog.Action action = mPowerStreamWatchdog.onSilentWatchdogElapsed(expectedGeneration);
+        if (action == BleHrmSilentConnectionWatchdog.Action.REENABLE_CCCD) {
+            if (mIsShutDown || mState != State.CONNECTED_WITH_SERVICE
+                    || mPowerStreamWatchdog.getSilentWatchdogGeneration() != expectedGeneration) return;
+            Log.w(TAG, "Silent BLE Bike Power connection on " + getAddress()
+                    + " (" + mPowerStreamWatchdog.getSilentWatchdogTimeoutMs() + "ms without 0x2A63); re-enabling 0x2A63 CCCD");
+            reenablePowerCccdNotifications(mBluetoothGatt);
+            scheduleSilentWatchdogTimer(expectedGeneration, mPowerStreamWatchdog.getSilentWatchdogTimeoutMs());
+        } else if (action == BleHrmSilentConnectionWatchdog.Action.DISCONNECT_AND_RECONNECT) {
+            Log.w(TAG, "Persistent silent BLE Bike Power connection on " + getAddress()
+                    + " after 0x2A63 CCCD re-enable; disconnecting and reconnecting");
+            mSilentWatchdogRunnable.compareAndSet(self, null);
+            cancelStreamWatchdogs();
+            triggerSilentConnectionReconnect();
+        }
+    }
+
+    private void cancelPendingRunnable(AtomicReference<Runnable> slot) {
+        Runnable previous = slot.getAndSet(null);
+        if (previous != null && mHandler != null) mHandler.removeCallbacks(previous);
+    }
+
+    private void cancelStreamWatchdogs() {
+        mPowerStreamWatchdog.reset();
+        cancelPendingRunnable(mStalenessRunnable);
+        cancelPendingRunnable(mSilentWatchdogRunnable);
+    }
+
+    @VisibleForTesting public void setClockMsForTesting(@NonNull LongSupplier clockMs) { mClockMs = clockMs; }
+    @VisibleForTesting public void setStalenessTimeoutMsForTesting(long timeoutMs) { mPowerStreamWatchdog.setStalenessTimeoutMs(timeoutMs); }
+    @VisibleForTesting public void setSilentWatchdogTimeoutMsForTesting(long timeoutMs) { mPowerStreamWatchdog.setSilentWatchdogTimeoutMs(timeoutMs); }
+    @VisibleForTesting @Nullable public Runnable getStalenessRunnableForTesting() { return mStalenessRunnable.get(); }
+    @VisibleForTesting @Nullable public Runnable getSilentWatchdogRunnableForTesting() { return mSilentWatchdogRunnable.get(); }
+    @VisibleForTesting public BleHrmSilentConnectionWatchdog.State getSilentWatchdogStateForTesting() { return mPowerStreamWatchdog.getSilentWatchdogState(); }
+
+    private void resetControlPointOnDisconnect() {
+        mControlPointCharacteristic = null;
+        runOnControlHandler(() -> mControlPointController.onDisconnected(PowerMeterCalibrationError.DISCONNECTED));
+    }
+
+    private void ensureBalanceIdentityLoaded() {
+        if (mBalanceIdentityLoaded || getDeviceId() <= 0) {
+            return;
+        }
+        mCachedBalanceDeviceName = mDevicesDatabaseManager.getDeviceName(getDeviceId());
+        mCachedBalanceManufacturerName = mDevicesDatabaseManager.getManufacturerName(getDeviceId());
+        mBalanceIdentityLoaded = true;
+    }
+
+    @Override
+    protected void setManufacturerName(String name) {
+        super.setManufacturerName(name);
+        mCachedBalanceManufacturerName = name;
+    }
+
+    @Override
+    public void invalidateDeviceNameCache() {
+        super.invalidateDeviceNameCache();
+        mCachedBalanceDeviceName = null;
+        mBalanceIdentityLoaded = false;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public BlePowerBalanceScaleMode getBalanceScaleModeForTesting() {
+        return mBalanceScaleMode;
+    }
+
+    @VisibleForTesting
+    public void setBalanceScaleModeForTesting(@NonNull BlePowerBalanceScaleMode mode) {
+        mBalanceScaleMode = mode;
+        mBalanceDecoder.resetSession();
+    }
+
+    @VisibleForTesting
+    public boolean hasObservedHalfPercentBalanceEvidenceForTesting() {
+        return mBalanceDecoder.hasObservedHalfPercentEvidence();
+    }
+
+    @Override
+    protected void unregisterSensors() {
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+        super.unregisterSensors();
+        mCscRevolutionTracker.reset();
+    }
+
+    @Override
+    protected void onGattTeardownCleanup() {
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+        super.onGattTeardownCleanup();
+    }
+
+    @Override
+    public void pauseGattOperations() {
+        super.pauseGattOperations();
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+    }
+
+    @Override
+    public void shutDown() {
+        LifecycleUtils.safeUnregisterReceiver(mContext, mBalanceScaleChangedReceiver, TAG);
+        BANALService.getPowerMeterControlBridge().unregisterClient(getDeviceId(), this);
+        super.shutDown();
+        cancelStreamWatchdogs();
+        mBalanceDecoder.resetSession();
+        resetControlPointOnDisconnect();
+    }
+
     // TODO: also check whether the corresponding features are supported
     @Override
     protected void measurementCharacteristicUpdate(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic) {
@@ -310,24 +756,50 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
                 return;
             }
             if (DEBUG) Log.i(TAG, "got new power value: " + power);
-            mPowerSensor.newValue(power);
+            if (mPowerSensor != null) {
+                mPowerSensor.newValue(power);
+            }
+            handleValidPowerMeasurement(mClockMs.getAsLong());
             offset += INSTANTANEOUS_POWER_WIDTH;
 
             if (isPowerBalancePresent(flags)) {
                 if (DEBUG) Log.i(TAG, "Power Balance present");
 
                 if (value.length >= offset + PEDAL_POWER_BALANCE_WIDTH) {
-                    if (mIsPowerBalanceSupported) {
+                    if (mIsPowerBalanceSupported && mPowerBalanceSensor != null) {
                         Integer rawBalance = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, offset);
                         if (rawBalance != null) {
-                            double balanceValue = rawBalance / 2.0; // according to the BLE CPS specification, resolution is 0.5%
-                            if ((flags & PEDAL_POWER_BALANCE_REFERENCE_MASK) != 0) {
-                                // Bit 1 == 1 denotes Left pedal reference per Bluetooth SIG CPS; invert to Right pedal percentage (REQ-CON-022.1, REQ-UI-377.1)
-                                balanceValue = 100.0 - balanceValue;
+                            ensureBalanceIdentityLoaded();
+                            BlePowerBalanceScaleMode activeMode = mBalanceScaleMode;
+                            BlePowerBalanceDecodeResult decoded = mBalanceDecoder.decode(
+                                    flags,
+                                    power,
+                                    rawBalance,
+                                    activeMode,
+                                    mCachedBalanceDeviceName,
+                                    mCachedBalanceManufacturerName
+                            );
+                            if (decoded != null) {
+                                if (decoded.getShouldLogDiagnostic()) {
+                                    Log.i(TAG, String.format(
+                                            Locale.US,
+                                            "BLE 0x2A63 balance [%s]: device=%s mfg=%s flags=0x%04X leftRef=%b power=%d raw=%d mode=%s res=%s -> right=%.1f%%",
+                                            decoded.getDiagnosticReason(),
+                                            mCachedBalanceDeviceName,
+                                            mCachedBalanceManufacturerName,
+                                            flags & 0xFFFF,
+                                            decoded.isLeftReference(),
+                                            power,
+                                            rawBalance,
+                                            activeMode.name(),
+                                            decoded.getEffectiveResolution().name(),
+                                            decoded.getRightPedalPercentage()
+                                    ));
+                                }
+                                mPowerBalanceSensor.newValue(decoded.getRightPedalPercentage());
                             }
-                            mPowerBalanceSensor.newValue(balanceValue);
                         }
-                    } else {
+                    } else if (!mIsPowerBalanceSupported) {
                         Log.d(TAG, "WTF: BTLE Power Profile not properly implemented: Power Balance present but was not supported");
                     }
                     offset += PEDAL_POWER_BALANCE_WIDTH;
@@ -364,43 +836,21 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
 
                             if (DEBUG)
                                 Log.i(TAG, "revolutions: " + cumulativeWheelRevolutions + ", time: " + wheelEventTime);
-                            // TODO: what to do when these values are negative?
 
-                            // calc speed and distance
-                            if (mLastWheelRevolutionsValid) {
-                                if (wheelEventTime > mLastWheelEventTime) {  // avoiding negative values
-                                    mIdenticalWheelTime = 0;
-
-                                    long revDiff = cumulativeWheelRevolutions - mLastWheelRevolutions;
-                                    long timeDiff = wheelEventTime - mLastWheelEventTime;
-                                    if (DEBUG) Log.i(TAG, "revDiff=" + revDiff + ", timeDiff=" + timeDiff);
-
-                                    double speed = mCalibrationFactor * revDiff * 2048 / timeDiff;   // Note that this value differs from the one of the bike speed case
-                                    if (DEBUG) Log.i(TAG, "got new speed: " + speed);
-                                    mSpeedSensor.newValue(speed);
-                                    if (revDiff != 0) {
-                                        mPaceSensor.newValue(1 / speed);
-                                    }
-
-                                    double distance = mCalibrationFactor * (cumulativeWheelRevolutions - mInitWheelRevolutions);
-                                    if (DEBUG) Log.i(TAG, "got new distance: " + distance);
-                                    mDistanceSensor.accumulate(distance);
-                                    mLapDistanceSensor.accumulate(distance);
-                                } else {
-                                    mIdenticalWheelTime++;
-                                    if (mIdenticalWheelTime >= MAX_IDENTICAL) {
-                                        if (DEBUG)
-                                            Log.i(TAG, mIdenticalWheelTime + " identical wheel times => reset speed to zero");
-                                        mSpeedSensor.newValue(0.0);
-                                        mPaceSensor.newValue(null);
-                                    }
-                                }
-                            } else {
-                                mInitWheelRevolutions = cumulativeWheelRevolutions;
-                            }
-                            mLastWheelRevolutions = cumulativeWheelRevolutions;
-                            mLastWheelEventTime = wheelEventTime;
-                            mLastWheelRevolutionsValid = true;
+                            BTLEBikeDevice.applyWheelSample(
+                                    mCscRevolutionTracker,
+                                    cumulativeWheelRevolutions,
+                                    wheelEventTime,
+                                    mCalibrationFactor,
+                                    mClockMs.getAsLong(),
+                                    mSpeedSensor,
+                                    mPaceSensor,
+                                    mDistanceSensor,
+                                    mLapDistanceSensor,
+                                    null,
+                                    mMySensorManager,
+                                    TAG,
+                                    DEBUG);
                         }
                     } else {
                         Log.d(TAG, "WTF: BTLE Power Profile not properly implemented: Wheel Revolution Data present but was not supported");
@@ -428,30 +878,13 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
                             if (DEBUG)
                                 Log.i(TAG, "revolutions: " + cumulativeCrankRevolutions + ", time: " + crankEventTime);
 
-                            // calc cadence
-                            if (mLastCrankRevolutionsValid) {
-                                if (crankEventTime > mLastCrankEventTime) { // avoiding negative values
-                                    mIdenticalCrankTime = 0;
-
-                                    long revDiff = cumulativeCrankRevolutions - mLastCrankRevolutions;
-                                    long timeDiff = crankEventTime - mLastCrankEventTime;
-                                    if (DEBUG) Log.i(TAG, "revDiff=" + revDiff + ", timeDiff=" + timeDiff);
-
-                                    double cadence = 60 * revDiff * 1024 / timeDiff;         // Furthermore, note that this time multiplier is different from the one for the speed
-                                    if (DEBUG) Log.i(TAG, "got new cadence: " + cadence);
-                                    mCadenceSensor.newValue(cadence);
-                                } else {
-                                    mIdenticalCrankTime++;
-                                    if (mIdenticalCrankTime >= MAX_IDENTICAL) {
-                                        if (DEBUG)
-                                            Log.i(TAG, mIdenticalCrankTime + " identical crank times => reset cadence to zero");
-                                        mCadenceSensor.newValue(0.0);
-                                    }
-                                }
-                            }
-                            mLastCrankRevolutions = cumulativeCrankRevolutions;
-                            mLastCrankEventTime = crankEventTime;
-                            mLastCrankRevolutionsValid = true;
+                            BTLEBikeDevice.applyCrankSample(
+                                    mCscRevolutionTracker,
+                                    cumulativeCrankRevolutions,
+                                    crankEventTime,
+                                    mCadenceSensor,
+                                    TAG,
+                                    DEBUG);
                         }
                     } else {
                         Log.d(TAG, "WTF: BTLE Power Profile not properly implemented: Crank Revolution Data present but was not supported");

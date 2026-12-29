@@ -1,0 +1,101 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "179 Android unit tests passed (25 JUnit XML, 1 batch(es), 8 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 179,
+    "reused_xml_count": 8
+  },
+  "checks": [
+    {
+      "details": "Android: 179 Android unit tests passed (25 JUnit XML, 1 batch(es), 8 reused). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 6 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (6 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18971 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "2e1c755a87f605c285c03da4b5f1d577d33cd2d3",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 6 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ManualClusterScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/LapEditBottomSheet.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/EditKnownLocationDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ATrainingTrackerMap.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/MapsforgeOfflineTileProvider.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapTileProviderManager.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 25,
+    "suites": 25,
+    "tests": 179,
+    "time_seconds": 95.239
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-02T11:31:28.734399+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_manual_cluster_monaco_offline_osm.png",
+    "screenshots/02_edit_known_location_monaco_offline_osm.png",
+    "screenshots/03_edit_known_location_munich_google_fallback.png",
+    "screenshots/04_edit_known_location_monaco_dark_offline_osm.png"
+  ],
+  "ticket_key": "ATT-9853",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rendertheme xmlns="http://mapsforge.org/renderTheme"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://mapsforge.org/renderTheme https://raw.githubusercontent.com/mapsforge/mapsforge/master/resources/renderTheme.xsd"
+    version="5"
+    map-background="#121212"
+    map-background-outside="#000000">
+
+    <!-- ====================================================================== -->
+    <!-- aTrainingTracker: Muted Period & Heatmap Theme (Dark/AMOLED, v5)       -->
+    <!-- Mirrors Google Maps map_style_dark.json & TTColor.DarkMapCanvas        -->
+    <!-- (#121212 / #000000 outside): desaturated charcoal roads with zero warm -->
+    <!-- hues competing with ThermalColorLut.HOT; zero waterbody/POI/building/  -->
+    <!-- contour clutter; zoom-gated minimal orientation labels.                -->
+    <!-- ====================================================================== -->
+
+    <!-- Sea & Land Base -->
+    <rule e="way" k="natural" v="issea|sea">
+        <area fill="#0A1118" />
+    </rule>
+    <rule e="way" k="natural" v="nosea|land">
+        <area fill="#121212" stroke="#121212" stroke-width="0.2" />
+    </rule>
+
+    <!-- Ultra-Subtle Dark Landcover Context (No saturated greens, no buildings) -->
+    <rule e="way" k="natural|landuse" v="forest|wood" zoom-min="9">
+        <area fill="#151816" />
+    </rule>
+    <rule e="way" k="landuse|leisure|natural" v="park|meadow|grass|grassland|recreation_ground" zoom-min="11">
+        <area fill="#161817" />
+    </rule>
+
+    <!-- Muted Dark Water Bodies & Waterways (Strictly zero lake/pond/river captions) -->
+    <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
+        <area fill="#0A1118" />
+    </rule>
+    <rule e="way" k="waterway" v="river|canal" zoom-min="10">
+        <line stroke="#13212E" stroke-width="1.0" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="waterway" v="stream" zoom-min="14">
+        <line stroke="#121E2A" stroke-width="0.5" stroke-linecap="round" />
+    </rule>
+
+    <!-- Minimal Railways (High zoom only) -->
+    <rule e="way" k="railway" v="rail|light_rail|narrow_gauge" zoom-min="13">
+        <line stroke="#222428" stroke-width="0.5" stroke-dasharray="4,4" stroke-linecap="butt" />
+    </rule>
+
+    <!-- Desaturated Thin Dark Charcoal Road Hierarchy (Zero road shields/names) -->
+    <rule e="way" k="highway" v="track" zoom-min="14">
+        <line stroke="#23262A" stroke-width="0.7" stroke-dasharray="6,4" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="highway" v="cycleway" zoom-min="13">
+        <line stroke="#272B30" stroke-width="0.9" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="service|living_street|pedestrian" zoom-min="15">
+        <line stroke="#1D1F23" stroke-width="0.9" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="residential|unclassified|road" zoom-min="13">
+        <line stroke="#202226" stroke-width="1.2" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="tertiary|tertiary_link" zoom-min="11">
+        <line stroke="#1A1C1F" stroke-width="1.6" stroke-linecap="round" />
+        <line stroke="#25282C" stroke-width="1.1" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="secondary|secondary_link" zoom-min="10">
+        <line stroke="#1B1D20" stroke-width="1.9" stroke-linecap="round" />
+        <line stroke="#2B2E33" stroke-width="1.3" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="primary|primary_link" zoom-min="8">
+        <line stroke="#1D1F22" stroke-width="2.2" stroke-linecap="round" />
+        <line stroke="#31353B" stroke-width="1.6" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="trunk|trunk_link|motorway|motorway_link" zoom-min="6">
+        <line stroke="#202226" stroke-width="2.6" stroke-linecap="round" />
+        <line stroke="#383C42" stroke-width="1.9" stroke-linecap="round" />
+    </rule>
+
+    <!-- Subtle Country Borders for Wide Regional Context -->
+    <rule e="way" k="boundary" v="administrative" zoom-min="6">
+        <rule e="way" k="admin_level" v="2">
+            <line stroke="#2D3035" stroke-width="0.9" stroke-dasharray="8,4" stroke-linecap="butt" />
+        </rule>
+    </rule>
+
+    <!-- Minimalist Orientation Place Labels Only (Strictly zoom-gated on <rule>) -->
+    <rule e="node" k="place" v="city" zoom-min="6" zoom-max="13">
+        <caption k="name" font-size="11.5" font-style="bold" fill="#8C8C8C" stroke="#121212" stroke-width="2.0" priority="80" />
+    </rule>
+    <rule e="node" k="place" v="town" zoom-min="10" zoom-max="15">
+        <caption k="name" font-size="9.5" fill="#737373" stroke="#121212" stroke-width="1.8" priority="50" />
+    </rule>
+    <rule e="node" k="place" v="village" zoom-min="13" zoom-max="16">
+        <caption k="name" font-size="8.5" fill="#5E5E5E" stroke="#121212" stroke-width="1.6" priority="30" />
+    </rule>
+</rendertheme>

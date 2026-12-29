@@ -18,11 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.domain.crop
 
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.google.android.gms.maps.model.LatLng
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * Pure domain math engine for cropping recorded workouts (ATT-3274 / REQ-UI-368).
@@ -55,11 +52,6 @@ object CropWorkoutMath {
     const val STORAGE_DB_MULTIPLIER = 5
 
     /**
-     * Earth radius in meters used for Haversine straight-line displacement calculations.
-     */
-    private const val EARTH_RADIUS_METERS = 6371000.0
-
-    /**
      * Encapsulates recalculated extrema metrics for an instantaneous telemetry stream.
      */
     data class CropExtremaResult(
@@ -80,16 +72,18 @@ object CropWorkoutMath {
      * @return Shifted cumulative stream where values at or before [startIndex] are 0.0,
      *         and subsequent values with |v'| < EPSILON or v' < 0 are clamped to 0.0.
      */
-    fun zeroAnchorAndShiftCumulative(values: List<Double>, startIndex: Int): List<Double> {
-        if (values.isEmpty() || startIndex !in values.indices) return emptyList()
-        val baseline = values[startIndex]
-        return values.mapIndexed { index, value ->
-            when {
-                index < startIndex -> 0.0
-                index == startIndex -> 0.0
-                else -> {
-                    val shifted = value - baseline
-                    if (shifted < 0.0 || kotlin.math.abs(shifted) < EPSILON) 0.0 else shifted
+    fun zeroAnchorAndShiftCumulative(values: List<Double>, startIndex: Int): List<Double> = when {
+        values.isEmpty() || startIndex !in values.indices -> emptyList()
+        !values[startIndex].isFinite() -> List(values.size) { 0.0 }
+        else -> {
+            val baseline = values[startIndex]
+            values.mapIndexed { index, value ->
+                when {
+                    index <= startIndex || !value.isFinite() -> 0.0
+                    else -> {
+                        val shifted = value - baseline
+                        if (!shifted.isFinite() || shifted < 0.0 || kotlin.math.abs(shifted) < EPSILON) 0.0 else shifted
+                    }
                 }
             }
         }
@@ -118,33 +112,38 @@ object CropWorkoutMath {
      * anchored to 0.0 without throwing exceptions.
      */
     fun recalculateLineDistance(latLngs: List<LatLng?>, startIndex: Int): List<Double> {
-        if (latLngs.isEmpty() || startIndex !in latLngs.indices) return emptyList()
-        val startCoord = latLngs[startIndex] ?: return List(latLngs.size) { 0.0 }
-
-        return latLngs.mapIndexed { index, coord ->
-            when {
-                index <= startIndex -> 0.0
-                coord == null -> 0.0
-                else -> haversineDistanceMeters(startCoord, coord)
+        val startCoord = latLngs.getOrNull(startIndex)
+        return when {
+            latLngs.isEmpty() || startIndex !in latLngs.indices -> emptyList()
+            startCoord == null || !GeoUtils.isValidGpsCoordinate(startCoord.latitude, startCoord.longitude) ->
+                List(latLngs.size) { 0.0 }
+            else -> latLngs.mapIndexed { index, coord ->
+                when {
+                    index <= startIndex -> 0.0
+                    coord == null || !GeoUtils.isValidGpsCoordinate(coord.latitude, coord.longitude) -> 0.0
+                    else -> haversineDistanceMeters(startCoord, coord)
+                }
             }
         }
     }
 
     /**
-     * Pure Haversine formula distance between two coordinates in meters.
+     * Pure Haversine formula distance between two coordinates in meters, rejecting non-finite,
+     * out-of-range, and Null-Island `(0.0, 0.0)` coordinates via [GeoUtils.isValidGpsCoordinate].
      */
     fun haversineDistanceMeters(start: LatLng, end: LatLng): Double {
-        val dLat = Math.toRadians(end.latitude - start.latitude)
-        val dLon = Math.toRadians(end.longitude - start.longitude)
-        val lat1 = Math.toRadians(start.latitude)
-        val lat2 = Math.toRadians(end.latitude)
-
-        val a = sin(dLat / 2) * sin(dLat / 2) +
-                cos(lat1) * cos(lat2) *
-                sin(dLon / 2) * sin(dLon / 2)
-        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
-        val distance = EARTH_RADIUS_METERS * c
-        return if (distance < EPSILON) 0.0 else distance
+        if (!GeoUtils.isValidGpsCoordinate(start.latitude, start.longitude) ||
+            !GeoUtils.isValidGpsCoordinate(end.latitude, end.longitude)
+        ) {
+            return 0.0
+        }
+        val distance = GeoUtils.haversineDistanceMeters(
+            start.latitude,
+            start.longitude,
+            end.latitude,
+            end.longitude
+        )
+        return if (!distance.isFinite() || distance < EPSILON) 0.0 else distance
     }
 
     /**
@@ -218,6 +217,12 @@ object CropWorkoutMath {
      * Calculates dynamic required storage headroom for pre-flight safety check.
      */
     fun calculateRequiredStorageBytes(dbFileSizeBytes: Long): Long {
-        return maxOf(MIN_STORAGE_HEADROOM_BYTES, STORAGE_DB_MULTIPLIER * dbFileSizeBytes)
+        val safeDbSize = dbFileSizeBytes.coerceAtLeast(0L)
+        val scaled = if (safeDbSize > Long.MAX_VALUE / STORAGE_DB_MULTIPLIER) {
+            Long.MAX_VALUE
+        } else {
+            STORAGE_DB_MULTIPLIER * safeDbSize
+        }
+        return maxOf(MIN_STORAGE_HEADROOM_BYTES, scaled)
     }
 }

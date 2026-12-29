@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="track_type_att_fused">ATT Fused</string>
+    <string name="graph_heading_slope">Helling</string>
+    <string name="graph_heading_temperature">Temperatuur</string>
+    <string name="charts_visibility_button">Zichtbare grafieken</string>
+    <string name="charts_visibility_summary">Zichtbare grafieken (%1$d/%2$d)</string>
+    <string name="charts_visibility_cd">Zichtbare grafieken selecteren</string>
+    <string name="charts_visibility_none_selected_hint">Alle grafieken zijn verborgen. Gebruik het filter hierboven om ze weer weer te geven.</string>
+    <string name="charts_order_config_subtitle">Schakel zichtbaarheid in of sleep de grepen om grafieken opnieuw te ordenen.</string>
+    <string name="charts_order_reset_defaults">Standaardvolgorde herstellen</string>
+    <string name="chart_overlay_source_gps">GPS</string>
+    <string name="chart_overlay_source_google_fused">Google Fused</string>
+    <string name="chart_overlay_source_att_fused">ATT Fused</string>
+    <string name="chart_overlay_source_att_fused_alt_slope">ATT Fused (Hoogte/Helling)</string>
+    <string name="chart_single_source_cd">Gegevensbron: %1$s</string>
+    <string name="chart_overlay_mean_value">Ø %1$s</string>
+    <string name="tuning_summary_matrix_tabs_format">%1$d/%2$d in lijst, %3$d tabbladen (%4$d/%5$d)</string>
+    <string name="carriage_timeline_card_title">Activiteit &amp; draagwijze</string>
+    <string name="carriage_timeline_phase_count">Fasen: %1$d</string>
+    <string name="carriage_timeline_breakdown_title">Fase-overzicht</string>
+    <string name="carriage_timeline_show_phases">Tonen</string>
+    <string name="carriage_timeline_hide_phases">Verbergen</string>
+    <string name="carriage_timeline_time_range">%1$s – %2$s</string>
+    <string name="carriage_timeline_duration_percent">%1$s (%2$d%%)</string>
+    <string name="carriage_timeline_segment_repeats">%1$dx</string>
+    <string name="workout_detail_section_activity_carriage_bar">Activiteits- en draagbalk</string>
+    <string name="workout_map_open_fullscreen">Kaart op volledig scherm openen</string>
+    <string name="workout_map_close_fullscreen">Kaart op volledig scherm sluiten</string>
+    <string name="workout_map_scrubber_metric_elevation">Hoogte</string>
+    <string name="workout_map_scrubber_collapse">Metriekgrafiek samenvouwen</string>
+    <string name="workout_map_scrubber_expand">Metriekgrafiek uitvouwen</string>
+    <string name="workout_map_scrubber_clear_selection">Geselecteerde positie wissen</string>
+    <string name="workout_map_scrubber_metric_selector_cd">Grafiekmetriek selecteren</string>
+    <string name="epic">Episch</string>
+    <string name="epic_badge">Episch</string>
+    <string name="filter_epic_only">Alleen episch</string>
+    <string name="workout_classification_routine_header">Dagelijkse context</string>
+    <string name="workout_classification_special_header">Bijzondere onderscheiding</string>
+    <string name="drawer_races_epics">Wedstrijden &amp; Episch</string>
+    <string name="milestones_tab_races">Wedstrijden</string>
+    <string name="milestones_tab_epics">Epische trainingen</string>
+    <string name="milestones_races_hall_of_fame">Wedstrijdoverzicht</string>
+    <string name="milestones_epics_hall_of_fame">Epische avonturen</string>
+    <string name="milestones_empty_races_title">Nog geen wedstrijden</string>
+    <string name="milestones_empty_races_hint">Markeer een training als Wedstrijd in Training bewerken om deze hier te tonen.</string>
+    <string name="milestones_empty_epics_title">Nog geen epische trainingen</string>
+    <string name="milestones_empty_epics_hint">Markeer onvergetelijke tochten als Episch in Training bewerken om ze hier te tonen.</string>
+    <string name="milestones_notes_label">Notities</string>
+    <string name="milestones_official_rank_total_pct">#%1$s / %2$s · Top %3$s%%</string>
+    <string name="milestones_hof_podiums">Podiumplaatsen: %1$d</string>
+    <string name="milestones_hof_top_ten_pct">Top 10%%: %1$d</string>
+    <string name="milestones_photo_thumbnail_cd">Trainingsfoto %1$d</string>
+    <string name="workout_detail_tab_power_curve">Vermogenscurve</string>
+    <string name="workout_mmp_card_title">Vermogenscurve (MMP)</string>
+    <string name="workout_mmp_legend_session">Deze rit</string>
+    <string name="workout_mmp_ref_all_time">All-time PR</string>
+    <string name="workout_mmp_ref_42_days">42-dagen PR</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">% van All-time PR</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% van 42-dagen PR</string>
+    <string name="workout_mmp_first_baseline_caption">Eerste geregistreerde vermogensbasis</string>
+    <string name="workout_mmp_no_42d_baseline_caption">Geen andere ritten met vermogen in de afgelopen 42 dagen</string>
+    <string name="workout_mmp_density_toggle">Dichtheid</string>
+    <string name="workout_mmp_legend_median">Mediaan (P50)</string>
+    <string name="workout_mmp_scrub_max">Max %1$d W</string>
+    <string name="workout_mmp_scrub_median">Mediaan %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">Selectie wissen</string>
+    <!-- MMP PR Benchmark Protection & Rolling Windows (ATT-9817 / REQ-DAT-053) -->
+    <string name="workout_mmp_ref_90_days">90-dagen PR</string>
+    <string name="workout_mmp_ref_12_months">12-maanden PR</string>
+    <string name="workout_mmp_ref_42_days_short">42d</string>
+    <string name="workout_mmp_ref_90_days_short">90d</string>
+    <string name="workout_mmp_ref_12_months_short">12m</string>
+    <string name="workout_mmp_ref_all_time_short">Alle</string>
+    <string name="workout_mmp_table_pct_90_days_caption" formatted="false">% van 90-dagen PR</string>
+    <string name="workout_mmp_table_pct_12_months_caption" formatted="false">% van 12-maanden PR</string>
+    <string name="workout_mmp_no_window_baseline_caption">Geen andere vermogensritten in gekozen periode</string>
+    <string name="workout_mmp_exclude_from_prs_title">Uitsluiten van PR\'s</string>
+    <string name="workout_mmp_exclude_from_prs_subtitle">Training behouden, uitsluiten van PR\'s &amp; vermogenscurves</string>
+    <string name="workout_mmp_excluded_badge">Uitgesloten van PR\'s</string>
+    <string name="workout_mmp_excluded_banner_desc">Deze training is uitgesloten van PR-benchmarks en vermogenscurves.</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">Vermogensdata uitgesloten van PR\'s</string>
+    <string name="workout_power_outlier_hard_banner_message">Onwaarschijnlijke vermogensdata gedetecteerd — uitgesloten van PR\'s &amp; MMP.</string>
+    <string name="workout_power_outlier_include_anyway">Toch meenemen</string>
+    <string name="workout_power_outlier_soft_banner_message">Vermogen is ongewoon hoog vergeleken met je andere ritten — uitsluiten van PR\'s?</string>
+    <string name="workout_power_outlier_exclude_action">Uitsluiten van PR\'s</string>
+    <string name="workout_power_outlier_dismiss_action">Sluiten</string>
+    <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
+    <string name="workout_map_layer_pauses">Pauzes</string>
+    <string name="workout_pause_type_auto">Auto-pauze</string>
+    <string name="workout_pause_type_manual">Handmatige pauze</string>
+    <string name="workout_pause_type_unknown">Pauze</string>
+    <string name="workout_pause_callout_started_at">Gestart %1$s</string>
+    <string name="workout_pause_callout_close">Pauzedetails sluiten</string>
+    <!-- Workout Details Pauses Tab & Duration Distribution (ATT-9904 / REQ-WKO-043) -->
+    <string name="workout_detail_tab_pauses">Pauzes</string>
+    <string name="workout_detail_section_pauses">Pauzes</string>
+    <string name="workout_pauses_summary_title">Pauzeoverzicht</string>
+    <string name="workout_pauses_total_count">Totaal pauzes</string>
+    <string name="workout_pauses_total_time">Totale pauzetijd</string>
+    <string name="workout_pauses_elapsed_share">%1$s van totaal</string>
+    <string name="workout_pauses_min">Kortste</string>
+    <string name="workout_pauses_median">Mediaan</string>
+    <string name="workout_pauses_avg">Gemiddelde</string>
+    <string name="workout_pauses_max">Langste</string>
+    <string name="workout_pauses_distribution_title">Duurverdeling</string>
+    <string name="workout_pauses_mode_count">Aantal</string>
+    <string name="workout_pauses_mode_time">Tijd</string>
+    <string name="workout_pauses_list_title">Pauzelijst</string>
+    <string name="workout_pauses_auto_short">%1$d Auto</string>
+    <string name="workout_pauses_manual_short">%1$d Handm.</string>
+    <string name="workout_pauses_bucket_under_15s">&lt;15s</string>
+    <string name="workout_pauses_bucket_15_30s">15–30s</string>
+    <string name="workout_pauses_bucket_30_60s">30–60s</string>
+    <string name="workout_pauses_bucket_1_2m">1–2m</string>
+    <string name="workout_pauses_bucket_2_5m">2–5m</string>
+    <string name="workout_pauses_bucket_5_15m">5–15m</string>
+    <string name="workout_pauses_bucket_over_15m">&gt;15m</string>
+    <!-- Full-Screen Workout Map Photo Thumbnail Markers (ATT-9905 / REQ-MAP-079) -->
+    <string name="workout_map_layer_photos">Foto\'s</string>
+    <string name="workout_map_photo_marker_single_desc">Work-outfoto</string>
+    <string name="workout_map_photo_marker_group_desc">%1$d work-outfoto\'s</string>
+    <string name="workout_photo_preview_previous">Vorige foto</string>
+    <string name="workout_photo_preview_next">Volgende foto</string>
+    <string name="workout_photo_preview_counter">%1$d / %2$d</string>
+
+    <!-- Running Dynamics Summary Card (REQ-REV-029 / ATT-8194) -->
+    <string name="workout_detail_section_running_dynamics">Hardloopdynamiek</string>
+    <string name="running_dynamics_summary_range_format">%1$s – %2$s</string>
+    <string name="running_dynamics_expand_cd">Hardloopdynamiek uitklappen</string>
+    <string name="running_dynamics_collapse_cd">Hardloopdynamiek inklappen</string>
+
+    <!-- Multi-Sport Training Load & Source Indicator (REQ-WKO-047 / ATT-10896) -->
+    <string name="training_load_source_power">Vermogen</string>
+    <string name="training_load_source_hr">HF</string>
+    <string name="training_load_source_rpe">RPE</string>
+    <string name="training_load_primary_format">%1$d&#160;(%2$s)</string>
+    <string name="training_load_secondary_hr_format">(%1$d&#160;%2$s)</string>
+    <string name="training_load_per_hour_label">Belasting / h</string>
+    <string name="training_load_per_hour_format">%1$d&#160;/h</string>
+
+    <!-- L/R Pedal Power Balance Aftermath (REQ-REV-030 / ATT-10993) -->
+    <string name="graph_heading_pedal_power_balance">Pedaalbalans</string>
+    <string name="pedal_power_balance_extrema_label">L/R-bal.</string>
+    <string name="pedal_power_balance_summary_title">Pedaalbalans</string>
+</resources>

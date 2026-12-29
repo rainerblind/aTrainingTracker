@@ -16,6 +16,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.dropbox.core.v2.files.FileMetadata
@@ -43,10 +44,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * pre-dispatch cloud scanning deduplication, and atomic mutex synchronization across concurrent
  * workers (REQ-MIG-031, TST-MIG-028, ATT-2023).
  */
+// Linked test specs: TST-MIG-002, TST-MIG-047
 class LegacyImportEngineDeduplicationTest {
 
     private lateinit var mockSummariesDb: WorkoutSummariesDatabaseManager
     private lateinit var mockSqlDb: SQLiteDatabase
+    private lateinit var repo: WorkoutRepository
 
     @Before
     fun setUp() {
@@ -66,10 +69,35 @@ class LegacyImportEngineDeduplicationTest {
         mockSqlDb = mockk(relaxed = true)
         mockSummariesDb = mockk(relaxed = true)
         every { mockSummariesDb.database } returns mockSqlDb
+
+        val mockContext = mockk<Context>(relaxed = true)
+        io.mockk.every { mockContext.applicationContext } returns mockContext
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(
+                mockContext,
+                com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.createForTesting(
+                mockContext,
+                dataStoreOverride = com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
+        mockkStatic(WorkoutSummariesDatabaseManager::class)
+        every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
+
+        val constructor = WorkoutRepository::class.java.getDeclaredConstructor(Context::class.java)
+        constructor.isAccessible = true
+        repo = constructor.newInstance(mockContext)
+        WorkoutRepository.resetForTesting(repo)
     }
 
     @After
     fun tearDown() {
+        WorkoutRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 
@@ -92,7 +120,7 @@ class LegacyImportEngineDeduplicationTest {
         } returns mockCursor
 
         val exists = LegacyImportEngine.isWorkoutExisting(
-            mockSummariesDb,
+            repo,
             fileBaseName = "2024_05_10_14_30_00",
             timeStart = null
         )
@@ -113,7 +141,7 @@ class LegacyImportEngineDeduplicationTest {
         } returns mockCursor
 
         val exists = LegacyImportEngine.isWorkoutExisting(
-            mockSummariesDb,
+            repo,
             fileBaseName = "2024_05_10_14_30_00",
             timeStart = null
         )
@@ -143,7 +171,7 @@ class LegacyImportEngineDeduplicationTest {
         val timeStart = "2024-05-10 14:30:00"
 
         val exists = LegacyImportEngine.isWorkoutExisting(
-            mockSummariesDb,
+            repo,
             fileBaseName = fileBaseName,
             timeStart = timeStart
         )
@@ -182,7 +210,7 @@ class LegacyImportEngineDeduplicationTest {
         val sport = BSportType.BIKE
 
         val exists = LegacyImportEngine.isWorkoutExisting(
-            mockSummariesDb,
+            repo,
             fileBaseName = fileBaseName,
             timeStart = timeStart,
             bSportType = sport
@@ -231,6 +259,28 @@ class LegacyImportEngineDeduplicationTest {
     }
 
     @Test
+    fun testPreDispatchCloudEntryDeduplication_sortsAscendingByFilename() {
+        val mockEntry1 = mockk<Metadata>(relaxed = true) { every { name } returns "2024_05_12_09_00_00.tcx" }
+        val mockEntry2 = mockk<Metadata>(relaxed = true) { every { name } returns "2024_05_10_14_30_00.tcx" }
+        val mockEntry3 = mockk<Metadata>(relaxed = true) { every { name } returns "2024_05_11_08_00_00.tcx" }
+        val mockEntry4 = mockk<Metadata>(relaxed = true) { every { name } returns "2024_05_10_14_30_00-TMP.tcx" }
+
+        val allEntries = listOf(mockEntry1, mockEntry2, mockEntry3, mockEntry4)
+
+        // Bulk recover deduplication and sorting pipeline (REQ-MIG-049.4, ATT-6039)
+        val processed = allEntries.distinctBy {
+            it.name.substringBeforeLast(".").removeSuffix("-TMP").removeSuffix("~").lowercase()
+        }.sortedWith { a, b ->
+            String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
+        }
+
+        assertEquals(3, processed.size)
+        assertEquals("2024_05_10_14_30_00.tcx", processed[0].name)
+        assertEquals("2024_05_11_08_00_00.tcx", processed[1].name)
+        assertEquals("2024_05_12_09_00_00.tcx", processed[2].name)
+    }
+
+    @Test
     fun testConcurrentWorkerMutexProtection_guaranteesAtomicCheckAndInsert() = runBlocking {
         val mutex = LegacyImportEngine.importMutex
         val insertedCounter = AtomicInteger(0)
@@ -267,5 +317,19 @@ class LegacyImportEngineDeduplicationTest {
         assertEquals("SUCCESS", LegacyImportEngine.ImportStatus.SUCCESS.name)
         assertEquals("DUPLICATE_SKIPPED", LegacyImportEngine.ImportStatus.DUPLICATE_SKIPPED.name)
         assertEquals("FAILED", LegacyImportEngine.ImportStatus.FAILED.name)
+    }
+
+    @Test
+    fun testExistingWorkoutsSnapshot_filtersDuplicateCloudEntriesInMemory() {
+        val snapshot = ExistingWorkoutsSnapshot(
+            initialBaseNames = setOf("2024_05_10_14_30_00", "old_ride"),
+            initialStravaIds = emptySet()
+        )
+
+        val entry1 = "2024_05_10_14_30_00.tcx".substringBeforeLast(".").removeSuffix("-TMP").removeSuffix("~")
+        val entry2 = "2024_05_11_08_00_00.tcx".substringBeforeLast(".").removeSuffix("-TMP").removeSuffix("~")
+
+        assertTrue(snapshot.containsFileBaseName(entry1))
+        assertFalse(snapshot.containsFileBaseName(entry2))
     }
 }

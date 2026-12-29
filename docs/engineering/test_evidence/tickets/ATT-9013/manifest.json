@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "f57c2abbc027511e01eea7a47037ec2093ff07d1",
+  "files": {
+    "evidence_summary.json": "7b2ce65e3ab171a51ba8b12b1ad1705920166a58cb14689f178ac5baa37fb8e2",
+    "legacy_junit_summary.json": "136b31c71a267ccb0b6c4ab9330d17be641042438bc06780bf841e732b2f68c9",
+    "screenshots/ATT-9013_cluster_tuning.png": "d242d049f6a006c97c7553974c6566c5362ead07451615c4d8a4c3f7f8efe8f9",
+    "screenshots/ATT-9013_cluster_tuning_enabled.png": "3c6581ba0a2329a64f10953d0e438ceaa070951bc37f8bec2b30f6607e6b3e58"
+  },
+  "run_started_utc": "2026-11-23T09:28:44.679578+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9013"
+}

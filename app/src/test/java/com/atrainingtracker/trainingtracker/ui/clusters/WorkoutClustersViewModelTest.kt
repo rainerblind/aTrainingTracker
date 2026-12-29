@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ClusterMutationEvent
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
@@ -33,6 +34,7 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
@@ -43,6 +45,7 @@ import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -51,6 +54,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -62,6 +66,7 @@ import java.time.LocalDateTime
  * Automated unit test suite verifying [WorkoutClustersViewModel] cluster selection,
  * workout list state propagation, and peek selection resolution (REQ-UI-138, TST-UI-091, ATT-818).
  */
+// Linked test specs: TST-SET-002, TST-SET-014, TST-SET-023
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkoutClustersViewModelTest {
 
@@ -77,6 +82,7 @@ class WorkoutClustersViewModelTest {
     private val mockKnownLocationsRepo = mockk<KnownLocationsRepository>(relaxed = true)
 
     private val allClustersFlow = MutableStateFlow<List<WorkoutCluster>>(emptyList())
+    private val clusterMutationEventsFlow = MutableSharedFlow<ClusterMutationEvent>(extraBufferCapacity = 16)
     private val currentLocationFlow = MutableStateFlow<LatLng?>(null)
 
     private fun createWorkout(id: Long, clusterId: Long): WorkoutData {
@@ -180,16 +186,22 @@ class WorkoutClustersViewModelTest {
 
         mockkObject(WorkoutRepository.Companion)
         every { WorkoutRepository.getInstance(any()) } returns mockWorkoutRepo
+        every { mockWorkoutRepo.unassignClusterFromWorkout(any()) } returns kotlinx.coroutines.CompletableDeferred(Unit)
 
         mockkObject(KnownLocationsRepository.Companion)
         every { KnownLocationsRepository.getInstance(any()) } returns mockKnownLocationsRepo
         every { mockKnownLocationsRepo.locationsFlow } returns MutableStateFlow(emptyList())
 
-        mockkConstructor(MyPreferenceManager::class)
-        every { anyConstructed<MyPreferenceManager>().enabledClusterMarkerTypesFlow } returns MutableStateFlow(emptySet())
-        every { anyConstructed<MyPreferenceManager>().clusterFilterCriteriaFlow } returns MutableStateFlow(ClusterFilterCriteria())
+        val mockPrefManager = mockk<MyPreferenceManager>(relaxed = true)
+        every { mockPrefManager.enabledClusterMarkerTypesFlow } returns MutableStateFlow(emptySet())
+        every { mockPrefManager.clusterFilterCriteriaFlow } returns MutableStateFlow(ClusterFilterCriteria())
+        MyPreferenceManager.setInstanceForTesting(mockPrefManager)
+
+        val mockTuningDataStore = mockk<com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore>(relaxed = true)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
 
         every { mockClusterRepo.allClusters } returns allClustersFlow
+        every { mockClusterRepo.clusterMutationEvents } returns clusterMutationEventsFlow
         every { mockBanalRepo.currentLocation } returns currentLocationFlow
         every { mockClusterRepo.migrationStatus } returns MutableStateFlow(null)
         every { mockClusterRepo.clusterStats } returns MutableStateFlow(emptyMap())
@@ -206,6 +218,8 @@ class WorkoutClustersViewModelTest {
     fun tearDown() {
         activeViewModel?.viewModelScope?.cancel()
         activeViewModel = null
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        MyPreferenceManager.setInstanceForTesting(null)
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
         unmockkAll()
@@ -213,6 +227,7 @@ class WorkoutClustersViewModelTest {
 
     @Test
     fun selectCluster_whenClusterSelected_updatesClusterWorkoutsState() = runTest(testDispatcher) {
+        // TST-SET-002, TST-SET-014
         val cluster = createCluster(10L, "Isar Trail")
         val workouts = listOf(createWorkout(101L, 10L), createWorkout(102L, 10L))
 
@@ -230,6 +245,10 @@ class WorkoutClustersViewModelTest {
         assertEquals(2, viewModel.clusterWorkouts.value.size)
         assertEquals(101L, viewModel.clusterWorkouts.value[0].id)
         assertEquals(102L, viewModel.clusterWorkouts.value[1].id)
+        assertEquals(2, viewModel.mapState.value.heatmapPaths.size)
+        assertTrue(viewModel.mapState.value.memberMarkers.any { it.markerType == ClusterMarkerType.START })
+        assertTrue(viewModel.mapState.value.memberMarkers.any { it.markerType == ClusterMarkerType.END })
+        assertTrue(viewModel.mapState.value.memberMarkers.any { it.markerType == ClusterMarkerType.DISTANCE })
     }
 
     @Test
@@ -391,6 +410,439 @@ class WorkoutClustersViewModelTest {
 
         // Cached accessor returns precomputed set
         assertEquals(setOf("Road Bike"), viewModel.getLinkedEquipmentSetCached(3L))
+    }
+
+    @Test
+    fun filterCriteria_defaultsToMinHitCount5OnInitialization() = runTest(testDispatcher) {
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        // REQ-UI-467.1 / ATT-5822: WorkoutClustersViewModel defaults to minHitCount = 5 on screen entry
+        assertEquals(5, viewModel.filterCriteria.value.minHitCount)
+        assertTrue(viewModel.filterCriteria.value.isNotEmpty)
+    }
+
+    @Test
+    fun clearFilterCriteria_resetsCriteriaToEmptyWithNullMinHitCount() = runTest(testDispatcher) {
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        assertEquals(5, viewModel.filterCriteria.value.minHitCount)
+
+        viewModel.clearFilterCriteria()
+        advanceUntilIdle()
+
+        assertNull(viewModel.filterCriteria.value.minHitCount)
+        assertTrue(viewModel.filterCriteria.value.isEmpty)
+    }
+
+    @Test
+    fun updateFilterCriteria_preservesOrModifiesCriteriaState() = runTest(testDispatcher) {
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        assertEquals(5, viewModel.filterCriteria.value.minHitCount)
+
+        viewModel.updateFilterCriteria { it.copy(query = "Trail") }
+        advanceUntilIdle()
+
+        assertEquals("Trail", viewModel.filterCriteria.value.query)
+        assertEquals(5, viewModel.filterCriteria.value.minHitCount)
+
+        viewModel.updateFilterCriteria { it.copy(minHitCount = null) }
+        advanceUntilIdle()
+
+        assertEquals("Trail", viewModel.filterCriteria.value.query)
+        assertNull(viewModel.filterCriteria.value.minHitCount)
+    }
+
+    @Test
+    fun testWorkoutClustersViewModel_unassignWorkout_updatesRepository() = runTest(testDispatcher) {
+        val cluster = createCluster(10L, "Isar Trail")
+        val workout = createWorkout(101L, 10L)
+        val unclusteredWorkout = workout.copy(clusterId = -1L, clusterName = null)
+
+        coEvery { mockClusterRepo.getWorkoutsForCluster(10L) } returns listOf(workout) andThen emptyList()
+        coEvery { mockClusterRepo.getUnclusteredWorkouts() } returns listOf(unclusteredWorkout)
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        viewModel.selectCluster(cluster)
+        advanceUntilIdle()
+        assertEquals(1, viewModel.clusterWorkouts.value.size)
+
+        viewModel.unassignWorkout(workout)
+        advanceUntilIdle()
+
+        verify { mockWorkoutRepo.unassignClusterFromWorkout(101L) }
+        coVerify { mockClusterRepo.refreshClusters() }
+        coVerify { mockWorkoutRepo.reloadWorkoutData(101L) }
+        assertEquals(0, viewModel.clusterWorkouts.value.size)
+        assertEquals(1, viewModel.unclusteredWorkouts.value.size)
+        assertEquals(101L, viewModel.unclusteredWorkouts.value[0].id)
+    }
+
+    @Test
+    fun testWorkoutClustersViewModel_createNewClusterFromWorkout_delegatesToEngineAndRefreshes() = runTest(testDispatcher) {
+        val workout = createWorkout(101L, -1L)
+        val snapshot = workout.toClusterWorkoutSnapshot()
+        every { mockClusterEngine.createNewClusterFromWorkout(any(), snapshot) } returns 15L
+        coEvery { mockClusterRepo.getUnclusteredWorkouts() } returns emptyList()
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        viewModel.createNewClusterFromWorkout(workout)
+        advanceUntilIdle()
+
+        verify { mockClusterEngine.createNewClusterFromWorkout(mockApplication, snapshot) }
+        coVerify { mockClusterRepo.refreshClusters() }
+        coVerify { mockWorkoutRepo.reloadWorkoutData(101L) }
+    }
+
+    /**
+     * TST-PER-048.3: ClusterMutationEvents reconcile clusterWorkouts, peekedWorkoutDataWithTrack,
+     * and selectedCluster immediately across rename, merge, and delete (REQ-PER-040.1).
+     */
+    @Test
+    fun testClusterMutationEvents_renamedMergedDeleted_reconcilesViewModelState_TST_PER_048_3() =
+        runTest(testDispatcher) {
+            val cluster10 = createCluster(10L, "Isar Trail")
+            val cluster20 = createCluster(20L, "Target Loop")
+            val workout = createWorkout(101L, 10L).copy(clusterName = "Isar Trail")
+            allClustersFlow.value = listOf(cluster10, cluster20)
+            coEvery { mockClusterRepo.getWorkoutsForCluster(10L) } returns listOf(workout)
+            coEvery { mockClusterRepo.getWorkoutsForCluster(20L) } returns listOf(
+                workout.copy(clusterId = 20L, clusterName = "Target Loop")
+            )
+            coEvery { mockClusterRepo.getUnclusteredWorkouts() } returns listOf(
+                workout.copy(clusterId = -1L, clusterName = null)
+            )
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        viewModel.selectCluster(cluster10)
+        advanceUntilIdle()
+        viewModel.selectWorkoutForPeek(101L)
+        advanceUntilIdle()
+
+        assertEquals("Isar Trail", viewModel.clusterWorkouts.value.first().clusterName)
+        assertEquals("Isar Trail", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+
+        // 1. Rename event
+        clusterMutationEventsFlow.emit(ClusterMutationEvent.Renamed(10L, "Favorite Isar"))
+        advanceUntilIdle()
+        assertEquals("Favorite Isar", viewModel.clusterWorkouts.value.first().clusterName)
+        assertEquals("Favorite Isar", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+        assertEquals("Favorite Isar", viewModel.selectedCluster.value?.name)
+
+        // 2. Merge event (10 -> 20)
+        clusterMutationEventsFlow.emit(ClusterMutationEvent.Merged(10L, 20L, "Target Loop"))
+        advanceUntilIdle()
+        assertEquals(20L, viewModel.selectedCluster.value?.id)
+        assertEquals(20L, viewModel.clusterWorkouts.value.first().clusterId)
+        assertEquals("Target Loop", viewModel.clusterWorkouts.value.first().clusterName)
+        assertEquals(20L, viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterId)
+        assertEquals("Target Loop", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+
+        // 3. Delete event (20)
+        clusterMutationEventsFlow.emit(ClusterMutationEvent.Deleted(20L))
+        advanceUntilIdle()
+        assertNull(viewModel.selectedCluster.value)
+        assertTrue(viewModel.clusterWorkouts.value.isEmpty())
+        assertEquals(-1L, viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterId)
+        assertNull(viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+        assertEquals(1, viewModel.unclusteredWorkouts.value.size)
+    }
+
+    /**
+     * TST-PER-048.3: executeClusterSplit delegates through WorkoutClusterRepository.splitCluster and
+     * ClusterMutationEvent.Split removes split workouts from clusterWorkouts & reconciles peek (REQ-PER-040.1).
+     */
+    @Test
+    fun testExecuteClusterSplit_delegatesToRepositoryAndReconcilesSplitEvent_TST_PER_048_3() = runTest(testDispatcher) {
+        val cluster = createCluster(10L, "Main Trail")
+        val remainingWorkout = createWorkout(101L, 10L).copy(clusterName = "Main Trail")
+        val splitWorkout = createWorkout(102L, 10L).copy(clusterName = "Main Trail")
+        val reloadedSplitWorkout = splitWorkout.copy(clusterId = 30L, clusterName = "Variant B")
+        allClustersFlow.value = listOf(cluster)
+        coEvery { mockClusterRepo.getWorkoutsForCluster(10L) } returns
+            listOf(remainingWorkout, splitWorkout) andThen listOf(remainingWorkout)
+        every { mockWorkoutRepo.allWorkouts } returns MutableStateFlow(listOf(remainingWorkout, reloadedSplitWorkout))
+        coEvery { mockClusterRepo.splitCluster(10L, any(), true) } coAnswers {
+            clusterMutationEventsFlow.emit(ClusterMutationEvent.Split(10L, listOf(30L), listOf(102L)))
+            listOf(30L)
+        }
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        viewModel.selectCluster(cluster)
+        advanceUntilIdle()
+        viewModel.selectWorkoutForPeek(102L)
+        advanceUntilIdle()
+
+        viewModel.executeClusterSplit(listOf("Variant B" to listOf(splitWorkout)), renameWorkouts = true)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { mockClusterRepo.splitCluster(10L, any(), true) }
+        assertEquals(listOf(101L), viewModel.clusterWorkouts.value.map { it.id })
+        assertEquals(30L, viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterId)
+        assertEquals("Variant B", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+    }
+
+    /**
+     * TST-PER-049.1: WorkoutClustersViewModel trims cluster names and rejects blank-only names
+     * on rename, manual cluster creation, and cluster split (REQ-PER-041.1).
+     */
+    @Test
+    fun testClusterMutations_trimWhitespaceAndRejectBlank_TST_PER_049_1() = runTest(testDispatcher) {
+        val cluster = createCluster(10L, "Main Trail")
+        val splitWorkout = createWorkout(102L, 10L)
+        allClustersFlow.value = listOf(cluster)
+        coEvery { mockClusterRepo.getWorkoutsForCluster(10L) } returns listOf(splitWorkout)
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        viewModel.selectCluster(cluster)
+        advanceUntilIdle()
+
+        // Blank rename is ignored; padded rename is trimmed
+        viewModel.updateClusterIdentity(cluster, "   ", 1L, true)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { mockClusterRepo.updateCluster(any()) }
+
+        viewModel.updateClusterIdentity(cluster, "  Trimmed Trail  ", 1L, true)
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            mockClusterRepo.updateCluster(match { it.id == 10L && it.name == "Trimmed Trail" })
+        }
+        assertEquals("Trimmed Trail", viewModel.selectedCluster.value?.name)
+
+        // Blank manual cluster is ignored; padded manual cluster is trimmed
+        val pos = LatLng(48.0, 11.0)
+        viewModel.addManualCluster(" \t ", 1L, pos, pos, pos, 5000.0)
+        advanceUntilIdle()
+        verify(exactly = 0) {
+            mockClusterEngine.manuallyCreateCluster(any(), any(), any(), any(), any(), any())
+        }
+
+        viewModel.addManualCluster("  Manual Trail  ", 1L, pos, pos, pos, 5000.0)
+        advanceUntilIdle()
+        verify(exactly = 1) {
+            mockClusterEngine.manuallyCreateCluster("Manual Trail", 1L, pos, pos, pos, 5000.0)
+        }
+
+        // Split filters out blank names and trims valid variant names
+        viewModel.executeClusterSplit(
+            listOf("   " to listOf(splitWorkout), "  Sub Trail  " to listOf(splitWorkout)),
+            renameWorkouts = true
+        )
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            mockClusterRepo.splitCluster(
+                primaryClusterId = 10L,
+                variantsToSplit = listOf("Sub Trail" to listOf(splitWorkout)),
+                renameWorkouts = true
+            )
+        }
+    }
+
+    /**
+     * TST-PER-051.2: Constructing WorkoutClustersViewModel under UnconfinedTestDispatcher when
+     * clusterMutationEvents emits synchronously on subscription does not throw NullPointerException (REQ-PER-043.2).
+     */
+    @Test
+    fun testEagerMainDispatcherInit_withSynchronousMutationEmission_doesNotThrowNpe_TST_PER_051_2() {
+        val eagerDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(eagerDispatcher)
+
+        val eagerMutationFlow = MutableStateFlow<ClusterMutationEvent>(
+            ClusterMutationEvent.Renamed(clusterId = 10L, newName = "Eager Trail")
+        )
+        every { mockClusterRepo.clusterMutationEvents } returns eagerMutationFlow
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, eagerDispatcher)
+        activeViewModel = viewModel
+
+        assertNull(viewModel.peekedWorkoutDataWithTrack.value)
+    }
+
+    /**
+     * TST-PERF-002 / TST-BUG-001 (REQ-PER-001, REQ-PER-002): Selecting a cluster with >30 workouts
+     * transitions isLoading true -> false, populates tracks/heatmapPaths/memberMarkers, and
+     * cancels superseded selections (Cluster A -> Cluster B race condition).
+     */
+    @Test
+    fun selectCluster_withOver30Workouts_loadsDetailMapAndCancelsSupersededSelection_TST_PERF_002() = runTest(testDispatcher) {
+        val clusterA = createCluster(10L, "Long Loop")
+        val clusterB = createCluster(20L, "Target Loop")
+        val largeWorkoutSet = (1L..35L).map { createWorkout(it, 20L) }
+        val gateA = kotlinx.coroutines.CompletableDeferred<List<WorkoutData>>()
+        val gateB = kotlinx.coroutines.CompletableDeferred<List<WorkoutData>>()
+
+        coEvery { mockClusterRepo.getWorkoutsForCluster(10L) } coAnswers { gateA.await() }
+        coEvery { mockClusterRepo.getWorkoutsForCluster(20L) } coAnswers { gateB.await() }
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        // Start slow selection for A, then immediately supersede with B (>30 workouts)
+        viewModel.selectCluster(clusterA)
+        testScheduler.runCurrent()
+        assertTrue("isLoading must become true on initial selection", viewModel.mapState.value.isLoading)
+
+        viewModel.selectCluster(clusterB)
+        testScheduler.runCurrent()
+        assertTrue("isLoading must remain true while B is loading", viewModel.mapState.value.isLoading)
+
+        // Complete B (A's selectionJob was cancelled)
+        gateB.complete(largeWorkoutSet)
+        gateA.cancel()
+        advanceUntilIdle()
+        // Wait for withContext(Dispatchers.Default) polyline/marker computation to settle on Main
+        val deadlineMs = System.currentTimeMillis() + 5_000L
+        while (viewModel.mapState.value.isLoading && System.currentTimeMillis() < deadlineMs) {
+            Thread.sleep(10)
+            advanceUntilIdle()
+        }
+
+        assertEquals(clusterB, viewModel.selectedCluster.value)
+        assertFalse("isLoading must clear after background decoding completes", viewModel.mapState.value.isLoading)
+        assertEquals(35, viewModel.clusterWorkouts.value.size)
+        assertEquals(35, viewModel.mapState.value.tracks.size)
+        assertEquals(35, viewModel.mapState.value.heatmapPaths.size)
+        assertTrue("Precomputed memberMarkers must populate for cluster workouts", viewModel.mapState.value.memberMarkers.isNotEmpty())
+    }
+
+    /**
+     * TST-PERF-003 (REQ-PER-003) / TST-PERF-007 (REQ-PER-006):
+     * Propagates multi-phase repository migrationStatus to UI state, toggles isRecalculating,
+     * and emits recalculationFinished when complete.
+     */
+    @Test
+    fun recalculateClusters_propagatesMigrationStatusAndCompletionEvent_TST_PERF_003_007() = runTest(testDispatcher) {
+        val statusFlow = MutableStateFlow<com.atrainingtracker.trainingtracker.ui.util.MigrationStatus?>(null)
+        every { mockClusterRepo.migrationStatus } returns statusFlow
+        val completionEvents = mutableListOf<Unit>()
+
+        coEvery { mockClusterRepo.recalculateClustersWithProgress() } coAnswers {
+            statusFlow.value = com.atrainingtracker.trainingtracker.ui.util.MigrationStatus(
+                title = "Analyzing Locations",
+                phases = listOf(com.atrainingtracker.trainingtracker.ui.util.ProgressPhase(1, "Phase 1", 0.5f))
+            )
+            statusFlow.value = com.atrainingtracker.trainingtracker.ui.util.MigrationStatus(
+                title = "Analyzing Locations",
+                phases = listOf(
+                    com.atrainingtracker.trainingtracker.ui.util.ProgressPhase(1, "Phase 1", 1.0f),
+                    com.atrainingtracker.trainingtracker.ui.util.ProgressPhase(2, "Phase 2", 0.7f)
+                )
+            )
+            statusFlow.value = null
+        }
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.recalculationFinished.collect { completionEvents.add(it) }
+        }
+
+        val observedStatuses = mutableListOf<com.atrainingtracker.trainingtracker.ui.util.MigrationStatus?>()
+        val statusJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.migrationStatus.collect { observedStatuses.add(it) }
+        }
+
+        viewModel.recalculateClusters()
+        advanceUntilIdle()
+
+        assertFalse("isRecalculating must reset to false upon finish", viewModel.isRecalculating.value)
+        assertEquals(1, completionEvents.size)
+        assertTrue(observedStatuses.filterNotNull().any { it.phases.size == 2 })
+        assertNull(viewModel.migrationStatus.value)
+
+        job.cancel()
+        statusJob.cancel()
+    }
+
+    /**
+     * TST-SET-023 (REQ-SET-032): Reference Route in Heatmap.
+     * Verifies selectCluster hydrates linkedRoute when the cluster has a linked explicit route.
+     */
+    @Test
+    fun selectCluster_withLinkedRoute_populatesLinkedRouteStateFlow_TST_SET_023() = runTest(testDispatcher) {
+        // TST-SET-023
+        val cluster = createCluster(10L, "Linked Reference Loop")
+        val expectedRoute = com.atrainingtracker.trainingtracker.database.RouteWithPath(
+            summary = com.atrainingtracker.trainingtracker.database.RouteSummary(
+                id = 77L,
+                externalId = "gpx_77",
+                name = "Linked Reference Loop",
+                description = "GPX ref",
+                isSelected = false,
+                distance = 10000.0,
+                elevationGain = 80.0,
+                bSportType = BSportType.RUN,
+                source = com.atrainingtracker.trainingtracker.database.RouteSource.LOCAL_GPX,
+                clusterId = 10L
+            ),
+            path = listOf(
+                PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.5)),
+                PathPoint(distance = 1400.0, latLng = LatLng(48.01, 11.51))
+            ),
+            waypoints = emptyList()
+        )
+
+        coEvery { mockClusterRepo.getWorkoutsForCluster(10L) } returns emptyList()
+        coEvery { mockRoutesRepo.getRouteByClusterId(10L) } returns expectedRoute
+
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        advanceUntilIdle()
+
+        viewModel.selectCluster(cluster)
+        advanceUntilIdle()
+
+        assertEquals(expectedRoute, viewModel.linkedRoute.value)
+        assertEquals(77L, viewModel.linkedRoute.value?.summary?.id)
+    }
+
+    @Test
+    fun inheritsBaseMappableListViewModel_managesSortOrderScrollAndLocation_TST_PRO_137_2() = runTest(testDispatcher) {
+        val viewModel = WorkoutClustersViewModel(mockApplication, testDispatcher)
+        activeViewModel = viewModel
+        assertTrue(
+            com.atrainingtracker.trainingtracker.ui.util.BaseMappableListViewModel::class.java
+                .isAssignableFrom(WorkoutClustersViewModel::class.java)
+        )
+
+        assertEquals(ClusterSortOrder.RECORDINGS, viewModel.sortOrder.value)
+        assertTrue(viewModel.shouldScrollToTop(ClusterSortOrder.RECORDINGS))
+        assertFalse(viewModel.shouldScrollToTop(ClusterSortOrder.RECORDINGS))
+
+        viewModel.setSortOrder(ClusterSortOrder.DISTANCE_TO_USER)
+        assertEquals(ClusterSortOrder.DISTANCE_TO_USER, viewModel.sortOrder.value)
+        assertTrue(viewModel.shouldScrollToTop(ClusterSortOrder.DISTANCE_TO_USER))
+
+        val locJob = launch { viewModel.isLocationAvailable.collect() }
+        currentLocationFlow.value = LatLng(48.137, 11.576)
+        advanceUntilIdle()
+        assertTrue(viewModel.isLocationAvailable.value)
+        assertTrue(viewModel.shouldScrollToTop(ClusterSortOrder.DISTANCE_TO_USER))
+        locJob.cancel()
     }
 }
 

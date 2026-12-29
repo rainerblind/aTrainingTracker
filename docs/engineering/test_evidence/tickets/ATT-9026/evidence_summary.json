@@ -1,0 +1,57 @@
+{
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9026",
+  "risk_tier": "tier-b",
+  "commit_sha": "306eef398b4b0bf9fe1951dee9ebd7019e040504",
+  "run_started_utc": "2026-11-25T20:40:35.317954+00:00",
+  "ci_run_url": null,
+  "verdict": "PASS",
+  "bounce_round": "Stage 6 Bounce 1/5 Heal",
+  "rule_1_3_option_b_note": "Targeted Gradle execution used per Coordinator Rule 1.3 Option B approval to avoid single-fork 768m Robolectric/Kover GC-thrash stall across 100+ unrelated suites.",
+  "checks": [
+    {
+      "name": "targeted_unit_ui_contract_tests",
+      "passed": true,
+      "details": "Bounce 1/5: 53/53 PASS across 9 targeted suites (0 fail, 0 error, 0 skip, 0 compiler warnings in ATT-9026 files); atop prior 168/168 PASS across 29 suites."
+    },
+    {
+      "name": "static_safety_linters",
+      "passed": true,
+      "details": "All safety linters passed."
+    },
+    {
+      "name": "deliverable_lint",
+      "passed": true,
+      "details": "Deliverable lint passed (1 file)."
+    },
+    {
+      "name": "conflict_markers",
+      "passed": true,
+      "details": "Zero Git conflict markers detected."
+    },
+    {
+      "name": "live_emulator_visual_verification",
+      "passed": true,
+      "details": "5 Light/Dark screenshots (including cleared/empty Edit Workout form confirming untruncated 'Distance (km)') captured on emulator-5554 and inspected via read_file (Rule 8.5); 0 crashes/ANRs in logcat."
+    }
+  ],
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabbedContentTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutRaceResultViewModelTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.header.WorkoutHeaderRaceBadgeVisualContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml"
+  ],
+  "screenshots": [
+    "screenshots/ATT-9026_1_workout_detail_official_result_light.png",
+    "screenshots/ATT-9026_2_edit_workout_race_form_light.png",
+    "screenshots/ATT-9026_3_edit_workout_race_form_dark.png",
+    "screenshots/ATT-9026_4_workout_detail_official_result_dark.png",
+    "screenshots/ATT-9026_5_edit_workout_race_form_empty_light.png"
+  ],
+  "failing_tests": []
+}

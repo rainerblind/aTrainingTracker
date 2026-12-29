@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e27c756231d5ad96c1d2a4f4d08700ee0a16e22c",
+  "files": {
+    "evidence_summary.json": "8eadaaf8f4d1ac37088614e8133ac7b70202666d51578fd82f4f3489b61f9717",
+    "junit_summary.json": "9ef599796873f75773445907911cd93e114b40a3d0ffcca448e991721470dfbb",
+    "screenshots/01_periods_week_heatmap_light_osm.png": "2cb3810f0fcccbac1101479f07b8dcd558095519e488d4ce8208fcbe192c20bd",
+    "screenshots/02_periods_day_polyline_light_osm.png": "417cc0c2f747c0f47c854c32e0999bf44de0a6065949a67d073415e36a8b67dc",
+    "screenshots/03_periods_week_heatmap_dark_osm.png": "a7e831fe4c5f63cfee973ecdfa12952660335bd972a3ed7d7224368d521442b3",
+    "screenshots/04_known_locations_light_osm.png": "23bbcae863ca05a783c63eab26fbeb0d0155188b5d5d15a6788c0e238c0b22b4",
+    "screenshots/05_known_locations_dark_osm.png": "8038216c70f71cca07c3ba048b2ee3df1d2653101ed8f5a0145d414c09c23ec9"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T01:09:02.146293+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9852"
+}

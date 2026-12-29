@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "8cb24a1d3d0ea996c03622202ea22a9edc4e96c7",
+  "files": {
+    "evidence_summary.json": "5e81afe9831e218dc30d24844a3e2483f555b042f9391b65882bd2eab2b6db16",
+    "junit_summary.json": "20f4780c0dd1ba686db53d21735a9d6de8ad823bc5ac7a804bb479541e1a732c",
+    "screenshots/ATT-6291_supporter_de_bottom.png": "9b0b2124feaed793e1693819e67d0b78bca8bd9154614f9c0d2cf5606c69d620",
+    "screenshots/ATT-6291_supporter_de_top.png": "38519a6212566f4e1d05779f5a820eea197dd02a769b6b4c0400ae96faee84b3",
+    "screenshots/ATT-6291_supporter_en_bottom.png": "6e051f538e8f6dbc913a48f4803c3b2565407c39f1c25f953d38142d742ef0ec",
+    "screenshots/ATT-6291_supporter_en_top.png": "dbc1c08b9000736b03224b033972cd7040bdcba2b9c8e28af03ea1d32909993f"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T18:44:38.878984+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-6291"
+}

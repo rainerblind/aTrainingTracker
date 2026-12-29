@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "87e5455136bb90b736cbfcaabc53e22ef724371f",
+  "files": {
+    "evidence_summary.json": "9f0201a97505dc11d150b2a879f12538608c62b801ee04c14e70fed973718047",
+    "legacy_junit_summary.json": "8a43738f08c2728ad189eb8d6c1d45f64dbc5cc609eff9e14b9d21b9656eb45b",
+    "screenshots/ATT-9790_emu_smoke.png": "97ecdbd50b2eb92e961ab0b4477ecb17041d5f14b1dd2ec9438c1f621bc93071"
+  },
+  "run_started_utc": "2026-11-27T20:06:09.092621+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9790"
+}

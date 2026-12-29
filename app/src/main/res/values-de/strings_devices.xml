@@ -59,9 +59,7 @@
     <string name="devices_now">Jetzt</string>
 
     <!-- dialog_set_calibration_factor -->
-    <string name="devices_correct_calibration_factor_title_bike">Radumfang anpassen</string>
     <string name="devices_correct_calibration_factor_title_run">Kalibrierungsfaktor anpassen</string>
-    <string name="devices_correct_calibration_explanation_bike">Hier kann der Radumfang für diesen Sensors korrigiert werden.  Diese Korrektur basieret auf einer mit dem aktuellen Radumfang gemessenen Strecke und deren korrektem Wert (z.B. die Länge eines Rennens).</string>
     <string name="devices_correct_calibration_explanation_run">Hier kann der Kalibrierungsfaktor für diesen Sensors korrigiert werden.  Diese Korrektur basiert auf einer mit den aktuellen Einstellungen gemessenen Strecke und deren korrektem Wert (z.B. die Länge eines Rennens).</string>
     <string name="devices_measuredDistanceText">Gemessene Strecke:</string>
     <string name="devices_correctDistanceText">Korrekte Strecke:</string>
@@ -87,7 +85,6 @@
     <!-- edit_device_bike -->
     <string name="devices_editDeviceBikeDeviceNameValue">Garmin Geschwindigkeit</string>
     <string name="devices_editDeviceBikeDeviceTypeValue">Rad Geschwindigkeit</string>
-    <string name="devices_editDeviceBikeEditCalibrationFactorBasedOnDistance">Radumfang korrigieren</string>
     <!-- edit_device_run -->
     <string name="devices_editDeviceRunDeviceNameValue">Garmin Laufsensor</string>
     <string name="devices_editDeviceRunDeviceTypeValue">Laufsensor</string>
@@ -101,8 +98,9 @@
 
     <!-- smartphone devices -->
     <string name="devices_location_GPS">Smartphone GPS (Satellit)</string>
-    <string name="devices_location_Network">Smartphone Standort (Mobilfunk/WLAN)</string>
     <string name="devices_location_GoogleFused">Google Standort (Fused)</string>
+    <string name="devices_location_ATT_fused">Odometrie-Fusion</string>
+    <string name="devices_altitude_slope_ATT_fused">Fused (Höhe und Steigung)</string>
     <string name="devices_altitude_from_pressure">Höhe aus Luftdruck</string>
 
     <!-- Specialized Altitude Devices Explanations (ATT-5073, REQ-SEN-026) -->
@@ -114,6 +112,33 @@
     <string name="device_altitude_position_how_it_works">Gleicht Ihre GPS-Position mit digitalen Geländemodellen (DEM) ab, die aus Strecken zwischengespeichert oder von Open-Meteo geladen werden.</string>
     <string name="device_altitude_position_pros_cons">+ Wetterunabhängig und ohne Barometerdrift; absolute Höhe ohne Kalibrierung.\n- Erfordert aktive Internetverbindung für ungecachte Gebiete; abhängig von GPS-Genauigkeit, auf Brücken und Steilhängen ungenauer.</string>
 
+    <!-- Unified ATT-Fused 3D Sensor Configuration (ATT-7751, ATT-6279, ATT-9861, REQ-FIL-066) -->
+    <string name="device_att_fused_capabilities_both">Position, Tempo, Höhe &amp; Steigung</string>
+    <string name="device_att_fused_capabilities_position_only">Position &amp; Geschwindigkeit</string>
+    <string name="device_att_fused_capabilities_altitude_only">Höhe &amp; Steigung</string>
+    <string name="device_att_fused_capabilities_none">Fusion deaktiviert</string>
+    <string name="device_att_fused_section_position_title">Position &amp; Geschwindigkeit</string>
+    <string name="device_att_fused_section_altitude_title">Höhe &amp; Steigung</string>
+    <string name="device_att_fused_section_disabled_hint">Bereich deaktiviert — Schalter oben aktivieren, um Quellen anzupassen.</string>
+    <string name="device_att_fused_how_it_works">Vereint horizontale 5-Zustands-EKF-Odometrie (GNSS, Radsensor, 3D-Gyroskop) mit vertikaler Höhen- &amp; Steigungs-Kalman-Fusion (Barometer, DEM/GPS, Stillstands-Fix, dh = g * ds) in einem 3D-Sensor.</string>
+    <string name="device_att_fused_pros_cons">+ Lückenlose Aufzeichnung in Tunnels und dichtem Wald; driftfreie Höhe und reaktionsschnelle Steigung ohne Schein-Höhenmeter im Stand.\n- Etwas höherer Akkuverbrauch durch kontinuierliche IMU-Abtastung.</string>
+    <string name="device_att_fused_toggle_gnss">GNSS-Positionen nutzen</string>
+    <string name="device_att_fused_toggle_gnss_hint_disabled">Standortberechtigung muss erteilt sein</string>
+    <string name="device_att_fused_toggle_wheel">Radsensoren nutzen</string>
+    <string name="device_att_fused_toggle_wheel_hint_disabled">Kein gekoppelter Radsensor verfügbar</string>
+    <string name="device_att_fused_toggle_gyro">Gyroskop-IMU nutzen</string>
+    <string name="device_att_fused_toggle_gyro_hint_disabled">Kein Smartphone-Gyroskop vorhanden</string>
+    <string name="device_att_fused_toggle_autocalib">Rad-Autokalibrierung</string>
+    <string name="device_att_fused_toggle_autocalib_hint_disabled">Erfordert Radsensor und GNSS</string>
+    <string name="device_att_fused_alt_toggle_baro">Höhe aus Luftdruck (Barometer)</string>
+    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Kein Smartphone-Barometer vorhanden</string>
+    <string name="device_att_fused_alt_toggle_dem">Topografische Höhe (DEM)</string>
+    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Standortberechtigung für Höhenabfrage erforderlich</string>
+    <string name="device_att_fused_alt_toggle_gps">GPS-Höhe (Langzeit-Driftkorrektur)</string>
+    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Standortberechtigung muss erteilt sein</string>
+    <string name="device_att_fused_alt_toggle_speed">Geschwindigkeits-Kopplung (Stillstands-Fix &amp; dh = g * ds)</string>
+    <string name="device_att_fused_alt_toggle_speed_hint_disabled">Kein Geschwindigkeits- oder Bewegungssensor verfügbar</string>
+
     <!-- live sensor data -->
     <string name="devices_live_sensor_data_header">Sensordaten</string>
 
@@ -122,6 +147,143 @@
     <string name="devices_dialog_delete_device_message">Willst Du den Sensor \'%1$s\' wirklich löschen?</string>
 
     <!-- Indirect Tire Pressure Monitoring (ATT-4880, REQ-TRK-050) -->
-    <string name="devices_reset_tire_pressure_baseline">Reifendruck-Basiswert zurücksetzen (Frisch aufgepumpt)</string>
 
+    <!-- Sensor List Sorting (ATT-7663, REQ-UI-528) -->
+    <string name="devices_sort_alphabetical">Alphabetisch</string>
+    <string name="devices_sort_first_seen">Zuerst gesehen</string>
+    <string name="devices_sort_last_usage">Zuletzt verwendet</string>
+    <string name="devices_sort_battery_level">Akkustand</string>
+
+    <!-- Polar H10 Internal Backup Recording (ATT-7762, REQ-SET-104) -->
+    <string name="device_polar_h10_backup_recording_title">Polar H10 Backup-Aufzeichnung</string>
+    <string name="device_polar_h10_backup_recording_desc">Zeichnet Herzfrequenz und RR-Intervalle im internen Sensorspeicher auf (z. B. beim Schwimmen).</string>
+    <string name="device_polar_h10_backup_recording_requires_android_13">Erfordert Android 13 oder neuer</string>
+
+    <!-- Polar H10 Workout Stop Backfill & Export Gating (ATT-7918, REQ-SET-105) -->
+    <string name="notification_polar_h10_syncing_title">Polar H10-Daten synchronisieren</string>
+    <string name="notification_polar_h10_syncing_desc">Herzfrequenz- und RR-Intervalle werden aus dem Sensorspeicher geladen…</string>
+
+    <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
+    <string name="polar_h10_retry_sync_title">Polar H10-Offline-Daten verfügbar</string>
+    <string name="polar_h10_retry_sync_desc">Offline-Herzfrequenzdaten konnten beim Beenden nicht synchronisiert werden. Halten Sie den Polar H10 wach und in der Nähe (Gurt anlegen oder beide Elektroden-Druckknöpfe mit befeuchteten Fingern überbrücken), stellen Sie sicher, dass er nicht mit anderen Geräten verbunden ist, und tippen Sie auf Jetzt synchronisieren.</string>
+    <string name="polar_h10_retry_sync_action">Jetzt synchronisieren</string>
+    <string name="polar_h10_retry_sync_dismiss">Verwerfen</string>
+    <string name="polar_h10_retry_syncing">Polar H10 wird synchronisiert…</string>
+    <string name="polar_h10_retry_sync_failed">Verbindung zum Polar H10 fehlgeschlagen. Sensor aufwecken und erneut versuchen.</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Mit Polar H10 verbunden, aber die Datenübertragung hat das Zeitlimit überschritten. Sensor nah am Smartphone halten und erneut versuchen.</string>
+    <string name="polar_h10_retry_sync_protocol_error">Mit Polar H10 verbunden, aber die Datenübertragung wurde unterbrochen. Sensor nah am Smartphone halten und erneut versuchen.</string>
+    <string name="polar_h10_retry_sync_no_recording">Mit Polar H10 verbunden, aber auf dem Sensor wurde keine passende Offline-Aufzeichnung gefunden.</string>
+    <string name="polar_h10_retry_sync_unknown_error">Offline-Daten des Polar H10 konnten nicht synchronisiert werden. Sensor wach und nah am Smartphone halten und erneut versuchen.</string>
+    <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 ist derzeit nicht gekoppelt. Koppeln Sie den Sensor zuerst unter Sensoren, bevor Sie synchronisieren.</string>
+
+    <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
+    <string name="device_polar_verity_backup_recording_title">Polar Verity Sense-Backup-Aufzeichnung</string>
+    <string name="device_polar_verity_backup_recording_desc">Zeichnet die optische Herzfrequenz im internen Sensorspeicher auf (z. B. beim Schwimmen oder bei Bluetooth-Aussetzern).</string>
+
+    <!-- Polar Verity Sense Stop Backfill & Aftermath Retry (ATT-7924, REQ-SET-109) -->
+    <string name="notification_polar_verity_syncing_title">Polar Verity Sense-Daten werden synchronisiert</string>
+    <string name="notification_polar_verity_syncing_desc">Optische Herzfrequenzdaten werden aus dem Sensorspeicher synchronisiert…</string>
+    <string name="polar_verity_retry_sync_title">Polar Verity Sense-Offline-Daten verfügbar</string>
+    <string name="polar_verity_retry_sync_desc">Offline-Herzfrequenzdaten konnten beim Beenden nicht synchronisiert werden. Halten Sie Ihren Polar Verity Sense im blauen Sensormodus eingeschaltet in der Nähe und tippen Sie auf Jetzt synchronisieren.</string>
+    <string name="polar_verity_retry_syncing">Polar Verity Sense wird synchronisiert…</string>
+    <string name="polar_verity_retry_sync_failed">Verbindung zum Polar Verity Sense fehlgeschlagen. Im blauen Sensormodus einschalten und erneut versuchen.</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Mit Polar Verity Sense verbunden, aber die Datenübertragung hat das Zeitlimit überschritten. Sensor nah am Smartphone halten und erneut versuchen.</string>
+    <string name="polar_verity_retry_sync_protocol_error">Mit Polar Verity Sense verbunden, aber die Datenübertragung wurde unterbrochen. Sensor nah am Smartphone halten und erneut versuchen.</string>
+    <string name="polar_verity_retry_sync_no_recording">Mit Polar Verity Sense verbunden, aber auf dem Sensor wurde keine passende Offline-Aufzeichnung gefunden.</string>
+    <string name="polar_verity_retry_sync_unknown_error">Offline-Daten des Polar Verity Sense konnten nicht synchronisiert werden. Sensor im blauen Sensormodus nah am Smartphone halten und erneut versuchen.</string>
+    <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense ist derzeit nicht gekoppelt. Koppeln Sie den Sensor zuerst unter Sensoren, bevor Sie synchronisieren.</string>
+
+    <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->
+    <string name="polar_verity_swim_busy_title">Polar Verity Sense im Schwimm-Modus</string>
+    <string name="polar_verity_swim_busy_desc">Bitte drücken Sie die Taste am Polar Verity Sense, um den Schwimm-Modus zu beenden (Rückkehr zur blauen LED), und tippen Sie auf Jetzt synchronisieren.</string>
+    <string name="polar_verity_swim_syncing">Schwimm-Modus-Daten werden synchronisiert…</string>
+
+    <!-- Polar Live IMU Streaming Bridge (ATT-8016, REQ-SET-112) -->
+    <string name="device_polar_live_imu_title">Live-IMU-Streaming (ACC/GYRO)</string>
+    <string name="device_polar_h10_live_imu_desc">Überträgt Live-HF/RR- und Beschleunigungsdaten über eine einzelne Polar-Verbindung für Laufkadenz ohne aktiven Laufsensor.</string>
+    <string name="device_polar_verity_live_imu_desc">Überträgt Live-HF- sowie ACC/GYRO-Daten im blauen Sensormodus über eine einzelne Polar-Verbindung für Laufkadenz ohne aktiven Laufsensor.</string>
+    <string name="device_polar_live_imu_requires_android_13">Erfordert Android 13 oder neuer.</string>
+    <string name="polar_live_imu_stream_blocked_warning">%1$s: Live-IMU (%2$s) durch eine andere App (z. B. Polar Flow) oder einen hängenden Sensorzustand blockiert. Polar Flow schließen oder Sensor neu starten.</string>
+
+    <!-- Polar Verity Sense Optical PPI Toggle (ATT-10903, REQ-SET-155) -->
+    <string name="device_polar_verity_optical_ppi_title">Optisches PPI-Streaming (Morgen-HRV)</string>
+    <string name="device_polar_verity_optical_ppi_desc">Überträgt optische Schlag-zu-Schlag-Intervalle in Ruhe für den Morgen-HRV-Check ohne Live-IMU.</string>
+    <string name="device_polar_verity_streaming_notice">Polar-SDK-Streaming nutzt den blauen Sensormodus ab Android 13. Polar Flow bei blockierten Streams schließen; optisches PPI läuft nur in Ruhe.</string>
+
+    <!-- Polar H10 Running Dynamics (ATT-8018, REQ-SET-116) -->
+    <string name="vertical_oscillation">Vertikale Oszillation</string>
+    <string name="vertical_oscillation_short">Vert. Osz.</string>
+    <string name="ground_contact_time">Bodenkontaktzeit</string>
+    <string name="ground_contact_time_short">BKZ</string>
+    <string name="ground_contact_balance">Bodenkontakt-Balance</string>
+    <string name="ground_contact_balance_short">BKZ-Bal.</string>
+    <string name="step_length">Schrittlänge</string>
+    <string name="step_length_short">Schrittl.</string>
+    <string name="vertical_ratio">Vertikales Verhältnis</string>
+    <string name="vertical_ratio_short">Vert. Verh.</string>
+    <string name="gct_balance_left_short">L</string>
+    <string name="gct_balance_right_short">R</string>
+
+    <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
+    <string name="raw_telemetry_retention_title">Rohdaten-Aufbewahrung</string>
+    <string name="raw_telemetry_retention_desc">Komprimiert hochfrequente Polar-PMD-Live- und Offline-Telemetriedaten in externe Sidecar-Dateien, ohne die Trainingsdatenbank zu belasten.</string>
+    <string name="raw_telemetry_retention_30_days">30 Tage</string>
+    <string name="raw_telemetry_retention_keep_all">Alle</string>
+    <string name="raw_telemetry_retention_7_days">7 Tage</string>
+    <string name="raw_telemetry_retention_off">Aus</string>
+
+    <!-- Phone Carriage & Activity Mode Classifier (ATT-8890, REQ-FIL-028) -->
+    <string name="activity_and_carriage_mode">Aktivitäts- &amp; Tragemodus</string>
+    <string name="activity_and_carriage_mode_short">Tragemodus</string>
+    <string name="carriage_mode_unknown">Unbekannt</string>
+    <string name="carriage_mode_stationary">Stehend</string>
+    <string name="carriage_mode_walking_transition">Gehen / Wechsel</string>
+    <string name="carriage_mode_bike_handlebar">Rad (Lenker)</string>
+    <string name="carriage_mode_bike_jersey_back">Rad (Trikottasche)</string>
+    <string name="carriage_mode_bike_front_pocket">Rad (Hosentasche)</string>
+    <string name="carriage_mode_run_waist_hip">Lauf (Hüftgurt)</string>
+    <string name="carriage_mode_run_bicep_arm">Lauf (Oberarm)</string>
+    <string name="carriage_mode_run_handheld">Lauf (Hand)</string>
+
+    <!-- Extended Periodic Sensor Re-Search & Backoff (ATT-8965, ATT-9178, REQ-CON-052.3) -->
+    <string name="prefs_periodic_research_enabled_title">Periodische Langzeit-Wiederverbindung</string>
+    <string name="prefs_periodic_research_enabled_summary">Verlorene, zuvor verbundene Sensoren automatisch mit steigenden Intervallen erneut suchen</string>
+    <string name="prefs_periodic_research_final_period_title">Dauerintervall der Sensorsuche</string>
+    <string name="prefs_periodic_research_final_period_summary">Maximales Intervall nach Backoff-Stufen (1s → 2s → 4s → … → 2 Min.)</string>
+    <string name="prefs_research_period_15s">15 s</string>
+    <string name="prefs_research_period_30s">30 s</string>
+    <string name="prefs_research_period_1m">1 Min.</string>
+    <string name="prefs_research_period_2m">2 Min.</string>
+
+    <!-- Wheel Circumference Auto-Calibration & History (ATT-8422, REQ-SEN-033) -->
+    <string name="devices_wheel_circumference_auto_hint">Start-Reifengröße für neue Sensoren — wird während der Fahrt automatisch per GNSS kalibriert.</string>
+    <string name="devices_wheel_baseline_format">Basiswert: %1$d mm</string>
+    <string name="devices_wheel_baseline_pending">Reifendruck-Basiswert: kalibriert sich bei nächster Fahrt</string>
+    <string name="devices_wheel_history_empty">Noch kein Verlauf vorhanden. Absolviere eine Fahrt mit GNSS und diesem Radsensor, um den zeitlichen Verlauf zu sehen.</string>
+    <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
+    <string name="tuning_record_smartphone_raw_title">Smartphone-Rohsensoren aufzeichnen</string>
+    <string name="tuning_record_smartphone_raw_desc">Komprimierte IMU-, Barometer-, Schritt- und GNSS-Rohdaten pro Training für Offline-Replay speichern</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Nullpunkt-Kalibrierung</string>
+    <string name="power_meter_calibration_instructions">Pedale ausklicken und Kurbeln senkrecht sowie still halten.</string>
+    <string name="power_meter_calibrate_action">Nullpunkt kalibrieren</string>
+    <string name="power_meter_calibrating">Kalibriere…</string>
+    <string name="power_meter_calibration_success_offset">Kalibriert (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Kalibrierung erfolgreich</string>
+    <string name="power_meter_calibration_connect_hint">Powermeter verbinden, um zu kalibrieren.</string>
+    <string name="power_meter_calibration_error_position">Kurbeln nicht bewegen und ausklicken, dann erneut versuchen.</string>
+    <string name="power_meter_calibration_error_timeout">Zeitüberschreitung. Sensor wecken und erneut versuchen.</string>
+    <string name="power_meter_calibration_error_disconnected">Verbindung zum Powermeter unterbrochen.</string>
+    <string name="power_meter_calibration_error_unsupported">Dieser Sensor unterstützt diesen Befehl nicht.</string>
+    <string name="power_meter_calibration_error_failed">Kalibrierung fehlgeschlagen. Bitte erneut versuchen.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">Ein</string>
+    <string name="power_meter_auto_zero_off">Aus</string>
+    <string name="power_meter_auto_zero_not_supported">Nicht unterstützt</string>
+    <string name="power_meter_crank_length_label">Kurbellänge (mm)</string>
+    <string name="power_meter_crank_length_apply">Übernehmen</string>
+    <string name="power_meter_crank_length_saved_format">Kurbellänge auf %1$s mm gesetzt</string>
+    <string name="power_meter_crank_length_invalid_range">110,0–%1$s mm in 0,5-mm-Schritten eingeben.</string>
+    <string name="power_meter_crank_length_custom">Benutzerdefiniert</string>
 </resources>

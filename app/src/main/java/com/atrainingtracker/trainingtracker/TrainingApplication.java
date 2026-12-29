@@ -69,14 +69,10 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation;
 import com.atrainingtracker.trainingtracker.exporter.FileFormat;
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository;
-import com.atrainingtracker.trainingtracker.smartwatch.pebble.PebbleService;
-import com.atrainingtracker.trainingtracker.smartwatch.pebble.PebbleServiceBuildIn;
-import com.atrainingtracker.trainingtracker.smartwatch.pebble.Watchapp;
 import com.atrainingtracker.trainingtracker.tracker.TrackerService;
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager;
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine;
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager;
-import com.atrainingtracker.trainingtracker.fragments.mapFragments.TrackOnMapHelper;
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents;
 import com.dropbox.core.json.JsonReadException;
 import com.dropbox.core.oauth.DbxCredential;
@@ -99,6 +95,7 @@ public class TrainingApplication extends Application {
     public static final String SP_MANUAL_PAUSE_LOCK = "manual_pause_lock";
     public static final String SP_IS_AUTO_PAUSED = "is_auto_paused";
     public static final String REQUEST_RESUME_FROM_PAUSED = "com.atrainingtracker.trainingapplication.REQUEST_RESUME_FROM_PAUSED";
+    public static final String EXTRA_IS_AUTO_RESUME = "com.atrainingtracker.trainingapplication.EXTRA_IS_AUTO_RESUME";
     public static final String REQUEST_STOP_TRACKING = "com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING";
     public static final String TRACKING_STATE_CHANGED = "com.atrainingtracker.trainingapplication.TRACKING_STATE_CHANGED";
     public static final String REQUEST_NEW_LAP = "com.atrainingtracker.trainingapplication.REQUEST_NEW_LAP";
@@ -110,7 +107,8 @@ public class TrainingApplication extends Application {
     public static final Set<String> DEFAULT_DISPLAY_OPTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "forcePortrait",
             "keepScreenOn",
-            "noUnlocking"
+            "noUnlocking",
+            "volumeKeysSwitchCockpitTabs"
     )));
     public static final String SP_COCKPIT_THEME_MODE = "cockpit_theme_mode";
     public static final String DEFAULT_COCKPIT_THEME_MODE = "system";
@@ -119,6 +117,10 @@ public class TrainingApplication extends Application {
     // configure search behaviour
     public static final String SP_NUMBER_OF_SEARCH_TRIES_INT = "numberOfSearchTriesInt";
     private static final int DEFAULT_NUMBER_OF_SEARCH_TRIES = 3;
+    public static final String SP_BTLE_SEARCH_PERIOD_SEC = "btleSearchPeriodSec";
+    public static final int DEFAULT_BTLE_SEARCH_PERIOD_SEC = 5;
+    public static final int MIN_BTLE_SEARCH_PERIOD_SEC = 3;
+    public static final int MAX_BTLE_SEARCH_PERIOD_SEC = 15;
 
     public static final String CLOUD_UPLOAD = "cloudUpload";
     //    protected static final String SP_DROPBOX_KEY       = "dropboxKey";
@@ -136,12 +138,23 @@ public class TrainingApplication extends Application {
     public static final String SP_GOOGLE_DRIVE_AUTH_TOKEN = "googleDriveAuthToken";
     public static final String SP_GOOGLE_DRIVE_LAST_SYNC = "googleDriveLastSync";
     public static final String SP_GOOGLE_DRIVE_LAST_SYNC_STATUS = "googleDriveLastSyncStatus";
+    public static final String SP_AUTO_IMPORT_ENABLED = "auto_import_enabled";
+    public static final String SP_AUTO_IMPORT_DROPBOX = "auto_import_dropbox";
+    public static final String SP_AUTO_IMPORT_GOOGLE_DRIVE = "auto_import_google_drive";
+    public static final String SP_AUTO_IMPORT_FORMAT = "auto_import_format";
+    public static final String SP_SYNC_IMPORTED_WORKOUTS_TO_HEALTH_CONNECT = "sync_imported_workouts_to_health_connect";
+    public static final String SP_AUTO_IMPORT_LAST_SYNC_TIME = "auto_import_last_sync_time";
+    public static final String SP_AUTO_IMPORT_LAST_SYNC_RESULT = "auto_import_last_sync_result";
+    public static final String SP_SYNC_TO_HEALTH_CONNECT = "syncToHealthConnect";
+    public static final String SP_HEALTH_CONNECT_LAST_SYNC = "healthConnectLastSync";
+    public static final String SP_IMPORT_HRV_FROM_HEALTH_CONNECT = "importHrvFromHealthConnect";
     public static final String PREFERENCE_SCREEN_STRAVA = "psUploadToStrava";
     public static final String SP_UPLOAD_TO_STRAVA = "uploadToStrava";
     public static final String SP_IMPORT_TCX_UPLOAD_TO_STRAVA = "import_tcx_upload_to_strava";
     public static final String SP_STRAVA_TOKEN = "stravaToken";
     public static final String SP_STRAVA_REFRESH_TOKEN = "stravaRefreshToken";
     public static final String SP_STRAVA_TOKEN_EXPIRES_AT = "stravaTokenExpiresAt";
+    public static final String SP_STRAVA_IS_SUBSCRIBER = "SP_STRAVA_IS_SUBSCRIBER";
     public static final String SP_STRAVA_OAUTH_STATE = "SP_STRAVA_OAUTH_STATE";
     public static final String SP_STRAVA_OAUTH_STATE_TIMESTAMP = "SP_STRAVA_OAUTH_STATE_TIMESTAMP";
     public static final String SP_STRAVA_DEMO_MODE = "stravaDemoMode";
@@ -151,6 +164,8 @@ public class TrainingApplication extends Application {
     public static final String SP_CLUSTER_USE_SPORT_TYPE = "clusterUseSportType";
     public static final String SP_CLUSTER_USE_ALTITUDE_POS = "clusterUseAltitudePos";
     public static final String SP_CLUSTER_TOL_ALTITUDE_POS = "clusterTolAltitudePos";
+    public static final String SP_CLUSTER_SCORE_THRESHOLD = "cluster_score_threshold";
+    public static final String SP_CLUSTER_ASK_ON_NEW_DURING_IMPORT = "cluster_ask_on_new_during_import";
     public static final String UPDATE_STRAVA_EQUIPMENT = "updateStravaEquipment";
     public static final String SP_LAST_UPDATE_TIME_OF_STRAVA_EQUIPMENT = "lastUpdateTimeOfStravaEquipment";
     public static final String UPDATE_STRAVA_ROUTES = "updateStravaRoutes";
@@ -170,6 +185,7 @@ public class TrainingApplication extends Application {
     public static final String SP_EXPORT_CSV = "export_csv";
     public static final String SP_EXPORT_GC_JSON = "export_gcjson";
     public static final String SP_EXPORT_FIT = "export_fit";
+    public static final String SP_EXPORT_RAW_SENSOR = "export_raw_sensor";
     public static final String SP_CHECK_ANT_INSTALLATION = "checkANTInstallation";
     public static final String MIN_WALK_SPEED = "minWalkSpeed";
     public static final String MAX_WALK_SPEED = "maxWalkSpeed";
@@ -178,13 +194,6 @@ public class TrainingApplication extends Application {
     public static final String SPORT = "sport";
     public static final String SENSOR_NAMES = "sensorNames";
     public static final String GC_SENSORS = "GCSensors";
-
-
-    public static final String PEBBLE_SCREEN = "pebbleScreen";
-    public static final String SP_PEBBLE_SUPPORT = "PebbleSupport";
-    public static final String SP_PEBBLE_WATCHAPP = "listPebbleWatchapps";
-    public static final String SP_SHOW_PEBBLE_INSTALL_DIALOG = "showPebbleInstallDialog";
-    public static final String SP_CONFIGURE_PEBBLE_DISPLAY = "configurePebbleDisplays";
 
     protected static final String NOTIFICATION_CHANNEL__TRACKING = "NOTIFICATION_CHANNEL__TRACKING";
     public static final String NOTIFICATION_CHANNEL__TRACKING_2 = "NOTIFICATION_CHANNEL__TRACKING_2";
@@ -217,6 +226,7 @@ public class TrainingApplication extends Application {
     private static final String SP_UPLOAD_STRAVA_HR = "uploadStravaHR";
     private static final String SP_UPLOAD_STRAVA_POWER = "uploadStravaPower";
     private static final String SP_UPLOAD_STRAVA_CADENCE = "uploadStravaCadence";
+    private static final String SP_UPLOAD_STRAVA_RADAR_SUMMARY = "uploadStravaRadarSummary";
     //public static final int UPLOAD_PROGRESS_NOTIFICATION_ID       = 3;
 
     // public static final int UPLOAD_RESULT_BASE_NOTIFICATION_ID    = 8;
@@ -231,11 +241,11 @@ public class TrainingApplication extends Application {
     private static final AtomicBoolean mManualPauseLock = new AtomicBoolean(false);
     private static final AtomicBoolean mIsAutoPaused = new AtomicBoolean(false);
     private static final AtomicBoolean mWasAutoPaused = new AtomicBoolean(false);
+    private static final AtomicBoolean sIsStoppingWorkout = new AtomicBoolean(false);
     protected static volatile boolean cResumeFromCrash = false;
     private static SharedPreferences cSharedPreferences;
     private final IntentFilter mSearchingFinishedFilter = new IntentFilter(BANALService.SEARCHING_FINISHED_FOR_ALL_INTENT);
     private final IntentFilter mSearchingStartedFilter = new IntentFilter(BANALService.SEARCHING_STARTED_FOR_ONE_INTENT);
-    public TrackOnMapHelper trackOnMapHelper;
     private long mWorkoutID = -1;
     private static volatile long sActiveWorkoutId = -1;
     protected final BroadcastReceiver mTrackingStartedReceiver = new BroadcastReceiver() {
@@ -290,7 +300,7 @@ public class TrainingApplication extends Application {
     protected final BroadcastReceiver mResumeFromPaused = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            resumeFromPaused();
+            resumeFromPaused(intent != null && intent.getBooleanExtra(EXTRA_IS_AUTO_RESUME, false));
         }
     };
     private final BroadcastReceiver mSearchingFinishedReceiver = new BroadcastReceiver() {
@@ -307,7 +317,11 @@ public class TrainingApplication extends Application {
     };
 
     public static boolean havePermission(@NonNull String permission) {
-        return ActivityCompat.checkSelfPermission(cAppContext, permission) == PackageManager.PERMISSION_GRANTED;
+        Context context = cAppContext;
+        if (context == null) {
+            return false;
+        }
+        return ActivityCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     public static boolean isAppInstalled(@NonNull String uri) {
@@ -321,60 +335,6 @@ public class TrainingApplication extends Application {
 
         if (DEBUG) Log.i(TAG, uri + "is NOT installed");
         return false;
-    }
-
-    /* Pebble support */
-    @Nullable
-    private Watchapp startedWatchapp = null;
-    public static boolean pebbleSupport() {
-        return cSharedPreferences.getBoolean(SP_PEBBLE_SUPPORT, false);
-    }
-
-    @NonNull
-    public static Watchapp getPebbleWatchapp() {
-        return EnumUtils.safeValueOf(Watchapp.class, cSharedPreferences.getString(SP_PEBBLE_WATCHAPP, Watchapp.BUILD_IN.name()), Watchapp.BUILD_IN, TAG);
-    }
-
-    public static boolean showPebbleInstallDialog() {
-        return cSharedPreferences.getBoolean(SP_SHOW_PEBBLE_INSTALL_DIALOG, true);
-    }
-
-    public static void setShowPebbleInstallDialog(boolean value) {
-        cSharedPreferences.edit().putBoolean(SP_SHOW_PEBBLE_INSTALL_DIALOG, value).apply();
-    }
-
-    public void startPebbleWatchapp() {
-        if (DEBUG) Log.d(TAG, "startPebbleWatchapp()");
-        if (pebbleSupport() && startedWatchapp == null) {
-            switch (getPebbleWatchapp()) {
-                case BUILD_IN:
-                    if (DEBUG) Log.d(TAG, "starting build in Pebble Watchapp Service");
-                    LifecycleUtils.safeStartService(this, new Intent(this, PebbleServiceBuildIn.class), TAG);
-                    break;
-
-                case TRAINING_TRACKER:
-                    if (DEBUG) Log.d(TAG, "starting Training Tracker Pebble Watchapp Service");
-                    LifecycleUtils.safeStartService(this, new Intent(this, PebbleService.class), TAG);
-                    break;
-            }
-            startedWatchapp = getPebbleWatchapp();
-        }
-    }
-
-    public void stopPebbleWatchapp() {
-        if (DEBUG) Log.d(TAG, "stopPebbleWatchapp()");
-        if (startedWatchapp != null) {
-            switch (startedWatchapp) {
-                case BUILD_IN:
-                    stopService(new Intent(this, PebbleServiceBuildIn.class));
-                    break;
-
-                case TRAINING_TRACKER:
-                    stopService(new Intent(this, PebbleService.class));
-                    break;
-            }
-        }
-        startedWatchapp = null;
     }
 
     public static Context getAppContext() {
@@ -406,32 +366,55 @@ public class TrainingApplication extends Application {
         return cSharedPreferences.getInt(SP_NUMBER_OF_SEARCH_TRIES_INT, DEFAULT_NUMBER_OF_SEARCH_TRIES);
     }
 
+    public static int getBtleSearchPeriodSec() {
+        if (cSharedPreferences == null) {
+            return DEFAULT_BTLE_SEARCH_PERIOD_SEC;
+        }
+        int sec = cSharedPreferences.getInt(SP_BTLE_SEARCH_PERIOD_SEC, DEFAULT_BTLE_SEARCH_PERIOD_SEC);
+        if (sec < MIN_BTLE_SEARCH_PERIOD_SEC || sec > MAX_BTLE_SEARCH_PERIOD_SEC) {
+            return Math.max(MIN_BTLE_SEARCH_PERIOD_SEC, Math.min(MAX_BTLE_SEARCH_PERIOD_SEC, sec));
+        }
+        return sec;
+    }
+
+    public static void setBtleSearchPeriodSec(int seconds) {
+        if (cSharedPreferences == null) {
+            return;
+        }
+        int clamped = Math.max(MIN_BTLE_SEARCH_PERIOD_SEC, Math.min(MAX_BTLE_SEARCH_PERIOD_SEC, seconds));
+        cSharedPreferences.edit().putInt(SP_BTLE_SEARCH_PERIOD_SEC, clamped).apply();
+    }
+
+    public static long getBtleSearchPeriodMs() {
+        return (long) getBtleSearchPeriodSec() * 1000L;
+    }
+
     public static boolean startSearchWhenAppStarts() {
-        return cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_APP_STARTS, START_SEARCH_WHEN_APP_STARTS_DEFAULT);
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_APP_STARTS, START_SEARCH_WHEN_APP_STARTS_DEFAULT) : START_SEARCH_WHEN_APP_STARTS_DEFAULT;
     }
 
     public static boolean startSearchWhenTrackingStarts() {
-        return cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_TRACKING_STARTS, START_SEARCH_WHEN_TRACKING_STARTS_DEFAULT);
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_TRACKING_STARTS, START_SEARCH_WHEN_TRACKING_STARTS_DEFAULT) : START_SEARCH_WHEN_TRACKING_STARTS_DEFAULT;
     }
 
     public static boolean startSearchWhenResumeFromPaused() {
-        return cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_RESUME_FROM_PAUSED, START_SEARCH_WHEN_RESUME_FROM_PAUSED_DEFAULT);
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_RESUME_FROM_PAUSED, START_SEARCH_WHEN_RESUME_FROM_PAUSED_DEFAULT) : START_SEARCH_WHEN_RESUME_FROM_PAUSED_DEFAULT;
     }
 
     public static boolean startSearchWhenNewLap() {
-        return cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_NEW_LAP, START_SEARCH_WHEN_NEW_LAP_DEFAULT);
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_NEW_LAP, START_SEARCH_WHEN_NEW_LAP_DEFAULT) : START_SEARCH_WHEN_NEW_LAP_DEFAULT;
     }
 
     public static boolean startSearchWhenUserChangesSport() {
-        return cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_USER_CHANGES_SPORT, START_SEARCH_WHEN_USER_CHANGES_SPORT_DEFAULT);
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_START_SEARCH_WHEN_USER_CHANGES_SPORT, START_SEARCH_WHEN_USER_CHANGES_SPORT_DEFAULT) : START_SEARCH_WHEN_USER_CHANGES_SPORT_DEFAULT;
     }
 
     public static boolean changeSportWhenDeviceGetsLost() {
-        return cSharedPreferences.getBoolean(SP_CHANGE_SPORT_WHEN_DEVICE_GETS_LOST, CHANGE_SPORT_WHEN_DEVICE_GETS_LOST_DEFAULT);
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_CHANGE_SPORT_WHEN_DEVICE_GETS_LOST, CHANGE_SPORT_WHEN_DEVICE_GETS_LOST_DEFAULT) : CHANGE_SPORT_WHEN_DEVICE_GETS_LOST_DEFAULT;
     }
 
     public static boolean searchOnlyForSportSpecificDevices() {
-        return cSharedPreferences.getBoolean(SP_SEARCH_ONLY_FOR_SPORT_SPECIFIC_DEVICES, SEARCH_ONLY_FOR_SPORT_SPECIFIC_DEVICES_DEFAULT);
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_SEARCH_ONLY_FOR_SPORT_SPECIFIC_DEVICES, SEARCH_ONLY_FOR_SPORT_SPECIFIC_DEVICES_DEFAULT) : SEARCH_ONLY_FOR_SPORT_SPECIFIC_DEVICES_DEFAULT;
     }
 
     public static boolean checkANTInstallation() {
@@ -451,10 +434,6 @@ public class TrainingApplication extends Application {
         }
         long googleFusedDeviceId = devicesDatabaseManager.getSpeedAndLocationGoogleFusedDeviceId();
         if (devicesDatabaseManager.isPaired(googleFusedDeviceId)) {
-            return true;
-        }
-        long networkDeviceId = devicesDatabaseManager.getSpeedAndLocationNetworkDeviceId();
-        if (devicesDatabaseManager.isPaired(networkDeviceId)) {
             return true;
         }
 
@@ -507,6 +486,10 @@ public class TrainingApplication extends Application {
         return getDisplayOptions().contains("noUnlocking");
     }
 
+    public static boolean volumeKeysSwitchCockpitTabs() {
+        return getDisplayOptions().contains("volumeKeysSwitchCockpitTabs");
+    }
+
     @NonNull
     public static CockpitThemeMode getCockpitThemeMode() {
         String modeId = cSharedPreferences.getString(SP_COCKPIT_THEME_MODE, DEFAULT_COCKPIT_THEME_MODE);
@@ -528,6 +511,34 @@ public class TrainingApplication extends Application {
     public static void setLieblingsortCockpitFeedbackEnabled(boolean enabled) {
         cSharedPreferences.edit().putBoolean(SP_LIEBLINGSORT_COCKPIT_FEEDBACK, enabled).apply();
         notifyDisplaySettingsChanged();
+    }
+
+    public static final String SP_HRV_LAST_POSTURE = "hrvLastPosture";
+    public static final String DEFAULT_HRV_LAST_POSTURE = "SUPINE";
+    public static final String SP_HRV_PROTOCOL_HINT_DISMISSED = "hrvProtocolHintDismissed";
+
+    @NonNull
+    public static String getLastHrvPosture() {
+        if (cSharedPreferences == null) {
+            return DEFAULT_HRV_LAST_POSTURE;
+        }
+        return cSharedPreferences.getString(SP_HRV_LAST_POSTURE, DEFAULT_HRV_LAST_POSTURE);
+    }
+
+    public static void setLastHrvPosture(@NonNull String posture) {
+        if (cSharedPreferences != null) {
+            cSharedPreferences.edit().putString(SP_HRV_LAST_POSTURE, posture).apply();
+        }
+    }
+
+    public static boolean isHrvProtocolHintDismissed() {
+        return cSharedPreferences != null && cSharedPreferences.getBoolean(SP_HRV_PROTOCOL_HINT_DISMISSED, false);
+    }
+
+    public static void setHrvProtocolHintDismissed(boolean dismissed) {
+        if (cSharedPreferences != null) {
+            cSharedPreferences.edit().putBoolean(SP_HRV_PROTOCOL_HINT_DISMISSED, dismissed).apply();
+        }
     }
 
     public interface OnDisplaySettingsChangeListener {
@@ -663,6 +674,7 @@ public class TrainingApplication extends Application {
     public static void setUploadToDropbox(boolean value) {
         if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_UPLOAD_TO_DROPBOX, value).apply();
+        if (!value && cAppContext != null) com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateDropboxState(cAppContext);
     }
 
     public static boolean uploadWorkoutsToDropbox() {
@@ -748,6 +760,7 @@ public class TrainingApplication extends Application {
         if (cAppContext != null) {
             AuthCredentialsStore.deleteDropboxCredential(cAppContext);
             AuthCredentialsStore.deleteDropboxAccountEmail(cAppContext);
+            com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateDropboxState(cAppContext);
         }
         if (cSharedPreferences != null) {
             cSharedPreferences.edit().remove(SP_DROPBOX_CREDENTIAL).apply();
@@ -765,6 +778,7 @@ public class TrainingApplication extends Application {
     public static void setUploadToGoogleDrive(boolean value) {
         if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_UPLOAD_TO_GOOGLE_DRIVE, value).apply();
+        if (!value && cAppContext != null) com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateGoogleDriveState(cAppContext);
     }
 
     public static boolean uploadWorkoutsToGoogleDrive() {
@@ -837,6 +851,7 @@ public class TrainingApplication extends Application {
     public static void deleteGoogleDriveCredential() {
         if (cAppContext != null) {
             AuthCredentialsStore.deleteGoogleDriveCredential(cAppContext);
+            com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateGoogleDriveState(cAppContext);
         }
         if (cSharedPreferences != null) {
             cSharedPreferences.edit()
@@ -865,6 +880,119 @@ public class TrainingApplication extends Application {
     public static void setGoogleDriveLastSyncStatus(String status) {
         if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putString(SP_GOOGLE_DRIVE_LAST_SYNC_STATUS, status).apply();
+    }
+
+    /*
+     * Health Connect helpers (ATT-3052 / REQ-SET-100..103)
+     */
+    public static boolean syncToHealthConnect() {
+        if (cSharedPreferences == null) return false;
+        return cSharedPreferences.getBoolean(SP_SYNC_TO_HEALTH_CONNECT, false);
+    }
+
+    public static void setSyncToHealthConnect(boolean value) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putBoolean(SP_SYNC_TO_HEALTH_CONNECT, value).apply();
+    }
+
+    public static long getHealthConnectLastSyncTimestamp() {
+        if (cSharedPreferences == null) return 0L;
+        return cSharedPreferences.getLong(SP_HEALTH_CONNECT_LAST_SYNC, 0L);
+    }
+
+    public static void setHealthConnectLastSyncTimestamp(long timestamp) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putLong(SP_HEALTH_CONNECT_LAST_SYNC, timestamp).apply();
+    }
+
+    /*
+     * Health Connect Resting HRV Import helpers (ATT-4981 / REQ-PER-031)
+     */
+    public static boolean isHealthConnectHrvImportEnabled() {
+        if (cSharedPreferences == null) return false;
+        return cSharedPreferences.getBoolean(SP_IMPORT_HRV_FROM_HEALTH_CONNECT, false);
+    }
+
+    public static void setHealthConnectHrvImportEnabled(boolean value) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putBoolean(SP_IMPORT_HRV_FROM_HEALTH_CONNECT, value).apply();
+    }
+
+    /*
+     * Cloud Auto-Import helpers (ATT-7748 / REQ-MIG-052)
+     */
+    public static boolean isAutoImportEnabled() {
+        if (cSharedPreferences == null) return false;
+        return cSharedPreferences.getBoolean(SP_AUTO_IMPORT_ENABLED, false);
+    }
+
+    public static void setAutoImportEnabled(boolean value) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putBoolean(SP_AUTO_IMPORT_ENABLED, value).apply();
+    }
+
+    public static boolean isAutoImportDropboxEnabled() {
+        if (cSharedPreferences == null) return false;
+        return cSharedPreferences.getBoolean(SP_AUTO_IMPORT_DROPBOX, false);
+    }
+
+    public static void setAutoImportDropboxEnabled(boolean value) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putBoolean(SP_AUTO_IMPORT_DROPBOX, value).apply();
+    }
+
+    public static boolean isAutoImportGoogleDriveEnabled() {
+        if (cSharedPreferences == null) return false;
+        return cSharedPreferences.getBoolean(SP_AUTO_IMPORT_GOOGLE_DRIVE, false);
+    }
+
+    public static void setAutoImportGoogleDriveEnabled(boolean value) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putBoolean(SP_AUTO_IMPORT_GOOGLE_DRIVE, value).apply();
+    }
+
+    @NonNull
+    public static String getAutoImportFormat() {
+        if (cSharedPreferences == null) return "fit";
+        return cSharedPreferences.getString(SP_AUTO_IMPORT_FORMAT, "fit");
+    }
+
+    public static void setAutoImportFormat(@Nullable String format) {
+        if (cSharedPreferences == null) return;
+        String prev = cSharedPreferences.getString(SP_AUTO_IMPORT_FORMAT, "fit"), next = format != null ? format : "fit";
+        cSharedPreferences.edit().putString(SP_AUTO_IMPORT_FORMAT, next).apply();
+        if (cAppContext != null && !next.equalsIgnoreCase(prev)) com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateAllState(cAppContext);
+    }
+
+    public static boolean isSyncImportedWorkoutsToHealthConnect() {
+        if (cSharedPreferences == null) return false;
+        return cSharedPreferences.getBoolean(SP_SYNC_IMPORTED_WORKOUTS_TO_HEALTH_CONNECT, false);
+    }
+
+    public static void setSyncImportedWorkoutsToHealthConnect(boolean value) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putBoolean(SP_SYNC_IMPORTED_WORKOUTS_TO_HEALTH_CONNECT, value).apply();
+    }
+
+    public static long getAutoImportLastSyncTime() {
+        if (cSharedPreferences == null) return 0L;
+        return cSharedPreferences.getLong(SP_AUTO_IMPORT_LAST_SYNC_TIME, 0L);
+    }
+
+    public static void setAutoImportLastSyncTime(long timestamp) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putLong(SP_AUTO_IMPORT_LAST_SYNC_TIME, timestamp).apply();
+    }
+
+    @NonNull
+    public static String getAutoImportLastSyncResult() {
+        if (cSharedPreferences == null) return "";
+        return cSharedPreferences.getString(SP_AUTO_IMPORT_LAST_SYNC_RESULT, "");
+    }
+
+    public static void setAutoImportLastSyncResult(@Nullable String result) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putString(SP_AUTO_IMPORT_LAST_SYNC_RESULT, result != null ? result : "").apply();
     }
 
     /*
@@ -966,6 +1094,7 @@ public class TrainingApplication extends Application {
                     .remove(SP_STRAVA_REFRESH_TOKEN)
                     .remove(SP_STRAVA_TOKEN_EXPIRES_AT)
                     .remove(SP_STRAVA_ATHLETE_ID)
+                    .remove(SP_STRAVA_IS_SUBSCRIBER)
                     .remove(SP_STRAVA_OAUTH_STATE)
                     .remove(SP_STRAVA_OAUTH_STATE_TIMESTAMP)
                     .putBoolean(SP_UPLOAD_TO_STRAVA, false)
@@ -980,6 +1109,29 @@ public class TrainingApplication extends Application {
 
     public static boolean isStravaDemoMode() {
         return cSharedPreferences.getBoolean(SP_STRAVA_DEMO_MODE, false);
+    }
+
+    /**
+     * Returns whether the connected Strava athlete has an active Pro subscription (summit or premium) (REQ-SET-088.1 / ATT-5570).
+     * Rule 75 null-safety guard applied.
+     */
+    public static boolean isStravaSubscriber() {
+        if (cSharedPreferences == null) {
+            return false;
+        }
+        return cSharedPreferences.getBoolean(SP_STRAVA_IS_SUBSCRIBER, false);
+    }
+
+    /**
+     * Persists whether the connected Strava athlete has an active Pro subscription (summit or premium) (REQ-SET-088.1 / ATT-5570).
+     * Rule 75 null-safety guard applied.
+     */
+    public static void setStravaSubscriber(boolean isSubscriber) {
+        if (cSharedPreferences != null) {
+            cSharedPreferences.edit()
+                    .putBoolean(SP_STRAVA_IS_SUBSCRIBER, isSubscriber)
+                    .apply();
+        }
     }
 
     public static void injectMockStravaAccount() {
@@ -1001,202 +1153,105 @@ public class TrainingApplication extends Application {
         }
     }
 
-    public static float getClusterTolEndpoints() { return cSharedPreferences.getFloat(SP_CLUSTER_TOL_ENDPOINTS, 200f); }
-    public static float getClusterTolApex() { return cSharedPreferences.getFloat(SP_CLUSTER_TOL_APEX, 400f); }
-    public static float getClusterTolDistance() { return cSharedPreferences.getFloat(SP_CLUSTER_TOL_DISTANCE, 0.20f); }
-    public static boolean useSportTypeForClustering() { return cSharedPreferences.getBoolean(SP_CLUSTER_USE_SPORT_TYPE, true); }
-    public static boolean useAltitudePosForClustering() { return cSharedPreferences.getBoolean(SP_CLUSTER_USE_ALTITUDE_POS, true); }
-    public static float getClusterTolAltitudePos() { return cSharedPreferences.getFloat(SP_CLUSTER_TOL_ALTITUDE_POS, 400f); }
+    private static com.atrainingtracker.trainingtracker.settings.TuningConfig getTuningConfigOrNull() {
+        return (com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.hasInitializedInstance() && cAppContext != null)
+                ? com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.getInstance(cAppContext).getTuningConfig() : null;
+    }
 
-    public static void setClusterTolEndpoints(float val) { cSharedPreferences.edit().putFloat(SP_CLUSTER_TOL_ENDPOINTS, val).apply(); }
-    public static void setClusterTolApex(float val) { cSharedPreferences.edit().putFloat(SP_CLUSTER_TOL_APEX, val).apply(); }
-    public static void setClusterTolDistance(float val) { cSharedPreferences.edit().putFloat(SP_CLUSTER_TOL_DISTANCE, val).apply(); }
-    public static void setUseSportTypeForClustering(boolean val) { cSharedPreferences.edit().putBoolean(SP_CLUSTER_USE_SPORT_TYPE, val).apply(); }
-    public static void setUseAltitudePosForClustering(boolean val) { cSharedPreferences.edit().putBoolean(SP_CLUSTER_USE_ALTITUDE_POS, val).apply(); }
-    public static void setClusterTolAltitudePos(float val) { cSharedPreferences.edit().putFloat(SP_CLUSTER_TOL_ALTITUDE_POS, val).apply(); }
+    public static float getClusterTolEndpoints() { var c = getTuningConfigOrNull(); return c != null ? c.getClusterTolEndpoints() : (cSharedPreferences != null ? cSharedPreferences.getFloat(SP_CLUSTER_TOL_ENDPOINTS, 200f) : 200f); }
+    public static float getClusterTolApex() { var c = getTuningConfigOrNull(); return c != null ? c.getClusterTolApex() : (cSharedPreferences != null ? cSharedPreferences.getFloat(SP_CLUSTER_TOL_APEX, 400f) : 400f); }
+    public static float getClusterTolDistance() { var c = getTuningConfigOrNull(); return c != null ? c.getClusterTolDistance() : (cSharedPreferences != null ? cSharedPreferences.getFloat(SP_CLUSTER_TOL_DISTANCE, 0.20f) : 0.20f); }
+    public static boolean useSportTypeForClustering() { var c = getTuningConfigOrNull(); return c != null ? c.getClusterUseSportType() : (cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_CLUSTER_USE_SPORT_TYPE, true) : true); }
+    public static boolean useAltitudePosForClustering() { var c = getTuningConfigOrNull(); return c != null ? c.getClusterUseAltitudePos() : (cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_CLUSTER_USE_ALTITUDE_POS, true) : true); }
+    public static float getClusterTolAltitudePos() { var c = getTuningConfigOrNull(); return c != null ? c.getClusterTolAltitudePos() : (cSharedPreferences != null ? cSharedPreferences.getFloat(SP_CLUSTER_TOL_ALTITUDE_POS, 400f) : 400f); }
+    public static float getClusterScoreThreshold() { var c = getTuningConfigOrNull(); return c != null ? c.getClusterScoreThreshold() : (cSharedPreferences != null ? cSharedPreferences.getFloat(SP_CLUSTER_SCORE_THRESHOLD, 1.2f) : 1.2f); }
+    public static boolean askOnNewClusterDuringImport() { var c = getTuningConfigOrNull(); return c != null ? c.getAskOnNewClusterDuringImport() : (cSharedPreferences != null && cSharedPreferences.getBoolean(SP_CLUSTER_ASK_ON_NEW_DURING_IMPORT, false)); }
+
+    private enum StravaSyncPref {
+        EQUIPMENT(SP_LAST_UPDATE_TIME_OF_STRAVA_EQUIPMENT, R.string.lastUpdateOfEquipmentNever, SP_AUTOMATED_STRAVA_EQUIPMENT_SYNC, SP_STRAVA_EQUIPMENT_SYNC_INTERVAL_DAYS),
+        ROUTES(SP_LAST_UPDATE_TIME_OF_STRAVA_ROUTES, R.string.lastUpdateOfRoutesNever, SP_AUTOMATED_STRAVA_ROUTES_SYNC, SP_STRAVA_ROUTES_SYNC_INTERVAL_DAYS),
+        SEGMENTS(SP_LAST_UPDATE_TIME_OF_STRAVA_SEGMENTS, R.string.lastUpdateOfSegmentsNever, SP_AUTOMATED_STRAVA_SEGMENTS_SYNC, SP_STRAVA_SEGMENTS_SYNC_INTERVAL_DAYS);
+
+        final String lastUpdateKey;
+        final int neverStringResId;
+        final String automatedKey;
+        final String intervalKey;
+
+        StravaSyncPref(String lastUpdateKey, int neverStringResId, String automatedKey, String intervalKey) {
+            this.lastUpdateKey = lastUpdateKey;
+            this.neverStringResId = neverStringResId;
+            this.automatedKey = automatedKey;
+            this.intervalKey = intervalKey;
+        }
+    }
 
     @NonNull
-    public static String getLastUpdateTimeOfStravaEquipment() {
+    private static String getStravaLastUpdateTime(@NonNull StravaSyncPref pref) {
+        String fallback = cAppContext != null ? cAppContext.getString(pref.neverStringResId) : "";
         if (cSharedPreferences == null) {
-            return cAppContext != null ? cAppContext.getString(R.string.lastUpdateOfEquipmentNever) : "";
+            return fallback;
         }
-        return cSharedPreferences.getString(SP_LAST_UPDATE_TIME_OF_STRAVA_EQUIPMENT, cAppContext != null ? cAppContext.getString(R.string.lastUpdateOfEquipmentNever) : "");
+        String value = cSharedPreferences.getString(pref.lastUpdateKey, fallback);
+        return value != null ? value : fallback;
     }
 
-    public static void setLastUpdateTimeOfStravaEquipment(String updateTime) {
+    private static void setStravaLastUpdateTime(@NonNull StravaSyncPref pref, String updateTime) {
         if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putString(SP_LAST_UPDATE_TIME_OF_STRAVA_EQUIPMENT, updateTime).apply();
+            cSharedPreferences.edit().putString(pref.lastUpdateKey, updateTime).apply();
         }
     }
 
-    /**
-     * Checks whether automated periodic synchronization of Strava equipment is enabled.
-     *
-     * @return true if enabled or SharedPreferences is not yet initialized, false otherwise.
-     */
-    public static boolean isAutomatedStravaEquipmentSyncEnabled() {
-        if (cSharedPreferences == null) {
-            return true;
-        }
-        return cSharedPreferences.getBoolean(SP_AUTOMATED_STRAVA_EQUIPMENT_SYNC, true);
+    private static boolean isAutomatedStravaSyncEnabled(@NonNull StravaSyncPref pref) {
+        return cSharedPreferences == null || cSharedPreferences.getBoolean(pref.automatedKey, true);
     }
 
-    /**
-     * Sets whether automated periodic synchronization of Strava equipment is enabled.
-     *
-     * @param enabled true to enable automated equipment sync.
-     */
-    public static void setAutomatedStravaEquipmentSyncEnabled(boolean enabled) {
+    private static void setAutomatedStravaSyncEnabled(@NonNull StravaSyncPref pref, boolean enabled) {
         if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putBoolean(SP_AUTOMATED_STRAVA_EQUIPMENT_SYNC, enabled).apply();
+            cSharedPreferences.edit().putBoolean(pref.automatedKey, enabled).apply();
         }
     }
 
-    /**
-     * Gets the configured interval in days for automated Strava equipment synchronization.
-     *
-     * @return interval in days as a string (default "1").
-     */
     @NonNull
-    public static String getStravaEquipmentSyncIntervalDays() {
+    private static String getStravaSyncIntervalDays(@NonNull StravaSyncPref pref) {
         if (cSharedPreferences == null) {
             return "1";
         }
-        return cSharedPreferences.getString(SP_STRAVA_EQUIPMENT_SYNC_INTERVAL_DAYS, "1");
+        String value = cSharedPreferences.getString(pref.intervalKey, "1");
+        return value != null ? value : "1";
     }
 
-    /**
-     * Sets the configured interval in days for automated Strava equipment synchronization.
-     *
-     * @param intervalDays interval in days.
-     */
-    public static void setStravaEquipmentSyncIntervalDays(String intervalDays) {
+    private static void setStravaSyncIntervalDays(@NonNull StravaSyncPref pref, String intervalDays) {
         if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putString(SP_STRAVA_EQUIPMENT_SYNC_INTERVAL_DAYS, intervalDays).apply();
+            cSharedPreferences.edit().putString(pref.intervalKey, intervalDays).apply();
         }
     }
 
     @NonNull
-    public static String getLastUpdateTimeOfStravaRoutes() {
-        if (cSharedPreferences == null) {
-            return cAppContext != null ? cAppContext.getString(R.string.lastUpdateOfRoutesNever) : "";
-        }
-        return cSharedPreferences.getString(SP_LAST_UPDATE_TIME_OF_STRAVA_ROUTES, cAppContext != null ? cAppContext.getString(R.string.lastUpdateOfRoutesNever) : "");
-    }
-
-    public static void setLastUpdateTimeOfStravaRoutes(String updateTime) {
-        if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putString(SP_LAST_UPDATE_TIME_OF_STRAVA_ROUTES, updateTime).apply();
-        }
-    }
-
-    /**
-     * Checks whether automated periodic synchronization of Strava routes is enabled.
-     *
-     * @return true if enabled or SharedPreferences is not yet initialized, false otherwise.
-     */
-    public static boolean isAutomatedStravaRoutesSyncEnabled() {
-        if (cSharedPreferences == null) {
-            return true;
-        }
-        return cSharedPreferences.getBoolean(SP_AUTOMATED_STRAVA_ROUTES_SYNC, true);
-    }
-
-    /**
-     * Sets whether automated periodic synchronization of Strava routes is enabled.
-     *
-     * @param enabled true to enable automated routes sync.
-     */
-    public static void setAutomatedStravaRoutesSyncEnabled(boolean enabled) {
-        if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putBoolean(SP_AUTOMATED_STRAVA_ROUTES_SYNC, enabled).apply();
-        }
-    }
-
-    /**
-     * Gets the configured interval in days for automated Strava routes synchronization.
-     *
-     * @return interval in days as a string (default "1").
-     */
+    public static String getLastUpdateTimeOfStravaEquipment() { return getStravaLastUpdateTime(StravaSyncPref.EQUIPMENT); }
+    public static void setLastUpdateTimeOfStravaEquipment(String updateTime) { setStravaLastUpdateTime(StravaSyncPref.EQUIPMENT, updateTime); }
+    public static boolean isAutomatedStravaEquipmentSyncEnabled() { return isAutomatedStravaSyncEnabled(StravaSyncPref.EQUIPMENT); }
+    public static void setAutomatedStravaEquipmentSyncEnabled(boolean enabled) { setAutomatedStravaSyncEnabled(StravaSyncPref.EQUIPMENT, enabled); }
     @NonNull
-    public static String getStravaRoutesSyncIntervalDays() {
-        if (cSharedPreferences == null) {
-            return "1";
-        }
-        return cSharedPreferences.getString(SP_STRAVA_ROUTES_SYNC_INTERVAL_DAYS, "1");
-    }
-
-    /**
-     * Sets the configured interval in days for automated Strava routes synchronization.
-     *
-     * @param intervalDays interval in days.
-     */
-    public static void setStravaRoutesSyncIntervalDays(String intervalDays) {
-        if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putString(SP_STRAVA_ROUTES_SYNC_INTERVAL_DAYS, intervalDays).apply();
-        }
-    }
+    public static String getStravaEquipmentSyncIntervalDays() { return getStravaSyncIntervalDays(StravaSyncPref.EQUIPMENT); }
+    public static void setStravaEquipmentSyncIntervalDays(String intervalDays) { setStravaSyncIntervalDays(StravaSyncPref.EQUIPMENT, intervalDays); }
 
     @NonNull
-    public static String getLastUpdateTimeOfStravaSegments() {
-        if (cSharedPreferences == null) {
-            return cAppContext != null ? cAppContext.getString(R.string.lastUpdateOfSegmentsNever) : "";
-        }
-        return cSharedPreferences.getString(SP_LAST_UPDATE_TIME_OF_STRAVA_SEGMENTS, cAppContext != null ? cAppContext.getString(R.string.lastUpdateOfSegmentsNever) : "");
-    }
-
-    public static void setLastUpdateTimeOfStravaSegments(String updateTime) {
-        if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putString(SP_LAST_UPDATE_TIME_OF_STRAVA_SEGMENTS, updateTime).apply();
-        }
-    }
-
-    /**
-     * Checks whether automated periodic synchronization of Strava segments is enabled.
-     *
-     * @return true if enabled or SharedPreferences is not yet initialized, false otherwise.
-     */
-    public static boolean isAutomatedStravaSegmentsSyncEnabled() {
-        if (cSharedPreferences == null) {
-            return true;
-        }
-        return cSharedPreferences.getBoolean(SP_AUTOMATED_STRAVA_SEGMENTS_SYNC, true);
-    }
-
-    /**
-     * Sets whether automated periodic synchronization of Strava segments is enabled.
-     *
-     * @param enabled true to enable automated segments sync.
-     */
-    public static void setAutomatedStravaSegmentsSyncEnabled(boolean enabled) {
-        if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putBoolean(SP_AUTOMATED_STRAVA_SEGMENTS_SYNC, enabled).apply();
-        }
-    }
-
-    /**
-     * Gets the configured interval in days for automated Strava segments synchronization.
-     *
-     * @return interval in days as a string (default "1").
-     */
+    public static String getLastUpdateTimeOfStravaRoutes() { return getStravaLastUpdateTime(StravaSyncPref.ROUTES); }
+    public static void setLastUpdateTimeOfStravaRoutes(String updateTime) { setStravaLastUpdateTime(StravaSyncPref.ROUTES, updateTime); }
+    public static boolean isAutomatedStravaRoutesSyncEnabled() { return isAutomatedStravaSyncEnabled(StravaSyncPref.ROUTES); }
+    public static void setAutomatedStravaRoutesSyncEnabled(boolean enabled) { setAutomatedStravaSyncEnabled(StravaSyncPref.ROUTES, enabled); }
     @NonNull
-    public static String getStravaSegmentsSyncIntervalDays() {
-        if (cSharedPreferences == null) {
-            return "1";
-        }
-        return cSharedPreferences.getString(SP_STRAVA_SEGMENTS_SYNC_INTERVAL_DAYS, "1");
-    }
+    public static String getStravaRoutesSyncIntervalDays() { return getStravaSyncIntervalDays(StravaSyncPref.ROUTES); }
+    public static void setStravaRoutesSyncIntervalDays(String intervalDays) { setStravaSyncIntervalDays(StravaSyncPref.ROUTES, intervalDays); }
 
-    /**
-     * Sets the configured interval in days for automated Strava segments synchronization.
-     *
-     * @param intervalDays interval in days.
-     */
-    public static void setStravaSegmentsSyncIntervalDays(String intervalDays) {
-        if (cSharedPreferences != null) {
-            cSharedPreferences.edit().putString(SP_STRAVA_SEGMENTS_SYNC_INTERVAL_DAYS, intervalDays).apply();
-        }
-    }
+    @NonNull
+    public static String getLastUpdateTimeOfStravaSegments() { return getStravaLastUpdateTime(StravaSyncPref.SEGMENTS); }
+    public static void setLastUpdateTimeOfStravaSegments(String updateTime) { setStravaLastUpdateTime(StravaSyncPref.SEGMENTS, updateTime); }
+    public static boolean isAutomatedStravaSegmentsSyncEnabled() { return isAutomatedStravaSyncEnabled(StravaSyncPref.SEGMENTS); }
+    public static void setAutomatedStravaSegmentsSyncEnabled(boolean enabled) { setAutomatedStravaSyncEnabled(StravaSyncPref.SEGMENTS, enabled); }
+    @NonNull
+    public static String getStravaSegmentsSyncIntervalDays() { return getStravaSyncIntervalDays(StravaSyncPref.SEGMENTS); }
+    public static void setStravaSegmentsSyncIntervalDays(String intervalDays) { setStravaSyncIntervalDays(StravaSyncPref.SEGMENTS, intervalDays); }
 
     public static int getStravaAthleteId() {
         if (cAppContext != null) {
@@ -1237,6 +1292,16 @@ public class TrainingApplication extends Application {
         return cSharedPreferences.getBoolean(SP_UPLOAD_STRAVA_CADENCE, true);
     }
 
+    public static boolean uploadStravaRadarSummary() {
+        return cSharedPreferences != null ? cSharedPreferences.getBoolean(SP_UPLOAD_STRAVA_RADAR_SUMMARY, false) : false;
+    }
+
+    public static void setUploadStravaRadarSummary(boolean enabled) {
+        if (cSharedPreferences != null) {
+            cSharedPreferences.edit().putBoolean(SP_UPLOAD_STRAVA_RADAR_SUMMARY, enabled).apply();
+        }
+    }
+
     @Deprecated
     public static boolean defaultToPrivate() {  // in the past, it was possible to mark activities in Strava as private via the API.  Unfortunately, this is no longer possible.
         return false;
@@ -1245,43 +1310,57 @@ public class TrainingApplication extends Application {
 
     // File exports
     public static boolean exportToTCX() {
-        return cSharedPreferences.getBoolean(SP_EXPORT_TCX, true); // by default, we export to TCX.
+        return cSharedPreferences == null || cSharedPreferences.getBoolean(SP_EXPORT_TCX, true); // by default, we export to TCX.
     }
 
     public static void setExportToTCX(boolean value) {
+        if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_EXPORT_TCX, value).apply();
     }
 
     public static boolean exportToGPX() {
-        return cSharedPreferences.getBoolean(SP_EXPORT_GPX, false);
+        return cSharedPreferences != null && cSharedPreferences.getBoolean(SP_EXPORT_GPX, false);
     }
 
     public static void setExportToGPX(boolean value) {
+        if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_EXPORT_GPX, value).apply();
     }
 
     public static boolean exportToCSV() {
-        return cSharedPreferences.getBoolean(SP_EXPORT_CSV, false);
+        return cSharedPreferences != null && cSharedPreferences.getBoolean(SP_EXPORT_CSV, false);
     }
 
     public static void setExportToCSV(boolean value) {
+        if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_EXPORT_CSV, value).apply();
     }
 
     public static boolean exportToGCJson() {
-        return cSharedPreferences.getBoolean(SP_EXPORT_GC_JSON, false);
+        return cSharedPreferences != null && cSharedPreferences.getBoolean(SP_EXPORT_GC_JSON, false);
     }
 
     public static void setExportToGCJson(boolean value) {
+        if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_EXPORT_GC_JSON, value).apply();
     }
 
     public static boolean exportToFIT() {
-        return cSharedPreferences.getBoolean(SP_EXPORT_FIT, false);
+        return cSharedPreferences != null && cSharedPreferences.getBoolean(SP_EXPORT_FIT, false);
     }
 
     public static void setExportToFIT(boolean value) {
+        if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_EXPORT_FIT, value).apply();
+    }
+
+    public static boolean exportToRawSensor() {
+        return cSharedPreferences != null && cSharedPreferences.getBoolean(SP_EXPORT_RAW_SENSOR, false);
+    }
+
+    public static void setExportToRawSensor(boolean value) {
+        if (cSharedPreferences == null) return;
+        cSharedPreferences.edit().putBoolean(SP_EXPORT_RAW_SENSOR, value).apply();
     }
 
     //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1293,7 +1372,9 @@ public class TrainingApplication extends Application {
             case TCX -> exportToTCX();
             case GPX -> exportToGPX();
             case FIT -> exportToFIT();
+            case RAW_SENSOR -> exportToRawSensor();
             case STRAVA -> uploadToStrava();
+            case HEALTH_CONNECT -> false;
         };
     }
 
@@ -1301,6 +1382,8 @@ public class TrainingApplication extends Application {
         switch (fileFormat) {
             case STRAVA:
                 return uploadToStrava();
+            case HEALTH_CONNECT:
+                return syncToHealthConnect();
             default:
                 return false;
         }
@@ -1427,17 +1510,22 @@ public class TrainingApplication extends Application {
         cSharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         // ATT-4023 / REQ-DAT-032.1: Migrate legacy credentials to isolated auth_credentials_prefs
         AuthCredentialsStore.migrateLegacyCredentials(this);
+        com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
+                .setBackfillPersistencePort(com.atrainingtracker.trainingtracker.repositories.WorkoutPolarBackfillAdapter.INSTANCE);
         mManualPauseLock.set(cSharedPreferences.getBoolean(SP_MANUAL_PAUSE_LOCK, false));
         mIsAutoPaused.set(cSharedPreferences.getBoolean(SP_IS_AUTO_PAUSED, false));
 
         // ATT-3163 / REQ-UI-342: Intercept missing platform SelectGesture on Android 14+ OEM devices
         com.atrainingtracker.trainingtracker.ui.common.ComposeHandwritingResilience.install();
 
-        // ATT-3982 / REQ-MIG-040: Purge stale backup/restore staging directories from previous interrupted runs
-        com.atrainingtracker.trainingtracker.migration.SecureZipExtractor.purgeStaleStagingDirs(this);
-
-        // ATT-3989 / REQ-MIG-041: Transactional restore recovery for interrupted operations
+        // ATT-3989 / REQ-MIG-041 / ATT-9893 / REQ-STB-033.3: Transactional restore recovery for interrupted
+        // operations (executes emergency rollback before performing the single stale-staging purge).
         com.atrainingtracker.trainingtracker.migration.RestoreJournalManager.recoverInterruptedRestoreIfNecessary(this);
+        // ATT-10859 / REQ-MIG-070.5: Cooldown-throttled foreground-resume cloud Auto-Import trigger
+        com.atrainingtracker.trainingtracker.migration.AutoImportForegroundObserver.attachGlobal(this);
+
+        // ATT-1406 / REQ-UI-445: Initialize dynamic launcher icon manager with deferred lifecycle observer
+        com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.Companion.getInstance(this).init();
 
         // ATT-3983 / REQ-SEC-041: Security migration for fresh Strava re-authentication
         com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaSecurityMigration.runMigrationIfRequired(this);
@@ -1451,8 +1539,6 @@ public class TrainingApplication extends Application {
         } else {
             Log.w(TAG, "Skipping BackupWorker scheduling because WorkManager is unavailable on this device.");
         }
-
-        trackOnMapHelper = new TrackOnMapHelper();
 
         mNotificationSummary = getString(R.string.searching);
         // cSharedPreferences.registerOnSharedPreferenceChangeListener(mSharedPreferencesChangeListener);
@@ -1473,22 +1559,63 @@ public class TrainingApplication extends Application {
         ContextCompat.registerReceiver(this, mPauseTrackingReceiver, new IntentFilter(REQUEST_PAUSE_TRACKING), ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(this, mResumeFromPaused, new IntentFilter(REQUEST_RESUME_FROM_PAUSED), ContextCompat.RECEIVER_NOT_EXPORTED);
 
-        com.google.android.gms.maps.MapsInitializer.initialize(this);
+        // ATT-9903 / REQ-STB-031.2: Pre-warm external/cache dirs off main thread before deferred MapsInitializer
+        com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(this);
+        // ATT-8175 / REQ-MAP-071.1: Safe Mapsforge AndroidGraphicFactory bootstrap (SDK_INT == 0 guarded)
+        com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapGraphicInitializer.initialize(this);
 
         runWorkoutClusterMigration();
         KnownLocationsDatabaseManager.getInstance(this).healLegacyLocationsAsync();
+        if (com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager.hasPendingEquipmentReconciliation(this)) {
+            com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager.reconcileEquipmentDuplicatesAsync(this);
+        }
+        if (cSharedPreferences != null && !cSharedPreferences.getBoolean(
+                com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED,
+                false)) {
+            com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.cleanupObsoletePeriodDatabasesAsync(this);
+        }
     }
 
+    private static final String SP_MIGRATION_WORKOUT_CLUSTERS = "migration_workout_clusters_v2";
+
     private void runWorkoutClusterMigration() {
-        final String SP_MIGRATION_WORKOUT_CLUSTERS = "migration_workout_clusters_v2";
-        if (!cSharedPreferences.getBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, false)) {
-            new Thread(() -> {
-                if (DEBUG) Log.i(TAG, "Starting Workout Cluster History Migration...");
-                WorkoutClusterEngine.getInstance(this)
-                        .migrateHistory(this);
-                cSharedPreferences.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
-                if (DEBUG) Log.i(TAG, "Workout Cluster History Migration Finished.");
-            }).start();
+        final SharedPreferences prefs = cSharedPreferences;
+        if (prefs == null || prefs.getBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, false)) {
+            return;
+        }
+        if (!getDatabasePath(WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper.DB_NAME).exists()
+                && !getDatabasePath(com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager.RoutesDbHelper.DB_NAME).exists()) {
+            prefs.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
+            return;
+        }
+        new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            executeWorkoutClusterMigrationIfPending();
+        }, "WorkoutClusterMigration").start();
+    }
+
+    /** Executes one-time resumable workout cluster history migration when pending (`REQ-STB-062.3`). */
+    @VisibleForTesting
+    protected boolean executeWorkoutClusterMigrationIfPending() {
+        final SharedPreferences prefs = cSharedPreferences;
+        if (prefs == null || prefs.getBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, false)) {
+            return false;
+        }
+        try {
+            WorkoutClusterEngine engine = WorkoutClusterEngine.getInstance(this);
+            if (!engine.hasPendingHistoryMigration(this)) {
+                prefs.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
+                if (DEBUG) Log.i(TAG, "Workout Cluster History Migration skipped (already migrated).");
+                return false;
+            }
+            if (DEBUG) Log.i(TAG, "Starting Workout Cluster History Migration...");
+            engine.migrateHistory(this);
+            prefs.edit().putBoolean(SP_MIGRATION_WORKOUT_CLUSTERS, true).apply();
+            if (DEBUG) Log.i(TAG, "Workout Cluster History Migration Finished.");
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "Workout Cluster History Migration failed; will resume on next launch.", e);
+            return false;
         }
     }
 
@@ -1505,7 +1632,7 @@ public class TrainingApplication extends Application {
         PendingIntent mStartMainActivityPendingIntent = PendingIntent.getActivity(this, 0, newIntent, PendingIntent.FLAG_IMMUTABLE);  // TODO: correct???
 
         return new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL__TRACKING_2)
-                .setSmallIcon(R.drawable.logo)
+                .setSmallIcon(R.drawable.ic_stat_notify_logo)
                 .setContentTitle(getString(R.string.TrainingTracker))
                 .setContentText(getString(R.string.notification_tracking))
                 .setContentIntent(mStartMainActivityPendingIntent);
@@ -1525,7 +1652,7 @@ public class TrainingApplication extends Application {
             mTrackingAndSearchingNotificationBuilder.addAction(
                     (new NotificationCompat.Action.Builder(R.drawable.research_icon, getString(R.string.research),
                         PendingIntent.getBroadcast(this, 0,
-                                new Intent(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).setPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE)))
+                                new Intent(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).putExtra(BANALService.EXTRA_MANUAL_SEARCH, true).setPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE)))
                     .build());
         }
 
@@ -1644,6 +1771,7 @@ public class TrainingApplication extends Application {
     public void setTracking() {
         mWasAutoPaused.set(false);
         cTrackingMode = TrackingMode.TRACKING;
+        com.atrainingtracker.banalservice.devices.radar.RadarLightController.onWorkoutResumed(this);
         notifyTrackingStateChanged();
     }
 
@@ -1651,14 +1779,15 @@ public class TrainingApplication extends Application {
     /***********************************************************************************************/
     /*  Broadcast Receivers for handling the tracking state                                        */
     protected void startTracking() {
+        sIsStoppingWorkout.set(false);
         mWasAutoPaused.set(false);
         // ATT-3045: Ensure location devices are checked/initialized defensively when starting tracking
         BANALService.checkOrInitializeLocationDevices();
 
         if (!cResumeFromCrash) {
-            sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT)
-                    .setPackage(getPackageName()));
+            sendBroadcast(createResetAccumulatorsIntent(this, false));
             BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
+            BANALServiceRepository.Companion.getInstance(this).discardPendingItpmsSnapshot();
         }
 
         if (startSearchWhenTrackingStarts()) {
@@ -1675,7 +1804,7 @@ public class TrainingApplication extends Application {
         }
         try {
             ContextCompat.startForegroundService(this, intent);
-            startPebbleWatchapp();
+            TrackerService.markForegroundStartRequested();
 
             AutoPauseConfig autoPauseConfig = SettingsDataStoreJavaHelper.getAutoPauseConfig(this);
             BANALServiceRepository banalRepo = BANALServiceRepository.Companion.getInstance(this);
@@ -1748,6 +1877,7 @@ public class TrainingApplication extends Application {
         }
 
         cTrackingMode = TrackingMode.PAUSED;
+        com.atrainingtracker.banalservice.devices.radar.RadarLightController.onWorkoutPaused();
         notifyTrackingStateChanged();
     }
 
@@ -1760,15 +1890,17 @@ public class TrainingApplication extends Application {
      * <p>Implementation Logic: In accordance with {@code REQ-TRK-002}, resuming continues the
      * active lap seamlessly without sending {@link #REQUEST_NEW_LAP}.
      */
-    public void resumeFromPaused() {
-        if (DEBUG) Log.d(TAG, "resume tracking");
+    public void resumeFromPaused() { resumeFromPaused(false); }
+
+    public void resumeFromPaused(boolean isAutoResume) {
+        if (DEBUG) Log.d(TAG, "resume tracking (auto=" + isAutoResume + ")");
 
         boolean wasAuto = mIsAutoPaused.get();
         mWasAutoPaused.set(wasAuto);
 
         setManualPauseLock(false, this);
         setAutoPaused(false, this);
-        TrackerService.notifyManualResume();
+        if (!isAutoResume) { TrackerService.notifyManualResume(); }
 
         if (TrainingApplication.startSearchWhenResumeFromPaused()) {
             sendBroadcast(new Intent(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
@@ -1776,27 +1908,62 @@ public class TrainingApplication extends Application {
         }
 
         cTrackingMode = TrackingMode.TRACKING;
+        com.atrainingtracker.banalservice.devices.radar.RadarLightController.onWorkoutResumed(this);
         notifyTrackingStateChanged();
     }
 
-    protected void stopTracking() {
+    private static void resetPauseLocks(@Nullable Context context) {
         mWasAutoPaused.set(false);
-        setManualPauseLock(false, this);
-        setAutoPaused(false, this);
+        setManualPauseLock(false, context);
+        setAutoPaused(false, context);
+    }
 
-        stopPebbleWatchapp();
+    private static Intent createResetAccumulatorsIntent(@NonNull Context context, boolean clearUserSportSelection) {
+        Intent intent = new Intent(BANALService.RESET_ACCUMULATORS_INTENT)
+                .setAction(BANALService.RESET_ACCUMULATORS_INTENT)
+                .setPackage(context.getPackageName());
+        if (clearUserSportSelection) {
+            intent.putExtra(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION, true);
+        }
+        return intent;
+    }
 
-        if (TrackerService.isRunning()) {
+    private static void resetActiveTrackingState(
+            @Nullable Context context,
+            boolean broadcastResetAccumulators,
+            boolean discardPendingItpmsSnapshot) {
+        cTrackingMode = TrackingMode.READY;
+        sActiveWorkoutId = -1;
+        if (context != null) {
+            if (broadcastResetAccumulators) {
+                context.sendBroadcast(createResetAccumulatorsIntent(context, true));
+            }
+            BANALServiceRepository.Companion.getInstance(context).clearBreadcrumbs();
+            if (discardPendingItpmsSnapshot) {
+                BANALServiceRepository.Companion.getInstance(context).discardPendingItpmsSnapshot();
+            }
+        }
+    }
+
+    protected void stopTracking() {
+        resetPauseLocks(this);
+
+        com.atrainingtracker.banalservice.devices.radar.RadarSnoozeController.reset();
+
+        final boolean trackerWasRunning = TrackerService.isRunning();
+        sIsStoppingWorkout.set(trackerWasRunning);
+        if (trackerWasRunning) {
             Intent stopIntent = new Intent(this, TrackerService.class);
             stopIntent.setAction(TrackerService.ACTION_STOP);
             LifecycleUtils.safeStartService(this, stopIntent, TAG);
         } else {
-            stopService(new Intent(this, TrackerService.class));
+            com.atrainingtracker.banalservice.devices.radar.RadarLightController.onWorkoutStopped(this);
+            if (!TrackerService.requestStopIfForegroundStartPending()) {
+                stopService(new Intent(this, TrackerService.class));
+            }
         }
 
-        cTrackingMode = TrackingMode.READY;
-        sActiveWorkoutId = -1;
-        BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
+        resetActiveTrackingState(this, !trackerWasRunning, !trackerWasRunning);
         notifyTrackingStateChanged();
     }
 
@@ -1808,16 +1975,14 @@ public class TrainingApplication extends Application {
      * <p>Threading: Safe to invoke from any thread; all mutated fields are {@code volatile} or
      * backed by {@link AtomicBoolean}.
      */
+    public static boolean isStoppingWorkout() { return sIsStoppingWorkout.get(); }
+    public static void markStoppingWorkoutRequested() { sIsStoppingWorkout.set(true); }
+    public static void clearStoppingWorkoutState() { sIsStoppingWorkout.set(false); }
+
     public static void resetTrackingStateOnAbort() {
-        mWasAutoPaused.set(false);
-        setManualPauseLock(false, cAppContext);
-        setAutoPaused(false, cAppContext);
-        cTrackingMode = TrackingMode.READY;
-        sActiveWorkoutId = -1;
-        if (cAppContext != null) {
-            cAppContext.sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT).setPackage(cAppContext.getPackageName()));
-            BANALServiceRepository.Companion.getInstance(cAppContext).clearBreadcrumbs();
-        }
+        sIsStoppingWorkout.set(false);
+        resetPauseLocks(cAppContext);
+        resetActiveTrackingState(cAppContext, true, true);
     }
 
     /**
@@ -1827,31 +1992,28 @@ public class TrainingApplication extends Application {
      * ({@code REQ-TRK-033.3}).
      */
     public void onTrackingAborted() {
+        sIsStoppingWorkout.set(false);
+        BANALServiceRepository.onTrackingAbortedIfInitialized();
         if (DEBUG) Log.w(TAG, "onTrackingAborted: resetting tracking state to READY");
-        mWasAutoPaused.set(false);
-        setManualPauseLock(false, this);
-        setAutoPaused(false, this);
+        resetPauseLocks(this);
 
-        stopPebbleWatchapp();
-
-        cTrackingMode = TrackingMode.READY;
-        sActiveWorkoutId = -1;
         mWorkoutID = -1;
 
         if (mNotificationManager != null) {
             mNotificationManager.cancel(TRACKING_NOTIFICATION_ID);
         }
 
-        sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT).setPackage(getPackageName()));
-        BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
-
+        resetActiveTrackingState(this, true, true);
         notifyTrackingStateChanged();
     }
 
     protected void trackingStopped() {
-        // send broadcast to reset the accumulators
-        sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT).setPackage(getPackageName()));
-        BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
+        sIsStoppingWorkout.set(false);
+        // send broadcast to reset accumulators and release session-scoped sport lock (REQ-SEN-043.1)
+        sendBroadcast(createResetAccumulatorsIntent(this, true));
+        BANALServiceRepository banalRepo = BANALServiceRepository.Companion.getInstance(this);
+        banalRepo.clearBreadcrumbs();
+        banalRepo.onTrackingFinished();
 
         // start EditWorkoutActivity
         // startEditWorkoutActivity(mWorkoutID, true); // here, the EditWorkoutActivity shall show the details, extrema values and the map.
@@ -1898,6 +2060,15 @@ public class TrainingApplication extends Application {
         notificationManager.createNotificationChannel(channel);
     }
 
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelper.trimMemory(level);
+    }
 
-
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelper.onLowMemory();
+    }
 }

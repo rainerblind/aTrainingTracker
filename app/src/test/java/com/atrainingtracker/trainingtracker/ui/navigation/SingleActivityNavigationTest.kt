@@ -58,6 +58,8 @@ class SingleActivityNavigationTest {
         assertEquals("workouts", NavRoutes.WORKOUTS)
         assertEquals("periods", NavRoutes.PERIODS)
         assertEquals("map", NavRoutes.MAP)
+        assertEquals("offline_maps", NavRoutes.OFFLINE_MAPS)
+        assertEquals("offline_maps?pushed={pushed}", NavRoutes.OFFLINE_MAPS_PATTERN)
         assertEquals("segments", NavRoutes.SEGMENTS)
         assertEquals("routes", NavRoutes.ROUTES)
         assertEquals("locations", NavRoutes.LOCATIONS)
@@ -70,6 +72,70 @@ class SingleActivityNavigationTest {
         assertEquals("backup_restore", NavRoutes.BACKUP_RESTORE)
         assertEquals("tips_guide", NavRoutes.TIPS_GUIDE)
         assertEquals("tracking_layouts", NavRoutes.TRACKING_LAYOUTS)
+        assertEquals("supporter", NavRoutes.SUPPORTER)
+    }
+
+    @Test
+    fun testNavRoutesPushedContracts() {
+        // REQ-UI-517.1, TST-UI-517.1 (ATT-7313)
+        assertEquals("workouts", NavRoutes.workouts(pushed = false))
+        assertEquals("workouts?pushed=true", NavRoutes.workouts(pushed = true))
+        assertEquals("workouts?pushed=true&workoutId=42", NavRoutes.workouts(pushed = true, workoutId = 42L))
+
+        assertEquals("locations", NavRoutes.locations(null))
+        assertEquals("locations?clusterId=42", NavRoutes.locations(42L))
+
+        assertEquals("workouts?pushed={pushed}&workoutId={workoutId}", NavRoutes.WORKOUTS_PATTERN)
+        assertEquals("locations?clusterId={clusterId}", NavRoutes.LOCATIONS_PATTERN)
+        assertEquals("pushed", NavRoutes.ARG_PUSHED)
+        assertEquals("workoutId", NavRoutes.ARG_WORKOUT_ID)
+
+        // Drawer ID mapping resilience for parameterized routes
+        assertEquals(R.id.drawer_workouts, NavRoutes.toDrawerItemId("workouts?pushed=true"))
+        assertEquals(R.id.drawer_my_locations, NavRoutes.toDrawerItemId("locations"))
+        assertEquals(R.id.drawer_my_locations, NavRoutes.toDrawerItemId("locations?clusterId=42"))
+
+        // REQ-UI-518.1, REQ-UI-518.3, TST-UI-518.1 (ATT-7312)
+        assertEquals("advanced_settings", NavRoutes.advancedSettings(pushed = false))
+        assertEquals("advanced_settings?pushed=true", NavRoutes.advancedSettings(pushed = true))
+        assertEquals(R.id.drawer_advanced_tuning, NavRoutes.toDrawerItemId("advanced_settings?pushed=true"))
+
+        // REQ-MAP-072.4, TST-MAP-075.3 (ATT-9862)
+        assertEquals("offline_maps", NavRoutes.offlineMaps(pushed = false))
+        assertEquals("offline_maps?pushed=true", NavRoutes.offlineMaps(pushed = true))
+        assertEquals(R.id.drawer_offline_maps, NavRoutes.toDrawerItemId("offline_maps?pushed=true"))
+        assertEquals(R.id.drawer_offline_maps, NavRoutes.toDrawerItemId(NavRoutes.OFFLINE_MAPS_PATTERN))
+
+        assertEquals("supporter", NavRoutes.supporter(pushed = false))
+        assertEquals("supporter?pushed=true", NavRoutes.supporter(pushed = true))
+        assertEquals("supporter?planId=pro_monthly&pushed=true", NavRoutes.supporter(planId = "pro_monthly", pushed = true))
+        assertEquals(R.id.drawer_supporter, NavRoutes.toDrawerItemId("supporter?planId=pro_monthly&pushed=true"))
+
+        assertEquals("tips_guide", NavRoutes.tipsGuide(pushed = false))
+        assertEquals("tips_guide?pushed=true", NavRoutes.tipsGuide(pushed = true))
+        assertEquals(R.id.drawer_tips_guide, NavRoutes.toDrawerItemId("tips_guide?pushed=true"))
+
+        assertEquals("training_zones", NavRoutes.trainingZones(pushed = false))
+        assertEquals("training_zones?pushed=true", NavRoutes.trainingZones(pushed = true))
+        assertEquals("training_zones?initialTab=1&pushed=true", NavRoutes.trainingZones(initialTab = 1, pushed = true))
+        assertEquals(R.id.drawer_training_zones, NavRoutes.toDrawerItemId("training_zones?initialTab=1&pushed=true"))
+    }
+
+    @Test
+    fun testNavRoutesMorningHrvForceFullOverride_TST_HRV_045() {
+        // REQ-HRV-045.1, TST-HRV-045.1 (ATT-8846)
+        assertEquals("morning_hrv", NavRoutes.MORNING_HRV)
+        assertEquals("forceFullHrv", NavRoutes.ARG_FORCE_FULL_HRV)
+        assertEquals("morning_hrv?forceFullHrv={forceFullHrv}", NavRoutes.MORNING_HRV_PATTERN)
+        assertEquals("morning_hrv", NavRoutes.morningHrv())
+        assertEquals("morning_hrv", NavRoutes.morningHrv(forceFullHrv = false))
+        assertEquals("morning_hrv?forceFullHrv=true", NavRoutes.morningHrv(forceFullHrv = true))
+
+        // Drawer ID mapping symmetry & query-parameter stripping resilience
+        assertEquals(NavRoutes.MORNING_HRV, NavRoutes.fromDrawerItemId(R.id.drawer_morning_hrv))
+        assertEquals(R.id.drawer_morning_hrv, NavRoutes.toDrawerItemId(NavRoutes.MORNING_HRV))
+        assertEquals(R.id.drawer_morning_hrv, NavRoutes.toDrawerItemId("morning_hrv?forceFullHrv=true"))
+        assertEquals(R.id.drawer_morning_hrv, NavRoutes.toDrawerItemId(NavRoutes.MORNING_HRV_PATTERN))
     }
 
     @Test
@@ -78,6 +144,7 @@ class SingleActivityNavigationTest {
         assertEquals(NavRoutes.WORKOUTS, NavRoutes.fromDrawerItemId(R.id.drawer_workouts))
         assertEquals(NavRoutes.PERIODS, NavRoutes.fromDrawerItemId(R.id.drawer_periods))
         assertEquals(NavRoutes.MAP, NavRoutes.fromDrawerItemId(R.id.drawer_map))
+        assertEquals(NavRoutes.OFFLINE_MAPS, NavRoutes.fromDrawerItemId(R.id.drawer_offline_maps))
         assertEquals(NavRoutes.SEGMENTS, NavRoutes.fromDrawerItemId(R.id.drawer_segments))
         assertEquals(NavRoutes.ROUTES, NavRoutes.fromDrawerItemId(R.id.drawer_routes))
         assertEquals(NavRoutes.LOCATIONS, NavRoutes.fromDrawerItemId(R.id.drawer_my_locations))
@@ -88,13 +155,14 @@ class SingleActivityNavigationTest {
         assertEquals(NavRoutes.SPORT_TYPES, NavRoutes.fromDrawerItemId(R.id.drawer_sport_types))
         assertEquals(NavRoutes.TRAINING_ZONES, NavRoutes.fromDrawerItemId(R.id.drawer_training_zones))
         assertEquals(NavRoutes.BACKUP_RESTORE, NavRoutes.fromDrawerItemId(R.id.drawer_backup_restore))
+        assertEquals(NavRoutes.BACKUP_RESTORE, NavRoutes.fromDrawerItemId(R.id.drawer_export))
         assertEquals(NavRoutes.ADVANCED_SETTINGS, NavRoutes.fromDrawerItemId(R.id.drawer_advanced_tuning))
         assertEquals(NavRoutes.TIPS_GUIDE, NavRoutes.fromDrawerItemId(R.id.drawer_tips_guide))
+        assertEquals(NavRoutes.SUPPORTER, NavRoutes.fromDrawerItemId(R.id.drawer_supporter))
 
         // Non-route items must return null
         assertNull(NavRoutes.fromDrawerItemId(R.id.drawer_strava))
         assertNull(NavRoutes.fromDrawerItemId(R.id.drawer_dropbox))
-        assertNull(NavRoutes.fromDrawerItemId(R.id.drawer_export))
         assertNull(NavRoutes.fromDrawerItemId(R.id.drawer_tracking_layouts))
         assertNull(NavRoutes.fromDrawerItemId(R.id.drawer_units))
         assertNull(NavRoutes.fromDrawerItemId(R.id.drawer_display_settings))
@@ -108,6 +176,7 @@ class SingleActivityNavigationTest {
         assertEquals(R.id.drawer_workouts, NavRoutes.toDrawerItemId(NavRoutes.WORKOUTS))
         assertEquals(R.id.drawer_periods, NavRoutes.toDrawerItemId(NavRoutes.PERIODS))
         assertEquals(R.id.drawer_map, NavRoutes.toDrawerItemId(NavRoutes.MAP))
+        assertEquals(R.id.drawer_offline_maps, NavRoutes.toDrawerItemId(NavRoutes.OFFLINE_MAPS))
         assertEquals(R.id.drawer_segments, NavRoutes.toDrawerItemId(NavRoutes.SEGMENTS))
         assertEquals(R.id.drawer_routes, NavRoutes.toDrawerItemId(NavRoutes.ROUTES))
         assertEquals(R.id.drawer_my_locations, NavRoutes.toDrawerItemId(NavRoutes.LOCATIONS))
@@ -121,6 +190,7 @@ class SingleActivityNavigationTest {
         assertEquals(R.id.drawer_advanced_tuning, NavRoutes.toDrawerItemId(NavRoutes.ADVANCED_SETTINGS))
         assertEquals(R.id.drawer_tips_guide, NavRoutes.toDrawerItemId(NavRoutes.TIPS_GUIDE))
         assertEquals(R.id.drawer_tracking_layouts, NavRoutes.toDrawerItemId(NavRoutes.TRACKING_LAYOUTS))
+        assertEquals(R.id.drawer_supporter, NavRoutes.toDrawerItemId(NavRoutes.SUPPORTER))
 
         // Unknown route falls back to start tracking
         assertEquals(R.id.drawer_start_tracking, NavRoutes.toDrawerItemId("unknown_route"))
@@ -130,7 +200,7 @@ class SingleActivityNavigationTest {
     fun testSettingsBottomSheetTypeMapping() {
         assertEquals(SettingsBottomSheetType.STRAVA, NavRoutes.toSettingsBottomSheetType(R.id.drawer_strava))
         assertEquals(SettingsBottomSheetType.DROPBOX, NavRoutes.toSettingsBottomSheetType(R.id.drawer_dropbox))
-        assertEquals(SettingsBottomSheetType.EXPORT, NavRoutes.toSettingsBottomSheetType(R.id.drawer_export))
+        assertNull(NavRoutes.toSettingsBottomSheetType(R.id.drawer_export))
         assertEquals(SettingsBottomSheetType.ACTIVITY_TYPE, NavRoutes.toSettingsBottomSheetType(R.id.drawer_tracking_layouts))
         assertEquals(SettingsBottomSheetType.UNITS, NavRoutes.toSettingsBottomSheetType(R.id.drawer_units))
         assertEquals(SettingsBottomSheetType.DISPLAY, NavRoutes.toSettingsBottomSheetType(R.id.drawer_display_settings))
@@ -139,6 +209,7 @@ class SingleActivityNavigationTest {
         // Navigation destinations must return null for bottom sheet type
         assertNull(NavRoutes.toSettingsBottomSheetType(R.id.drawer_start_tracking))
         assertNull(NavRoutes.toSettingsBottomSheetType(R.id.drawer_workouts))
+        assertNull(NavRoutes.toSettingsBottomSheetType(R.id.drawer_offline_maps))
         assertNull(NavRoutes.toSettingsBottomSheetType(R.id.drawer_advanced_tuning))
         assertNull(NavRoutes.toSettingsBottomSheetType(R.id.drawer_tips_guide))
         assertNull(NavRoutes.toSettingsBottomSheetType(R.id.drawer_privacy_policy))

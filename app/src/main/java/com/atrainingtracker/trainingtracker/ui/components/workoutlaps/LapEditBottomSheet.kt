@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -62,14 +63,21 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.LapSegmentUtils
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import com.atrainingtracker.trainingtracker.ui.utils.NumericalEncodingUtils
+import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
@@ -96,7 +104,9 @@ fun LapEditBottomSheet(
     onDismissRequest: () -> Unit,
     onSaveLap: (lapNr: Long, name: String?, description: String?) -> Unit,
     modifier: Modifier = Modifier,
-    isPlayServiceAvailable: Boolean = true
+    isPlayServiceAvailable: Boolean = true,
+    onMoveBoundaryClick: ((boundaryLapNr: Long) -> Unit)? = null,
+    onDeleteLapClick: ((boundaryLapNr: Long) -> Unit)? = null
 ) {
     val laps = workoutData.laps
     if (laps.isEmpty()) return
@@ -109,6 +119,7 @@ fun LapEditBottomSheet(
 
     var nameText by remember(currentLapNr) { mutableStateOf(currentLap.name ?: "") }
     var descriptionText by remember(currentLapNr) { mutableStateOf(currentLap.description ?: "") }
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
 
     val formatters = LocalMetricFormatter.current
     val isRunningSport = (workoutData.bSportType == BSportType.RUN)
@@ -396,6 +407,48 @@ fun LapEditBottomSheet(
                                 }
                             }
 
+                            // Move Lap Boundary Action (REQ-UI-450.1 / ATT-908)
+                            if (onMoveBoundaryClick != null && totalLaps >= 2) {
+                                val boundaryTargetLap = if (currentIndex < totalLaps - 1) currentLap.lapNr else laps[currentIndex - 1].lapNr
+                                OutlinedButton(
+                                    onClick = {
+                                        saveCurrentLap()
+                                        onMoveBoundaryClick(boundaryTargetLap)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_lap_move_boundary),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(stringResource(R.string.move_lap_boundary_action))
+                                }
+                            }
+
+                            // Delete / Merge Lap Action (REQ-UI-454.1 / ATT-5482)
+                            if (onDeleteLapClick != null && totalLaps >= 2) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        showDeleteConfirmation = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_delete),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(stringResource(R.string.delete_lap_action))
+                                }
+                            }
+
                             // 4. Split Metrics Card
                             val speedPaceFormatted = if (isRunningSport) {
                                 if (currentLap.speedAverageMps > 0.001) {
@@ -509,8 +562,9 @@ fun LapEditBottomSheet(
                         Spacer(modifier = Modifier.height(with(density) { navBarBottomPx.toDp() }))
 
                         // Section 7: Map Segment (Always included in popup, revealed when swiped up)
-                        if (isPlayServiceAvailable && workoutData.mapPolyline.isNotEmpty()) {
+                        if (workoutData.mapPolyline.isNotEmpty()) {
                             val context = LocalContext.current
+                            val mapsReadinessState = rememberGoogleMapsReadinessState()
                             val allPoints = remember(workoutData.mapPolyline) {
                                 try {
                                     PolyUtil.decode(workoutData.mapPolyline)
@@ -543,83 +597,97 @@ fun LapEditBottomSheet(
                                         .fillMaxWidth()
                                         .height(200.dp)
                                 ) {
-                                    val cameraPositionState = rememberCameraPositionState()
-                                    var isMapLoaded by remember { mutableStateOf(false) }
-                                    val context = LocalContext.current
-                                    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                                    val mapProperties = remember(isDark, context) {
-                                        DarkMapStyle.resolveMapProperties(isDark, context)
-                                    }
+                                    val isMapsUnavailable = !isPlayServiceAvailable ||
+                                        mapsReadinessState == MapsReadinessState.UNAVAILABLE
+                                    if (isMapsUnavailable) {
+                                        GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize())
+                                    } else if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
+                                        GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize())
+                                    } else {
+                                        val cameraPositionState = rememberCameraPositionState()
+                                        var isMapLoaded by remember { mutableStateOf(false) }
+                                        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                                        val offlineBaseMapState = rememberOfflineBaseMapState(
+                                            isDark = isDark,
+                                            targetPoints = allPoints,
+                                            targetBounds = workoutBounds,
+                                            checkTargetCoverage = true,
+                                            coveredWhenNoTargetGeometry = false
+                                        )
 
-                                    LaunchedEffect(workoutBounds, isMapLoaded) {
-                                        if (isMapLoaded && workoutBounds != null) {
-                                            try {
-                                                cameraPositionState.animate(
-                                                    CameraUpdateFactory.newLatLngBounds(workoutBounds, 70),
-                                                    durationMs = 500
-                                                )
-                                            } catch (e: Exception) {
+                                        LaunchedEffect(workoutBounds, isMapLoaded) {
+                                            if (isMapLoaded && workoutBounds != null) {
                                                 try {
-                                                    cameraPositionState.move(
-                                                        CameraUpdateFactory.newLatLngBounds(workoutBounds, 70)
+                                                    cameraPositionState.animate(
+                                                        CameraUpdateFactory.newLatLngBounds(workoutBounds, 70),
+                                                        durationMs = 500
                                                     )
-                                                } catch (ignored: Exception) {}
+                                                } catch (e: Exception) {
+                                                    try {
+                                                        cameraPositionState.move(
+                                                            CameraUpdateFactory.newLatLngBounds(workoutBounds, 70)
+                                                        )
+                                                    } catch (ignored: Exception) {}
+                                                }
                                             }
                                         }
-                                    }
 
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        GoogleMap(
-                                            modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
-                                            cameraPositionState = cameraPositionState,
-                                            uiSettings = MapUiSettings(
-                                                zoomControlsEnabled = false,
-                                                compassEnabled = false,
-                                                mapToolbarEnabled = false,
-                                                myLocationButtonEnabled = false,
-                                                scrollGesturesEnabled = true,
-                                                zoomGesturesEnabled = true,
-                                                rotationGesturesEnabled = false,
-                                                tiltGesturesEnabled = false
-                                            ),
-                                            properties = mapProperties,
-                                            onMapLoaded = { isMapLoaded = true }
-                                        ) {
-                                            // Full workout polyline in subtle muted color
-                                            Polyline(
-                                                points = allPoints,
-                                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                                width = 5f,
-                                                zIndex = 1f
-                                            )
-
-                                            // Highlighted active lap segment in vibrant primary color
-                                            if (lapSegment.isNotEmpty()) {
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            GoogleMap(
+                                                modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
+                                                cameraPositionState = cameraPositionState,
+                                                mapViewFactory = ::CleanupMapView,
+                                                uiSettings = MapUiSettings(
+                                                    zoomControlsEnabled = false,
+                                                    compassEnabled = false,
+                                                    mapToolbarEnabled = false,
+                                                    myLocationButtonEnabled = false,
+                                                    scrollGesturesEnabled = true,
+                                                    zoomGesturesEnabled = true,
+                                                    rotationGesturesEnabled = false,
+                                                    tiltGesturesEnabled = false
+                                                ),
+                                                properties = offlineBaseMapState.mapProperties,
+                                                onMapLoaded = { isMapLoaded = true }
+                                            ) {
+                                                OfflineBaseTileOverlay(offlineBaseMapState)
+                                                // Full workout polyline in subtle muted color
                                                 Polyline(
-                                                    points = lapSegment,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    width = 10f,
-                                                    zIndex = 2f
+                                                    points = allPoints,
+                                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                                    width = 5f,
+                                                    zIndex = 1f
                                                 )
 
-                                                lapSegment.firstOrNull()?.let { startPoint ->
-                                                    Marker(
-                                                        state = remember(startPoint) { MarkerState(position = startPoint) },
-                                                        icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) },
-                                                        zIndex = 3f
+                                                // Highlighted active lap segment in vibrant primary color
+                                                if (lapSegment.isNotEmpty()) {
+                                                    Polyline(
+                                                        points = lapSegment,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        width = 10f,
+                                                        zIndex = 2f
                                                     )
-                                                }
 
-                                                lapSegment.lastOrNull()?.let { stopPoint ->
-                                                    Marker(
-                                                        state = remember(stopPoint) { MarkerState(position = stopPoint) },
-                                                        icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) },
-                                                        zIndex = 3f
-                                                    )
+                                                    lapSegment.firstOrNull()?.let { startPoint ->
+                                                        Marker(
+                                                            state = remember(startPoint) { MarkerState(position = startPoint) },
+                                                            icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) },
+                                                            zIndex = 3f
+                                                        )
+                                                    }
+
+                                                    lapSegment.lastOrNull()?.let { stopPoint ->
+                                                        Marker(
+                                                            state = remember(stopPoint) { MarkerState(position = stopPoint) },
+                                                            icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) },
+                                                            zIndex = 3f
+                                                        )
+                                                    }
                                                 }
                                             }
+                                            DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
+                                            OfflineOsmAttributionOverlay(offlineBaseMapState)
                                         }
-                                        DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
                                     }
                                 }
                             } else {
@@ -636,6 +704,21 @@ fun LapEditBottomSheet(
                 }
             }
         }
+    }
+
+    if (showDeleteConfirmation && onDeleteLapClick != null) {
+        DeleteLapConfirmationDialog(
+            currentLap = currentLap,
+            allLaps = laps,
+            isRunningSport = isRunningSport,
+            onConfirm = { boundaryLapNr ->
+                showDeleteConfirmation = false
+                onDeleteLapClick(boundaryLapNr)
+            },
+            onDismiss = {
+                showDeleteConfirmation = false
+            }
+        )
     }
 }
 }

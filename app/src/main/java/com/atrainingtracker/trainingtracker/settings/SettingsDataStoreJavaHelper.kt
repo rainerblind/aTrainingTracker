@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.settings
 
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
@@ -80,16 +81,21 @@ object SettingsDataStoreJavaHelper {
     }
 
     /**
+     * Synchronous bridge for legacy Java or non-coroutine callers to fetch HRV zone display options.
+     * Non-blocking O(1) in-memory lookup.
+     */
+    @JvmStatic
+    fun getHrvZoneDisplayOptions(context: Context): ZoneDisplayOptions {
+        return SettingsDataStore.getInstance(context).getHrvZoneDisplayOptionsSync()
+    }
+
+    /**
      * Synchronous bridge for legacy Java sensor drivers to fetch the active tuning configuration.
      * Non-blocking O(1) in-memory lookup from TuningPreferencesDataStore.
      */
     @JvmStatic
     fun getTuningConfig(context: Context): TuningConfig {
-        return try {
-            TuningPreferencesDataStore.getInstance(context).getTuningConfig()
-        } catch (_: Throwable) {
-            TuningConfig()
-        }
+        return TuningPreferencesDataStore.getInstance(context).getTuningConfig()
     }
 
     /**
@@ -114,6 +120,30 @@ object SettingsDataStoreJavaHelper {
     @JvmStatic
     fun getSlopeMinSpeed(context: Context): Float {
         return getTuningConfig(context).slopeMinSpeedMps
+    }
+
+    /**
+     * Synchronous bridge to fetch whether post-workout ERTS smoothing is enabled (REQ-FIL-017.3, ATT-7750).
+     */
+    @JvmStatic
+    fun isPostWorkoutErtsSmoothingEnabled(context: Context): Boolean {
+        return getTuningConfig(context).postWorkoutErtsSmoothingEnabled
+    }
+
+    /**
+     * Synchronous bridge to fetch the configured default pool length in meters for swimming FIT export (REQ-SET-107.3).
+     */
+    @JvmStatic
+    fun getDefaultPoolLengthMeters(context: Context): Float {
+        return getTuningConfig(context).defaultPoolLengthMeters
+    }
+
+    /**
+     * Synchronous bridge to fetch the configured default pool length display unit for swimming FIT export (REQ-SET-107.3).
+     */
+    @JvmStatic
+    fun getDefaultPoolLengthUnit(context: Context): PoolLengthUnit {
+        return getTuningConfig(context).defaultPoolLengthUnit
     }
 
     /**
@@ -302,5 +332,40 @@ object SettingsDataStoreJavaHelper {
             }
         }
         return getAthleteWeightKg(context)
+    }
+
+    /**
+     * Synchronous bridge to retrieve the raw sensor telemetry retention policy (REQ-SET-117.3, ATT-8019).
+     */
+    @JvmStatic
+    fun getRawSensorRetentionPolicy(context: Context): RawSensorRetentionPolicy {
+        return try {
+            TuningPreferencesDataStore.getInstance(context).rawSensorRetentionPolicy.value
+        } catch (_: Throwable) {
+            TuningPreferencesDefaults.RAW_SENSOR_RETENTION_POLICY
+        }
+    }
+
+    /**
+     * Synchronous O(1) cold-start-safe bridge to retrieve whether opt-in smartphone raw sensor
+     * sidecar recording is enabled (REQ-EXP-045.1, REQ-SET-131.2).
+     */
+    @JvmStatic
+    fun isRecordSmartphoneRawTelemetryEnabled(context: Context): Boolean {
+        return getTuningConfig(context).recordSmartphoneRawTelemetryEnabled
+    }
+
+    /**
+     * Synchronous bridge for BTLERadarDevice to check whether developer forced legacy V1 BLE protocol.
+     * Strictly returns false in release builds (BuildConfig.DEBUG == false). (ATT-7659 / REQ-CON-030.8)
+     */
+    @JvmStatic
+    fun isRadarV1OnlyOverrideEnabled(context: Context): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        return try {
+            SettingsDataStore.getInstance(context).isRadarV1OnlyOverrideEnabledSync()
+        } catch (_: Throwable) {
+            false
+        }
     }
 }

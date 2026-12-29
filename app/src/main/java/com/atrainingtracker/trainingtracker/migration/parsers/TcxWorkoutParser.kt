@@ -24,47 +24,51 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.migration.ParsedLap
-import com.atrainingtracker.trainingtracker.routes.parsers.TcxTrackpointParser
+import com.atrainingtracker.trainingtracker.tcx.model.TcxActivityExtensions
+import com.atrainingtracker.trainingtracker.tcx.model.TcxCreator
+import com.atrainingtracker.trainingtracker.tcx.model.TcxLapExtensions
+import com.atrainingtracker.trainingtracker.tcx.parser.TcxParser
+import com.atrainingtracker.trainingtracker.tcx.parser.TcxStreamListener
 import com.google.android.gms.maps.model.LatLng
 import java.io.File
 import java.io.FileInputStream
-import java.text.SimpleDateFormat
-import java.util.Locale
+import java.io.InputStream
 
 /**
- * Dedicated parser for Garmin TCX workout XML files.
- *
- * Enforces REQ-MIG-038.
+ * Dedicated streaming parser for Garmin TCX workout XML files consuming [TcxParser.parseStreaming]
+ * directly without intermediate trackpoint DTO lists (`REQ-MIG-038`, `REQ-DAT-040`, `REQ-MIG-055`, `REQ-MIG-061.1`).
  */
-object TcxWorkoutParser {
+object TcxWorkoutParser : WorkoutParser {
     private const val TAG = "TcxWorkoutParser"
-    private val tcxTimeFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+
+    override val formatExtension: String = "tcx"
+    override val workoutSource: WorkoutSource = WorkoutSource.TCX
 
     /**
      * Parses a TCX file into [ParsedWorkoutData].
      */
-    fun parse(file: File, context: Context): Result<ParsedWorkoutData> {
+    override fun parse(file: File, context: Context): Result<ParsedWorkoutData> {
         return try {
-            val parseResult = FileInputStream(file).use { fis ->
-                TcxTrackpointParser.parse(fis)
+            FileInputStream(file).use { fis ->
+                parse(fis, context)
             }
-            if (parseResult.isFailure) {
-                Log.e(TAG, "Failed to parse TCX: ${parseResult.exceptionOrNull()?.message}")
-                return Result.failure(parseResult.exceptionOrNull() ?: Exception("Unknown TCX parse error"))
-            }
-            val parsedTcx = parseResult.getOrThrow()
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception reading TCX file ${file.name}", e)
+            Result.failure(e)
+        }
+    }
 
+    /**
+     * Parses a TCX stream into [ParsedWorkoutData] in a single streaming XML pass (`REQ-MIG-048.1`, `REQ-MIG-061.1`).
+     */
+    override fun parse(stream: InputStream, context: Context): Result<ParsedWorkoutData> {
+        return try {
+            var hasActivity = false
+            var sportName = ""
             var workoutName: String? = null
             var workoutNotes: String? = null
-            val sportName = parsedTcx.sport
-
-            if (!parsedTcx.name.isNullOrBlank()) {
-                workoutName = parsedTcx.name
-            }
-            if (!parsedTcx.notes.isNullOrBlank()) {
-                workoutNotes = parsedTcx.notes
-            }
 
             var firstTime: String? = null
             var lastTime: String? = null
@@ -80,59 +84,66 @@ object TcxWorkoutParser {
 
             val foundSensors = mutableSetOf<SensorType>()
             val bufferedSamples = mutableListOf<ContentValues>()
+            val timestampSamples = mutableListOf<TimestampSample>()
+            val distanceSamples = mutableListOf<DistanceSample>()
 
-            for (lap in parsedTcx.laps) {
-                val formattedStartTime = lap.startTime?.let { raw ->
-                    try {
-                        val date = tcxTimeFormat.parse(raw.substring(0, 19))
-                        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(date!!)
-                    } catch (_: Exception) { raw }
+            val streamResult = TcxParser.parseStreaming(stream, object : TcxStreamListener {
+                override fun onActivityStart(activityIndex: Int, sport: String) {
+                    if (activityIndex == 0) {
+                        hasActivity = true
+                        sportName = sport
+                    }
                 }
 
-                val parsedLap = ParsedLap(
-                    lapNr = lap.lapNr,
-                    startTime = formattedStartTime,
-                    totalTimeSeconds = lap.totalTimeSeconds ?: 0.0,
-                    distanceMeters = lap.distanceMeters ?: 0.0,
-                    maxSpeed = lap.maxSpeed,
-                    calories = lap.calories,
-                    avgHeartRate = lap.avgHeartRate,
-                    name = lap.name,
-                    description = lap.description
-                )
-                parsedLaps.add(parsedLap)
+                override fun onTrackpoint(
+                    inCourse: Boolean,
+                    ownerIndex: Int,
+                    inLap: Boolean,
+                    lapIndex: Int,
+                    time: String,
+                    lat: Double?,
+                    lng: Double?,
+                    altitudeMeters: Double?,
+                    distanceMeters: Double?,
+                    heartRateBpm: Int?,
+                    cadence: Int?,
+                    speed: Double?,
+                    watts: Int?,
+                    runCadence: Int?
+                ) {
+                    if (inCourse || ownerIndex != 0 || !inLap) return
 
-                for (pt in lap.trackpoints) {
                     val values = ContentValues().apply {
-                        put(SensorType.LAP_NR.name, lap.lapNr)
+                        put(SensorType.LAP_NR.name, lapIndex.toLong())
                     }
 
-                    pt.time?.let { rawTime ->
-                        val formatted = try {
-                            val date = tcxTimeFormat.parse(rawTime.substring(0, 19))
-                            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(date!!)
-                        } catch (_: Exception) { rawTime }
+                    var sampleFormattedTime: String? = null
+                    var sampleEpochMs: Long? = null
+                    time.takeIf { it.isNotBlank() }?.let { rawTime ->
+                        val formatted = WorkoutTimestampParser.formatIsoToUtcDbString(rawTime)
+                        sampleFormattedTime = formatted
+                        sampleEpochMs = WorkoutTimestampParser.parseIsoToEpochMillis(rawTime)
                         values.put("time", formatted)
                         if (firstTime == null) firstTime = formatted
                         lastTime = formatted
                     }
 
-                    if (pt.lat != null && pt.lng != null) {
-                        values.put(SensorType.LATITUDE.name, pt.lat)
-                        values.put(SensorType.LONGITUDE.name, pt.lng)
+                    var pos: LatLng? = null
+                    if (lat != null && lng != null) {
+                        values.put(SensorType.LATITUDE.name, lat)
+                        values.put(SensorType.LONGITUDE.name, lng)
                         foundSensors.add(SensorType.LATITUDE)
                         foundSensors.add(SensorType.LONGITUDE)
 
-                        val pos = LatLng(pt.lat, pt.lng)
+                        pos = LatLng(lat, lng)
                         points.add(pos)
                     }
 
-                    pt.altitude?.let { alt ->
+                    altitudeMeters?.let { alt ->
                         values.put(SensorType.ALTITUDE.name, alt)
                         foundSensors.add(SensorType.ALTITUDE)
                         altitudes.add(alt)
-                        if (pt.lat != null && pt.lng != null) {
-                            val pos = LatLng(pt.lat, pt.lng)
+                        if (pos != null) {
                             if (alt < minAltVal) {
                                 minAltVal = alt
                                 minAltPos = pos
@@ -144,46 +155,162 @@ object TcxWorkoutParser {
                         }
                     }
 
-                    pt.distanceMeters?.let { dist ->
+                    val finiteDist = distanceMeters?.takeIf { it.isFinite() }
+                    finiteDist?.let { dist ->
                         values.put(SensorType.DISTANCE_m.name, dist)
                         foundSensors.add(SensorType.DISTANCE_m)
                         distances.add(dist)
                     }
 
-                    pt.hr?.let { hr ->
+                    heartRateBpm?.let { hr ->
                         values.put(SensorType.HR.name, hr)
                         foundSensors.add(SensorType.HR)
                     }
 
-                    pt.cadence?.let { cad ->
+                    cadence?.let { cad ->
                         values.put(SensorType.CADENCE.name, cad)
                         foundSensors.add(SensorType.CADENCE)
                     }
 
-                    pt.power?.let { pwr ->
+                    watts?.let { pwr ->
                         values.put(SensorType.POWER.name, pwr)
                         foundSensors.add(SensorType.POWER)
                     }
 
-                    pt.speedMps?.let { spd ->
+                    speed?.let { spd ->
                         values.put(SensorType.SPEED_mps.name, spd)
                         foundSensors.add(SensorType.SPEED_mps)
                     }
 
-                    if (values.containsKey("time")) {
+                    runCadence?.let { runCad ->
+                        if (!values.containsKey(SensorType.CADENCE.name)) {
+                            values.put(SensorType.CADENCE.name, runCad)
+                            foundSensors.add(SensorType.CADENCE)
+                        }
+                    }
+
+                    val formattedSampleTime = sampleFormattedTime
+                    if (formattedSampleTime != null) {
                         bufferedSamples.add(values)
+                        timestampSamples.add(
+                            TimestampSample(
+                                lapNr = lapIndex.toLong(),
+                                epochMs = sampleEpochMs,
+                                dbTime = formattedSampleTime
+                            )
+                        )
+                        distanceSamples.add(
+                            DistanceSample(
+                                lapNr = lapIndex.toLong(),
+                                sampleIndex = bufferedSamples.lastIndex,
+                                distanceMeters = finiteDist
+                            )
+                        )
                     }
                 }
+
+                override fun onLapEnd(
+                    inCourse: Boolean,
+                    ownerIndex: Int,
+                    lapIndex: Int,
+                    startTime: String,
+                    totalTimeSeconds: Double,
+                    distanceMeters: Double,
+                    maximumSpeed: Double?,
+                    calories: Int?,
+                    averageHeartRateBpm: Int?,
+                    maximumHeartRateBpm: Int?,
+                    intensity: String?,
+                    cadence: Int?,
+                    triggerMethod: String?,
+                    notes: String?,
+                    extensions: TcxLapExtensions?
+                ) {
+                    if (inCourse || ownerIndex != 0) return
+
+                    val formattedStartTime = startTime.takeIf { it.isNotBlank() }
+                        ?.let(WorkoutTimestampParser::formatIsoToUtcDbString)
+
+                    parsedLaps.add(
+                        ParsedLap(
+                            lapNr = lapIndex.toLong(),
+                            startTime = formattedStartTime,
+                            totalTimeSeconds = totalTimeSeconds,
+                            distanceMeters = distanceMeters,
+                            maxSpeed = maximumSpeed,
+                            calories = calories,
+                            avgHeartRate = averageHeartRateBpm,
+                            name = extensions?.name,
+                            description = extensions?.description
+                        )
+                    )
+                }
+
+                override fun onActivityEnd(
+                    activityIndex: Int,
+                    sport: String,
+                    id: String,
+                    notes: String?,
+                    creator: TcxCreator?,
+                    extensions: TcxActivityExtensions?
+                ) {
+                    if (activityIndex != 0) return
+                    sportName = sport
+                    workoutName = extensions?.customName?.takeIf { it.isNotBlank() }
+                    workoutNotes = if (extensions != null) {
+                        extensions.customDescription?.takeIf { it.isNotBlank() }
+                    } else {
+                        notes?.takeIf { it.isNotBlank() }
+                    }
+                }
+            })
+
+            if (streamResult.isFailure) {
+                Log.e(TAG, "Failed to parse TCX: ${streamResult.exceptionOrNull()?.message}")
+                return Result.failure(streamResult.exceptionOrNull() ?: Exception("Unknown TCX parse error"))
+            }
+            if (!hasActivity) {
+                return Result.failure(Exception("TCX document contains no activities"))
             }
 
             if (firstTime == null && parsedLaps.isNotEmpty() && parsedLaps.first().startTime != null) {
                 firstTime = parsedLaps.first().startTime
             }
 
+            // Sanitize cold-start outliers and compute active time when <TotalTimeSeconds> is absent (REQ-MIG-064)
+            val hasExplicitLapActiveTime = parsedLaps.any { it.totalTimeSeconds > 0.0 }
+            var droppedSampleCount = 0
+            val sanitizedActiveTimeSeconds = if (!hasExplicitLapActiveTime) {
+                val appliedTimeline = WorkoutTimestampSanitizer.applyToParsedWorkout(
+                    timestampSamples = timestampSamples,
+                    bufferedSamples = bufferedSamples,
+                    parsedLaps = parsedLaps,
+                    initialFirstTime = firstTime,
+                    initialLastTime = lastTime,
+                    updateLapDurations = true
+                )
+                firstTime = appliedTimeline.firstTime
+                lastTime = appliedTimeline.lastTime
+                droppedSampleCount = appliedTimeline.droppedSampleCount
+                appliedTimeline.activeTimeSeconds
+            } else {
+                null
+            }
+
+            // Zero-base non-zero initial cumulative distance offsets across samples and laps (REQ-MIG-073.1, .2)
+            WorkoutDistanceNormalizer.trimDroppedPrefix(distanceSamples, distances, droppedSampleCount)
+            WorkoutDistanceNormalizer.applyToParsedWorkout(
+                distanceSamples = distanceSamples,
+                distances = distances,
+                bufferedSamples = bufferedSamples,
+                parsedLaps = parsedLaps,
+                hadDroppedPrefix = droppedSampleCount > 0
+            )
+
             val sportTypeManager = SportTypeDatabaseManager.getInstance(context)
             var bSportType = BSportType.UNKNOWN
             var resolvedSportId = -1L
-            if (sportName != null) {
+            if (sportName.isNotBlank()) {
                 val sportId = sportTypeManager.getSportTypeIdFromTcxName(sportName)
                 if (sportId != -1L) {
                     resolvedSportId = sportId
@@ -210,6 +337,7 @@ object TcxWorkoutParser {
                     resolvedSportId = resolvedSportId,
                     firstTime = firstTime,
                     lastTime = lastTime,
+                    activeTimeSeconds = sanitizedActiveTimeSeconds,
                     points = points,
                     altitudes = altitudes,
                     distances = distances,
@@ -223,7 +351,7 @@ object TcxWorkoutParser {
                 )
             )
         } catch (e: Exception) {
-            Log.e(TAG, "Exception parsing TCX file ${file.name}", e)
+            Log.e(TAG, "Exception parsing TCX stream", e)
             Result.failure(e)
         }
     }

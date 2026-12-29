@@ -13,7 +13,7 @@ import kotlin.math.sin
  */
 object GeoUtils {
 
-    private const val EARTH_RADIUS_METERS = 6371000.0
+    const val EARTH_RADIUS_METERS = 6371000.0
 
     /**
      * Calculates the great-circle geodesic distance in meters between two geographic coordinates
@@ -23,16 +23,24 @@ object GeoUtils {
      * @param lon1 Longitude of first point in degrees
      * @param lat2 Latitude of second point in degrees
      * @param lon2 Longitude of second point in degrees
+     * @param earthRadiusMeters Mean Earth radius in meters (defaults to 6,371,000.0 m)
      * @return Distance in meters
      */
-    fun haversineDistanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    @JvmOverloads
+    fun haversineDistanceMeters(
+        lat1: Double,
+        lon1: Double,
+        lat2: Double,
+        lon2: Double,
+        earthRadiusMeters: Double = EARTH_RADIUS_METERS
+    ): Double {
         val dLat = Math.toRadians(lat2 - lat1)
         val dLon = Math.toRadians(lon2 - lon1)
         val a = sin(dLat / 2) * sin(dLat / 2) +
                 cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
                 sin(dLon / 2) * sin(dLon / 2)
         val c = 2 * atan2(Math.sqrt(a), Math.sqrt(1 - a))
-        return EARTH_RADIUS_METERS * c
+        return earthRadiusMeters * c
     }
 
     /**
@@ -55,5 +63,29 @@ object GeoUtils {
         val theta = atan2(y, x)
 
         return (Math.toDegrees(theta) + 360.0) % 360.0
+    }
+
+    /**
+     * Evaluates whether the given geographic coordinates represent a valid, authentic GPS fix (REQ-UI-448.3).
+     *
+     * Coordinates are considered valid iff:
+     * 1. Both latitude and longitude are non-null and finite (not NaN or Infinite).
+     * 2. Latitude is within standard WGS-84 bounds [-90.0, 90.0].
+     * 3. Longitude is within standard WGS-84 bounds [-180.0, 180.0].
+     * 4. Coordinates do NOT point to "Null Island" (`abs(lat) < 1e-5 && abs(lng) < 1e-5`), which
+     *    typically results from zeroed EXIF rational tags (0/1, 0/1) or uninitialized SQLite columns.
+     *
+     * @param latitude Latitude in degrees, or null.
+     * @param longitude Longitude in degrees, or null.
+     * @return true if coordinates represent a valid, non-Null-Island position.
+     */
+    @JvmStatic
+    fun isValidGpsCoordinate(latitude: Double?, longitude: Double?): Boolean {
+        if (latitude == null || longitude == null) return false
+        if (!latitude.isFinite() || !longitude.isFinite()) return false
+        if (latitude < -90.0 || latitude > 90.0) return false
+        if (longitude < -180.0 || longitude > 180.0) return false
+        if (Math.abs(latitude) < 1e-5 && Math.abs(longitude) < 1e-5) return false
+        return true
     }
 }

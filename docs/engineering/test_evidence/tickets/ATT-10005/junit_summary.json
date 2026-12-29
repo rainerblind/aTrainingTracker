@@ -1,0 +1,132 @@
+{
+  "commit_sha": "03717377b892b33029f6097419c6d740aff6a5d9",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T09:22:10.273128+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest.xml",
+      "source_xml_sha256": "567faa9b879a6ee27420847372e2fef54be086ad3e33dac481c871c52cdd8d45",
+      "tests": 2,
+      "time": 0.59
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+      "source_xml_sha256": "282163f4e3453903ce20cae0cf0431579fc8831e8298872c87524dd9bc4728ec",
+      "tests": 14,
+      "time": 7.747
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStoreTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStoreTest.xml",
+      "source_xml_sha256": "23a0750b299caad23afd711b445f798a795588288c3472da17bdfa7daab6e253",
+      "tests": 6,
+      "time": 7.604
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.RepositoryUiCleanlinessContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.RepositoryUiCleanlinessContractTest.xml",
+      "source_xml_sha256": "010be358ec5edac49ae9b8369f898da2db13d0406e0ee81981180f564b0eb6ef",
+      "tests": 9,
+      "time": 1.638
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest.xml",
+      "source_xml_sha256": "d0b890199d841d8cbd28b75073243cfae3d7f10be72890b6a22614330274dd89",
+      "tests": 8,
+      "time": 0.478
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileTabFlowIsolationTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileTabFlowIsolationTest.xml",
+      "source_xml_sha256": "7f5a5ea479429e9f8400db7208575bf9515581f751502d6be60ff14fff438c45",
+      "tests": 4,
+      "time": 23.162
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest.xml",
+      "source_xml_sha256": "825d4ee6cac388c897f1fca97cbab8eaf1ee948f9eb7ba6e7114ec59b3787c45",
+      "tests": 6,
+      "time": 14.373
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest.xml",
+      "source_xml_sha256": "a1b79bb78cfca90a16d17940f50b4abbd2a1c23150e2aad893a042f99cf710b2",
+      "tests": 9,
+      "time": 10.079
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelPmcDeletionTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelPmcDeletionTest.xml",
+      "source_xml_sha256": "4846d17259a3d4ea2c2afca10296d8ca07513797d29ad82418d624c4f1c338c5",
+      "tests": 6,
+      "time": 8.057
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.MorningHrvHistoryEditDialogTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.MorningHrvHistoryEditDialogTest.xml",
+      "source_xml_sha256": "75ea05ce4e25739fb52d4b0321565f4072bedfc97d23af26501588f2e1f77335",
+      "tests": 8,
+      "time": 3.739
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenTest.xml",
+      "source_xml_sha256": "2ea02c4c8549a6e39a01fced6992520e0fa7ecce9bb4ee7b53fee99a1a099bff",
+      "tests": 6,
+      "time": 0.254
+    }
+  ],
+  "ticket_key": "ATT-10005",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 11,
+    "suites": 11,
+    "tests": 78,
+    "time_seconds": 77.721
+  }
+}

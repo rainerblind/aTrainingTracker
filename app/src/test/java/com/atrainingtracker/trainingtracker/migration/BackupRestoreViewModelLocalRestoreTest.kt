@@ -75,7 +75,21 @@ class BackupRestoreViewModelLocalRestoreTest {
 
         every { mockContext.filesDir } returns filesDir
         every { mockApp.filesDir } returns filesDir
+        every { mockApp.applicationContext } returns mockApp
         every { mockContext.applicationContext } returns mockApp
+
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(
+                mockApp,
+                com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.createForTesting(
+                mockApp,
+                dataStoreOverride = com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
 
         mockkStatic(PreferenceManager::class)
         every { PreferenceManager.getDefaultSharedPreferences(any()) } returns mockPrefs
@@ -85,6 +99,13 @@ class BackupRestoreViewModelLocalRestoreTest {
 
         every { mockContext.getString(R.string.restore_automatic_backup_not_found) } returns "No automatic backup found"
         every { mockContext.getString(R.string.restore_failed) } returns "Restore failed"
+        every { mockContext.getString(R.string.migration_status_processing_backup) } returns "Processing backup file..."
+        every {
+            mockContext.getString(R.string.migration_error_restore_local_backup_failed, *anyVararg())
+        } answers {
+            val args = secondArg<Array<Any>>()
+            "Failed to restore local backup: ${args[0]}"
+        }
 
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.getDebug(any()) } returns false
@@ -99,6 +120,8 @@ class BackupRestoreViewModelLocalRestoreTest {
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkAll()
     }

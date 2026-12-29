@@ -43,6 +43,8 @@ public class UIHelper {
                         return R.drawable.bike_pwr;
                     case RUN_SPEED:
                         return R.drawable.run_spd;
+                    case BIKE_RADAR:
+                        return R.drawable.bike_radar;
                     case ENVIRONMENT:
                         return R.drawable.temp;
                 }
@@ -58,6 +60,8 @@ public class UIHelper {
                         return R.drawable.bt_bike_speed_and_cadence;
                     case BIKE_POWER:
                         return R.drawable.bt_bike_pwr;
+                    case BIKE_RADAR:
+                        return R.drawable.bt_bike_radar;
                     case RUN_SPEED:
                         return R.drawable.bt_run;
                 }
@@ -90,8 +94,12 @@ public class UIHelper {
 //		}
 //	}
 
+    @SuppressWarnings("deprecation")
     public static int getNameId(DeviceType deviceType) {
-        switch (deviceType) {
+        if (deviceType == null) {
+            return 0;
+        }
+        switch (deviceType.canonical()) {
             case ALL:
                 return R.string.device_type_all;
             case ALTITUDE_FROM_PRESSURE:
@@ -113,21 +121,28 @@ public class UIHelper {
             case ENVIRONMENT:
                 return R.string.device_type_environment;
             case SPEED_AND_LOCATION_GPS:
-            case SPEED_AND_LOCATION_NETWORK:
             case SPEED_AND_LOCATION_GOOGLE_FUSED:
                 return R.string.device_type_gps_speed_and_location;
+            case ATT_FUSED:
+                return R.string.track_type_att_fused;
             case HRM:
                 return R.string.device_type_heart_rate;
             case RUN_SPEED:
                 return R.string.device_type_run_speed;
             case SENSOR_MANAGER:
                 return R.string.device_type_sensor_manager;
+            case BIKE_RADAR:
+                return R.string.device_type_bike_radar;
         }
         return 0;
     }
 
+    @SuppressWarnings("deprecation")
     public static int getShortNameId(DeviceType deviceType) {
-        switch (deviceType) {
+        if (deviceType == null) {
+            return 0;
+        }
+        switch (deviceType.canonical()) {
             case ALL:
                 return R.string.device_type_short_all;
             case ALTITUDE_FROM_PRESSURE:
@@ -149,15 +164,18 @@ public class UIHelper {
             case ENVIRONMENT:
                 return R.string.device_type_short_environment;
             case SPEED_AND_LOCATION_GPS:
-            case SPEED_AND_LOCATION_NETWORK:
             case SPEED_AND_LOCATION_GOOGLE_FUSED:
                 return R.string.device_type_short_gps_speed_and_location;
+            case ATT_FUSED:
+                return R.string.track_type_att_fused;
             case HRM:
                 return R.string.device_type_short_heart_rate;
             case RUN_SPEED:
                 return R.string.device_type_short_run_speed;
             case SENSOR_MANAGER:
                 return R.string.device_type_sensor_manager;
+            case BIKE_RADAR:
+                return R.string.device_type_short_bike_radar;
         }
         return 0;
     }

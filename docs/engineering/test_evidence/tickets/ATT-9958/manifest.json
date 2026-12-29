@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "585244fedc639c28b350192b6a1587e874ad9be6",
+  "files": {
+    "evidence_summary.json": "014d3c39156fee210292bfbbfcc4db7d839892364af7668b820af23621c83b68",
+    "junit_summary.json": "f412847fee4b874b67d5fc550cc3dd048e1afc7d34804fee2516741054b838a7",
+    "screenshots/ATT-9958_emu_main.png": "63e238e88596e37736d18eae1cd3355959f9738dec3f7d2c99cc8aeec1e517ae"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-11-30T18:12:12.549705+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9958"
+}

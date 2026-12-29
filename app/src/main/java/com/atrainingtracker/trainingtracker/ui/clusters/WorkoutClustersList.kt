@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
-import com.atrainingtracker.trainingtracker.ui.components.FastScrollableBox
+import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
 import androidx.compose.material.icons.filled.History
 
 /**
@@ -46,7 +46,8 @@ fun WorkoutClustersList(
     appBarOffsetPx: Int,
     headerHeightDp: Dp,
     density: Density,
-    emptyMessage: String
+    emptyMessage: String,
+    onMergeRequest: (WorkoutCluster) -> Unit = {}
 ) {
     val currentAppBarOffsetDp = with(density) { appBarOffsetPx.toDp() }
 
@@ -81,7 +82,8 @@ fun WorkoutClustersList(
                         viewModel = viewModel,
                         onClick = { onClusterClick(cluster) },
                         onDeleteRequest = onDeleteRequest,
-                        onHitCountClick = onHitCountClick
+                        onHitCountClick = onHitCountClick,
+                        onMergeRequest = onMergeRequest
                     )
                 }
             }

@@ -54,9 +54,7 @@
     <string name="devices_lastSeenText">最終検出</string>
     <string name="devices_now">現在</string>
 
-    <string name="devices_correct_calibration_factor_title_bike">タイヤ周長の補正</string>
     <string name="devices_correct_calibration_factor_title_run">補正係数の編集</string>
-    <string name="devices_correct_calibration_explanation_bike">このセンサーのタイヤ周長を補正します。</string>
     <string name="devices_correct_calibration_explanation_run">このセンサーの補正係数を編集します。</string>
     <string name="devices_measuredDistanceText">測定距離:</string>
     <string name="devices_correctDistanceText">正確な距離:</string>
@@ -78,7 +76,6 @@
 
     <string name="devices_editDeviceBikeDeviceNameValue">Garmin スピード</string>
     <string name="devices_editDeviceBikeDeviceTypeValue">バイクスピード</string>
-    <string name="devices_editDeviceBikeEditCalibrationFactorBasedOnDistance">タイヤ周長を補正</string>
 
     <string name="devices_editDeviceRunDeviceNameValue">Garmin ラン</string>
     <string name="devices_editDeviceRunDeviceTypeValue">ランスピード</string>
@@ -90,8 +87,9 @@
     <string name="devices_last_seen_never">未検出</string>
 
     <string name="devices_location_GPS">端末 GPS (衛星)</string>
-    <string name="devices_location_Network">端末位置情報 (ネットワーク/WiFi)</string>
     <string name="devices_location_GoogleFused">Google 位置情報 (Fused)</string>
+    <string name="devices_location_ATT_fused">複合オドメトリ</string>
+    <string name="devices_altitude_slope_ATT_fused">Fused (高度と勾配)</string>
     <string name="devices_altitude_from_pressure">気圧からの高度</string>
 
     <!-- Specialized Altitude Devices Explanations (ATT-5073, REQ-SEN-026) -->
@@ -103,6 +101,33 @@
     <string name="device_altitude_position_how_it_works">GPS位置を保存されたルートのキャッシュまたはOpen-Meteoの標高モデル(DEM)と照合します。</string>
     <string name="device_altitude_position_pros_cons">+ 天候や気圧ドリフトに影響されず、校正不要で正確な絶対標高を提供。\n- 未キャッシュ地域ではアクティブなインターネット接続が必要；GPS精度に依存し、橋や急崖などでは誤差が生じる場合があります。</string>
 
+    <!-- Unified ATT-Fused 3D Sensor Configuration (ATT-7751, ATT-6279, ATT-9861, REQ-FIL-066) -->
+    <string name="device_att_fused_capabilities_both">位置・速度・高度・勾配</string>
+    <string name="device_att_fused_capabilities_position_only">位置と速度</string>
+    <string name="device_att_fused_capabilities_altitude_only">高度と勾配</string>
+    <string name="device_att_fused_capabilities_none">融合は無効</string>
+    <string name="device_att_fused_section_position_title">位置・速度フュージョン</string>
+    <string name="device_att_fused_section_altitude_title">高度・勾配フュージョン</string>
+    <string name="device_att_fused_section_disabled_hint">このセクションは無効です — 上のスイッチを有効にしてソースを設定してください。</string>
+    <string name="device_att_fused_how_it_works">水平5状態EKFオドメトリ（GNSS・ホイール速度・3Dジャイロ）と垂直の高度・勾配カルマン融合（気圧計・DEM/GPS・停止時クランプ・dh = g * ds）を1つの3Dセンサーに統合します。</string>
+    <string name="device_att_fused_pros_cons">+ トンネルや森林でも途切れない記録、停止中の誤獲得標高を防ぎドリフトのない高度と高応答な勾配を提供。\n- 連続IMUサンプリングによりバッテリー消費がやや増加します。</string>
+    <string name="device_att_fused_toggle_gnss">GNSS位置情報を使用</string>
+    <string name="device_att_fused_toggle_gnss_hint_disabled">位置情報の権限が必要です</string>
+    <string name="device_att_fused_toggle_wheel">スピードセンサーを使用</string>
+    <string name="device_att_fused_toggle_wheel_hint_disabled">ペアリングされたホイールセンサーがありません</string>
+    <string name="device_att_fused_toggle_gyro">ジャイロIMUを使用</string>
+    <string name="device_att_fused_toggle_gyro_hint_disabled">ジャイロセンサーが検出されません</string>
+    <string name="device_att_fused_toggle_autocalib">ホイール周長の自動校正</string>
+    <string name="device_att_fused_toggle_autocalib_hint_disabled">ホイールセンサーとGNSSが必要です</string>
+    <string name="device_att_fused_alt_toggle_baro">気圧高度 (気圧計)</string>
+    <string name="device_att_fused_alt_toggle_baro_hint_disabled">端末に気圧計ハードウェアが検出されません</string>
+    <string name="device_att_fused_alt_toggle_dem">地形高度 (DEM)</string>
+    <string name="device_att_fused_alt_toggle_dem_hint_disabled">標高取得には位置情報の権限が必要です</string>
+    <string name="device_att_fused_alt_toggle_gps">GPS高度 (長期ドリフト補正)</string>
+    <string name="device_att_fused_alt_toggle_gps_hint_disabled">位置情報の権限が必要です</string>
+    <string name="device_att_fused_alt_toggle_speed">速度連動 (停止時クランプ &amp; dh = g * ds)</string>
+    <string name="device_att_fused_alt_toggle_speed_hint_disabled">利用可能な速度または運動センサーがありません</string>
+
     <string name="devices_live_sensor_data_header">センサーデータ</string>
 
     <string name="devices_dialog_delete_device_title">削除しますか？</string>
@@ -111,5 +136,143 @@
     <string name="devices_equipment_none">- なし -</string>
 
     <!-- Indirect Tire Pressure Monitoring (ATT-4880, REQ-TRK-050) -->
-    <string name="devices_reset_tire_pressure_baseline">タイヤ空気圧基準値をリセット（空気補充直後）</string>
+
+    <!-- Sensor List Sorting (ATT-7663, REQ-UI-528) -->
+    <string name="devices_sort_alphabetical">アルファベット順</string>
+    <string name="devices_sort_first_seen">初回検出順</string>
+    <string name="devices_sort_last_usage">最近使用順</string>
+    <string name="devices_sort_battery_level">バッテリー残量順</string>
+    <!-- Polar H10 Internal Backup Recording (ATT-7762, REQ-SET-104) -->
+    <string name="device_polar_h10_backup_recording_title">Polar H10 バックアップ記録</string>
+    <string name="device_polar_h10_backup_recording_desc">心拍数とRR間隔をセンサーの内蔵メモリに記録します（例：水泳時）。</string>
+    <string name="device_polar_h10_backup_recording_requires_android_13">Android 13 以降が必要です</string>
+
+    <!-- Polar H10 Workout Stop Backfill & Export Gating (ATT-7918, REQ-SET-105) -->
+    <string name="notification_polar_h10_syncing_title">Polar H10 データの同期中</string>
+    <string name="notification_polar_h10_syncing_desc">センサーメモリから心拍数およびRR間隔を同期しています…</string>
+
+    <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
+    <string name="polar_h10_retry_sync_title">Polar H10 オフラインデータが利用可能</string>
+    <string name="polar_h10_retry_sync_desc">ワークアウト終了時にオフライン心拍データを同期できませんでした。Polar H10 を起動した状態で近くに置き（ストラップを着用するか、指を湿らせて両方のスナップ電極に触れる）、他のデバイスに接続されていないことを確認して「今すぐ同期」をタップしてください。</string>
+    <string name="polar_h10_retry_sync_action">今すぐ同期</string>
+    <string name="polar_h10_retry_sync_dismiss">閉じる</string>
+    <string name="polar_h10_retry_syncing">Polar H10 を同期中…</string>
+    <string name="polar_h10_retry_sync_failed">Polar H10 に接続できませんでした。センサーのスリープを解除して再試行してください。</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Polar H10 に接続しましたが、データ転送がタイムアウトしました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_h10_retry_sync_protocol_error">Polar H10 に接続しましたが、データ転送が中断されました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_h10_retry_sync_no_recording">Polar H10 に接続しましたが、一致するオフライン記録がセンサー上に見つかりませんでした。</string>
+    <string name="polar_h10_retry_sync_unknown_error">Polar H10 のオフラインデータを同期できませんでした。センサーを起動してスマートフォンの近くに置き、再試行してください。</string>
+    <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 は現在ペアリングされていません。同期する前に「デバイス」でセンサーをペアリングしてください。</string>
+
+    <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
+    <string name="device_polar_verity_backup_recording_title">Polar Verity Sense バックアップ記録</string>
+    <string name="device_polar_verity_backup_recording_desc">光学式心拍数をセンサー内部メモリに記録します（プールでの水泳や Bluetooth 切断時のバックアップ用）。</string>
+
+    <!-- Polar Verity Sense Stop Backfill & Aftermath Retry (ATT-7924, REQ-SET-109) -->
+    <string name="notification_polar_verity_syncing_title">Polar Verity Sense データを同期中</string>
+    <string name="notification_polar_verity_syncing_desc">センサーメモリから光学式心拍データを同期しています…</string>
+    <string name="polar_verity_retry_sync_title">Polar Verity Sense オフラインデータが利用可能</string>
+    <string name="polar_verity_retry_sync_desc">ワークアウト終了時にオフライン心拍データを同期できませんでした。Polar Verity Sense をブルーセンサーモードでオンにして近くに置き、「今すぐ同期」をタップしてください。</string>
+    <string name="polar_verity_retry_syncing">Polar Verity Sense を同期中…</string>
+    <string name="polar_verity_retry_sync_failed">Polar Verity Sense に接続できませんでした。ブルーセンサーモードでオンにして再試行してください。</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Polar Verity Sense に接続しましたが、データ転送がタイムアウトしました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_verity_retry_sync_protocol_error">Polar Verity Sense に接続しましたが、データ転送が中断されました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_verity_retry_sync_no_recording">Polar Verity Sense に接続しましたが、一致するオフライン記録がセンサー上に見つかりませんでした。</string>
+    <string name="polar_verity_retry_sync_unknown_error">Polar Verity Sense のオフラインデータを同期できませんでした。ブルーセンサーモードでオンにして近くに置き、再試行してください。</string>
+    <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense は現在ペアリングされていません。同期する前に「デバイス」でセンサーをペアリングしてください。</string>
+
+    <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->
+    <string name="polar_verity_swim_busy_title">スイムモードのPolar Verity Sense</string>
+    <string name="polar_verity_swim_busy_desc">Polar Verity Senseのボタンを押してスイムモードを終了し（青色LEDに戻す）、今すぐ同期をタップしてください。</string>
+    <string name="polar_verity_swim_syncing">スイムモードデータを同期中…</string>
+
+    <!-- Polar Live IMU Streaming Bridge (ATT-8016, REQ-SET-112) -->
+    <string name="device_polar_live_imu_title">ライブ IMU ストリーミング (ACC/GYRO)</string>
+    <string name="device_polar_h10_live_imu_desc">単一の Polar 接続でライブ心拍/RR と加速度データを配信し、フットポッド未使用時にランニングケイデンスを提供します。</string>
+    <string name="device_polar_verity_live_imu_desc">青色センサーモードで単一の Polar 接続によりライブ心拍と ACC/GYRO を配信し、フットポッド未使用時にランニングケイデンスを提供します。</string>
+    <string name="device_polar_live_imu_requires_android_13">Android 13 以降が必要です。</string>
+    <string name="polar_live_imu_stream_blocked_warning">%1$s：ライブIMU（%2$s）が他のアプリ（Polar Flowなど）またはセンサーの古い状態によりブロックされています。Polar Flowを閉じるか、センサーを再起動してください。</string>
+
+    <!-- Polar Verity Sense Optical PPI Toggle (ATT-10903, REQ-SET-155) -->
+    <string name="device_polar_verity_optical_ppi_title">光学式 PPI ストリーミング（朝の HRV）</string>
+    <string name="device_polar_verity_optical_ppi_desc">ライブ IMU を有効にせず、安静時の朝の HRV チェック用に光学式ビート間隔を配信します。</string>
+    <string name="device_polar_verity_streaming_notice">Polar SDK ストリーミングは Android 13 以降の青色センサーモードを使用します。ブロック時は Polar Flow を閉じてください。光学式 PPI は安静時のみ動作します。</string>
+
+    <!-- Polar H10 Running Dynamics (ATT-8018, REQ-SET-116) -->
+    <string name="vertical_oscillation">上下動</string>
+    <string name="vertical_oscillation_short">上下動</string>
+    <string name="ground_contact_time">接地時間</string>
+    <string name="ground_contact_time_short">接地時間</string>
+    <string name="ground_contact_balance">接地時間バランス</string>
+    <string name="ground_contact_balance_short">接地バランス</string>
+    <string name="step_length">歩幅</string>
+    <string name="step_length_short">歩幅</string>
+    <string name="vertical_ratio">上下動比</string>
+    <string name="vertical_ratio_short">上下動比</string>
+    <string name="gct_balance_left_short">左</string>
+    <string name="gct_balance_right_short">右</string>
+
+    <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
+    <string name="raw_telemetry_retention_title">生センサーテレメトリ保持</string>
+    <string name="raw_telemetry_retention_desc">高周波Polar PMDのライブおよびオフラインテレメトリを外部ファイルに圧縮保存し、ワークアウトDBの肥大化を防ぎます。</string>
+    <string name="raw_telemetry_retention_30_days">30日</string>
+    <string name="raw_telemetry_retention_keep_all">すべて保持</string>
+    <string name="raw_telemetry_retention_7_days">7日</string>
+    <string name="raw_telemetry_retention_off">オフ</string>
+
+    <!-- Phone Carriage & Activity Mode Classifier (ATT-8890, REQ-FIL-028) -->
+    <string name="activity_and_carriage_mode">アクティビティと携帯位置</string>
+    <string name="activity_and_carriage_mode_short">携帯位置</string>
+    <string name="carriage_mode_unknown">不明</string>
+    <string name="carriage_mode_stationary">静止</string>
+    <string name="carriage_mode_walking_transition">歩行 / トランジション</string>
+    <string name="carriage_mode_bike_handlebar">自転車 (ハンドルバー)</string>
+    <string name="carriage_mode_bike_jersey_back">自転車 (背面ポケット)</string>
+    <string name="carriage_mode_bike_front_pocket">自転車 (前ポケット)</string>
+    <string name="carriage_mode_run_waist_hip">ラン (ウエストベルト)</string>
+    <string name="carriage_mode_run_bicep_arm">ラン (アームバンド)</string>
+    <string name="carriage_mode_run_handheld">ラン (手持ち)</string>
+
+    <!-- Extended Periodic Sensor Re-Search & Backoff (ATT-8965, ATT-9178, REQ-CON-052.3) -->
+    <string name="prefs_periodic_research_enabled_title">長期的な定期再検索</string>
+    <string name="prefs_periodic_research_enabled_summary">このセッションで接続されていた切断済みセンサーを段階的な間隔で自動的に再検索します</string>
+    <string name="prefs_periodic_research_final_period_title">定常時の再検索間隔</string>
+    <string name="prefs_periodic_research_final_period_summary">バックオフ段階後の最大間隔 (1秒 → 2秒 → 4秒 → … → 2分)</string>
+    <string name="prefs_research_period_15s">15秒</string>
+    <string name="prefs_research_period_30s">30秒</string>
+    <string name="prefs_research_period_1m">1分</string>
+    <string name="prefs_research_period_2m">2分</string>
+
+    <!-- Wheel Circumference Auto-Calibration & History (ATT-8422, REQ-SEN-033) -->
+    <string name="devices_wheel_circumference_auto_hint">新規センサーの初期タイヤサイズ — 走行中にGNSSで自動校正されます。</string>
+    <string name="devices_wheel_baseline_format">基準値: %1$d mm</string>
+    <string name="devices_wheel_baseline_pending">空気圧基準値: 次回のライドで自動校正されます</string>
+    <string name="devices_wheel_history_empty">校正履歴はまだありません。GNSSとこのホイールセンサーで走行すると推移が表示されます。</string>
+    <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
+    <string name="tuning_record_smartphone_raw_title">スマホ生センサーを記録</string>
+    <string name="tuning_record_smartphone_raw_desc">オフライン再生用にワークアウトごとのIMU・気圧・歩数・GNSS圧縮ファイルを保存</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">ゼロオフセット校正</string>
+    <string name="power_meter_calibration_instructions">ペダルから足を外し、クランクを垂直に静止させてから校正してください。</string>
+    <string name="power_meter_calibrate_action">ゼロオフセット校正</string>
+    <string name="power_meter_calibrating">校正中…</string>
+    <string name="power_meter_calibration_success_offset">校正完了（オフセット: %1$d）</string>
+    <string name="power_meter_calibration_success_no_offset">校正が完了しました</string>
+    <string name="power_meter_calibration_connect_hint">校正するにはパワーメーターを接続してください。</string>
+    <string name="power_meter_calibration_error_position">クランクを静止させ、ペダルに負荷をかけず再試行してください。</string>
+    <string name="power_meter_calibration_error_timeout">タイムアウトしました。センサーを起動して再試行してください。</string>
+    <string name="power_meter_calibration_error_disconnected">処理中にパワーメーターの接続が切れました。</string>
+    <string name="power_meter_calibration_error_unsupported">このセンサーはこのコマンドに対応していません。</string>
+    <string name="power_meter_calibration_error_failed">校正に失敗しました。もう一度お試しください。</string>
+    <string name="power_meter_auto_zero_format">オートゼロ: %1$s</string>
+    <string name="power_meter_auto_zero_on">オン</string>
+    <string name="power_meter_auto_zero_off">オフ</string>
+    <string name="power_meter_auto_zero_not_supported">非対応</string>
+    <string name="power_meter_crank_length_label">クランク長 (mm)</string>
+    <string name="power_meter_crank_length_apply">適用</string>
+    <string name="power_meter_crank_length_saved_format">クランク長を %1$s mm に設定しました</string>
+    <string name="power_meter_crank_length_invalid_range">110.0〜%1$s mm を 0.5 mm 単位で入力してください。</string>
+    <string name="power_meter_crank_length_custom">カスタム</string>
 </resources>
+

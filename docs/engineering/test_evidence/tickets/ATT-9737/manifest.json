@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "39df54c1cbcee2fb944cb375df7e1491675645b1",
+  "files": {
+    "evidence_summary.json": "d33ec4136a93553ab66774852c096039aaa462c23c0c8f6d30be3f40b87c74c5",
+    "legacy_junit_summary.json": "b9b43303878a7d6d43ccb3688da1a9bc7e73d17d623050dd48265ddc4b20cd6e",
+    "screenshots/01_advanced_settings_en.png": "9783e7cc50b06345e0120debc0ee5c309f54e44a1fab2a7e62988437cc5417a6",
+    "screenshots/02_android_app_languages_picker.png": "35d9621f8c392a5baa3b68df90092b4d0f4b45c79c6a5caf8f48bfac0bbb2f04",
+    "screenshots/03_advanced_settings_de.png": "dbb3eb93bb714ce50bc8ccb780af791321b269011eb08123f1e660fc575f5434",
+    "screenshots/04_restored_en.png": "7bd77f2ebed18162578c46fd4bfe489ff176db36319d61771aa27c37180a45e5"
+  },
+  "run_started_utc": "2026-11-26T18:39:00.062474+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9737"
+}

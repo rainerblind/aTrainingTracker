@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "772cf54faff4f2a8526e46ecd66486eb3095198d",
+  "files": {
+    "evidence_summary.json": "ec528fd2dc84264ce30584f4324d565e2974c58e944e291cc1f5d56f4540e764",
+    "legacy_junit_summary.json": "b9216e8e996f5880f382cc5dd448f0453fd285ece80fd2c13bea15f98f990a5f",
+    "screenshots/att9770_offline_maps_verify.png": "9ff67e53865fcf33c408378ba24efad21a36667bbbc539576cacec90d530aee3"
+  },
+  "run_started_utc": "2026-11-27T08:46:29.870818+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9770"
+}

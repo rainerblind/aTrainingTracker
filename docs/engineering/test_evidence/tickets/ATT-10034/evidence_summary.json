@@ -1,0 +1,111 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 12,
+    "batches_executed": 11,
+    "batches_total": 11,
+    "details": "1668 Android unit tests passed (194 JUnit XML, 11 batch(es), 81 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1668,
+    "reused_xml_count": 81
+  },
+  "checks": [
+    {
+      "details": "Android: 1668 Android unit tests passed (194 JUnit XML, 11 batch(es), 81 reused). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 19 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (26 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19225 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "e2b1f4b0c787a96447fd35cc8d2ca01ab35daf7e",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 19 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/AttFusedHorizontalController.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/tpms/IndirectTpmsEstimator.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/tpms/ItpmsLocationBridge.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/tpms/WheelDistanceSynchronizer.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/EquipmentAndSportTypeDiscoveryManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/ItpmsSessionCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/PostWorkoutFinalizer.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EditEquipmentDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModel.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/BANALServiceLifecycleTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/tpms/IndirectTpmsEstimatorTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/tpms/ItpmsLocationBridgeAndSyncTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/EquipmentAndSportTypeDiscoveryManagerMovingSpeedTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepositoryItpmsWiringTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/PostWorkoutFinalizerItpmsTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EditEquipmentDialogWheelPositionTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsCircumferenceRefreshUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 194,
+    "suites": 194,
+    "tests": 1668,
+    "time_seconds": 1576.156
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-04T01:35:24.567812+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/edit_equipment_strava_frame0_bike_chart.png"
+  ],
+  "ticket_key": "ATT-10034",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

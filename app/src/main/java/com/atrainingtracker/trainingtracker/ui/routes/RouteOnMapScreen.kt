@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,16 @@ import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
+import com.atrainingtracker.trainingtracker.ui.map.offline.cancelOfflineMapDownloads
+import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
 import com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -78,6 +89,25 @@ import kotlin.math.roundToInt
 enum class RouteBreakdownTab {
     CLIMBS,
     SEGMENTS
+}
+
+/**
+ * Filters background paths on [RouteOnMapScreen] (`REQ-UI-318`, `REQ-UI-319`, `ATT-10019`):
+ * suppresses unmatched [MapSegment]s when the Segments layer is disabled or individually hidden,
+ * while retaining the two-layer X-Ray z-index sandwich (`isDashed = true`) so overlapping
+ * stretches render dashed and bare stretches render uniformly solid at contextual alpha.
+ */
+internal fun resolveRouteVisibleBackgroundPaths(
+    backgroundPaths: List<MappablePath>,
+    isSegmentsLayerEnabled: Boolean,
+    hiddenSegmentIds: Set<Long>,
+    matchedSegmentIds: Set<Long>
+): List<MappablePath> = backgroundPaths.filter { path ->
+    if (path is MapSegment) {
+        isSegmentsLayerEnabled && path.stravaId !in hiddenSegmentIds && path.stravaId !in matchedSegmentIds
+    } else {
+        true
+    }
 }
 
 @Composable
@@ -137,6 +167,29 @@ fun RouteOnMapScreen(
     }
     var showLayersMenu by remember { mutableStateOf(false) }
 
+    // Pre-ride offline map coverage check (REQ-MAP-074 / ATT-8172 / ATT-9863)
+    val openOfflineMaps = LocalOpenOfflineMaps.current
+    val routeCoverageKey = routeSummary?.id ?: route?.id ?: -1L
+    val coverageEnv = rememberOfflineCoverageEnvironment()
+    val offlineCoverage = rememberOfflineRouteCoverage(
+        routeId = routeCoverageKey,
+        path = route?.path ?: emptyList(),
+        minLat = routeSummary?.minLat ?: route?.minLat,
+        minLng = routeSummary?.minLng ?: route?.minLng,
+        maxLat = routeSummary?.maxLat ?: route?.maxLat,
+        maxLng = routeSummary?.maxLng ?: route?.maxLng,
+        coverageEnv = coverageEnv
+    )
+    var coverageBannerDismissed by rememberSaveable(routeCoverageKey) { mutableStateOf(false) }
+    var sessionRenderThemeOverride by rememberSaveable(routeCoverageKey) {
+        mutableStateOf<OfflineMapRenderTheme?>(null)
+    }
+    val resolvedRenderTheme = rememberResolvedOfflineRenderTheme(
+        sportTypeId = null,
+        bSportType = bSportType,
+        sessionOverride = sessionRenderThemeOverride
+    )
+
     val matchedSegments by produceState<List<MatchedRouteSegment>>(
         initialValue = emptyList(),
         key1 = route?.path,
@@ -155,6 +208,17 @@ fun RouteOnMapScreen(
         matchedSegments.map { it.segment.summary.stravaId }.toSet()
     }
 
+    val visibleClimbs = remember(climbs, enabledOverlayLayers, hiddenClimbIds) {
+        if (RouteOverlayLayer.CLIMBS in enabledOverlayLayers) {
+            climbs.filterIndexed { index, climb ->
+                val climbKey = if (climb.id != 0L) climb.id else (index + 1).toLong()
+                climbKey !in hiddenClimbIds
+            }
+        } else {
+            emptyList()
+        }
+    }
+
     MapDetailLayout(
         bSportType = bSportType,
         zoomFocus = if (routeBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
@@ -165,15 +229,43 @@ fun RouteOnMapScreen(
         climbs = climbs,
         externalScrubDistance = externalScrubDistance,
         onHeaderHeightMeasured = onHeaderHeightMeasured,
+        renderThemeOverride = sessionRenderThemeOverride,
         header = {
-            routeSummary?.let {
-                RouteSummaryHeader(
-                    summary = it,
-                    modifier = Modifier.fillMaxWidth(),
-                    climbs = climbs,
-                    onToggleSelection = onToggleSelection,
-                    showSwitch = true // Snapshot handled by MapDetailLayout
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                routeSummary?.let {
+                    RouteSummaryHeader(
+                        summary = it,
+                        modifier = Modifier.fillMaxWidth(),
+                        climbs = climbs,
+                        onToggleSelection = onToggleSelection,
+                        showSwitch = true // Snapshot handled by MapDetailLayout
+                    )
+                }
+                if (offlineCoverage != null) {
+                    if (offlineCoverage.isFullyCovered) {
+                        OfflineRouteCoverageChip(
+                            coverage = offlineCoverage,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                        )
+                    } else if (offlineCoverage.needsDownload && !coverageBannerDismissed) {
+                        OfflineRouteCoverageBanner(
+                            coverage = offlineCoverage,
+                            downloadStates = coverageEnv.downloadsByRegionId,
+                            onDownloadRegions = { regions ->
+                                if (enqueueMissingOfflineMapRegions(context, regions).isEmpty()) {
+                                    openOfflineMaps?.invoke()
+                                }
+                            },
+                            onCancelDownload = { regionIds ->
+                                cancelOfflineMapDownloads(context, regionIds)
+                            },
+                            onOpenOfflineMaps = openOfflineMaps,
+                            onDismiss = { coverageBannerDismissed = true },
+                            compact = true,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                        )
+                    }
+                }
             }
         },
         analyticsContent = if (climbs.isNotEmpty() || matchedSegments.isNotEmpty()) {
@@ -208,10 +300,12 @@ fun RouteOnMapScreen(
                     else -> false
                 }
 
+                val hasDualTabs = climbs.isNotEmpty() && matchedSegments.isNotEmpty()
                 if (showClimbs) {
                     RouteClimbsBreakdownSection(
                         climbs = climbs,
                         hiddenClimbIds = hiddenClimbIds,
+                        showHeader = !hasDualTabs,
                         onToggleClimbVisibility = { climbKey ->
                             hiddenClimbIds = if (climbKey in hiddenClimbIds) {
                                 hiddenClimbIds - climbKey
@@ -225,6 +319,7 @@ fun RouteOnMapScreen(
                     RouteSegmentsBreakdownSection(
                         segments = matchedSegments,
                         hiddenSegmentIds = hiddenSegmentIds,
+                        showHeader = !hasDualTabs,
                         onToggleSegmentVisibility = { segId ->
                             hiddenSegmentIds = if (segId in hiddenSegmentIds) {
                                 hiddenSegmentIds - segId
@@ -252,14 +347,8 @@ fun RouteOnMapScreen(
                 routes(listOf(routeToRender))
 
                 // Climb filtering: check layer toggle and individual hidden climbs
-                if (RouteOverlayLayer.CLIMBS in enabledOverlayLayers) {
-                    val visibleClimbs = climbs.filterIndexed { index, climb ->
-                        val climbKey = if (climb.id != 0L) climb.id else (index + 1).toLong()
-                        climbKey !in hiddenClimbIds
-                    }
-                    if (visibleClimbs.isNotEmpty()) {
-                        climbs(visibleClimbs)
-                    }
+                if (visibleClimbs.isNotEmpty()) {
+                    climbs(visibleClimbs)
                 }
 
                 // Segment filtering: check layer toggle and individual hidden segments
@@ -328,57 +417,58 @@ fun RouteOnMapScreen(
                 }
             }
 
-            // Filter backgroundPaths: suppress MapSegments when SEGMENTS layer is disabled or individual segment is hidden (REQ-UI-318)
-            // and render background segments as dashed polylines (REQ-UI-319 / ATT-2864)
+            // Filter backgroundPaths: suppress MapSegments when SEGMENTS layer is off or hidden (REQ-UI-318);
+            // X-Ray sandwich dashes overlapping stretches and keeps bare stretches solid (REQ-UI-319)
             val isSegmentsLayerEnabled = RouteOverlayLayer.SEGMENTS in enabledOverlayLayers
-            val visibleBackgroundPaths = backgroundPaths.filter { path ->
-                if (path is MapSegment) {
-                    isSegmentsLayerEnabled && path.stravaId !in hiddenSegmentIds && path.stravaId !in matchedSegmentIds
-                } else {
-                    true
-                }
-            }.map { path ->
-                if (path is MapSegment) path.copy(isDashed = true) else path
-            }
+            val visibleBackgroundPaths = resolveRouteVisibleBackgroundPaths(
+                backgroundPaths = backgroundPaths,
+                isSegmentsLayerEnabled = isSegmentsLayerEnabled,
+                hiddenSegmentIds = hiddenSegmentIds,
+                matchedSegmentIds = matchedSegmentIds
+            )
             if (visibleBackgroundPaths.isNotEmpty()) {
                 contextualPaths(visibleBackgroundPaths, sameSportAlpha = TTAlpha.Medium)
             }
         },
-        overlay = {
+        overlay = {},
+        topEndActions = {
             val hasClimbs = climbs.isNotEmpty()
             val hasSegments = matchedSegments.isNotEmpty() || backgroundPaths.any { it is MapSegment }
             val hasWaypoints = route?.waypoints?.isNotEmpty() == true
             val hasAnyOverlays = hasClimbs || hasSegments || hasWaypoints
 
-            if (hasAnyOverlays) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 76.dp, end = 16.dp)
+            Box {
+                Surface(
+                    onClick = { showLayersMenu = true },
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
+                    shadowElevation = 6.dp,
+                    tonalElevation = 2.dp
                 ) {
-                    Surface(
-                        onClick = { showLayersMenu = true },
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                        shadowElevation = 6.dp,
-                        tonalElevation = 2.dp
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val anyLayerDisabled = enabledOverlayLayers.size < RouteOverlayLayer.values().size
-                            Icon(
-                                imageVector = Icons.Default.Layers,
-                                contentDescription = stringResource(R.string.route_layers),
-                                modifier = Modifier.size(22.dp),
-                                tint = if (anyLayerDisabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                    Box(contentAlignment = Alignment.Center) {
+                        val anyLayerDisabled = hasAnyOverlays && enabledOverlayLayers.size < RouteOverlayLayer.values().size
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = stringResource(R.string.route_layers),
+                            modifier = Modifier.size(22.dp),
+                            tint = if (anyLayerDisabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
                     }
+                }
 
-                    DropdownMenu(
-                        expanded = showLayersMenu,
-                        onDismissRequest = { showLayersMenu = false }
-                    ) {
+                DropdownMenu(
+                    expanded = showLayersMenu,
+                    onDismissRequest = { showLayersMenu = false }
+                ) {
+                    OfflineMapDropdownSourceBlock(
+                        onDismissMenu = { showLayersMenu = false },
+                        showManageShortcut = true,
+                        selectedRenderTheme = resolvedRenderTheme,
+                        onSelectRenderTheme = { sessionRenderThemeOverride = it }
+                    )
+                    if (hasAnyOverlays) {
+                        HorizontalDivider()
                         RouteOverlayLayer.entries.forEach { layer ->
                             val isAvailable = when (layer) {
                                 RouteOverlayLayer.CLIMBS -> hasClimbs
@@ -470,9 +560,11 @@ fun RouteClimbsBreakdownSection(
     modifier: Modifier = Modifier,
     hiddenClimbIds: Set<Long> = emptySet(),
     onToggleClimbVisibility: ((Long) -> Unit)? = null,
-    onClimbClick: ((Climb) -> Unit)? = null
+    onClimbClick: ((Climb) -> Unit)? = null,
+    showHeader: Boolean = true
 ) {
     val formatters = com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter.current
+    val currentLocale = LocalConfiguration.current.locales[0]
 
     Column(
         modifier = modifier
@@ -480,12 +572,14 @@ fun RouteClimbsBreakdownSection(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = stringResource(R.string.routes_climbs_section_title, climbs.size),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        if (showHeader) {
+            Text(
+                text = stringResource(R.string.routes_climbs_section_title, climbs.size),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
 
         climbs.forEachIndexed { index, climb ->
             ElevatedCard(
@@ -514,8 +608,18 @@ fun RouteClimbsBreakdownSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ClimbCategoryChip(category = climb.category)
+                            val climbTitle = stringResource(R.string.climb_title)
+                            val climbDisplayName = if (climb.name.isBlank()) {
+                                stringResource(R.string.climb_route_counter, index + 1, climbs.size)
+                            } else if (climb.name.contains(" @ ")) {
+                                val distFormatted = formatters.distance.format_with_units(climb.distanceMeters)
+                                val gradeFormatted = String.format(currentLocale, "%.1f%%", climb.avgGradePercent)
+                                "$climbTitle $distFormatted @ $gradeFormatted"
+                            } else {
+                                climb.name
+                            }
                             Text(
-                                text = climb.name.ifBlank { stringResource(R.string.climb_route_counter, index + 1, climbs.size) },
+                                text = climbDisplayName,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,

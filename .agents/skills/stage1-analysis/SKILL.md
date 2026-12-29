@@ -7,11 +7,12 @@ description: Executes Stage 1 (Problem Domain & Root Cause Analysis) of the agil
 
 ## Overview
 This skill guides the agent through **Stage 1 (Analysis)** of the engineering lifecycle. The objective is to understand the problem domain completely before proposing test specifications or implementation code.
+- **Tier-Aware Just-In-Time Transition (`Rule 2.4` / `Rule 78` — `ATT-5829`)**: A sprint ticket remains in `Zu erledigen` until work actually begins for that ticket (never batch-move future tickets in advance). For **`tier-a`** and **`tier-b`**, transition to `Analysis` (`python3 tools/jira_util.py move <TICKET_KEY> "analysis"`) right when Stage 1 starts (`tier-b` then transitions to `Implementation` via `move <TICKET_KEY> "implementation"` as soon as Sections 1–3 of `docs/engineering/tickets/<TICKET_KEY>.md` are drafted and coding begins). **`tier-c` Fast Lane** tickets skip Stage 1 and transition directly to `Implementation` (`python3 tools/jira_util.py --as agent1 move <TICKET_KEY> "implementation"`).
 
-## Subagent Model Pairing ("Zipper Principle" & Persistent Ping-Pong — Core Rule 7)
-At Ticket Start (`ATT-XXXX`), spawn two persistent `TypeName: "self"` subagents (`subagent_pro` with `Model: "pro"` and `subagent_flash` with `Model: "flash"`) that will be reused across all 5 stages via `send_message`:
+## Subagent Model Pairing ("Zipper Principle" & Epic-Scoped Persistent Ping-Pong — Core Rule 7)
+Maintain an **Epic-scoped pair** of persistent `TypeName: "self"` subagents (`epic_agents[epic_key] = (subagent_pro, subagent_flash)` with `Model: "pro"` and `Model: "flash"`, or per standalone ticket when no Parent Epic exists) that are reused across up to 3 tickets in the same Epic (`Rule 61 & Rule 62`) and across all 5 stages via `send_message`:
 - **Doing (`--as agent1`)**: **`subagent_pro`** (`TypeName: "self"`, `Model: "pro"`) — Open-ended forensic root-cause investigation, distinguishing symptoms from true causes, concurrency/lifecycle analysis, and blast-radius discovery require deep reasoning.
-- **Gate 1 Review (`--as agent2`)**: **`subagent_flash`** (`TypeName: "self"`, `Model: "flash"`) — Independent verification of cited call sites, all 5 required analysis sections, and scope grounding, followed by executing `python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS ...` (warming `subagent_flash`'s context for Stage 2 Doing!).
+- **Concurrent Background Pre-Warming & Gate 1 Review (`--as agent2`, `Rule 63`)**: **`subagent_flash`** (`TypeName: "self"`, `Model: "flash"`, spawned concurrently in the background at Stage 1 start to pre-warm governance/target files) — Independent verification of cited call sites, all 5 required analysis sections, and scope grounding, followed by executing `python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS ...` and **immediately executing Stage 2 Doing (`--as agent1`) in the same turn** (`Rule 60`).
 
 ## Key Responsibilities (`subagent_pro` as `agent1` — `pro`)
 1. **Forensic Root Cause Analysis (RCA)**:
@@ -21,21 +22,25 @@ At Ticket Start (`ATT-XXXX`), spawn two persistent `TypeName: "self"` subagents 
    - When a Jira ticket already includes a detailed root-cause analysis or architectural proposal, treat it strictly as a hypothesis.
    - Independently audit the hypothesis against the live `sprint/<SPRINT_NAME>` codebase: cross-check cited files, line ranges, and architectural assumptions (including visual continuity of sparse/non-contiguous chart bins, domain-boundary clamping so out-of-range bins do not stack at `y = 0` via `.coerceAtLeast(1f)`, and header vs. body duplication in shared layout containers — `ATT-5190`/`ATT-5281`/`ATT-5311`, `ATT-5196`/`ATT-5279`) to identify blind spots or potential regressions.
    - Include an explicit **"Independent Peer Review & Verification"** subsection in the Stage 1 deliverable (`docs/engineering/analysis/<TICKET_KEY>_analysis.md`).
-3. **Chesterton's Fence Archaeology (`REQ-PRO-022`) & Side-Effect / Cross-Caller Impact Audit (`Rule 68` — `ATT-5082`)**:
+3. **Chesterton's Fence Archaeology (`REQ-PRO-022`), Side-Effect Audit (`Rule 68`) & Documentation Code-Grounding (`ATT-5431`)**:
    - Inspect git history (`git log -S <REQ-ID> docs/requirements.md`) before proposing modifications to existing requirements.
    - If modifying an existing requirement, populate the 4 mandatory fields:
      - `Original Requirement ID & Target`
      - `Historical Origin & Commit Trace`
      - `Root Reason for Existing Formulation`
      - `Preservation of Core Invariants`
+   - **Documentation Code-Grounding Mandate (`ATT-5431`)**: When investigating documentation, guides (`docs/guide/`), or architectural assets, ground every claim against authentic production code (`AndroidManifest.xml`, Compose composables, strings, and Repositories). Unverified keywords, draft claims, or speculation from ticket descriptions must never be accepted without codebase proof.
+   - **`SYS.2` / `SYS.3` System-Level Impact Check (`REQ-PRO-131.4`, `ATT-8201`)**: Explicitly evaluate whether the change introduces or alters external hardware sensors, BLE/ANT+ profiles, Android platform/FGS/HAL sensors, cloud/external REST APIs, or cross-boundary data exchange; if impacted, enumerate affected `SYSREQ-*` (`docs/system/sysreq_*.md`), `system_context.md`, and `system_architecture.md` (`SYS-EL-*` / `SYS-IF-*`) elements in Section 5 (`Change-Request Impact Analysis`).
    - **Mandatory Side-Effect & Cross-Caller Impact Analysis (`Rule 68` — `"There should be more emphasis on possible side-effects."`)**:
      - Trace all runtime wrappers/decorators returned by factory methods (e.g., `MySensorManager.getSensor()` returning `ProxySensor` wrapping `MyAccumulatorSensor` — `ATT-5191`).
      - When adding or modifying a repository loader or shared `StateFlow` (e.g., `loadAllClustersLightweight()`), audit **every downstream consumer** (`MapFragmentWithTrackViewModel`, `TrackingViewModel`, `ClusterOnMapSheet`, `WorkoutClustersViewModel`) to ensure companion state flows (`_clusterStats`) are hydrated and overlays do not leak into unintended screens (`ATT-5196`, `ATT-5197`).
 4. **User Scope Grounding (`ATT-1250`) & Complexity Split Guardrail (`REQ-PRO-029`)**:
    - Explicitly delineate in-scope objectives from out-of-scope adjacent refactorings to prevent scope creep.
-   - Audit ticket complexity against the AAA 1/2/3/5+ scale (1 SP: Trivial, 2 SP: Standard, 3 SP: Complex). If forensic analysis reveals that true complexity exceeds 3 SP ($\ge 5\text{ SP}$ due to multi-screen or cross-service coupling), immediately flag the ticket for splitting before proceeding to Stage 2.
-5. **Single-Turn Stage Submission (`submit-stage`) & Concise Deliverable Cap (Rule 60)**:
-   - Author `docs/engineering/analysis/<TICKET_KEY>_analysis.md` using `templates/analysis_template.md` in a **concise bullet-and-table format (target $\le 60\text{--}80$ lines)**—do not repeat the ticket description verbatim or add narrative filler.
+   - Audit ticket complexity against the canonical **Fibonacci** Story Point scale **`{0, 1, 2, 3, 5, 8, 13, 21}`** (`Rule 8.3`): `0–5 SP` are allowed directly (`0`: Zero-effort/meta, `1`: Trivial, `2`: Standard, `3`: Complex, `5`: Substantial single-feature); `8 SP` requires a **PO decision** (implicit if already estimated at `8 SP` and placed by PO into `Vom PO Freigegeben` / active sprint, otherwise escalate via `Rule 6.1` if forensic analysis uncovers `8 SP` scope on a ticket originally estimated `<= 5 SP`); any ticket exceeding `8 SP` (`13` or `21 SP`) MUST be flagged for **mandatory splitting** before proceeding to Stage 2.
+   - **Risk-Tier Escalation Check (`ATT-9540`, `Rule 8.3`)**: Verify the ticket's `tier-a`/`tier-b`/`tier-c` label against the code actually touched. If forensic analysis reveals higher-risk scope (e.g. a `tier-b` ticket touching `TrackerService` concurrency, BLE/ANT+ sensors, EKF/fusion, DB persistence/migrations, crash/ANR, or data-loss paths), immediately escalate via `python3 tools/jira_util.py --as coordinator set-tier <TICKET_KEY> tier-a --reason "<rationale>"` (which logs the escalation in Jira). Never silently downgrade a risk tier.
+5. **Single-Turn Stage Submission (`submit-stage`) & Concise Deliverable Cap (Rule 60, `ATT-9541`)**:
+   - **`tier-a`**: Author `docs/engineering/analysis/<TICKET_KEY>_analysis.md` using `templates/analysis_template.md` in a **concise bullet-and-table format (target $\le 60\text{--}80$ lines)**—do not repeat the ticket description verbatim or add narrative filler.
+   - **`tier-b` (Combined Deliverable — `ATT-9541`)**: Author Section 1–2 of the single combined file `docs/engineering/tickets/<TICKET_KEY>.md` (using `templates/tier_b_ticket_template.md`, ~1–2 pages total across all stages) and pass `@docs/engineering/tickets/<TICKET_KEY>.md` to `submit-stage`. Do NOT create a separate `analysis/` file for `tier-b`.
    - Submit Stage 1 in a single composite CLI call (creates/updates `[Analysis]` sub-task and moves it to `In Überprüfung`):
      ```bash
      python3 tools/jira_util.py --as agent1 submit-stage <TICKET_KEY> 1 @docs/engineering/analysis/<TICKET_KEY>_analysis.md
@@ -51,7 +56,10 @@ Instruct the ticket's persistent `subagent_flash` (`Model: "flash"`) to audit th
 2. **Call Site Audit**: Verify that all affected callers, classes, and resources are identified in the codebase.
 3. **Requirement Mapping Audit**: Check mapped Requirement IDs against `docs/requirements.md`.
 4. **System Invariants Verification**: Confirm explicit system invariants (what existing behavior, data precision, schema, or API contracts MUST NOT change).
-5. **Risk Rating & Gate Verdict (`gate-verdict`) + Fused Stage 2 Continuation (Rule 60)**:
+5. **Change-Request Impact Analysis Audit (`REQ-PRO-064` / ASPICE SUP.10)**:
+   - Verify that the deliverable contains an explicit `## Change Impact Analysis` (or `## Change-Request Impact Analysis`) section.
+   - Verify all 4 mandatory dimensions are populated with non-empty, non-placeholder content: Affected Requirements, Affected Architecture Elements, Verification Impact & Test Surface, and Risk Assessment & Invariants.
+6. **Risk Rating & Gate Verdict (`gate-verdict`) + Fused Stage 2 Continuation (Rule 60)**:
    - Assign risk rating (`LOW`, `MEDIUM`, `HIGH`) with technical justification and record the verdict in a single composite CLI call (which closes the sub-task to `Erledigt`, advances the parent ticket to `Test Spec`, and automatically injects `stage2-req-test-spec/SKILL.md` into stdout):
      ```bash
      python3 tools/jira_util.py --as agent2 gate-verdict <ANALYSIS_SUBTASK_KEY> PASS "<Audit Report>"

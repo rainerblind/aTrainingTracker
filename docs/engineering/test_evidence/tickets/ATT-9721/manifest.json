@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "df144ed8c9a0b0c8547e8a5f0ee9f40e699d1289",
+  "files": {
+    "evidence_summary.json": "f05d1439c6d3179dc72fee0dffac9ddab6c77f56c68a2115f906de57066027c6",
+    "legacy_junit_summary.json": "2fbcae9a1f578f2dd1e1d002a978eb3eb33ef01fbb2e4dde361f0fc1256ae69f",
+    "screenshots/ATT-9721_athlete_mmp_card.png": "9129d81b888eb2b9558a3baf7ef16d0a015215aff1f8e3b666ec96b2e5357b60",
+    "screenshots/ATT-9721_athlete_mmp_card_preview.png": "c49d9cd975370a9ef6405996cbe1e4530d41b3b1f6080df458559be7a2811b5d"
+  },
+  "run_started_utc": "2026-11-26T15:41:49.761382+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9721"
+}

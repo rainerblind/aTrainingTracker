@@ -22,6 +22,8 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteSchemaUtils;
 import android.database.sqlite.SQLiteFullException;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.provider.BaseColumns;
@@ -32,21 +34,26 @@ import androidx.annotation.Nullable;
 
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 
-public class LapsDatabaseManager {
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+
+public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager.LapsDbHelper> {
 
     private static final String TAG = LapsDatabaseManager.class.getName();
     private static final boolean DEBUG = TrainingApplication.getDebug(true);
+    private static final DateTimeFormatter UTC_TIMESTAMP_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US).withZone(ZoneOffset.UTC);
 
     // --- Singleton Pattern Implementation ---
 
-    private static LapsDbHelper cLapsDbHelper;
     private static volatile LapsDatabaseManager cInstance;
-    private SQLiteDatabase mDatabase = null;
 
     // Private constructor to prevent direct instantiation
     private LapsDatabaseManager(@NonNull Context context) {
         // The helper is instantiated with the application context to prevent leaks.
-        cLapsDbHelper = new LapsDbHelper(context.getApplicationContext());
+        super(new LapsDbHelper(context.getApplicationContext()));
     }
 
     /**
@@ -69,24 +76,14 @@ public class LapsDatabaseManager {
     }
 
     /**
-     * Returns a writable database instance and ensures it remains open.
-     * Re-opens if closed (e.g., by a backup process) to prevent IllegalStateException (ATT-289).
+     * Resets the singleton instance for Robolectric/unit tests so each test uses a fresh SQLite DB.
      */
-    public SQLiteDatabase getDatabase() {
-        if (mDatabase != null && mDatabase.isOpen()) {
-            return mDatabase;
+    @androidx.annotation.VisibleForTesting
+    public static synchronized void resetForTesting(@Nullable LapsDatabaseManager testInstance) {
+        if (cInstance != null && cInstance != testInstance) {
+            cInstance.closeDatabase();
         }
-        synchronized (this) {
-            if (mDatabase != null && mDatabase.isOpen()) {
-                return mDatabase;
-            }
-            // If the database was closed, ensure the helper clears its reference
-            if (mDatabase != null) {
-                cLapsDbHelper.close();
-            }
-            mDatabase = cLapsDbHelper.getWritableDatabase();
-            return mDatabase;
-        }
+        cInstance = testInstance;
     }
 
     // --- End of Singleton Pattern ---
@@ -115,6 +112,22 @@ public class LapsDatabaseManager {
      * @param description Optional lap description.
      */
     public void saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed, @Nullable String name, @Nullable String description) {
+        saveLap(workoutId, lapNr, timeStart, lapTime, lapDistance, averageSpeed, name, description, null);
+    }
+
+    /**
+     * Inserts a new lap record with optional persisted Running Dynamics averages (`REQ-EXP-054.3`, `Laps.db` v4).
+     */
+    public void saveLap(
+            long workoutId,
+            long lapNr,
+            @Nullable String timeStart,
+            int lapTime,
+            double lapDistance,
+            double averageSpeed,
+            @Nullable String name,
+            @Nullable String description,
+            @Nullable LapRunningDynamics runningDynamics) {
         if (DEBUG)
             Log.i(TAG, "saveLap: workoutId=" + workoutId + ", lapNr=" + lapNr + ", timeStart=" + timeStart + ", lapTime=" + lapTime + ", lapDistance=" + lapDistance + ", name=" + name);
 
@@ -128,12 +141,19 @@ public class LapsDatabaseManager {
                 ? ((lapTime > 0) ? (lapDistance / lapTime) : 0.0)
                 : averageSpeed;
 
+        // REQ-TRK-090.2: Derive UTC start timestamp from lap duration when caller omits timeStart
+        String resolvedTimeStart = timeStart;
+        if (resolvedTimeStart == null && lapTime > 0) {
+            long fallbackStartMs = Math.max(0L, System.currentTimeMillis() - (lapTime * 1000L));
+            resolvedTimeStart = UTC_TIMESTAMP_FORMATTER.format(Instant.ofEpochMilli(fallbackStartMs));
+        }
+
         // Create and fill content values
         ContentValues values = new ContentValues();
         values.put(Laps.WORKOUT_ID, workoutId);
         values.put(Laps.LAP_NR, lapNr);
-        if (timeStart != null) {
-            values.put(Laps.TIME_START, timeStart);
+        if (resolvedTimeStart != null) {
+            values.put(Laps.TIME_START, resolvedTimeStart);
         }
         values.put(Laps.TIME_TOTAL_s, lapTime);
         values.put(Laps.DISTANCE_TOTAL_m, lapDistance);
@@ -144,12 +164,43 @@ public class LapsDatabaseManager {
         if (description != null) {
             values.put(Laps.DESCRIPTION, description);
         }
+        putRunningDynamics(values, runningDynamics);
 
         try {
             getDatabase().insertOrThrow(Laps.TABLE, null, values);
         } catch (Exception e) {
             Log.e(TAG, "Error saving lap for workoutId: " + workoutId, e);
         }
+    }
+
+    private static void putFiniteDouble(@NonNull ContentValues values, @NonNull String column, @Nullable Double value) {
+        if (value != null && !Double.isNaN(value) && !Double.isInfinite(value)) {
+            values.put(column, value);
+        }
+    }
+
+    private static void putFiniteDoubleOrNull(@NonNull ContentValues values, @NonNull String column, @Nullable Double value) {
+        if (value != null && !Double.isNaN(value) && !Double.isInfinite(value)) {
+            values.put(column, value);
+        } else {
+            values.putNull(column);
+        }
+    }
+
+    private static void putRunningDynamics(@NonNull ContentValues values, @Nullable LapRunningDynamics runningDynamics) {
+        if (runningDynamics == null) {
+            return;
+        }
+        putFiniteDouble(values, Laps.AVG_VERTICAL_OSCILLATION_cm, runningDynamics.getAvgVerticalOscillationCm());
+        putFiniteDouble(values, Laps.AVG_GROUND_CONTACT_TIME_ms, runningDynamics.getAvgGroundContactTimeMs());
+        putFiniteDouble(values, Laps.AVG_GROUND_CONTACT_BALANCE_pct, runningDynamics.getAvgGroundContactBalancePct());
+        putFiniteDouble(values, Laps.AVG_STEP_LENGTH_m, runningDynamics.getAvgStepLengthM());
+        putFiniteDouble(values, Laps.AVG_VERTICAL_RATIO_pct, runningDynamics.getAvgVerticalRatioPct());
+    }
+
+    @Nullable
+    private static Double getNullableDouble(@NonNull Cursor cursor, int columnIndex) {
+        return (columnIndex != -1 && !cursor.isNull(columnIndex)) ? cursor.getDouble(columnIndex) : null;
     }
 
     public void saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed) {
@@ -219,6 +270,11 @@ public class LapsDatabaseManager {
                 int speedAvgIdx = cursor.getColumnIndexOrThrow(Laps.SPEED_AVERAGE_mps);
                 int nameIdx = cursor.getColumnIndex(Laps.NAME);
                 int descIdx = cursor.getColumnIndex(Laps.DESCRIPTION);
+                int avgVoIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_OSCILLATION_cm);
+                int avgGctIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_TIME_ms);
+                int avgGctbIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_BALANCE_pct);
+                int avgStepIdx = cursor.getColumnIndex(Laps.AVG_STEP_LENGTH_m);
+                int avgVrIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_RATIO_pct);
 
                 while (cursor.moveToNext()) {
                     long id = cursor.getLong(idIdx);
@@ -232,7 +288,12 @@ public class LapsDatabaseManager {
                     String desc = descIdx != -1 && !cursor.isNull(descIdx) ? cursor.getString(descIdx) : null;
 
                     laps.add(new com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
-                            id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc
+                            id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc,
+                            getNullableDouble(cursor, avgVoIdx),
+                            getNullableDouble(cursor, avgGctIdx),
+                            getNullableDouble(cursor, avgGctbIdx),
+                            getNullableDouble(cursor, avgStepIdx),
+                            getNullableDouble(cursor, avgVrIdx)
                     ));
                 }
             }
@@ -291,6 +352,11 @@ public class LapsDatabaseManager {
                     int speedAvgIdx = cursor.getColumnIndexOrThrow(Laps.SPEED_AVERAGE_mps);
                     int nameIdx = cursor.getColumnIndex(Laps.NAME);
                     int descIdx = cursor.getColumnIndex(Laps.DESCRIPTION);
+                    int avgVoIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_OSCILLATION_cm);
+                    int avgGctIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_TIME_ms);
+                    int avgGctbIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_BALANCE_pct);
+                    int avgStepIdx = cursor.getColumnIndex(Laps.AVG_STEP_LENGTH_m);
+                    int avgVrIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_RATIO_pct);
 
                     while (cursor.moveToNext()) {
                         long id = cursor.getLong(idIdx);
@@ -309,7 +375,12 @@ public class LapsDatabaseManager {
                             result.put(wId, list);
                         }
                         list.add(new com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
-                                id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc
+                                id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc,
+                                getNullableDouble(cursor, avgVoIdx),
+                                getNullableDouble(cursor, avgGctIdx),
+                                getNullableDouble(cursor, avgGctbIdx),
+                                getNullableDouble(cursor, avgStepIdx),
+                                getNullableDouble(cursor, avgVrIdx)
                         ));
                     }
                 }
@@ -383,6 +454,7 @@ public class LapsDatabaseManager {
                 if (lap.getDescription() != null) {
                     values.put(Laps.DESCRIPTION, lap.getDescription());
                 }
+                putRunningDynamics(values, lap.toRunningDynamicsOrNull());
                 db.insertOrThrow(Laps.TABLE, null, values);
             }
 
@@ -409,6 +481,165 @@ public class LapsDatabaseManager {
         }
     }
 
+    /**
+     * Synchronizes persisted lap distances and average speeds in {@link Laps#TABLE} after
+     * post-workout ERTS odometry smoothing updates {@code WorkoutSummaries.db} (REQ-FIL-025.4, ATT-8705).
+     *
+     * <p>Uses exact per-{@code LAP_NR} smoothed segment distances when available and falls back to
+     * proportional scaling across existing laps when sample lap boundaries are absent, preserving
+     * {@code TIME_TOTAL_s}, {@code TIME_START}, {@code NAME}, and {@code DESCRIPTION}.
+     *
+     * @param workoutId The workout ID whose laps should be synchronized.
+     * @param smoothedLapDistancesM Map of 1-based lap number to smoothed distance in meters.
+     * @param totalSmoothedDistanceM Total smoothed workout distance in meters.
+     */
+    public void syncLapDistancesAndSpeeds(
+            long workoutId,
+            @NonNull java.util.Map<Long, Double> smoothedLapDistancesM,
+            double totalSmoothedDistanceM) {
+        if (Double.isNaN(totalSmoothedDistanceM) || Double.isInfinite(totalSmoothedDistanceM) || totalSmoothedDistanceM < 0.0) {
+            return;
+        }
+
+        SQLiteDatabase db = getDatabase();
+        db.beginTransaction();
+        try {
+            java.util.List<long[]> lapMeta = new java.util.ArrayList<>();
+            java.util.List<Double> existingDists = new java.util.ArrayList<>();
+            try (Cursor cursor = db.query(
+                    Laps.TABLE,
+                    new String[]{Laps.C_ID, Laps.LAP_NR, Laps.TIME_TOTAL_s, Laps.DISTANCE_TOTAL_m},
+                    Laps.WORKOUT_ID + " = ?",
+                    new String[]{String.valueOf(workoutId)},
+                    null,
+                    null,
+                    Laps.LAP_NR + " ASC, " + Laps.C_ID + " ASC")) {
+                if (cursor != null) {
+                    int idIdx = cursor.getColumnIndexOrThrow(Laps.C_ID);
+                    int lapNrIdx = cursor.getColumnIndexOrThrow(Laps.LAP_NR);
+                    int timeIdx = cursor.getColumnIndexOrThrow(Laps.TIME_TOTAL_s);
+                    int distIdx = cursor.getColumnIndexOrThrow(Laps.DISTANCE_TOTAL_m);
+                    while (cursor.moveToNext()) {
+                        long rowId = cursor.getLong(idIdx);
+                        long lapNr = cursor.getLong(lapNrIdx);
+                        int timeTotalS = cursor.getInt(timeIdx);
+                        double existingDist = cursor.isNull(distIdx) ? 0.0 : cursor.getDouble(distIdx);
+                        lapMeta.add(new long[]{rowId, lapNr, timeTotalS});
+                        existingDists.add(existingDist);
+                    }
+                }
+            }
+
+            if (lapMeta.isEmpty()) {
+                db.setTransactionSuccessful();
+                return;
+            }
+
+            double matchedDistanceSum = 0.0;
+            double unmatchedExistingSum = 0.0;
+            int unmatchedCount = 0;
+            for (int i = 0; i < lapMeta.size(); i++) {
+                long lapNr = lapMeta.get(i)[1];
+                Double segDist = smoothedLapDistancesM.get(lapNr);
+                if (segDist != null && !Double.isNaN(segDist) && !Double.isInfinite(segDist) && segDist >= 0.0) {
+                    matchedDistanceSum += segDist;
+                } else {
+                    unmatchedExistingSum += Math.max(0.0, existingDists.get(i));
+                    unmatchedCount++;
+                }
+            }
+
+            double remainingTotalDist = Math.max(0.0, totalSmoothedDistanceM - matchedDistanceSum);
+            for (int i = 0; i < lapMeta.size(); i++) {
+                long rowId = lapMeta.get(i)[0];
+                long lapNr = lapMeta.get(i)[1];
+                int timeTotalS = (int) lapMeta.get(i)[2];
+
+                Double segDist = smoothedLapDistancesM.get(lapNr);
+                double newDist;
+                if (segDist != null && !Double.isNaN(segDist) && !Double.isInfinite(segDist) && segDist >= 0.0) {
+                    newDist = segDist;
+                } else if (unmatchedExistingSum > 0.0) {
+                    newDist = Math.max(0.0, existingDists.get(i)) * (remainingTotalDist / unmatchedExistingSum);
+                } else {
+                    newDist = (unmatchedCount > 0) ? (remainingTotalDist / unmatchedCount) : 0.0;
+                }
+
+                double safeDist = (Double.isNaN(newDist) || Double.isInfinite(newDist) || newDist < 0.0) ? 0.0 : newDist;
+                double newAvgSpeed = (timeTotalS > 0) ? (safeDist / timeTotalS) : 0.0;
+                if (Double.isNaN(newAvgSpeed) || Double.isInfinite(newAvgSpeed)) {
+                    newAvgSpeed = 0.0;
+                }
+
+                ContentValues cv = new ContentValues();
+                cv.put(Laps.DISTANCE_TOTAL_m, safeDist);
+                cv.put(Laps.SPEED_AVERAGE_mps, newAvgSpeed);
+                db.update(Laps.TABLE, cv, Laps.C_ID + " = ?", new String[]{String.valueOf(rowId)});
+            }
+
+            db.setTransactionSuccessful();
+        } catch (Exception e) {
+            Log.e(TAG, "Error synchronizing lap distances/speeds for workoutId=" + workoutId, e);
+            throw e;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /**
+     * Synchronizes persisted per-lap Running Dynamics averages in {@link Laps#TABLE} (`REQ-FIL-075.3`).
+     * Applies {@code singleLapFallback} strictly when {@code lapCount == 1}; writes all 5 nullable RD
+     * columns via {@link #putFiniteDoubleOrNull} on matched laps; leaves unmatched/non-RD untouched.
+     */
+    public void syncLapRunningDynamics(
+            long workoutId, @NonNull java.util.Map<Long, LapRunningDynamics> lapRdByNr,
+            @Nullable LapRunningDynamics singleLapFallback) {
+        syncLapRunningDynamics(workoutId, lapRdByNr, singleLapFallback, java.util.Collections.emptySet());
+    }
+
+    public void syncLapRunningDynamics(
+            long workoutId, @NonNull java.util.Map<Long, LapRunningDynamics> lapRdByNr,
+            @Nullable LapRunningDynamics singleLapFallback, @NonNull java.util.Set<Long> clearedLapNrs) {
+        boolean hasFallback = singleLapFallback != null && singleLapFallback.hasAnyValue();
+        boolean hasClears = !clearedLapNrs.isEmpty();
+        if (workoutId <= 0L || (lapRdByNr.isEmpty() && !hasFallback && !hasClears)) return;
+        SQLiteDatabase db = getDatabase();
+        db.beginTransaction();
+        try {
+            java.util.List<long[]> lapRows = new java.util.ArrayList<>();
+            try (Cursor cursor = db.query(Laps.TABLE, new String[]{Laps.C_ID, Laps.LAP_NR},
+                    Laps.WORKOUT_ID + " = ?", new String[]{String.valueOf(workoutId)},
+                    null, null, Laps.LAP_NR + " ASC, " + Laps.C_ID + " ASC")) {
+                if (cursor != null) {
+                    int idIdx = cursor.getColumnIndexOrThrow(Laps.C_ID);
+                    int lapNrIdx = cursor.getColumnIndexOrThrow(Laps.LAP_NR);
+                    while (cursor.moveToNext()) lapRows.add(new long[]{cursor.getLong(idIdx), cursor.getLong(lapNrIdx)});
+                }
+            }
+            boolean allowSingleFallback = lapRows.size() == 1 && hasFallback;
+            boolean clearSingleFallback = lapRows.size() == 1 && !hasFallback && hasClears;
+            for (long[] row : lapRows) {
+                LapRunningDynamics rd = lapRdByNr.get(row[1]);
+                if (rd == null && allowSingleFallback) rd = singleLapFallback;
+                boolean shouldClear = rd == null && (clearedLapNrs.contains(row[1]) || clearSingleFallback);
+                if ((rd == null || !rd.hasAnyValue()) && !shouldClear) continue;
+                ContentValues cv = new ContentValues();
+                putFiniteDoubleOrNull(cv, Laps.AVG_VERTICAL_OSCILLATION_cm, rd != null ? rd.getAvgVerticalOscillationCm() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_GROUND_CONTACT_TIME_ms, rd != null ? rd.getAvgGroundContactTimeMs() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_GROUND_CONTACT_BALANCE_pct, rd != null ? rd.getAvgGroundContactBalancePct() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_STEP_LENGTH_m, rd != null ? rd.getAvgStepLengthM() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_VERTICAL_RATIO_pct, rd != null ? rd.getAvgVerticalRatioPct() : null);
+                db.update(Laps.TABLE, cv, Laps.C_ID + " = ?", new String[]{String.valueOf(row[0])});
+            }
+            db.setTransactionSuccessful();
+        } catch (Exception e) {
+            Log.e(TAG, "Error synchronizing lap Running Dynamics for workoutId=" + workoutId, e);
+            throw e;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
 
     // the columns of the table
     public static final class Laps {
@@ -423,11 +654,16 @@ public class LapsDatabaseManager {
         public static final String SPEED_AVERAGE_mps = "speedAverage_mps";
         public static final String NAME = "name";
         public static final String DESCRIPTION = "description";
+        public static final String AVG_VERTICAL_OSCILLATION_cm = "avgVerticalOscillation_cm";
+        public static final String AVG_GROUND_CONTACT_TIME_ms = "avgGroundContactTime_ms";
+        public static final String AVG_GROUND_CONTACT_BALANCE_pct = "avgGroundContactBalance_pct";
+        public static final String AVG_STEP_LENGTH_m = "avgStepLength_m";
+        public static final String AVG_VERTICAL_RATIO_pct = "avgVerticalRatio_pct";
     }
 
     public static class LapsDbHelper extends SQLiteOpenHelper {
         public static final String DB_NAME = "Laps.db";
-        public static final int DB_VERSION = 3; // Bumped to 3 for idx_laps_workout_id (REQ-DAT-034, ATT-4008)
+        public static final int DB_VERSION = 4; // Bumped to 4 for Running Dynamics lap average columns (REQ-EXP-054.3, ATT-8191)
         protected static final String CREATE_TABLE = "create table " + Laps.TABLE + " ("
                 + Laps.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + Laps.WORKOUT_ID + " int,"
@@ -437,7 +673,12 @@ public class LapsDatabaseManager {
                 + Laps.DISTANCE_TOTAL_m + " real,"
                 + Laps.SPEED_AVERAGE_mps + " real,"
                 + Laps.NAME + " TEXT,"
-                + Laps.DESCRIPTION + " TEXT)";
+                + Laps.DESCRIPTION + " TEXT,"
+                + Laps.AVG_VERTICAL_OSCILLATION_cm + " real,"
+                + Laps.AVG_GROUND_CONTACT_TIME_ms + " real,"
+                + Laps.AVG_GROUND_CONTACT_BALANCE_pct + " real,"
+                + Laps.AVG_STEP_LENGTH_m + " real,"
+                + Laps.AVG_VERTICAL_RATIO_pct + " real)";
         public static final String CREATE_INDEX_WORKOUT_ID = "CREATE INDEX IF NOT EXISTS idx_laps_workout_id ON "
                 + Laps.TABLE + " (" + Laps.WORKOUT_ID + ");";
         private static final String TAG = "LapsDbHelper";
@@ -462,24 +703,20 @@ public class LapsDatabaseManager {
         @Override
         public void onUpgrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
             if (oldVersion < 2) {
-                try {
-                    db.execSQL("ALTER TABLE " + Laps.TABLE + " ADD COLUMN " + Laps.NAME + " TEXT;");
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed adding column " + Laps.NAME + ", may already exist", e);
-                }
-                try {
-                    db.execSQL("ALTER TABLE " + Laps.TABLE + " ADD COLUMN " + Laps.DESCRIPTION + " TEXT;");
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed adding column " + Laps.DESCRIPTION + ", may already exist", e);
-                }
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.NAME, "TEXT", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.DESCRIPTION, "TEXT", null);
             }
 
             if (oldVersion < 3) {
-                try {
-                    db.execSQL(CREATE_INDEX_WORKOUT_ID);
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed creating index idx_laps_workout_id", e);
-                }
+                db.execSQL(CREATE_INDEX_WORKOUT_ID);
+            }
+
+            if (oldVersion < 4) {
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_VERTICAL_OSCILLATION_cm, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_TIME_ms, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_BALANCE_pct, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_STEP_LENGTH_m, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_VERTICAL_RATIO_pct, "real", null);
             }
 
             if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Race History Evaluation & Trends (ATT-9027 / REQ-REV-020) -->
+    <string name="race_history_view_list">Liste</string>
+    <string name="race_history_view_trends">Verlauf &amp; Trends</string>
+    <string name="race_history_career_title">Wettkampf-Bilanz</string>
+    <string name="race_history_total_races">Wettkämpfe</string>
+    <string name="race_history_overall_podiums">Gesamt-Podien</string>
+    <string name="race_history_ag_podiums">AK-Podien</string>
+    <string name="race_history_prs_title">Bestzeiten</string>
+    <string name="race_history_pr_badge">PB</string>
+    <string name="race_history_sport_run">Laufen</string>
+    <string name="race_history_sport_bike">Rad</string>
+    <string name="race_history_sport_other">Andere</string>
+    <string name="race_history_dist_5k">5 km</string>
+    <string name="race_history_dist_10k">10 km</string>
+    <string name="race_history_dist_half_marathon">Halbmarathon</string>
+    <string name="race_history_dist_marathon">Marathon</string>
+    <string name="race_history_dist_40k_tt">40 km TT</string>
+    <string name="race_history_dist_100k">100 km</string>
+    <string name="race_history_dist_150k">150 km</string>
+    <string name="race_history_dist_200k">200 km</string>
+    <string name="race_history_dist_custom">Sonstige</string>
+    <string name="race_history_custom_distance_filter_label">Distanzfilter</string>
+    <string name="race_history_custom_distance_all">Alle</string>
+    <string name="race_history_chart_time_title">Offizielle Zeitentwicklung</string>
+    <string name="race_history_chart_pace_title">Offizielle Pace-Entwicklung</string>
+    <string name="race_history_chart_speed_title">Offizielle Geschwindigkeit</string>
+    <string name="race_history_chart_placement_title">Platzierungsverlauf</string>
+    <string name="race_history_placement_mode_percentile" formatted="false">Top %</string>
+    <string name="race_history_placement_mode_rank">Platz #</string>
+    <string name="race_history_series_overall">Gesamt</string>
+    <string name="race_history_series_age_group">Altersklasse</string>
+    <string name="race_history_top_percent_format">Top %1$.1f%%</string>
+    <string name="race_history_rank_format">Platz %1$d</string>
+    <string name="race_history_rank_of_format">%1$d. / %2$d</string>
+    <string name="race_history_single_race_note">Erfasse weitere Wettkämpfe dieser Kategorie für eine Langzeit-Trendlinie.</string>
+    <string name="race_history_no_placement_data">Für diesen Filter sind noch keine Platzierungen hinterlegt.</string>
+    <string name="race_history_no_percentile_data" formatted="false">Hinterlege die Finisher-Anzahl für Top-%-Trends.</string>
+    <string name="race_history_omitted_denominators_note">%1$d Wettkampf/Wettkämpfe ohne Finisher-Zahl ausgeblendet</string>
+    <string name="race_history_entries_title">Ausgewertete Wettkämpfe (%1$d)</string>
+    <string name="race_history_open_workout">Details</string>
+    <string name="race_history_standalone_entry">Historischer Eintrag</string>
+    <string name="race_history_empty_title">Noch keine offiziellen Ergebnisse</string>
+    <string name="race_history_empty_hint">Öffne ein Wettkampf-Workout unter Workout bearbeiten, um offizielle Distanz, Zielzeit und Platzierungen für Langzeit-Trends zu erfassen.</string>
+    <string name="race_history_empty_filter_title">Keine Wettkämpfe für diesen Filter</string>
+    <string name="race_history_empty_filter_hint">Wähle eine andere Sportart oder offizielle Distanzkategorie.</string>
+    <string name="race_history_faster_is_higher_hint">Höher = schneller</string>
+    <string name="race_history_better_is_higher_hint">Höher = besser</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Wettkampf hinzufügen</string>
+    <string name="race_manual_add_title">Wettkampf hinzufügen</string>
+    <string name="race_manual_edit_title">Wettkampf bearbeiten</string>
+    <string name="race_manual_edit_action">Wettkampf bearbeiten</string>
+    <string name="race_manual_delete_action">Wettkampf löschen</string>
+    <string name="race_manual_event_name_label">Event-Name</string>
+    <string name="race_manual_event_name_placeholder">z. B. Berlin-Marathon 2019</string>
+    <string name="race_manual_error_event_name_required">Event-Namen eingeben</string>
+    <string name="race_manual_event_date_label">Wettkampfdatum</string>
+    <string name="race_manual_sport_type_label">Sportart</string>
+    <string name="race_manual_notes_label">Notizen</string>
+    <string name="race_manual_notes_placeholder">Strecke, Bedingungen, Pacing…</string>
+    <string name="race_manual_delete_dialog_title">Wettkampf-Eintrag löschen?</string>
+    <string name="race_manual_delete_dialog_message">„%1$s“ dauerhaft löschen?</string>
+    <string name="race_overlap_sheet_title">Workout an diesem Datum gefunden</string>
+    <string name="race_overlap_question">War eines dieser Workouts vom %1$s der Wettkampf?</string>
+    <string name="race_overlap_link_action">Als Wettkampf verknüpfen</string>
+    <string name="race_overlap_save_standalone_action">Nein, separat ohne Workout speichern</string>
+    <string name="race_history_sport_triathlon">Triathlon</string>
+    <string name="race_history_dist_tri_sprint">Sprint</string>
+    <string name="race_history_dist_tri_olympic">Olympisch</string>
+    <string name="race_history_dist_tri_middle">Mittel (70.3)</string>
+    <string name="race_history_dist_tri_full">Langdistanz</string>
+    <string name="race_history_more_actions">Weitere Aktionen</string>
+    <string name="race_list_filter_all">Alle</string>
+    <string name="race_hof_discipline_count_format">%1$d× %2$s</string>
+    <string name="race_history_best_finish">Bester Rang</string>
+    <string name="race_history_best_ag_finish">Beste AK</string>
+    <string name="race_history_seasons">Saisons</string>
+    <string name="race_history_tri_discipline_total">Gesamt</string>
+    <string name="race_history_tri_callout_total_format">Gesamt %1$s</string>
+    <string name="race_history_tri_split_empty_hint">Für diese Disziplin sind noch keine Split-Zeiten hinterlegt.</string>
+</resources>

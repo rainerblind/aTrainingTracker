@@ -21,21 +21,24 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.database.TrackingSQLiteOpenHelper
 import android.util.Log
-import androidx.compose.ui.layout.LookaheadScope
 import androidx.core.database.sqlite.transaction
 
 class SportTypeEquipmentLinkManager private constructor(context: Context) {
 
     // Internal Helper to manage the database file
-    private class LinkDbHelper(context: Context) : SQLiteOpenHelper(context, "SportTypeLinks.db", null, 1) {
+    internal class LinkDbHelper(context: Context) : TrackingSQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(CREATE_TABLE_SQL)
+            db.execSQL(CREATE_EQUIP_INDEX_SQL)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // Future migrations handled here
+            if (oldVersion < 2) {
+                db.execSQL(CREATE_EQUIP_INDEX_SQL)
+            }
         }
     }
 
@@ -54,9 +57,12 @@ class SportTypeEquipmentLinkManager private constructor(context: Context) {
     companion object {
         private val DEBUG = com.atrainingtracker.BuildConfig.DEBUG
         private const val TAG = "SportTypeEquipmentLinkManager"
-        private const val TABLE_NAME = "SportTypeEquipmentLink"
-        private const val COLUMN_SPORT_ID = "sport_type_id"
-        private const val COLUMN_EQUIP_ID = "equipment_id"
+        const val DB_NAME = "SportTypeLinks.db"
+        const val DB_VERSION = 2
+        internal const val TABLE_NAME = "SportTypeEquipmentLink"
+        internal const val COLUMN_SPORT_ID = "sport_type_id"
+        internal const val COLUMN_EQUIP_ID = "equipment_id"
+        internal const val INDEX_EQUIP_ID = "idx_sport_type_equipment_link_equipment_id"
 
         private const val CREATE_TABLE_SQL = """
             CREATE TABLE $TABLE_NAME (
@@ -66,12 +72,25 @@ class SportTypeEquipmentLinkManager private constructor(context: Context) {
             )
         """
 
+        private const val CREATE_EQUIP_INDEX_SQL =
+            "CREATE INDEX IF NOT EXISTS $INDEX_EQUIP_ID ON $TABLE_NAME ($COLUMN_EQUIP_ID)"
+
         @Volatile
         private var instance: SportTypeEquipmentLinkManager? = null
 
         fun getInstance(context: Context): SportTypeEquipmentLinkManager {
             return instance ?: synchronized(this) {
                 instance ?: SportTypeEquipmentLinkManager(context.applicationContext).also { instance = it }
+            }
+        }
+
+        @VisibleForTesting
+        fun resetForTesting() {
+            val prev = synchronized(this) {
+                instance.also { instance = null }
+            }
+            if (prev != null) {
+                runCatching { prev.dbHelper.close() }
             }
         }
     }
@@ -81,16 +100,13 @@ class SportTypeEquipmentLinkManager private constructor(context: Context) {
      */
     fun updateLinksForSportType(sportId: Long, equipmentIds: List<Long>) {
         db.transaction {
-            try {
-                delete(TABLE_NAME, "$COLUMN_SPORT_ID = ?", arrayOf(sportId.toString()))
-                equipmentIds.forEach { equipId ->
-                    val cv = ContentValues().apply {
-                        put(COLUMN_SPORT_ID, sportId)
-                        put(COLUMN_EQUIP_ID, equipId)
-                    }
-                    insert(TABLE_NAME, null, cv)
+            delete(TABLE_NAME, "$COLUMN_SPORT_ID = ?", arrayOf(sportId.toString()))
+            equipmentIds.forEach { equipId ->
+                val cv = ContentValues().apply {
+                    put(COLUMN_SPORT_ID, sportId)
+                    put(COLUMN_EQUIP_ID, equipId)
                 }
-            } finally {
+                insertWithOnConflict(TABLE_NAME, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
             }
         }
     }
@@ -102,17 +118,14 @@ class SportTypeEquipmentLinkManager private constructor(context: Context) {
         if (DEBUG) Log.i(TAG, "updateLinksForEquipment: $equipmentId, $sportTypeIds")
 
         db.transaction {
-//            try {
-                delete(TABLE_NAME, "$COLUMN_EQUIP_ID = ?", arrayOf(equipmentId.toString()))
-                sportTypeIds.forEach { sportId ->
-                    val cv = ContentValues().apply {
-                        put(COLUMN_SPORT_ID, sportId)
-                        put(COLUMN_EQUIP_ID, equipmentId)
-                    }
-                    insert(TABLE_NAME, null, cv)
+            delete(TABLE_NAME, "$COLUMN_EQUIP_ID = ?", arrayOf(equipmentId.toString()))
+            sportTypeIds.forEach { sportId ->
+                val cv = ContentValues().apply {
+                    put(COLUMN_SPORT_ID, sportId)
+                    put(COLUMN_EQUIP_ID, equipmentId)
                 }
-//            } finally {
-//            }
+                insertWithOnConflict(TABLE_NAME, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+            }
         }
     }
 

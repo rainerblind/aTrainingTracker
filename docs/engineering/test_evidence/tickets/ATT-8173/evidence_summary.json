@@ -1,0 +1,108 @@
+{
+  "android_test_summary": {
+    "details": "330 Android unit tests passed (55 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 330
+  },
+  "checks": [
+    {
+      "details": "Android: 330 Android unit tests passed (55 JUnit XML). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13579 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "85d645c8ac25e05542304d8b4d1aff953004e7e5",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.activities.PermissionOnboardingLaunchContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.EditIconConsistencyTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenDetailPreferencesContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenLapRoutingContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenMetadataRoutingContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenSectionSlottingContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummaryZoneDisplayModeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.ant.AntAlertDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.ProcessStabilityComposeUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetInsetsComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetVisualContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMapOfflineModeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ElevationProfileEmptyStateContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePerformanceComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutScrubSynchronizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrackTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.PathPreviewMapOfflineInvariantTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TrackOnMapScreenMetadataRoutingContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.WorkoutShareBottomSheetContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerAppNavigationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.routes.RouteClimbSegmentLayeringContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.routes.RouteClimbsBreakdownContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenClimbContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.routes.RouteOverlayLayersContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.segments.LiveSegmentSheetContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.segments.LiveSegmentSheetLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldStyleContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldViewGraphOnlyLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabWysiwygContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabsPolishContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridBottomSheetGestureTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridLandscapeLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridMapDecouplingComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenClimbSuppressionTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenElevationProfileTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenReorderTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenRouteIntegrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingMapIsolationContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZoneOnboardingBannerContractTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-25T16:37:46.360278+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/att8173_cockpit_layers_zero_maps_light.png",
+    "screenshots/att8173_offline_maps_theme_light.png",
+    "screenshots/att8173_offline_cycling_topo_light.png",
+    "screenshots/att8173_offline_amoled_dark.png"
+  ],
+  "ticket_key": "ATT-8173",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

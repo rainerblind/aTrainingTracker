@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "83adb4cc2782ae54ab50761b648f4a62874458bd",
+  "files": {
+    "evidence_summary.json": "cd39d98a5af5c1121c4571b2808556ffeb9851feae29770c75989715efb63d0f",
+    "junit_summary.json": "5f452249ab94cbb146fb665f8f7f51f4c4b29c5df6e7be9ad463db8f4251e1e3",
+    "screenshots/01_trophy_gallery_en_light_360dp.png": "d166a6a7a037d6f0264c3fd76bb8326620e7af8c3960a8fda1bce3ba892ac5ac",
+    "screenshots/02_trophy_gallery_en_dark_360dp.png": "b73ee5e860d2e948d9d273c379ed1dc68043d9a1f1bce9134de8fb5461fc43f7",
+    "screenshots/03_trophy_gallery_en_amoled_imperial_360dp.png": "7d0df395a9d6f7bdd3c634593f9537ad252060177ff28b95dcfca0480661ba92",
+    "screenshots/04_trophy_gallery_de_130pct_light_360dp.png": "e309a4dd7aea4550f4078911a10bfd5a8467b4df0af48c99cdaaf4b70453cc1f",
+    "screenshots/04b_trophy_gallery_de_130pct_scrolled_light_360dp.png": "d2f6e3c60d1c9db4a7155b00cfc8f4049391fbf15245fb3c383ce1916bd50a9f",
+    "screenshots/05_trophy_gallery_pl_130pct_dark_360dp.png": "01b055cc0df8e3aff4261eb37eaa968d6260a1462c893da4af511a5e283ba26e",
+    "screenshots/05b_trophy_gallery_pl_130pct_scrolled_dark_360dp.png": "8394863f8ce9f5ad479df5ba7f47402b05083a5d1b38375ea004cbf6f8985e33",
+    "screenshots/06_trophy_gallery_locked_detail_en_light_360dp.png": "05294329bbfd3b40f1ea0ea5d1bd1aa859ec41f5954f46364395afe36cd67193",
+    "screenshots/07_trophy_gallery_nl_130pct_light_360dp.png": "0a60ec94c4b87bc07782efbc9b507dd76aef9ebb5aa1705872384761d417007a",
+    "screenshots/07b_trophy_gallery_nl_130pct_scrolled_light_360dp.png": "168dbe57f4a7b5d7d512a301b31950536f7e99625d82b713d337dbcf4ffc6a74",
+    "screenshots/08_emulator_live_trophy_gallery.png": "58ff6e47c61ca3d80a9bb3a39070a59c20673888cf8c27f933bcf9a9c0e31e0f",
+    "screenshots/09_emulator_live_locked_detail.png": "f0c0bb5dccda4b431c857ecff51dc33e84d2b9c83df9b156cb0356631010ee7a"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T07:19:38.602981+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9841"
+}

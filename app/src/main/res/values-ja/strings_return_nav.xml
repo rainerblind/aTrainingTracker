@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_route_start_destination">%1$s (スタート)</string>
+    <string name="nav_eta_less_than_min">1分未満</string>
+    <string name="nav_eta_minutes">約%1$d分</string>
+    <string name="nav_eta_hours">約%1$d時間</string>
+    <string name="nav_eta_hours_minutes">約%1$d時間%2$d分</string>
+</resources>

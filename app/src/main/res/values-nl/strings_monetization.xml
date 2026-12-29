@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="supporter_plan_button_switch">Wisselen</string>
+    <string name="supporter_plan_subtitle_bronze_monthly">Flexibel maandelijks uitproberen</string>
+    <string name="supporter_plan_subtitle_bronze_yearly">Klein budget, studenten en recreatieve sporters</string>
+    <string name="supporter_plan_subtitle_silver_yearly">De eerlijke standaard voor regelmatig trainen</string>
+    <string name="supporter_plan_subtitle_gold_yearly">Ambitieus trainen met vermogensmeter en meerdere sensoren</string>
+    <string name="supporter_plan_subtitle_diamond_yearly">Uitgebreide uitrusting en maximale steun voor ontwikkeling</string>
+    <string name="supporter_garage_match_badge">Past bij jouw uitrusting</string>
+    <string name="supporter_free_trial_badge">30 dagen gratis</string>
+    <string name="supporter_trial_renewal_subtitle">30 dagen gratis, daarna %1$s / jaar — altijd opzegbaar via Google Play</string>
+    <string name="supporter_trial_dialog_hint">Jaarlijkse Supporter-abonnementen bevatten 30 dagen gratis proefperiode — altijd opzegbaar via Google Play.</string>
+    <string name="supporter_billing_purchase_activated">Supporter-status actief: %1$s</string>
+    <string name="supporter_billing_purchase_pending">Betaling is in behandeling bij Google Play. Je Supporter-status wordt automatisch geactiveerd na bevestiging.</string>
+    <string name="supporter_billing_unavailable">Google Play Billing is momenteel niet beschikbaar. Probeer het later opnieuw.</string>
+    <string name="supporter_billing_purchase_error">Aankoop kon niet worden voltooid. Probeer het opnieuw in Google Play.</string>
+    <string name="supporter_tier_open_source">Open Source</string>
+    <string name="launcher_icon_open_source">Open Source</string>
+    <string name="sporting_journey_tier_open_source">Open Source</string>
+    <string name="supporter_open_source_title">Open-Source-editie (GPLv3)</string>
+    <string name="supporter_open_source_body">Je gebruikt de Open-Source-editie van aTrainingTracker. Onbeperkte sensoren en alle Pro-functies zijn direct ontgrendeld zonder Google Play Billing.</string>
+    <string name="supporter_open_source_sponsors_body">Als aTrainingTracker helpt bij je training, kun je de verdere ontwikkeling vrijwillig steunen via GitHub Sponsors.</string>
+    <string name="supporter_open_source_sponsors_cta">Steun via GitHub</string>
+</resources>

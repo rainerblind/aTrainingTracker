@@ -1,0 +1,38 @@
+# Stage 5 Verification Walkthrough: ATT-10630 — Braking-Stop Bike Distance Overshoot in `ATT Fused` & ERTS
+
+**Ticket**: [ATT-10630](https://atrainingtracker.atlassian.net/browse/ATT-10630) (`3 SP`, `Bug`, `tier-a`, `severity-major`) | **Epic**: [ATT-166](https://atrainingtracker.atlassian.net/browse/ATT-166) | **Target Release**: `V5.0.0`  
+**Branch**: `feature/ATT-10630` (rebased onto `sprint/2026-12-17_01_Früh`, preserved intact for Stage 6 Cold Review) | **Gate 3**: `ATT-10633` (`Erledigt`)  
+**Evidence Bundle**: [`docs/engineering/test_evidence/tickets/ATT-10630/`](../test_evidence/tickets/ATT-10630/) | **Author**: Lane 2 Author (`agent1`) | **Date**: 2026-12-17
+
+---
+
+## 1. Summary of Changes
+1. **Live GNSS-Corroborated Braking-Freeze & Constant-Deceleration Bound (`WheelSpeedFreshnessTracker.kt`, `REQ-FIL-091.1`)**:
+   - Added pure static `computeBrakingUpperBoundSpeed(elapsedSec, heldSpeedMps, cM)` enforcing `min(C / t, max(0.0, 2 * C / t - v_held))` snapped to `0.0 m/s` at `<= 0.50 m/s` (`360 / 800` LoC), while leaving existing `computeUpperBoundSpeed()` and `staleThresholdSec()` bit-exact (`TST-FIL-070.1`).
+   - Extended `evaluateAt()` and `recordSpeed()` with `@JvmOverloads` trailing `gnssSpeedMps: Double = Double.NaN` (zero ABI drift; GNSS-absent tunnels & `0.8 m/s` climbs unchanged), detecting braking-frozen distance-armed slots at `elapsed >= 1.0 s` (`gnss < v_held - 0.25 && gnss <= 0.82 * v_held`), clamping `physicalUpperBoundSpeedMps` to `min(decelBound, gnssSpeedMps)`, and exposing `hasAnyBrakingFrozenWheel` for staggered dual-wheel freezes (`rows 166, 218`) without disturbing single-wheel sensor-dropout override.
+2. **Live Post-GNSS Upper-Bound Ordering, 50-Hz Fresh-GNSS Clamping & Braking Responsiveness (`AttFusedHorizontalController.kt` + `OfflineTelemetryReplayHarness.kt`, `REQ-FIL-091.2`)**:
+   - Tracked `@Volatile lastTrustedGnssAccMeters` alongside fresh trusted GNSS speed (`age <= 2,000 ms`, `0.0 < acc <= 20.0 m`) and supplied it to `wheelFreshnessTracker.evaluateAt()` at both 1-Hz GNSS and 50-Hz gyro ticks (`1,054 / 1,055` LoC, `0` new non-private functions; `OfflineTelemetryReplayHarness.kt` `1,456 / 1,460` LoC in parity).
+   - During open-sky (`acc.isFinite() && acc > 0.0 && acc <= 10.0 m`) GNSS-corroborated sharp/staggered braking, capped lagging wheel speed updates at `minOf(eff, gnss)` with inflated variance (`0.80`), applied one-sided open-sky GNSS braking upper-bound updates (`ekf.applySpeedUpperBound(gpsSpeed, 0.16)`), reordered `applyWheelUpperBoundLocked()` strictly **after** GNSS speed updates (`WALKING_TRANSITION`-exempt), and discarded stale pre-clamp pending kinematic distance on confirmed zero-speed wheel stops (`isWheelZeroStop`).
+3. **Post-Workout ERTS Whole-Run `atEnd` Zeroing, Braking-Ramp Distance Conservation & Sustained-Dismount Guard (`ErtsWheelSpeedSanitizer.kt` + `ExtendedRtsOdometrySmoother.kt`, `REQ-FIL-091.3`)**:
+   - Evaluated `atEnd` flat-run stop confirmation once per flat run `[i, j)` at `j - 1` (`ErtsWheelSpeedSanitizer.kt`, `305 / 800` LoC) to zero entire braking plateaus (`rows 167/218/219`) while preserving short moving-end runs (`TST-FIL-070.3`).
+   - Added GNSS-independent Pass 2 `conservePreStopBrakingRampDistance()` scaling strictly decelerating pre-stop ramps (`<= 6,000 ms`) by `ddActual / integ` when `integ > ddActual + 0.5 * C` (leaving steady riding & GNSS-less tunnels untouched).
+   - Added per-segment `computeSustainedWheelDismountMask()` (`ExtendedRtsOdometrySmoother.kt`, `1,339 / 1,345` LoC) pre-populating all `WALKING_TRANSITION` epochs before requiring `>= 4` contiguous samples (`>= 3.0 s`) of trusted GNSS `> 0.60 m/s` for `dismountOverride`, blocking `1–2 s` braking tails (`rows 168, 339, 340`) while preserving dismount walking across short and mid-run transitions (Bounce 1/5 healed).
+4. **Architecture, Non-Target Isolation & Living Docs (`REQ-PRO-114`, `REQ-PRO-129.2`)**:
+   - Untouched (`0` diff): `UnicycleOdometryEkf.kt`, `ErtsPostWorkoutRecomputer.kt`, `ErtsFootPodOdometryHelper.kt`, `DirectedGnssBaselineEstimator.kt`; `0` UI/string/DB/Manifest edits (`Localization Parity: N/A - 0 string changes`).
+   - Synced SWE.3 [`fusion_ekf.md`](../../architecture/detailed_design/fusion_ekf.md) (`v1.0.53`), promoted `REQ-FIL-091` (`v1.0.29`) & `TST-FIL-091` (`v1.0.31`) to `[Verified]`, and synced master indexes (`verify_requirement_governance.py`).
+
+---
+
+## 2. Verification Evidence (Tier-1 Unit, Contract, Corpus Replay & `auto_gate.py`)
+* **On-Device / Emulator Scope**: Non-UI pure-JVM odometry/fusion/ERTS fix (`0` UI/Compose/Activity/Fragment/Manifest/resource/Service changes; APK install skipped per `stage5-verification/SKILL.md` §2).
+* **Targeted Unit & Contract Suites (`128/128 PASS`, 0 failures/errors/skipped)**: `WheelSpeedFreshnessTrackerTest` (`6/6`), `AttFusedDeviceTest` (`32/32`), `ExtendedRtsOdometrySmootherTest` (`34/34`), `ErtsPostWorkoutRecomputerTest` (`34/34`), `ArchitectureConformanceContractTest` (`16/16`), `DetailedDesignParityContractTest` (`3/3`), `InterfaceSignatureDriftContractTest` (`3/3`), plus `OfflineTelemetryReplayHarnessTest` (`TST-FIL-091.4` & corpus).
+* **Automated Quality Gate (`tools/auto_gate.py --ticket ATT-10630 --tier tier-a --base-ref sprint/2026-12-17_01_Früh --write-bundle --advance-jira`)**: **PASS** — `433/433` Android unit/replay/contract tests across `42` suites + `25/25` Python governance tests across `2` suites + diff-scoped `:app:detekt` (`0` findings) + LoC budgets (`PASS`) + SHA-256 evidence bundle in [`docs/engineering/test_evidence/tickets/ATT-10630/manifest.json`](../test_evidence/tickets/ATT-10630/manifest.json).
+
+| Verification Suite / Check | Result | Key Empirical Metrics & Invariants Verified |
+| :--- | :---: | :--- |
+| `WheelSpeedFreshnessTrackerTest` (`TST-FIL-091.1`, `.3`) | `6/6 PASS` | `computeBrakingUpperBoundSpeed()` (`0.50 m/s` snap, non-finite guards), `>= 1.0 s` braking freeze, `hasAnyBrakingFrozenWheel`, single-wheel dropout & `0.8 m/s` climb parity (`TST-FIL-070.1`), whole-run `atEnd`, GNSS-less Pass 2 ramp conservation (`0.00%` steady drift). |
+| `AttFusedDeviceTest` (`TST-FIL-091.2`, `.4`) | `32/32 PASS` | Post-GNSS upper-bound ordering (`1.29/1.02/0.67 m/s` cannot pull up), 50-Hz fresh-GNSS clamping, invalid `acc=0.0f` non-trigger guard, `WALKING_TRANSITION` exemption, steady+30 s tunnel `<= 0.3%`, and **`2026-12-16_060629` live `DISTANCE_m_att_fused = 1,922.65 m`** (`+0.35%` vs `1,916.0 m`; fixed from `1,940.81 m`, `normal=1,883.46`, `pause=0.00`). |
+| `ExtendedRtsOdometrySmootherTest` (`TST-FIL-091.3`) | `34/34 PASS` | Short `1–2 s` braking tails (`1.19/0.67 m/s`) pinned to `0.0 m/s`; `>= 4`-sample (`>= 3.0 s`), 2-sample `WALKING_TRANSITION` (`t=10,11`), and mid-run `BIKE_HANDLEBAR -> WALKING_TRANSITION` (`t=11,12`) preserved; `2026-11-30_060556` `TST-FIL-070.3` (`4` stale rows) bit-exact. |
+| `ErtsPostWorkoutRecomputerTest` (`TST-FIL-091.4`) | `34/34 PASS` | Full SQLite **`2026-12-16_060629` post-workout ERTS `DISTANCE_m = 1,924.05 m`** (`+0.42%` vs `1,916.0 m`; fixed from `1,949.98 m`), `0` non-finite values, raw `endurance front`/`endurance rear`/`GPS` columns byte-immutable. |
+| `OfflineTelemetryReplayHarnessTest` (`TST-FIL-091.4`) | `PASS` | Steady + 30 s tunnel `<= 0.3%`; archived **`#31`** `live=1,926.9 m` / `erts=1,981.1 m` (`1,767..2,067 m`), **`#38`** `live=1,934.0 m` / `erts=1,974.3 m`. |
+| `ArchitectureConformance` / `DetailedDesignParity` / `InterfaceSignatureDrift` | `16/16`, `3/3`, `3/3 PASS` | LoC budgets, `fusion_ekf.md` `v1.0.53` parity, `0` public ABI drift; `verify_requirement_governance.py` & diff-scoped Detekt `0` issues. |

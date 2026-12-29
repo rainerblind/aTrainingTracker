@@ -24,6 +24,11 @@ import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -35,7 +40,11 @@ enum class PlotMetricType {
     FTP,
     CP,
     W_PRIME,
-    POWER_TO_WEIGHT
+    POWER_TO_WEIGHT,
+    HR_MAX_RUN,
+    HR_MAX_BIKE,
+    LTHR_RUN,
+    LTHR_BIKE
 }
 
 /**
@@ -60,11 +69,22 @@ data class MetricPlotPoint(
 )
 
 /**
+ * Clean rounded Y-axis bounds and ordered tick values for the PMC multi-curve chart (`REQ-UI-2791.4`).
+ */
+data class PmcYAxisScale(
+    val yMin: Float,
+    val yMax: Float,
+    val ticks: List<Float>
+)
+
+/**
  * Pure math and canonical formatting utilities for Athlete Profile time-series plots and derived `W/kg` (`REQ-UI-391.4`, `REQ-UI-399.1`).
  */
 object AthleteMetricsPlotMath {
 
     private const val MILLIS_PER_DAY = 86_400_000L
+    private const val MIN_ACWR_Y_RANGE = 0.1f
+    private val NICE_PMC_STEP_MULTIPLIERS = floatArrayOf(1f, 1.5f, 2f, 2.5f, 5f, 10f)
 
     /**
      * Computes the chronological derived Power-to-Weight (`W/kg`) time series from raw [entries].
@@ -163,6 +183,30 @@ object AthleteMetricsPlotMath {
                     .sortedWith(compareBy<AthleteMetricEntry> { it.timestampMs }.thenBy { it.id })
                     .map { MetricPlotPoint(it.timestampMs, it.value) }
             }
+            PlotMetricType.HR_MAX_RUN -> {
+                entries
+                    .filter { it.metricType == AthleteMetricType.HR_MAX_RUN_BPM }
+                    .sortedWith(compareBy<AthleteMetricEntry> { it.timestampMs }.thenBy { it.id })
+                    .map { MetricPlotPoint(it.timestampMs, it.value) }
+            }
+            PlotMetricType.HR_MAX_BIKE -> {
+                entries
+                    .filter { it.metricType == AthleteMetricType.HR_MAX_BIKE_BPM }
+                    .sortedWith(compareBy<AthleteMetricEntry> { it.timestampMs }.thenBy { it.id })
+                    .map { MetricPlotPoint(it.timestampMs, it.value) }
+            }
+            PlotMetricType.LTHR_RUN -> {
+                entries
+                    .filter { it.metricType == AthleteMetricType.LTHR_RUN_BPM }
+                    .sortedWith(compareBy<AthleteMetricEntry> { it.timestampMs }.thenBy { it.id })
+                    .map { MetricPlotPoint(it.timestampMs, it.value) }
+            }
+            PlotMetricType.LTHR_BIKE -> {
+                entries
+                    .filter { it.metricType == AthleteMetricType.LTHR_BIKE_BPM }
+                    .sortedWith(compareBy<AthleteMetricEntry> { it.timestampMs }.thenBy { it.id })
+                    .map { MetricPlotPoint(it.timestampMs, it.value) }
+            }
             PlotMetricType.POWER_TO_WEIGHT -> computeDerivedPowerToWeightSeries(entries)
         }
 
@@ -177,7 +221,7 @@ object AthleteMetricsPlotMath {
     /**
      * Formats a canonical weight in `kg` for display (`%.1f kg` or `%.1f lbs`).
      */
-    fun formatWeightValue(weightKg: Double, isImperial: Boolean, locale: Locale = Locale.US): String {
+    fun formatWeightValue(weightKg: Double, isImperial: Boolean, locale: Locale = Locale.getDefault()): String {
         val displayVal = if (isImperial) weightKg * SettingsDataStore.LBS_PER_KG else weightKg
         return String.format(locale, "%.1f", displayVal)
     }
@@ -205,13 +249,13 @@ object AthleteMetricsPlotMath {
     /**
      * Formats Anaerobic Work Capacity ($W'$) in `kJ` (`%.1f`).
      */
-    fun formatWPrimeValue(wPrimeKj: Double, locale: Locale = Locale.US): String =
+    fun formatWPrimeValue(wPrimeKj: Double, locale: Locale = Locale.getDefault()): String =
         String.format(locale, "%.1f", wPrimeKj)
 
     /**
      * Formats derived Power-to-Weight (`W/kg`) to 2 decimal places (`%.2f`) per `REQ-TRK-019` and `REQ-UI-391.4`.
      */
-    fun formatPowerToWeightValue(wPerKg: Double, locale: Locale = Locale.US): String =
+    fun formatPowerToWeightValue(wPerKg: Double, locale: Locale = Locale.getDefault()): String =
         String.format(locale, "%.2f", wPerKg)
 
     /**
@@ -240,6 +284,155 @@ object AthleteMetricsPlotMath {
         } else {
             points
         }
+    }
+
+    /**
+     * Computes clean human-readable rounded Y-axis bounds and ordered tick values for the PMC
+     * multi-curve chart (`REQ-UI-2791.4`, `ATT-9357`).
+     *
+     * Picks nice step intervals (`5, 10, 15, 20, 25, 50, 100, ...` scaled by powers of 10),
+     * guarantees `0f` is explicitly included as a single labeled tick whenever the data spans
+     * or touches zero, and keeps tick density clean (`3..6` ticks for typical ranges).
+     */
+    fun computePmcYAxisScale(rawMin: Float, rawMax: Float): PmcYAxisScale {
+        if (!rawMin.isFinite() || !rawMax.isFinite()) {
+            return PmcYAxisScale(0f, 10f, listOf(0f, 5f, 10f))
+        }
+        val minInput = minOf(rawMin, rawMax)
+        val maxInput = maxOf(rawMin, rawMax)
+
+        if (minInput == 0f && maxInput == 0f) {
+            return PmcYAxisScale(0f, 10f, listOf(0f, 5f, 10f))
+        }
+
+        val spansOrTouchesZero = (minInput <= 0f && maxInput >= 0f) || (minInput >= 0f && minInput <= 5f)
+        var domainMin = if (spansOrTouchesZero) minOf(minInput, 0f) else minInput
+        var domainMax = if (spansOrTouchesZero) maxOf(maxInput, 0f) else maxInput
+
+        if (domainMax - domainMin < 1f) {
+            domainMin = if (domainMin >= 0f) (domainMin - 5f).coerceAtLeast(0f) else domainMin - 5f
+            domainMax += 5f
+        }
+
+        val span = (domainMax - domainMin).coerceAtLeast(10f)
+        var step = nextNicePmcStep(span / 4f)
+        var yMin = (floor((domainMin / step).toDouble()) * step).toFloat()
+        var yMax = (ceil((domainMax / step).toDouble()) * step).toFloat()
+        if (yMax <= yMin) {
+            yMax = yMin + step * 2f
+        }
+
+        while (((yMax - yMin) / step).roundToInt() + 1 > 6) {
+            step = nextNicePmcStep(step * 1.01f)
+            yMin = (floor((domainMin / step).toDouble()) * step).toFloat()
+            yMax = (ceil((domainMax / step).toDouble()) * step).toFloat()
+            if (yMax <= yMin) {
+                yMax = yMin + step * 2f
+            }
+        }
+
+        val rawIntervals = ((yMax - yMin) / step).roundToInt()
+        if (rawIntervals < 2) {
+            if (yMax <= 0f) {
+                yMin = yMax - step * 2f
+            } else {
+                yMax = yMin + step * 2f
+            }
+        }
+
+        val tickIntervals = ((yMax - yMin) / step).roundToInt().coerceAtLeast(2)
+        val ticks = ArrayList<Float>(tickIntervals + 1)
+        for (i in 0..tickIntervals) {
+            val rawTick = yMin + i * step
+            val cleanTick = if (abs(rawTick) < 1e-4f) 0f else rawTick
+            if (ticks.isEmpty() || cleanTick > ticks.last() + 1e-4f) {
+                ticks.add(cleanTick)
+            }
+        }
+        val cleanMin = ticks.first()
+        val cleanMax = ticks.last()
+        return PmcYAxisScale(yMin = cleanMin, yMax = cleanMax, ticks = ticks)
+    }
+
+    /** Fixed ACWR trend chart Y-axis lower bound (`REQ-UI-2814.1`). */
+    const val ACWR_CHART_Y_MIN: Float = 0.0f
+
+    /** Fixed outlier-clamped ACWR trend chart Y-axis upper bound (`REQ-UI-2814.1`). */
+    const val ACWR_CHART_Y_MAX: Float = 2.2f
+
+    /** Canonical ACWR trend chart Y-axis tick values (`0.8, 1.3, 1.5, 2.0`, `REQ-UI-2814.1`). */
+    val ACWR_CHART_Y_TICKS: List<Float> = listOf(0.8f, 1.3f, 1.5f, 2.0f)
+
+    /**
+     * Convenience overload computing [PmcYAxisScale] directly across CTL, ATL, TSB,
+     * and optionally 28-day chronic load in [points].
+     */
+    fun computePmcYAxisScale(
+        points: List<com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint>,
+        includeChronic28d: Boolean = false
+    ): PmcYAxisScale {
+        if (points.isEmpty()) {
+            return PmcYAxisScale(0f, 10f, listOf(0f, 5f, 10f))
+        }
+        val minVal = points.minOf { pt ->
+            val baseMin = minOf(pt.ctl, pt.atl, pt.tsb)
+            if (includeChronic28d) minOf(baseMin, pt.chronicLoad28d) else baseMin
+        }.toFloat()
+        val maxVal = points.maxOf { pt ->
+            val baseMax = maxOf(pt.ctl, pt.atl, pt.tsb)
+            if (includeChronic28d) maxOf(baseMax, pt.chronicLoad28d) else baseMax
+        }.toFloat()
+        return computePmcYAxisScale(minVal, maxVal)
+    }
+
+    /**
+     * Maps an ACWR scalar value onto a vertical Canvas pixel coordinate inside `[topPad, topPad + plotH]`,
+     * clamping extreme building-base spikes (`> 2.2`) to the top edge (`REQ-UI-2814.1`).
+     */
+    fun computeAcwrPlotY(
+        acwrValue: Double,
+        topPad: Float,
+        plotH: Float,
+        yMin: Float = ACWR_CHART_Y_MIN,
+        yMax: Float = ACWR_CHART_Y_MAX
+    ): Float {
+        val safePlotH = plotH.coerceAtLeast(1f)
+        val range = (yMax - yMin).coerceAtLeast(MIN_ACWR_Y_RANGE)
+        val clamped = if (acwrValue.isFinite()) acwrValue.toFloat().coerceIn(yMin, yMax) else yMin
+        val norm = ((clamped - yMin) / range).coerceIn(0f, 1f)
+        return topPad + safePlotH * (1f - norm)
+    }
+
+    private fun nextNicePmcStep(targetStep: Float): Float {
+        val safeTarget = targetStep.coerceAtLeast(5f)
+        val exponent = floor(log10(safeTarget.toDouble())).toInt()
+        val magnitude = 10.0.pow(exponent.toDouble()).toFloat()
+        for (mult in NICE_PMC_STEP_MULTIPLIERS) {
+            val candidate = mult * magnitude
+            if (candidate >= safeTarget - 1e-4f && candidate >= 5f) {
+                return candidate
+            }
+        }
+        return (10f * magnitude).coerceAtLeast(5f)
+    }
+
+    /**
+     * Computes the vertical pixel coordinate of the `y = 0` baseline for the PMC CTL area fill,
+     * clamped strictly into `[topPad, topPad + plotH]` (`REQ-UI-2791.3`, `ATT-9357`).
+     *
+     * Returns `topPad + plotH` when `yMin >= 0f`, an interior coordinate when `yMin < 0f < yMax`,
+     * and `topPad` when `yMax <= 0f`.
+     */
+    fun computePmcZeroBaselineY(
+        yMin: Float,
+        yMax: Float,
+        topPad: Float,
+        plotH: Float
+    ): Float {
+        val safePlotH = plotH.coerceAtLeast(1f)
+        val yRange = (yMax - yMin).coerceAtLeast(1f)
+        val zeroNorm = ((0f - yMin) / yRange).coerceIn(0f, 1f)
+        return (topPad + safePlotH * (1f - zeroNorm)).coerceIn(topPad, topPad + safePlotH)
     }
 }
 

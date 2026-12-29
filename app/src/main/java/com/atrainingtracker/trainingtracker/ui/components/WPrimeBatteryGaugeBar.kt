@@ -33,12 +33,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryState
 
@@ -57,6 +58,18 @@ val W_PRIME_BATTERY_BADGE_MIN_WIDTH: Dp = 28.dp
 val W_PRIME_BATTERY_TERMINAL_WIDTH: Dp = 2.dp
 val W_PRIME_BATTERY_TERMINAL_HEIGHT: Dp = 6.dp
 val W_PRIME_BATTERY_CORNER_RADIUS: Dp = 3.dp
+private const val W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION = 0.45f
+private val W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET: Dp = 2.dp
+
+/**
+ * Resolves the battery gauge bar fill [Color] directly from the canonical [batteryColor]
+ * (`TTColor.Zone1..Zone5`, REQ-UI-416.2 / REQ-UI-416.3 / ATT-9794) so filled bars match the
+ * tile's side bars, background tint, and `ZoneGaugeBar` across Light, Dark, and AMOLED themes.
+ */
+internal fun resolveWPrimeBatteryFillColor(
+    batteryColor: Color,
+    trackAlpha: Float = TTAlpha.High
+): Color = batteryColor.copy(alpha = trackAlpha)
 
 /**
  * High-visibility anaerobic battery gauge bar (REQ-UI-416, TST-UI-379.3).
@@ -82,7 +95,7 @@ fun WPrimeBatteryGaugeBar(
     val isStale = state.isStale || state.batteryFraction == null
     val trackAlpha = if (isStale) 0.35f else 1.0f
 
-    val animatedFraction by animateFloatAsState(
+    val animatedFractionState = animateFloatAsState(
         targetValue = if (isStale) 0f else state.batteryFraction,
         animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "wPrimeBatteryFill"
@@ -90,7 +103,7 @@ fun WPrimeBatteryGaugeBar(
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = trackAlpha)
     val bodyBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f * trackAlpha)
-    val fillColor = state.batteryColor.copy(alpha = trackAlpha)
+    val fillColor = resolveWPrimeBatteryFillColor(state.batteryColor, trackAlpha)
 
     Row(
         modifier = modifier
@@ -114,7 +127,11 @@ fun WPrimeBatteryGaugeBar(
                 val totalWidth = size.width
                 val totalHeight = size.height
                 val terminalWidthPx = W_PRIME_BATTERY_TERMINAL_WIDTH.toPx()
-                val terminalHeightPx = W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx()
+                val terminalHeightPx = maxOf(
+                    W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx(),
+                    (totalHeight * W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION)
+                        .coerceAtMost((totalHeight - W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET.toPx()).coerceAtLeast(0f))
+                )
                 val strokeWidthPx = 1.dp.toPx()
                 val cornerRadiusPx = W_PRIME_BATTERY_CORNER_RADIUS.toPx()
                 val endPaddingPx = W_PRIME_BATTERY_END_PADDING.toPx()
@@ -131,7 +148,8 @@ fun WPrimeBatteryGaugeBar(
                     style = Fill
                 )
 
-                // 2. Draw animated fill inside capsule body, constrained by endPadding
+                // 2. Draw animated fill inside capsule body (read in draw phase, REQ-UI-2800.13)
+                val animatedFraction = animatedFractionState.value
                 if (animatedFraction > 0f) {
                     val maxFillWidth = (bodyWidth - (strokeWidthPx * 2) - endPaddingPx).coerceAtLeast(0f)
                     val currentFillWidth = maxFillWidth * animatedFraction

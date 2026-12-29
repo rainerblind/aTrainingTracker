@@ -1,0 +1,24 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "6ee8e32f7c5daa7385cb2c022ccf2f2e1b18360e",
+  "files": {
+    "evidence_summary.json": "5805c47102094deafc7129ef9c6ccf435a9e4b1ea9dab6525d454022361383af",
+    "junit_summary.json": "fbce23d7e777636bac1471b27bfbff7f7349e494a9d71b389a2e60a27fb730ac",
+    "screenshots/ATT-9895_emu_fullscreen_layers.png": "f720cfa1a7030bd15f4a46fd88ceaeb2cb0165ab1d823afc4cba6a3936943437",
+    "screenshots/ATT-9895_emu_fullscreen_map.png": "16e5617183bb98ee02f1e36f6ceac8d096a9720d41936ffbcd4cf1a7d30497ad",
+    "screenshots/ATT-9895_emu_inline_map.png": "723a95a394c7a069aaaf3743fa4ecf98e7734993e5b5c6bb26ad0388afdaf9ef",
+    "screenshots/ATT-9895_emu_layers_menu.png": "494b04fde9be061761594e81d3ea5ef1271cfa52409504e96f56c49bcd28c4a8",
+    "screenshots/ATT-9895_emu_pauses_off.png": "79be373b7a7282456b917127ce2b90ce453c93839b45420a757c66a940ac825b",
+    "screenshots/ATT-9895_pause_callout_de_360dp.png": "49795e9447129d24c78d8eeb25ae41f0d419260e66da769d84d8ef7155cb7602",
+    "screenshots/ATT-9895_pause_callout_pl_360dp.png": "b949cb2e2dd44a0a506e889191ac851d9ae696682cfde79e5ae4805e3c7a408c",
+    "screenshots/ATT-9895_pause_callout_themes.png": "de3479208b5bce7f44dd0d277b18bf104cfd2766f7dd5eb11b04a3ba1bacb0b8"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-11-30T13:17:50.544250+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9895"
+}

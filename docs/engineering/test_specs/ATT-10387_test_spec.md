@@ -1,0 +1,33 @@
+# Stage 2 Requirement & Test Specification: `ATT-10387`
+
+**Ticket**: `ATT-10387` (`1 SP`, `tier-a`, Verbesserung) | **Target Release**: `V5.0.0` | **Requirements**: `REQ-FIL-075` | **Tests**: `TST-FIL-075`
+**System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, `SYSREQ-DEX-001` (`SYS.2`/`SYS.3` unchanged)
+**Localization Parity**: `N/A - 0 string changes`
+
+## 1. Formal Requirement Refinement (`REQ-FIL-075` `[Planned]`)
+- **Attributes**: `Priority: High` | `Type: Functional` | `Verification Method: Unit, Integration`
+- **`REQ-FIL-075.1` (Threshold Refinement — Steep Uphill Jogging Continuity at `>= 1.0 m/s`)**:
+  - `AttFusedStepLengthEstimator.MIN_SPEED_MPS` SHALL be lowered from `1.2` to `1.0` m/s (`3.6 km/h`) so causal growing-window (`1..3` samples) `STEP_LENGTH` (`m`) and derived `VERTICAL_RATIO` (`%`) emit continuously when `effectiveSport == BSportType.RUN`, `!isStationary`, finite `speedMps >= 1.0`, finite `cadenceStridesPerMin >= 65.0` (`stepsPerMin = cadenceStridesPerMin * 2.0 >= 130.0 spm`), and raw `stepLengthM = speedMps / (stepsPerMin / 60.0) in 0.40..2.50 m`.
+  - Any failure (`speedMps < 1.0`, non-`RUN`, stationary/pinned/indoor, walking `< 65.0 strides/min`, non-finite, or raw `SL` outside `0.40..2.50 m`) SHALL immediately reset the 3-sample smoothing ring and return `null` for both `STEP_LENGTH` and `VERTICAL_RATIO` (`0` leaks).
+  - `AttFusedStepLengthEstimator.MIN_SPEED_MPS` MUST remain the single source of truth shared identically by live `AttFusedStepLengthController` (both `AttFusedDevice` and legacy `SpeedAndLocationDevice_ATTFused`) and post-workout `ErtsRunningDynamicsRecomputer` (`ErtsRunningDynamicsRecomputer.kt:139`).
+  - All orthogonal guards (`STEPS_PER_STRIDE = 2.0`, `MIN_CADENCE_STRIDES_PER_MIN = 65.0`, `MIN_STEP_LENGTH_M = 0.40`, `MAX_STEP_LENGTH_M = 2.50`, `SMOOTHING_WINDOW_SIZE = 3`, `RunningDynamicsMath` `VR in [0.5, 30.0] %`, hardware priority `RUN_SPEED > HRM > ATT_FUSED`, and all `AttFusedStepLengthController` suppression hooks) MUST remain unchanged.
+
+### Requirement Archaeology & Chesterton's Fence Audit
+- **Original Requirement ID & Target**: `REQ-FIL-075` (`REQ-FIL-075.1`) and `AttFusedStepLengthEstimator.MIN_SPEED_MPS` (`1.2 m/s`).
+- **Historical Origin & Commit Trace**: Introduced in `ATT-10011` (`085a2752`, 2026-12-05).
+- **Root Reason for Existing Formulation**: `1.2 m/s` (`4.32 km/h`) was chosen conservatively as an initial anti-singularity guard before real steep-uphill running field telemetry (`2026-12-09_195501`, Workout `#8473`, Pixel 10) revealed `2–10 s` false dropouts during continuous `RUN_WAIST_HIP` uphill jogging at `1.06–1.19 m/s` (`153–157 spm`).
+- **Preservation of Core Invariants**: Lowering `MIN_SPEED_MPS` to `1.0 m/s` keeps `!isStationary` (with `0.60 m/s` standstill pinning), `cadence >= 130 spm` (`65.0 strides/min`), `stepLength in 0.40..2.50 m` (still suppressing sub-`0.40 m` high-cadence shuffling at `1.0 m/s` / `> 75 strides/min`), `VR in [0.5, 30.0] %`, 3-sample ring reset on suppression, and hardware priority fully intact.
+
+## 3. Acceptance Criteria (Given-When-Then)
+- **AC-1 (Steep Uphill Jogging Continuity at `1.0..1.19 m/s`)**: *Given* `sportType == BSportType.RUN`, `isStationary == false`, `cadenceStridesPerMin = 77.5` (`155 spm >= 130 spm`), and `speedMps = 1.08` (`>= 1.0 m/s`) (or exact lower boundary `speedMps = 1.00`, `cadenceStridesPerMin = 75.0`), *When* `AttFusedStepLengthEstimator.evaluate(...)` or `recomputeBatch(...)` runs, *Then* `stepLengthM` emits (`≈ 0.4181 m` at `1.08 m/s`, `0.4000 m` at `1.00 m/s`, within `0.40..2.50 m`) and `verticalRatioPct` derives normally when `verticalOscillationCm` is valid (`0` false dropouts).
+- **AC-2 (Low-Speed `< 1.0 m/s`, Walking & Range Guards Preserved)**: *Given* `speedMps < 1.0` (e.g., `0.99` or `0.95 m/s`) OR `cadenceStridesPerMin < 65.0` (`< 130 spm`) OR `isStationary == true` OR computed `rawStepM < 0.40` (e.g., `1.00 m/s` at `77.5 strides/min` -> `0.387 m`), *When* `evaluate(...)` or `recomputeBatch(...)` runs, *Then* the 3-sample smoothing ring resets immediately and both `stepLengthM` and `verticalRatioPct` return `null`.
+- **AC-3 (Live + Post-Workout ERTS Parity)**: *Given* identical speed/cadence/VO series containing `1.0..1.19 m/s` uphill jogging ticks and `< 1.0 m/s` suppressed ticks, *When* evaluated live via `AttFusedStepLengthController` (`AttFusedDevice`) and in batch via `ErtsRunningDynamicsRecomputer` (`ErtsPostWorkoutRecomputer`), *Then* both emit identical `STEP_LENGTH` and `VERTICAL_RATIO` values, persist uphill running dynamics in `WorkoutSamples.db` / `WorkoutSummaries.db` / `Laps.db`, and suppress `< 1.0 m/s` ticks identically.
+
+## 4. Verification Matrix (`TST-FIL-075` `[Planned]`)
+| Test ID | Target Suite & `@Tst` Method | Scope & Assertions |
+| :--- | :--- | :--- |
+| `TST-FIL-075.1` | `AttFusedStepLengthEstimatorTest#testNonRunWalkStopOutOfRangeGuards_emitZeroLeaksAndResetRing_tstFil075_1` | Update `< 1.2` low-speed assertion to `< 1.0` (`0.99 m/s` & `0.95 m/s` -> `null`), preserving non-`RUN`, walk (`64.9 rpm`), stationary, non-finite, and `< 0.40 m` / `> 2.50 m` guards + ring reset. |
+| `TST-FIL-075.1` | `AttFusedStepLengthEstimatorTest#testSteepUphillJoggingBoundary_emitsAt1_0To1_19MpsAndSuppressesBelow1_0Mps_tstFil075_1` | Verify `1.08 m/s @ 77.5 rpm` (`0.4181 m` + `VR`), `1.06..1.19 m/s` uphill sequence (`#8473` profile), exact `1.00 m/s @ 75.0 rpm` (`0.4000 m`), `1.00 m/s @ 77.5 rpm` (`0.387 m < 0.40 m` -> `null`), and `0.99 m/s @ 70.0 rpm` (`null` + ring reset). |
+| `TST-FIL-075.1` | `AttFusedStepLengthControllerTest#testSteepUphillJoggingLiveController_emitsAt1_08MpsAndSuppressesBelow1_0Mps_tstFil075_1` | Verify live `AttFusedDevice.stepLengthController` emits `STEP_LENGTH` (`0.4181 m`) and `VERTICAL_RATIO` at `1.08 m/s @ 77.5 rpm` (`VO = 7.5 cm`) and unregisters cleanly at `0.95 m/s` (matching `recomputeBatch` 1:1). |
+| `TST-FIL-075.3` | `ErtsRunningDynamicsRecomputerTest#testErtsSteepUphillJoggingParity_emits1_0To1_19MpsAndSuppressesBelow1_0Mps_tstFil075_3` | Verify post-workout ERTS recomputation on a steep uphill run (`1.06–1.19 m/s @ 77.5 rpm` vs `0.95 m/s` slow segment) populates `WorkoutSamples.db`, `WorkoutSummaries.db`, and `Laps.db` during `1.0..1.19 m/s` matching live `AttFusedStepLengthController` and suppresses `< 1.0 m/s`. |
+| `TST-FIL-075.4` | Contract & Regression Suites | `AttFusedDeviceTest`, `SpeedAndLocationDevice_ATTFusedTest`, `ErtsPostWorkoutRecomputerTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`, `:app:detekt` (`0`), `:app:pmdMain` (`0` new), `tools/auto_gate.py --ticket ATT-10387 --tier tier-a`. |

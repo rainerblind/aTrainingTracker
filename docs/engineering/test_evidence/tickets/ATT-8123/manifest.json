@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4a2589b9bf6150c9d2147aa202b5e9829ab94850",
+  "files": {
+    "evidence_summary.json": "c000c1b2d01c9072b70daa7dde00e835cfa5cf64268e41f48207fe91de9ded95",
+    "legacy_junit_summary.json": "f5446dbb5c7a7152f03e74917bc98a3e51f570c6474c2422fd8b34b174d59717",
+    "screenshots/att8123_emulator_smoke.png": "e75af9fb4f91a26b86e6f418ab3ba2ca0602edbacf05d38507ba155eae159f53",
+    "screenshots/att8123_quick_switch_compose.png": "6231dff7dc7082123ea1ccf79b7bb9d691f6fd4a6a1cff28e9c362fd1df4bfbe"
+  },
+  "run_started_utc": "2026-11-22T09:58:25.429181+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8123"
+}

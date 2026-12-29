@@ -84,8 +84,8 @@ class WorkoutSummariesDatabaseSourceMigrationTest {
     }
 
     @Test
-    fun testDbVersion_is26() {
-        assertEquals("DB_VERSION must be 26", 26, WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper.DB_VERSION)
+    fun testDbVersion_isAtLeast26() {
+        assertTrue("DB_VERSION must be at least 26", WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper.DB_VERSION >= 26)
     }
 
     @Test
@@ -166,7 +166,7 @@ class WorkoutSummariesDatabaseSourceMigrationTest {
     @Test
     fun testGetEncodedStreams_extractsMapPolylineAndElevationStreams() {
         val manager = object : WorkoutSummariesDatabaseManager(mockContext) {
-            override fun getDatabase(): SQLiteDatabase = mockDb
+            override val database: SQLiteDatabase get() = mockDb
         }
 
         val cursor = mockk<Cursor>(relaxed = true)
@@ -207,7 +207,7 @@ class WorkoutSummariesDatabaseSourceMigrationTest {
     @Test
     fun testUpdateWorkoutData_persistsSource() {
         val manager = object : WorkoutSummariesDatabaseManager(mockContext) {
-            override fun getDatabase(): SQLiteDatabase = mockDb
+            override val database: SQLiteDatabase get() = mockDb
         }
 
         every {

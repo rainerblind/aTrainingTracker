@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_format_raw_sensor">Rohsensordaten</string>
+    <string name="report_raw_sensor_data">Rohsensordaten melden</string>
+    <string name="diagnostic_share_sheet_title">Sensor-Diagnosepaket</string>
+    <string name="diagnostic_share_sheet_description">Rohsensor-Aufzeichnungen und Sitzungsdaten zur Fehlerbehebung bündeln.</string>
+    <string name="diagnostic_include_gps_location">GPS-Standort einbeziehen</string>
+    <string name="diagnostic_include_gps_description">Geografische Koordinaten in das Diagnosepaket einbeziehen.</string>
+    <string name="diagnostic_symptom_notes">Symptombeschreibung</string>
+    <string name="diagnostic_symptom_notes_placeholder">Beschreiben Sie aufgetretene Sensorausfälle, Spitzen oder Probleme…</string>
+    <string name="diagnostic_share_button">Diagnosepaket teilen</string>
+    <string name="diagnostic_bundle_packaging">Diagnosepaket wird geschnürt…</string>
+    <string name="diagnostic_no_sidecar_warning">Keine Rohsensor-Aufzeichnung für dieses Training vorhanden.</string>
+    <string name="strava_activity_photos_section">Aktivitätsfotos</string>
+    <string name="strava_download_photos_title">Strava-Fotos herunterladen</string>
+    <string name="strava_download_photos_desc">Fotos synchronisierter Strava-Aktivitäten in die lokale Trainingsgalerie importieren</string>
+    <string name="gc_subsport_label">GoldenCheetah-SubSport</string>
+    <string name="gc_subsport_auto_default">Automatisch (Standard)</string>
+    <string name="gc_subsport_auto_hint_format">Automatisch: %1$s</string>
+    <string name="gc_subsport_optional_hint">Optional — überschreibt automatisches SubSport-Tag</string>
+    <string name="gc_subsport_clear">SubSport zurücksetzen</string>
+</resources>

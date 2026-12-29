@@ -51,13 +51,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -163,6 +163,9 @@ fun BikeBellButton(
         }
     }
 
+    val disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Subtle)
+    val disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
+
     ElevatedButton(
         onClick = {
             if (isAvailable) {
@@ -182,8 +185,8 @@ fun BikeBellButton(
         colors = ButtonDefaults.elevatedButtonColors(
             containerColor = TTColor.BikeBellContainer,
             contentColor = TTColor.BikeBellContent,
-            disabledContainerColor = colorResource(R.color.lap_button_disabled_background),
-            disabledContentColor = colorResource(R.color.lap_button_disabled_text)
+            disabledContainerColor = disabledContainerColor,
+            disabledContentColor = disabledContentColor
         ),
         elevation = ButtonDefaults.elevatedButtonElevation(
             defaultElevation = if (isAvailable) 6.dp else 0.dp,
@@ -201,10 +204,7 @@ fun BikeBellButton(
                 modifier = Modifier
                     .size(40.dp)
                     .graphicsLayer { rotationZ = rotation.value },
-                tint = if (isAvailable)
-                    TTColor.BikeBellContent
-                else
-                    colorResource(R.color.lap_button_disabled_text)
+                tint = if (isAvailable) TTColor.BikeBellContent else disabledContentColor
             )
         }
     }

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACWR Trend Chart, 28d Toggle & Training Load / ACWR Info Dialog (ATT-10870 / REQ-UI-2814) -->
+    <string name="athlete_profile_acwr_trend_title">Belastungsquote (7d/28d)</string>
+    <string name="athlete_profile_acwr_28d_toggle">28d</string>
+    <string name="athlete_profile_acwr_28d_toggle_cd">28-Tage-Basiskurve im Hauptdiagramm ein- oder ausblenden</string>
+    <string name="pmc_info_dialog_title">Belastungssteuerung &amp; ACWR</string>
+    <string name="pmc_info_core_title">Fitness, Ermüdung &amp; Form</string>
+    <string name="pmc_info_fitness_desc">Fitness (42d): Langfristiger, exponentiell gewichteter 42-Tage-Durchschnitt Ihrer Trainingsbelastung.</string>
+    <string name="pmc_info_fatigue_desc">Ermüdung (7d): Kurzfristiger 7-Tage-Durchschnitt der akuten Trainingsbeanspruchung.</string>
+    <string name="pmc_info_form_desc">Form (Balance): Fitness minus Ermüdung. Positive Werte zeigen Frische und Wettkampfbereitschaft; negative Werte stehen für produktiven Aufbau oder Ermüdung.</string>
+    <string name="pmc_info_acwr_title">Belastungsquote (ACWR = 7d / 28d)</string>
+    <string name="pmc_info_acwr_desc">Setzt die 7-Tage-Akutlast ins Verhältnis zur chronischen 28-Tage-Basis. Mit dem 28d-Schalter lässt sich die gestrichelte 28-Tage-Kurve im oberen Diagramm einblenden.</string>
+    <string name="pmc_info_acwr_zone_under_desc">&lt; 0,80 · Tapering — reduzierte Belastung oder Erholungsphase.</string>
+    <string name="pmc_info_acwr_zone_sweet_desc">0,80 – 1,30 · Sweet Spot — optimaler, nachhaltiger Trainingsaufbau.</string>
+    <string name="pmc_info_acwr_zone_caution_desc">1,30 – 1,50 · Hohe Last — erhöhte Beanspruchung; Regeneration im Blick behalten.</string>
+    <string name="pmc_info_acwr_zone_danger_desc">&gt; 1,50 · Risikobereich — schneller Belastungssprung mit erhöhtem Überlastungsrisiko.</string>
+    <string name="pmc_info_building_base_title">Aufbauphase (28d &lt; 20)</string>
+    <string name="pmc_info_building_base_desc">Solange die chronische 28-Tage-Basis unter 20 liegt, pausieren ACWR-Warnungen (\u2014) und der Verlauf erscheint dezent gestrichelt, um Fehlalarme beim Einstieg zu vermeiden.</string>
+    <string name="pmc_info_ramp_title">7T-Steigerung</string>
+    <string name="pmc_info_ramp_desc">Wöchentliche Veränderung der Fitness (42d) über die letzten 7 Tage. Anstiege über +8,0/Wo. lösen eine Warnung vor zu schnellem Aufbau aus.</string>
+</resources>

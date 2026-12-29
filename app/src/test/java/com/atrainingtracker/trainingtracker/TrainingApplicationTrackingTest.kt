@@ -24,8 +24,12 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -40,14 +44,24 @@ import java.lang.reflect.Field
  */
 class TrainingApplicationTrackingTest {
 
-    private class TestableTrainingApplication : TrainingApplication() {
+    private data class CapturedBroadcast(
+        val intent: Intent,
+        val action: String?,
+        val extras: Map<String, Any?>
+    )
+
+    private inner class TestableTrainingApplication : TrainingApplication() {
         var stateChangedNotified = false
         var startedServiceIntent: Intent? = null
         var stoppedServiceIntent: Intent? = null
+        val capturedBroadcasts = mutableListOf<CapturedBroadcast>()
+        val broadcastActions = mutableListOf<String?>()
+        var onStartServiceHook: (() -> Unit)? = null
 
         override fun getApplicationContext(): Context = this
 
         override fun startService(service: Intent?): ComponentName? {
+            onStartServiceHook?.invoke()
             startedServiceIntent = service
             return null
         }
@@ -58,7 +72,12 @@ class TrainingApplicationTrackingTest {
         }
 
         override fun sendBroadcast(intent: Intent) {
-            // No-op for unit tests
+            val actionSnapshot = intent.action
+            val extrasSnapshot = intentExtras.toMap()
+            capturedBroadcasts.add(CapturedBroadcast(intent, actionSnapshot, extrasSnapshot))
+            broadcastActions.add(actionSnapshot)
+            intentExtras.clear()
+            intentAction = null
         }
 
         override fun getPackageName(): String = "com.atrainingtracker.trainingtracker"
@@ -66,20 +85,12 @@ class TrainingApplicationTrackingTest {
         override fun notifyTrackingStateChanged() {
             stateChangedNotified = true
         }
-
-        override fun startPebbleWatchapp() {
-            // No-op for unit test
-        }
-
-        override fun stopPebbleWatchapp() {
-            // No-op for unit test
-        }
     }
 
     private lateinit var app: TestableTrainingApplication
     private lateinit var mockPrefs: SharedPreferences
     private lateinit var mockRepo: com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
-    private val intentExtras = mutableMapOf<String, String>()
+    private val intentExtras = mutableMapOf<String, Any?>()
     private var intentAction: String? = null
 
     @Before
@@ -127,8 +138,18 @@ class TrainingApplicationTrackingTest {
             intentExtras[firstArg<String>()] = secondArg<String>()
             self as Intent
         }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<Boolean>()) } answers {
+            intentExtras[firstArg<String>()] = secondArg<Boolean>()
+            self as Intent
+        }
         every { anyConstructed<Intent>().getStringExtra(any<String>()) } answers {
-            intentExtras[firstArg<String>()]
+            intentExtras[firstArg<String>()] as? String
+        }
+        every { anyConstructed<Intent>().getBooleanExtra(any<String>(), any()) } answers {
+            (intentExtras[firstArg<String>()] as? Boolean) ?: secondArg()
+        }
+        every { anyConstructed<Intent>().hasExtra(any<String>()) } answers {
+            intentExtras.containsKey(firstArg<String>())
         }
 
         mockkStatic(ContextCompat::class)
@@ -137,13 +158,21 @@ class TrainingApplicationTrackingTest {
         every { TrackerService.notifyManualResume() } just Runs
 
         app = TestableTrainingApplication()
+        TrackerService.resetFgsStartStateForTesting()
         TrainingApplication.cTrackingMode = TrackingMode.READY
     }
 
     @After
     fun tearDown() {
         unmockkAll()
+        TrackerService.setInstanceForTesting(null)
+        TrackerService.resetFgsStartStateForTesting()
         TrainingApplication.cTrackingMode = TrackingMode.READY
+        TrainingApplication.setActiveWorkoutIdForTesting(-1L)
+        TrainingApplication.setManualPauseLock(false, null)
+        TrainingApplication.setAutoPaused(false, null)
+        setStaticField(TrainingApplication::class.java, "cAppContext", null)
+        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
     }
 
     private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
@@ -387,6 +416,403 @@ class TrainingApplicationTrackingTest {
 
         assertEquals("Must initialize in PAUSED", TrackingMode.PAUSED, TrainingApplication.cTrackingMode)
         assertTrue("Must be auto-paused", TrainingApplication.isAutoPaused())
+    }
+
+    /**
+     * TST-TRK-094.3 (ATT-6034): Verifies exact ordering in stopTracking(): pause locks are cleared
+     * BEFORE ACTION_STOP dispatch, while cTrackingMode=READY, sActiveWorkoutId=-1, and clearBreadcrumbs()
+     * execute AFTER dispatch without broadcasting RESET_ACCUMULATORS_INTENT.
+     */
+    @Test
+    fun testStopTracking_resetsPauseLocksBeforeDispatchAndActiveStateAfterDispatch() {
+        val mockService = mockk<TrackerService>(relaxed = true)
+        TrackerService.setInstanceForTesting(mockService)
+
+        TrainingApplication.cTrackingMode = TrackingMode.PAUSED
+        TrainingApplication.setActiveWorkoutIdForTesting(42L)
+        TrainingApplication.setManualPauseLock(true, app)
+        TrainingApplication.setAutoPaused(true, app)
+
+        var seenManualPauseDuringDispatch = true
+        var seenAutoPauseDuringDispatch = true
+        var seenModeDuringDispatch: TrackingMode? = null
+        var seenActiveWorkoutIdDuringDispatch = -1L
+
+        app.onStartServiceHook = {
+            seenManualPauseDuringDispatch = TrainingApplication.isManualPauseLocked()
+            seenAutoPauseDuringDispatch = TrainingApplication.isAutoPaused()
+            seenModeDuringDispatch = TrainingApplication.cTrackingMode
+            seenActiveWorkoutIdDuringDispatch = TrainingApplication.getActiveWorkoutID()
+        }
+
+        val stopTrackingMethod = TrainingApplication::class.java.getDeclaredMethod("stopTracking")
+        stopTrackingMethod.isAccessible = true
+        stopTrackingMethod.invoke(app)
+
+        assertFalse("Manual pause lock must be cleared BEFORE ACTION_STOP dispatch", seenManualPauseDuringDispatch)
+        assertFalse("Auto-pause flag must be cleared BEFORE ACTION_STOP dispatch", seenAutoPauseDuringDispatch)
+        assertEquals("TrackingMode must NOT reset to READY until AFTER dispatch", TrackingMode.PAUSED, seenModeDuringDispatch)
+        assertEquals("Active workout ID must NOT reset until AFTER dispatch", 42L, seenActiveWorkoutIdDuringDispatch)
+
+        assertEquals("TrackingMode must be READY after stopTracking", TrackingMode.READY, TrainingApplication.cTrackingMode)
+        assertEquals("Active workout ID must be -1 after stopTracking", -1L, TrainingApplication.getActiveWorkoutID())
+        assertTrue("stopTracking must not broadcast RESET_ACCUMULATORS_INTENT", app.broadcastActions.isEmpty())
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+    }
+
+    /**
+     * TST-TRK-094.3 (ATT-6034): Verifies static resetTrackingStateOnAbort() handles both null
+     * and non-null cAppContext cleanly.
+     */
+    @Test
+    fun testResetTrackingStateOnAbort_nullAndNonNullContextParity() {
+        TrainingApplication.cTrackingMode = TrackingMode.TRACKING
+        TrainingApplication.setActiveWorkoutIdForTesting(55L)
+        TrainingApplication.setManualPauseLock(true, app)
+        TrainingApplication.setAutoPaused(true, app)
+        setStaticField(TrainingApplication::class.java, "cAppContext", null)
+
+        TrainingApplication.resetTrackingStateOnAbort()
+
+        assertEquals(TrackingMode.READY, TrainingApplication.cTrackingMode)
+        assertEquals(-1L, TrainingApplication.getActiveWorkoutID())
+        assertFalse(TrainingApplication.isManualPauseLocked())
+        assertFalse(TrainingApplication.isAutoPaused())
+        verify(exactly = 0) { mockRepo.clearBreadcrumbs() }
+
+        // Now with non-null cAppContext
+        TrainingApplication.cTrackingMode = TrackingMode.TRACKING
+        TrainingApplication.setActiveWorkoutIdForTesting(56L)
+        setStaticField(TrainingApplication::class.java, "cAppContext", app)
+
+        TrainingApplication.resetTrackingStateOnAbort()
+
+        assertEquals(TrackingMode.READY, TrainingApplication.cTrackingMode)
+        assertEquals(-1L, TrainingApplication.getActiveWorkoutID())
+        assertEquals(1, app.broadcastActions.size)
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+    }
+
+    /**
+     * TST-TRK-094.3 (ATT-6034): Verifies onTrackingAborted() clears pause locks, resets active
+     * tracking state, cancels notification, broadcasts RESET_ACCUMULATORS_INTENT, and clears breadcrumbs.
+     */
+    @Test
+    fun testOnTrackingAborted_resetsAllStateCancelsNotificationAndBroadcastsReset() {
+        val mockNotifManager = mockk<androidx.core.app.NotificationManagerCompat>(relaxed = true)
+        val notifField = TrainingApplication::class.java.getDeclaredField("mNotificationManager").apply { isAccessible = true }
+        notifField.set(app, mockNotifManager)
+        val workoutIdField = TrainingApplication::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }
+        workoutIdField.set(app, 77L)
+
+        TrainingApplication.cTrackingMode = TrackingMode.TRACKING
+        TrainingApplication.setActiveWorkoutIdForTesting(77L)
+        TrainingApplication.setManualPauseLock(true, app)
+        TrainingApplication.setAutoPaused(true, app)
+
+        app.onTrackingAborted()
+
+        assertEquals(TrackingMode.READY, TrainingApplication.cTrackingMode)
+        assertEquals(-1L, TrainingApplication.getActiveWorkoutID())
+        assertEquals(-1L, workoutIdField.get(app))
+        assertFalse(TrainingApplication.isManualPauseLocked())
+        assertFalse(TrainingApplication.isAutoPaused())
+        verify(exactly = 1) { mockNotifManager.cancel(TrainingApplication.TRACKING_NOTIFICATION_ID) }
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        assertEquals(1, app.broadcastActions.size)
+        assertTrue(app.stateChangedNotified)
+    }
+
+    /**
+     * TST-TRK-094.3 (ATT-6034): Verifies trackingStopped() preserves its distinct semantics and
+     * does NOT reset cTrackingMode, sActiveWorkoutId, or pause locks.
+     */
+    @Test
+    fun testTrackingStopped_preservesUntouchedSemantics_doesNotResetModeOrPauseLocks() {
+        val mockNotifManager = mockk<androidx.core.app.NotificationManagerCompat>(relaxed = true)
+        val notifField = TrainingApplication::class.java.getDeclaredField("mNotificationManager").apply { isAccessible = true }
+        notifField.set(app, mockNotifManager)
+        val workoutIdField = TrainingApplication::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }
+        workoutIdField.set(app, 99L)
+
+        mockkStatic(WorkoutNavigationEvents::class)
+        every { WorkoutNavigationEvents.triggerEdit(any()) } just Runs
+
+        TrainingApplication.cTrackingMode = TrackingMode.TRACKING
+        TrainingApplication.setActiveWorkoutIdForTesting(99L)
+        TrainingApplication.setManualPauseLock(true, app)
+        TrainingApplication.setAutoPaused(true, app)
+
+        val trackingStoppedMethod = TrainingApplication::class.java.getDeclaredMethod("trackingStopped")
+        trackingStoppedMethod.isAccessible = true
+        trackingStoppedMethod.invoke(app)
+
+        assertEquals("trackingStopped must NOT mutate cTrackingMode", TrackingMode.TRACKING, TrainingApplication.cTrackingMode)
+        assertEquals("trackingStopped must NOT mutate sActiveWorkoutId", 99L, TrainingApplication.getActiveWorkoutID())
+        assertTrue("trackingStopped must NOT clear manual pause lock", TrainingApplication.isManualPauseLocked())
+        assertTrue("trackingStopped must NOT clear auto-pause flag", TrainingApplication.isAutoPaused())
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { WorkoutNavigationEvents.triggerEdit(99L) }
+        verify(exactly = 1) { mockNotifManager.cancel(TrainingApplication.TRACKING_NOTIFICATION_ID) }
+        assertEquals(1, app.broadcastActions.size)
+    }
+
+    /**
+     * TST-TRK-094.4 (ATT-6034): Characterization & unit test covering all 18 Strava sync
+     * preference getters/setters, distinct "never" string resources, and null-prefs safety.
+     */
+    @Test
+    fun testStravaSyncPreferences_all18MethodsDistinctKeysNeverStringsAndNullSafety() {
+        val backingStrings = mutableMapOf<String, String>()
+        val backingBooleans = mutableMapOf<String, Boolean>()
+        val mockEditor = mockk<SharedPreferences.Editor>(relaxed = true)
+        every { mockEditor.putString(any(), any()) } answers {
+            backingStrings[firstArg()] = secondArg()
+            mockEditor
+        }
+        every { mockEditor.putBoolean(any(), any()) } answers {
+            backingBooleans[firstArg()] = secondArg()
+            mockEditor
+        }
+        every { mockPrefs.edit() } returns mockEditor
+        every { mockPrefs.getString(any(), any()) } answers {
+            backingStrings[firstArg()] ?: secondArg()
+        }
+        every { mockPrefs.getBoolean(any(), any()) } answers {
+            backingBooleans[firstArg()] ?: secondArg()
+        }
+
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.getString(R.string.lastUpdateOfEquipmentNever) } returns "equipment-never"
+        every { mockCtx.getString(R.string.lastUpdateOfRoutesNever) } returns "routes-never"
+        every { mockCtx.getString(R.string.lastUpdateOfSegmentsNever) } returns "segments-never"
+        setStaticField(TrainingApplication::class.java, "cAppContext", mockCtx)
+
+        // Default values with initialized prefs + distinct "never" string resources
+        assertEquals("equipment-never", TrainingApplication.getLastUpdateTimeOfStravaEquipment())
+        assertEquals("routes-never", TrainingApplication.getLastUpdateTimeOfStravaRoutes())
+        assertEquals("segments-never", TrainingApplication.getLastUpdateTimeOfStravaSegments())
+        assertTrue(TrainingApplication.isAutomatedStravaEquipmentSyncEnabled())
+        assertTrue(TrainingApplication.isAutomatedStravaRoutesSyncEnabled())
+        assertTrue(TrainingApplication.isAutomatedStravaSegmentsSyncEnabled())
+        assertEquals("1", TrainingApplication.getStravaEquipmentSyncIntervalDays())
+        assertEquals("1", TrainingApplication.getStravaRoutesSyncIntervalDays())
+        assertEquals("1", TrainingApplication.getStravaSegmentsSyncIntervalDays())
+
+        // Write & read back independently (ensuring no cross-entity key collision)
+        TrainingApplication.setLastUpdateTimeOfStravaEquipment("2026-11-22 08:00")
+        TrainingApplication.setLastUpdateTimeOfStravaRoutes("2026-11-22 09:00")
+        TrainingApplication.setLastUpdateTimeOfStravaSegments("2026-11-22 10:00")
+        TrainingApplication.setAutomatedStravaEquipmentSyncEnabled(false)
+        TrainingApplication.setAutomatedStravaRoutesSyncEnabled(true)
+        TrainingApplication.setAutomatedStravaSegmentsSyncEnabled(false)
+        TrainingApplication.setStravaEquipmentSyncIntervalDays("7")
+        TrainingApplication.setStravaRoutesSyncIntervalDays("14")
+        TrainingApplication.setStravaSegmentsSyncIntervalDays("30")
+
+        assertEquals("2026-11-22 08:00", TrainingApplication.getLastUpdateTimeOfStravaEquipment())
+        assertEquals("2026-11-22 09:00", TrainingApplication.getLastUpdateTimeOfStravaRoutes())
+        assertEquals("2026-11-22 10:00", TrainingApplication.getLastUpdateTimeOfStravaSegments())
+        assertFalse(TrainingApplication.isAutomatedStravaEquipmentSyncEnabled())
+        assertTrue(TrainingApplication.isAutomatedStravaRoutesSyncEnabled())
+        assertFalse(TrainingApplication.isAutomatedStravaSegmentsSyncEnabled())
+        assertEquals("7", TrainingApplication.getStravaEquipmentSyncIntervalDays())
+        assertEquals("14", TrainingApplication.getStravaRoutesSyncIntervalDays())
+        assertEquals("30", TrainingApplication.getStravaSegmentsSyncIntervalDays())
+
+        // Null cSharedPreferences fallback safety (coding_standards.md §5.5)
+        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
+        assertEquals("equipment-never", TrainingApplication.getLastUpdateTimeOfStravaEquipment())
+        assertEquals("routes-never", TrainingApplication.getLastUpdateTimeOfStravaRoutes())
+        assertEquals("segments-never", TrainingApplication.getLastUpdateTimeOfStravaSegments())
+        assertTrue(TrainingApplication.isAutomatedStravaEquipmentSyncEnabled())
+        assertTrue(TrainingApplication.isAutomatedStravaRoutesSyncEnabled())
+        assertTrue(TrainingApplication.isAutomatedStravaSegmentsSyncEnabled())
+        assertEquals("1", TrainingApplication.getStravaEquipmentSyncIntervalDays())
+        assertEquals("1", TrainingApplication.getStravaRoutesSyncIntervalDays())
+        assertEquals("1", TrainingApplication.getStravaSegmentsSyncIntervalDays())
+
+        // Null cAppContext + null cSharedPreferences returns "" cleanly without NPE
+        setStaticField(TrainingApplication::class.java, "cAppContext", null)
+        assertEquals("", TrainingApplication.getLastUpdateTimeOfStravaEquipment())
+        assertEquals("", TrainingApplication.getLastUpdateTimeOfStravaRoutes())
+        assertEquals("", TrainingApplication.getLastUpdateTimeOfStravaSegments())
+        // Setters with null prefs must be no-op without throwing
+        TrainingApplication.setLastUpdateTimeOfStravaEquipment("x")
+        TrainingApplication.setAutomatedStravaRoutesSyncEnabled(false)
+        TrainingApplication.setStravaSegmentsSyncIntervalDays("3")
+    }
+
+    /**
+     * TST-TRK-095.1 (ATT-9498): Verifies rapid stopTracking() after startTracking() while
+     * TrackerService.onCreate() has not yet run suppresses stopService() to prevent
+     * ForegroundServiceDidNotStartInTimeException (REQ-TRK-095.1).
+     */
+    @Test
+    fun testStopTracking_whenFgsStartPendingAndServiceNotYetRunning_suppressesStopService_TST_TRK_095_1() {
+        TrackerService.setInstanceForTesting(null)
+        every { ContextCompat.startForegroundService(any(), any()) } just Runs
+
+        app.startTracking()
+        assertFalse("TrackerService.onCreate has not yet run", TrackerService.isRunning())
+
+        val stopTrackingMethod = TrainingApplication::class.java.getDeclaredMethod("stopTracking")
+        stopTrackingMethod.isAccessible = true
+        stopTrackingMethod.invoke(app)
+
+        assertNull("stopService() MUST be suppressed while FGS start is pending", app.stoppedServiceIntent)
+        assertNull("startService(ACTION_STOP) must not be called before TrackerService exists", app.startedServiceIntent)
+        assertEquals(TrackingMode.READY, TrainingApplication.cTrackingMode)
+    }
+
+    /**
+     * TST-TRK-095.1 (ATT-9498): Verifies a second startTracking() clears any earlier deferred
+     * pre-start stop so the subsequent TrackerService.onStartCommand() runs normally.
+     */
+    @Test
+    fun testStartTracking_afterDeferredPreStartStop_clearsPendingStopForNewStart_TST_TRK_095_1() {
+        TrackerService.setInstanceForTesting(null)
+        every { ContextCompat.startForegroundService(any(), any()) } just Runs
+
+        app.startTracking()
+        val stopTrackingMethod = TrainingApplication::class.java.getDeclaredMethod("stopTracking")
+        stopTrackingMethod.isAccessible = true
+        stopTrackingMethod.invoke(app)
+        assertNull(app.stoppedServiceIntent)
+
+        // Start a second session before AMS delivered the first start
+        app.startTracking()
+        assertEquals(TrackingMode.TRACKING, TrainingApplication.cTrackingMode)
+        assertTrue(
+            "FGS start must still be marked pending so another rapid stop is still guarded",
+            TrackerService.requestStopIfForegroundStartPending()
+        )
+    }
+
+    /**
+     * TST-SEN-038.2 (ATT-9951): Verifies `discardPendingItpmsSnapshot()` is NOT called during a normal
+     * `stopTracking()` while `TrackerService.isRunning() == true`, and IS called on abort, idle-stop
+     * (`!TrackerService.isRunning()`), and fresh non-resume `startTracking()`.
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SEN-038.2")
+    fun testDiscardPendingItpmsSnapshot_calledOnAbortIdleStopAndFreshStart_notOnRunningStop_tstSen038_2() {
+        val stopTrackingMethod = TrainingApplication::class.java.getDeclaredMethod("stopTracking").apply {
+            isAccessible = true
+        }
+
+        // 1. Normal stop with running TrackerService -> preserve pending snapshot for async PostWorkoutFinalizer
+        val mockService = mockk<TrackerService>(relaxed = true)
+        TrackerService.setInstanceForTesting(mockService)
+        stopTrackingMethod.invoke(app)
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 0) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 2. Stop when TrackerService is NOT running -> PostWorkoutFinalizer will not run; discard snapshot
+        clearMocks(mockRepo, answers = false)
+        TrackerService.setInstanceForTesting(null)
+        stopTrackingMethod.invoke(app)
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 3. Static resetTrackingStateOnAbort() -> discard snapshot
+        clearMocks(mockRepo, answers = false)
+        setStaticField(TrainingApplication::class.java, "cAppContext", app)
+        TrainingApplication.resetTrackingStateOnAbort()
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 4. Instance onTrackingAborted() -> discard snapshot
+        clearMocks(mockRepo, answers = false)
+        val mockNotifManager = mockk<androidx.core.app.NotificationManagerCompat>(relaxed = true)
+        val notifField = TrainingApplication::class.java.getDeclaredField("mNotificationManager").apply { isAccessible = true }
+        notifField.set(app, mockNotifManager)
+        app.onTrackingAborted()
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 5. Fresh non-resume startTracking() -> discard any stale snapshot from an earlier session
+        clearMocks(mockRepo, answers = false)
+        every { ContextCompat.startForegroundService(any(), any()) } just Runs
+        app.startTracking()
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+    }
+
+    /**
+     * TST-SEN-043.1 (ATT-10471): Verifies the real RESET_ACCUMULATORS_INTENT broadcast sent by
+     * TrainingApplication carries EXTRA_CLEAR_USER_SPORT_SELECTION=true on abort, trackingStopped(),
+     * and idle stopTracking(), while startTracking() omits the extra so pre-start sport selection survives.
+     */
+    @Test
+    @Tst("TST-SEN-043.1")
+    fun testResetAccumulatorsIntent_carriesClearSportExtraOnEndAbortAndIdleStop_omitsOnStart_tstSen043_1() {
+        val mockNotifManager = mockk<androidx.core.app.NotificationManagerCompat>(relaxed = true)
+        val notifField = TrainingApplication::class.java
+            .getDeclaredField("mNotificationManager")
+            .apply { isAccessible = true }
+        notifField.set(app, mockNotifManager)
+        mockkStatic(WorkoutNavigationEvents::class)
+        every { WorkoutNavigationEvents.triggerEdit(any()) } just Runs
+        every { ContextCompat.startForegroundService(any(), any()) } just Runs
+
+        val stopTrackingMethod = TrainingApplication::class.java
+            .getDeclaredMethod("stopTracking")
+            .apply { isAccessible = true }
+        val trackingStoppedMethod = TrainingApplication::class.java
+            .getDeclaredMethod("trackingStopped")
+            .apply { isAccessible = true }
+
+        // (a1) onTrackingAborted() -> RESET_ACCUMULATORS_INTENT with EXTRA_CLEAR_USER_SPORT_SELECTION=true
+        app.capturedBroadcasts.clear()
+        app.onTrackingAborted()
+        val abortBroadcast = app.capturedBroadcasts.single()
+        assertEquals(BANALService.RESET_ACCUMULATORS_INTENT, abortBroadcast.action)
+        assertTrue(abortBroadcast.extras.containsKey(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION))
+        assertEquals(true, abortBroadcast.extras[BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION])
+
+        // (a2) static resetTrackingStateOnAbort() -> RESET_ACCUMULATORS_INTENT with EXTRA_CLEAR_USER_SPORT_SELECTION=true
+        app.capturedBroadcasts.clear()
+        setStaticField(TrainingApplication::class.java, "cAppContext", app)
+        TrainingApplication.resetTrackingStateOnAbort()
+        val staticAbortBroadcast = app.capturedBroadcasts.single()
+        assertEquals(BANALService.RESET_ACCUMULATORS_INTENT, staticAbortBroadcast.action)
+        assertTrue(staticAbortBroadcast.extras.containsKey(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION))
+        assertEquals(true, staticAbortBroadcast.extras[BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION])
+
+        // (b) trackingStopped() -> RESET_ACCUMULATORS_INTENT with EXTRA_CLEAR_USER_SPORT_SELECTION=true
+        app.capturedBroadcasts.clear()
+        trackingStoppedMethod.invoke(app)
+        val stoppedBroadcast = app.capturedBroadcasts.single()
+        assertEquals(BANALService.RESET_ACCUMULATORS_INTENT, stoppedBroadcast.action)
+        assertTrue(stoppedBroadcast.extras.containsKey(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION))
+        assertEquals(true, stoppedBroadcast.extras[BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION])
+
+        // (c1) idle stopTracking() (!TrackerService.isRunning()) -> directly broadcasts clear-sport reset
+        app.capturedBroadcasts.clear()
+        TrackerService.setInstanceForTesting(null)
+        stopTrackingMethod.invoke(app)
+        val idleStopBroadcast = app.capturedBroadcasts.single()
+        assertEquals(BANALService.RESET_ACCUMULATORS_INTENT, idleStopBroadcast.action)
+        assertTrue(idleStopBroadcast.extras.containsKey(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION))
+        assertEquals(true, idleStopBroadcast.extras[BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION])
+
+        // (c2) running stopTracking() (TrackerService.isRunning()) -> dispatches ACTION_STOP without premature reset
+        app.capturedBroadcasts.clear()
+        TrackerService.setInstanceForTesting(mockk(relaxed = true))
+        stopTrackingMethod.invoke(app)
+        assertEquals(TrackerService.ACTION_STOP, app.startedServiceIntent?.action)
+        assertTrue(app.capturedBroadcasts.isEmpty())
+        TrackerService.setInstanceForTesting(null)
+
+        // (d) Negative assertion: startTracking() sends bare RESET_ACCUMULATORS_INTENT WITHOUT clear-sport extra
+        app.capturedBroadcasts.clear()
+        TrainingApplication.setResumeFromCrash(false)
+        app.startTracking()
+        val startResetBroadcast = app.capturedBroadcasts.single()
+        assertEquals(BANALService.RESET_ACCUMULATORS_INTENT, startResetBroadcast.action)
+        assertFalse(startResetBroadcast.extras.containsKey(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION))
+        assertNull(startResetBroadcast.extras[BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION])
     }
 }
 

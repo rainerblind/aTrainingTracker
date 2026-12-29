@@ -46,6 +46,7 @@ class FitSportMappingTest {
         assertEquals(BSportType.RUN, FitSportMapper.mapFitSport(Sport.RUNNING, SubSport.GENERIC))
         assertEquals(BSportType.RUN, FitSportMapper.mapFitSport(Sport.RUNNING, SubSport.TRAIL))
         assertEquals(BSportType.RUN, FitSportMapper.mapFitSport(Sport.WALKING, SubSport.GENERIC))
+        assertEquals(BSportType.RUN, FitSportMapper.mapFitSport(Sport.HIKING, SubSport.GENERIC))
     }
 
     @Test

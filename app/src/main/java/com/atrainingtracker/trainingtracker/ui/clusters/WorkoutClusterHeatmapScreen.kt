@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditLocationAlt
@@ -31,12 +32,14 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
+import com.atrainingtracker.trainingtracker.ui.components.core.MinimumDragHandle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,9 +61,9 @@ import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
-import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.common.rememberSportTypesList
 import com.atrainingtracker.trainingtracker.ui.components.DropdownSelector
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.map.*
@@ -77,13 +80,25 @@ fun WorkoutClusterHeatmapScreen(
     viewModel: WorkoutClustersViewModel,
     onBack: () -> Unit,
     onHitCountClick: (WorkoutCluster) -> Unit,
-    onEditWorkout: ((Long) -> Unit)? = null
+    onEditWorkout: ((Long) -> Unit)? = null,
+    trackOnMapViewModel: TrackOnMapAftermathViewModel? = null
 ) {
     val context = LocalContext.current
     val linkedRoute by viewModel.linkedRoute.collectAsState()
     val peekedWorkoutDataWithTrack by viewModel.peekedWorkoutDataWithTrack.collectAsState()
+    val aftermathUIState = trackOnMapViewModel?.uiState?.collectAsState()?.value
+    val enabledTrackTypes = trackOnMapViewModel?.enabledTrackTypes?.collectAsState()?.value ?: setOf(TrackType.BEST)
+
+    val peekedWorkout = peekedWorkoutDataWithTrack?.workoutData
+    LaunchedEffect(peekedWorkout?.id, trackOnMapViewModel) {
+        if (peekedWorkout != null) {
+            trackOnMapViewModel?.loadAftermathData(peekedWorkout)
+        }
+    }
     val mapState by viewModel.mapState.collectAsState()
     val enabledMarkerTypes by viewModel.enabledMarkerTypes.collectAsState()
+    val isSplitPreviewActive by viewModel.isSplitPreviewActive.collectAsState()
+    val splitVariantPaths by viewModel.splitVariantPaths.collectAsState()
     
     val sportType = remember(cluster.probableSportId) { viewModel.getBSportType(cluster.probableSportId) }
 
@@ -106,7 +121,8 @@ fun WorkoutClusterHeatmapScreen(
 
     val startLabel = stringResource(R.string.start)
     val endLabel = stringResource(R.string.end)
-    val apexLabel = stringResource(R.string.max_line_distance)
+    val isPointToPoint = remember(cluster) { cluster.isPointToPoint }
+    val apexLabel = if (isPointToPoint) stringResource(R.string.route_apex) else stringResource(R.string.max_line_distance)
     val minAltLabel = stringResource(R.string.marker_min_altitude)
     val maxAltLabel = stringResource(R.string.marker_max_altitude)
 
@@ -257,8 +273,20 @@ fun WorkoutClusterHeatmapScreen(
     }
 
     var showEditDialog by remember { mutableStateOf(false) }
+    var showSplitSheet by remember { mutableStateOf(false) }
     var workoutToMove by remember { mutableStateOf<WorkoutData?>(null) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    if (showSplitSheet) {
+        WorkoutClusterSplitSheet(
+            cluster = cluster,
+            viewModel = viewModel,
+            onDismiss = {
+                showSplitSheet = false
+                viewModel.closeSplitPreview()
+            }
+        )
+    }
 
     if (showEditDialog) {
         EditWorkoutClusterIdentityDialog(
@@ -279,16 +307,14 @@ fun WorkoutClusterHeatmapScreen(
             title = { Text(stringResource(R.string.cluster_delete_title)) },
             text = { Text(stringResource(R.string.cluster_delete_message)) },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         viewModel.deleteCluster(cluster)
                         showDeleteConfirmation = false
                         onBack()
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
+                    text = stringResource(R.string.delete)
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmation = false }) {
@@ -310,7 +336,21 @@ fun WorkoutClusterHeatmapScreen(
             },
             onDismiss = { workoutToMove = null },
             sportNameResolver = { viewModel.getSportName(it) },
-            bSportTypeResolver = { viewModel.getBSportType(it) }
+            bSportTypeResolver = { viewModel.getBSportType(it) },
+            onCreateNew = if (workoutToMove!!.startLatLng != null && workoutToMove!!.endLatLng != null) {
+                {
+                    viewModel.createNewClusterFromWorkout(workoutToMove!!)
+                    workoutToMove = null
+                    viewModel.clearPeekSelection()
+                }
+            } else null,
+            onUnassign = if (workoutToMove!!.clusterId > 0) {
+                {
+                    viewModel.unassignWorkout(workoutToMove!!)
+                    workoutToMove = null
+                    viewModel.clearPeekSelection()
+                }
+            } else null
         )
     }
 
@@ -348,31 +388,59 @@ fun WorkoutClusterHeatmapScreen(
             sheetShadowElevation = BottomSheetDesign.SheetShadowElevation,
             sheetTonalElevation = BottomSheetDesign.SheetTonalElevation,
             sheetPeekHeight = if (peekedWorkoutDataWithTrack != null && !isEditingFingerprint) BottomSheetDesign.PeekHeightWorkout + navBarHeight else 0.dp,
-            sheetDragHandle = null,
+            sheetDragHandle = if (shouldShowWorkoutPeekDragHandle(peekedWorkoutDataWithTrack != null, isEditingFingerprint)) {
+                { MinimumDragHandle() }
+            } else null,
             sheetContent = {
                 if (peekedWorkoutDataWithTrack != null) {
                     Box(modifier = Modifier.fillMaxWidth().height(maxSheetHeight)) {
                         peekedWorkoutDataWithTrack?.workoutData?.let { workoutData ->
+                            val fallbackTracks = listOf(
+                                MapTrack(workoutData.id, TrackType.BEST, workoutData.bSportType, peekedWorkoutDataWithTrack!!.trackPoints)
+                            )
+                            val activeAftermathState = aftermathUIState?.takeIf { it.loadedWorkoutId == workoutData.id }
+                            val singleSources = activeAftermathState?.singleSourceNames ?: emptyMap()
+                            CompositionLocalProvider(LocalSingleSourceNames provides singleSources) {
                             TrackOnMapScreen(
                                 workoutData = workoutData,
-                                tracks = listOf(MapTrack(workoutData.id, TrackType.BEST, workoutData.bSportType, peekedWorkoutDataWithTrack!!.trackPoints)),
-                                markers = peekedWorkoutDataWithTrack!!.markers,
+                                tracks = activeAftermathState?.tracks?.ifEmpty { fallbackTracks } ?: fallbackTracks,
+                                availableTrackTypes = activeAftermathState?.availableTrackTypes ?: setOf(TrackType.BEST),
+                                segments = activeAftermathState?.segments ?: emptyList(),
+                                routes = activeAftermathState?.routes ?: emptyList(),
+                                markers = activeAftermathState?.markers?.ifEmpty { peekedWorkoutDataWithTrack!!.markers }
+                                    ?: peekedWorkoutDataWithTrack!!.markers,
+                                climbs = activeAftermathState?.climbs ?: emptyList(),
+                                knownLocations = activeAftermathState?.knownLocations ?: emptyList(),
+                                enabledTrackTypes = enabledTrackTypes,
+                                onToggleTrackType = { trackOnMapViewModel?.toggleTrackTypeEnabled(it) },
+                                showTechnicalTracks = true,
                                 modifier = Modifier.fillMaxSize(),
                                 useStatusBarsPadding = false,
-                                headerActions = {
-                                    IconButton(
-                                        onClick = { workoutToMove = workoutData },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.SwapHoriz,
-                                            contentDescription = stringResource(R.string.cluster_move_content_desc),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                onChangeCluster = { workoutToMove = workoutData },
+                                onEditWorkout = onEditWorkout,
+                                hrZoneDistribution = activeAftermathState?.hrZoneDistribution,
+                                powerZoneDistribution = activeAftermathState?.powerZoneDistribution,
+                                gradeZoneDistribution = activeAftermathState?.gradeZoneDistribution,
+                                workoutMmpSnapshot = activeAftermathState?.workoutMmpSnapshot,
+                                athleteWeightKg = activeAftermathState?.athleteWeightKg,
+                                onToggleExcludeFromPrs = trackOnMapViewModel?.let { vm -> vm::toggleExcludeFromPrs },
+                                onDismissSoftPowerAnomaly = trackOnMapViewModel?.let { vm ->
+                                    vm::dismissSoftPowerAnomaly
                                 },
-                                onEditWorkout = onEditWorkout
+                                hrZoneThresholds = activeAftermathState?.hrThresholds,
+                                powerZoneThresholds = activeAftermathState?.powerThresholds,
+                                recentSessions = activeAftermathState?.recentSessions ?: emptyList(),
+                                isSmoothedStream = activeAftermathState?.isSmoothedHrvStream ?: false,
+                                onUpdateFtp = trackOnMapViewModel?.let { vm -> { vm.updateFtp(it) } },
+                                onUpdatePowerThresholds = trackOnMapViewModel?.let { vm -> { ftp, lt1 -> vm.updateFtp(ftp, lt1PowerWatts = lt1) } },
+                                onUpdateHrZones = trackOnMapViewModel?.let { vm -> { t1, t2 -> vm.updateHrZones(t1, t2) } },
+                                telemetryPath = activeAftermathState?.telemetryPath ?: emptyList(),
+                                hrvTelemetryPath = activeAftermathState?.hrvTelemetryPath ?: emptyList(),
+                                hrvDurabilityResult = activeAftermathState?.hrvDurabilityResult,
+                                multiSensorOverlays = activeAftermathState?.multiSensorOverlays ?: emptyMap(),
+                                activityCarriageTimeline = activeAftermathState?.activityCarriageTimeline
                             )
+                            }
                         }
                     }
                 } else {
@@ -433,6 +501,10 @@ fun WorkoutClusterHeatmapScreen(
                         }
                     },
                     onRename = { showEditDialog = true },
+                    onSplit = {
+                        viewModel.openSplitPreview()
+                        showSplitSheet = true
+                    },
                     onEditFingerprint = {
                         isEditingFingerprint = true
                         selectedEditMarkerType = ClusterMarkerType.START
@@ -445,6 +517,13 @@ fun WorkoutClusterHeatmapScreen(
                     onDeleteRequest = { showDeleteConfirmation = true },
                     onHitCountClick = { onHitCountClick(cluster) },
                     hasChanges = hasChanges
+                )
+            },
+            analyticsContent = {
+                WorkoutClusterDetailDashboard(
+                    cluster = cluster,
+                    viewModel = viewModel,
+                    onHitCountClick = { onHitCountClick(cluster) }
                 )
             },
             overlay = {
@@ -464,7 +543,7 @@ fun WorkoutClusterHeatmapScreen(
                     val (label, iconRes, color) = when (selectedEditMarkerType) {
                         ClusterMarkerType.START -> Triple(stringResource(R.string.start), R.drawable.control_start, TTColor.StartPoint)
                         ClusterMarkerType.END -> Triple(stringResource(R.string.end), R.drawable.control_stop, TTColor.EndPoint)
-                        ClusterMarkerType.DISTANCE -> Triple(stringResource(R.string.max_line_distance), R.drawable.ic_distance, TTColor.ApexPoint)
+                        ClusterMarkerType.DISTANCE -> Triple(apexLabel, R.drawable.ic_distance, TTColor.ApexPoint)
                         ClusterMarkerType.ALTITUDE_MIN -> Triple(stringResource(R.string.marker_min_altitude), R.drawable.ic_altitude_min, TTColor.MinAltitude)
                         ClusterMarkerType.ALTITUDE_MAX -> Triple(stringResource(R.string.marker_max_altitude), R.drawable.ic_altitude_max, TTColor.MaxAltitude)
                         null -> Triple("", 0, Color.Unspecified)
@@ -540,7 +619,7 @@ fun WorkoutClusterHeatmapScreen(
                                             Spacer(Modifier.width(8.dp))
                                             Text(
                                                 text = when (type) {
-                                                    ClusterMarkerType.DISTANCE -> stringResource(R.string.marker_max_distance)
+                                                    ClusterMarkerType.DISTANCE -> if (isPointToPoint) stringResource(R.string.route_apex) else stringResource(R.string.marker_max_distance)
                                                     ClusterMarkerType.START -> stringResource(R.string.marker_start)
                                                     ClusterMarkerType.END -> stringResource(R.string.marker_end)
                                                     ClusterMarkerType.ALTITUDE_MIN -> stringResource(R.string.marker_min_altitude)
@@ -557,32 +636,38 @@ fun WorkoutClusterHeatmapScreen(
                 }
             },
             mapContent = {
-                heatmap(
-                    allPaths = mapState.heatmapPaths,
-                    opacity = heatmapOpacity,
-                    colorLut = ThermalColorLut.CLASSIC_BLUE,
-                    normalizeCorridors = false,
-                    useClassicStepIntensity = true
-                )
+                if (isSplitPreviewActive) {
+                    splitVariantPaths.forEach { variantPath ->
+                        path(variantPath, alpha = 0.85f)
+                    }
+                } else {
+                    heatmap(
+                        allPaths = mapState.heatmapPaths,
+                        opacity = heatmapOpacity,
+                        colorLut = ThermalColorLut.CLASSIC_BLUE,
+                        normalizeCorridors = false,
+                        useClassicStepIntensity = true
+                    )
 
-                // 1. Authoritative Route (If linked - SCRUM-216)
-                linkedRoute?.let { route ->
-                    path(route.toMapRoute().copy(isSelected = true), alpha = 1.0f)
-                }
+                    // 1. Authoritative Route (If linked - SCRUM-216)
+                    linkedRoute?.let { route ->
+                        path(route.toMapRoute().copy(isSelected = true), alpha = 1.0f)
+                    }
 
-                // 2. Member traces
-                // Only allow path clicks if not editing fingerprint
-                mapState.tracks.forEach { track ->
-                    path(track, alpha = 0.3f, onPathClick = { id ->
-                        if (!isEditingFingerprint) {
-                            viewModel.selectWorkoutForPeek(id)
-                        }
-                    })
-                }
-                
-                // 3. Show distribution of markers for all cluster members (SCRUM-199)
-                if (!isEditingFingerprint) {
-                    markers(filteredMemberMarkers)
+                    // 2. Member traces
+                    // Only allow path clicks if not editing fingerprint
+                    mapState.tracks.forEach { track ->
+                        path(track, alpha = 0.3f, onPathClick = { id ->
+                            if (!isEditingFingerprint) {
+                                viewModel.selectWorkoutForPeek(id)
+                            }
+                        })
+                    }
+                    
+                    // 3. Show distribution of markers for all cluster members (SCRUM-199)
+                    if (!isEditingFingerprint) {
+                        markers(filteredMemberMarkers)
+                    }
                 }
                 
                 // Primary cluster signature
@@ -594,7 +679,10 @@ fun WorkoutClusterHeatmapScreen(
     }
 
     BackHandler {
-        if (peekedWorkoutDataWithTrack != null) {
+        if (showSplitSheet) {
+            showSplitSheet = false
+            viewModel.closeSplitPreview()
+        } else if (peekedWorkoutDataWithTrack != null) {
             viewModel.clearPeekSelection()
         } else if (isEditingFingerprint) {
             isEditingFingerprint = false
@@ -619,6 +707,7 @@ fun WorkoutClusterSummaryHeader(
     onSelectMarkerType: (ClusterMarkerType) -> Unit = {},
     onBack: () -> Unit,
     onRename: () -> Unit,
+    onSplit: () -> Unit = {},
     onEditFingerprint: () -> Unit,
     onSaveFingerprint: () -> Unit,
     onDeleteRequest: () -> Unit,
@@ -628,6 +717,7 @@ fun WorkoutClusterSummaryHeader(
 ) {
     var showContextMenu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+    val apexLabel = if (cluster.isPointToPoint) stringResource(R.string.route_apex) else stringResource(R.string.max_line_distance)
 
     Surface(
         modifier = modifier
@@ -670,14 +760,13 @@ fun WorkoutClusterSummaryHeader(
                     )
 
                     // Spacer for actions area
-                    Spacer(modifier = Modifier.width(72.dp))
+                    Spacer(modifier = Modifier.width(if (isEditing) 48.dp else if (cluster.hitCount >= 2) 120.dp else 80.dp))
                 }
 
                 if (!isEditing) {
-                    WorkoutClusterDetailDashboard(
+                    WorkoutClusterMetadataRow(
                         cluster = cluster,
-                        viewModel = viewModel,
-                        onHitCountClick = onHitCountClick
+                        viewModel = viewModel
                     )
                 } else {
 
@@ -692,7 +781,7 @@ fun WorkoutClusterSummaryHeader(
                         val options = listOf(
                             Triple(ClusterMarkerType.START, stringResource(R.string.start), R.drawable.control_start to TTColor.StartPoint),
                             Triple(ClusterMarkerType.END, stringResource(R.string.end), R.drawable.control_stop to TTColor.EndPoint),
-                            Triple(ClusterMarkerType.DISTANCE, stringResource(R.string.max_line_distance), R.drawable.ic_distance to TTColor.ApexPoint),
+                            Triple(ClusterMarkerType.DISTANCE, apexLabel, R.drawable.ic_distance to TTColor.ApexPoint),
                             Triple(ClusterMarkerType.ALTITUDE_MIN, stringResource(R.string.marker_min_altitude), R.drawable.ic_altitude_min to TTColor.MinAltitude),
                             Triple(ClusterMarkerType.ALTITUDE_MAX, stringResource(R.string.marker_max_altitude), R.drawable.ic_altitude_max to TTColor.MaxAltitude)
                         )
@@ -752,6 +841,15 @@ fun WorkoutClusterSummaryHeader(
                         )
                     }
                 } else {
+                    if (cluster.hitCount >= 2) {
+                        IconButton(onClick = onSplit) {
+                            Icon(
+                                imageVector = Icons.Default.CallSplit,
+                                contentDescription = stringResource(R.string.cluster_split_action),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     IconButton(onClick = onEditFingerprint) {
                         Icon(
                             imageVector = Icons.Default.EditLocationAlt,
@@ -775,6 +873,16 @@ fun WorkoutClusterSummaryHeader(
                 onDismissRequest = { showContextMenu = false },
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
+                if (cluster.hitCount >= 2) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cluster_split_dialog_title)) },
+                        onClick = {
+                            showContextMenu = false
+                            onSplit()
+                        },
+                        leadingIcon = { Icon(Icons.Default.CallSplit, contentDescription = null) }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.delete)) },
                     onClick = { showContextMenu = false; onDeleteRequest() },
@@ -786,7 +894,53 @@ fun WorkoutClusterSummaryHeader(
 }
 
 /**
- * 3-Tier Performance, Cumulative Volume, and Recency Dashboard for Workout Cluster Details (REQ-SET-068).
+ * Compact base metadata row for Workout Cluster (REQ-SET-068).
+ * Renders reference distance, sport name, and linked equipment in a single row.
+ */
+@Composable
+fun WorkoutClusterMetadataRow(
+    cluster: WorkoutCluster,
+    viewModel: WorkoutClustersViewModel,
+    modifier: Modifier = Modifier
+) {
+    val distanceFormatter = remember { DistanceFormatter() }
+    val sportName = remember(cluster.probableSportId) { viewModel.getSportName(cluster.probableSportId) }
+    val linkedEquipment = remember(cluster.probableSportId) { viewModel.getLinkedEquipment(cluster.probableSportId) }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        MetricItem(
+            iconRes = R.drawable.ic_distance,
+            value = distanceFormatter.format_with_units(cluster.refDistance),
+            isPrimary = false,
+            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
+        )
+
+        Text(
+            text = sportName,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (linkedEquipment.isNotEmpty()) {
+            Text(
+                text = "•  ${linkedEquipment.joinToString(", ")}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Split-pane analytics dashboard with bottom detail tabs for Workout Cluster (REQ-SET-068 / REQ-SET-078).
+ * Hosts Tier 1-3 performance and cumulative statistics on Tab 1, and the historical effort progression trend chart on Tab 2.
  */
 @Composable
 fun WorkoutClusterDetailDashboard(
@@ -802,127 +956,242 @@ fun WorkoutClusterDetailDashboard(
     val speedFormatter = remember { SpeedFormatter() }
     val paceFormatter = remember { PaceFormatter() }
 
-    val sportName = remember(cluster.probableSportId) { viewModel.getSportName(cluster.probableSportId) }
     val bSportType = remember(cluster.probableSportId) { viewModel.getBSportType(cluster.probableSportId) }
-    val linkedEquipment = remember(cluster.probableSportId) { viewModel.getLinkedEquipment(cluster.probableSportId) }
 
     val statsMap by viewModel.clusterStats.collectAsState()
     val stats = statsMap[cluster.id] ?: WorkoutClusterStats.EMPTY
     val clusterWorkouts by viewModel.clusterWorkouts.collectAsState()
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Base metadata row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            MetricItem(
-                iconRes = R.drawable.ic_distance,
-                value = distanceFormatter.format_with_units(cluster.refDistance),
-                isPrimary = false,
-                valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
-            )
+    val validTrendWorkoutsCount = remember(clusterWorkouts) {
+        clusterWorkouts.count { it.activeTimeSec > 0 && it.avgSpeedMps > 0.0 }
+    }
 
-            Text(
-                text = sportName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
-            if (linkedEquipment.isNotEmpty()) {
-                Text(
-                    text = "•  ${linkedEquipment.joinToString(", ")}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // --- BOTTOM DETAIL TABS (Mode Switcher) ---
+        if (validTrendWorkoutsCount >= 2) {
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SegmentedButton(
+                    selected = selectedTabIndex == 0,
+                    onClick = { selectedTabIndex = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                ) {
+                    Text(
+                        text = stringResource(R.string.cluster_tab_statistics),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                SegmentedButton(
+                    selected = selectedTabIndex == 1,
+                    onClick = { selectedTabIndex = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                ) {
+                    Text(
+                        text = stringResource(R.string.cluster_trend_title),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
         }
 
-        // --- TIER 1: Performance Card (Best Time, Average Time, Pace/Speed) ---
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        if (selectedTabIndex == 0 || validTrendWorkoutsCount < 2) {
+            // --- TAB 1: DETAILS / STATISTIK ---
+            // --- TIER 1: Performance Card (Best Time, Average Time, Pace/Speed) ---
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Best Time (PR)
-                Column(horizontalAlignment = Alignment.Start) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.EmojiEvents,
-                            contentDescription = null,
-                            tint = TTColor.Gold,
-                            modifier = Modifier.size(14.dp)
-                        )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Best Time (PR)
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.EmojiEvents,
+                                contentDescription = null,
+                                tint = TTColor.Gold,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.cluster_stats_best_time),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.cluster_stats_best_time),
+                            text = stats.bestDurationSec?.let { timeFormatter.format(it) } ?: "--:--:--",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Average Time
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Ø " + stringResource(R.string.cluster_stats_avg_time),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Text(
+                            text = if (stats.avgDurationSec > 0) timeFormatter.format(stats.avgDurationSec) else "--:--:--",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                    Text(
-                        text = stats.bestDurationSec?.let { timeFormatter.format(it) } ?: "--:--:--",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
 
-                // Average Time
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Ø " + stringResource(R.string.cluster_stats_avg_time),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (stats.avgDurationSec > 0) timeFormatter.format(stats.avgDurationSec) else "--:--:--",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                // Sport-Adaptive Velocity (Pace vs Speed)
-                val isRun = bSportType == BSportType.RUN
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "Ø " + stringResource(if (isRun) R.string.cluster_stats_avg_pace else R.string.cluster_stats_avg_speed),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val velocityStr = if (stats.avgSpeedMps > 0.0) {
-                        if (isRun) paceFormatter.format_with_units(1.0 / stats.avgSpeedMps)
-                        else speedFormatter.format_with_units(stats.avgSpeedMps)
-                    } else "--"
-                    Text(
-                        text = velocityStr,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    // Sport-Adaptive Velocity (Pace vs Speed)
+                    val isRun = bSportType == BSportType.RUN
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "Ø " + stringResource(if (isRun) R.string.cluster_stats_avg_pace else R.string.cluster_stats_avg_speed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val velocityStr = if (stats.avgSpeedMps > 0.0) {
+                            if (isRun) paceFormatter.format_with_units(1.0 / stats.avgSpeedMps)
+                            else speedFormatter.format_with_units(stats.avgSpeedMps)
+                        } else "--"
+                        Text(
+                            text = velocityStr,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
-        }
 
-        // --- TIER 1.5: Historical Effort Progression Trend Chart (REQ-SET-078) ---
-        val validTrendWorkoutsCount = remember(clusterWorkouts) {
-            clusterWorkouts.count { it.activeTimeSec > 0 && it.avgSpeedMps > 0.0 }
-        }
-        if (validTrendWorkoutsCount >= 2) {
+            // --- TIER 2: Cumulative Volume Card (Distance, Ascent, Active Time) ---
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Total Distance
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text(
+                            text = "Σ " + stringResource(R.string.cluster_stats_total_distance),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = distanceFormatter.format_with_units(stats.totalDistanceMeters),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Total Ascent
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Σ " + stringResource(R.string.cluster_stats_total_elevation),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = altitudeFormatter.format_with_units(stats.totalAscentMeters),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Total Moving Time
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "Σ " + stringResource(R.string.cluster_stats_total_time),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = timeFormatter.format_with_units(stats.totalActiveTimeSec),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // --- TIER 3: Activity & Recency Card (Recordings Count Button, Last Activity) ---
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onHitCountClick,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint),
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        elevation = null
+                    ) {
+                        Text(
+                            text = pluralStringResource(R.plurals.cluster_recordings, cluster.hitCount, cluster.hitCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    val lastActivityStr = remember(stats.lastHitTimestampS) {
+                        WorkoutClusterStats.formatRelativeRecency(context, stats.lastHitTimestampS)
+                    }
+                    if (lastActivityStr.isNotEmpty()) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = stringResource(R.string.cluster_stats_last_activity),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = lastActivityStr,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // --- TAB 2: LEISTUNGSVERLAUF (EFFORT PROGRESSION) ---
             WorkoutClusterTrendChartCard(
                 workouts = clusterWorkouts,
                 sportType = bSportType,
@@ -930,122 +1199,6 @@ fun WorkoutClusterDetailDashboard(
                     viewModel.selectWorkoutForPeek(workoutId)
                 }
             )
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                modifier = Modifier.padding(vertical = 2.dp)
-            )
-        }
-
-        // --- TIER 2: Cumulative Volume Card (Distance, Ascent, Active Time) ---
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Total Distance
-                Column(horizontalAlignment = Alignment.Start) {
-                    Text(
-                        text = "Σ " + stringResource(R.string.cluster_stats_total_distance),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = distanceFormatter.format_with_units(stats.totalDistanceMeters),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                // Total Ascent
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Σ " + stringResource(R.string.cluster_stats_total_elevation),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = altitudeFormatter.format_with_units(stats.totalAscentMeters),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                // Total Moving Time
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "Σ " + stringResource(R.string.cluster_stats_total_time),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = timeFormatter.format_with_units(stats.totalActiveTimeSec),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-
-
-        // --- TIER 3: Activity & Recency Card (Recordings Count Button, Last Activity) ---
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onHitCountClick,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint),
-                        contentColor = MaterialTheme.colorScheme.primary
-                    ),
-                    elevation = null
-                ) {
-                    Text(
-                        text = pluralStringResource(R.plurals.cluster_recordings, cluster.hitCount, cluster.hitCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                val lastActivityStr = remember(stats.lastHitTimestampS) {
-                    WorkoutClusterStats.formatRelativeRecency(context, stats.lastHitTimestampS)
-                }
-                if (lastActivityStr.isNotEmpty()) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = stringResource(R.string.cluster_stats_last_activity),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = lastActivityStr,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -1061,9 +1214,8 @@ fun EditWorkoutClusterIdentityDialog(
     var name by remember { mutableStateOf(cluster.name) }
     var hasCounter by remember { mutableStateOf(cluster.hasCounter) }
     
-    val context = LocalContext.current
-    val sportTypesList = remember { SportTypesRepository.getInstance(context.applicationContext as android.app.Application).sportTypesList }
-    val sportNames = remember { sportTypesList.map { it.name } }
+    val sportTypesList = rememberSportTypesList()
+    val sportNames = remember(sportTypesList) { sportTypesList.map { it.name } }
     
     var selectedSportName by remember { 
         mutableStateOf(sportTypesList.find { it.id == cluster.probableSportId }?.name ?: sportNames.firstOrNull() ?: "") 
@@ -1075,9 +1227,13 @@ fun EditWorkoutClusterIdentityDialog(
         icon = Icons.Default.Place,
         actions = {
             AppDialogActions.SaveCancel(
-                onSave = { 
-                    val sportId = sportTypesList.find { it.name == selectedSportName }?.id ?: cluster.probableSportId
-                    onConfirm(name, sportId, hasCounter) 
+                onSave = {
+                    val trimmedName = name.trim()
+                    if (trimmedName.isNotEmpty()) {
+                        val sportId = sportTypesList
+                            .find { it.name == selectedSportName }?.id ?: cluster.probableSportId
+                        onConfirm(trimmedName, sportId, hasCounter)
+                    }
                 },
                 onCancel = onDismiss,
                 saveText = stringResource(R.string.save),
@@ -1137,3 +1293,13 @@ fun EditWorkoutClusterIdentityDialog(
         }
     }
 }
+
+/**
+ * Resolves whether the visual drag handle should be rendered for the workout peek bottom sheet (REQ-UI-221, ATT-5564).
+ * Returns true if a workout is actively peeked and the screen is not in fingerprint editing mode.
+ */
+internal fun shouldShowWorkoutPeekDragHandle(
+    hasPeekedWorkout: Boolean,
+    isEditingFingerprint: Boolean
+): Boolean = hasPeekedWorkout && !isEditingFingerprint
+

@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "84ce6b4f045c74b56d7bdd1bf33a791a3fb966df",
+  "files": {
+    "evidence_summary.json": "d80ca5eab7ee34b518d5caad2db561cf82d144b65b1f473d10e00a3852539764",
+    "legacy_junit_summary.json": "177d4007ac1ef9e7e61a785f20ee415bda2be9e704f1abdfe7a0df5f86d271a7",
+    "screenshots/ATT-9030_1_embedded_scrubbed.png": "ba5a258afa86540bf5883552d91ebc37e7a238571a5429bf259aac0a12530397",
+    "screenshots/ATT-9030_2_fullscreen_expanded_elevation.png": "feb37a37284d531ff1bcf50cc5da20bfe51ef122d068882fbfb8baf064c909f9",
+    "screenshots/ATT-9030_3_fullscreen_power_scrubbed.png": "6d58e86cf66eaab4f451ea28fba9665f162a2e858cda94a7145670ea7e3b5407",
+    "screenshots/ATT-9030_4_fullscreen_collapsed.png": "a5f58eaa887acd9b860c104f15b7e2f5d1c6df9e4f40420f58ad096bd40884b3",
+    "screenshots/ATT-9030_5_fullscreen_dark_scrubber.png": "937b2247b363be6422925fae60f75dac7603e0853e97b73dfc46c88e6c15093e",
+    "screenshots/ATT-9030_6_return_synced_details.png": "c47835b0c2726bfc25f547af4614d059e920ecd19e5e07ba9f63645cec161962"
+  },
+  "run_started_utc": "2026-11-24T05:57:22.653763+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9030"
+}

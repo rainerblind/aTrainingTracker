@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "0d1a41167e3aaf6a14e5d672f649986ff0303c91",
+  "files": {
+    "evidence_summary.json": "0302e597eb9afdd716c105b79bf9f3af845581c7cb647ba153ddbdee23f255e8",
+    "junit_summary.json": "9c0cad96f26a3a22de88e4148cab48f86a4bcac59bd17e6d65722305308bf1ab",
+    "screenshots/01_robolectric_de_done_and_hrv_tab_light_dark.png": "0f1c1ba6424590a86784a43c0144e3de242321d32d00742aeb7942481bbec419",
+    "screenshots/02_emulator_athlete_profile_hrv_tab.png": "6d74a1beea484538d15b03aed10387628f4e399cc354b344b5ea6c9ce89a48f2",
+    "screenshots/03_emulator_morning_hrv_screen.png": "9131267758d10794e511178594353a403897b4e645859e838f0cc5541fad5558"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-11T02:45:28.506638+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10430"
+}

@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.routes
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -146,15 +147,22 @@ fun EditRouteScreen(
 
             // Sport Type Selection
             Text(stringResource(R.string.route_sport_type), style = MaterialTheme.typography.titleSmall)
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN).forEach { bSportType ->
                     FilterChip(
                         selected = selectedSport == bSportType,
                         onClick = { selectedSport = bSportType },
-                        label = { Text(stringResource(bSportType.stringResId)) },
+                        label = {
+                            Text(
+                                text = stringResource(bSportType.stringResId),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(id = bSportType.iconResId),

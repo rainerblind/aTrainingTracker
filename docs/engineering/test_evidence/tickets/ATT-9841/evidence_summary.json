@@ -1,0 +1,115 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "71 Android unit tests passed (8 JUnit XML, 1 batch(es), 7 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 71,
+    "reused_xml_count": 7
+  },
+  "checks": [
+    {
+      "details": "Android: 71 Android unit tests passed (8 JUnit XML, 1 batch(es), 7 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (7 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18947 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "83adb4cc2782ae54ab50761b648f4a62874458bd",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyBadgeCatalog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyBadgeQueries.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyCalculator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyModels.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyTrophyGallery.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyCalculatorTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyComponentsTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyRepositoryTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyScreenUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyTrophyGalleryUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 8,
+    "suites": 8,
+    "tests": 71,
+    "time_seconds": 66.007
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-02T07:19:38.602981+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_trophy_gallery_en_light_360dp.png",
+    "screenshots/02_trophy_gallery_en_dark_360dp.png",
+    "screenshots/03_trophy_gallery_en_amoled_imperial_360dp.png",
+    "screenshots/04_trophy_gallery_de_130pct_light_360dp.png",
+    "screenshots/04b_trophy_gallery_de_130pct_scrolled_light_360dp.png",
+    "screenshots/05_trophy_gallery_pl_130pct_dark_360dp.png",
+    "screenshots/05b_trophy_gallery_pl_130pct_scrolled_dark_360dp.png",
+    "screenshots/06_trophy_gallery_locked_detail_en_light_360dp.png",
+    "screenshots/07_trophy_gallery_nl_130pct_light_360dp.png",
+    "screenshots/07b_trophy_gallery_nl_130pct_scrolled_light_360dp.png",
+    "screenshots/08_emulator_live_trophy_gallery.png",
+    "screenshots/09_emulator_live_locked_detail.png"
+  ],
+  "ticket_key": "ATT-9841",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

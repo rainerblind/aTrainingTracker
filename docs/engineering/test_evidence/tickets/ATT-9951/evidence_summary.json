@@ -1,0 +1,110 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 10,
+    "batches_total": 10,
+    "details": "3135 Android unit tests passed (448 JUnit XML, 10 batch(es), 44 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 3135,
+    "reused_xml_count": 44
+  },
+  "checks": [
+    {
+      "details": "Android: 3135 Android unit tests passed (448 JUnit XML, 10 batch(es), 44 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 16 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (18 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18909 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "a86c18ef17a416ba4f4fe91e5af87f4356e52e1d",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 16 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDeviceViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/EquipmentRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/ItpmsSessionCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/WheelCircumferenceHistoryChart.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/Color.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDeviceWheelCircumferenceTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/TrainingApplicationTrackingTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepositoryItpmsWiringTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/PostWorkoutFinalizerItpmsTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsCircumferenceRefreshUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModelLifecycleTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/WheelCircumferenceHistoryChartUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/theme/ThemeColorCentralizationAuditTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 448,
+    "suites": 448,
+    "tests": 3135,
+    "time_seconds": 2890.233
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-02T01:43:42.558134+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-9951_chart_light_dark_amoled.png",
+    "screenshots/ATT-9951_chart_de_360dp.png",
+    "screenshots/ATT-9951_emulator_edit_bike_chart.png"
+  ],
+  "ticket_key": "ATT-9951",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

@@ -45,23 +45,28 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
  * First-time non-blocking onboarding coachmark banner displayed on the cockpit telemetry tabs
  * (`Page >= 1`) during an active workout to guide the athlete on swiping right or tapping the
- * leftmost tab (`Control` / `Steuerung`) to pause or stop recording (REQ-UI-367 / ATT-3387).
+ * leftmost tab (`Control` / `Steuerung`) to pause or stop recording (REQ-UI-367 / ATT-3387,
+ * refined by REQ-UI-2812 / ATT-10683).
  *
  * Architectural & UI Invariants:
  * - Overlaid inside the constant-weight `HorizontalPager` container `Box` at `Alignment.TopCenter`
  *   so appearing or disappearing never causes the underlying `HorizontalPager` to jump or resize.
- * - Bounded at `heightIn(max = 120.dp)` with `maxLines = 2` and `TextOverflow.Ellipsis` on the
- *   weighted text column (`Modifier.weight(1f)`) to preserve top telemetry visibility on small
- *   4-inch portrait screens and prevent overlapping the trailing action buttons.
+ * - Uses a compact two-row Material 3 banner layout (Row 1: directional icon + full-width wrapping
+ *   hint text + `48.dp` dismiss icon; Row 2: end-aligned `48.dp` control-tab action button) bounded
+ *   at `heightIn(max = 160.dp)` so long localized copy across all 9 locales and up to `130%` font
+ *   scale renders cleanly without mid-word ellipsization (`"...auf den e..."`).
  * - Both the quick-navigate `TextButton` and dismiss `IconButton` enforce `48.dp` minimum touch
  *   targets (`defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)`).
  * - Uses `tonalElevation = 0.dp` for AMOLED and high-contrast outdoor legibility.
@@ -80,8 +85,9 @@ fun StopTrackingCoachmarkBanner(
         modifier = modifier
             .fillMaxWidth()
             .wrapContentHeight()
-            .heightIn(max = 120.dp)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .heightIn(max = 160.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("stop_tracking_coachmark_banner"),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -89,58 +95,90 @@ fun StopTrackingCoachmarkBanner(
         shadowElevation = 4.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 0.dp)
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(
-                modifier = Modifier.weight(1f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.coachmark_stop_tracking_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 4.dp)
+                        .testTag("stop_tracking_coachmark_hint_text")
                 )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("stop_tracking_coachmark_dismiss_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.coachmark_stop_tracking_dismiss),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(4.dp))
-            TextButton(
-                onClick = onShowControlTab,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.coachmark_stop_tracking_show_tab),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.coachmark_stop_tracking_dismiss),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(18.dp)
-                )
+                TextButton(
+                    onClick = onShowControlTab,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("stop_tracking_coachmark_show_tab_button"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Text(
+                        text = stringResource(R.string.coachmark_stop_tracking_show_tab),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("stop_tracking_coachmark_show_tab_text")
+                    )
+                }
             }
         }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun StopTrackingCoachmarkBannerLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        StopTrackingCoachmarkBanner(onShowControlTab = {}, onDismiss = {})
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun StopTrackingCoachmarkBannerAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        StopTrackingCoachmarkBanner(onShowControlTab = {}, onDismiss = {})
     }
 }

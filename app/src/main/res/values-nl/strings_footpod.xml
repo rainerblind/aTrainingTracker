@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="footpod_auto_calibrate_title">Auto-kalibratie</string>
+    <string name="footpod_auto_calibrate_summary">Kalibratiefactor automatisch verfijnen met buiten-GNSS en nabewerking.</string>
+    <string name="footpod_reset_factor_action">Reset 1,000</string>
+    <string name="footpod_scope_shoe_format">Actieve schoenfactor: %1$s</string>
+    <string name="footpod_scope_sensor_fallback">Sensor-standaardfactor (geen hardloopschoen gekoppeld)</string>
+    <string name="footpod_scope_multi_shoe_fallback">Sensor-standaardfactor (meerdere hardloopschoenen gekoppeld)</string>
+    <string name="footpod_history_title">Footpod-kalibratiegeschiedenis</string>
+    <string name="footpod_history_empty">Nog geen kalibratiegeschiedenis. Voltooi een buitenloop met GNSS voor automatische kalibratie.</string>
+    <string name="footpod_current_factor_format">Huidig: %1$s (%2$s)</string>
+    <string name="footpod_baseline_reference_label">Basis 1,000</string>
+    <string name="footpod_source_online_gnss">Online GNSS</string>
+    <string name="footpod_source_post_workout_erts">Nabewerking</string>
+    <string name="footpod_source_manual_override">Handmatig</string>
+    <string name="footpod_source_manual_reset">Hersteld</string>
+</resources>

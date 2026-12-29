@@ -22,12 +22,15 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteSchemaUtils;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.provider.BaseColumns;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.annotation.WorkerThread;
 
 import com.atrainingtracker.R;
@@ -50,21 +53,48 @@ import com.atrainingtracker.util.EnumUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 
 
-public class TrackingViewsDatabaseManager {
+public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingViewsDatabaseManager.TrackingViewsDbHelper> {
     private static final String TAG = "TrackingViewsDatabaseManager";
     private static final boolean DEBUG = TrainingApplication.getDebug(false);
 
     // singleton pattern
     private static volatile TrackingViewsDatabaseManager cInstance;
-    private final TrackingViewsDbHelper cDbHelper;
-    private SQLiteDatabase mDatabase = null;
+
+    private static final class RowsSchemaCapabilities {
+        final SQLiteDatabase db;
+        final int dbVersion;
+        final boolean hasShowColumns;
+        final boolean hasColWeightColumn;
+        final boolean hasGraphColumns;
+        final boolean hasGraphColorColumn;
+
+        RowsSchemaCapabilities(
+                SQLiteDatabase db,
+                int dbVersion,
+                boolean hasShowColumns,
+                boolean hasColWeightColumn,
+                boolean hasGraphColumns,
+                boolean hasGraphColorColumn
+        ) {
+            this.db = db;
+            this.dbVersion = dbVersion;
+            this.hasShowColumns = hasShowColumns;
+            this.hasColWeightColumn = hasColWeightColumn;
+            this.hasGraphColumns = hasGraphColumns;
+            this.hasGraphColorColumn = hasGraphColorColumn;
+        }
+    }
+
+    private volatile RowsSchemaCapabilities mCachedRowsSchema;
 
     private TrackingViewsDatabaseManager(@NonNull Context context) {
-        this.cDbHelper = new TrackingViewsDbHelper(context.getApplicationContext());
+        super(new TrackingViewsDbHelper(context.getApplicationContext()));
     }
 
     @NonNull
@@ -79,26 +109,65 @@ public class TrackingViewsDatabaseManager {
         return cInstance;
     }
 
-    /**
-     * Returns a writable database instance and ensures it remains open.
-     * Re-opens if closed (e.g., by a backup process) to prevent IllegalStateException (ATT-289).
-     */
-    public SQLiteDatabase getDatabase() {
-        if (mDatabase != null && mDatabase.isOpen()) {
-            return mDatabase;
+    @VisibleForTesting
+    public static void resetForTesting() {
+        TrackingViewsDatabaseManager prev;
+        synchronized (TrackingViewsDatabaseManager.class) {
+            prev = cInstance;
+            cInstance = null;
         }
-        synchronized (this) {
-            if (mDatabase != null && mDatabase.isOpen()) {
-                return mDatabase;
-            }
-            // If the database is closed, ensure the helper clears its reference
-            if (mDatabase != null) {
-                cDbHelper.close();
-            }
-            mDatabase = cDbHelper.getWritableDatabase();
-            return mDatabase;
+        if (prev != null) {
+            prev.mCachedRowsSchema = null;
+            prev.closeDatabase();
         }
     }
+
+    @Override
+    public synchronized void closeDatabase() {
+        mCachedRowsSchema = null;
+        super.closeDatabase();
+    }
+
+    @Override
+    public synchronized void setDatabaseForTesting(@Nullable SQLiteDatabase database) {
+        mCachedRowsSchema = null;
+        super.setDatabaseForTesting(database);
+    }
+
+    private static int safeGetVersion(@NonNull SQLiteDatabase db) {
+        try {
+            return db.getVersion();
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    private RowsSchemaCapabilities getRowsSchemaCapabilities(@NonNull SQLiteDatabase db) {
+        int version = safeGetVersion(db);
+        RowsSchemaCapabilities cached = mCachedRowsSchema;
+        if (cached != null && cached.db == db && cached.dbVersion == version) {
+            return cached;
+        }
+        java.util.Set<String> cols = SqliteSchemaUtils.getTableColumnNames(db, TrackingViewsDbHelper.ROWS_TABLE);
+        RowsSchemaCapabilities fresh = new RowsSchemaCapabilities(
+                db,
+                version,
+                cols.contains(TrackingViewsDbHelper.SHOW_VALUE),
+                cols.contains(TrackingViewsDbHelper.COL_WEIGHT),
+                cols.contains(TrackingViewsDbHelper.SHOW_GRAPH),
+                cols.contains(TrackingViewsDbHelper.GRAPH_COLOR)
+        );
+        boolean allCapabilitiesPresent = fresh.hasShowColumns
+                && fresh.hasColWeightColumn
+                && fresh.hasGraphColumns
+                && fresh.hasGraphColorColumn;
+        if (!cols.isEmpty() && (version > 0 || allCapabilitiesPresent)) {
+            mCachedRowsSchema = fresh;
+        }
+        return fresh;
+    }
+
+
 
 
 
@@ -172,6 +241,64 @@ public class TrackingViewsDatabaseManager {
             boolean showBar,
             float colWeight
     ) {
+        updateSensorView(
+                sensorFieldId,
+                sensorType,
+                viewSize,
+                sourceDeviceId,
+                filterType,
+                filterConstant,
+                showValue,
+                showBar,
+                colWeight,
+                false,
+                300
+        );
+    }
+
+    public void updateSensorView(
+            long sensorFieldId,
+            SensorType sensorType,
+            ViewSize viewSize,
+            @Nullable Long sourceDeviceId,
+            FilterType filterType,
+            double filterConstant,
+            boolean showValue,
+            boolean showBar,
+            float colWeight,
+            boolean showGraph,
+            int graphHorizonSeconds
+    ) {
+        updateSensorView(
+                sensorFieldId,
+                sensorType,
+                viewSize,
+                sourceDeviceId,
+                filterType,
+                filterConstant,
+                showValue,
+                showBar,
+                colWeight,
+                showGraph,
+                graphHorizonSeconds,
+                TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR
+        );
+    }
+
+    public void updateSensorView(
+            long sensorFieldId,
+            SensorType sensorType,
+            ViewSize viewSize,
+            @Nullable Long sourceDeviceId,
+            FilterType filterType,
+            double filterConstant,
+            boolean showValue,
+            boolean showBar,
+            float colWeight,
+            boolean showGraph,
+            int graphHorizonSeconds,
+            @Nullable String graphColor
+    ) {
         ContentValues values = new ContentValues();
         values.put(TrackingViewsDbHelper.SENSOR_TYPE, sensorType.name());
         values.put(TrackingViewsDbHelper.VIEW_SIZE, viewSize.name());
@@ -182,15 +309,24 @@ public class TrackingViewsDatabaseManager {
         }
         values.put(TrackingViewsDbHelper.FILTER_TYPE, filterType.name());
         values.put(TrackingViewsDbHelper.FILTER_CONSTANT, filterConstant);
-        if (hasShowColumns(getDatabase())) {
+        SQLiteDatabase db = getDatabase();
+        RowsSchemaCapabilities caps = getRowsSchemaCapabilities(db);
+        if (caps.hasShowColumns) {
             values.put(TrackingViewsDbHelper.SHOW_VALUE, showValue ? 1 : 0);
             values.put(TrackingViewsDbHelper.SHOW_BAR, showBar ? 1 : 0);
         }
-        if (hasColWeightColumn(getDatabase())) {
+        if (caps.hasColWeightColumn) {
             values.put(TrackingViewsDbHelper.COL_WEIGHT, colWeight > 0f ? colWeight : 1.0f);
         }
+        if (caps.hasGraphColumns) {
+            values.put(TrackingViewsDbHelper.SHOW_GRAPH, showGraph ? 1 : 0);
+            values.put(TrackingViewsDbHelper.GRAPH_HORIZON_S, graphHorizonSeconds);
+        }
+        if (caps.hasGraphColorColumn) {
+            values.put(TrackingViewsDbHelper.GRAPH_COLOR, graphColor != null ? graphColor : TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR);
+        }
 
-        getDatabase().update(TrackingViewsDbHelper.ROWS_TABLE,
+        db.update(TrackingViewsDbHelper.ROWS_TABLE,
                 values,
                 TrackingViewsDbHelper.ROW_ID + "=?",
                 new String[]{sensorFieldId + ""});
@@ -224,34 +360,6 @@ public class TrackingViewsDatabaseManager {
         } finally {
             db.endTransaction();
         }
-    }
-
-    private boolean hasShowColumns(SQLiteDatabase db) {
-        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + TrackingViewsDbHelper.ROWS_TABLE + ")", null)) {
-            if (cursor != null) {
-                int nameIdx = cursor.getColumnIndex("name");
-                while (cursor.moveToNext()) {
-                    if (TrackingViewsDbHelper.SHOW_VALUE.equalsIgnoreCase(cursor.getString(nameIdx))) {
-                        return true;
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-        return false;
-    }
-
-    private boolean hasColWeightColumn(SQLiteDatabase db) {
-        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + TrackingViewsDbHelper.ROWS_TABLE + ")", null)) {
-            if (cursor != null) {
-                int nameIdx = cursor.getColumnIndex("name");
-                while (cursor.moveToNext()) {
-                    if (TrackingViewsDbHelper.COL_WEIGHT.equalsIgnoreCase(cursor.getString(nameIdx))) {
-                        return true;
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-        return false;
     }
 
     public void insertSensorFieldAt(
@@ -315,6 +423,70 @@ public class TrackingViewsDatabaseManager {
             boolean showValue,
             boolean showBar,
             float colWeight) {
+        insertSensorFieldAt(
+                tabViewId,
+                rowNr,
+                colNr,
+                sensorType,
+                viewSize,
+                sourceDeviceId,
+                filterType,
+                filterConstant,
+                showValue,
+                showBar,
+                colWeight,
+                false,
+                300
+        );
+    }
+
+    public void insertSensorFieldAt(
+            long tabViewId,
+            int rowNr,
+            int colNr,                        // -1 means new row
+            SensorType sensorType,
+            ViewSize viewSize,
+            @Nullable Long sourceDeviceId,    // null means none = best
+            FilterType filterType,
+            double filterConstant,
+            boolean showValue,
+            boolean showBar,
+            float colWeight,
+            boolean showGraph,
+            int graphHorizonSeconds) {
+        insertSensorFieldAt(
+                tabViewId,
+                rowNr,
+                colNr,
+                sensorType,
+                viewSize,
+                sourceDeviceId,
+                filterType,
+                filterConstant,
+                showValue,
+                showBar,
+                colWeight,
+                showGraph,
+                graphHorizonSeconds,
+                TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR
+        );
+    }
+
+    public void insertSensorFieldAt(
+            long tabViewId,
+            int rowNr,
+            int colNr,                        // -1 means new row
+            SensorType sensorType,
+            ViewSize viewSize,
+            @Nullable Long sourceDeviceId,    // null means none = best
+            FilterType filterType,
+            double filterConstant,
+            boolean showValue,
+            boolean showBar,
+            float colWeight,
+            boolean showGraph,
+            int graphHorizonSeconds,
+            @Nullable String graphColor) {
 
         if (tabViewId <= 0 || rowNr < 1) {
             Log.w(TAG, "Invalid parameters for insertSensorFieldAt: tabViewId=" + tabViewId + ", rowNr=" + rowNr);
@@ -362,12 +534,20 @@ public class TrackingViewsDatabaseManager {
             }
             values.put(TrackingViewsDbHelper.FILTER_TYPE, filterType.name());
             values.put(TrackingViewsDbHelper.FILTER_CONSTANT, filterConstant);
-            if (hasShowColumns(db)) {
+            RowsSchemaCapabilities caps = getRowsSchemaCapabilities(db);
+            if (caps.hasShowColumns) {
                 values.put(TrackingViewsDbHelper.SHOW_VALUE, showValue ? 1 : 0);
                 values.put(TrackingViewsDbHelper.SHOW_BAR, showBar ? 1 : 0);
             }
-            if (hasColWeightColumn(db)) {
+            if (caps.hasColWeightColumn) {
                 values.put(TrackingViewsDbHelper.COL_WEIGHT, colWeight > 0f ? colWeight : 1.0f);
+            }
+            if (caps.hasGraphColumns) {
+                values.put(TrackingViewsDbHelper.SHOW_GRAPH, showGraph ? 1 : 0);
+                values.put(TrackingViewsDbHelper.GRAPH_HORIZON_S, graphHorizonSeconds);
+            }
+            if (caps.hasGraphColorColumn) {
+                values.put(TrackingViewsDbHelper.GRAPH_COLOR, graphColor != null ? graphColor : TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR);
             }
 
             db.insertOrThrow(TrackingViewsDbHelper.ROWS_TABLE, null, values);
@@ -420,6 +600,14 @@ public class TrackingViewsDatabaseManager {
         updateBoolean(viewId, TrackingViewsDbHelper.SHOW_BIKE_BELL, showBikeBell);
     }
 
+    public void updateShowMmpCurve(long viewId, boolean showMmpCurve) {
+        updateBoolean(viewId, TrackingViewsDbHelper.SHOW_MMP_CURVE, showMmpCurve);
+    }
+
+    public void updateShowRadarLight(long viewId, boolean showRadarLight) {
+        updateBoolean(viewId, TrackingViewsDbHelper.SHOW_RADAR_LIGHT, showRadarLight);
+    }
+
     public void updateElevationProfileScope(long viewId, int scope) {
         ContentValues values = new ContentValues();
         values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE, scope);
@@ -438,20 +626,26 @@ public class TrackingViewsDatabaseManager {
         if (DEBUG) Log.i(TAG, "deleteSensorField(" + sensorFieldId + ")");
 
         SQLiteDatabase db = getDatabase();
-        Long tabViewId = null;
-        try (Cursor cursor = db.query(TrackingViewsDbHelper.ROWS_TABLE,
-                new String[]{TrackingViewsDbHelper.VIEW_ID},
-                TrackingViewsDbHelper.ROW_ID + "=?",
-                new String[]{String.valueOf(sensorFieldId)}, null, null, null)) {
-            tabViewId = CursorUtils.mapFirst(cursor, c -> c.getLong(0));
-        }
+        db.beginTransaction();
+        try {
+            Long tabViewId;
+            try (Cursor cursor = db.query(TrackingViewsDbHelper.ROWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.VIEW_ID},
+                    TrackingViewsDbHelper.ROW_ID + "=?",
+                    new String[]{String.valueOf(sensorFieldId)}, null, null, null)) {
+                tabViewId = CursorUtils.mapFirst(cursor, c -> c.getLong(0));
+            }
 
-        db.delete(TrackingViewsDbHelper.ROWS_TABLE,
-                TrackingViewsDbHelper.ROW_ID + "=?", // note that due to historic reasons, whe ID of a sensor field is called ROW_ID :(
-                new String[]{sensorFieldId + ""});
+            db.delete(TrackingViewsDbHelper.ROWS_TABLE,
+                    TrackingViewsDbHelper.ROW_ID + "=?", // note that due to historic reasons, whe ID of a sensor field is called ROW_ID :(
+                    new String[]{String.valueOf(sensorFieldId)});
 
-        if (tabViewId != null) {
-            normalizeGrid(tabViewId);
+            if (tabViewId != null) {
+                normalizeGrid(db, tabViewId);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
     }
 
@@ -738,55 +932,116 @@ public class TrackingViewsDatabaseManager {
     }
 
     public void deleteTabView(long viewId) {
-
         SQLiteDatabase db = getDatabase();
-        int layoutNr = getLayoutNr(viewId);
+        db.beginTransaction();
+        try {
+            String activityTypeName = null;
+            int layoutNr = -1;
+            try (Cursor viewCursor = db.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.ACTIVITY_TYPE, TrackingViewsDbHelper.LAYOUT_NR},
+                    TrackingViewsDbHelper.C_ID + "=?",
+                    new String[]{String.valueOf(viewId)},
+                    null,
+                    null,
+                    null)) {
+                if (viewCursor != null && viewCursor.moveToFirst()) {
+                    activityTypeName = viewCursor.getString(0);
+                    layoutNr = viewCursor.getInt(1);
+                }
+            }
+            if (activityTypeName == null || layoutNr < 0) {
+                return;
+            }
+            // Last-tab guard (REQ-UI-2810.1): never leave an ActivityType with 0 cockpit tabs.
+            try (Cursor countCursor = db.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.C_ID},
+                    TrackingViewsDbHelper.ACTIVITY_TYPE + "=?",
+                    new String[]{activityTypeName},
+                    null,
+                    null,
+                    null)) {
+                if (countCursor == null || countCursor.getCount() <= 1) {
+                    Log.w(TAG, "deleteTabView blocked: cannot delete last remaining tab for " + activityTypeName);
+                    return;
+                }
+            }
 
-        // delete from views, rows, and section dividers tables (REQ-UI-411.2)
-        db.delete(TrackingViewsDbHelper.VIEWS_TABLE, TrackingViewsDbHelper.C_ID + "=?", new String[]{viewId + ""});
-        db.delete(TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{viewId + ""});
-        db.delete(TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{viewId + ""});
+            // delete from views, rows, and section dividers tables (REQ-UI-411.2)
+            db.delete(TrackingViewsDbHelper.VIEWS_TABLE, TrackingViewsDbHelper.C_ID + "=?", new String[]{String.valueOf(viewId)});
+            db.delete(TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{String.valueOf(viewId)});
+            db.delete(TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{String.valueOf(viewId)});
 
-        // reduce layoutNr of all views with a larger layoutNr
-        String execsql = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
-                + " set " + TrackingViewsDbHelper.LAYOUT_NR
-                + " = " + TrackingViewsDbHelper.LAYOUT_NR + " - 1 "
-                + " where " + TrackingViewsDbHelper.LAYOUT_NR + " > " + layoutNr;
-        if (DEBUG) Log.i(TAG, "DeleteView viewId=" + viewId + "code: " + execsql);
-        db.execSQL(execsql);
+            // reduce layoutNr of remaining views for the same ActivityType with a larger layoutNr
+            String execsql = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
+                    + " SET " + TrackingViewsDbHelper.LAYOUT_NR
+                    + " = " + TrackingViewsDbHelper.LAYOUT_NR + " - 1"
+                    + " WHERE " + TrackingViewsDbHelper.ACTIVITY_TYPE + "=? AND "
+                    + TrackingViewsDbHelper.LAYOUT_NR + " > ?";
+            if (DEBUG) Log.i(TAG, "DeleteView viewId=" + viewId + " code: " + execsql);
+            db.execSQL(execsql, new Object[]{activityTypeName, layoutNr});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public void addEmptyTabView(long viewId, boolean addAfterLayout) {
-        int layoutNr = getLayoutNr(viewId);
-        ActivityType activityType = getActivityTypeForTab(viewId);
-        int newLayoutNr = layoutNr;
-        if (addAfterLayout) {
-            newLayoutNr = layoutNr + 1;
-        }
-        if (DEBUG)
-            Log.i(TAG, "addEmptyView viewId=" + viewId + ", layoutNr=" + layoutNr + ", addAfterLayout=" + addAfterLayout + ", newLayoutNr=" + newLayoutNr);
-
         SQLiteDatabase db = getDatabase();
+        db.beginTransaction();
+        try {
+            String activityTypeName = null;
+            int layoutNr = -1;
+            try (Cursor viewCursor = db.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.ACTIVITY_TYPE, TrackingViewsDbHelper.LAYOUT_NR},
+                    TrackingViewsDbHelper.C_ID + "=?",
+                    new String[]{String.valueOf(viewId)},
+                    null,
+                    null,
+                    null)) {
+                if (viewCursor != null && viewCursor.moveToFirst()) {
+                    activityTypeName = viewCursor.getString(0);
+                    layoutNr = viewCursor.getInt(1);
+                }
+            }
+            if (activityTypeName == null || layoutNr < 0) {
+                Log.w(TAG, "addEmptyTabView skipped: viewId=" + viewId + " not found or invalid layoutNr=" + layoutNr);
+                return;
+            }
 
-        // first, increment the layoutNr of all views with a larger layoutNr
-        String sqlCommand = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
-                + " set " + TrackingViewsDbHelper.LAYOUT_NR
-                + " = " + TrackingViewsDbHelper.LAYOUT_NR + " + 1 "
-                + " where " + TrackingViewsDbHelper.LAYOUT_NR + " > " + (newLayoutNr - 1);
-        if (DEBUG) Log.i(TAG, "execSQL=" + sqlCommand);
-        db.execSQL(sqlCommand);
+            int newLayoutNr = addAfterLayout ? layoutNr + 1 : layoutNr;
+            if (DEBUG)
+                Log.i(TAG, "addEmptyView viewId=" + viewId + ", activityType=" + activityTypeName
+                        + ", layoutNr=" + layoutNr + ", addAfterLayout=" + addAfterLayout + ", newLayoutNr=" + newLayoutNr);
 
-        ContentValues values = new ContentValues();
-        values.put(TrackingViewsDbHelper.ACTIVITY_TYPE, activityType.name());
-        values.put(TrackingViewsDbHelper.NAME, newLayoutNr);
-        values.put(TrackingViewsDbHelper.LAYOUT_NR, newLayoutNr);
-        values.put(TrackingViewsDbHelper.SHOW_LAP_BUTTON, 1);
-        values.put(TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE, 0);
-        values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE, 0);
-        values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD, 2000);
-        values.put(TrackingViewsDbHelper.SHOW_BIKE_BELL, 0);
+            // Shift LayoutNr up strictly within the same ActivityType (REQ-STB-049.1)
+            String sqlCommand = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
+                    + " SET " + TrackingViewsDbHelper.LAYOUT_NR
+                    + " = " + TrackingViewsDbHelper.LAYOUT_NR + " + 1"
+                    + " WHERE " + TrackingViewsDbHelper.ACTIVITY_TYPE + "=? AND "
+                    + TrackingViewsDbHelper.LAYOUT_NR + " >= ?";
+            if (DEBUG) Log.i(TAG, "execSQL=" + sqlCommand);
+            db.execSQL(sqlCommand, new Object[]{activityTypeName, newLayoutNr});
 
-        db.insert(TrackingViewsDbHelper.VIEWS_TABLE, null, values);
+            ContentValues values = new ContentValues();
+            values.put(TrackingViewsDbHelper.ACTIVITY_TYPE, activityTypeName);
+            values.put(TrackingViewsDbHelper.NAME, newLayoutNr);
+            values.put(TrackingViewsDbHelper.LAYOUT_NR, newLayoutNr);
+            values.put(TrackingViewsDbHelper.SHOW_LAP_BUTTON, 1);
+            values.put(TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE, 0);
+            values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE, 0);
+            values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD, 2000);
+            values.put(TrackingViewsDbHelper.SHOW_BIKE_BELL, 0);
+            values.put(TrackingViewsDbHelper.SHOW_MMP_CURVE, 0);
+            values.put(TrackingViewsDbHelper.SHOW_RADAR_LIGHT, 0);
+
+            db.insertOrThrow(TrackingViewsDbHelper.VIEWS_TABLE, null, values);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     /**
@@ -1002,7 +1257,8 @@ public class TrackingViewsDatabaseManager {
 
                 int sourceDeviceIdx = c.getColumnIndex(TrackingViewsDbHelper.SOURCE_DEVICE_ID);
                 int sourceDeviceId = sourceDeviceIdx != -1 ? c.getInt(sourceDeviceIdx) : -1;
-                String deviceName = devicesDatabaseManager.getDeviceName(sourceDeviceId);
+                long normalizedDeviceId = sourceDeviceId > 0 ? sourceDeviceId : -1L;
+                String deviceName = normalizedDeviceId > 0L ? devicesDatabaseManager.getDeviceName(sourceDeviceId) : null;
 
                 int filterTypeIdx = c.getColumnIndex(TrackingViewsDbHelper.FILTER_TYPE);
                 String filterTypeStr = filterTypeIdx != -1 ? c.getString(filterTypeIdx) : null;
@@ -1011,7 +1267,7 @@ public class TrackingViewsDatabaseManager {
                 int filterConstIdx = c.getColumnIndex(TrackingViewsDbHelper.FILTER_CONSTANT);
                 double filterConstant = filterConstIdx != -1 ? c.getDouble(filterConstIdx) : 1.0;
 
-                return new FilterData(deviceName, sensorType, filterType, filterConstant);
+                return new FilterData(deviceName, sensorType, filterType, filterConstant, normalizedDeviceId);
             });
         }
     }
@@ -1022,7 +1278,7 @@ public class TrackingViewsDatabaseManager {
      * without overwriting or deleting existing user-customized tracking tabs (REQ-UI-409.2).
      */
     public void ensurePowerTabExistsForBikePower() {
-        cDbHelper.ensurePowerTabExistsForBikePower(getDatabase());
+        mDbHelper.ensurePowerTabExistsForBikePower(getDatabase());
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1104,7 +1360,11 @@ public class TrackingViewsDatabaseManager {
         // public static final int DB_VERSION = 14; // upgraded to version 14 at 18.10.2026: Adding Section Dividers Table (ATT-4055)
         // public static final int DB_VERSION = 16; // upgraded to version 16 at 01.11.2026: Adding ShowValue and ShowBar columns to LayoutRowsTable (ATT-4841)
         // public static final int DB_VERSION = 17; // upgraded to version 17 at 01.11.2026: Adding ColWeight column to LayoutRowsTable (ATT-4861)
-        public static final int DB_VERSION = 18; // upgraded to version 18 at 01.11.2026: Sport-dependent bar gating & upgrade migration (ATT-4927)
+        // public static final int DB_VERSION = 18; // upgraded to version 18 at 01.11.2026: Sport-dependent bar gating & upgrade migration (ATT-4927)
+        // public static final int DB_VERSION = 19; // upgraded to version 19 at 10.11.2026: Configurable live sparkline graph tiles & time horizon (ATT-1294)
+        // public static final int DB_VERSION = 20; // upgraded to version 20 at 11.11.2026: Adding Live MMP Curve to Cockpit tracking layouts (ATT-6688)
+        // public static final int DB_VERSION = 21; // upgraded to version 21 at 15.11.2026: Adding ShowRadarLight column to ViewsTable (ATT-7972)
+        public static final int DB_VERSION = 22; // upgraded to version 22 at 16.11.2026: Adding GraphColor column to LayoutRowsTable (ATT-7760)
         public static final String VIEWS_TABLE = "ViewsTable";                // the table for the different 'tabs'
         public static final String ROWS_TABLE = "LayoutRowsTable";            // the table for the sensor fields within each tab
         public static final String SECTION_DIVIDERS_TABLE = "SectionDividersTable"; // new in version 14 (ATT-4055)
@@ -1134,6 +1394,11 @@ public class TrackingViewsDatabaseManager {
         public static final String SHOW_VALUE = "ShowValue";      // new in version 16 (ATT-4841)
         public static final String SHOW_BAR = "ShowBar";          // new in version 16 (ATT-4841)
         public static final String COL_WEIGHT = "ColWeight";      // new in version 17 (ATT-4861)
+        public static final String SHOW_GRAPH = "ShowGraph";      // new in version 19 (ATT-1294)
+        public static final String GRAPH_HORIZON_S = "GraphHorizonS"; // new in version 19 (ATT-1294)
+        public static final String GRAPH_COLOR = "GraphColor"; // new in version 22 (ATT-7760)
+        public static final String DEFAULT_GRAPH_COLOR = "GLOBAL_DEFAULT";
+        public static final String DYNAMIC_ZONE_GRAPH_COLOR = "DYNAMIC_ZONE";
         // protected static final int SMALL = 20;                 removed in version 8
         // protected static final int MEDIUM = 25;                removed in version 8
         // protected static final int LARGE = 30;                 removed in version 8
@@ -1157,6 +1422,10 @@ public class TrackingViewsDatabaseManager {
         public static final String ELEVATION_PROFILE_LOOKAHEAD = "ElevationProfileLookahead";
         // new in V15 -> Show Bike Bell (ATT-4281)
         public static final String SHOW_BIKE_BELL = "ShowBikeBell";
+        // new in V20 -> Show MMP Curve (ATT-6688)
+        public static final String SHOW_MMP_CURVE = "ShowMmpCurve";
+        // new in V21 -> Show Radar Tail Light (ATT-7972)
+        public static final String SHOW_RADAR_LIGHT = "ShowRadarLight";
 
         @Deprecated
         protected static final String CREATE_VIEWS_TABLE_V1 = "create table " + VIEWS_TABLE + " ("
@@ -1286,6 +1555,49 @@ public class TrackingViewsDatabaseManager {
                 + ELEVATION_PROFILE_LOOKAHEAD + " int, "
                 + SHOW_BIKE_BELL + " int)";
 
+        protected static final String CREATE_VIEWS_TABLE_V20 = "create table " + VIEWS_TABLE + " ("
+                + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + ACTIVITY_TYPE + " text, "
+                + NAME + " text, "
+                + LAYOUT_NR + " int, "
+                + NEXT_POSITION + " int, "
+                + SHOW_LAP_BUTTON + " int, "
+                + SHOW_MAP + " int, "
+                + FULL_SCREEN + " int, "
+                + SYSTEM_SETTING + " int, "
+                + DAY + " int, "
+                + NIGHT + " int, "
+                + SHOW_LIVE_SEGMENTS + " int, "
+                + SHOW_ELEVATION_PROFILE + " int, "
+                + SHOW_LIVE_CLIMBS + " int, "
+                + SHOW_NAVIGATION_HINTS + " int, "
+                + ELEVATION_PROFILE_SCOPE + " int, "
+                + ELEVATION_PROFILE_LOOKAHEAD + " int, "
+                + SHOW_BIKE_BELL + " int, "
+                + SHOW_MMP_CURVE + " int DEFAULT 0)";
+
+        protected static final String CREATE_VIEWS_TABLE_V21 = "create table " + VIEWS_TABLE + " ("
+                + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + ACTIVITY_TYPE + " text, "
+                + NAME + " text, "
+                + LAYOUT_NR + " int, "
+                + NEXT_POSITION + " int, "
+                + SHOW_LAP_BUTTON + " int, "
+                + SHOW_MAP + " int, "
+                + FULL_SCREEN + " int, "
+                + SYSTEM_SETTING + " int, "
+                + DAY + " int, "
+                + NIGHT + " int, "
+                + SHOW_LIVE_SEGMENTS + " int, "
+                + SHOW_ELEVATION_PROFILE + " int, "
+                + SHOW_LIVE_CLIMBS + " int, "
+                + SHOW_NAVIGATION_HINTS + " int, "
+                + ELEVATION_PROFILE_SCOPE + " int, "
+                + ELEVATION_PROFILE_LOOKAHEAD + " int, "
+                + SHOW_BIKE_BELL + " int, "
+                + SHOW_MMP_CURVE + " int DEFAULT 0, "
+                + SHOW_RADAR_LIGHT + " int DEFAULT 0)";
+
         @Deprecated
         protected static final String CREATE_LAYOUTS_TABLE_V3 = "create table " + ROWS_TABLE + " ("
                 + ROW_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -1309,8 +1621,7 @@ public class TrackingViewsDatabaseManager {
                 + SENSOR_TYPE + " text, "
                 + TEXT_SIZE + " int, "
                 + SOURCE_DEVICE_ID + " int)";
-        // TODO: same as for PebbleDbHelper: switch to next/previous id structure?
-        // NO! when inserting a new view, we just have to add 1 to all following layout_nrs, similar for deleting.
+        // Layout ordering uses monotonic layout_nr shifts when inserting/deleting views.
         @Deprecated
         protected static final String CREATE_LAYOUTS_TABLE_V6 = "create table " + ROWS_TABLE + " ("
                 + ROW_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -1366,6 +1677,41 @@ public class TrackingViewsDatabaseManager {
 
         protected static final String CREATE_LAYOUTS_TABLE_V18 = CREATE_LAYOUTS_TABLE_V17;
 
+        protected static final String CREATE_LAYOUTS_TABLE_V19 = "create table " + ROWS_TABLE + " ("
+                + ROW_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + VIEW_ID + " int, "
+                + ROW_NR + " int, "
+                + COL_NR + " int, "
+                + SENSOR_TYPE + " text, "
+                + TEXT_SIZE + " int, "
+                + VIEW_SIZE + " text, "
+                + SOURCE_DEVICE_ID + " int, "
+                + FILTER_TYPE + " text, "
+                + FILTER_CONSTANT + " real, "
+                + SHOW_VALUE + " int DEFAULT 1, "
+                + SHOW_BAR + " int DEFAULT 0, "
+                + COL_WEIGHT + " real DEFAULT 1.0, "
+                + SHOW_GRAPH + " int DEFAULT 0, "
+                + GRAPH_HORIZON_S + " int DEFAULT 300)";
+
+        protected static final String CREATE_LAYOUTS_TABLE_V22 = "create table " + ROWS_TABLE + " ("
+                + ROW_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + VIEW_ID + " int, "
+                + ROW_NR + " int, "
+                + COL_NR + " int, "
+                + SENSOR_TYPE + " text, "
+                + TEXT_SIZE + " int, "
+                + VIEW_SIZE + " text, "
+                + SOURCE_DEVICE_ID + " int, "
+                + FILTER_TYPE + " text, "
+                + FILTER_CONSTANT + " real, "
+                + SHOW_VALUE + " int DEFAULT 1, "
+                + SHOW_BAR + " int DEFAULT 0, "
+                + COL_WEIGHT + " real DEFAULT 1.0, "
+                + SHOW_GRAPH + " int DEFAULT 0, "
+                + GRAPH_HORIZON_S + " int DEFAULT 300, "
+                + GRAPH_COLOR + " text DEFAULT 'GLOBAL_DEFAULT')";
+
         protected static final String CREATE_SECTION_DIVIDERS_TABLE_V14 = "CREATE TABLE IF NOT EXISTS "
                 + SECTION_DIVIDERS_TABLE + " ("
                 + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -1387,17 +1733,17 @@ public class TrackingViewsDatabaseManager {
         }
 
         private static void addColumn(@NonNull SQLiteDatabase db, String table, String column, String type) {
-            db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type + ";");
+            SqliteSchemaUtils.addColumnIfNotExists(db, table, column, type);
         }
 
         @Override
         public void onCreate(@NonNull SQLiteDatabase db) {
-            db.execSQL(CREATE_VIEWS_TABLE_V15);
-            db.execSQL(CREATE_LAYOUTS_TABLE_V18);
+            db.execSQL(CREATE_VIEWS_TABLE_V21);
+            db.execSQL(CREATE_LAYOUTS_TABLE_V22);
             db.execSQL(CREATE_SECTION_DIVIDERS_TABLE_V14);
 
-            if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_VIEWS_TABLE_V15);
-            if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_LAYOUTS_TABLE_V18);
+            if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_VIEWS_TABLE_V21);
+            if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_LAYOUTS_TABLE_V22);
             if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_SECTION_DIVIDERS_TABLE_V14);
 
 
@@ -1406,20 +1752,22 @@ public class TrackingViewsDatabaseManager {
             EnumMap<ActivityType, List<RowData>> viewMap = createViewMap();
             for (ActivityType activityType : viewMap.keySet()) {
                 boolean isCycling = activityType == ActivityType.BIKE_SPEED_AND_CADENCE || activityType == ActivityType.BIKE_POWER;
-                // Standard Tab: layoutNr 1, live segments, live climbs, nav hints, bike bell for cycling
-                addDefaultTab(db, activityType, mContext.getString(R.string.text_default), 1, false, false, true, true, true, isCycling, viewMap.get(activityType));
+                // Standard Tab: layoutNr 1, live segments, live climbs, nav hints, bike bell & radar light for cycling
+                addDefaultTab(db, activityType, mContext.getString(R.string.text_default), 1, false, false, true, true, true, isCycling, isCycling, false, viewMap.get(activityType));
                 if (activityType == ActivityType.BIKE_POWER) {
-                    // Dedicated Power Tab: layoutNr 2, nav hints only (REQ-UI-409.2), bike bell enabled
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_power), 2, false, false, false, false, true, true, getDefaultPowerRowDataList());
-                    // Map Tab: layoutNr 3, map, elevation profile, nav hints, bike bell enabled
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 3, false, true, false, false, true, true, getDefaultMapRowDataList(activityType));
-                    // Laps Tab: layoutNr 4, lap button only, bike bell enabled
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 4, true, false, false, false, false, true, getDefaultLapRowDataList(activityType));
+                    // Tab 2 — Power: zero-scroll 3 stacked 5-min traces (REQ-UI-409.2, ATT-9717)
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_power), 2, false, false, false, false, true, true, true, false, getDefaultPowerRowDataList());
+                    // Tab 3 — Power+: Load, Balance & Live MMP Curve (REQ-UI-409.2, ATT-9717)
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_power_plus), 3, false, false, false, false, true, true, true, true, getDefaultPowerPlusRowDataList());
+                    // Tab 4 — Map: compact 2-row header, map, elevation profile, live climbs, nav hints
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 4, false, true, false, true, true, true, true, false, getDefaultMapRowDataList(activityType));
+                    // Tab 5 — Laps: lap button, interval layout
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 5, true, false, false, false, false, true, true, false, getDefaultLapRowDataList(activityType));
                 } else {
-                    // Map Tab: layoutNr 2, map, elevation profile, nav hints
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 2, false, true, false, false, true, isCycling, getDefaultMapRowDataList(activityType));
+                    // Map Tab: layoutNr 2, compact 2-row header, map, elevation profile, live climbs, nav hints
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 2, false, true, false, true, true, isCycling, isCycling, false, getDefaultMapRowDataList(activityType));
                     // Laps Tab: layoutNr 3, lap button only
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 3, true, false, false, false, false, isCycling, getDefaultLapRowDataList(activityType));
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 3, true, false, false, false, false, isCycling, isCycling, false, getDefaultLapRowDataList(activityType));
                 }
             }
             if (DEBUG) Log.d(TAG, "filled db");
@@ -1514,7 +1862,7 @@ public class TrackingViewsDatabaseManager {
          * @param showLapButton Whether the lap split button is visible.
          * @param showMap Whether the map canvas and elevation profile are enabled.
          * @param showLiveSegments Whether Strava live segment bottom sheets are enabled.
-         * @param showLiveClimbs Whether Live ClimbPro bottom sheets are enabled.
+         * @param showLiveClimbs Whether Live Climb bottom sheets are enabled.
          * @param showNavigationHints Whether turn prompts and navigation cues are enabled.
          * @param showBikeBell Whether the electronic bike bell is enabled.
          * @param rowDataList Initial sensor grid field layout.
@@ -1531,6 +1879,43 @@ public class TrackingViewsDatabaseManager {
                 boolean showLiveClimbs,
                 boolean showNavigationHints,
                 boolean showBikeBell,
+                List<RowData> rowDataList
+        ) {
+            boolean isCycling = activityType == ActivityType.BIKE_SPEED_AND_CADENCE || activityType == ActivityType.BIKE_POWER;
+            return addDefaultTab(db, activityType, name, layoutNr, showLapButton, showMap, showLiveSegments, showLiveClimbs, showNavigationHints, showBikeBell, isCycling, rowDataList);
+        }
+
+        public long addDefaultTab(
+                @NonNull SQLiteDatabase db,
+                @NonNull ActivityType activityType,
+                String name,
+                int layoutNr,
+                boolean showLapButton,
+                boolean showMap,
+                boolean showLiveSegments,
+                boolean showLiveClimbs,
+                boolean showNavigationHints,
+                boolean showBikeBell,
+                boolean showRadarLight,
+                List<RowData> rowDataList
+        ) {
+            return addDefaultTab(db, activityType, name, layoutNr, showLapButton, showMap, showLiveSegments,
+                    showLiveClimbs, showNavigationHints, showBikeBell, showRadarLight, false, rowDataList);
+        }
+
+        public long addDefaultTab(
+                @NonNull SQLiteDatabase db,
+                @NonNull ActivityType activityType,
+                String name,
+                int layoutNr,
+                boolean showLapButton,
+                boolean showMap,
+                boolean showLiveSegments,
+                boolean showLiveClimbs,
+                boolean showNavigationHints,
+                boolean showBikeBell,
+                boolean showRadarLight,
+                boolean showMmpCurve,
                 List<RowData> rowDataList
         ) {
             if (DEBUG)
@@ -1556,6 +1941,8 @@ public class TrackingViewsDatabaseManager {
             values.put(ELEVATION_PROFILE_SCOPE, 0);
             values.put(ELEVATION_PROFILE_LOOKAHEAD, 2000);
             values.put(SHOW_BIKE_BELL, showBikeBell ? 1 : 0);
+            values.put(SHOW_MMP_CURVE, showMmpCurve ? 1 : 0);
+            values.put(SHOW_RADAR_LIGHT, showRadarLight ? 1 : 0);
             newViewId = db.insert(VIEWS_TABLE, null, values);
 
             for (RowData rowData : rowDataList) {
@@ -1572,9 +1959,12 @@ public class TrackingViewsDatabaseManager {
                 DefaultFilterConfig filterConfig = SensorFilterDefaults.getDefaultFilterConfig(rowData.sensorType);
                 values.put(FILTER_TYPE, filterConfig.getFilterType().name());
                 values.put(FILTER_CONSTANT, filterConfig.getFilterConstant());
-                values.put(SHOW_VALUE, 1);
-                values.put(SHOW_BAR, isBarSupported(rowData.sensorType, activityType) ? 1 : 0);
-                values.put(COL_WEIGHT, rowData.colWeight());
+                values.put(SHOW_VALUE, rowData.showValue ? 1 : 0);
+                values.put(SHOW_BAR, rowData.resolveShowBar(activityType) ? 1 : 0);
+                values.put(COL_WEIGHT, rowData.colWeight > 0f ? rowData.colWeight : 1.0f);
+                values.put(SHOW_GRAPH, rowData.showGraph ? 1 : 0);
+                values.put(GRAPH_HORIZON_S, rowData.graphHorizonS);
+                values.put(GRAPH_COLOR, rowData.graphColor != null ? rowData.graphColor : DEFAULT_GRAPH_COLOR);
                 db.insert(ROWS_TABLE, null, values);
             }
 
@@ -1601,22 +1991,33 @@ public class TrackingViewsDatabaseManager {
                 db.update(VIEWS_TABLE, contentValues, null, null);
             }
 
-            if (oldVersion < 4) { // add ROW_NR and COL_NR
+            if (oldVersion < 4) { // add ROW_NR and COL_NR (in-place per ViewId, no duplicate insert; REQ-STB-049.2)
                 addColumn(db, ROWS_TABLE, ROW_NR, "int");
                 addColumn(db, ROWS_TABLE, COL_NR, "int");
 
                 ContentValues contentValues = new ContentValues();
-                try (Cursor cursor = db.query(ROWS_TABLE, null, null, null, null, null, null)) {
-                    int rowNr = 1;
+                Map<Long, Integer> nextRowByView = new HashMap<>();
+                try (Cursor cursor = db.query(
+                        ROWS_TABLE,
+                        new String[]{ROW_ID, VIEW_ID},
+                        null, null, null, null,
+                        ROW_ID + " ASC")) {
                     if (cursor != null) {
                         int rowIdCol = cursor.getColumnIndex(ROW_ID);
+                        int viewIdCol = cursor.getColumnIndex(VIEW_ID);
                         while (cursor.moveToNext()) {
-                            long rowId = rowIdCol != -1 ? cursor.getLong(rowIdCol) : -1;
+                            long rowId = rowIdCol != -1 ? cursor.getLong(rowIdCol) : -1L;
+                            if (rowId < 0L) {
+                                continue;
+                            }
+                            long viewKey = viewIdCol != -1 && !cursor.isNull(viewIdCol) ? cursor.getLong(viewIdCol) : -1L;
+                            Integer prev = nextRowByView.get(viewKey);
+                            int rowNr = prev != null ? prev + 1 : 1;
+                            nextRowByView.put(viewKey, rowNr);
                             contentValues.clear();
-                            contentValues.put(ROW_NR, rowNr++);
+                            contentValues.put(ROW_NR, rowNr);
                             contentValues.put(COL_NR, 1);
                             db.update(ROWS_TABLE, contentValues, ROW_ID + "=?", new String[]{Long.toString(rowId)});
-                            db.insert(ROWS_TABLE, null, contentValues);
                         }
                     }
                 }
@@ -1688,82 +2089,42 @@ public class TrackingViewsDatabaseManager {
 
             if (oldVersion < 10) {
                 Log.i(TAG, "Upgrading database from version 9 to 10");
-                try {
-                    addColumn(db, VIEWS_TABLE, SHOW_ELEVATION_PROFILE, "int");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + SHOW_ELEVATION_PROFILE + " might already exist.");
-                }
+                addColumn(db, VIEWS_TABLE, SHOW_ELEVATION_PROFILE, "int");
                 // Synchronize elevation profile default with map visibility
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_ELEVATION_PROFILE + " = " + SHOW_MAP);
             }
 
             if (oldVersion < 11) {
                 Log.i(TAG, "Upgrading database to version 11: repairing null VIEW_SIZE values");
-                try {
-                    db.execSQL("UPDATE " + ROWS_TABLE + " SET " + VIEW_SIZE + " = 'NORMAL' WHERE " + VIEW_SIZE + " IS NULL;");
-                } catch (Exception e) {
-                    Log.e(TAG, "Failed to repair null VIEW_SIZE", e);
-                }
+                db.execSQL("UPDATE " + ROWS_TABLE + " SET " + VIEW_SIZE + " = 'NORMAL' WHERE " + VIEW_SIZE + " IS NULL;");
             }
 
             if (oldVersion < 12) {
                 Log.i(TAG, "Upgrading database to version 12: Adding Live Climbs and Navigation Hints");
-                try {
-                    addColumn(db, VIEWS_TABLE, SHOW_LIVE_CLIMBS, "int DEFAULT 1");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + SHOW_LIVE_CLIMBS + " might already exist.", e);
-                }
-                try {
-                    addColumn(db, VIEWS_TABLE, SHOW_NAVIGATION_HINTS, "int DEFAULT 1");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + SHOW_NAVIGATION_HINTS + " might already exist.", e);
-                }
+                addColumn(db, VIEWS_TABLE, SHOW_LIVE_CLIMBS, "int DEFAULT 1");
+                addColumn(db, VIEWS_TABLE, SHOW_NAVIGATION_HINTS, "int DEFAULT 1");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_LIVE_CLIMBS + " = 1 WHERE " + SHOW_LIVE_CLIMBS + " IS NULL;");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_NAVIGATION_HINTS + " = 1 WHERE " + SHOW_NAVIGATION_HINTS + " IS NULL;");
             }
 
             if (oldVersion < 13) {
                 Log.i(TAG, "Upgrading database to version 13: Adding Elevation Profile Scope and Lookahead");
-                try {
-                    addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_SCOPE, "int DEFAULT 0");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + ELEVATION_PROFILE_SCOPE + " might already exist.", e);
-                }
-                try {
-                    addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_LOOKAHEAD, "int DEFAULT 2000");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + ELEVATION_PROFILE_LOOKAHEAD + " might already exist.", e);
-                }
+                addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_SCOPE, "int DEFAULT 0");
+                addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_LOOKAHEAD, "int DEFAULT 2000");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + ELEVATION_PROFILE_SCOPE + " = 0 WHERE " + ELEVATION_PROFILE_SCOPE + " IS NULL;");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + ELEVATION_PROFILE_LOOKAHEAD + " = 2000 WHERE " + ELEVATION_PROFILE_LOOKAHEAD + " IS NULL;");
             }
 
             if (oldVersion < 14) {
                 Log.i(TAG, "Upgrading database to version 14: Creating SectionDividersTable");
-                try {
-                    db.execSQL(CREATE_SECTION_DIVIDERS_TABLE_V14);
-                } catch (Exception e) {
-                    Log.w(TAG, "SectionDividersTable might already exist.", e);
-                }
+                db.execSQL(CREATE_SECTION_DIVIDERS_TABLE_V14);
             }
 
             if (oldVersion < 15) {
                 Log.i(TAG, "Upgrading database to version 15: Adding ShowBikeBell column");
                 db.beginTransaction();
                 try {
-                    boolean columnExists = false;
-                    try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + VIEWS_TABLE + ")", null)) {
-                        if (cursor != null) {
-                            int nameIndex = cursor.getColumnIndex("name");
-                            while (cursor.moveToNext()) {
-                                if (SHOW_BIKE_BELL.equalsIgnoreCase(cursor.getString(nameIndex))) {
-                                    columnExists = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if (!columnExists) {
+                    if (!SqliteSchemaUtils.hasColumn(db, VIEWS_TABLE, SHOW_BIKE_BELL)) {
                         addColumn(db, VIEWS_TABLE, SHOW_BIKE_BELL, "int DEFAULT 0");
                     }
                     db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_BIKE_BELL + " = 1 WHERE "
@@ -1785,22 +2146,11 @@ public class TrackingViewsDatabaseManager {
                 if (hasRowsTable) {
                     db.beginTransaction();
                     try {
-                        boolean hasShowValue = false;
-                        boolean hasShowBar = false;
-                        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + ROWS_TABLE + ")", null)) {
-                            if (cursor != null) {
-                                int nameIndex = cursor.getColumnIndex("name");
-                                while (cursor.moveToNext()) {
-                                    String colName = cursor.getString(nameIndex);
-                                    if (SHOW_VALUE.equalsIgnoreCase(colName)) hasShowValue = true;
-                                    if (SHOW_BAR.equalsIgnoreCase(colName)) hasShowBar = true;
-                                }
-                            }
-                        }
-                        if (!hasShowValue) {
+                        java.util.Set<String> cols = SqliteSchemaUtils.getTableColumnNames(db, ROWS_TABLE);
+                        if (!cols.contains(SHOW_VALUE)) {
                             addColumn(db, ROWS_TABLE, SHOW_VALUE, "int DEFAULT 1");
                         }
-                        if (!hasShowBar) {
+                        if (!cols.contains(SHOW_BAR)) {
                             addColumn(db, ROWS_TABLE, SHOW_BAR, "int DEFAULT 0");
                         }
                         // Backfill defaults: ShowValue = 1 across all rows
@@ -1828,17 +2178,7 @@ public class TrackingViewsDatabaseManager {
                 if (hasRowsTable) {
                     db.beginTransaction();
                     try {
-                        boolean hasColWeight = false;
-                        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + ROWS_TABLE + ")", null)) {
-                            if (cursor != null) {
-                                int nameIndex = cursor.getColumnIndex("name");
-                                while (cursor.moveToNext()) {
-                                    String colName = cursor.getString(nameIndex);
-                                    if (COL_WEIGHT.equalsIgnoreCase(colName)) hasColWeight = true;
-                                }
-                            }
-                        }
-                        if (!hasColWeight) {
+                        if (!SqliteSchemaUtils.hasColumn(db, ROWS_TABLE, COL_WEIGHT)) {
                             addColumn(db, ROWS_TABLE, COL_WEIGHT, "real DEFAULT 1.0");
                         }
                         // Backfill defaults: ColWeight = 1.0 across all rows
@@ -1861,22 +2201,11 @@ public class TrackingViewsDatabaseManager {
                 if (hasRowsTable) {
                     db.beginTransaction();
                     try {
-                        boolean hasShowValue = false;
-                        boolean hasShowBar = false;
-                        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + ROWS_TABLE + ")", null)) {
-                            if (cursor != null) {
-                                int nameIndex = cursor.getColumnIndex("name");
-                                while (cursor.moveToNext()) {
-                                    String colName = cursor.getString(nameIndex);
-                                    if (SHOW_VALUE.equalsIgnoreCase(colName)) hasShowValue = true;
-                                    if (SHOW_BAR.equalsIgnoreCase(colName)) hasShowBar = true;
-                                }
-                            }
-                        }
-                        if (!hasShowValue) {
+                        java.util.Set<String> cols = SqliteSchemaUtils.getTableColumnNames(db, ROWS_TABLE);
+                        if (!cols.contains(SHOW_VALUE)) {
                             addColumn(db, ROWS_TABLE, SHOW_VALUE, "int DEFAULT 1");
                         }
-                        if (!hasShowBar) {
+                        if (!cols.contains(SHOW_BAR)) {
                             addColumn(db, ROWS_TABLE, SHOW_BAR, "int DEFAULT 0");
                         }
 
@@ -1979,15 +2308,110 @@ public class TrackingViewsDatabaseManager {
                     }
                 }
             }
+
+            if (oldVersion < 19 && (newVersion >= 19 || newVersion == 0)) {
+                Log.i(TAG, "Upgrading database to version 19: Adding ShowGraph and GraphHorizonS columns to LayoutRowsTable (ATT-1294)");
+                boolean hasRowsTable = false;
+                try (Cursor cursor = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", new String[]{ROWS_TABLE})) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        hasRowsTable = true;
+                    }
+                }
+                if (hasRowsTable) {
+                    db.beginTransaction();
+                    try {
+                        java.util.Set<String> cols = SqliteSchemaUtils.getTableColumnNames(db, ROWS_TABLE);
+                        if (!cols.contains(SHOW_GRAPH)) {
+                            addColumn(db, ROWS_TABLE, SHOW_GRAPH, "int DEFAULT 0");
+                        }
+                        if (!cols.contains(GRAPH_HORIZON_S)) {
+                            addColumn(db, ROWS_TABLE, GRAPH_HORIZON_S, "int DEFAULT 300");
+                        }
+                        // Backfill defaults: ShowGraph = 0, GraphHorizonS = 300 across all rows
+                        db.execSQL("UPDATE " + ROWS_TABLE + " SET " + SHOW_GRAPH + " = 0 WHERE " + SHOW_GRAPH + " IS NULL;");
+                        db.execSQL("UPDATE " + ROWS_TABLE + " SET " + GRAPH_HORIZON_S + " = 300 WHERE " + GRAPH_HORIZON_S + " IS NULL;");
+                        db.setTransactionSuccessful();
+                    } finally {
+                        db.endTransaction();
+                    }
+                }
+            }
+
+            if (oldVersion < 20 && (newVersion >= 20 || newVersion == 0)) {
+                Log.i(TAG, "Upgrading database to version 20: Adding ShowMmpCurve column to ViewsTable (ATT-6688)");
+                db.beginTransaction();
+                try {
+                    if (!SqliteSchemaUtils.hasColumn(db, VIEWS_TABLE, SHOW_MMP_CURVE)) {
+                        addColumn(db, VIEWS_TABLE, SHOW_MMP_CURVE, "int DEFAULT 0");
+                    }
+                    db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_MMP_CURVE + " = 0 WHERE " + SHOW_MMP_CURVE + " IS NULL;");
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
+                }
+            }
+
+            if (oldVersion < 21 && (newVersion >= 21 || newVersion == 0)) {
+                Log.i(TAG, "Upgrading database to version 21: Adding ShowRadarLight column to ViewsTable (ATT-7972)");
+                db.beginTransaction();
+                try {
+                    if (!SqliteSchemaUtils.hasColumn(db, VIEWS_TABLE, SHOW_RADAR_LIGHT)) {
+                        addColumn(db, VIEWS_TABLE, SHOW_RADAR_LIGHT, "int DEFAULT 0");
+                        db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_RADAR_LIGHT + " = 1 WHERE ("
+                                + ACTIVITY_TYPE + " = '" + ActivityType.BIKE_SPEED_AND_CADENCE.name() + "' OR "
+                                + ACTIVITY_TYPE + " = '" + ActivityType.BIKE_POWER.name() + "') AND ("
+                                + SHOW_RADAR_LIGHT + " IS NULL OR " + SHOW_RADAR_LIGHT + " = 0);");
+                    }
+                    db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_RADAR_LIGHT + " = 0 WHERE " + SHOW_RADAR_LIGHT + " IS NULL;");
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
+                }
+            }
+
+            if (oldVersion < 22 && (newVersion >= 22 || newVersion == 0)) {
+                Log.i(TAG, "Upgrading database to version 22: Adding GraphColor column to LayoutRowsTable (ATT-7760)");
+                db.beginTransaction();
+                try {
+                    if (!SqliteSchemaUtils.hasColumn(db, ROWS_TABLE, GRAPH_COLOR)) {
+                        addColumn(db, ROWS_TABLE, GRAPH_COLOR, "text DEFAULT 'GLOBAL_DEFAULT'");
+                    }
+                    db.execSQL("UPDATE " + ROWS_TABLE + " SET " + GRAPH_COLOR + " = 'GLOBAL_DEFAULT' WHERE " + GRAPH_COLOR + " IS NULL;");
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
+                }
+            }
+        }
+
+        /**
+         * Evaluates whether a given {@link SensorType} supports live sparkline rendering (REQ-TRK-059.2).
+         * Returns true for numeric continuous and integer metrics; false for strings, timers, and coordinates.
+         */
+        public static boolean isGraphSupported(@Nullable SensorType sensorType) {
+            if (sensorType == null) return false;
+            return switch (sensorType) {
+                case ACCUMULATED_SENSORS, SENSORS, TIME_OF_DAY, TIME_TOTAL, TIME_ACTIVE, TIME_LAP, LAP_NR, LATITUDE, LONGITUDE -> false;
+                default -> true;
+            };
         }
 
         public static boolean isBarSupported(@Nullable SensorType sensorType, @Nullable BSportType sportType) {
             if (sensorType == null || sportType == null) return false;
+            if (sensorType == SensorType.HRV_DFA_A1) {
+                return true;
+            }
             if (sensorType == SensorType.HR) {
                 return sportType == BSportType.RUN || sportType == BSportType.BIKE;
             }
             if (sensorType == SensorType.POWER || sensorType == SensorType.PEDAL_POWER_BALANCE || sensorType == SensorType.W_PRIME_BAL) {
                 return sportType == BSportType.BIKE;
+            }
+            if (sensorType == SensorType.GROUND_CONTACT_BALANCE
+                    || sensorType == SensorType.GROUND_CONTACT_TIME
+                    || sensorType == SensorType.VERTICAL_OSCILLATION
+                    || sensorType == SensorType.VERTICAL_RATIO) {
+                return sportType == BSportType.RUN;
             }
             return false;
         }
@@ -2002,7 +2426,12 @@ public class TrackingViewsDatabaseManager {
             return sensorType == SensorType.HR ||
                     sensorType == SensorType.POWER ||
                     sensorType == SensorType.PEDAL_POWER_BALANCE ||
-                    sensorType == SensorType.W_PRIME_BAL;
+                    sensorType == SensorType.W_PRIME_BAL ||
+                    sensorType == SensorType.HRV_DFA_A1 ||
+                    sensorType == SensorType.GROUND_CONTACT_BALANCE ||
+                    sensorType == SensorType.GROUND_CONTACT_TIME ||
+                    sensorType == SensorType.VERTICAL_OSCILLATION ||
+                    sensorType == SensorType.VERTICAL_RATIO;
         }
 
         /*******************************************************************************************
@@ -2010,196 +2439,157 @@ public class TrackingViewsDatabaseManager {
          ******************************************************************************************/
 
         @NonNull
-        public List<RowData> getDefaultStartRowDataList(ActivityType activityType) {
-            List<RowData> rowDataList = new LinkedList<>();
-            rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.TIME_OF_DAY, ViewSize.SMALL, 1, 2));
-            if (activityType == ActivityType.RUN_SPEED_AND_CADENCE) {
-                rowDataList.add(new RowData(SensorType.PACE_spm, ViewSize.NORMAL, 2, 1));
-            }
-            else {
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-            }
-            rowDataList.add(new RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 2, 2));
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1));
+        private static List<RowData> createUnifiedRow1() {
+            List<RowData> rows = new LinkedList<>();
+            rows.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.XSMALL, 1, 1));
+            rows.add(new RowData(SensorType.DISTANCE_m, ViewSize.XSMALL, 1, 2));
+            rows.add(new RowData(SensorType.TIME_OF_DAY, ViewSize.XSMALL, 1, 3));
+            return rows;
+        }
 
-            return rowDataList;
+        @NonNull
+        public List<RowData> getDefaultStartRowDataList(ActivityType activityType) {
+            List<RowData> rows = createUnifiedRow1();
+            if (activityType == ActivityType.BIKE_POWER) {
+                rows.add(new RowData(SensorType.POWER, ViewSize.HUGE, 2, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+                rows.add(new RowData(SensorType.SPEED_mps, ViewSize.LARGE, 3, 1));
+                rows.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 2).withDisplay(true, true));
+                rows.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1, 1.0f));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f));
+                return rows;
+            }
+            SensorType primary = activityType == ActivityType.RUN_SPEED_AND_CADENCE ? SensorType.PACE_spm : SensorType.SPEED_mps;
+            rows.add(new RowData(primary, ViewSize.HUGE, 2, 1).withGraph(300));
+            rows.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            if (activityType == ActivityType.RUN_SPEED_AND_CADENCE) {
+                rows.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2));
+                rows.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 3));
+            } else if (activityType == ActivityType.BIKE_SPEED_AND_CADENCE) {
+                rows.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1, 1.0f));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f));
+            } else {
+                rows.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 1, 1.0f));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f));
+            }
+            return rows;
         }
 
         /**
-         * Builds the dedicated Power tab sensor grid layout for {@link ActivityType#BIKE_POWER} (REQ-UI-409.2).
-         *
-         * @return Ordered list of {@link RowData} entries for the Power tab.
+         * Builds Tab 2 (Power) zero-scroll 3 time-aligned 5-min traces for {@link ActivityType#BIKE_POWER} (REQ-UI-409.2, ATT-9717).
          */
         @NonNull
         public List<RowData> getDefaultPowerRowDataList() {
-            List<RowData> rowDataList = new LinkedList<>();
-            // Row 1: TIME_ACTIVE (SMALL, col 1), HR (SMALL, col 2), CADENCE (SMALL, col 3)
-            rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.SMALL, 1, 2));
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.SMALL, 1, 3));
-            // Row 2: POWER (HUGE, col 1)
-            rowDataList.add(new RowData(SensorType.POWER, ViewSize.HUGE, 2, 1));
-            // Row 3: POWER_TO_WEIGHT (LARGE, col 1), NORMALIZED_POWER (LARGE, col 2)
-            rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.LARGE, 3, 1));
-            rowDataList.add(new RowData(SensorType.NORMALIZED_POWER, ViewSize.LARGE, 3, 2));
-            // Row 4: INTENSITY_FACTOR (NORMAL, col 1), TSS (NORMAL, col 2), WORK_KJ (NORMAL, col 3)
-            rowDataList.add(new RowData(SensorType.INTENSITY_FACTOR, ViewSize.NORMAL, 4, 1));
-            rowDataList.add(new RowData(SensorType.TSS, ViewSize.NORMAL, 4, 2));
-            rowDataList.add(new RowData(SensorType.WORK_KJ, ViewSize.NORMAL, 4, 3));
-            // Row 5: W_PRIME_BAL (LARGE, col 1)
-            rowDataList.add(new RowData(SensorType.W_PRIME_BAL, ViewSize.LARGE, 5, 1));
-            // Row 6: PEDAL_POWER_BALANCE (SMALL, col 1) — spans full width for balance bar
-            rowDataList.add(new RowData(SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL, 6, 1));
-            return rowDataList;
+            List<RowData> rows = createUnifiedRow1();
+            rows.add(new RowData(SensorType.POWER, ViewSize.XLARGE, 2, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 3, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            rows.add(new RowData(SensorType.W_PRIME_BAL, ViewSize.NORMAL, 4, 1).withDisplay(false, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            return rows;
         }
 
         /**
-         * Builds the default Map tab sensor grid header for the given {@link ActivityType} (REQ-UI-409.2).
-         *
-         * @param activityType Activity type profile.
-         * @return Ordered list of {@link RowData} entries for the Map tab.
+         * Builds Tab 3 (Power+) zero-scroll Load, Balance & Live MMP layout for {@link ActivityType#BIKE_POWER} (REQ-UI-409.2, ATT-9717).
+         */
+        @NonNull
+        public List<RowData> getDefaultPowerPlusRowDataList() {
+            List<RowData> rows = createUnifiedRow1();
+            rows.add(new RowData(SensorType.NORMALIZED_POWER, ViewSize.NORMAL, 2, 1));
+            rows.add(new RowData(SensorType.INTENSITY_FACTOR, ViewSize.NORMAL, 2, 2));
+            rows.add(new RowData(SensorType.TSS, ViewSize.NORMAL, 2, 3));
+            rows.add(new RowData(SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL, 3, 1).withDisplay(true, true));
+            rows.add(new RowData(SensorType.POWER, ViewSize.SMALL, 4, 1, 1.25f).withDisplay(true, true));
+            rows.add(new RowData(SensorType.CADENCE, ViewSize.SMALL, 4, 2, 0.90f));
+            rows.add(new RowData(SensorType.WORK_KJ, ViewSize.SMALL, 4, 3, 0.85f));
+            return rows;
+        }
+
+        /**
+         * Builds the compact 2-row default Map tab header for the given {@link ActivityType} (REQ-UI-409.2, ATT-9717).
          */
         @NonNull
         public List<RowData> getDefaultMapRowDataList(ActivityType activityType) {
+            List<RowData> rows = createUnifiedRow1();
             if (activityType == ActivityType.BIKE_POWER) {
-                List<RowData> rowDataList = new LinkedList<>();
-                // Row 1: TIME_ACTIVE (NORMAL, col 1), DISTANCE_m (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.NORMAL, 1, 1));
-                rowDataList.add(new RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 1, 2));
-                // Row 2: SPEED_mps (NORMAL, col 1), HR (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-                rowDataList.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 2));
-                // Row 3: POWER (NORMAL, col 1), POWER_TO_WEIGHT (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.POWER, ViewSize.NORMAL, 3, 1));
-                rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 3, 2));
-                return rowDataList;
+                rows.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
+                rows.add(new RowData(SensorType.POWER, ViewSize.NORMAL, 2, 2).withDisplay(true, true));
+                rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 3).withDisplay(true, true));
+            } else if (activityType == ActivityType.BIKE_SPEED_AND_CADENCE) {
+                rows.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1, 1.0f));
+                rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 2, 1.0f).withDisplay(true, true));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 2, 3, 0.8f));
+            } else {
+                SensorType primary = activityType == ActivityType.RUN_SPEED_AND_CADENCE ? SensorType.PACE_spm : SensorType.SPEED_mps;
+                rows.add(new RowData(primary, ViewSize.NORMAL, 2, 1, 1.0f));
+                rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 2, 1.0f).withDisplay(true, true));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 2, 3, 0.9f));
             }
-            return getDefaultStartRowDataList(activityType);
+            return rows;
         }
 
         @NonNull
         public List<RowData> getDefaultLapRowDataList(ActivityType activityType) {
+            List<RowData> rows = createUnifiedRow1();
+            rows.add(new RowData(SensorType.TIME_LAP, ViewSize.HUGE, 2, 1, 1.6f));
+            rows.add(new RowData(SensorType.LAP_NR, ViewSize.SMALL, 2, 2, 0.6f));
             if (activityType == ActivityType.BIKE_POWER) {
-                List<RowData> rowDataList = new LinkedList<>();
-                // Row 1: TIME_LAP (LARGE, col 1), LAP_NR (SMALL, col 2)
-                rowDataList.add(new RowData(SensorType.TIME_LAP, ViewSize.LARGE, 1, 1));
-                rowDataList.add(new RowData(SensorType.LAP_NR, ViewSize.SMALL, 1, 2));
-                // Row 2: SPEED_mps (NORMAL, col 1), DISTANCE_m_LAP (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-                rowDataList.add(new RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 2, 2));
-                // Row 3: HR (NORMAL, col 1), CADENCE (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.HR, ViewSize.NORMAL, 3, 1));
-                rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 3, 2));
-                // Row 4: POWER (LARGE, col 1), POWER_TO_WEIGHT (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.POWER, ViewSize.LARGE, 4, 1));
-                rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 4, 2));
-                // Row 5: ALTITUDE (NORMAL, col 1), ASCENT (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-                rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-                return rowDataList;
+                rows.add(new RowData(SensorType.POWER, ViewSize.LARGE, 3, 1, 1.4f).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            } else {
+                SensorType primary = activityType == ActivityType.RUN_SPEED_AND_CADENCE ? SensorType.PACE_spm : SensorType.SPEED_mps;
+                rows.add(new RowData(primary, ViewSize.LARGE, 3, 1, 1.4f).withGraph(300));
             }
-
-            List<RowData> rowDataList = new LinkedList<>();
-            rowDataList.add(new RowData(SensorType.TIME_LAP, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.LAP_NR, ViewSize.SMALL, 1, 2));
-            if (activityType == ActivityType.RUN_SPEED_AND_CADENCE) {
-                rowDataList.add(new RowData(SensorType.PACE_spm, ViewSize.NORMAL, 2, 1));
-            }
-            else {
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-            }
-            rowDataList.add(new RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 2, 2));
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1));
-
-            switch (activityType) {
-                case GENERIC_HR -> {
-                    rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 1));
-                    rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2));
-                }
-                case RUN_SPEED_AND_CADENCE -> {
-                    rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-                    rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-                    rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-                }
-                case BIKE_SPEED_AND_CADENCE -> {
-                    rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-                    rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-                    rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-                }
-                case BIKE_POWER -> {
-                    // Handled above
-                }
-            }
-
-            return rowDataList;
+            rows.add(new RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 3, 2, 0.9f));
+            rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 4, 1).withDisplay(true, true));
+            rows.add(new RowData(activityType == ActivityType.GENERIC_HR ? SensorType.ASCENT : SensorType.CADENCE, ViewSize.NORMAL, 4, 2));
+            return rows;
         }
 
         @NonNull
         public EnumMap<ActivityType, List<RowData>> createViewMap() {
             if (DEBUG) Log.d(TAG, "createViewMap");
             EnumMap<ActivityType, List<RowData>> viewMap = new EnumMap<>(ActivityType.class);
-            List<RowData> rowDataList;
-
-            // GENERIC_HR
-            rowDataList = getDefaultStartRowDataList(ActivityType.GENERIC_HR);
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
+            for (ActivityType type : ActivityType.values()) {
+                viewMap.put(type, getDefaultStartRowDataList(type));
             }
-            viewMap.put(ActivityType.GENERIC_HR, rowDataList);
-
-            // RUN_SPEED_AND_CADENCE
-            rowDataList = getDefaultStartRowDataList(ActivityType.RUN_SPEED_AND_CADENCE);
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
-            }
-            viewMap.put(ActivityType.RUN_SPEED_AND_CADENCE, rowDataList);
-
-            // BIKE_SPEED_AND_CADENCE
-            rowDataList = getDefaultStartRowDataList(ActivityType.BIKE_SPEED_AND_CADENCE);
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
-            }
-            viewMap.put(ActivityType.BIKE_SPEED_AND_CADENCE, rowDataList);
-
-            // BIKE_POWER (REQ-UI-409.2 — 6-row Standard layout)
-            rowDataList = new LinkedList<>();
-            // Row 1: TIME_ACTIVE (SMALL, col 1), TIME_OF_DAY (SMALL, col 2)
-            rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.TIME_OF_DAY, ViewSize.SMALL, 1, 2));
-            // Row 2: SPEED_mps (NORMAL, col 1), DISTANCE_m (NORMAL, col 2)
-            rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-            rowDataList.add(new RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 2, 2));
-            // Row 3: HR (LARGE, col 1), CADENCE (LARGE, col 2)
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1));
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 3, 2));
-            // Row 4: POWER (HUGE, col 1)
-            rowDataList.add(new RowData(SensorType.POWER, ViewSize.HUGE, 4, 1));
-            // Row 5: POWER_TO_WEIGHT (NORMAL, col 1), NORMALIZED_POWER (NORMAL, col 2)
-            rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 5, 1));
-            rowDataList.add(new RowData(SensorType.NORMALIZED_POWER, ViewSize.NORMAL, 5, 2));
-            // Row 6: ALTITUDE (NORMAL, col 1), ASCENT (NORMAL, col 2)
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 6, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 6, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
-            }
-            viewMap.put(ActivityType.BIKE_POWER, rowDataList);
-
             return viewMap;
         }
 
-        public record RowData(SensorType sensorType, ViewSize viewSize, int row, int col, float colWeight) {
+        public record RowData(
+                SensorType sensorType,
+                ViewSize viewSize,
+                int row,
+                int col,
+                float colWeight,
+                boolean showValue,
+                @Nullable Boolean showBar,
+                boolean showGraph,
+                int graphHorizonS,
+                @NonNull String graphColor
+        ) {
             public RowData(SensorType sensorType, ViewSize viewSize, int row, int col) {
-                this(sensorType, viewSize, row, col, 1.0f);
+                this(sensorType, viewSize, row, col, 1.0f, true, null, false, 300, DEFAULT_GRAPH_COLOR);
+            }
+
+            public RowData(SensorType sensorType, ViewSize viewSize, int row, int col, float colWeight) {
+                this(sensorType, viewSize, row, col, colWeight, true, null, false, 300, DEFAULT_GRAPH_COLOR);
+            }
+
+            public boolean resolveShowBar(@NonNull ActivityType activityType) {
+                return showBar != null ? showBar : isBarSupported(sensorType, activityType);
+            }
+
+            public RowData withDisplay(boolean showValue, @Nullable Boolean showBar) {
+                return new RowData(sensorType, viewSize, row, col, colWeight, showValue, showBar, showGraph, graphHorizonS, graphColor);
+            }
+
+            public RowData withGraph(int horizonS, @NonNull String color) {
+                return new RowData(sensorType, viewSize, row, col, colWeight, showValue, showBar, true, horizonS, color);
+            }
+
+            public RowData withGraph(int horizonS) {
+                return withGraph(horizonS, DEFAULT_GRAPH_COLOR);
             }
         }
 

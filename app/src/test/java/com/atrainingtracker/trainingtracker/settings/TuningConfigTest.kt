@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.settings
 
+import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.trainingtracker.climbs.ClimbScoringFormula
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +20,7 @@ import org.junit.Test
  * Unit tests for [TuningConfig] and [TuningPreferencesDefaults] (TST-SET-062).
  * Verifies default parameter values, clamping boundaries, and safety invariants.
  */
+// Linked test specs: TST-SET-063
 class TuningConfigTest {
 
     @Test
@@ -62,6 +65,52 @@ class TuningConfigTest {
         assertEquals(true, TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE)
         assertEquals(true, config.clusterUseAltitudePos)
         assertEquals(true, TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS)
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, config.radarOverlayMode)
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
+        assertEquals(RadarEdgeSide.RIGHT, config.radarEdgeSide)
+        assertEquals(RadarEdgeSide.RIGHT, TuningPreferencesDefaults.RADAR_EDGE_SIDE)
+        assertEquals(RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES, config.radarSmartOverlayVehicleStyle)
+        assertEquals(
+            RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+            TuningPreferencesDefaults.RADAR_SMART_OVERLAY_VEHICLE_STYLE
+        )
+        assertEquals(RadarAudioAlertMode.ALL_ALERTS, config.radarAudioAlertMode)
+        assertEquals(RadarAudioAlertMode.ALL_ALERTS, TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE)
+        assertEquals(90, config.radarAlertVolume)
+        assertEquals(90, TuningPreferencesDefaults.RADAR_ALERT_VOLUME)
+        assertEquals(true, config.radarSpeakerBoost)
+        assertEquals(true, TuningPreferencesDefaults.RADAR_SPEAKER_BOOST)
+        assertEquals(RadarAudioRoute.SYSTEM_DEFAULT, config.radarAudioRoute)
+        assertEquals(RadarAudioRoute.SYSTEM_DEFAULT, TuningPreferencesDefaults.RADAR_AUDIO_ROUTE)
+        assertEquals(true, config.radarHapticAlert)
+        assertEquals(true, TuningPreferencesDefaults.RADAR_HAPTIC_ALERT)
+        assertEquals(RadarLightMode.DAY_FLASH, config.radarLightDefaultMode)
+        assertEquals(RadarLightMode.DAY_FLASH, TuningPreferencesDefaults.RADAR_LIGHT_DEFAULT_MODE)
+        assertEquals(RadarLightControlMode.SMART_AUTOMATION, config.radarLightControlMode)
+        assertEquals(RadarLightControlMode.SMART_AUTOMATION, TuningPreferencesDefaults.RADAR_LIGHT_CONTROL_MODE)
+        assertEquals(false, config.radarAutoLightControl)
+        assertEquals(false, TuningPreferencesDefaults.RADAR_AUTO_LIGHT_CONTROL)
+        assertEquals(true, config.radarPelotonAudioSync)
+        assertEquals(true, TuningPreferencesDefaults.RADAR_PELOTON_AUDIO_SYNC)
+        assertEquals(false, config.radarSmartUrbanMute)
+        assertEquals(false, TuningPreferencesDefaults.RADAR_SMART_URBAN_MUTE)
+        assertEquals(true, config.radarSmartLightAutomation)
+        assertEquals(true, TuningPreferencesDefaults.RADAR_SMART_LIGHT_AUTOMATION)
+        assertEquals(true, config.radarSpatialAudioEnabled)
+        assertEquals(true, TuningPreferencesDefaults.RADAR_SPATIAL_AUDIO_ENABLED)
+        assertEquals(true, config.radarSpeedPitchModulation)
+        assertEquals(true, TuningPreferencesDefaults.RADAR_SPEED_PITCH_MODULATION)
+        assertEquals(RadarTrafficOrientation.RIGHT_HAND, config.radarTrafficOrientation)
+        assertEquals(RadarTrafficOrientation.RIGHT_HAND, TuningPreferencesDefaults.RADAR_TRAFFIC_ORIENTATION)
+        assertEquals(true, config.radarLaneChangeTickEnabled)
+        assertEquals(true, TuningPreferencesDefaults.RADAR_LANE_CHANGE_TICK_ENABLED)
+        assertEquals(ClimbScoringFormula.FIETS, config.climbScoringFormula)
+        assertEquals(ClimbScoringFormula.FIETS, TuningPreferencesDefaults.DEFAULT_CLIMB_SCORING_FORMULA)
+        // TST-UI-525.1
+        assertEquals(true, config.showMorningCheckOnStartScreen)
+        assertEquals(true, TuningPreferencesDefaults.DEFAULT_SHOW_MORNING_CHECK_ON_START_SCREEN)
+        assertEquals(8, config.morningCheckCutoffHour)
+        assertEquals(8, TuningPreferencesDefaults.DEFAULT_MORNING_CHECK_CUTOFF_HOUR)
     }
 
     @Test
@@ -96,6 +145,9 @@ class TuningConfigTest {
         assertEquals(60, TuningPreferencesDefaults.MAX_ALTITUDE_WINDOW_SEC)
         assertEquals(0.2f, TuningPreferencesDefaults.MIN_SLOPE_SPEED_MPS, 0.001f)
         assertEquals(2.0f, TuningPreferencesDefaults.MAX_SLOPE_SPEED_MPS, 0.001f)
+        // TST-UI-525.1
+        assertEquals(6, TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR)
+        assertEquals(11, TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR)
     }
 
     @Test
@@ -160,5 +212,49 @@ class TuningConfigTest {
             TuningPreferencesDefaults.MAX_SLOPE_SPEED_MPS
         )
         assertEquals(0.2f, clampedSlopeSpeed, 0.001f)
+
+        val rawCutoffLow = 4
+        val clampedCutoffLow = rawCutoffLow.coerceIn(
+            TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR,
+            TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR
+        )
+        assertEquals(6, clampedCutoffLow)
+
+        // TST-UI-525.1: clamp persisted legacy >11 and out-of-range values into 6..11
+        for (rawCutoffHigh in listOf(12, 23, 25)) {
+            val clampedCutoffHigh = rawCutoffHigh.coerceIn(
+                TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR,
+                TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR
+            )
+            assertEquals(11, clampedCutoffHigh)
+        }
+    }
+
+    @Test
+    fun testDefaultPoolLength_defaultsBoundsAndPresetResolution() {
+        val defaultConfig = TuningConfig()
+        assertEquals(25.0f, defaultConfig.defaultPoolLengthMeters, 0.001f)
+        assertEquals(PoolLengthUnit.METERS, defaultConfig.defaultPoolLengthUnit)
+
+        assertTrue(
+            "KEY_DEFAULT_POOL_LENGTH_METERS must be in ALL_KEYS",
+            TuningPreferencesDataStore.ALL_KEYS.contains(TuningPreferencesDataStore.KEY_DEFAULT_POOL_LENGTH_METERS)
+        )
+        assertTrue(
+            "KEY_DEFAULT_POOL_LENGTH_UNIT must be in ALL_KEYS",
+            TuningPreferencesDataStore.ALL_KEYS.contains(TuningPreferencesDataStore.KEY_DEFAULT_POOL_LENGTH_UNIT)
+        )
+
+        val clampedLow = 2.0f.coerceIn(
+            TuningPreferencesDefaults.MIN_POOL_LENGTH_METERS,
+            TuningPreferencesDefaults.MAX_POOL_LENGTH_METERS
+        )
+        assertEquals(10.0f, clampedLow, 0.001f)
+
+        val clampedHigh = 250.0f.coerceIn(
+            TuningPreferencesDefaults.MIN_POOL_LENGTH_METERS,
+            TuningPreferencesDefaults.MAX_POOL_LENGTH_METERS
+        )
+        assertEquals(100.0f, clampedHigh, 0.001f)
     }
 }

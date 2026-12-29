@@ -1,8 +1,8 @@
 # Stage 1 Analysis: [TICKET_KEY] - [SUMMARY]
 
-**Ticket**: [[TICKET_KEY]](https://rainerblind.atlassian.net/browse/[TICKET_KEY])  
-**Sub-task**: [[SUBTASK_KEY]](https://rainerblind.atlassian.net/browse/[SUBTASK_KEY]) (`[Analysis]`)  
-**Parent Epic**: [[EPIC_KEY]](https://rainerblind.atlassian.net/browse/[EPIC_KEY]) (*[EPIC_NAME]*)  
+**Ticket**: [[TICKET_KEY]](https://atrainingtracker.atlassian.net/browse/[TICKET_KEY])  
+**Sub-task**: [[SUBTASK_KEY]](https://atrainingtracker.atlassian.net/browse/[SUBTASK_KEY]) (`[Analysis]`)  
+**Parent Epic**: [[EPIC_KEY]](https://atrainingtracker.atlassian.net/browse/[EPIC_KEY]) (*[EPIC_NAME]*)  
 **Target Release**: `[TARGET_RELEASE]`  
 **Active Sprint**: `[ACTIVE_SPRINT]`  
 **Branch**: `[feature|bugfix]/[TICKET_KEY]`  
@@ -51,13 +51,23 @@
 
 ---
 
-## 5. Architectural Strategy & High-Level Solution
+## 5. Change-Request Impact Analysis (SUP.10)
+
+<!-- Required for explicit impact analysis under ASPICE SUP.10 (REQ-PRO-064). -->
+* **Affected Requirements**: [REQ-XXX or Net-new requirement(s)]
+* **Affected Architecture Elements**: [Classes, modules, database schemas, CLI tools, scripts]
+* **Verification Impact & Test Surface**: [TST-XXX, targeted test suites, regression test scope]
+* **Risk Assessment & Invariants**: [Risks, mitigations, core system invariants preserved]
+
+---
+
+## 6. Architectural Strategy & High-Level Solution
 
 <!-- High-level design approach, affected modules/classes, database schema impacts, thread models. -->
 
 ---
 
-## 6. System Invariants & Risk Assessment
+## 7. System Invariants & Risk Assessment
 
 * **Core Invariants**:
   1. Zero regression in existing features and unit tests.

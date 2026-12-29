@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACWR Trend Chart, 28d Toggle & Training Load / ACWR Info Dialog (ATT-10870 / REQ-UI-2814) -->
+    <string name="athlete_profile_acwr_trend_title">負荷比推移 (7日/28日)</string>
+    <string name="athlete_profile_acwr_28d_toggle">28日</string>
+    <string name="athlete_profile_acwr_28d_toggle_cd">メイングラフに28日慢性負荷曲線を表示または非表示</string>
+    <string name="pmc_info_dialog_title">トレーニング負荷とACWRガイド</string>
+    <string name="pmc_info_core_title">フィットネス・疲労・フォーム</string>
+    <string name="pmc_info_fitness_desc">フィットネス (42日): 日々のトレーニング負荷の長期的な42日指数移動平均です。</string>
+    <string name="pmc_info_fatigue_desc">疲労 (7日): 直近7日間の急性トレーニング負荷を反映する短期平均です。</string>
+    <string name="pmc_info_form_desc">フォーム (バランス): フィットネスから疲労を引いた値です。プラスはフレッシュな状態、マイナスは負荷蓄積または疲労を示します。</string>
+    <string name="pmc_info_acwr_title">負荷比 (ACWR = 7日 / 28日)</string>
+    <string name="pmc_info_acwr_desc">7日間の急性負荷と28日間の慢性ベースラインの比率です。28日トグルをオンにすると上のグラフに28日曲線を破線で重ねて表示します。</string>
+    <string name="pmc_info_acwr_zone_under_desc">&lt; 0.80 · テーパリング — 負荷減少または回復期。</string>
+    <string name="pmc_info_acwr_zone_sweet_desc">0.80 – 1.30 · スイートスポット — 最適なトレーニング強化域。</string>
+    <string name="pmc_info_acwr_zone_caution_desc">1.30 – 1.50 · 高負荷 — 負荷が高めです。回復に注意してください。</string>
+    <string name="pmc_info_acwr_zone_danger_desc">&gt; 1.50 · 危険域 — 急激な負荷増加によりオーバートレーニングリスクが高まります。</string>
+    <string name="pmc_info_building_base_title">ベース構築中 (28日 &lt; 20)</string>
+    <string name="pmc_info_building_base_desc">28日慢性ベースラインが20未満の間はACWR警告を一時停止し（\u2014）、初期の誤警報を防ぐため薄い破線で傾向を表示します。</string>
+    <string name="pmc_info_ramp_title">7日間の変化率</string>
+    <string name="pmc_info_ramp_desc">過去7日間のフィットネス (42日) の週間変化量です。+8.0/週を超えると急上昇警告が表示されます。</string>
+</resources>

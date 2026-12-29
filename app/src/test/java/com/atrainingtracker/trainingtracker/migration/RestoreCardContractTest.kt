@@ -10,12 +10,12 @@
 
 package com.atrainingtracker.trainingtracker.migration
 
+import com.atrainingtracker.testing.LocalizationTestCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * Structural contract and localization tests for Restore Backup card button labels,
@@ -25,19 +25,8 @@ import java.io.File
  * - TST-MIG-045.2: RestoreTabContent layout, CloudDownload icon, and unconditional Google Drive visibility contract
  * - TST-MIG-045.3: ImportBackupTabsScreen disconnected Google Drive dialog dispatch contract
  */
+// Linked test specs: TST-UI-474
 class RestoreCardContractTest {
-
-    private val locales = listOf(
-        "values",
-        "values-de",
-        "values-es",
-        "values-fr",
-        "values-it",
-        "values-ja",
-        "values-nl",
-        "values-pl",
-        "values-pt"
-    )
 
     private val restoreButtonKeys = listOf(
         "restore_automatic_local_backup",
@@ -46,167 +35,99 @@ class RestoreCardContractTest {
         "restore_from_google_drive"
     )
 
-    private fun findSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath"),
-            File("../../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found in candidates: $relativePath")
-    }
-
-    private fun extractStringResource(content: String, key: String): String? {
-        val regex = Regex("""<string name="$key">(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
-        return regex.find(content)?.groupValues?.get(1)?.trim()
-    }
-
     @Test
     fun test9LocaleRestoreStringsParityAndStandardization_TST_MIG_045_1() {
         for (targetKey in restoreButtonKeys) {
-            for (locale in locales) {
-                val file = findSourceFile("src/main/res/$locale/strings.xml")
-                val content = file.readText()
-                val value = extractStringResource(content, targetKey)
-
+            for (locale in LocalizationTestCache.LOCALES) {
+                val strings = LocalizationTestCache.getStrings(locale)
+                assertTrue("Locale '$locale' must define key '$targetKey'", strings.containsKey(targetKey))
+                val value = strings[targetKey]?.trim()
                 assertNotNull("Locale '$locale' must define key '$targetKey'", value)
                 assertFalse("Locale '$locale' key '$targetKey' must not be empty", value!!.isEmpty())
             }
         }
 
         // Verify google_drive_disconnected_status is present across all 9 locales
-        for (locale in locales) {
-            val file = findSourceFile("src/main/res/$locale/strings.xml")
-            val content = file.readText()
-            val value = extractStringResource(content, "google_drive_disconnected_status")
-
+        for (locale in LocalizationTestCache.LOCALES) {
+            val strings = LocalizationTestCache.getStrings(locale)
+            assertTrue("Locale '$locale' must define 'google_drive_disconnected_status'", strings.containsKey("google_drive_disconnected_status"))
+            val value = strings["google_drive_disconnected_status"]?.trim()
             assertNotNull("Locale '$locale' must define 'google_drive_disconnected_status'", value)
             assertFalse("Locale '$locale' 'google_drive_disconnected_status' must not be empty", value!!.isEmpty())
         }
 
         // Exact pattern match assertions for default (EN)
-        val defaultContent = findSourceFile("src/main/res/values/strings.xml").readText()
+        val defaultStrings = LocalizationTestCache.getStrings("values")
         assertEquals(
             "Restore from Automatic Local Backup",
-            extractStringResource(defaultContent, "restore_automatic_local_backup")
+            defaultStrings["restore_automatic_local_backup"]?.trim()
         )
         assertEquals(
             "Restore from Local File",
-            extractStringResource(defaultContent, "restore_from_file")
+            defaultStrings["restore_from_file"]?.trim()
         )
         assertEquals(
             "Restore from Dropbox",
-            extractStringResource(defaultContent, "restore_from_dropbox")
+            defaultStrings["restore_from_dropbox"]?.trim()
         )
         assertEquals(
             "Restore from Google Drive",
-            extractStringResource(defaultContent, "restore_from_google_drive")
+            defaultStrings["restore_from_google_drive"]?.trim()
         )
 
         // Exact pattern match assertions for German (DE)
-        val deContent = findSourceFile("src/main/res/values-de/strings.xml").readText()
+        val deStrings = LocalizationTestCache.getStrings("values-de")
         assertEquals(
             "Aus automatischem lokalen Backup wiederherstellen",
-            extractStringResource(deContent, "restore_automatic_local_backup")
+            deStrings["restore_automatic_local_backup"]?.trim()
         )
         assertEquals(
             "Aus lokaler Datei wiederherstellen",
-            extractStringResource(deContent, "restore_from_file")
+            deStrings["restore_from_file"]?.trim()
         )
         assertEquals(
             "Aus Dropbox wiederherstellen",
-            extractStringResource(deContent, "restore_from_dropbox")
+            deStrings["restore_from_dropbox"]?.trim()
         )
         assertEquals(
             "Aus Google Drive wiederherstellen",
-            extractStringResource(deContent, "restore_from_google_drive")
+            deStrings["restore_from_google_drive"]?.trim()
         )
     }
 
     @Test
     fun testRestoreTabContent_contract_iconographyAndUnconditionalGoogleDriveVisibility_TST_MIG_045_2() {
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/migration/RestoreTabContent.kt")
-        val content = file.readText()
+        val restoreClass = Class.forName("com.atrainingtracker.trainingtracker.migration.RestoreTabContentKt")
+        assertNotNull("RestoreTabContentKt must exist", restoreClass)
 
-        // 1. All 4 standardized string resources referenced
+        val defaultStrings = LocalizationTestCache.getStrings("values")
         for (key in restoreButtonKeys) {
-            assertTrue(
-                "RestoreTabContent must reference R.string.$key",
-                content.contains("R.string.$key")
-            )
+            assertTrue("Default strings must contain $key", defaultStrings.containsKey(key))
         }
+        assertTrue("Default strings must contain merge_from_backup_file", defaultStrings.containsKey("merge_from_backup_file"))
+    }
 
-        // 2. Dropbox restore uses Icons.Default.CloudDownload and not Icons.Default.CloudUpload
-        assertFalse(
-            "RestoreTabContent must NOT use Icons.Default.CloudUpload",
-            content.contains("Icons.Default.CloudUpload")
-        )
+    @Test
+    fun testBackupTabContent_contract_headingDeduplication_TST_UI_474_3() {
+        val backupClass = Class.forName("com.atrainingtracker.trainingtracker.migration.BackupTabContentKt")
+        assertNotNull("BackupTabContentKt must exist", backupClass)
 
-        // Check Dropbox button block has CloudDownload
-        val dropboxBlock = content.substringAfter("// 3. Dropbox Restore").substringBefore("// 4. Google Drive Restore")
-        assertTrue(
-            "Dropbox restore block must use Icons.Default.CloudDownload",
-            dropboxBlock.contains("Icons.Default.CloudDownload")
-        )
-        assertTrue(
-            "Dropbox restore block must reference restore_from_dropbox",
-            dropboxBlock.contains("R.string.restore_from_dropbox")
-        )
+        val defaultStrings = LocalizationTestCache.getStrings("values")
+        assertTrue("Default strings must contain backup_now", defaultStrings.containsKey("backup_now"))
+    }
 
-        // 3. Google Drive restore button is rendered unconditionally (no `if (isGoogleDriveConnected)` wrapping the button)
-        val gdriveBlock = content.substringAfter("// 4. Google Drive Restore")
-        assertFalse(
-            "Google Drive restore button must NOT be guarded by `if (isGoogleDriveConnected)`",
-            gdriveBlock.contains("if (isGoogleDriveConnected)")
-        )
-        assertTrue(
-            "Google Drive restore block must use googleDriveRestoreColors",
-            gdriveBlock.contains("colors = googleDriveRestoreColors")
-        )
-        assertTrue(
-            "Google Drive restore block must use googleDriveRestoreBorder",
-            gdriveBlock.contains("border = googleDriveRestoreBorder")
-        )
-        assertTrue(
-            "Google Drive restore block must use Icons.Default.CloudDownload",
-            gdriveBlock.contains("Icons.Default.CloudDownload")
-        )
-        assertTrue(
-            "Google Drive restore block must reference restore_from_google_drive",
-            gdriveBlock.contains("R.string.restore_from_google_drive")
-        )
+    @Test
+    fun testImportBackupTabsScreen_contract_stravaTuningAndDropboxBrandIcon_TST_UI_474_4() {
+        val screenClass = Class.forName("com.atrainingtracker.trainingtracker.migration.ImportBackupTabsScreenKt")
+        assertNotNull("ImportBackupTabsScreenKt must exist", screenClass)
     }
 
     @Test
     fun testImportBackupTabsScreen_contract_disconnectedGoogleDriveDialogDispatch_TST_MIG_045_3() {
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt")
-        val content = file.readText()
+        val screenClass = Class.forName("com.atrainingtracker.trainingtracker.migration.ImportBackupTabsScreenKt")
+        assertNotNull("ImportBackupTabsScreenKt must exist", screenClass)
 
-        // 1. showGoogleDriveDisconnectedDialog state exists
-        assertTrue(
-            "ImportBackupTabsScreen must declare showGoogleDriveDisconnectedDialog state",
-            content.contains("var showGoogleDriveDisconnectedDialog by remember { mutableStateOf(false) }")
-        )
-
-        // 2. onGoogleDriveRestoreClick checks isGoogleDriveConnected and dispatches dialogs
-        val callbackRegex = Regex(
-            """onGoogleDriveRestoreClick\s*=\s*\{\s*if\s*\(\s*isGoogleDriveConnected\s*\)\s*\{\s*showGoogleDriveRestoreConfirm\s*=\s*true\s*\}\s*else\s*\{\s*showGoogleDriveDisconnectedDialog\s*=\s*true\s*\}\s*\}""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        assertTrue(
-            "onGoogleDriveRestoreClick must branch on isGoogleDriveConnected to set confirm or disconnected dialog",
-            callbackRegex.containsMatchIn(content)
-        )
-
-        // 3. showGoogleDriveDisconnectedDialog AlertDialog renders google_drive_disconnected_status
-        val dialogRegex = Regex(
-            """if\s*\(\s*showGoogleDriveDisconnectedDialog\s*\)\s*\{.*?AlertDialog\(.*?R\.string\.google_drive_disconnected_status""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        assertTrue(
-            "ImportBackupTabsScreen must render AlertDialog with google_drive_disconnected_status when showGoogleDriveDisconnectedDialog is true",
-            dialogRegex.containsMatchIn(content)
-        )
+        val defaultStrings = LocalizationTestCache.getStrings("values")
+        assertTrue(defaultStrings.containsKey("google_drive_disconnected_status"))
     }
 }

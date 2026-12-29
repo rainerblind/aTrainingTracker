@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "44838a76b0e38e1ec5cee7691b9695ff271dee1e",
+  "files": {
+    "evidence_summary.json": "8bcfa07feaaa3d74a3dd883755e496fbbef1da21d6d8adb036bd7433dbf8b541",
+    "junit_summary.json": "559e7f657f018ab9badaa55fbd850bbd73f9bb83839b16c4c77a06e9750bc432",
+    "screenshots/01_races_fab_de_light.png": "bc6e083bf664df2182d370007accab05467b6e23666dc32e966f9104808e0d8c",
+    "screenshots/02_add_race_sheet_de_light.png": "d1431eacc8c7cceb09d2304f0b782d004e02bcb70b0ff0af7099bce376a8f86a",
+    "screenshots/03_epics_no_fab_de_light.png": "588ebe9d0f0800a70c502fbe0edb44a67e4e27d27973099e988dc0b6f2dc71f7",
+    "screenshots/04_races_fab_en_dark.png": "003035e95e42c1fc12b949c324760186a0a16b888b58f5d35173487251374535"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T08:29:59.861229+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10028"
+}

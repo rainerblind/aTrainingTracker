@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "43bb72985214fff22d2035e1e89c46d5eb4d49fb",
+  "files": {
+    "evidence_summary.json": "185493eef728740805f763b83969dd19e8ce0eb1a9280c6549e3c9a6842047b2",
+    "legacy_junit_summary.json": "2cdbe5b685c7c594f215bdb2f962329727a8f7722aff5baa1f105317e36491ff",
+    "screenshots/ATT-9861_emu_devices_after_save.png": "489c72637729a017f9e70f624d05cf852a27129bc1c4cd5f9b48717629c28300",
+    "screenshots/ATT-9861_emu_devices_list.png": "55cd8b57b31bb574629c9d762479f891dd04dfa58bcee878906eb0f37698b66f",
+    "screenshots/ATT-9861_emu_edit_alt_master_off.png": "06d05d4d81c4a4e0b012fd0c2dbabd48c6432f9e971a3a3db5f2a82217269cfa",
+    "screenshots/ATT-9861_emu_edit_scrolled_bottom.png": "5469fd707de3f62ba3f91c9620b40fe8ffcd6eb3a519d18621a316b7b778cb0f",
+    "screenshots/ATT-9861_emu_edit_scrolled_mid.png": "8c2ffdd05be2f45d80c2198e1b3e30a9d3d3be7519ca037050736b0b886dec64",
+    "screenshots/ATT-9861_emu_edit_top.png": "9bb9301321ff64c0bf706dd6be77f17f4d27684aebaae0ce1063e64a6e0a0a20",
+    "screenshots/ATT-9861_light_dark_amoled.png": "226a017bf190a67a53a4d75a0e9ffe2405e8f3f8e24862a4f2be21dc93b51852",
+    "screenshots/ATT-9861_stress_de_pl_130.png": "1c929e6385aaae119ee7a274a74c197e30349dce87cd9f8bcab8d8efd8b07fc5"
+  },
+  "run_started_utc": "2026-11-30T03:21:50.236241+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9861"
+}

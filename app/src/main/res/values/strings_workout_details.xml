@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="track_type_att_fused">ATT Fused</string>
+    <string name="graph_heading_slope">Slope</string>
+    <string name="graph_heading_temperature">Temperature</string>
+    <string name="units_temperature_fahrenheit" translatable="false">°F</string>
+    <string name="charts_visibility_button">Visible Charts</string>
+    <string name="charts_visibility_summary">Visible Charts (%1$d/%2$d)</string>
+    <string name="charts_visibility_cd">Select visible charts</string>
+    <string name="charts_visibility_none_selected_hint">All charts hidden. Use the chart filter above to show metrics again.</string>
+    <string name="charts_order_config_subtitle">Toggle visibility or drag handles to reorder telemetry charts.</string>
+    <string name="charts_order_reset_defaults">Reset to Default Order</string>
+    <string name="chart_overlay_source_gps">GPS</string>
+    <string name="chart_overlay_source_google_fused">Google Fused</string>
+    <string name="chart_overlay_source_att_fused">ATT Fused</string>
+    <string name="chart_overlay_source_att_fused_alt_slope">ATT Fused (Alt/Slope)</string>
+    <string name="chart_single_source_cd">Data source: %1$s</string>
+    <string name="chart_overlay_mean_value">Ø %1$s</string>
+    <string name="tuning_summary_matrix_tabs_format">%1$d/%2$d List, %3$d Tabs (%4$d/%5$d)</string>
+    <string name="carriage_timeline_card_title">Activity &amp; Phone Carriage</string>
+    <string name="carriage_timeline_phase_count">Phases: %1$d</string>
+    <string name="carriage_timeline_breakdown_title">Phase Breakdown</string>
+    <string name="carriage_timeline_show_phases">Show</string>
+    <string name="carriage_timeline_hide_phases">Hide</string>
+    <string name="carriage_timeline_time_range">%1$s – %2$s</string>
+    <string name="carriage_timeline_duration_percent">%1$s (%2$d%%)</string>
+    <string name="carriage_timeline_segment_repeats">%1$dx</string>
+    <string name="workout_detail_section_activity_carriage_bar">Activity &amp; Carriage Bar</string>
+    <string name="workout_map_open_fullscreen">Open full-screen map</string>
+    <string name="workout_map_close_fullscreen">Close full-screen map</string>
+    <string name="workout_map_scrubber_metric_elevation">Elevation</string>
+    <string name="workout_map_scrubber_collapse">Collapse metric graph</string>
+    <string name="workout_map_scrubber_expand">Expand metric graph</string>
+    <string name="workout_map_scrubber_clear_selection">Clear selected position</string>
+    <string name="workout_map_scrubber_metric_selector_cd">Select scrubber graph metric</string>
+    <string name="epic">Epic</string>
+    <string name="epic_badge">Epic</string>
+    <string name="filter_epic_only">Epic only</string>
+    <string name="workout_classification_routine_header">Routine Context</string>
+    <string name="workout_classification_special_header">Special Distinction</string>
+    <string name="drawer_races_epics">Races &amp; Epics</string>
+    <string name="milestones_tab_races">Races</string>
+    <string name="milestones_tab_epics">Epic Workouts</string>
+    <string name="milestones_races_hall_of_fame">Races Hall of Fame</string>
+    <string name="milestones_epics_hall_of_fame">Epic Adventures</string>
+    <string name="milestones_empty_races_title">No races yet</string>
+    <string name="milestones_empty_races_hint">Mark any workout as a Race in Edit Workout to showcase it here.</string>
+    <string name="milestones_empty_epics_title">No epic workouts yet</string>
+    <string name="milestones_empty_epics_hint">Mark unforgettable workouts as Epic in Edit Workout to showcase them here.</string>
+    <string name="milestones_notes_label">Notes</string>
+    <string name="milestones_official_rank_total_pct">#%1$s / %2$s · Top %3$s%%</string>
+    <string name="milestones_hof_podiums">Podiums: %1$d</string>
+    <string name="milestones_hof_top_ten_pct">Top 10%%: %1$d</string>
+    <string name="milestones_photo_thumbnail_cd">Workout photo %1$d</string>
+    <string name="workout_detail_tab_power_curve">Power Curve</string>
+    <string name="workout_mmp_card_title">Power Curve (MMP)</string>
+    <string name="workout_mmp_legend_session">This Ride</string>
+    <string name="workout_mmp_ref_all_time">All-Time PR</string>
+    <string name="workout_mmp_ref_42_days">42-Day PR</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">% of All-Time PR</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% of 42-Day PR</string>
+    <string name="workout_mmp_first_baseline_caption">First recorded power baseline</string>
+    <string name="workout_mmp_no_42d_baseline_caption">No other power rides in prior 42 days</string>
+    <string name="workout_mmp_density_toggle">Density</string>
+    <string name="workout_mmp_legend_median">Median (P50)</string>
+    <string name="workout_mmp_scrub_max">Max %1$d W</string>
+    <string name="workout_mmp_scrub_median">Median %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">Clear selection</string>
+    <!-- MMP PR Benchmark Protection & Rolling Windows (ATT-9817 / REQ-DAT-053) -->
+    <string name="workout_mmp_ref_90_days">90-Day PR</string>
+    <string name="workout_mmp_ref_12_months">12-Month PR</string>
+    <string name="workout_mmp_ref_42_days_short">42d</string>
+    <string name="workout_mmp_ref_90_days_short">90d</string>
+    <string name="workout_mmp_ref_12_months_short">12m</string>
+    <string name="workout_mmp_ref_all_time_short">All</string>
+    <string name="workout_mmp_table_pct_90_days_caption" formatted="false">% of 90-Day PR</string>
+    <string name="workout_mmp_table_pct_12_months_caption" formatted="false">% of 12-Month PR</string>
+    <string name="workout_mmp_no_window_baseline_caption">No other power rides in selected window</string>
+    <string name="workout_mmp_exclude_from_prs_title">Exclude from PRs</string>
+    <string name="workout_mmp_exclude_from_prs_subtitle">Keep workout, exclude from PR benchmarks &amp; power curves</string>
+    <string name="workout_mmp_excluded_badge">Excluded from PRs</string>
+    <string name="workout_mmp_excluded_banner_desc">This workout is excluded from PR benchmarks and longitudinal power curves.</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">Power data excluded from PRs</string>
+    <string name="workout_power_outlier_hard_banner_message">Unplausible power data detected — excluded from PRs &amp; MMP.</string>
+    <string name="workout_power_outlier_include_anyway">Include anyway</string>
+    <string name="workout_power_outlier_soft_banner_message">Power is unusually high compared to your other rides — exclude from PRs?</string>
+    <string name="workout_power_outlier_exclude_action">Exclude from PRs</string>
+    <string name="workout_power_outlier_dismiss_action">Dismiss</string>
+
+    <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
+    <string name="workout_map_layer_pauses">Pauses</string>
+    <string name="workout_pause_type_auto">Auto-pause</string>
+    <string name="workout_pause_type_manual">Manual pause</string>
+    <string name="workout_pause_type_unknown">Pause</string>
+    <string name="workout_pause_callout_started_at">Started %1$s</string>
+    <string name="workout_pause_callout_close">Close pause details</string>
+
+    <!-- Workout Details Pauses Tab & Duration Distribution (ATT-9904 / REQ-WKO-043) -->
+    <string name="workout_detail_tab_pauses">Pauses</string>
+    <string name="workout_detail_section_pauses">Pauses</string>
+    <string name="workout_pauses_summary_title">Pause Summary</string>
+    <string name="workout_pauses_total_count">Total pauses</string>
+    <string name="workout_pauses_total_time">Total paused</string>
+    <string name="workout_pauses_elapsed_share">%1$s of elapsed</string>
+    <string name="workout_pauses_min">Shortest</string>
+    <string name="workout_pauses_median">Median</string>
+    <string name="workout_pauses_avg">Average</string>
+    <string name="workout_pauses_max">Longest</string>
+    <string name="workout_pauses_distribution_title">Duration Distribution</string>
+    <string name="workout_pauses_mode_count">Count</string>
+    <string name="workout_pauses_mode_time">Time</string>
+    <string name="workout_pauses_list_title">Pause List</string>
+    <string name="workout_pauses_auto_short">%1$d Auto</string>
+    <string name="workout_pauses_manual_short">%1$d Manual</string>
+    <string name="workout_pauses_bucket_under_15s">&lt;15s</string>
+    <string name="workout_pauses_bucket_15_30s">15–30s</string>
+    <string name="workout_pauses_bucket_30_60s">30–60s</string>
+    <string name="workout_pauses_bucket_1_2m">1–2m</string>
+    <string name="workout_pauses_bucket_2_5m">2–5m</string>
+    <string name="workout_pauses_bucket_5_15m">5–15m</string>
+    <string name="workout_pauses_bucket_over_15m">&gt;15m</string>
+
+    <!-- Full-Screen Workout Map Photo Thumbnail Markers (ATT-9905 / REQ-MAP-079) -->
+    <string name="workout_map_layer_photos">Photos</string>
+    <string name="workout_map_photo_marker_single_desc">Workout photo</string>
+    <string name="workout_map_photo_marker_group_desc">%1$d workout photos</string>
+    <string name="workout_photo_preview_previous">Previous photo</string>
+    <string name="workout_photo_preview_next">Next photo</string>
+    <string name="workout_photo_preview_counter">%1$d / %2$d</string>
+
+    <!-- Running Dynamics Summary Card (REQ-REV-029 / ATT-8194) -->
+    <string name="workout_detail_section_running_dynamics">Running Dynamics</string>
+    <string name="running_dynamics_summary_range_format">%1$s – %2$s</string>
+    <string name="running_dynamics_expand_cd">Expand running dynamics</string>
+    <string name="running_dynamics_collapse_cd">Collapse running dynamics</string>
+
+    <!-- Multi-Sport Training Load & Source Indicator (REQ-WKO-047 / ATT-10896) -->
+    <string name="training_load_source_power">Power</string>
+    <string name="training_load_source_hr">HR</string>
+    <string name="training_load_source_rpe">RPE</string>
+    <string name="training_load_primary_format">%1$d&#160;(%2$s)</string>
+    <string name="training_load_secondary_hr_format">(%1$d&#160;%2$s)</string>
+    <string name="training_load_per_hour_label">Load / h</string>
+    <string name="training_load_per_hour_format">%1$d&#160;/h</string>
+
+    <!-- L/R Pedal Power Balance Aftermath (REQ-REV-030 / ATT-10993) -->
+    <string name="graph_heading_pedal_power_balance">Pedal Power Balance</string>
+    <string name="pedal_power_balance_extrema_label">L/R Bal.</string>
+    <string name="pedal_power_balance_summary_title">Pedal Power Balance</string>
+</resources>

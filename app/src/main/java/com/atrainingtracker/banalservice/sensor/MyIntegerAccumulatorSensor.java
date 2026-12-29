@@ -18,30 +18,23 @@
 
 package com.atrainingtracker.banalservice.sensor;
 
-import android.util.Log;
-
-import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.MyDevice;
 
 public class MyIntegerAccumulatorSensor extends MyAccumulatorSensor<Integer> {
-    private static final String TAG = "MyLongAccumulatorSensor";
-    private static final boolean DEBUG = BANALService.getDebug(false);
-
     public MyIntegerAccumulatorSensor(MyDevice myDevice, SensorType sensorType, Boolean respectPause, Integer zeroValue) {
-        super(myDevice, sensorType, respectPause, zeroValue);
+        super(myDevice, sensorType, respectPause, zeroValue, Integer::sum, (a, b) -> a - b);
     }
 
     public MyIntegerAccumulatorSensor(MyDevice myDevice, SensorType sensorType, Boolean respectPause) {
-        super(myDevice, sensorType, respectPause, 0);  // when the zeroValue is not explicitly given in the constructor, it will be set to 0.
+        this(myDevice, sensorType, respectPause, 0);  // when the zeroValue is not explicitly given in the constructor, it will be set to 0.
     }
 
-    @Override
-    // doing the most obvious stuff...
-    protected Integer add(Integer a, Integer b) {
-        return a + b;
-    }
-
-    protected Integer sub(Integer a, Integer b) {
-        return a - b;
+    /**
+     * Atomically adjusts this integer accumulator by {@code delta}, clamped to
+     * {@code [minValue, Integer.MAX_VALUE]} ({@code REQ-TRK-111.3}, {@code REQ-TRK-102.4}).
+     */
+    public int adjustByClamped(int delta, int minValue) {
+        Integer result = super.adjustByClamped(Integer.valueOf(delta), Integer.valueOf(minValue));
+        return result != null ? result : minValue;
     }
 }

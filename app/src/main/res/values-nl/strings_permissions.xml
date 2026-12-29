@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">Nauwkeurige gps-locatie registreert je route, afstand, snelheid en hoogtemeters — en is onder Android vereist voordat achtergrondlocatie kan worden ingeschakeld.</string>
+    <string name="background_location_rationale_subtitle">Maakt ononderbroken gps-tracking mogelijk wanneer je scherm vergrendeld of uitgeschakeld is, of terwijl je een andere app gebruikt.</string>
+    <string name="background_location_select_always_title">Kies \"Altijd toestaan\"</string>
+    <string name="battery_optimization_rationale_subtitle">Voorkomt dat Android Doze of batterijbesparing van de fabrikant je training stopt tijdens lange ritten of looptrainingen met uitgeschakeld scherm.</string>
+    <string name="permission_rationale_settings_steps_title">Zo schakel je dit in bij App-instellingen</string>
+    <string name="foreground_location_settings_guide_steps">1. Tik hieronder op \"Instellingen openen\"\n2. Tik op Rechten → Locatie\n3. Kies \"Alleen toestaan tijdens gebruik van de app\" en schakel \"Nauwkeurige locatie gebruiken\" in</string>
+    <string name="background_location_settings_guide_subtitle">Achtergrondlocatie is eerder geweigerd en moet nu handmatig worden ingeschakeld in de Android App-instellingen.</string>
+    <string name="background_location_settings_guide_steps">1. Tik hieronder op \"Instellingen openen\"\n2. Tik op Rechten → Locatie\n3. Kies \"Altijd toestaan\"</string>
+</resources>

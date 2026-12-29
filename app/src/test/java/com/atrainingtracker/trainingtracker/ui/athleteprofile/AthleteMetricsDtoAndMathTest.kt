@@ -268,4 +268,209 @@ class AthleteMetricsDtoAndMathTest {
         assertEquals(1, wPrimePoints.size)
         assertEquals("21.6", AthleteMetricsPlotMath.formatWPrimeValue(wPrimePoints[0].value, Locale.US))
     }
+
+    @Test
+    fun `format functions use default locale and support German comma and US dot (REQ-UI-495_2, TST-UI-495_2)`() {
+        // Test German comma formatting
+        assertEquals("80,0", AthleteMetricsPlotMath.formatWeightValue(80.0, isImperial = false, locale = Locale.GERMANY))
+        assertEquals("21,6", AthleteMetricsPlotMath.formatWPrimeValue(21.6, locale = Locale.GERMANY))
+        assertEquals("3,44", AthleteMetricsPlotMath.formatPowerToWeightValue(3.442, locale = Locale.GERMANY))
+
+        // Test US dot formatting
+        assertEquals("80.0", AthleteMetricsPlotMath.formatWeightValue(80.0, isImperial = false, locale = Locale.US))
+        assertEquals("21.6", AthleteMetricsPlotMath.formatWPrimeValue(21.6, locale = Locale.US))
+        assertEquals("3.44", AthleteMetricsPlotMath.formatPowerToWeightValue(3.442, locale = Locale.US))
+
+        // Verify default parameter delegates to Locale.getDefault()
+        val origLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals("80,0", AthleteMetricsPlotMath.formatWeightValue(80.0, isImperial = false))
+            assertEquals("21,6", AthleteMetricsPlotMath.formatWPrimeValue(21.6))
+            assertEquals("3,44", AthleteMetricsPlotMath.formatPowerToWeightValue(3.442))
+
+            Locale.setDefault(Locale.US)
+            assertEquals("80.0", AthleteMetricsPlotMath.formatWeightValue(80.0, isImperial = false))
+            assertEquals("21.6", AthleteMetricsPlotMath.formatWPrimeValue(21.6))
+            assertEquals("3.44", AthleteMetricsPlotMath.formatPowerToWeightValue(3.442))
+        } finally {
+            Locale.setDefault(origLocale)
+        }
+    }
+
+    @Test
+    fun `computePmcYAxisScale produces clean rounded ticks including single explicit zero across ranges (TST-UI-2791_1)`() {
+        // 1. Pixel 10 zero-CTL / negative-TSB spanning range (-21..+25) -> clean multiples with single 0
+        val pixelScale = AthleteMetricsPlotMath.computePmcYAxisScale(-21f, 25f)
+        assertEquals(-30f, pixelScale.yMin, 1e-4f)
+        assertEquals(30f, pixelScale.yMax, 1e-4f)
+        assertEquals(listOf(-30f, -15f, 0f, 15f, 30f), pixelScale.ticks)
+        assertEquals("0 must appear strictly once", 1, pixelScale.ticks.count { it == 0f })
+
+        // 2. Flat all-zero series -> clean 0..10 scale with explicit 0
+        val flatZero = AthleteMetricsPlotMath.computePmcYAxisScale(0f, 0f)
+        assertEquals(0f, flatZero.yMin, 1e-4f)
+        assertEquals(10f, flatZero.yMax, 1e-4f)
+        assertEquals(listOf(0f, 5f, 10f), flatZero.ticks)
+
+        // 3. All-positive series (10..85) -> rounded bounds & clean step multiples
+        val positive = AthleteMetricsPlotMath.computePmcYAxisScale(10f, 85f)
+        assertTrue(positive.yMin <= 10f && positive.yMax >= 85f)
+        assertTrue("Ticks must be strictly ascending", positive.ticks.zipWithNext().all { (a, b) -> b > a })
+        assertTrue("Tick count must stay readable (3..6)", positive.ticks.size in 3..6)
+        assertEquals(listOf(0f, 20f, 40f, 60f, 80f, 100f), positive.ticks)
+
+        // 4. Negative-dominant series (-45..5) -> spans zero with explicit 0 tick
+        val negDominant = AthleteMetricsPlotMath.computePmcYAxisScale(-45f, 5f)
+        assertTrue(negDominant.yMin <= -45f && negDominant.yMax >= 5f)
+        assertEquals(1, negDominant.ticks.count { it == 0f })
+        assertEquals(listOf(-45f, -30f, -15f, 0f, 15f), negDominant.ticks)
+
+        // 5. Wide elite range (-60..140) -> clean 50-unit multiples including 0
+        val elite = AthleteMetricsPlotMath.computePmcYAxisScale(-60f, 140f)
+        assertTrue(elite.yMin <= -60f && elite.yMax >= 140f)
+        assertEquals(1, elite.ticks.count { it == 0f })
+        assertEquals(listOf(-100f, -50f, 0f, 50f, 100f, 150f), elite.ticks)
+
+        // 6. All-negative degenerate range (-40..-10) -> strictly ascending rounded ticks
+        val allNeg = AthleteMetricsPlotMath.computePmcYAxisScale(-40f, -10f)
+        assertEquals(listOf(-40f, -30f, -20f, -10f), allNeg.ticks)
+    }
+
+    @Test
+    fun `computePmcYAxisScale synchronizes yMin and yMax with tick bounds for narrow ranges (TST-UI-2791_1)`() {
+        val narrowCases = listOf(
+            Triple(0f, 2.86f, true),
+            Triple(0f, 5f, true),
+            Triple(-4f, 0f, true),
+            Triple(21f, 24f, false)
+        )
+        for ((minVal, maxVal, touchesZero) in narrowCases) {
+            val scale = AthleteMetricsPlotMath.computePmcYAxisScale(minVal, maxVal)
+            assertTrue("Expected at least 3 ticks for $minVal..$maxVal, got ${scale.ticks}", scale.ticks.size >= 3)
+            assertEquals("yMin must equal ticks.first() for $minVal..$maxVal", scale.ticks.first(), scale.yMin, 1e-4f)
+            assertEquals("yMax must equal ticks.last() for $minVal..$maxVal", scale.ticks.last(), scale.yMax, 1e-4f)
+            assertTrue("Bounds must cover input [$minVal, $maxVal]: ${scale.yMin}..${scale.yMax}", scale.yMin <= minVal && scale.yMax >= maxVal)
+            assertTrue(
+                "Ticks must be strictly increasing and unique for $minVal..$maxVal: ${scale.ticks}",
+                scale.ticks.zipWithNext().all { (a, b) -> b > a }
+            )
+            if (touchesZero) {
+                assertEquals("0f must appear strictly once for $minVal..$maxVal: ${scale.ticks}", 1, scale.ticks.count { it == 0f })
+            }
+        }
+        assertEquals(listOf(0f, 5f, 10f), AthleteMetricsPlotMath.computePmcYAxisScale(0f, 2.86f).ticks)
+        assertEquals(listOf(0f, 5f, 10f), AthleteMetricsPlotMath.computePmcYAxisScale(0f, 5f).ticks)
+        assertEquals(listOf(-10f, -5f, 0f), AthleteMetricsPlotMath.computePmcYAxisScale(-4f, 0f).ticks)
+        assertEquals(listOf(20f, 25f, 30f), AthleteMetricsPlotMath.computePmcYAxisScale(21f, 24f).ticks)
+    }
+
+    @Test
+    fun `computePmcZeroBaselineY clamps CTL area baseline to zeroY or plot bounds (TST-UI-2791_1)`() {
+        val topPad = 12f
+        val plotH = 160f
+
+        // Spanning zero symmetrically (-30..30) -> zeroY sits exactly at vertical midpoint
+        val midZeroY = AthleteMetricsPlotMath.computePmcZeroBaselineY(-30f, 30f, topPad, plotH)
+        assertEquals(topPad + plotH * 0.5f, midZeroY, 1e-3f)
+
+        // All-positive (yMin >= 0) -> baseline clamps to bottom of plot (topPad + plotH)
+        val bottomZeroY = AthleteMetricsPlotMath.computePmcZeroBaselineY(0f, 100f, topPad, plotH)
+        assertEquals(topPad + plotH, bottomZeroY, 1e-3f)
+        val strictlyPositiveZeroY = AthleteMetricsPlotMath.computePmcZeroBaselineY(20f, 80f, topPad, plotH)
+        assertEquals(topPad + plotH, strictlyPositiveZeroY, 1e-3f)
+
+        // All-negative (yMax <= 0) -> baseline clamps safely to topPad (guarding LinearGradient)
+        val topZeroY = AthleteMetricsPlotMath.computePmcZeroBaselineY(-40f, -10f, topPad, plotH)
+        assertEquals(topPad, topZeroY, 1e-3f)
+    }
+
+    @Test
+    fun `computeAcwrPlotY and computePmcYAxisScale with chronicLoad28d obey bounds and ticks (TST-UI-2814_1)`() {
+        assertEquals(listOf(0.8f, 1.3f, 1.5f, 2.0f), AthleteMetricsPlotMath.ACWR_CHART_Y_TICKS)
+
+        val topPad = 10f
+        val plotH = 110f
+        // 0.0 -> bottom edge; 2.2 -> top edge; 1.1 -> exact vertical midpoint
+        assertEquals(topPad + plotH, AthleteMetricsPlotMath.computeAcwrPlotY(0.0, topPad, plotH), 1e-3f)
+        assertEquals(topPad, AthleteMetricsPlotMath.computeAcwrPlotY(2.2, topPad, plotH), 1e-3f)
+        assertEquals(topPad + plotH * 0.5f, AthleteMetricsPlotMath.computeAcwrPlotY(1.1, topPad, plotH), 1e-3f)
+
+        // Day-1 Aufbauphase spike (4.0) clamps to topPad; negative/NaN clamps to bottom edge
+        assertEquals(topPad, AthleteMetricsPlotMath.computeAcwrPlotY(4.0, topPad, plotH), 1e-3f)
+        assertEquals(topPad + plotH, AthleteMetricsPlotMath.computeAcwrPlotY(-0.5, topPad, plotH), 1e-3f)
+        assertEquals(topPad + plotH, AthleteMetricsPlotMath.computeAcwrPlotY(Double.NaN, topPad, plotH), 1e-3f)
+
+        // Monotonic tick order: y(2.0) < y(1.5) < y(1.3) < y(0.8)
+        val tickYs = AthleteMetricsPlotMath.ACWR_CHART_Y_TICKS.map {
+            AthleteMetricsPlotMath.computeAcwrPlotY(it.toDouble(), topPad, plotH)
+        }
+        assertTrue("Higher ACWR ticks must map to smaller Y coordinates: $tickYs", tickYs.zipWithNext().all { (a, b) -> b < a })
+
+        // includeChronic28d expands PMC Y-axis when chronicLoad28d exceeds ctl/atl/tsb
+        val samplePoint = com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint(
+            dayEpochIndex = 20_000L,
+            dayStartTimestampMs = 1_728_000_000_000L,
+            dailyTss = 0.0,
+            ctl = 20.0,
+            atl = 15.0,
+            tsb = 5.0,
+            acwr = 0.3,
+            rampRate7d = 0.0,
+            tsbZone = com.atrainingtracker.trainingtracker.physiology.TsbReadinessZone.FRESH_RACE_READY,
+            acwrZone = com.atrainingtracker.trainingtracker.physiology.AcwrZone.UNDER_TRAINING,
+            isAggressiveRampUp = false,
+            chronicLoad28d = 55.0,
+            rawAcwr = 0.3
+        )
+        val without28d = AthleteMetricsPlotMath.computePmcYAxisScale(listOf(samplePoint), includeChronic28d = false)
+        val with28d = AthleteMetricsPlotMath.computePmcYAxisScale(listOf(samplePoint), includeChronic28d = true)
+        assertTrue("yMax without 28d (${without28d.yMax}) should be below 55", without28d.yMax < 55f)
+        assertTrue("yMax with 28d (${with28d.yMax}) must cover chronicLoad28d=55", with28d.yMax >= 55f)
+    }
+
+    @Test
+    fun `sport-specific AthleteMetricType bounds and unknown token batch skip (TST-SET-135_1)`() {
+        assertTrue(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(80.0))
+        assertTrue(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(240.0))
+        assertFalse(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(79.9))
+        assertFalse(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(240.1))
+
+        assertTrue(AthleteMetricType.HR_MAX_BIKE_BPM.isValidMetricValue(188.0))
+        assertFalse(AthleteMetricType.HR_MAX_BIKE_BPM.isValidMetricValue(Double.NaN))
+
+        assertTrue(AthleteMetricType.LTHR_RUN_BPM.isValidMetricValue(80.0))
+        assertTrue(AthleteMetricType.LTHR_RUN_BPM.isValidMetricValue(230.0))
+        assertFalse(AthleteMetricType.LTHR_RUN_BPM.isValidMetricValue(79.0))
+        assertFalse(AthleteMetricType.LTHR_BIKE_BPM.isValidMetricValue(231.0))
+
+        assertTrue(AthleteMetricType.LT1_HR_RUN_BPM.isValidMetricValue(60.0))
+        assertTrue(AthleteMetricType.LT1_HR_BIKE_BPM.isValidMetricValue(220.0))
+        assertFalse(AthleteMetricType.LT1_HR_RUN_BPM.isValidMetricValue(59.0))
+        assertFalse(AthleteMetricType.LT1_HR_BIKE_BPM.isValidMetricValue(221.0))
+
+        assertTrue(AthleteMetricType.LT1_PWR_BIKE_WATTS.isValidMetricValue(30.0))
+        assertTrue(AthleteMetricType.LT1_PWR_BIKE_WATTS.isValidMetricValue(500.0))
+        assertFalse(AthleteMetricType.LT1_PWR_BIKE_WATTS.isValidMetricValue(29.0))
+        assertFalse(AthleteMetricType.LT1_PWR_BIKE_WATTS.isValidMetricValue(501.0))
+
+        assertNull(AthleteMetricType.fromNameOrNull("FUTURE_VO2MAX_ML_KG"))
+        assertEquals(AthleteMetricType.LTHR_RUN_BPM, AthleteMetricType.fromNameOrNull("LTHR_RUN_BPM"))
+
+        val columns = listOf(
+            AthleteMetricsDbHelper.C_ID,
+            AthleteMetricsDbHelper.TIMESTAMP_MS,
+            AthleteMetricsDbHelper.METRIC_TYPE,
+            AthleteMetricsDbHelper.VALUE
+        )
+        val rows = listOf(
+            listOf<Any?>(1L, 1_700_000_000_000L, "LTHR_RUN_BPM", 172.0),
+            listOf<Any?>(2L, 1_700_000_001_000L, "FUTURE_UNKNOWN_THRESHOLD", 99.0),
+            listOf<Any?>(3L, 1_700_000_002_000L, "LT1_PWR_BIKE_WATTS", 215.0)
+        )
+        val batch = AthleteMetricEntry.fromCursorBatch(MockCursorFactory.create(columns, rows))
+        assertEquals(2, batch.size)
+        assertEquals(AthleteMetricType.LTHR_RUN_BPM, batch[0].metricType)
+        assertEquals(AthleteMetricType.LT1_PWR_BIKE_WATTS, batch[1].metricType)
+    }
 }

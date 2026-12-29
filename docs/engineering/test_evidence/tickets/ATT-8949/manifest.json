@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d7d4258052840760c55bb292fc0f43449f372f31",
+  "files": {
+    "evidence_summary.json": "9caf18dfff442683d8fc1ead70e1172436cd05817a1613835b62c0f91b3dfd3b",
+    "legacy_junit_summary.json": "09dd28d7d0a5d9668cca8fcca5c9d90a0ec90ea629ce5da2819ed9f004f30292",
+    "screenshots/ATT-8949_edit_device_polar_detection.png": "ba871c3e0307e6c0fdaea50b1aadf3858e15d9185d156d13ac2a68b049c63134",
+    "screenshots/att8949_emu_smoke_clean.png": "44d3786578924c96af4cb60c6f6a3fd8748a803085d96f3db4313528b8773332"
+  },
+  "run_started_utc": "2026-11-22T03:18:10.627037+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8949"
+}

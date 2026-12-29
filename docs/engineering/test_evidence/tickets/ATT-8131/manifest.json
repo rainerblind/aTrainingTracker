@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "6704460a7c6183d48d03a3ffe00c9248615ec316",
+  "files": {
+    "evidence_summary.json": "99e039bb13ff3c83322fb009deaefa88f187326d9282a02221393a9cf534701d",
+    "legacy_junit_summary.json": "b4e07c2c72277f65aa55a6d9d7e8bdd8f7ec94500bbe43a13e1d7f594a053d26",
+    "screenshots/att8131_periods_months_tab.png": "c9e3185d77d3ab86cdb84ce1f0b2af3ef9e0e134b2fda673fe8ef757fa44260a",
+    "screenshots/att8131_periods_screen.png": "7858e06938d397e800db58685a174e321459e68c640b399a8df4258a4675c876"
+  },
+  "run_started_utc": "2026-11-23T01:57:11.950927+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8131"
+}

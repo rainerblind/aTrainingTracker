@@ -39,8 +39,10 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.EncodedStreams
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.ExtremaRecord
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.tracker.model.ResumedWorkoutState
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.utils.NumericalEncodingUtils
+import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import io.mockk.*
@@ -67,7 +69,7 @@ import java.util.concurrent.TimeUnit
  * asynchronous BANALService deferred resume table name synchronization,
  * ordered onServiceConnected callbacks, sample write error surfacing,
  * and LiveWorkoutSession rehydration for TrackerService crash/user resumption
- * (REQ-DAT-002, TST-DAT-002, ATT-3549; REQ-TRK-026, TST-TRK-018, ATT-3980;
+ * (REQ-DAT-002, TST-DAT-002, ATT-3549; REQ-DAT-026, TST-DAT-021; REQ-TRK-026, TST-TRK-018, ATT-3980;
  * REQ-TRK-031, TST-TRK-023, ATT-3987).
  */
 class TrackerServiceResumeTest {
@@ -106,8 +108,14 @@ class TrackerServiceResumeTest {
             stoppedSelf = true
         }
 
+        val sentBroadcasts = mutableListOf<Intent>()
+        override fun createFallbackForegroundNotification(): Notification = mockk(relaxed = true)
         override fun performStartForeground(id: Int, notification: Notification?, foregroundServiceType: Int) {}
-        override fun sendBroadcast(intent: Intent?) {}
+        override fun sendBroadcast(intent: Intent?) {
+            if (intent != null) {
+                sentBroadcasts.add(intent)
+            }
+        }
         override fun getPackageName(): String = "com.atrainingtracker"
         override fun performSuperOnDestroy() {}
         override fun unregisterReceiver(receiver: BroadcastReceiver?) {}
@@ -145,6 +153,7 @@ class TrackerServiceResumeTest {
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
 
         mockkStatic(BANALService::class)
+        every { BANALService.getDebug(any()) } returns false
         every { BANALService.setInitialSensorValue(any(), any<Int>()) } returns Unit
         every { BANALService.setInitialSensorValue(any(), any<Double>()) } returns Unit
         every { BANALService.checkOrInitializeLocationDevices() } returns Unit
@@ -154,6 +163,9 @@ class TrackerServiceResumeTest {
         every { TrainingApplication.isManualPauseLocked() } returns false
         every { TrainingApplication.isAutoPaused() } returns false
         every { TrainingApplication.isPaused() } returns false
+
+        mockkStatic(com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class)
+        every { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.getAutoPauseConfig(any()) } returns com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig()
 
         mockkConstructor(Intent::class)
         every { anyConstructed<Intent>().setPackage(any()) } returns mockk(relaxed = true)
@@ -174,6 +186,7 @@ class TrackerServiceResumeTest {
         every { WorkoutSamplesDatabaseManager.getInstance(any()) } returns mockSamplesManager
         every { mockSamplesManager.database } returns mockSamplesDb
 
+        WorkoutRepository.resetForTesting(null)
         service = TestableTrackerService()
 
         val dbExecutorField: Field = TrackerService::class.java.getDeclaredField("mDbExecutor")
@@ -187,6 +200,7 @@ class TrackerServiceResumeTest {
             service.onDestroy()
         } catch (_: Exception) {
         }
+        WorkoutRepository.resetForTesting(null)
         unmockkAll()
     }
 
@@ -197,13 +211,15 @@ class TrackerServiceResumeTest {
         timeActive: Int = 3450,
         calories: Int = 550,
         laps: Int = 3,
-        distance: Double = 12500.5
+        distance: Double = 12500.5,
+        ascent: Double = 45.0,
+        descent: Double = 12.0
     ) {
         every {
             mockDb.query(
                 WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
                 any(),
-                null,
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED} = 0",
                 null,
                 null,
                 null,
@@ -221,11 +237,14 @@ class TrackerServiceResumeTest {
             WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s,
             WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES,
             WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS,
-            WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.ASCENDING,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING
         )
 
         expectedColumns.forEachIndexed { index, colName ->
             every { mockCursor.getColumnIndexOrThrow(colName) } returns index
+            every { mockCursor.getColumnIndex(colName) } returns index
         }
 
         every { mockCursor.getString(0) } returns baseFileName
@@ -235,6 +254,9 @@ class TrackerServiceResumeTest {
         every { mockCursor.getInt(4) } returns calories
         every { mockCursor.getInt(5) } returns laps
         every { mockCursor.getDouble(6) } returns distance
+        every { mockCursor.getDouble(7) } returns ascent
+        every { mockCursor.getDouble(8) } returns descent
+        every { mockCursor.isNull(any()) } returns false
     }
 
     @Test
@@ -248,7 +270,7 @@ class TrackerServiceResumeTest {
             mockDb.query(
                 WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
                 capture(projectionSlot),
-                null,
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED} = 0",
                 null,
                 null,
                 null,
@@ -266,7 +288,9 @@ class TrackerServiceResumeTest {
             WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s,
             WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES,
             WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS,
-            WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.ASCENDING,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING
         )
 
         // 1. Verify query arguments
@@ -282,12 +306,16 @@ class TrackerServiceResumeTest {
         assertEquals(3450, service.timeActive_s)
         assertEquals(12500.5, service.distanceTotal_m, 0.001)
 
-        // 3. Verify BANALService accumulators initialized
+        // 3. Verify BANALService accumulators initialized for all 9 types (REQ-TRK-078.3)
         verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.TIME_TOTAL, 3600) }
         verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.TIME_ACTIVE, 3450) }
         verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.CALORIES, 550) }
         verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.LAP_NR, 3) }
         verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.DISTANCE_m, 12500.5) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.ASCENT, 45.0) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.DESCENT, 12.0) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.TIME_LAP, 3450) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.DISTANCE_m_LAP, 12500.5) }
 
         // 4. Verify deterministic try-with-resources cursor closure
         verify(exactly = 1) { mockCursor.close() }
@@ -299,7 +327,7 @@ class TrackerServiceResumeTest {
             mockDb.query(
                 WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
                 any(),
-                null,
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED} = 0",
                 null,
                 null,
                 null,
@@ -335,7 +363,7 @@ class TrackerServiceResumeTest {
             mockDb.query(
                 WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
                 any(),
-                null,
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED} = 0",
                 null,
                 null,
                 null,
@@ -373,7 +401,7 @@ class TrackerServiceResumeTest {
         val pendingFuture = CompletableFuture<Void>()
         futureField.set(service, pendingFuture)
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-06-15_100000",
             77L,
             1800,
@@ -406,6 +434,8 @@ class TrackerServiceResumeTest {
 
         // 1. onStartCommand runs while mBanalService == null
         service.onStartCommand(intent, 0, 1)
+        // ATT-5827: Cancel background 1 Hz scheduler handle to eliminate timing races under load
+        service.cancelTrackerHandle()
 
         // mSamplesTableName must NOT be "\"null\"", and future must remain pending until BANALService connects
         assertNotEquals("\"null\"", service.samplesTableName)
@@ -415,6 +445,7 @@ class TrackerServiceResumeTest {
         // Idempotency check: a second rapid onStartCommand preserves the same pending future instance
         val firstPendingFuture = service.tableInitializationFuture
         service.onStartCommand(intent, 0, 1)
+        service.cancelTrackerHandle()
         assertSame("Repeated onStartCommand must preserve active pending future idempotently", firstPendingFuture, service.tableInitializationFuture)
 
         // 2. BANALService connects asynchronously
@@ -452,6 +483,44 @@ class TrackerServiceResumeTest {
         assertEquals("\"2026-06-15_120000\"", insertedTableSlot.captured)
         verify(exactly = 1) { mockSamplesDb.setTransactionSuccessful() }
         verify(exactly = 1) { mockDb.setTransactionSuccessful() }
+
+        // REQ-TRK-078.1 / TST-TRK-078.1: Must not broadcast RESET_ACCUMULATORS_INTENT on crash recovery resume
+        assertFalse(
+            "Must NOT broadcast RESET_ACCUMULATORS_INTENT on crash recovery resume",
+            service.sentBroadcasts.any { it.action == BANALService.RESET_ACCUMULATORS_INTENT }
+        )
+    }
+
+    /**
+     * TST-TRK-078.3: Verifies applyResumedState seeds all 9 accumulator sensor baselines into BANALService.
+     */
+    @Test
+    fun testApplyResumedState_seedsAllNineSensorAccumulators() {
+        val state = ResumedWorkoutState(
+            "2026-11-15_100000",
+            77L,
+            643,
+            643,
+            120,
+            2,
+            1098.8,
+            21.0,
+            1.7,
+            343,
+            598.8
+        )
+
+        service.applyResumedState(state)
+
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.TIME_TOTAL, 643) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.TIME_ACTIVE, 643) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.CALORIES, 120) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.LAP_NR, 2) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.DISTANCE_m, 1098.8) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.ASCENT, 21.0) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.DESCENT, 1.7) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.TIME_LAP, 343) }
+        verify(exactly = 1) { BANALService.setInitialSensorValue(SensorType.DISTANCE_m_LAP, 598.8) }
     }
 
     /**
@@ -472,6 +541,8 @@ class TrackerServiceResumeTest {
         every { intent.getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.RESUME_BY_USER.name
 
         service.onStartCommand(intent, 0, 1)
+        // ATT-5827: Cancel background 1 Hz scheduler handle to eliminate background thread leakage
+        service.cancelTrackerHandle()
 
         assertNull(service.samplesTableName)
         assertFalse(service.tableInitializationFuture.isDone)
@@ -521,53 +592,70 @@ class TrackerServiceResumeTest {
     }
 
     /**
-     * TST-TRK-018 Vector 4: Verifies that handleMissingColumns self-heals when a table is missing
-     * for a valid mBaseFileName, and returns false (preventing silent transaction commit) when
-     * an unrecoverable SQLiteException occurs.
+     * TST-TRK-018 Vector 4 / TST-PRO-142.2: Verifies that live [WorkoutRepository.recordLiveSample]
+     * (delegating to live [WorkoutRepository.handleMissingColumns]) self-heals when a table is
+     * missing for a valid baseFileName, and returns false (invoking failure callback & preventing
+     * silent sample transaction commit) when an unrecoverable SQLiteException occurs.
      */
     @Test
+    @Tst("TST-PRO-142.2")
     fun testHandleMissingColumns_selfHealsMissingTableWhenBaseFileNameValid_andRejectsUnrecoverableError() {
-        val baseFileNameField: Field = TrackerService::class.java.getDeclaredField("mBaseFileName")
-        baseFileNameField.isAccessible = true
-        baseFileNameField.set(service, "2026-06-15_160000")
-
+        val baseFileName = "2026-06-15_160000"
+        val tableName = "\"$baseFileName\""
         val values = mockk<ContentValues>(relaxed = true)
         every { values.keySet() } returns setOf("HR")
+        val summaryValues = mockk<ContentValues>(relaxed = true)
         val name2Type = mapOf("HR" to SensorValueType.INTEGER)
 
         val mockSchemaCursor = mockk<Cursor>(relaxed = true)
+        every { mockSchemaCursor.columnNames } returns arrayOf("HR")
+        every { mockSchemaCursor.getColumnNames() } returns arrayOf("HR")
         every { mockSchemaCursor.getColumnIndex(any()) } returns 0
-        every { mockSamplesDb.query("\"2026-06-15_160000\"", null, null, null, null, null, null, "1") } returns mockSchemaCursor
-        every { mockSamplesDb.insertOrThrow("\"2026-06-15_160000\"", null, any()) } returns 1L
+        every { mockSamplesDb.query(tableName, null, null, null, null, null, null, "1") } returns mockSchemaCursor
 
-        // Case 1: Missing table with valid mBaseFileName -> self-heals by calling createNewTable and retrying insertOrThrow
+        val repository = WorkoutRepository.getInstance(service)
+
+        // Case 1: Missing table with valid baseFileName -> self-heals via createNewTable and retries insertOrThrow
         val missingTableEx = mockk<SQLiteException>(relaxed = true) {
-            every { message } returns "no such table: \"2026-06-15_160000\" (code 1 SQLITE_ERROR)"
+            every { message } returns "no such table: $tableName (code 1 SQLITE_ERROR)"
         }
-        val recovered = service.handleMissingColumns(
-            mockSamplesDb,
-            "\"2026-06-15_160000\"",
-            values,
-            name2Type,
-            missingTableEx
+        var insertAttempt = 0
+        every { mockSamplesDb.insertOrThrow(tableName, null, any()) } answers {
+            insertAttempt++
+            if (insertAttempt == 1) throw missingTableEx
+            1L
+        }
+        val recovered = repository.recordLiveSample(
+            baseFileName = baseFileName,
+            workoutId = 42L,
+            samplingValues = values,
+            summaryValues = summaryValues,
+            extremaUpdates = emptyList(),
+            streamIncrement = null,
+            name2Type = name2Type,
+            onSampleFailure = { message, ex -> service.logSampleInsertFailure(message, ex) }
         )
-        assertTrue("handleMissingColumns must self-heal when mBaseFileName is valid", recovered)
-        verify(exactly = 1) { mockSamplesManager.createNewTable("2026-06-15_160000", any()) }
-        verify(exactly = 1) { mockSamplesDb.insertOrThrow("\"2026-06-15_160000\"", null, any()) }
+        assertTrue("recordLiveSample must self-heal missing table when baseFileName is valid", recovered)
+        verify(exactly = 1) { mockSamplesManager.createNewTable(baseFileName, any()) }
+        verify(exactly = 2) { mockSamplesDb.insertOrThrow(tableName, null, any()) }
 
         // Case 2: Unrecoverable SQLiteException (e.g. disk full / corrupt DB) -> logs Log.e and returns false
         val diskFullEx = mockk<SQLiteException>(relaxed = true) {
             every { message } returns "database or disk is full (code 13 SQLITE_FULL)"
         }
-        val unrecoverable = service.handleMissingColumns(
-            mockSamplesDb,
-            "\"2026-06-15_160000\"",
-            values,
-            name2Type,
-            diskFullEx
+        every { mockSamplesDb.insertOrThrow(tableName, null, any()) } throws diskFullEx
+        val unrecoverable = repository.recordLiveSample(
+            baseFileName = baseFileName,
+            workoutId = 42L,
+            samplingValues = values,
+            summaryValues = summaryValues,
+            extremaUpdates = emptyList(),
+            streamIncrement = null,
+            name2Type = name2Type,
+            onSampleFailure = { message, ex -> service.logSampleInsertFailure(message, ex) }
         )
-        assertFalse("handleMissingColumns must return false on unrecoverable SQLiteException", unrecoverable)
-        verify(atLeast = 1) { Log.e(eq("TrackerService"), any<String>(), any<SQLiteException>()) }
+        assertFalse("recordLiveSample must return false on unrecoverable SQLiteException", unrecoverable)
+        verify(atLeast = 1) { Log.e(eq("TrackerService"), any<String>(), eq(diskFullEx)) }
     }
 
     /**
@@ -591,7 +679,7 @@ class TrackerServiceResumeTest {
             ExtremaRecord(workoutId, SensorType.HR, ExtremaType.AVG, 145.0, null, 80)
         )
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_090000",
             workoutId,
             120,
@@ -690,7 +778,7 @@ class TrackerServiceResumeTest {
             ExtremaRecord(workoutId, SensorType.HR, ExtremaType.AVG, 142.0, null, 50)
         )
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_110000",
             workoutId,
             60,
@@ -728,6 +816,16 @@ class TrackerServiceResumeTest {
         val encodedAlt = NumericalEncodingUtils.encodeDoubles(listOf(500.0, 510.0))
         val encodedDist = NumericalEncodingUtils.encodeDoubles(listOf(0.0, 1000.0))
 
+        val repositoryMock = mockk<WorkoutRepository>(relaxed = true)
+        val repoField = TrackerService::class.java.getDeclaredField("mWorkoutRepository").apply { isAccessible = true }
+        repoField.set(service, repositoryMock)
+
+        every { repositoryMock.getEncodedStreams(workoutId) } returns EncodedStreams(encodedPoly, encodedAlt, encodedDist)
+        every { repositoryMock.getExtremaForWorkouts(listOf(workoutId)) } returns listOf(
+            ExtremaRecord(workoutId, SensorType.HR, ExtremaType.MIN, 110.0, p1, null),
+            ExtremaRecord(workoutId, SensorType.HR, ExtremaType.MAX, 160.0, p2, null),
+            ExtremaRecord(workoutId, SensorType.HR, ExtremaType.AVG, 140.0, null, 10)
+        )
         every { mockDbManager.getEncodedStreams(workoutId) } returns EncodedStreams(encodedPoly, encodedAlt, encodedDist)
         every { mockDbManager.getExtremaForWorkouts(listOf(workoutId)) } returns listOf(
             ExtremaRecord(workoutId, SensorType.HR, ExtremaType.MIN, 110.0, p1, null),
@@ -735,11 +833,7 @@ class TrackerServiceResumeTest {
             ExtremaRecord(workoutId, SensorType.HR, ExtremaType.AVG, 140.0, null, 10)
         )
 
-        val repositoryMock = mockk<WorkoutRepository>(relaxed = true)
-        val repoField = TrackerService::class.java.getDeclaredField("mWorkoutRepository").apply { isAccessible = true }
-        repoField.set(service, repositoryMock)
-
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_120000",
             workoutId,
             150,
@@ -766,12 +860,12 @@ class TrackerServiceResumeTest {
         // 3. Finalize session upon stop
         service.callFinalizeLiveSession()
 
-        // 4. Verify combined polyline & streams persisted
+        // 4. Verify combined polyline & streams persisted via WorkoutRepository (REQ-TRK-066.1)
         val polySlot = slot<String>()
         val altSlot = slot<String>()
         val distSlot = slot<String>()
         verify(exactly = 1) {
-            mockDbManager.updateMapAndStreams(
+            repositoryMock.updateMapAndStreams(
                 eq(workoutId),
                 capture(polySlot),
                 capture(altSlot),
@@ -786,12 +880,11 @@ class TrackerServiceResumeTest {
         assertEquals(listOf(0.0, 1000.0, 1500.0), NumericalEncodingUtils.decodeDoubles(distSlot.captured))
 
         // 5. Verify START is p1, END is p3, HR MIN is still 110.0 at p1, HR MAX is 180.0 at p3, HR AVG is 160.0 with count 20
-        verify { mockDbManager.updateExtremaValue(eq(workoutId), eq(SensorType.LATITUDE), eq(ExtremaType.START), eq(p1.latitude), any()) }
-        verify { mockDbManager.updateExtremaValue(eq(workoutId), eq(SensorType.LATITUDE), eq(ExtremaType.END), eq(p3.latitude), any()) }
-        verify { mockDbManager.updateExtremaValue(eq(workoutId), eq(SensorType.HR), eq(ExtremaType.MIN), eq(110.0), any()) }
-        verify { mockDbManager.updateExtremaValue(eq(workoutId), eq(SensorType.HR), eq(ExtremaType.MAX), eq(180.0), eq(p3)) }
-        verify { mockDbManager.updateExtremaValue(eq(workoutId), eq(SensorType.HR), eq(ExtremaType.AVG), eq(160.0), isNull(), eq(20)) }
-        verify { repositoryMock.setMapPolyline(eq(workoutId), eq(polySlot.captured)) }
+        verify { repositoryMock.updateExtremaValue(eq(workoutId), eq(SensorType.LATITUDE), eq(ExtremaType.START), eq(p1.latitude), any()) }
+        verify { repositoryMock.updateExtremaValue(eq(workoutId), eq(SensorType.LATITUDE), eq(ExtremaType.END), eq(p3.latitude), any()) }
+        verify { repositoryMock.updateExtremaValue(eq(workoutId), eq(SensorType.HR), eq(ExtremaType.MIN), eq(110.0), any()) }
+        verify { repositoryMock.updateExtremaValue(eq(workoutId), eq(SensorType.HR), eq(ExtremaType.MAX), eq(180.0), eq(p3)) }
+        verify { repositoryMock.updateExtremaValue(eq(workoutId), eq(SensorType.HR), eq(ExtremaType.AVG), eq(160.0), isNull(), eq(20)) }
     }
 
     @Test
@@ -813,7 +906,7 @@ class TrackerServiceResumeTest {
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         liveSessionField.set(service, prePauseSession)
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_140000",
             workoutId,
             120,
@@ -855,7 +948,7 @@ class TrackerServiceResumeTest {
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         liveSessionField.set(service, null) // Simulating service recreation
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_150000",
             workoutId,
             60,
@@ -908,7 +1001,7 @@ class TrackerServiceResumeTest {
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         liveSessionField.set(service, null)
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_160000",
             workoutId,
             30,
@@ -938,5 +1031,255 @@ class TrackerServiceResumeTest {
         assertFalse("mIsRehydrating must reset to false after task completes", service.isRehydrating)
         assertTrue(service.tableInitializationFuture.isDone)
         assertEquals(workoutId, service.notifiedWorkoutId)
+    }
+
+    @Test
+    fun testRehydrateLiveSession_restoresAccumulatedSensorTypesAndCombinesWithNewSamples() {
+        // TST-TRK-084.3 (REQ-TRK-084.3)
+        val workoutId = 204L
+        every { mockDbManager.getEncodedStreams(workoutId) } returns null
+        every { mockDbManager.getExtremaForWorkouts(listOf(workoutId)) } returns emptyList()
+        every { mockDbManager.getAccumulatedSensorTypes(workoutId) } returns setOf(
+            SensorType.HR,
+            SensorType.SPEED_mps
+        )
+
+        val session = LiveWorkoutSession(workoutId, TrackerService.IMPORTANT_SENSOR_TYPES)
+        service.rehydrateLiveSession(session, workoutId, 120)
+        session.recordObservedSensorType(SensorType.POWER)
+
+        assertEquals(
+            setOf(SensorType.HR, SensorType.SPEED_mps, SensorType.POWER),
+            session.observedSensorTypes
+        )
+    }
+
+    @Test
+    fun testApplyResumedState_inMemoryPauseResume_preservesMultisportActiveLegAndAnchor() {
+        // TST-FIL-031.3 (REQ-FIL-031.3, ATT-8917 Bounce 1):
+        // In-memory pause/resume reusing mLiveSession must preserve ongoing multisport leg name & anchor,
+        // while cold process-death rehydration (mLiveSession == null) must re-seed currentLapStartAnchor.
+        val workoutId = 305L
+        val sessionStartMs = 1_790_841_600_000L
+        service.mMultisportLapCoordinator.resetForSession(sessionStartMs, 0, 0, 0.0)
+
+        val transitionEvent = com.atrainingtracker.banalservice.odometry.MultisportTransitionEvent(
+            fromSport = com.atrainingtracker.banalservice.BSportType.BIKE,
+            toSport = com.atrainingtracker.banalservice.BSportType.RUN,
+            exitAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(sessionStartMs + 1800_000L, 1800, 1800, 14400.0),
+            enterAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(sessionStartMs + 1850_000L, 1850, 1850, 14450.0),
+            confirmAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(sessionStartMs + 1865_000L, 1865, 1865, 14510.0)
+        )
+        service.mMultisportLapCoordinator.planAndCommitAnchorTransition(null, transitionEvent, 1)
+        val expectedStartUtc = service.mMultisportLapCoordinator.getActiveLapStartTimeUtc()
+        assertEquals("Run", service.mMultisportLapCoordinator.getActiveLapName())
+        assertNotNull(expectedStartUtc)
+
+        // Simulate in-memory pause -> resume while service stayed alive (mLiveSession matches workoutId)
+        val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
+        liveSessionField.set(service, LiveWorkoutSession(workoutId, TrackerService.IMPORTANT_SENSOR_TYPES))
+
+        val resumeState = ResumedWorkoutState(
+            "2026-10-01_080000",
+            workoutId,
+            2000,
+            1950,
+            500,
+            3,
+            14850.0,
+            0.0,
+            0.0,
+            100,
+            400.0
+        )
+        service.applyResumedState(resumeState)
+
+        // In-memory reuse MUST preserve multisport leg name, UTC start timestamp, and lap start anchor!
+        assertEquals("Run", service.mMultisportLapCoordinator.getActiveLapName())
+        assertEquals(expectedStartUtc, service.mMultisportLapCoordinator.getActiveLapStartTimeUtc())
+        assertEquals(1850, service.mMultisportLapCoordinator.getCurrentLapStartAnchor().activeTimeS)
+
+        // Cold process-death resume (mLiveSession == null) MUST re-seed currentLapStartAnchor cleanly
+        liveSessionField.set(service, null)
+        service.applyResumedState(resumeState)
+        assertNull(service.mMultisportLapCoordinator.getActiveLapName())
+        assertEquals(1850, service.mMultisportLapCoordinator.getCurrentLapStartAnchor().activeTimeS)
+        assertEquals(14450.0, service.mMultisportLapCoordinator.getCurrentLapStartAnchor().totalDistanceM, 0.01)
+    }
+
+    @Test
+    @Tst("TST-STB-037.3")
+    fun testRehydrateLiveSessionFailure_recordsRehydrateDiagnosticSetsDegradedFlagsAndSuppressesLiveOverwrites() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        service.mWorkoutRepository = mockRepo
+
+        // 1. Repository throwing on getEncodedStreams & getExtremaForWorkouts marks all degraded channels & records REHYDRATE
+        every { mockRepo.getEncodedStreams(88L) } throws SQLiteException("Streams read error")
+        every { mockRepo.getExtremaForWorkouts(listOf(88L)) } throws SQLiteException("Extrema read error")
+        every { mockRepo.getAccumulatedSensorTypes(88L) } returns emptySet()
+
+        val degradedSession = LiveWorkoutSession(88L, TrackerService.IMPORTANT_SENSOR_TYPES)
+        service.rehydrateLiveSession(degradedSession, 88L, 1200)
+
+        assertTrue(degradedSession.isPolylineRehydrateDegraded)
+        assertTrue(degradedSession.isAltitudeRehydrateDegraded)
+        assertTrue(degradedSession.isDistanceRehydrateDegraded)
+        assertTrue(degradedSession.isExtremaRehydrateDegraded)
+        assertTrue(degradedSession.isAnyStreamRehydrateDegraded)
+        assertTrue(degradedSession.isRehydrateDegraded)
+        assertTrue(
+            "DiagnosticCollector must record REHYDRATE entries",
+            service.diagnosticCollector.getEntries().count { it.stage == DiagnosticStage.REHYDRATE } >= 2
+        )
+        verify(atLeast = 1) { mockRepo.updateRecordingErrors(88L, any()) }
+
+        // 2. Single-stream corrupt decode flags ONLY that stream channel while preserving sibling streams
+        val partialSession = LiveWorkoutSession(89L, TrackerService.IMPORTANT_SENSOR_TYPES)
+        every { mockRepo.getEncodedStreams(89L) } returns EncodedStreams(
+            "valid_poly_placeholder",
+            "corrupt_alt",
+            null
+        )
+        every { mockRepo.getExtremaForWorkouts(listOf(89L)) } returns emptyList()
+        every { mockRepo.getAccumulatedSensorTypes(89L) } returns emptySet()
+        mockkObject(NumericalEncodingUtils)
+        every { NumericalEncodingUtils.decodeDoubles("corrupt_alt") } throws IllegalArgumentException("bad stream")
+        service.rehydrateLiveSession(partialSession, 89L, 600)
+
+        assertTrue(partialSession.isAltitudeRehydrateDegraded)
+        assertFalse(partialSession.isDistanceRehydrateDegraded)
+        assertFalse(partialSession.isExtremaRehydrateDegraded)
+        assertTrue(partialSession.isAnyStreamRehydrateDegraded)
+
+        // 3. Live 1-Hz tick with degraded session still populates in-memory LiveWorkoutSession
+        // while suppressing un-anchored live extremaUpdates and streamIncrement DB appends
+        val workoutIdField = TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }
+        val baseFileField = TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }
+        val samplesTableField = TrackerService::class.java.getDeclaredField("mSamplesTableName").apply { isAccessible = true }
+        val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
+        workoutIdField.set(service, 88L)
+        baseFileField.set(service, "2026-12-01_rehydrate")
+        samplesTableField.set(service, "\"2026-12-01_rehydrate\"")
+        liveSessionField.set(service, degradedSession)
+
+        val hrData = SensorData(SensorType.HR, 155, "155", null, 0L)
+        val latData = SensorData(SensorType.LATITUDE, 48.12, "48.12", null, 0L)
+        val lngData = SensorData(SensorType.LONGITUDE, 11.55, "11.55", null, 0L)
+        val altData = SensorData(SensorType.ALTITUDE, 520.0, "520", null, 0L)
+        val distData = SensorData(SensorType.DISTANCE_m, 100.0, "100", null, 0L)
+        val totalTimeData = SensorData(SensorType.TIME_TOTAL, 1201, "1201", null, 0L)
+        val activeTimeData = SensorData(SensorType.TIME_ACTIVE, 1201, "1201", null, 0L)
+        val mockBanal = mockk<BANALServiceComm>(relaxed = true)
+        every { mockBanal.getBestSensorData(any()) } returns null
+        every { mockBanal.getBestSensorData(SensorType.HR) } returns hrData
+        every { mockBanal.getBestSensorData(SensorType.LATITUDE) } returns latData
+        every { mockBanal.getBestSensorData(SensorType.LONGITUDE) } returns lngData
+        every { mockBanal.getBestSensorData(SensorType.ALTITUDE) } returns altData
+        every { mockBanal.getBestSensorData(SensorType.DISTANCE_m) } returns distData
+        every { mockBanal.getBestSensorData(SensorType.TIME_TOTAL) } returns totalTimeData
+        every { mockBanal.getBestSensorData(SensorType.TIME_ACTIVE) } returns activeTimeData
+        every { mockBanal.allSensorData } returns emptyList()
+
+        val capturedExtrema = slot<List<com.atrainingtracker.trainingtracker.tracker.model.ExtremaUpdate>>()
+        val capturedStream = mutableListOf<com.atrainingtracker.trainingtracker.tracker.model.StreamIncrement?>()
+        every {
+            mockRepo.recordLiveSample(
+                any(), eq(88L), any(), any(), capture(capturedExtrema), captureNullable(capturedStream), any(), any()
+            )
+        } returns true
+
+        service.sampleAndWriteToDb(mockBanal)
+
+        assertNotNull("In-memory LiveWorkoutSession must still record live HR", degradedSession.getSensorStatsSnapshot(SensorType.HR))
+        assertTrue("Degraded session must suppress live extremaUpdates", capturedExtrema.captured.isEmpty())
+        assertTrue("Degraded session must force streamIncrement = null", capturedStream.single() == null)
+    }
+
+    @Test
+    @Tst("TST-STB-037.3")
+    fun testAltitudeCorrectionReceiver_degradedRehydrateSuppressesOverwritingPersistedAltitudeStreamAndExtrema() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockRepo.applyAltitudeDriftCorrection(any(), any(), any(), any(), any()) } returns 5
+        TrackerService::class.java.getDeclaredField("mWorkoutRepository").apply { isAccessible = true }.set(service, mockRepo)
+        TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(service, 88L)
+        TrackerService::class.java.getDeclaredField("mSessionEpochStartTimeMs").apply { isAccessible = true }.set(service, 500L)
+        TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(service, "2026-12-01_altdeg")
+        TrackerService::class.java.getDeclaredField("mSamplesTableName").apply { isAccessible = true }.set(service, "\"2026-12-01_altdeg\"")
+        TrackerService::class.java.getDeclaredField("mTableInitializationFuture").apply { isAccessible = true }
+            .set(service, java.util.concurrent.CompletableFuture.completedFuture<Void>(null))
+        val inlineExec = mockk<java.util.concurrent.ExecutorService>(relaxed = true)
+        every { inlineExec.execute(any()) } answers { firstArg<Runnable>().run() }
+        TrackerService::class.java.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(service, inlineExec)
+
+        mockkStatic(androidx.localbroadcastmanager.content.LocalBroadcastManager::class)
+        every { androidx.localbroadcastmanager.content.LocalBroadcastManager.getInstance(any()) } returns mockk(relaxed = true)
+
+        val altIntent = mockk<Intent>(relaxed = true).apply {
+            every { getDoubleExtra(com.atrainingtracker.banalservice.devices.AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 12.5
+            every { getLongExtra(com.atrainingtracker.banalservice.devices.AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L) } returns 0L
+            every { getLongExtra(com.atrainingtracker.banalservice.devices.AttFusedDevice.CALIBRATION_TIME_MS_EXTRA, any()) } returns 1_000L
+        }
+        val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
+        val receiver = TrackerService::class.java.getDeclaredField("mAltitudeCorrectionReceiver").apply { isAccessible = true }
+            .get(service) as BroadcastReceiver
+
+        fun buildSession(): LiveWorkoutSession = LiveWorkoutSession(88L, TrackerService.IMPORTANT_SENSOR_TYPES).apply {
+            setSessionEpochStartTimeMs(500L)
+            rehydrateStreams(listOf(LatLng(48.1, 11.5)), listOf(510.0), listOf(10.0))
+            addSample(SensorType.ALTITUDE, 510.0, LatLng(48.1, 11.5))
+        }
+
+        // Case 1: Both altitude stream & extrema degraded -> skip syncAltitudeSummaryFromSession completely
+        val bothDegraded = buildSession().apply { markRehydrateFailed() }
+        liveSessionField.set(service, bothDegraded)
+        receiver.onReceive(service, altIntent)
+        verify(exactly = 1) { mockRepo.applyAltitudeDriftCorrection("\"2026-12-01_altdeg\"", 12.5, 0L, 1_000L, 500L) }
+        verify(exactly = 0) { mockRepo.syncAltitudeSummaryFromSession(any(), any(), any(), any(), any()) }
+
+        // Case 2: Only altitude stream degraded -> pass null sampledAltitudes while preserving calibrated altSnapshot
+        val altOnlyDegraded = buildSession().apply { markAltitudeRehydrateFailed() }
+        liveSessionField.set(service, altOnlyDegraded)
+        receiver.onReceive(service, altIntent)
+        verify(exactly = 1) {
+            mockRepo.syncAltitudeSummaryFromSession(eq(88L), isNull(), any(), any(), isNull(inverse = true))
+        }
+
+        // Case 3: Only extrema degraded -> pass non-null sampledAltitudes while suppressing altSnapshot overwrite
+        val extremaOnlyDegraded = buildSession().apply { markExtremaRehydrateFailed() }
+        liveSessionField.set(service, extremaOnlyDegraded)
+        receiver.onReceive(service, altIntent)
+        verify(exactly = 1) {
+            mockRepo.syncAltitudeSummaryFromSession(eq(88L), match { it.isNotEmpty() }, any(), any(), isNull())
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-072.3")
+    fun testIsBarometricCanonicalAltitude_postV18MatchesAttFusedAndRejectsGpsAndExternalEnvironment_tstFil072_3() {
+        val mockDeviceRepo = mockk<com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository>(relaxed = true)
+        every { mockDeviceRepo.getAltitudeFromPressureDeviceId() } returns -1L
+        every { mockDeviceRepo.getAttFusedDeviceId() } returns 3L
+        TrackerService::class.java.getDeclaredField("mDeviceDataRepository").apply { isAccessible = true }.set(service, mockDeviceRepo)
+
+        val mockBanal = mockk<BANALServiceComm>(relaxed = true)
+        TrackerService::class.java.getDeclaredField("mBanalService").apply { isAccessible = true }.set(service, mockBanal)
+
+        val method: Method = TrackerService::class.java.getDeclaredMethod("isBarometricCanonicalAltitude")
+        method.isAccessible = true
+
+        // Post-v18: baroId == -1L, attFusedId == 3L -> ATT_FUSED (3L) matches; GPS (1L) & external ENVIRONMENT (99L) do not
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 3L
+        assertTrue(method.invoke(service) as Boolean)
+
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 1L
+        assertFalse(method.invoke(service) as Boolean)
+
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 99L
+        assertFalse(method.invoke(service) as Boolean)
+
+        // When both smartphone baro and ATT_FUSED IDs are absent (-1L), never false-match -1L
+        every { mockDeviceRepo.getAttFusedDeviceId() } returns -1L
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 3L
+        assertTrue(method.invoke(service) as Boolean) // fallback when neither smartphone barometric ID exists
     }
 }

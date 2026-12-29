@@ -1,0 +1,1307 @@
+{
+  "target": "sprint_2026-12-09_02_Sp\u00e4t",
+  "type": "sprint",
+  "commit": "de9613140f3638b09d361d6fc379ea562b2c1b79",
+  "commit_metadata": {
+    "in_git_worktree": true,
+    "commit": "de9613140f3638b09d361d6fc379ea562b2c1b79",
+    "head_commit": "de9613140f3638b09d361d6fc379ea562b2c1b79",
+    "branch": "sprint/2026-12-09_02_Sp\u00e4t",
+    "is_detached": false,
+    "reachable_branches": [
+      "sprint/2026-12-09_02_Sp\u00e4t"
+    ],
+    "is_reachable_on_branch": true,
+    "clean_tree": true,
+    "dirty_paths_count": 0,
+    "non_baseline_dirty_tree": false
+  },
+  "timestamp": "2026-12-09T21:16:07.595460+00:00",
+  "correlation_mode": "method_level",
+  "unit_tests": {
+    "total": 479,
+    "passed": 477,
+    "failures": 2,
+    "errors": 0,
+    "skipped": 0,
+    "time": 634.1949999999994
+  },
+  "coverage": {
+    "measured": false,
+    "status": "Not Measured",
+    "reason": "Kover skipped for regular Schicht (executed in weekly Code Review / ASPICE Audit and releases)",
+    "global": {
+      "line_percent": null,
+      "branch_percent": null
+    },
+    "critical_packages": {}
+  },
+  "tst_results": {
+    "TST-BLD-003": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testBuildGradle_omitsFirebaseAnalyticsAndRetainsCrashlytics_tstBld003_4",
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testManifest_omitsBroadMediaAndUnusedFgsPermissions_tstUi455_3"
+      ],
+      "failing_cases": []
+    },
+    "TST-CON-054": {
+      "status": "PASS",
+      "passing_cases_count": 3,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceLifecycleTest#testDisconnectFromGatt_whenOnHandlerLooper_closesSynchronouslyWithoutPosting_TST_CON_054_1",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceLifecycleTest#testDisconnectFromGatt_whenPostReturnsFalse_stillDisconnectsClosesAndRunsCallback_TST_CON_054_1",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceLifecycleTest#testOnConnectionStateChange_afterShutDown_immediatelyClosesLateGattCallback_TST_CON_054_1"
+      ],
+      "failing_cases": []
+    },
+    "TST-CON-055": {
+      "status": "PASS",
+      "passing_cases_count": 7,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testCompleteLightControlRegistration_concurrentDisconnectDuringClampedSetLightMode_doesNotResurrectSolid_TST_CON_055_4",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testConfigureServices_legacyStvzoModel_defersRegistrationAndClampsActiveDayFlashToSolid_TST_CON_055_2",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testConfigureServices_modelNumberReadFailureNull_fallsBackImmediatelyOnce_TST_CON_055_3",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testConfigureServices_nonStvzoModel_registersWithStvzoFalseAndPreservesDayFlash_TST_CON_055_2",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testConfigureServices_rearVueStvzoModel_defersRegistrationSetsHardwareBrakeAndClampsToSolid_TST_CON_055_2",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testConfigureServices_timeoutFallbackAndLateStvzoSelfHeal_plusIdempotentLateTimeout_TST_CON_055_3",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testDisconnectAndShutdown_clearsStvzoStateAndDropsLateModelReadOrTimeout_TST_CON_055_4"
+      ],
+      "failing_cases": []
+    },
+    "TST-CON-060": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest#testOnOtherCharacteristicUpdate_stripsNulBytesFromRadarModelNumber_TST_CON_060_1"
+      ],
+      "failing_cases": []
+    },
+    "TST-CON-062": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceQueueTest#testOnCharacteristicRead_manufacturerNameBackfillsAndAdvancesQueue_TST_CON_062_2"
+      ],
+      "failing_cases": []
+    },
+    "TST-CON-068": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.BANALServiceLifecycleTest#serviceLifecycle_onDestroy_withNewlyFoundDisconnectedPairedDevice_doesNotTriggerPairedSearch_TST_CON_068_4"
+      ],
+      "failing_cases": []
+    },
+    "TST-HRV-048": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDeviceTest#test180sFilterContext_preservesTrailingQuartileAccuracyAnd120sSignalQualityScope_TST_HRV_048",
+        "com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDeviceTest#testEmptyActiveDfaWindowAfterLookaheadTrim_emitsZeroArtifactRateAndNullDfa_TST_HRV_048"
+      ],
+      "failing_cases": []
+    },
+    "TST-HRV-050": {
+      "status": "PASS",
+      "passing_cases_count": 8,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDeviceTest#testLiveRollingSdnnAndTelemetryProviderExposure_TST_HRV_050_2",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testConcurrentBeatsCalculateAndReset_remainsThreadSafeWithoutExceptions_TST_HRV_050_3",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testDelayedOnAccumulatorsReset_afterFreshPostResetBeatsDoesNotOverwriteValidMetricsWithNull_TST_HRV_050_3",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testLazySingleBatchRegistration_andDisconnectNullWhileActivatedGuard_TST_HRV_050_3",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testOnAccumulatorsReset_pushesNullKeepsSensorsRegisteredAndPausesScheduler_TST_HRV_050_3",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testRacingColdStartOnRrBeatVsOnAccumulatorsReset_neverWedgesSensorsUnregistered_TST_HRV_050_3",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testRacingOnDisconnectVsReconnectOnRrBeat_neverClobbersReconnectSensors_TST_HRV_050_3",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testRacingOnRrBeatVsShutDown_leavesZeroOrphanedSensors_TST_HRV_050_3"
+      ],
+      "failing_cases": []
+    },
+    "TST-HRV-051": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDeviceTest#testOpticalPpiSuppressesLiveDfaAlpha1AndResumesOnEcg_TST_HRV_051_3",
+        "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest#testPerDeviceOpticalPpiSuppressesDfaAlpha1WhileComputingRmssdAndSdnn_TST_HRV_051_3"
+      ],
+      "failing_cases": []
+    },
+    "TST-LOC-003": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.TranslationParityTest#testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-001": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr001_ekfTimingAndDeltaTDeterminism_measuredWithin2Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-002": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr002_stationaryPinningDrift_measuredBelowHalfMeterPerMinute"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-003": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr003_periodicTickLatency_measuredBelow50Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-005": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr005_dedicatedHeapFootprint_measuredBelow40Mb"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-007": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr007_sensorDispatchLatency_measuredBelow25Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-008": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr008_sensorFailoverWatchdog_measuredWithin3500Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-009": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr009_wakeLockBounding_measuredZeroLeaksOnStop"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-010": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-011": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr011_telemetryStorageGrowthRate_measuredBelow360KbPerHour"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-013": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr013_mapPolylineUpdateLatency_measuredBelow30Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-014": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr014_cockpitTelemetryThrottling_measuredMaxOneHzOverFiveSeconds"
+      ],
+      "failing_cases": []
+    },
+    "TST-PER-017": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.TranslationParityTest#testPeriodEmptyStateStrings_presentAcrossAllLocales_TST_PER_017"
+      ],
+      "failing_cases": []
+    },
+    "TST-PER-040": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.TranslationParityTest#testMorningHrvInstructionsDesc_noBladderPhrasingAcrossAllLocales_TST_PER_040_6"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRI-007": {
+      "status": "PASS",
+      "passing_cases_count": 3,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest#privacyMd_disclosesAllManifestHealthConnectPermissionsAndLimitedUse_tstPri007_1",
+        "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest#privacyMd_disclosesV5ServicesAndBillingWithoutStaleFreeOnlyClaim_tstPri007_1",
+        "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest#urlPrivacy_pointsToMasterAcrossAllNineLocalesWithZeroDevelopReferences_tstPri007_2"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-142": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest#testTrackerArchitectureDecoupling_breaksAftermathCycleAndExcisesDeadTrackerMembers"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-143": {
+      "status": "PASS",
+      "passing_cases_count": 3,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testBuildGradle_betaVersionNameOverrideContract",
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testWeeklyBetaGovernanceDocsAndPlayConsoleSetupContract",
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testWeeklyBetaWorkflow_optionALocalStagingAndRetiredCiWorkflowContract"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-149": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testDetektBaseline_existsAndIsPopulated",
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testLintBaseline_issueCountWithinBound"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-152": {
+      "status": "PASS",
+      "passing_cases_count": 4,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest#testSystemArchitecture_definesStateModelDesignRationaleAndResolvesContradictions",
+        "com.atrainingtracker.trainingtracker.build.SystemContextContractTest#testSystemContext_diagramMatchesMinimizedFgsAndCrashlyticsOnly",
+        "com.atrainingtracker.trainingtracker.build.SystemDataExchangeRequirementsContractTest#testSysreqDataExchange_statementsAreBlackBoxAndTraceToStakeholders",
+        "com.atrainingtracker.trainingtracker.build.SystemLiveTrackingRequirementsContractTest#testSysreqLiveTracking_statementsAreBlackBoxAndTraceToStakeholders"
+      ],
+      "failing_cases": []
+    },
+    "TST-SEN-040": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.BANALServiceLifecycleTest#serviceLifecycle_registersAndUnregistersItpmsListenersWithoutColdInstantiatingRepository_tstSen040_2"
+      ],
+      "failing_cases": []
+    },
+    "TST-STB-037": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.integration.TrackerServiceIntegrationTest#testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite"
+      ],
+      "failing_cases": []
+    },
+    "TST-STB-044": {
+      "status": "PASS",
+      "passing_cases_count": 3,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest#testClimbsDatabaseManager_deleteClimbsForRoute_realSqliteDeletesOnlyTargetRoute",
+        "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest#testKnownLocationsDatabaseManager_selfMergeIsNoOpInRealSqlite",
+        "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest#testRoutesDatabaseManager_insertAndReadPath_preservesNullAndZeroAltitudesInRealSqlite"
+      ],
+      "failing_cases": []
+    },
+    "TST-STB-051": {
+      "status": "PASS",
+      "passing_cases_count": 6,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.BANALServiceLifecycleTest#isProtocolSupported_btleRespectsApi26To30VsApi31PlusBoundary_tstStb051_3",
+        "com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest#onAccumulatorsReset_viaBroadcastReceiver_resetsAllCrossWorkoutPowerMmpWPrimeAndDriftState_tstStb051_1",
+        "com.atrainingtracker.banalservice.devices.ScheduledMetricsDeviceHardeningTest#allFourScheduledDevices_surviveTransientTickException_useNamedDaemonThreads_andShutdownNow_tstStb051_4",
+        "com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeRadarDeviceTest#connectRegistersAndActivatesAllSixScalarSensors_watchdogUnregistersAndReconnectReRegisters_tstStb051_2",
+        "com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeRadarDeviceTest#shutDown_releasesChannelWhenCloseThrows_andDropsLateOnChannelAcquiredWithoutLightLeak_tstStb051_2",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceLifecycleTest#bleConnectPermissionGate_allowsApi26To30WithoutBluetoothConnect_andEnforcesApi31Plus_tstStb051_3"
+      ],
+      "failing_cases": []
+    },
+    "TST-TRK-093": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceLifecycleTest#testPauseGattOperations_blocksQueuedConnectScanTimeoutServicesDiscoveredAndCallbackToctou_TST_TRK_093_4",
+        "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceLifecycleTest#testPauseGattOperations_synchronouslyReleasesGattUnregistersSensorsAndReconfiguresOnReconnect_TST_TRK_093_4"
+      ],
+      "failing_cases": []
+    },
+    "TST-UI-028": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.UiDesignSystemTerminologyTest#elevationTerminology_distinguishesRelativeAscentFromAbsoluteAltitude_TST_UI_028"
+      ],
+      "failing_cases": []
+    },
+    "TST-UI-075": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.UiDesignSystemTerminologyTest#navigationDrawerSettingsTitles_useConciseEnAndDeTerminology_TST_UI_075"
+      ],
+      "failing_cases": []
+    },
+    "TST-UI-455": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testManifest_omitsBroadMediaAndUnusedFgsPermissions_tstUi455_3"
+      ],
+      "failing_cases": []
+    }
+  },
+  "passed_methods": {
+    "com.atrainingtracker.banalservice.BANALServiceLifecycleTest": [
+      "deviceManagerShutDown_clearsInternalDeviceFields",
+      "getAvailableSensorTypeSet_unboundProxySensors_excludedFromAvailableSet",
+      "isProtocolSupported_btleRespectsApi26To30VsApi31PlusBoundary_tstStb051_3",
+      "serviceLifecycle_onDestroy_nullifiesStaticManagers",
+      "serviceLifecycle_onDestroy_withNewlyFoundDisconnectedPairedDevice_doesNotTriggerPairedSearch_TST_CON_068_4",
+      "serviceLifecycle_registersAndUnregistersItpmsListenersWithoutColdInstantiatingRepository_tstSen040_2"
+    ],
+    "com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceLiveHrDriftTest": [
+      "testCardioBaselineProvider_30DayRollingAverageResolution",
+      "testDefaultInRideCalibrator_fitsSyntheticStepSignal",
+      "testInRideMinute8To25Calibration_retainsBaselineWhenR2BelowThreshold",
+      "testInRideMinute8To25Calibration_updatesBaselineWhenR2Qualifies",
+      "testLiveHrDrift_gating_disabledSettingEmitsNull",
+      "testLiveHrDrift_gating_missingHrSensorEmitsNull",
+      "testLiveHrDrift_gating_missingPowerSensorEmitsNull",
+      "testLiveHrDrift_growingWarmUpWindow_emitsFromFirstSampleWithoutBlankDelay",
+      "testLiveHrDrift_lifecycleParity_resetSessionClearsState",
+      "testLiveHrDrift_pauseHandling_flushesWindowAfterLongPause",
+      "testLiveHrDrift_steadyStateExactMatch_emitsZeroDrift",
+      "testLiveHrDrift_stepResponse_appliesLagCompensation",
+      "testZeroQueryLoop_baselineAndEnablementCachedAtSessionReset"
+    ],
+    "com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceMmpTest": [
+      "calculateMetricsUpdatesRollingMeansAndSessionPeaks_REQ_TRK_058_2",
+      "mmpSensorsAreRegisteredAndInitiallyNull_Rule52",
+      "pauseSuspensionFreezesMmpAccumulators_REQ_TRK_058_5",
+      "resetSessionClearsAllMmpState_Rule51"
+    ],
+    "com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest": [
+      "onAccumulatorsReset_viaBroadcastReceiver_resetsAllCrossWorkoutPowerMmpWPrimeAndDriftState_tstStb051_1",
+      "testCalculateMetrics_fractionalPowerAndWeight_publishesExactRatio",
+      "testCalculateMetrics_longPause_flushesRollingWindowAndRetainsNpContinuity",
+      "testCalculateMetrics_negativeOrInvalidPower_publishesNull",
+      "testCalculateMetrics_npAndIf_emitsValidValuesAfter30Seconds",
+      "testCalculateMetrics_npWarmupWindow_emitsValidFromFirstSecond",
+      "testCalculateMetrics_pauseGating_freezesNpAndIf",
+      "testCalculateMetrics_pauseGating_freezesWorkAndTss",
+      "testCalculateMetrics_recordingSuspended_coastingOrMovingPower_updatesPowerToWeightSensor",
+      "testCalculateMetrics_recordingSuspended_skipsCalculation",
+      "testCalculateMetrics_recordingSuspended_stationaryZeroPower_updatesPowerToWeightSensor",
+      "testCalculateMetrics_transientInvalidPowerDrop_preservesWPrimeBalanceAndCumulativeSensors",
+      "testCalculateMetrics_tss_calculatesCorrectly",
+      "testCalculateMetrics_tss_unconfiguredFtp_returnsNull",
+      "testCalculateMetrics_unconfiguredAthleteWeight_publishesNullPowerToWeightEvenWhenSuspended",
+      "testCalculateMetrics_unconfiguredFtp_emitsNullIf",
+      "testCalculateMetrics_unconfiguredWeight_publishesNull",
+      "testCalculateMetrics_validPowerAndWeight_publishesCorrectWPerKg",
+      "testCalculateMetrics_wPrimeBal_depletesAboveCpAndReconstitutesDuringPause",
+      "testCalculateMetrics_wPrimeBal_fallsBackToFtpWhenCpUnconfiguredAndEmitsNullWithoutCapacity",
+      "testCalculateMetrics_workKj_accumulatesCorrectly",
+      "testCalculateMetrics_zeroPower_publishesZeroWPerKg",
+      "testResetSessionRestoresCapacityWithFtpFallback",
+      "testResolveEffectiveCpWattsMultiTierFallback",
+      "testStartup_constructorSeedsInitialWPrimeCapacity_doesNotPublishUntilFirstPowerSample",
+      "testStartup_constructorWithFtpFallback_seedsInitialWPrimeCapacity",
+      "testStartup_noPowerSensor_doesNotPublishWPrimeBalSensor"
+    ],
+    "com.atrainingtracker.banalservice.devices.ScheduledMetricsDeviceHardeningTest": [
+      "allFourScheduledDevices_surviveTransientTickException_useNamedDaemonThreads_andShutdownNow_tstStb051_4"
+    ],
+    "com.atrainingtracker.banalservice.devices.VerticalSpeedAndSlopeDeviceTest": [
+      "testActiveBaroCalibrationAboveThreshold_beforeCorrectionBroadcast_noDoubleShiftOrReseed",
+      "testAltitudeCorrectionIntent_ignoredWhenATTFusedOrDemIsActiveAltitudeSource",
+      "testAltitudeCorrectionIntent_shiftsFiltersAndSuperFilteredAltitude",
+      "testAltitudeCorrectionIntent_shiftsWrappedRingBufferWhenBaroIsActive",
+      "testAttFusedCalibrationBroadcast_shiftsUnder15mAndSuppresses1HzRaceDoubleShiftAbove15m_tstFil072_3",
+      "testCalculateLinearRegressionSlope_insufficientSamples_returnsZero",
+      "testCalculateLinearRegressionSlope_warmup_computesImmediateDynamicSlope",
+      "testCalculateLinearRegressionSlope_withLinearRamp_computesExactSlope",
+      "testCalculateVam_backwardCompatibleFiveParamOverload_worksIdentically",
+      "testCalculateVam_degradedGpsAccuracy_suppressesVamToZero",
+      "testCalculateVam_flatRoadDeadband_clampsMicroFluctuationsToZero",
+      "testCalculateVam_glitchOutlierClamping_boundsExtremeJumps",
+      "testCalculateVam_lowSpeedGenuineClimb_preserved",
+      "testCalculateVam_lowSpeedIndoorWander_suppressedByElevatedDeadband",
+      "testCalculateVam_stationaryElevator_preservesGenuineAscent",
+      "testCalculateVam_stationaryIndoorNoise_suppressedToZero",
+      "testCalculateVam_steadyClimb_convergesAccurately",
+      "testCalculateVam_steadyDescent_convergesToNegativeVam",
+      "testCircularBufferWrapping_maintainsCorrectChronologicalOrder",
+      "testNonFiniteDeltaAndRawAltitude_rejectedCleanly",
+      "testOnAccumulatorsReset_clearsStaleAltitudeStateAndPreventsStartupPhantomDescent",
+      "testSameDeviceAltitudeStep_reseedsFiltersWithoutPhantomDescentOrSlope",
+      "testStandstillAltitudeSourceTransition_suppressesDescentAndSlopeArtifacts",
+      "testSteadyStateClimbAndDescent_preservedWithSameDeviceGuard"
+    ],
+    "com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeRadarDeviceTest": [
+      "connectRegistersAndActivatesAllSixScalarSensors_watchdogUnregistersAndReconnectReRegisters_tstStb051_2",
+      "shutDown_releasesChannelWhenCloseThrows_andDropsLateOnChannelAcquiredWithoutLightLeak_tstStb051_2",
+      "testANTBikeRadarDevice_oneHzDriverGating_limitsScalarSensorUpdates",
+      "testAllThreeEmissionSites_preserveManualIsAutoModeAndRestoreOnSetAutoMode",
+      "testConfigureChannel_continuesWhenLibConfigThrowsAntCommandFailedException",
+      "testConfigureChannel_setsCorrectAntParameters",
+      "testDecodeBroadcastData_commonPages_handledCleanly",
+      "testDecodeBroadcastData_page0x30_unpacksTargetsAccurately",
+      "testDecodeBroadcastData_page0x31_unpacksTargets5to8",
+      "testDecodeBroadcastData_preservesAudioSnoozeAndLightMode",
+      "testDecodeBroadcastData_systemStatusError_triggersWatchdog",
+      "testIsReceivingData_isolatedToAntPlusSource",
+      "testMetadataPages_markAntPlusConnectedForSportInference_andSystemFaultStillDisconnects_tstCon065_3",
+      "testMultiInstanceAntRadar_silentDeviceReturnsFalse",
+      "testPendingHandleCancellation_onShutDown_watchdog_and_disconnect",
+      "testRadarDevice_channelEvent_reOpensChannel_whenSearching",
+      "testRadarDevice_channelEvent_reOpensChannel_whenTracking",
+      "testRadarDevice_onReceiveMessage_postsToHandler_andSerializesState",
+      "testRadarDevice_postShutdown_dropsMessagesAndEvents",
+      "testRadarDevice_shutDown_clearsTargets_andSetsDisconnectedState",
+      "testServiceConnection_usesAcquireAntPlusChannelAsync_andConfiguresChannel",
+      "testTrackContinuity_acrossSlotShifts_retainsIdentityAndSinglePass",
+      "testWatchdogTimeout_resetsStateToDisconnectedError",
+      "testZeroBinTargetIngestion_decodesAtZeroDistanceAndLatchesClearance"
+    ],
+    "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest": [
+      "testAllSixEmissionSites_preserveManualIsAutoModeAndRestoreOnSetAutoMode",
+      "testBTLERadarDevice_oneHzDriverGating_limitsScalarSensorUpdates",
+      "testCompleteLightControlRegistration_concurrentDisconnectDuringClampedSetLightMode_doesNotResurrectSolid_TST_CON_055_4",
+      "testCompleteLightControlRegistration_concurrentDisconnectMidRegistration_unregistersCleanly_tstCon065_3",
+      "testCompleteLightControlRegistration_concurrentStvzoModelRacingStaleFallback_preservesStvzoAndNeverUnregisters_tstCon065_3",
+      "testComputeOverallThreatLevel_prioritizesHighestThreat",
+      "testConfigureServices_bondedWithV2_enqueuesMtuAndCccd",
+      "testConfigureServices_concurrentDisconnectOrShutDownMidConfigure_neverSticksBondingOrLeaksReceiver_tstCon061_1",
+      "testConfigureServices_discoversRearVueControlServiceAndSubscribes6a4e2f11CccdFirst",
+      "testConfigureServices_enqueuesBatteryCccdBeforeV2MtuAndCccd",
+      "testConfigureServices_fallsBackToLegacyLightControlWhenControlServiceMissing",
+      "testConfigureServices_legacyStvzoModel_defersRegistrationAndClampsActiveDayFlashToSolid_TST_CON_055_2",
+      "testConfigureServices_modelNumberReadFailureNull_fallsBackImmediatelyOnce_TST_CON_055_3",
+      "testConfigureServices_nonStvzoModel_registersWithStvzoFalseAndPreservesDayFlash_TST_CON_055_2",
+      "testConfigureServices_radarV1OnlyOverrideDisabled_initiatesV2Handshake",
+      "testConfigureServices_radarV1OnlyOverrideForcesV1Fallback",
+      "testConfigureServices_rearVueStvzoModel_defersRegistrationSetsHardwareBrakeAndClampsToSolid_TST_CON_055_2",
+      "testConfigureServices_singleWriteDedup_sensorsChanged_andConcurrentDisconnectAbort_tstCon065_3",
+      "testConfigureServices_timeoutFallbackAndLateStvzoSelfHeal_plusIdempotentLateTimeout_TST_CON_055_3",
+      "testConfigureServices_transitionsRadarStateToConnectedAndArmsWatchdog",
+      "testConfigureServices_unbondedWithV2_fallsBackToV1",
+      "testConfigureServices_v2BondingRequiredMatrix_strictlyUnbondedV2WithoutOverride_tstCon061_1",
+      "testDisconnectAndShutdown_clearsStvzoStateAndDropsLateModelReadOrTimeout_TST_CON_055_4",
+      "testDisconnectFromGatt_cleansUpRearVueControlCharacteristics",
+      "testDisconnectFromGatt_dropsLateQueuedMeasurementRunnable",
+      "testDisconnectFromGatt_resetsV2FallbackState",
+      "testFallbackToV1_subscribesToV1WhenV2CharacteristicMissing",
+      "testIsMeasurementCharacteristic_acceptsBothV1AndV2",
+      "testIsReceivingData_returnsFalseOnWatchdogTimeoutEvenIfGattConnected",
+      "testIsStvzoModel_patternMatching",
+      "testMultiInstanceBleRadar_disconnectedDeviceReturnsFalse",
+      "testNotifyStopSearching_failure_preservesDisconnectedError",
+      "testNotifyStopSearching_failure_transitionsToDisconnected",
+      "testOnAccumulatorsReset_clearsVehicleCountSensorsAndSession",
+      "testOnCharacteristicWriteCompleted_authFailureRequestsBondAndRollsBackMode",
+      "testOnDescriptorWriteCompleted_v2CccdFailure_fallsBackToV1",
+      "testOnOtherCharacteristicUpdate_lightControlUpdatesController",
+      "testOnOtherCharacteristicUpdate_modelNumberDetectsStvzo",
+      "testOnOtherCharacteristicUpdate_rearVueControlIndicationConfirmsMode",
+      "testOnOtherCharacteristicUpdate_rearVueEchoGuardSuppressesNotificationWithinWindow",
+      "testOnOtherCharacteristicUpdate_rearVueSlotNotificationUpdatesController",
+      "testOnOtherCharacteristicUpdate_stripsNulBytesFromRadarModelNumber_TST_CON_060_1",
+      "testParseV1ThreatPacket_decodesMultiTargetFrame",
+      "testParseV1ThreatPacket_demuxesNonThreatPackets",
+      "testParseV1ThreatPacket_filtersInvalidTracks",
+      "testParseV1ThreatPacket_realHardwareRearVue820Sequences",
+      "testParseV1ThreatPacket_statefulSpeedAndThreatCalculation",
+      "testParseV1ThreatPacket_trackReuseAfterTimeoutResetsSpeedHistory",
+      "testParseV2ThreatPacket_decodesAuthenticRearVue820CaptureFrame",
+      "testParseV2ThreatPacket_decodesMultiTargetFrameWithLateralOffsetAndSize",
+      "testParseV2ThreatPacket_demuxesDeviceStatusFrames",
+      "testParseV2ThreatPacket_demuxesIdleHeartbeats",
+      "testParseV2ThreatPacket_demuxesNonThreatPackets",
+      "testProcessTargets_preservesAudioSnoozeAndLightMode",
+      "testProcessTargets_preservesV2BondingFlagAndNeverResurrectsAfterExternalClear_tstCon061_1",
+      "testProcessTargets_propagatesNullDistanceWhenRoadClears",
+      "testProcessV1Notification_heartbeatAndSectorLinkAlive",
+      "testRearVueProtocol_isControlSlotNotification",
+      "testRearVueProtocol_modeTypeDecoding",
+      "testRearVueProtocol_modeTypeEncoding",
+      "testSetLightMode_enqueuesWriteCharacteristicWhenSupported",
+      "testSetLightMode_rearVue4ByteCommandDispatchWithWriteTypeDefault",
+      "testSetLightMode_rearVueNightFlashConfirmsWriteAndPreventsOffReversion",
+      "testSetLightMode_returnsFalseWhenLightControlNotDiscovered",
+      "testStartSearching_transitionsRadarStateToConnecting",
+      "testStartSearching_whenDisconnectedError_preservesDisconnectedError",
+      "testStartSearching_whenDisconnected_transitionsToConnecting",
+      "testV2BondingCleared_onTrimmedBondBonded_v2Packet_unregisterSensors_watchdog_andShutDown_tstCon061_1",
+      "testV2SilenceWatchdog_fallsBackToV1AfterTimeout",
+      "testWatchdog_resetsSensorsToClearOnStarvation",
+      "testWatchdog_transitionsToDisconnectedErrorOnStarvation"
+    ],
+    "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceAddressAndSearchTest": [
+      "testIsRandomStaticAddress_classifiesCorrectly",
+      "testScanAssistance_connectsGattUponScanResultDiscovery",
+      "testScanAssistance_connectsPublicAddressWithC0ToFCOui",
+      "testScanAssistance_connectsRandomStaticAddress",
+      "testScanAssistance_onScanResult_connectsDuringDecoupledBackgroundReconnect",
+      "testScanAssistance_replacesExistingGattAndIgnoresStaleCallbacks",
+      "testScanAssistance_startsScanWithAddressFilter",
+      "testScanAssistance_stopsScanOnDisconnect",
+      "testScanAssistance_stopsScanOnShutDown",
+      "testScanAssistance_stopsScanOnTimeout",
+      "testStartSearching_scanFailsToStart_fallsBackToDirectConnect"
+    ],
+    "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceLifecycleTest": [
+      "bleConnectPermissionGate_allowsApi26To30WithoutBluetoothConnect_andEnforcesApi31Plus_tstStb051_3",
+      "testDelayedBatteryRunnable_cancelledOnDisconnection_doesNotExecute",
+      "testDisconnectFromGatt_clearsQueue_andNullifiesGattUnderLock",
+      "testDisconnectFromGatt_whenOnHandlerLooper_closesSynchronouslyWithoutPosting_TST_CON_054_1",
+      "testDisconnectFromGatt_whenPostReturnsFalse_stillDisconnectsClosesAndRunsCallback_TST_CON_054_1",
+      "testOnConnectionStateChange_afterShutDown_immediatelyClosesLateGattCallback_TST_CON_054_1",
+      "testOnConnectionStateChange_connected_guardsDiscoverServicesWhenGattNull",
+      "testPauseGattOperations_blocksQueuedConnectScanTimeoutServicesDiscoveredAndCallbackToctou_TST_TRK_093_4",
+      "testPauseGattOperations_synchronouslyReleasesGattUnregistersSensorsAndReconfiguresOnReconnect_TST_TRK_093_4",
+      "testReadNextCharacteristic_toctouRaceConditionSimulation_doesNotThrowNpe",
+      "testReadNextCharacteristic_whenGattIsNull_doesNotThrowNpe",
+      "testReadNextCharacteristic_whenPermissionDenied_returnsEarlyWithoutCallingGatt",
+      "testReadNextCharacteristic_whenQueueEmpty_andGattIsNull_doesNotThrowNpe",
+      "testResumeGattOperations_whileBackgroundReconnecting_preservesNonBlockingState",
+      "testShutDown_cleansUpAllCallbacksAndGatt",
+      "testStartSearching_onApi23Plus_connectsGattWithTransportLe",
+      "testStartSearching_whenPermissionDenied_doesNotCallConnectGatt"
+    ],
+    "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDeviceQueueTest": [
+      "testBatteryReadRunnable_enqueuesViaGattQueue",
+      "testOnCharacteristicRead_manufacturerNameBackfillsAndAdvancesQueue_TST_CON_062_2",
+      "testOnCharacteristicWrite_propagatesFailureStatusToSubclassHook",
+      "testQueue_characteristicReadSerializesWithDescriptorWrite",
+      "testQueue_clearsOnDisconnect",
+      "testQueue_executesOperationsSequentiallyWithoutDropping",
+      "testReadNextCharacteristic_drainsLegacyReadQueueIntoGattQueue",
+      "testWriteCharacteristicOp_enforcesNoResponseWhenPropertyMatches",
+      "testWriteCharacteristicOp_prefersWriteTypeDefaultWhenPropertyWritePresent"
+    ],
+    "com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDeviceTest": [
+      "test180sFilterContext_preservesTrailingQuartileAccuracyAnd120sSignalQualityScope_TST_HRV_048",
+      "testBiasFreeRmssdExcludesArtifactAdjacentPairs",
+      "testCalculateMetrics_handlesOutOfOrderBeatsAndEmitsPositiveDfaAlpha1",
+      "testCalculateMetrics_rejectsNegativeOrNanDfaAlpha1AsNull",
+      "testConfigurableArtifactGateThreshold",
+      "testDfaArtifactGateSuppressesEmissionWhenArtifactRateExceeds5Percent",
+      "testEmptyActiveDfaWindowAfterLookaheadTrim_emitsZeroArtifactRateAndNullDfa_TST_HRV_048",
+      "testLiveRollingSdnnAndTelemetryProviderExposure_TST_HRV_050_2",
+      "testOnAccumulatorsResetInvokesResetSession",
+      "testOpticalPpiSuppressesLiveDfaAlpha1AndResumesOnEcg_TST_HRV_051_3",
+      "testPruneOldBeats_evictsOutOfOrderStaleBeatsBehindNewerBeats",
+      "testRmssdMinimumSampleGuardRequiresAtLeast10ValidPairs",
+      "testRule51ConstructorBaselineStateParityWithResetSession",
+      "testRule52SensorPresenceGatingZeroTelemetryEmittedWithoutRrData",
+      "testSignalQualityResultUpdatedOnCalculateMetrics",
+      "testStaleMetricsClearedOnQueueDrain"
+    ],
+    "com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvControllerTest": [
+      "testConcurrentBeatsCalculateAndReset_remainsThreadSafeWithoutExceptions_TST_HRV_050_3",
+      "testDelayedOnAccumulatorsReset_afterFreshPostResetBeatsDoesNotOverwriteValidMetricsWithNull_TST_HRV_050_3",
+      "testLazySingleBatchRegistration_andDisconnectNullWhileActivatedGuard_TST_HRV_050_3",
+      "testOnAccumulatorsReset_pushesNullKeepsSensorsRegisteredAndPausesScheduler_TST_HRV_050_3",
+      "testPerDeviceOpticalPpiSuppressesDfaAlpha1WhileComputingRmssdAndSdnn_TST_HRV_051_3",
+      "testRacingColdStartOnRrBeatVsOnAccumulatorsReset_neverWedgesSensorsUnregistered_TST_HRV_050_3",
+      "testRacingOnDisconnectVsReconnectOnRrBeat_neverClobbersReconnectSensors_TST_HRV_050_3",
+      "testRacingOnRrBeatVsShutDown_leavesZeroOrphanedSensors_TST_HRV_050_3"
+    ],
+    "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest": [
+      "testRetrospectiveAdrs_classesResolveViaReflectionAndIndexedInArchitectureDoc",
+      "testRetrospectiveAdrs_structureAlternativesAndHonestSignOff"
+    ],
+    "com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest": [
+      "testAllDefaultAndroidViewModels_exposePublicSingleArgConstructor",
+      "testWorkoutClustersViewModel_exposesPublicSingleArgConstructorAndOverloads"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest": [
+      "testArchitectureDoc_100PercentPrefixFamilyAllocationAndCoreComponents",
+      "testArchitectureDoc_definesResourceAndTimingBudgets",
+      "testBaseline_containsExpectedCount",
+      "testDatabaseLayer_noUpwardUiOrComposeImports",
+      "testDomainLayer_pureJvmIsolation",
+      "testManifestAndCode_activityServiceAndFragmentParity",
+      "testMonolithLocBaseline_containsExpectedCeilingCount",
+      "testMonolithLocRatchet_noNewOrGrowingGodClasses",
+      "testRatchetingTripwire_commentStrippingPreventsFalsePositive",
+      "testRatchetingTripwire_detectsForbiddenDatabaseUpwardImport",
+      "testRatchetingTripwire_detectsForbiddenDomainImport",
+      "testRatchetingTripwire_detectsUnallowlistedUiDatabaseCall",
+      "testTrackerArchitectureDecoupling_breaksAftermathCycleAndExcisesDeadTrackerMembers",
+      "testUiLayer_noUnallowlistedDatabaseManagerReferences"
+    ],
+    "com.atrainingtracker.trainingtracker.build.DeadCodeEliminationContractTest": [
+      "testAntStartupCheckContractTestInvariantAudit",
+      "testComposePreviewsVisibilityAudit",
+      "testDeadLegacyClassesAreEliminated",
+      "testLegacyFragmentsAndObsoleteLayoutsAreEliminated_TST_UI_108",
+      "testMainActivityWithNavigationDeadMethodsAndLockScreenApi",
+      "testTrainingApplicationDeadMethodsAndVolatileState"
+    ],
+    "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest": [
+      "testDetailedDesignDocs_codeParityAcrossStatesSymbolsAndTests",
+      "testDetailedDesignDocs_structuralAndMermaidCompleteness",
+      "testSwe2CrossReferenceAndStage3GovernanceRule"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ExceptionHandlingHygieneTest": [
+      "testForkNavigationRepository_nullLastSearchPos_executesGracefully",
+      "testProductionSources_containZeroCatchThrowable",
+      "testProductionSources_containZeroEmptyCatchBlocks",
+      "testProductionSources_containZeroPrintStackTrace",
+      "testStravaUploader_parseTimeToEpochSeconds_malformedInputs_returnsNullGracefully",
+      "testStravaUploader_parseTimeToEpochSeconds_validFormats_returnCorrectEpochSeconds",
+      "testStravaUploader_sleepStrategy_whenInterrupted_restoresThreadInterruptFlag",
+      "testWorkoutClusterDatabaseManager_deserializePreviewPaths_validAndMalformedJson"
+    ],
+    "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest": [
+      "testArchitectureDoc_wakeLockSymbolAnchorsExistInTrackerServiceViaReflection",
+      "testInterfacesDoc_allDocumentedSignaturesMatchCompiledBytecodeViaReflection",
+      "testSignatureDriftChecker_catchesArityAndNullabilityDrift"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest": [
+      "testBuildGradle_betaVersionNameOverrideContract",
+      "testBuildGradle_omitsFirebaseAnalyticsAndRetainsCrashlytics_tstBld003_4",
+      "testBuildGradle_schichtStampingAndCacheStableDebugSuffix",
+      "testConfigPebbleViewsActivity_notExported",
+      "testGpxImportActivity_intentFiltersHardened",
+      "testGradleProperties_agp9OptOutFlagsDocumented",
+      "testManifest_backgroundLocationRationaleCommentDocumented",
+      "testManifest_modifyAudioSettingsPermissionDeclared",
+      "testManifest_omitsBroadMediaAndUnusedFgsPermissions_tstUi455_3",
+      "testManifest_permissionAndMemoryInvariantsPreserved"
+    ],
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest": [
+      "testNfr001_ekfTimingAndDeltaTDeterminism_measuredWithin2Ms",
+      "testNfr002_stationaryPinningDrift_measuredBelowHalfMeterPerMinute",
+      "testNfr003_periodicTickLatency_measuredBelow50Ms",
+      "testNfr005_dedicatedHeapFootprint_measuredBelow40Mb",
+      "testNfr007_sensorDispatchLatency_measuredBelow25Ms",
+      "testNfr008_sensorFailoverWatchdog_measuredWithin3500Ms",
+      "testNfr009_wakeLockBounding_measuredZeroLeaksOnStop",
+      "testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms",
+      "testNfr011_telemetryStorageGrowthRate_measuredBelow360KbPerHour",
+      "testNfr013_mapPolylineUpdateLatency_measuredBelow30Ms",
+      "testNfr014_cockpitTelemetryThrottling_measuredMaxOneHzOverFiveSeconds"
+    ],
+    "com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest": [
+      "testArchitectureSection49_traceabilityToNfrsAndPro113",
+      "testGroupA_measurableNfrsHaveRealBenchmarkImplementationsInMeasuredNfrBenchmarkTest",
+      "testGroupB_manualHardwareNfrsEnforceOnDeviceManualHonestyAndProtocolTemplate"
+    ],
+    "com.atrainingtracker.trainingtracker.build.PlayStoreListingContractTest": [
+      "allFullDescriptionsDoNotExceedGooglePlayCharacterLimit",
+      "allShortDescriptionsDoNotExceedGooglePlayCharacterLimit",
+      "allSupportedLanguageFilesExist",
+      "allTitlesDoNotExceedGooglePlayCharacterLimit",
+      "fullDescriptionsContainMandatoryV5Features",
+      "htmlFormattingTagsAreBalanced",
+      "storeListingsDoNotContainUnimplementedBacklogFeatures",
+      "storeScreenshotsAreUniqueAndValid"
+    ],
+    "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest": [
+      "privacyMd_disclosesAllManifestHealthConnectPermissionsAndLimitedUse_tstPri007_1",
+      "privacyMd_disclosesV5ServicesAndBillingWithoutStaleFreeOnlyClaim_tstPri007_1",
+      "urlPrivacy_pointsToMasterAcrossAllNineLocalesWithZeroDevelopReferences_tstPri007_2"
+    ],
+    "com.atrainingtracker.trainingtracker.build.PromoVideoAssetsContractTest": [
+      "testGeneratePromoVideoScript_existsAndSupportsEncoders",
+      "testPromoVideoAssets_existAndMeetResolutionStandards",
+      "testPromoVideoStoryboard_existsAndValidatesScenes"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ReadmePlayStoreBadgeContractTest": [
+      "testGooglePlayBadgeAsset_existsAndHasValidSvgStructure",
+      "testReadme_containsValidUserGuideNavigationLinks",
+      "testReadme_containsZeroPeakswareTrademarksAndAccurateFeatures",
+      "testReadme_embedsAppLogoAndResolvesOnDisk",
+      "testReadme_embedsClickablePlayStoreBadgeWithCanonicalUrl",
+      "testReadme_embedsScreenshotShowcaseResolvingOnDisk"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest": [
+      "testAndroidManifest_noOrphanedStravaSegmentsIntentService",
+      "testAndroidTestDirectory_containsSmokeTest",
+      "testBaselineImmutabilityManifestAndCmPlanAlignment_contract",
+      "testBranchBuildWorkflow_archivesUnitTestResultsWithAlwaysCondition",
+      "testBranchBuildWorkflow_runsDetektAndUploadsReport",
+      "testBranchBuildWorkflow_runsEmulatorTestsAndUploadsReport",
+      "testBranchBuildWorkflow_runsGovernanceVerification",
+      "testBranchBuildWorkflow_runsKoverAndUploadsReport",
+      "testBranchBuildWorkflow_runsLintAndUploadsReport",
+      "testBuildGradleAndCi_pmdLegacyJavaAnalysis_contract",
+      "testBuildGradle_androidTestInstrumentationRunnerAndDependencies",
+      "testBuildGradle_composeLintRulesNotDowngraded",
+      "testBuildGradle_detektPluginAndConfiguration",
+      "testBuildGradle_koverPluginAndConfiguration",
+      "testBuildGradle_lintConfigurationAndRationales",
+      "testBuildGradle_lintReportingAndAbortOnError",
+      "testCiConfiguration_noStaleTravisArtifacts",
+      "testCiSafetyLintersBaselineRatchetAndJavaEvaluation_contract",
+      "testConfigurationManagementPlan_existsAndSubmodulePinned",
+      "testConfigurationManagementPlan_repositoryGroundingAndReleaseContents",
+      "testDetektBaseline_existsAndIsPopulated",
+      "testDetektConfig_complexityRulesActive",
+      "testEngineeringTestResultsSymlink_retiredAndEvidenceDirectoryPresent",
+      "testLintBaseline_issueCountWithinBound",
+      "testLintBaseline_noStaleStravaSegmentsIntentService",
+      "testProjectRiskRegister_existsAndHighExposureMitigated",
+      "testReleaseSigningHygiene_passwordsDecoupledFromWorkingTree",
+      "testReleaseWorkflow_archivesQualityGateReports",
+      "testReleaseWorkflow_packagesAndAttachesUnitTestResults",
+      "testReleaseWorkflow_runsLintDetektKoverAndGovernanceBeforeAssembly",
+      "testReleaseWorkflow_runsUnitTestsBeforeAssembly",
+      "testRepositoryHygiene_noStaleProcessArtifactsAndGitignoreCovered",
+      "testSecretsHygieneCiGateGitignoreAndDocs_contract",
+      "testWeeklyBetaGovernanceDocsAndPlayConsoleSetupContract",
+      "testWeeklyBetaWorkflow_optionALocalStagingAndRetiredCiWorkflowContract",
+      "testWorkflowYaml_syntaxAndStructure"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SourceTextReadingAuditContractTest": [
+      "testEvasionTripwires_detectsConcatenationTemplatesJoinsPathsAndExpandedReadApis",
+      "testEvasionTripwires_zeroFalsePositivesOnDocsWalkAndTempFileTests",
+      "testGovernanceGuards_allExplicitlyAllowed",
+      "testRatchetingTripwire_detectsUnallowlistedReader",
+      "testSourceReadingAudit_noUnallowlistedSourceReaders"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest": [
+      "testSystemArchitecture_100PercentSysreqAllocationMatrix",
+      "testSystemArchitecture_crossChecksDataExchangeSpec",
+      "testSystemArchitecture_crossChecksSystemRequirementsSpec",
+      "testSystemArchitecture_definesAllSystemElements",
+      "testSystemArchitecture_definesAllSystemInterfaces",
+      "testSystemArchitecture_definesDynamicBehaviorSequenceDiagrams",
+      "testSystemArchitecture_definesStateModelDesignRationaleAndResolvesContradictions",
+      "testSystemArchitecture_fileExistsAndHasHeader",
+      "testSystemArchitecture_productionCodeGrounding",
+      "testSystemArchitecture_tracesToLivingRequirements"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemContextContractTest": [
+      "testSystemContext_allReferencedCodeFilesExistOnDisk",
+      "testSystemContext_codeGroundingParity",
+      "testSystemContext_coversAllFiveInterfaceDomains",
+      "testSystemContext_diagramMatchesMinimizedFgsAndCrashlyticsOnly",
+      "testSystemContext_documentsOperationalAssumptions",
+      "testSystemContext_fileExistsAndContainsMermaidDiagram",
+      "testSystemContext_referencedPlatformSymbolsGrounded"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemDataExchangeRequirementsContractTest": [
+      "testSysreqDataExchange_allReferencedCodeFilesExistOnDisk",
+      "testSysreqDataExchange_allRequirementsHaveMandatorySections",
+      "testSysreqDataExchange_codeGroundingParity",
+      "testSysreqDataExchange_fileExistsAndContainsAllRequirements",
+      "testSysreqDataExchange_statementsAreBlackBoxAndTraceToStakeholders"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemLiveTrackingRequirementsContractTest": [
+      "testSysreqLiveTracking_allReferencedCodeFilesExistOnDisk",
+      "testSysreqLiveTracking_allRequirementsHaveMandatorySections",
+      "testSysreqLiveTracking_codeGroundingParity",
+      "testSysreqLiveTracking_fileExistsAndContainsAllRequirements",
+      "testSysreqLiveTracking_statementsAreBlackBoxAndTraceToStakeholders"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemVerificationProtocolContractTest": [
+      "testArchitecture_linksToSysVerificationProtocol",
+      "testSysVerificationProtocol_coversAllEightTestCases",
+      "testSysVerificationProtocol_coversEnvironmentalScenarios",
+      "testSysVerificationProtocol_coversHardwareReferenceMatrix",
+      "testSysVerificationProtocol_fileExistsAndHasHeader",
+      "testSysVerificationProtocol_specifiesCriteriaAndReleaseSignOffTemplate",
+      "testSysVerificationProtocol_tracesAllSystemRequirements"
+    ],
+    "com.atrainingtracker.trainingtracker.build.UiReflectionOnlyTestAuditContractTest": [
+      "testBehavioralComposeMandate_codingStandardsAndSkillsAligned",
+      "testRatchetingTripwire_andLegitimateReflectionProtections",
+      "testUiReflectionAudit_noUnallowlistedReflectionOnlyUiTests"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.CloudHealthConnectIntegrationTest": [
+      "testHealthConnectHrvImporter_ingestsIntoRealHrvReadinessRepository",
+      "testHealthConnectManager_syncWorkout_updatesExportStatusDatabase",
+      "testStravaAndDropboxUploaders_okHttpInterceptor_persistsStravaIdsAndClassifiesRetry"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.DomainCalculatorsIntegrationTest": [
+      "testAutoPauseManager_velocityTimeSeries_pauseAndResumeTransitions",
+      "testPhysiologyAndPowerHrCalculators_syntheticWorkoutSeries",
+      "testSpatialRouteAndClimbCalculators_syntheticTrack"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.FileExportersIntegrationTest": [
+      "testExportManager_exportStatusDatabase_lifecycleTransitions",
+      "testFitFileWriter_fromRealSqlite_producesDecodableFitBinary",
+      "testGpxAndTcxWriters_fromRealSqlite_produceValidXml"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.HardwareHalIngestionIntegrationTest": [
+      "testBtleBikePower_gattPacketIngestion_powerBalanceAndCadence",
+      "testBtleHeartRate_gattPacketIngestion_multiRrUnpacking",
+      "testBtleRadar_gattPacketIngestion_v1AndV2ThreatClassification",
+      "testLocationHal_onNewLocation_updatesSpeedAndLocationSensors",
+      "testSensorDropout_realWatchdogTimeoutDebounce"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.InterServiceIngestionIntegrationTest": [
+      "testBanalServiceComm_realSensorPriorityArbitration",
+      "testTrackerService_batchPolling_persistsRealSqliteAndUpdatesLiveSession",
+      "testTrackerService_serviceDisconnected_nullSafety"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest": [
+      "testClimbsDatabaseManager_deleteClimbsForRoute_realSqliteDeletesOnlyTargetRoute",
+      "testKnownLocationsDatabaseManager_selfMergeIsNoOpInRealSqlite",
+      "testKnownLocationsDbHelper_onUpgradeV1ToV5_preservesExistingData",
+      "testKnownLocationsRepository_recordWorkoutStart_persistsToRealSqlite",
+      "testRoutesDatabaseManager_insertAndReadPath_preservesNullAndZeroAltitudesInRealSqlite",
+      "testSqliteManagers_dynamicSamplesTable_lapsAndWalConcurrency"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.TrackerServiceIntegrationTest": [
+      "autoPause_transitionsStateOnSpeedDropAndResumesOnMotion",
+      "pauseTracking_suspendsSampleWritesAndFreezesActiveTime",
+      "resumeTracking_resumesSampleIngestionAndActiveTimeAccumulation",
+      "startTracking_ingestsMultiSensorSamplesAndPopulatesSqlite",
+      "stopTracking_persistsLapsAndFinalSummaryMetricsInSqlite",
+      "testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite",
+      "testSampleAndWriteToDb_andEndWorkout_filtersNullValuedVirtualSensorsInSqlite"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.UiPresentationIntegrationTest": [
+      "testControlTrackingButton_realViewModelMviDispatch_andRecomposition",
+      "testTrackingTabsViewModel_coachmarkStateHoisting",
+      "testTrackingTabsViewModel_screenModeStateFlow_recomposition",
+      "testTrackingViewModel_uiStateAndUpdateScreenMode_composeRecomposition"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.ViewModelRepositoryIntegrationTest": [
+      "testBanalServiceRepository_reactiveStateFlows",
+      "testWorkoutRepository_directQuery_realSqliteResolution",
+      "testWorkoutSummariesViewModel_observesRealSqliteFlowEmissions"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.ChipRowWrappingAuditContractTest": [
+      "negativeSelfTest_syntheticFixedRowWithForEachLoop_failsDeterministically",
+      "negativeSelfTest_syntheticFixedRowWithFourLocalizedFilterChips_failsDeterministically",
+      "positiveSelfTest_flowRowLazyRowAndHorizontalScrollRow_passAudit",
+      "productionComposeFiles_haveZeroMultiChipGroupsInFixedNonWrappingRows"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest": [
+      "Accessibility content descriptions and navigation icon buttons are localized",
+      "CropWorkoutScreen has eliminated hardcoded German literals and uses formatters and string resources",
+      "ImportBackupTabsScreen uses string resources for title mapping and select route contentDescription",
+      "LapEditBottomSheet and PeriodSummaryCard use string resources",
+      "MainActivityWithNavigation and ZoneCalculatorDialog use extracted string resources",
+      "Map screens use localized marker titles",
+      "WorkoutFilterBottomSheet supports imperial distance and elevation presets and parsing",
+      "imperial conversion constants match BANAL standards"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest": [
+      "testNonFormattedStrings_doNotContainDoublePercent",
+      "testTargetKeysParityAndSinglePercent"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.LocationCalibrationLocalizationTest": [
+      "testLocationCalibratedFormatParityAcrossAllLocales",
+      "testLocationDetectedFormatParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.PedalBalanceLocalizationTest": [
+      "allLocales_containAllPedalBalanceKeys_withNonEmptyTranslations",
+      "defaultLocale_containsAllPedalBalanceKeys"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.PermissionOnboardingLocalizationTest": [
+      "allExpectedKeys_presentInAll9Locales",
+      "stepFormat_containsIndexedPositionalSpecifiersInAll9Locales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.RouteSelectionLocalizationTest": [
+      "testRouteActionClearParityAcrossAllLocales",
+      "testRouteActionSelectDescParityAcrossAllLocales",
+      "testRouteActionSelectParityAcrossAllLocales",
+      "testRouteMetricsFormatParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.SensorGridLocalizationTest": [
+      "testMoveTileBannerInstructionParityAcrossAllLocales",
+      "testMoveTileCancelParityAcrossAllLocales",
+      "testRouteActionSelectDescParityAcrossAllLocales",
+      "testSectionDividerStringsParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.SensorOnboardingLocalizationTest": [
+      "testActionStringsDoNotContainPlusPrefixAcrossAllLocales",
+      "testAllRequiredKeysExistAndAreNonEmptyAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.TranslationParityTest": [
+      "testDynamicStringsDiscovery_detectsAllDomainShardedFiles",
+      "testFormatSpecifierParity_allLocalesMatchBaseSpecifiers",
+      "testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1",
+      "testMorningHrvInstructionsDesc_noBladderPhrasingAcrossAllLocales_TST_PER_040_6",
+      "testNoExtraTranslationsInLocales",
+      "testPeriodEmptyStateStrings_presentAcrossAllLocales_TST_PER_017",
+      "testPluralsParity_quantitiesAndSpecifiersMatchBase",
+      "testRedundantArraysRemovedFromLocales",
+      "testStringArrayParity_arrayLengthsMatchBase",
+      "testStringKeyParity_allTranslatableKeysPresentInAllLocales",
+      "testTranslationCompleteness_localeSpecificLiterals",
+      "testXmlHygiene_resourceHierarchyAndPlacement"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.UiDesignSystemTerminologyTest": [
+      "elevationTerminology_distinguishesRelativeAscentFromAbsoluteAltitude_TST_UI_028",
+      "navigationDrawerSettingsTitles_useConciseEnAndDeTerminology_TST_UI_075"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.WPrimeBatteryLocalizationTest": [
+      "testWPrimeBatteryPctParityAcrossAllLocales",
+      "testWPrimeWarningLowBatteryParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.ZoneDisplayLocalizationTest": [
+      "allLocales_containAllZoneDisplayKeys_withNonEmptyTranslations",
+      "defaultLocale_containsAllZoneDisplayKeys",
+      "zoneDisplayBackground_hasAccurateTerminologyAcrossAllLocales"
+    ]
+  },
+  "failed_methods": {
+    "com.atrainingtracker.trainingtracker.build.SourceTextReadingAuditContractTest": [
+      "testBaseline_containsOnlyExpectedLegacyCount"
+    ],
+    "com.atrainingtracker.trainingtracker.build.UiReflectionOnlyTestAuditContractTest": [
+      "testBaseline_containsOnlyExpectedLegacyCount"
+    ]
+  },
+  "skipped_methods": {},
+  "nfr_verification": {
+    "measured": true,
+    "suite": "MeasuredNfrBenchmarkTest",
+    "measured_count": 11,
+    "passed_count": 11,
+    "failed_count": 0,
+    "measurements": [
+      {
+        "req_id": "REQ-NFR-001",
+        "tst_id": "TST-NFR-001",
+        "name": "Deterministic EKF Timing",
+        "metric": "ekf_cycle_p95_ms",
+        "measured_value": 0.846523,
+        "unit": "ms",
+        "budget": "<= 2.0 ms",
+        "passed": true,
+        "warmup_iterations": 200,
+        "measured_iterations": 1000,
+        "details": "dt_equiv_error_ms=0.1866, injected_arrival_jitter_ms=43.28, p95_cycle_ms=0.8465, max_cycle_ms=2.9755",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-002",
+        "tst_id": "TST-NFR-002",
+        "name": "Stationary Pinning Drift Prevention",
+        "metric": "stationary_drift_m_per_min",
+        "measured_value": 0,
+        "unit": "m/min",
+        "budget": "< 0.5 m/min",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 1800,
+        "details": "total_drift_m=0.000, pinned=true, unpinned_on_motion=true, replay_ms=384.88",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-003",
+        "tst_id": "TST-NFR-003",
+        "name": "Periodic Tick Latency Budget",
+        "metric": "tick_p99_ms",
+        "measured_value": 19.223208,
+        "unit": "ms",
+        "budget": "< 50.0 ms",
+        "passed": true,
+        "warmup_iterations": 100,
+        "measured_iterations": 1000,
+        "details": "p50_ms=8.597, p90_ms=10.083, p95_ms=10.841, p99_ms=19.223, max_ms=27.080, min_headroom_ms=980.777",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-005",
+        "tst_id": "TST-NFR-005",
+        "name": "Dedicated Heap Footprint Ceiling",
+        "metric": "retained_heap_delta_mb",
+        "measured_value": 0,
+        "unit": "MB",
+        "budget": "< 40.0 MB delta (effective total <= 183.6 MB; harness baseline 143.6 MB + 40.0 MB)",
+        "passed": true,
+        "warmup_iterations": 200,
+        "measured_iterations": 3600,
+        "details": "raw_delta_mb=-0.787, clamped_delta_mb=0.000, baseline_heap_mb=143.632, total_used_heap_mb=142.844, effective_total_ceiling_mb=183.6, nominal_app_ceiling_mb=150.0, within_nominal_150mb=true, stream_increments=180, samples=3600",
+        "verification_mode": "measured_heap_delta_harness_adjusted_ceiling"
+      },
+      {
+        "req_id": "REQ-NFR-007",
+        "tst_id": "TST-NFR-007",
+        "name": "Sensor Dispatch Latency Budget",
+        "metric": "dispatch_p99_ms",
+        "measured_value": 0.000942,
+        "unit": "ms",
+        "budget": "< 25.0 ms",
+        "passed": true,
+        "warmup_iterations": 200,
+        "measured_iterations": 1000,
+        "details": "delivered=1000/1000, banal_hr=149, p99_ms=0.0009, max_ms=0.0177",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-008",
+        "tst_id": "TST-NFR-008",
+        "name": "Sensor Connection Failover Timeout (Design-Constant & Virtual-Clock Check)",
+        "metric": "virtual_clock_watchdog_failover_ms",
+        "measured_value": 3500,
+        "unit": "ms",
+        "budget": "<= 3500 ms (design-constant + virtual-clock looper; not wall-clock)",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 35,
+        "details": "verification_mode=design_constant_and_virtual_clock, final_state=DISCONNECTED_ERROR, virtual_ms=3500, virtual_steps=35, step_ms=100, wall_dispatch_ms=0.2462, wall_loop_ms=7.7748, btle_const_ms=3500, ant_const_ms=3500",
+        "verification_mode": "design_constant_and_virtual_clock"
+      },
+      {
+        "req_id": "REQ-NFR-009",
+        "tst_id": "TST-NFR-009",
+        "name": "Tracking WakeLock Bounding",
+        "metric": "wakelock_release_latency_ms",
+        "measured_value": 114.651345,
+        "unit": "ms",
+        "budget": "0 leaks (immediate release)",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 1,
+        "details": "held_on_create=true, held_tracking=true, held_paused=true, released_after_stop=true, ref_cleared=true, stopped=true",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-010",
+        "tst_id": "TST-NFR-010",
+        "name": "Database Sample Write Latency Budget",
+        "metric": "db_write_p99_ms",
+        "measured_value": 0.379559,
+        "unit": "ms",
+        "budget": "< 30.0 ms",
+        "passed": true,
+        "warmup_iterations": 100,
+        "measured_iterations": 1000,
+        "details": "off_main_thread=true, all_inserted=true, p95_ms=0.343, p99_ms=0.380, max_ms=0.435",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-011",
+        "tst_id": "TST-NFR-011",
+        "name": "Telemetry Storage Growth Rate Ceiling",
+        "metric": "storage_growth_kb_per_h",
+        "measured_value": 260,
+        "unit": "KB/h",
+        "budget": "<= 360.0 KB/h",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 3600,
+        "details": "delta_bytes=266240, bytes_per_sample=73.96, before=20480, after=286720",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-013",
+        "tst_id": "TST-NFR-013",
+        "name": "Map Polyline Update Latency Budget",
+        "metric": "polyline_update_p95_ms",
+        "measured_value": 0.005861,
+        "unit": "ms",
+        "budget": "< 30.0 ms",
+        "passed": true,
+        "warmup_iterations": 10,
+        "measured_iterations": 100,
+        "details": "track_points=10000, p95_ms=0.0059, max_ms=0.2020",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-014",
+        "tst_id": "TST-NFR-014",
+        "name": "Cockpit Telemetry Emission Rate Throttling",
+        "metric": "emissions_in_5s",
+        "measured_value": 5,
+        "unit": "emissions",
+        "budget": "<= 5 emissions / 5s (<= 1.0 Hz)",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 5,
+        "details": "emissions=5, window_ms=5000, poll_delay_ms=1000",
+        "verification_mode": "measured_runtime"
+      }
+    ],
+    "manual_protocol_present": true,
+    "manual_protocols": [
+      {
+        "req_id": "REQ-NFR-004",
+        "tst_id": "TST-NFR-004",
+        "name": "CPU Consumption Ceiling",
+        "budget": "< 5.0% single-core",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-006",
+        "tst_id": "TST-NFR-006",
+        "name": "Tracking Battery Drain Ceiling",
+        "budget": "<= 5.0%/h bg / <= 12.0%/h fg",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-012",
+        "tst_id": "TST-NFR-012",
+        "name": "Cockpit Frame Render Budget",
+        "budget": "< 16.6 ms p95 (60 FPS)",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-015",
+        "tst_id": "TST-NFR-015",
+        "name": "Cold Start Startup Latency Budget",
+        "budget": "TTID <= 1200 ms / TTFD <= 1500 ms",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-016",
+        "tst_id": "TST-NFR-016",
+        "name": "GNSS Horizontal Trajectory Accuracy",
+        "budget": "p95 <= 5.0 m / RMSE <= 3.0 m",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-017",
+        "tst_id": "TST-NFR-017",
+        "name": "Production Crash-Free Session Stability",
+        "budget": ">= 99.5% prod / >= 99.0% staging",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-018",
+        "tst_id": "TST-NFR-018",
+        "name": "Application Not Responding (ANR) Rate Ceiling",
+        "budget": "<= 0.05% ANR / < 100 ms main thread",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      }
+    ]
+  },
+  "method_level_rebaseline": {
+    "total_tsts": 1551,
+    "total_verified_tsts": 1507,
+    "method_level_linked_count": 429,
+    "method_level_linked_pct": 28.5,
+    "method_level_passing_count": 36,
+    "method_level_failing_count": 0,
+    "method_level_skipped_count": 0,
+    "method_level_pending_baseline_count": 393,
+    "doc_lint_only_excluded_count": 22,
+    "legacy_comment_only_count": 1055,
+    "completely_unlinked_count": 1
+  }
+}

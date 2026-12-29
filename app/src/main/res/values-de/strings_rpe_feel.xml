@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_workout_card_rpe_feel">RPE &amp; Befinden</string>
+    <string name="tuning_rpe_feel_desc">Subjektives Belastungsempfinden (Borg CR10 1–10) und Befinden (1–5) in Zusammenfassungskarten und Session-RPE-Trainingslast erfassen</string>
+    <string name="workout_rpe_title">Belastungsempfinden (RPE 1–10)</string>
+    <string name="workout_feel_title">Befinden</string>
+    <string name="srpe_load_badge">sRPE: %d</string>
+
+    <string name="rpe_anchor_1">1 — Sehr leicht</string>
+    <string name="rpe_anchor_2">2 — Leicht</string>
+    <string name="rpe_anchor_3">3 — Mäßig</string>
+    <string name="rpe_anchor_4">4 — Etwas schwer</string>
+    <string name="rpe_anchor_5">5 — Schwer</string>
+    <string name="rpe_anchor_6">6 — Schwer bis sehr schwer</string>
+    <string name="rpe_anchor_7">7 — Sehr schwer</string>
+    <string name="rpe_anchor_8">8 — Extrem schwer</string>
+    <string name="rpe_anchor_9">9 — Nahezu maximal</string>
+    <string name="rpe_anchor_10">10 — Maximal</string>
+
+    <string name="feel_anchor_1">Miserabel</string>
+    <string name="feel_anchor_2">Schwerfällig</string>
+    <string name="feel_anchor_3">Normal</string>
+    <string name="feel_anchor_4">Gut</string>
+    <string name="feel_anchor_5">Großartig</string>
+</resources>

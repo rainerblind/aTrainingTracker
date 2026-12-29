@@ -3,6 +3,7 @@ package com.atrainingtracker.trainingtracker.ui.tracking
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingElevationProfileResolver
@@ -167,5 +168,103 @@ class TrackingElevationProfileResolutionTest {
         assertTrue(result.pathPoints.isEmpty())
         assertTrue(result.climbs.isEmpty())
         assertNull(result.markerDistance)
+    }
+
+    @Test
+    fun testResolve_whenRecordedPathHasDoubleOverlappingRuns_sanitizesToSingleMonotonicCurve() {
+        // ATT-9816 regression: double-concatenated recorded path [0..9650m, 0..9650m] must resolve
+        // to strictly one clean monotonic elevation curve.
+        val staleRun = listOf(
+            PathPoint(distance = 0.0, altitude = 456.0, latLng = LatLng(48.68, 9.00)),
+            PathPoint(distance = 4800.0, altitude = 477.0, latLng = LatLng(48.69, 9.01)),
+            PathPoint(distance = 9650.0, altitude = 498.0, latLng = LatLng(48.70, 9.02))
+        )
+        val activeRun = listOf(
+            PathPoint(distance = 0.0, altitude = 535.0, latLng = LatLng(48.68, 9.00)),
+            PathPoint(distance = 7000.0, altitude = 563.0, latLng = LatLng(48.695, 9.015)),
+            PathPoint(distance = 9650.0, altitude = 498.0, latLng = LatLng(48.70, 9.02))
+        )
+
+        val result = TrackingElevationProfileResolver.resolve(
+            activeNavigatedRoute = null,
+            recordedPathPoints = staleRun + activeRun,
+            currentLocation = LatLng(48.70, 9.02)
+        )
+
+        assertFalse(result.isRouteElevation)
+        assertEquals(3, result.pathPoints.size)
+        assertEquals(535.0, result.pathPoints.first().altitude!!, 0.001)
+        assertEquals(563.0, result.pathPoints[1].altitude!!, 0.001)
+        assertEquals(9650.0, result.markerDistance ?: -1.0, 0.001)
+        for (i in 1 until result.pathPoints.size) {
+            assertTrue(result.pathPoints[i].distance > result.pathPoints[i - 1].distance)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-101.3")
+    fun testResolve_whenActiveRouteHasAllNullOrNonFiniteAltitudes_fallsBackToRecordedPath_tstTrk101_3() {
+        val cases = listOf(
+            "all-null" to listOf(
+                PathPoint(distance = 0.0, altitude = null, latLng = LatLng(48.0, 11.0)),
+                PathPoint(distance = 1000.0, altitude = null, latLng = LatLng(48.01, 11.0))
+            ),
+            "mixed-null-and-zero" to listOf(
+                PathPoint(distance = 0.0, altitude = null, latLng = LatLng(48.0, 11.0)),
+                PathPoint(distance = 1000.0, altitude = 0.0, latLng = LatLng(48.01, 11.0))
+            ),
+            "nan" to listOf(
+                PathPoint(distance = 0.0, altitude = Double.NaN, latLng = LatLng(48.0, 11.0)),
+                PathPoint(distance = 1000.0, altitude = Double.NaN, latLng = LatLng(48.01, 11.0))
+            ),
+            "infinity" to listOf(
+                PathPoint(distance = 0.0, altitude = Double.POSITIVE_INFINITY, latLng = LatLng(48.0, 11.0)),
+                PathPoint(distance = 1000.0, altitude = Double.NEGATIVE_INFINITY, latLng = LatLng(48.01, 11.0))
+            )
+        )
+
+        for ((label, path) in cases) {
+            val activeRoute = createMapRoute(path = path)
+            val result = TrackingElevationProfileResolver.resolve(
+                activeNavigatedRoute = activeRoute,
+                recordedPathPoints = sampleRecordedPath,
+                currentLocation = LatLng(48.005, 11.0)
+            )
+            assertFalse("$label route must fall back to recorded path", result.isRouteElevation)
+            assertEquals("$label route must return recorded path", sampleRecordedPath, result.pathPoints)
+            assertTrue("$label route fallback must clear route climbs", result.climbs.isEmpty())
+            assertEquals(1000.0, result.markerDistance)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-101.3")
+    fun testResolve_whenActiveRouteHasValidNegativeAltitude_usesRouteElevation_tstTrk101_3() {
+        val belowSeaLevelPath = listOf(
+            PathPoint(distance = 0.0, altitude = -20.0, latLng = LatLng(48.0, 11.0)),
+            PathPoint(distance = 1000.0, altitude = -10.0, latLng = LatLng(48.01, 11.0))
+        )
+        val result = TrackingElevationProfileResolver.resolve(
+            activeNavigatedRoute = createMapRoute(path = belowSeaLevelPath),
+            recordedPathPoints = sampleRecordedPath,
+            currentLocation = LatLng(48.005, 11.0)
+        )
+        assertTrue("Valid finite negative altitudes must still qualify route elevation", result.isRouteElevation)
+        assertEquals(belowSeaLevelPath, result.pathPoints)
+    }
+
+    @Test
+    @Tst("TST-TRK-101.3")
+    fun testSlicePath_whenEndpointIsNaNOrInfinity_preSanitizesToFiniteFallback_tstTrk101_3() {
+        val mixedPath = listOf(
+            PathPoint(distance = 0.0, altitude = Double.NaN, latLng = LatLng(48.0, 11.0), timeSec = 0L),
+            PathPoint(distance = 500.0, altitude = 150.0, latLng = LatLng(48.05, 11.05), timeSec = 50L),
+            PathPoint(distance = 1000.0, altitude = Double.POSITIVE_INFINITY, latLng = LatLng(48.1, 11.1), timeSec = 100L)
+        )
+        val sliced = TrackingElevationProfileResolver.slicePath(mixedPath, 250.0, 750.0)
+        assertEquals(3, sliced.size)
+        assertEquals(150.0, sliced.first().altitude!!, 1e-6)
+        assertEquals(150.0, sliced.last().altitude!!, 1e-6)
+        assertTrue(sliced.all { it.altitude == null || it.altitude!!.isFinite() })
     }
 }

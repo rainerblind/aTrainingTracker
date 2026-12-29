@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2f5a1b995957fd9238f9195cd46122981b948dee",
+  "files": {
+    "evidence_summary.json": "3a157909111accc98ba04330e8f01d6e6c17dfdb72944d27c945d06d05f29d31",
+    "legacy_junit_summary.json": "eae2af8f43221b757a30a3c5a753a8c2f7e02f48a496b40841ec1b76c42b358f",
+    "screenshots/ATT-9713_configure_tabs_focused.png": "ac7ea867d7c180945097a3fa84a4c56deb558fb10af57350d1b9fca29c7b4c93"
+  },
+  "run_started_utc": "2026-11-26T01:25:35.893658+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9713"
+}

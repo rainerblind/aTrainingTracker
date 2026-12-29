@@ -22,7 +22,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
+import com.atrainingtracker.database.TrackingSQLiteOpenHelper;
 import android.provider.BaseColumns;
 import android.util.Log;
 
@@ -32,9 +32,9 @@ import java.util.LinkedList;
 import java.util.List;
 
 // DB Helper to store which ANT Devices were active at a certain workout
-public class ActiveDevicesDbHelper extends SQLiteOpenHelper {
+public class ActiveDevicesDbHelper extends TrackingSQLiteOpenHelper {
     public static final String DB_NAME = "ActiveDevices.db";
-    public static final int DB_VERSION = 1;
+    public static final int DB_VERSION = 2; // Bumped to 2 for non-destructive dedup + UNIQUE(workoutID, deviceDbId) index (REQ-STB-049.4)
     private static final String TAG = "ActiveDevicesDbHelper";
     private static final boolean DEBUG = false;
 
@@ -80,6 +80,7 @@ public class ActiveDevicesDbHelper extends SQLiteOpenHelper {
     public void onCreate(@NonNull SQLiteDatabase db) {
 
         db.execSQL(ActiveDevices.CREATE_TABLE);
+        db.execSQL(ActiveDevices.CREATE_UNIQUE_INDEX_WORKOUT_DEVICE);
 
         if (DEBUG) Log.d(TAG, "onCreated sql: " + ActiveDevices.CREATE_TABLE);
     }
@@ -87,12 +88,15 @@ public class ActiveDevicesDbHelper extends SQLiteOpenHelper {
     //Called whenever newVersion != oldVersion
     @Override
     public void onUpgrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-        // TODO: alter table instead of deleting!
+        if (oldVersion < 2) {
+            db.execSQL(ActiveDevices.CREATE_TABLE);
+            db.execSQL("DELETE FROM " + ActiveDevices.TABLE + " WHERE " + ActiveDevices.C_ID + " NOT IN ("
+                    + "SELECT MIN(" + ActiveDevices.C_ID + ") FROM " + ActiveDevices.TABLE
+                    + " GROUP BY " + ActiveDevices.WORKOUT_ID + ", " + ActiveDevices.DEVICE_DB_ID + ")");
+            db.execSQL(ActiveDevices.CREATE_UNIQUE_INDEX_WORKOUT_DEVICE);
+        }
 
-        db.execSQL("drop table if exists " + ActiveDevices.TABLE);
-
-        if (DEBUG) Log.d(TAG, "onUpgraded");
-        onCreate(db);  // run onCreate to get new database
+        if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);
     }
 
     @NonNull
@@ -147,9 +151,26 @@ public class ActiveDevicesDbHelper extends SQLiteOpenHelper {
             ContentValues values = new ContentValues();
             values.put(ActiveDevices.WORKOUT_ID, workoutId);
             values.put(ActiveDevices.DEVICE_DB_ID, deviceDbId);
-            db.insert(ActiveDevices.TABLE, null, values);
+            db.insertWithOnConflict(ActiveDevices.TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE);
             if (DEBUG) Log.d(TAG, "addActiveDevice: inserted workoutId=" + workoutId + ", deviceDbId=" + deviceDbId);
         }
+    }
+
+    /**
+     * Deletes all persisted active-device rows associated with the given workout ID (REQ-DAT-049.1).
+     *
+     * @param workoutId The workout ID whose active-device rows should be purged.
+     * @return The number of deleted rows.
+     */
+    public synchronized int deleteWorkout(long workoutId) {
+        if (workoutId <= 0) {
+            return 0;
+        }
+        SQLiteDatabase db = getWritableDatabase();
+        if (db == null || !db.isOpen()) {
+            return 0;
+        }
+        return db.delete(ActiveDevices.TABLE, ActiveDevices.WORKOUT_ID + "=?", new String[]{String.valueOf(workoutId)});
     }
 
 
@@ -160,10 +181,16 @@ public class ActiveDevicesDbHelper extends SQLiteOpenHelper {
         public static final String WORKOUT_ID = "workoutID";
         public static final String DEVICE_DB_ID = "deviceDbId";
 
-        private static final String CREATE_TABLE = "create table " + TABLE + " ("
+        public static final String INDEX_WORKOUT_DEVICE_UNIQUE = "idx_active_devices_workout_device";
+
+        private static final String CREATE_TABLE = "CREATE TABLE IF NOT EXISTS " + TABLE + " ("
                 + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + WORKOUT_ID + " int,"
                 + DEVICE_DB_ID + " int)";
+
+        private static final String CREATE_UNIQUE_INDEX_WORKOUT_DEVICE =
+                "CREATE UNIQUE INDEX IF NOT EXISTS " + INDEX_WORKOUT_DEVICE_UNIQUE
+                        + " ON " + TABLE + " (" + WORKOUT_ID + ", " + DEVICE_DB_ID + ")";
 
     }
 

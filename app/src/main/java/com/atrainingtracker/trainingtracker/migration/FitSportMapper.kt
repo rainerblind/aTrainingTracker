@@ -41,7 +41,7 @@ object FitSportMapper {
 
         return when (sport) {
             Sport.CYCLING -> BSportType.BIKE
-            Sport.RUNNING, Sport.WALKING -> BSportType.RUN
+            Sport.RUNNING, Sport.WALKING, Sport.HIKING -> BSportType.RUN
             Sport.FITNESS_EQUIPMENT -> {
                 when (subSport) {
                     SubSport.INDOOR_CYCLING, SubSport.SPIN -> BSportType.BIKE

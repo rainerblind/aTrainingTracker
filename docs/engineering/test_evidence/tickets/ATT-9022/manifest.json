@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a47a3563d0f41047fd25c68b6d27b4a28c0d331b",
+  "files": {
+    "evidence_summary.json": "35e576d43a296d2b7fb7d8a84ca55d964dedf962191ada50ba316d4e8b530562",
+    "legacy_junit_summary.json": "675953e68c2338fc122ccb08a818068a93a18691d012f752a1ff4dbfa3a8de64",
+    "screenshots/ATT-9022_1_edit_classification_light.png": "a6b69397a19d06fbfb75036302117bec122b8833cbb49061ab745dd1c77b498c",
+    "screenshots/ATT-9022_2_edit_classification_dark.png": "29a36dd9e3fa6ad9fefadf6586534e2a79340c514e2c134569dad8ceba41faf2",
+    "screenshots/ATT-9022_3_header_epic_race_light.png": "a78820ac1e4d8509f6078a66c7ad237ddb5b24dff481a27a2d7e683564f3b62a",
+    "screenshots/ATT-9022_4_header_epic_race_dark.png": "18a9876c6bf61a1e5a305eec9b8589e5b72628f35d61c59a175235868846851f",
+    "screenshots/ATT-9022_5_filter_sheet_epic.png": "27d94e1d41d5b37a2b27ff6bbbbcc28833faeb9cb6b702b6a3ca46994f2bf00f",
+    "screenshots/ATT-9022_6_active_filter_epic_list.png": "3f6ffc516ae8a642776b7c158d7ca9c55d8540e693b35dccb081a71ac2553d42"
+  },
+  "run_started_utc": "2026-11-24T07:15:59.496302+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9022"
+}

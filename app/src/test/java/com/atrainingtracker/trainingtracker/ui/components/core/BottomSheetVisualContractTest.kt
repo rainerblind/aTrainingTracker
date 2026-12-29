@@ -18,9 +18,12 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.core
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.atrainingtracker.trainingtracker.ui.clusters.shouldShowWorkoutPeekDragHandle
 
 /**
  * Visual contract tests verifying that scaffolds, modal sheets, and dialogs consume
@@ -80,8 +83,8 @@ class BottomSheetVisualContractTest {
         val content = file.readText()
 
         assertTrue(
-            "MapDetailLayout must use BottomSheetDesign.SheetShape when !useStatusBarsPadding",
-            content.contains("shape = if (useStatusBarsPadding) RectangleShape else BottomSheetDesign.SheetShape")
+            "MapDetailLayout must use BottomSheetDesign.SheetShape when isBottomSheet",
+            content.contains("shape = if (isBottomSheet) BottomSheetDesign.SheetShape else RectangleShape")
         )
         assertTrue(
             "MapDetailLayout must apply surface background when !useStatusBarsPadding",
@@ -274,6 +277,10 @@ class BottomSheetVisualContractTest {
             mapScreen.contains("BottomSheetDesign.PeekHeightKnownLocation")
         )
         assertTrue(
+            "MapScreenWithTrack must consume BottomSheetDesign.PeekHeightClimb",
+            mapScreen.contains("BottomSheetDesign.PeekHeightClimb")
+        )
+        assertTrue(
             "MapScreenWithTrack must not contain hardcoded 185.dp peek height",
             !mapScreen.contains("185.dp + navBarHeight")
         )
@@ -346,20 +353,49 @@ class BottomSheetVisualContractTest {
 
         val mapWithTrack = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapScreenWithTrack.kt").readText()
         assertTrue(
-            "MapScreenWithTrack must remember measuredSegmentHeaderHeight",
-            mapWithTrack.contains("measuredSegmentHeaderHeight")
-        )
-        assertTrue(
-            "MapScreenWithTrack must remember measuredRouteHeaderHeight",
-            mapWithTrack.contains("measuredRouteHeaderHeight")
+            "MapScreenWithTrack must remember measuredHeaderHeight",
+            mapWithTrack.contains("measuredHeaderHeight")
         )
         assertTrue(
             "MapScreenWithTrack must pass onHeaderHeightMeasured to SegmentOnMapScreen",
-            mapWithTrack.contains("onHeaderHeightMeasured = { measuredSegmentHeaderHeight = it }")
+            mapWithTrack.contains("onHeaderHeightMeasured = { measuredHeaderHeight = it }")
         )
         assertTrue(
             "MapScreenWithTrack must pass onHeaderHeightMeasured to RouteOnMapScreen",
-            mapWithTrack.contains("onHeaderHeightMeasured = { measuredRouteHeaderHeight = it }")
+            mapWithTrack.contains("RouteOnMapScreen(") &&
+                mapWithTrack.contains("onHeaderHeightMeasured = { measuredHeaderHeight = it }")
         )
+        assertTrue(
+            "MapScreenWithTrack must pass onHeaderHeightMeasured to ClimbOnMapScreen",
+            mapWithTrack.contains("ClimbOnMapScreen(") &&
+                mapWithTrack.contains("onHeaderHeightMeasured = { measuredHeaderHeight = it }")
+        )
+    }
+
+    @Test
+    fun testWorkoutClusterHeatmapScreen_dragHandleBehavior() {
+        // Pure behavioral contract test adhering to Section 5.4 (NO File.readText source-grep)
+        // REQ-UI-221, TST-UI-175.7, ATT-5564
+        assertTrue(
+            "Drag handle must be visible when workout is peeked and not editing fingerprint",
+            shouldShowWorkoutPeekDragHandle(hasPeekedWorkout = true, isEditingFingerprint = false)
+        )
+        assertFalse(
+            "Drag handle must be suppressed when no workout is peeked",
+            shouldShowWorkoutPeekDragHandle(hasPeekedWorkout = false, isEditingFingerprint = false)
+        )
+        assertFalse(
+            "Drag handle must be suppressed while editing fingerprint even if workout is peeked",
+            shouldShowWorkoutPeekDragHandle(hasPeekedWorkout = true, isEditingFingerprint = true)
+        )
+        assertFalse(
+            "Drag handle must be suppressed when idle and editing fingerprint",
+            shouldShowWorkoutPeekDragHandle(hasPeekedWorkout = false, isEditingFingerprint = true)
+        )
+
+        // Programmatic reflection verification: ensure shouldShowWorkoutPeekDragHandle exists in WorkoutClusterHeatmapScreenKt
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterHeatmapScreenKt")
+        val method = clazz.declaredMethods.find { it.name == "shouldShowWorkoutPeekDragHandle" }
+        assertNotNull("shouldShowWorkoutPeekDragHandle method must exist in WorkoutClusterHeatmapScreenKt", method)
     }
 }

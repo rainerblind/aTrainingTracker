@@ -1,0 +1,12 @@
+[Unit]
+Description=aTrainingTracker Antigravity Boundary-Restart & Crash-Recovery Watchdog (ATT-10242)
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+KillMode=process
+Environment=ATT_REPO_DIR=/home/rainer/AndroidStudioProjects/aTrainingTracker
+ExecStart=%h/.local/bin/att-antigravity-watchdog.sh
+
+[Install]
+WantedBy=default.target

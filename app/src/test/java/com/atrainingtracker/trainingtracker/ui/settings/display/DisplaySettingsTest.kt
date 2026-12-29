@@ -28,11 +28,14 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 import java.lang.reflect.Field
+import java.util.regex.Pattern
 
 /**
  * Unit test suite verifying Display Settings state parity, default synchronization,
- * and preference updates (REQ-SET-052, TST-NAV-004, ATT-1016).
+ * preference updates, and display option subtitle and capitalization parity
+ * (REQ-SET-052, REQ-UI-503, TST-NAV-004, TST-UI-503, ATT-1016, ATT-6282).
  */
 class DisplaySettingsTest {
 
@@ -111,10 +114,11 @@ class DisplaySettingsTest {
     @Test
     fun testDefaultDisplayOptionsContainsAllRequiredKeys() {
         val defaults = TrainingApplication.DEFAULT_DISPLAY_OPTIONS
-        assertEquals(3, defaults.size)
+        assertEquals(4, defaults.size)
         assertTrue(defaults.contains("forcePortrait"))
         assertTrue(defaults.contains("keepScreenOn"))
         assertTrue(defaults.contains("noUnlocking"))
+        assertTrue(defaults.contains("volumeKeysSwitchCockpitTabs"))
     }
 
     @Test
@@ -126,10 +130,11 @@ class DisplaySettingsTest {
         val options = TrainingApplication.getDisplayOptions()
         assertEquals(TrainingApplication.DEFAULT_DISPLAY_OPTIONS, options)
 
-        // And all three boolean getters evaluate to true
+        // And all four boolean getters evaluate to true
         assertTrue(TrainingApplication.forcePortrait())
         assertTrue(TrainingApplication.keepScreenOn())
         assertTrue(TrainingApplication.NoUnlocking())
+        assertTrue(TrainingApplication.volumeKeysSwitchCockpitTabs())
     }
 
     @Test
@@ -146,6 +151,7 @@ class DisplaySettingsTest {
         assertFalse(TrainingApplication.forcePortrait())
         assertTrue(TrainingApplication.keepScreenOn())
         assertTrue(TrainingApplication.NoUnlocking())
+        assertFalse(TrainingApplication.volumeKeysSwitchCockpitTabs())
     }
 
     @Test
@@ -169,6 +175,15 @@ class DisplaySettingsTest {
         assertFalse(TrainingApplication.keepScreenOn())
         assertFalse(TrainingApplication.NoUnlocking())
         assertTrue(TrainingApplication.forcePortrait())
+        assertTrue(TrainingApplication.volumeKeysSwitchCockpitTabs())
+        assertEquals(setOf("forcePortrait", "volumeKeysSwitchCockpitTabs"), TrainingApplication.getDisplayOptions())
+
+        // Next, turn off volumeKeysSwitchCockpitTabs
+        current = TrainingApplication.getDisplayOptions().toMutableSet()
+        current.remove("volumeKeysSwitchCockpitTabs")
+        TrainingApplication.setDisplayOptions(current)
+
+        assertFalse(TrainingApplication.volumeKeysSwitchCockpitTabs())
         assertEquals(setOf("forcePortrait"), TrainingApplication.getDisplayOptions())
     }
 
@@ -179,12 +194,14 @@ class DisplaySettingsTest {
         assertFalse(TrainingApplication.forcePortrait())
         assertFalse(TrainingApplication.keepScreenOn())
         assertFalse(TrainingApplication.NoUnlocking())
+        assertFalse(TrainingApplication.volumeKeysSwitchCockpitTabs())
 
         // Re-enable defaults
         TrainingApplication.setDisplayOptions(TrainingApplication.DEFAULT_DISPLAY_OPTIONS)
         assertTrue(TrainingApplication.forcePortrait())
         assertTrue(TrainingApplication.keepScreenOn())
         assertTrue(TrainingApplication.NoUnlocking())
+        assertTrue(TrainingApplication.volumeKeysSwitchCockpitTabs())
     }
 
     @Test
@@ -345,5 +362,121 @@ class DisplaySettingsTest {
             field.set(null, value)
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * Verifies pursuant to REQ-UI-503, REQ-UI-515, and TST-UI-515 (ATT-6282, ATT-6681):
+     * 1. forcePortraitSummary, prefsKeepScreenOnSummary, and prefsNoUnlockingSummary exist across all 9 locales.
+     * 2. Zero format specifiers and zero decorative emojis (ATT-5400).
+     * 3. prefsKeepScreenOnTitle and prefsNoUnlockingTitle begin with an uppercase letter across all applicable locales.
+     * 4. Character bounds: toggle summaries <= 55 chars, cockpit_theme_description <= 75 chars across all 9 locales.
+     * 5. Exact copy match for German and English summary and description strings.
+     */
+    @Test
+    fun testDisplayOptionSubtitlesAndCapitalizationParity() {
+        val supportedLocales = listOf("", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+        val targetSummaries = listOf(
+            "forcePortraitSummary",
+            "prefsKeepScreenOnSummary",
+            "prefsNoUnlockingSummary"
+        )
+        val targetTitles = listOf(
+            "prefsKeepScreenOnTitle",
+            "prefsNoUnlockingTitle"
+        )
+
+        val formatArgPattern = Pattern.compile("%(?:\\d+\\$)?[sdfoxXeEgGaA]")
+        val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
+
+        fun extractString(locale: String, key: String): String? {
+            val dirName = if (locale.isEmpty()) "values" else "values-$locale"
+            return com.atrainingtracker.testing.LocalizationTestCache.getStrings(dirName, "strings.xml")[key]?.trim()
+        }
+
+        for (locale in supportedLocales) {
+            // 1 & 2: Subtitle presence, non-blank, zero format specifiers, zero emojis, <= 55 chars
+            for (key in targetSummaries) {
+                val rawValue = extractString(locale, key)
+                assertNotNull("Summary key '$key' must exist in locale '$locale'", rawValue)
+                assertFalse("Summary key '$key' must not be blank in locale '$locale'", rawValue!!.isEmpty())
+                assertFalse(
+                    "Summary key '$key' in locale '$locale' must not contain format specifiers (found '$rawValue')",
+                    formatArgPattern.matcher(rawValue).find()
+                )
+                assertFalse(
+                    "Summary key '$key' in locale '$locale' must not contain emojis per ATT-5400 (found '$rawValue')",
+                    emojiPattern.matcher(rawValue).find()
+                )
+                assertTrue(
+                    "Summary key '$key' in locale '$locale' must be <= 55 chars (found ${rawValue.length}: '$rawValue')",
+                    rawValue.length <= 55
+                )
+            }
+
+            // Cockpit theme description presence, hygiene, and <= 75 chars bound (REQ-UI-515.2)
+            val themeDesc = extractString(locale, "cockpit_theme_description")
+            assertNotNull("Key 'cockpit_theme_description' must exist in locale '$locale'", themeDesc)
+            assertFalse("Key 'cockpit_theme_description' must not be blank in locale '$locale'", themeDesc!!.isEmpty())
+            assertFalse(
+                "Key 'cockpit_theme_description' in locale '$locale' must not contain format specifiers (found '$themeDesc')",
+                formatArgPattern.matcher(themeDesc).find()
+            )
+            assertFalse(
+                "Key 'cockpit_theme_description' in locale '$locale' must not contain emojis per ATT-5400 (found '$themeDesc')",
+                emojiPattern.matcher(themeDesc).find()
+            )
+            assertTrue(
+                "Key 'cockpit_theme_description' in locale '$locale' must be <= 75 chars (found ${themeDesc.length}: '$themeDesc')",
+                themeDesc.length <= 75
+            )
+
+            // 3: Titles must start with a capital letter (except Japanese which has no grammatical case)
+            if (locale != "ja") {
+                for (titleKey in targetTitles) {
+                    val titleVal = extractString(locale, titleKey)
+                    assertNotNull("Title key '$titleKey' must exist in locale '$locale'", titleVal)
+                    val firstChar = titleVal!!.first()
+                    assertTrue(
+                        "Title key '$titleKey' in locale '$locale' must begin with a capital letter (found '$titleVal')",
+                        firstChar.isUpperCase()
+                    )
+                }
+            }
+        }
+
+        // 4 & 5: Exact copy match verification for German and English
+        assertEquals(
+            "Anzeige dauerhaft im Hochformat fixieren",
+            extractString("de", "forcePortraitSummary")
+        )
+        assertEquals(
+            "Kein Standby während einer Aufzeichnung",
+            extractString("de", "prefsKeepScreenOnSummary")
+        )
+        assertEquals(
+            "Cockpit direkt über dem Sperrbildschirm anzeigen",
+            extractString("de", "prefsNoUnlockingSummary")
+        )
+        assertEquals(
+            "Gilt nur für Telemetrie- und Sensoransichten des aktiven Workouts.",
+            extractString("de", "cockpit_theme_description")
+        )
+
+        assertEquals(
+            "Lock display to portrait mode",
+            extractString("", "forcePortraitSummary")
+        )
+        assertEquals(
+            "Prevent standby during active tracking",
+            extractString("", "prefsKeepScreenOnSummary")
+        )
+        assertEquals(
+            "Show cockpit directly above the lock screen",
+            extractString("", "prefsNoUnlockingSummary")
+        )
+        assertEquals(
+            "Applies only to telemetry and sensor views during active workouts.",
+            extractString("", "cockpit_theme_description")
+        )
     }
 }

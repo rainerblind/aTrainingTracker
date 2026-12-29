@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">La ubicación GPS precisa registra tu ruta, distancia, velocidad y desnivel, y Android la exige antes de activar la ubicación en segundo plano.</string>
+    <string name="background_location_rationale_subtitle">Permite registrar el GPS sin interrupciones cuando la pantalla está bloqueada o apagada, o mientras usas otra aplicación.</string>
+    <string name="background_location_select_always_title">Selecciona \"Permitir siempre\"</string>
+    <string name="battery_optimization_rationale_subtitle">Evita que el modo Doze de Android o el ahorro de batería del fabricante detengan tu entrenamiento en sesiones largas con la pantalla apagada.</string>
+    <string name="permission_rationale_settings_steps_title">Cómo activarlo en los ajustes de la app</string>
+    <string name="foreground_location_settings_guide_steps">1. Toca \"Abrir ajustes\" abajo\n2. Toca Permisos → Ubicación\n3. Selecciona \"Permitir solo con la app en uso\" y activa \"Usar ubicación precisa\"</string>
+    <string name="background_location_settings_guide_subtitle">La ubicación en segundo plano se rechazó anteriormente y ahora debe activarse manualmente en los ajustes de la aplicación.</string>
+    <string name="background_location_settings_guide_steps">1. Toca \"Abrir ajustes\" abajo\n2. Toca Permisos → Ubicación\n3. Selecciona \"Permitir siempre\"</string>
+</resources>

@@ -54,9 +54,7 @@
     <string name="devices_lastSeenText">ostatnio widziano</string>
     <string name="devices_now">teraz</string>
 
-    <string name="devices_correct_calibration_factor_title_bike">Koryguj obwód koła</string>
     <string name="devices_correct_calibration_factor_title_run">Koryguj współczynnik kalibracji</string>
-    <string name="devices_correct_calibration_explanation_bike">Tutaj możesz skorygować obwód koła dla tego czujnika.</string>
     <string name="devices_correct_calibration_explanation_run">Tutaj możesz skorygować współczynnik kalibracji dla tego czujnika.</string>
     <string name="devices_measuredDistanceText">zmierzony dystans:</string>
     <string name="devices_correctDistanceText">poprawny dystans:</string>
@@ -78,7 +76,6 @@
 
     <string name="devices_editDeviceBikeDeviceNameValue">Prędkość Garmin</string>
     <string name="devices_editDeviceBikeDeviceTypeValue">Prędkość roweru</string>
-    <string name="devices_editDeviceBikeEditCalibrationFactorBasedOnDistance">koryguj obwód koła</string>
 
     <string name="devices_editDeviceRunDeviceNameValue">Bieg Garmin</string>
     <string name="devices_editDeviceRunDeviceTypeValue">Prędkość biegu</string>
@@ -90,8 +87,9 @@
     <string name="devices_last_seen_never">jeszcze nie</string>
 
     <string name="devices_location_GPS">Telefon GPS (Satelita)</string>
-    <string name="devices_location_Network">Lokalizacja telefonu (Sieć/WiFi)</string>
     <string name="devices_location_GoogleFused">Lokalizacja Google (Fused)</string>
+    <string name="devices_location_ATT_fused">Odometria scalona</string>
+    <string name="devices_altitude_slope_ATT_fused">Fused (Wysokość i nachylenie)</string>
     <string name="devices_altitude_from_pressure">Wysokość z ciśnienia</string>
 
     <!-- Specialized Altitude Devices Explanations (ATT-5073, REQ-SEN-026) -->
@@ -103,6 +101,33 @@
     <string name="device_altitude_position_how_it_works">Porównuje pozycję GPS z cyfrowymi modelami terenu (DEM) z pamięci podręcznej lub z Open-Meteo.</string>
     <string name="device_altitude_position_pros_cons">+ Niewrażliwa na pogodę i dryf ciśnienia; bezwzględna wysokość bez kalibracji.\n- Wymaga aktywnego połączenia z internetem w niebuforowanych obszarach; zależy od dokładności GPS (schodkowa na mostach i urwiskach).</string>
 
+    <!-- Unified ATT-Fused 3D Sensor Configuration (ATT-7751, ATT-6279, ATT-9861, REQ-FIL-066) -->
+    <string name="device_att_fused_capabilities_both">Pozycja, prędkość, wysokość i nachylenie</string>
+    <string name="device_att_fused_capabilities_position_only">Pozycja i prędkość</string>
+    <string name="device_att_fused_capabilities_altitude_only">Wysokość i nachylenie</string>
+    <string name="device_att_fused_capabilities_none">Fuzja wyłączona</string>
+    <string name="device_att_fused_section_position_title">Fuzja pozycji i prędkości</string>
+    <string name="device_att_fused_section_altitude_title">Fuzja wysokości i nachylenia</string>
+    <string name="device_att_fused_section_disabled_hint">Sekcja wyłączona — włącz przełącznik powyżej, aby skonfigurować źródła.</string>
+    <string name="device_att_fused_how_it_works">Łączy poziomą odometrię EKF (GNSS, czujnik koła, żyroskop 3D) z pionową fuzją Kalmana wysokości i nachylenia (barometr, DEM/GPS, blokada postoju, dh = g * ds) w jednym czujniku 3D.</string>
+    <string name="device_att_fused_pros_cons">+ Płynne śledzenie w tunelach i gęstym lesie; stabilna wysokość bez dryfu i czułe nachylenie bez fałszywych przewyższeń na postoju.\n- Nieco wyższe zużycie baterii przez ciągłe próbkowanie IMU.</string>
+    <string name="device_att_fused_toggle_gnss">Użyj pozycji GNSS</string>
+    <string name="device_att_fused_toggle_gnss_hint_disabled">Wymagane uprawnienie do lokalizacji</string>
+    <string name="device_att_fused_toggle_wheel">Użyj czujników prędkości koła</string>
+    <string name="device_att_fused_toggle_wheel_hint_disabled">Brak sparowanego czujnika koła</string>
+    <string name="device_att_fused_toggle_gyro">Użyj IMU żyroskopu</string>
+    <string name="device_att_fused_toggle_gyro_hint_disabled">Brak wbudowanego żyroskopu</string>
+    <string name="device_att_fused_toggle_autocalib">Ciągła autokalibracja koła</string>
+    <string name="device_att_fused_toggle_autocalib_hint_disabled">Wymaga czujnika koła i GNSS</string>
+    <string name="device_att_fused_alt_toggle_baro">Wysokość barometryczna (Barometr)</string>
+    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Brak wbudowanego barometru w telefonie</string>
+    <string name="device_att_fused_alt_toggle_dem">Wysokość topograficzna (DEM)</string>
+    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Wymagane uprawnienie do lokalizacji dla wysokości terenu</string>
+    <string name="device_att_fused_alt_toggle_gps">Wysokość GPS (Długoterminowa korekcja dryfu)</string>
+    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Wymagane uprawnienie do lokalizacji</string>
+    <string name="device_att_fused_alt_toggle_speed">Sprzężenie z prędkością (Blokada postoju &amp; dh = g * ds)</string>
+    <string name="device_att_fused_alt_toggle_speed_hint_disabled">Brak dostępnego czujnika prędkości lub ruchu</string>
+
     <string name="devices_live_sensor_data_header">Dane czujników</string>
 
     <string name="devices_dialog_delete_device_title">Na pewno usunąć?</string>
@@ -111,5 +136,143 @@
     <string name="devices_equipment_none">- brak -</string>
 
     <!-- Indirect Tire Pressure Monitoring (ATT-4880, REQ-TRK-050) -->
-    <string name="devices_reset_tire_pressure_baseline">Zresetuj ciśnienie bazowe opon (świeżo napompowane)</string>
+
+    <!-- Sensor List Sorting (ATT-7663, REQ-UI-528) -->
+    <string name="devices_sort_alphabetical">Alfabetycznie</string>
+    <string name="devices_sort_first_seen">Najpierw wykryte</string>
+    <string name="devices_sort_last_usage">Ostatnio używane</string>
+    <string name="devices_sort_battery_level">Poziom baterii</string>
+    <!-- Polar H10 Internal Backup Recording (ATT-7762, REQ-SET-104) -->
+    <string name="device_polar_h10_backup_recording_title">Zapasowe nagrywanie Polar H10</string>
+    <string name="device_polar_h10_backup_recording_desc">Zapisuje tętno i interwały RR w pamięci wewnętrznej sensora (np. podczas pływania).</string>
+    <string name="device_polar_h10_backup_recording_requires_android_13">Wymaga systemu Android 13 lub nowszego</string>
+
+    <!-- Polar H10 Workout Stop Backfill & Export Gating (ATT-7918, REQ-SET-105) -->
+    <string name="notification_polar_h10_syncing_title">Synchronizacja danych Polar H10</string>
+    <string name="notification_polar_h10_syncing_desc">Synchronizacja tętna i interwałów RR z pamięci czujnika…</string>
+
+    <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
+    <string name="polar_h10_retry_sync_title">Dostępne dane offline Polar H10</string>
+    <string name="polar_h10_retry_sync_desc">Nie udało się zsynchronizować danych tętna offline po zakończeniu treningu. Utrzymuj Polar H10 wybudzony w pobliżu (załóż pasek lub zwilż i zmostkuj oba zatrzaski elektrod palcami), upewnij się, że nie jest połączony z innymi urządzeniami, i dotknij Synchronizuj teraz.</string>
+    <string name="polar_h10_retry_sync_action">Synchronizuj teraz</string>
+    <string name="polar_h10_retry_sync_dismiss">Odrzuć</string>
+    <string name="polar_h10_retry_syncing">Synchronizowanie Polar H10…</string>
+    <string name="polar_h10_retry_sync_failed">Nie udało się połączyć z Polar H10. Wybudź czujnik i spróbuj ponownie.</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Połączono z Polar H10, ale przekroczono czas transferu danych. Trzymaj czujnik blisko telefonu i spróbuj ponownie.</string>
+    <string name="polar_h10_retry_sync_protocol_error">Połączono z Polar H10, ale transfer danych został przerwany. Trzymaj czujnik blisko telefonu i spróbuj ponownie.</string>
+    <string name="polar_h10_retry_sync_no_recording">Połączono z Polar H10, ale na czujniku nie znaleziono pasującego nagrania offline.</string>
+    <string name="polar_h10_retry_sync_unknown_error">Nie udało się zsynchronizować danych offline Polar H10. Utrzymuj czujnik wybudzony blisko telefonu i spróbuj ponownie.</string>
+    <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 nie jest obecnie sparowany. Najpierw sparuj czujnik w sekcji Urządzenia przed synchronizacją.</string>
+
+    <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
+    <string name="device_polar_verity_backup_recording_title">Nagrywanie zapasowe Polar Verity Sense</string>
+    <string name="device_polar_verity_backup_recording_desc">Zapisuje optyczne tętno w pamięci wewnętrznej czujnika (np. podczas pływania w basenie lub zaniku Bluetooth).</string>
+
+    <!-- Polar Verity Sense Stop Backfill & Aftermath Retry (ATT-7924, REQ-SET-109) -->
+    <string name="notification_polar_verity_syncing_title">Synchronizowanie danych Polar Verity Sense</string>
+    <string name="notification_polar_verity_syncing_desc">Synchronizowanie optycznych próbek tętna z pamięci czujnika…</string>
+    <string name="polar_verity_retry_sync_title">Dostępne dane offline Polar Verity Sense</string>
+    <string name="polar_verity_retry_sync_desc">Nie udało się zsynchronizować danych tętna offline po zakończeniu treningu. Pozostaw Polar Verity Sense włączony w trybie niebieskiego czujnika w pobliżu i dotknij Synchronizuj teraz.</string>
+    <string name="polar_verity_retry_syncing">Synchronizowanie Polar Verity Sense…</string>
+    <string name="polar_verity_retry_sync_failed">Nie udało się połączyć z Polar Verity Sense. Włącz tryb niebieskiego czujnika i spróbuj ponownie.</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Połączono z Polar Verity Sense, ale przekroczono czas transferu danych. Trzymaj czujnik blisko telefonu i spróbuj ponownie.</string>
+    <string name="polar_verity_retry_sync_protocol_error">Połączono z Polar Verity Sense, ale transfer danych został przerwany. Trzymaj czujnik blisko telefonu i spróbuj ponownie.</string>
+    <string name="polar_verity_retry_sync_no_recording">Połączono z Polar Verity Sense, ale na czujniku nie znaleziono pasującego nagrania offline.</string>
+    <string name="polar_verity_retry_sync_unknown_error">Nie udało się zsynchronizować danych offline Polar Verity Sense. Pozostaw czujnik włączony w trybie niebieskiego czujnika w pobliżu i spróbuj ponownie.</string>
+    <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense nie jest obecnie sparowany. Najpierw sparuj czujnik w sekcji Urządzenia przed synchronizacją.</string>
+
+    <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->
+    <string name="polar_verity_swim_busy_title">Polar Verity Sense w trybie pływania</string>
+    <string name="polar_verity_swim_busy_desc">Naciśnij przycisk na Polar Verity Sense, aby wyjść z trybu pływania (powrót do niebieskiej diody LED), i dotknij Synchronizuj teraz.</string>
+    <string name="polar_verity_swim_syncing">Synchronizowanie danych trybu pływania…</string>
+
+    <!-- Polar Live IMU Streaming Bridge (ATT-8016, REQ-SET-112) -->
+    <string name="device_polar_live_imu_title">Transmisja IMU na żywo (ACC/GYRO)</string>
+    <string name="device_polar_h10_live_imu_desc">Przesyła na żywo tętno/RR i dane akcelerometru jednym połączeniem Polar dla kadencji biegu bez aktywnego footpoda.</string>
+    <string name="device_polar_verity_live_imu_desc">Przesyła na żywo tętno i dane ACC/GYRO w trybie niebieskiego czujnika jednym połączeniem Polar dla kadencji biegu bez aktywnego footpoda.</string>
+    <string name="device_polar_live_imu_requires_android_13">Wymaga systemu Android 13 lub nowszego.</string>
+    <string name="polar_live_imu_stream_blocked_warning">%1$s: Live IMU (%2$s) zablokowane przez inną aplikację (np. Polar Flow) lub nieaktualny stan czujnika. Zamknij Polar Flow lub uruchom ponownie czujnik.</string>
+
+    <!-- Polar Verity Sense Optical PPI Toggle (ATT-10903, REQ-SET-155) -->
+    <string name="device_polar_verity_optical_ppi_title">Optyczne przesyłanie PPI (poranne HRV)</string>
+    <string name="device_polar_verity_optical_ppi_desc">Przesyła optyczne interwały między uderzeniami w spoczynku dla porannego testu HRV bez włączania Live IMU.</string>
+    <string name="device_polar_verity_streaming_notice">Przesyłanie Polar SDK używa niebieskiego trybu czujnika w Androidzie 13+. Zamknij Polar Flow przy zablokowanych strumieniach; optyczne PPI działa tylko w spoczynku.</string>
+
+    <!-- Polar H10 Running Dynamics (ATT-8018, REQ-SET-116) -->
+    <string name="vertical_oscillation">Odchylenie pionowe</string>
+    <string name="vertical_oscillation_short">Odch. pion.</string>
+    <string name="ground_contact_time">Czas kontaktu z podłożem</string>
+    <string name="ground_contact_time_short">GCT</string>
+    <string name="ground_contact_balance">Bilans czasu kontaktu</string>
+    <string name="ground_contact_balance_short">Bil. GCT</string>
+    <string name="step_length">Długość kroku</string>
+    <string name="step_length_short">Krok</string>
+    <string name="vertical_ratio">Odchylenie do długości</string>
+    <string name="vertical_ratio_short">Wsp. pion.</string>
+    <string name="gct_balance_left_short">L</string>
+    <string name="gct_balance_right_short">P</string>
+
+    <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
+    <string name="raw_telemetry_retention_title">Przechowywanie surowych danych</string>
+    <string name="raw_telemetry_retention_desc">Kompresuje dane telemetryczne Polar PMD o wysokiej częstotliwości do plików zewnętrznych, nie obciążając bazy danych treningów.</string>
+    <string name="raw_telemetry_retention_30_days">30 dni</string>
+    <string name="raw_telemetry_retention_keep_all">Zachowaj wszystkie</string>
+    <string name="raw_telemetry_retention_7_days">7 dni</string>
+    <string name="raw_telemetry_retention_off">Wyłączone</string>
+
+    <!-- Phone Carriage & Activity Mode Classifier (ATT-8890, REQ-FIL-028) -->
+    <string name="activity_and_carriage_mode">Aktywność i tryb noszenia</string>
+    <string name="activity_and_carriage_mode_short">Tryb noszenia</string>
+    <string name="carriage_mode_unknown">Nieznany</string>
+    <string name="carriage_mode_stationary">Postój</string>
+    <string name="carriage_mode_walking_transition">Marsz / Strefa zmian</string>
+    <string name="carriage_mode_bike_handlebar">Rower (Kierownica)</string>
+    <string name="carriage_mode_bike_jersey_back">Rower (Kieszeń koszulki)</string>
+    <string name="carriage_mode_bike_front_pocket">Rower (Kieszeń spodni)</string>
+    <string name="carriage_mode_run_waist_hip">Bieg (Pas biodrowy)</string>
+    <string name="carriage_mode_run_bicep_arm">Bieg (Opaska na ramię)</string>
+    <string name="carriage_mode_run_handheld">Bieg (W dłoni)</string>
+
+    <!-- Extended Periodic Sensor Re-Search & Backoff (ATT-8965, ATT-9178, REQ-CON-052.3) -->
+    <string name="prefs_periodic_research_enabled_title">Okresowe ponowne wyszukiwanie</string>
+    <string name="prefs_periodic_research_enabled_summary">Automatycznie ponawiaj wyszukiwanie utraconych czujników połączonych w tej sesji w rosnących odstępach</string>
+    <string name="prefs_periodic_research_final_period_title">Docelowy interwał wyszukiwania</string>
+    <string name="prefs_periodic_research_final_period_summary">Maksymalny interwał po krokach oczekiwania (1s → 2s → 4s → … → 2 min)</string>
+    <string name="prefs_research_period_15s">15 s</string>
+    <string name="prefs_research_period_30s">30 s</string>
+    <string name="prefs_research_period_1m">1 min</string>
+    <string name="prefs_research_period_2m">2 min</string>
+
+    <!-- Wheel Circumference Auto-Calibration & History (ATT-8422, REQ-SEN-033) -->
+    <string name="devices_wheel_circumference_auto_hint">Początkowy rozmiar opony dla nowych czujników — kalibrowany automatycznie przez GNSS podczas jazdy.</string>
+    <string name="devices_wheel_baseline_format">Wartość bazowa: %1$d mm</string>
+    <string name="devices_wheel_baseline_pending">Baza ciśnienia: skalibruje się podczas następnej jazdy</string>
+    <string name="devices_wheel_history_empty">Brak historii kalibracji. Ukończ jazdę z GNSS i tym czujnikiem koła, aby zobaczyć przebieg w czasie.</string>
+    <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
+    <string name="tuning_record_smartphone_raw_title">Rejestruj surowe czujniki smartfona</string>
+    <string name="tuning_record_smartphone_raw_desc">Zapisuj skompresowane dane IMU, barometru, kroków i GNSS dla każdego treningu do odtwarzania offline</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Kalibracja punktu zerowego</string>
+    <string name="power_meter_calibration_instructions">Wypnij pedały i ustaw korby pionowo oraz nieruchomo przed kalibracją.</string>
+    <string name="power_meter_calibrate_action">Kalibruj (punkt zero)</string>
+    <string name="power_meter_calibrating">Kalibrowanie…</string>
+    <string name="power_meter_calibration_success_offset">Skalibrowano (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Kalibracja zakończona</string>
+    <string name="power_meter_calibration_connect_hint">Połącz miernik mocy, aby skalibrować.</string>
+    <string name="power_meter_calibration_error_position">Utrzymaj korby nieruchomo bez obciążenia i spróbuj ponownie.</string>
+    <string name="power_meter_calibration_error_timeout">Przekroczono czas. Wybudź czujnik i spróbuj ponownie.</string>
+    <string name="power_meter_calibration_error_disconnected">Miernik mocy rozłączył się podczas żądania.</string>
+    <string name="power_meter_calibration_error_unsupported">Ten czujnik nie obsługuje tego polecenia.</string>
+    <string name="power_meter_calibration_error_failed">Kalibracja nie powiodła się. Spróbuj ponownie.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">Wł.</string>
+    <string name="power_meter_auto_zero_off">Wył.</string>
+    <string name="power_meter_auto_zero_not_supported">Nieobsługiwane</string>
+    <string name="power_meter_crank_length_label">Długość korby (mm)</string>
+    <string name="power_meter_crank_length_apply">Zastosuj</string>
+    <string name="power_meter_crank_length_saved_format">Ustawiono długość korby na %1$s mm</string>
+    <string name="power_meter_crank_length_invalid_range">Wpisz 110,0–%1$s mm z krokiem 0,5 mm.</string>
+    <string name="power_meter_crank_length_custom">Własna</string>
 </resources>
+

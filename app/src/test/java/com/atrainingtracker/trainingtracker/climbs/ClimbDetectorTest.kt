@@ -32,6 +32,7 @@ import org.junit.Test
  * Unit tests verifying automated climb detection, micro-dip tolerance, and category scoring
  * (REQ-MAP-027, TST-MAP-029 Group 1).
  */
+// Linked test specs: TST-UI-345
 class ClimbDetectorTest {
 
     @Before
@@ -76,8 +77,40 @@ class ClimbDetectorTest {
         assertEquals(6.0, climb.avgGradePercent, 0.1)
         assertEquals(ClimbCategory.CAT_4, climb.category)
         val expectedDist = DistanceFormatter().format_with_units(2000.0)
-        assertEquals("Climb $expectedDist @ 6.0%", climb.name)
+        val expectedGrade = String.format(java.util.Locale.getDefault(), "%.1f%%", 6.0)
+        assertEquals("Climb $expectedDist @ $expectedGrade", climb.name)
         assertEquals(21, climb.pathPoints.size)
+    }
+
+    @Test
+    fun detectClimbs_usesLocaleAwareGradeFormattingInClimbTitle() {
+        val points = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            points.add(
+                PathPoint(
+                    distance = i * 100.0,
+                    latLng = LatLng(48.0 + i * 0.001, 11.0),
+                    altitude = 100.0 + i * 7.5 // 7.5% grade, 75m gain over 1000m
+                )
+            )
+        }
+
+        val originalLocale = java.util.Locale.getDefault()
+        try {
+            // 1. German locale (comma decimal separator)
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)
+            val deClimbs = ClimbDetector.detectClimbs(points)
+            assertEquals(1, deClimbs.size)
+            assertTrue("German climb title must contain comma in grade: ${deClimbs[0].name}", deClimbs[0].name.contains("7,5%"))
+
+            // 2. US locale (dot decimal separator)
+            java.util.Locale.setDefault(java.util.Locale.US)
+            val usClimbs = ClimbDetector.detectClimbs(points)
+            assertEquals(1, usClimbs.size)
+            assertTrue("US climb title must contain dot in grade: ${usClimbs[0].name}", usClimbs[0].name.contains("7.5%"))
+        } finally {
+            java.util.Locale.setDefault(originalLocale)
+        }
     }
 
     @Test
@@ -138,7 +171,7 @@ class ClimbDetectorTest {
     }
 
     /**
-     * TST-MAP-055.1: Verifies candidate search advances scanning index past non-viable bumps
+     * TST-MAP-070.1: Verifies candidate search advances scanning index past non-viable bumps
      * via maxOf(i + 1, peakIdx) in near-linear O(N) time on a 10,000-point route (<= 100 ms).
      */
     @Test
@@ -165,7 +198,7 @@ class ClimbDetectorTest {
     }
 
     /**
-     * TST-MAP-055.1: Verifies detection of steep climb sections embedded in long gentle ascents
+     * TST-MAP-070.1: Verifies detection of steep climb sections embedded in long gentle ascents
      * before summit dilution.
      */
     @Test
@@ -202,5 +235,68 @@ class ClimbDetectorTest {
         assertEquals(80.0, climb.elevationGainMeters, 5.0)
         assertTrue("Grade must be >= 3.0%", climb.avgGradePercent >= 3.0)
         assertEquals(ClimbCategory.CAT_4, climb.category)
+    }
+
+    @Test
+    fun testDetectClimbs_rejectsAltitudeStepSpikesAndExtremeGradients() {
+        // REQ-CLM-009.1 / TST-CLM-009.1:
+        // 1. Extreme 104.6% climb (541m length, 602m -> 1168m gain = 566m gain)
+        val spikePoints = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            val d = i * 54.1
+            val alt = 602.0 + (i * 56.6)
+            spikePoints.add(PathPoint(distance = d, latLng = LatLng(48.657 + (i * 0.0001), 9.054), altitude = alt))
+        }
+        val spikeClimbs = ClimbDetector.detectClimbs(spikePoints)
+        assertTrue("Extreme 104.6% grade must be rejected as an implausible spike", spikeClimbs.isEmpty())
+
+        // 2. Single-step vertical jump (+155m jump in a single step)
+        val stepJumpPoints = mutableListOf<PathPoint>()
+        stepJumpPoints.add(PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.0), altitude = 200.0))
+        stepJumpPoints.add(PathPoint(distance = 100.0, latLng = LatLng(48.001, 11.0), altitude = 205.0))
+        stepJumpPoints.add(PathPoint(distance = 110.0, latLng = LatLng(48.0011, 11.0), altitude = 360.0)) // +155m jump!
+        stepJumpPoints.add(PathPoint(distance = 600.0, latLng = LatLng(48.006, 11.0), altitude = 380.0))
+        val stepJumpClimbs = ClimbDetector.detectClimbs(stepJumpPoints)
+        assertTrue("Single-step vertical jump > 25m must break candidate ascent", stepJumpClimbs.isEmpty())
+
+        // 3. Post-summit calibration snap drop (-110m drop within 20m after summit)
+        val snapPoints = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            val d = i * 60.0
+            val alt = 300.0 + (i * 6.0) // 60m gain over 600m (10% grade)
+            snapPoints.add(PathPoint(distance = d, latLng = LatLng(48.0 + (i * 0.0005), 11.0), altitude = alt))
+        }
+        snapPoints.add(PathPoint(distance = 620.0, latLng = LatLng(48.0055, 11.0), altitude = 250.0)) // -110m drop in 20m
+        val snapClimbs = ClimbDetector.detectClimbs(snapPoints)
+        assertTrue("Post-summit calibration snap drop > 35m within 50m must be rejected", snapClimbs.isEmpty())
+    }
+
+    @Test
+    fun detectClimbs_detachesPathPointsFromInputList() {
+        // TST-STB-021.1: Climb.pathPoints must be copied out of the input point buffer via .toList()
+        // so mutating the source list or garbage-collecting the full activity track does not fail or pin memory.
+        val sourcePoints = (0..15).map { i ->
+            PathPoint(
+                distance = i * 100.0,
+                latLng = LatLng(48.0 + i * 0.0009, 11.0),
+                altitude = 100.0 + i * 7.0
+            )
+        }.toMutableList()
+
+        val climbs = ClimbDetector.detectClimbs(sourcePoints)
+        assertEquals(1, climbs.size)
+        val captured = climbs[0].pathPoints
+        assertEquals(16, captured.size)
+        assertFalse(
+            "Detected climb pathPoints must not retain a SubList view referencing the source track buffer",
+            captured.javaClass.name.contains("SubList")
+        )
+
+        val expectedEnd = captured.last()
+        sourcePoints.clear()
+        sourcePoints.add(PathPoint(distance = 0.0, latLng = LatLng(0.0, 0.0), altitude = 0.0))
+
+        assertEquals(16, captured.size)
+        assertEquals(expectedEnd, captured.last())
     }
 }

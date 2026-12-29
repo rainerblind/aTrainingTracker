@@ -1,0 +1,2150 @@
+#!/usr/bin/env python3
+"""
+tools/generate_test_evidence.py
+ASPICE SWE.4 BP5 / SWE.5 BP7 / SWE.6 BP5 / SUP.8 / REQ-PRO-100 / TST-PRO-100
+
+Generates persistent, baseline-controlled test and coverage evidence in git
+(docs/engineering/test_evidence/<target>.md and .json) per sprint completion
+and production release or beta build tag.
+
+Ingests:
+1. Machine-readable JUnit XML test results (app/build/test-results/**/TEST-*.xml
+   or junit-test-results-*.zip).
+2. TST-XXX correlation mapping via verify_requirement_governance.
+3. Kover XML code coverage report (app/build/reports/kover/reportDebug.xml),
+   extracting project-wide and critical package line/branch percentages.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from typing import Any, Dict, List, Optional, Tuple
+
+DEFAULT_MIN_TIER2_TESTS = 100
+DEFAULT_PYTHON_SUMMARY_REL_PATHS = (
+    os.path.join("app", "build", "test-results", "python", "python_junit_summary.json"),
+    os.path.join("app", "build", "reports", "python", "python_junit_summary.json"),
+)
+
+OVERALL_RESULT_PASS = "PASS"
+OVERALL_RESULT_PASS_RECONCILED = "PASS (reconciled)"
+OVERALL_RESULT_FAIL = "FAIL"
+OVERALL_RESULT_UNKNOWN = "UNKNOWN"
+VALID_OVERALL_RESULTS = frozenset({
+    OVERALL_RESULT_PASS,
+    OVERALL_RESULT_PASS_RECONCILED,
+    OVERALL_RESULT_FAIL,
+    OVERALL_RESULT_UNKNOWN,
+})
+
+
+def derive_overall_test_result(
+    test_summary: Dict[str, Any],
+    rerun_provenance: Optional[Dict[str, Any]] = None,
+    single_full_green_run: bool = False,
+) -> str:
+    """
+    Derives the machine-readable Overall Test Result enum (AC 4 / ATT-10512 / C50-08):
+      - 'FAIL' when failures > 0 or errors > 0
+      - 'UNKNOWN' when total <= 0
+      - 'PASS (reconciled)' when first_run_failures > 0 (or had_first_run_failures is True)
+        unless single_full_green_run=True certifies a full green run on the integrated SHA
+      - 'PASS' otherwise.
+    """
+    failures = int((test_summary or {}).get("failures", 0) or 0)
+    errors = int((test_summary or {}).get("errors", 0) or 0)
+    total = int((test_summary or {}).get("total", 0) or 0)
+    if failures > 0 or errors > 0:
+        return OVERALL_RESULT_FAIL
+    if total <= 0:
+        return OVERALL_RESULT_UNKNOWN
+    rp = rerun_provenance or {}
+    fr_failures = int(rp.get("first_run_failures") or 0)
+    had_fr = bool(rp.get("had_first_run_failures")) or fr_failures > 0
+    if had_fr and not single_full_green_run:
+        return OVERALL_RESULT_PASS_RECONCILED
+    return OVERALL_RESULT_PASS
+
+
+def _load_sibling_baseline_manager():
+    """Loads sibling tools/baseline_manager.py without colliding with unrelated cached sys.modules entries (ATT-10562)."""
+    import importlib.util
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline_manager.py"))
+    for mod_name in ("baseline_manager", "tools.baseline_manager"):
+        cached = sys.modules.get(mod_name)
+        if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
+            return cached
+    try:
+        from tools import baseline_manager as _pkg_bm
+        if os.path.abspath(getattr(_pkg_bm, "__file__", "") or "") == sibling_path:
+            return _pkg_bm
+    except ImportError:
+        pass
+    spec = importlib.util.spec_from_file_location("_att_sibling_baseline_manager", sibling_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _load_sibling_auto_gate():
+    """Loads sibling tools/auto_gate.py without colliding with unrelated cached sys.modules entries."""
+    import importlib.util
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto_gate.py"))
+    cached = sys.modules.get("auto_gate")
+    if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
+        return cached
+    try:
+        from tools import auto_gate as _pkg_ag
+        if os.path.abspath(getattr(_pkg_ag, "__file__", "") or "") == sibling_path:
+            return _pkg_ag
+    except ImportError:
+        pass
+    spec = importlib.util.spec_from_file_location("_att_sibling_auto_gate", sibling_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def discover_python_test_files(repo_root: str) -> List[str]:
+    """Returns sorted repo-relative paths for tools/test_*.py suites."""
+    tools_dir = os.path.join(repo_root, "tools")
+    if not os.path.isdir(tools_dir):
+        return []
+    found = []
+    for fname in sorted(os.listdir(tools_dir)):
+        if fname.startswith("test_") and fname.endswith(".py") and os.path.isfile(os.path.join(tools_dir, fname)):
+            found.append(os.path.join("tools", fname).replace(os.sep, "/"))
+    return found
+
+
+def _normalize_python_testcases(raw_cases: List[Dict[str, Any]], source_label: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Converts structured Python testcases (from python_junit_summary.json or run_python_tests) into verify_requirement_governance format."""
+    normalized: List[Dict[str, Any]] = []
+    summary = {"total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0, "source": source_label}
+    for tc in raw_cases or []:
+        if not isinstance(tc, dict):
+            continue
+        raw_status = str(tc.get("status", "PASS")).strip().upper()
+        if raw_status == "SKIP":
+            status = "SKIPPED"
+        elif raw_status in ("PASS", "FAIL", "ERROR", "SKIPPED"):
+            status = raw_status
+        else:
+            status = "ERROR"
+        dur = float(tc.get("duration_s", tc.get("time", 0.0)) or 0.0)
+        cls_name = str(tc.get("classname") or "").strip()
+        m_name = str(tc.get("name") or "").strip()
+        src = str(tc.get("source_file") or tc.get("source") or source_label).strip()
+        msg = str(tc.get("message") or "")
+        normalized.append({
+            "source": src,
+            "classname": cls_name,
+            "name": m_name,
+            "time": dur,
+            "status": status,
+            "message": msg,
+            "tst_ids": [],
+        })
+        summary["total"] += 1
+        summary["time"] += dur
+        if status == "PASS":
+            summary["passed"] += 1
+        elif status == "FAIL":
+            summary["failures"] += 1
+        elif status == "ERROR":
+            summary["errors"] += 1
+        elif status == "SKIPPED":
+            summary["skipped"] += 1
+    summary["time"] = round(summary["time"], 6)
+    return normalized, summary
+
+
+def parse_python_results_json(json_paths: List[str]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Parses one or more python_junit_summary.json files into normalized testcases and summary totals."""
+    all_raw: List[Dict[str, Any]] = []
+    sources: List[str] = []
+    for jp in json_paths or []:
+        if not jp or not os.path.isfile(jp):
+            continue
+        with open(jp, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            all_raw.extend(data)
+            sources.append(jp)
+        elif isinstance(data, dict):
+            tcs = data.get("testcases")
+            if isinstance(tcs, list):
+                all_raw.extend(tcs)
+                sources.append(jp)
+    return _normalize_python_testcases(all_raw, ", ".join(sources) if sources else "python_junit_summary.json")
+
+try:
+    from tools.verify_requirement_governance import (
+        compute_verified_tst_rebaseline_report,
+        correlate_test_results_to_tsts,
+        extract_method_level_tst_links,
+        extract_test_code_tags,
+        parse_junit_xml_results,
+    )
+except ImportError:
+    try:
+        from verify_requirement_governance import (  # type: ignore
+            compute_verified_tst_rebaseline_report,
+            correlate_test_results_to_tsts,
+            extract_method_level_tst_links,
+            extract_test_code_tags,
+            parse_junit_xml_results,
+        )
+    except ImportError:
+        compute_verified_tst_rebaseline_report = None  # type: ignore
+        correlate_test_results_to_tsts = None  # type: ignore
+        extract_method_level_tst_links = None  # type: ignore
+        extract_test_code_tags = None  # type: ignore
+        parse_junit_xml_results = None  # type: ignore
+
+
+CRITICAL_SUBSYSTEMS = {
+    "tracking": {
+        "name": "Critical Tracking",
+        "packages": ["com.atrainingtracker.trainingtracker.tracker"],
+        "line_floor": 55.0,
+        "branch_floor": 45.0,
+    },
+    "filters": {
+        "name": "Critical Filters",
+        "packages": ["com.atrainingtracker.banalservice.filters"],
+        "line_floor": 70.0,
+        "branch_floor": 50.0,
+    },
+    "sensors": {
+        "name": "Critical Sensors & Protocols",
+        "packages": [
+            "com.atrainingtracker.banalservice.devices",
+            "com.atrainingtracker.banalservice.sensor",
+        ],
+        "line_floor": 60.0,
+        "branch_floor": 50.0,
+    },
+}
+
+GROUP_B_MANUAL_NFRS = [
+    {"req_id": "REQ-NFR-004", "tst_id": "TST-NFR-004", "name": "CPU Consumption Ceiling", "budget": "< 5.0% single-core"},
+    {"req_id": "REQ-NFR-006", "tst_id": "TST-NFR-006", "name": "Tracking Battery Drain Ceiling", "budget": "<= 5.0%/h bg / <= 12.0%/h fg"},
+    {"req_id": "REQ-NFR-012", "tst_id": "TST-NFR-012", "name": "Cockpit Frame Render Budget", "budget": "< 16.6 ms p95 (60 FPS)"},
+    {"req_id": "REQ-NFR-015", "tst_id": "TST-NFR-015", "name": "Cold Start Startup Latency Budget", "budget": "TTID <= 1200 ms / TTFD <= 1500 ms"},
+    {"req_id": "REQ-NFR-016", "tst_id": "TST-NFR-016", "name": "GNSS Horizontal Trajectory Accuracy", "budget": "p95 <= 5.0 m / RMSE <= 3.0 m"},
+    {"req_id": "REQ-NFR-017", "tst_id": "TST-NFR-017", "name": "Production Crash-Free Session Stability", "budget": ">= 99.5% prod / >= 99.0% staging"},
+    {"req_id": "REQ-NFR-018", "tst_id": "TST-NFR-018", "name": "Application Not Responding (ANR) Rate Ceiling", "budget": "<= 0.05% ANR / < 100 ms main thread"},
+]
+
+
+def _sha256_file(path: str) -> str:
+    """Computes lowercase hex SHA-256 digest of a file."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def is_git_worktree(repo_root: str) -> bool:
+    """Returns True if repo_root is inside a Git working tree."""
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.returncode == 0 and res.stdout.strip().lower() == "true"
+    except Exception:
+        return False
+
+
+def check_git_clean_tree(repo_root: str) -> Tuple[Optional[bool], List[str]]:
+    """
+    Checks git status --porcelain in repo_root.
+    Returns (is_clean, dirty_entries). Returns (None, []) when repo_root is not a git worktree.
+    """
+    if not is_git_worktree(repo_root):
+        return None, []
+    try:
+        res = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            err = (res.stderr or res.stdout or "git status failed").strip()
+            return False, [err]
+        dirty = [line.rstrip("\r\n") for line in res.stdout.splitlines() if line.strip()]
+        return len(dirty) == 0, dirty
+    except Exception as exc:
+        return False, [str(exc)]
+
+
+def get_git_commit(repo_root: str) -> str:
+    """Retrieves current Git commit SHA from repo_root."""
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return res.stdout.strip()
+    except Exception:
+        return "UNKNOWN_COMMIT"
+
+
+def get_git_commit_metadata(repo_root: str, commit_sha: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Captures exact HEAD commit SHA, branch name, detached status, and branch reachability
+    metadata (C49-03 / ATT-10124) so dangling/unintegrated commits are never silently masked.
+    """
+    in_git = is_git_worktree(repo_root)
+    head_sha = get_git_commit(repo_root) if in_git else (commit_sha or "UNKNOWN_COMMIT")
+    effective_sha = commit_sha or head_sha
+    branch = None
+    is_detached = False
+    reachable_branches: List[str] = []
+
+    if in_git and effective_sha and effective_sha != "UNKNOWN_COMMIT":
+        try:
+            br = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if br.returncode == 0:
+                branch_out = br.stdout.strip()
+                if branch_out == "HEAD":
+                    is_detached = True
+                    branch = "HEAD (detached)"
+                else:
+                    branch = branch_out
+        except Exception:
+            pass
+
+        try:
+            contains = subprocess.run(
+                ["git", "branch", "--format=%(refname:short)", "--contains", effective_sha],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if contains.returncode == 0:
+                reachable_branches = sorted(
+                    {
+                        line.strip()
+                        for line in contains.stdout.splitlines()
+                        if line.strip() and not line.strip().startswith("(")
+                    }
+                )
+        except Exception:
+            pass
+
+    return {
+        "in_git_worktree": in_git,
+        "commit": effective_sha,
+        "head_commit": head_sha,
+        "branch": branch,
+        "is_detached": is_detached,
+        "reachable_branches": reachable_branches,
+        "is_reachable_on_branch": len(reachable_branches) > 0 if in_git else None,
+    }
+
+
+def _is_valid_git_commit(repo_root: str, sha: Optional[str]) -> bool:
+    """Returns True if sha resolves to a valid git commit object inside repo_root."""
+    if not sha or sha == "UNKNOWN_COMMIT" or not is_git_worktree(repo_root):
+        return False
+    try:
+        res = subprocess.run(
+            ["git", "cat-file", "-t", str(sha).strip()],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.returncode == 0 and res.stdout.strip() == "commit"
+    except Exception:
+        return False
+
+
+def compute_baseline_drift(
+    repo_root: str,
+    baseline_commit: Optional[str],
+    target_ref: str = "HEAD",
+    baseline_target: Optional[str] = None,
+    cached: bool = False,
+) -> Dict[str, Any]:
+    """
+    Computes 'drift since baseline' (app/src/main and app/src/test files changed)
+    between baseline_commit and target_ref (or the staged index when cached=True) (AC 3 / ATT-10512).
+    """
+    empty = {
+        "available": False,
+        "baseline_commit": baseline_commit,
+        "baseline_target": baseline_target,
+        "target_ref": target_ref,
+        "app_src_main_changed_count": 0,
+        "app_src_test_changed_count": 0,
+        "app_src_main_changed": [],
+        "app_src_test_changed": [],
+    }
+    if not baseline_commit or not _is_valid_git_commit(repo_root, baseline_commit):
+        empty["reason"] = "Baseline commit unavailable or unreachable in git object database."
+        return empty
+    if not cached and target_ref != "HEAD" and not _is_valid_git_commit(repo_root, target_ref):
+        empty["reason"] = f"Target ref '{target_ref}' unavailable in git object database."
+        return empty
+
+    cmd = ["git", "-c", "core.quotePath=false", "diff"]
+    if cached:
+        cmd.extend(["--cached", "--name-only", str(baseline_commit).strip()])
+    else:
+        cmd.extend(["--name-only", str(baseline_commit).strip(), str(target_ref).strip()])
+    cmd.extend(["--", "app/src/main", "app/src/test"])
+
+    res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        empty["reason"] = (res.stderr or res.stdout or "git diff failed").strip()
+        return empty
+
+    main_files: List[str] = []
+    test_files: List[str] = []
+    for raw_line in res.stdout.splitlines():
+        rel = raw_line.strip().replace("\\", "/")
+        if not rel:
+            continue
+        if rel.startswith("app/src/main/"):
+            main_files.append(rel)
+        elif rel.startswith("app/src/test/"):
+            test_files.append(rel)
+
+    main_files = sorted(set(main_files))
+    test_files = sorted(set(test_files))
+    return {
+        "available": True,
+        "baseline_commit": str(baseline_commit).strip(),
+        "baseline_target": baseline_target,
+        "target_ref": str(target_ref).strip(),
+        "app_src_main_changed_count": len(main_files),
+        "app_src_test_changed_count": len(test_files),
+        "app_src_main_changed": main_files,
+        "app_src_test_changed": test_files,
+    }
+
+
+def _find_prior_weekly_baseline(output_directory: str, current_file_stem: str) -> Optional[Tuple[str, str]]:
+    """Finds the latest prior weekly_*.json (excluding *.manifest.json) and returns (target_id, commit_sha)."""
+    if not output_directory or not os.path.isdir(output_directory):
+        return None
+    current_json = f"{current_file_stem}.json"
+    candidates = sorted(
+        (
+            fn
+            for fn in os.listdir(output_directory)
+            if fn.startswith("weekly_")
+            and fn.endswith(".json")
+            and not fn.endswith(".manifest.json")
+            and fn != current_json
+        ),
+        reverse=True,
+    )
+    for fn in candidates:
+        fp = os.path.join(output_directory, fn)
+        try:
+            with open(fp, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                continue
+            sha = str(data.get("integrated_commit") or data.get("commit") or "").strip()
+            if sha and sha != "UNKNOWN_COMMIT":
+                return str(data.get("target") or fn[:-5]), sha
+        except Exception:
+            continue
+    return None
+
+
+def format_drift_since_baseline_line(drift_summary: Dict[str, Any]) -> str:
+    """Formats a concise Markdown summary line for weekly drift since baseline (AC 3 / ATT-10512)."""
+    main_cnt = int(drift_summary.get("app_src_main_changed_count") or 0)
+    test_cnt = int(drift_summary.get("app_src_test_changed_count") or 0)
+    base_target = drift_summary.get("baseline_target")
+    base_sha = str(drift_summary.get("baseline_commit") or "")
+    target_ref = str(drift_summary.get("target_ref") or "HEAD")
+    if not drift_summary.get("available"):
+        reason = drift_summary.get("reason") or "Baseline unavailable"
+        return f"- **Drift Since Baseline**: Not computed ({reason})"
+    base_label = f"`{base_target}` (`{base_sha[:8]}`)" if base_target and base_sha else f"`{base_sha[:8]}`"
+    target_label = f"`{target_ref[:8]}`" if len(target_ref) >= 8 and target_ref != "STAGED_INDEX" else f"`{target_ref}`"
+    return (
+        f"- **Drift Since Baseline**: `{main_cnt}` `app/src/main` file(s), "
+        f"`{test_cnt}` `app/src/test` file(s) changed ({base_label} -> {target_label})"
+    )
+
+
+def _normalize_targeted_rerun_suites(suites: Optional[List[str]]) -> List[str]:
+    """Normalizes repeatable/comma-separated suite names while preserving order."""
+    normalized: List[str] = []
+    seen = set()
+    for entry in suites or []:
+        for part in str(entry or "").split(","):
+            item = part.strip()
+            if item and item not in seen:
+                seen.add(item)
+                normalized.append(item)
+    return normalized
+
+
+def verify_weekly_evidence_manifest(manifest_path: str) -> Tuple[bool, List[str]]:
+    """
+    Verifies a companion weekly_YYYY_KWww.manifest.json against its sibling .json and .md files.
+    Returns (ok, messages).
+    """
+    if not manifest_path or not os.path.isfile(manifest_path):
+        return False, [f"Manifest file not found: {manifest_path}"]
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as fh:
+            manifest = json.load(fh)
+    except Exception as exc:
+        return False, [f"Failed to parse manifest JSON ({manifest_path}): {exc}"]
+
+    if not isinstance(manifest, dict):
+        return False, ["Manifest payload must be a JSON object."]
+
+    errors: List[str] = []
+    if not str(manifest.get("commit_sha") or "").strip():
+        errors.append("Manifest missing non-empty commit_sha.")
+    if not str(manifest.get("timestamp_utc") or "").strip():
+        errors.append("Manifest missing non-empty timestamp_utc.")
+
+    files_map = manifest.get("files")
+    if not isinstance(files_map, dict) or not files_map:
+        errors.append("Manifest missing non-empty files hash map.")
+        return False, errors
+
+    manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+    for rel_name, expected_sha in sorted(files_map.items()):
+        target_file = os.path.join(manifest_dir, rel_name)
+        if not os.path.isfile(target_file):
+            errors.append(f"Referenced artifact missing: {rel_name}")
+            continue
+        actual_sha = _sha256_file(target_file)
+        if actual_sha != expected_sha:
+            errors.append(
+                f"SHA-256 mismatch for {rel_name}: expected {expected_sha}, got {actual_sha}"
+            )
+
+    if errors:
+        return False, errors
+    return True, [f"Verified {len(files_map)} artifact SHA-256 digest(s) in {os.path.basename(manifest_path)}."]
+
+
+_KOVER_OOM_RE = re.compile(r"OutOfMemoryError|Out of memory error", re.IGNORECASE)
+_KOVER_FATAL_RE = re.compile(
+    r"\(Coverage\s+(?:ERROR|WARN)\)|Exception|Error\b|Throwable|Unexpected error|failed|fatal",
+    re.IGNORECASE,
+)
+_KOVER_BENIGN_LOG_RE = re.compile(r"^\[[^\]]+\]\s*\(Coverage\s+(?:INFO|DEBUG)\):")
+
+
+def inspect_kover_error_log(kover_error_log_path: Optional[str]) -> Dict[str, Any]:
+    """
+    Inspects Kover's coverage-error.log for worker OutOfMemoryError or fatal coverage errors
+    (ATT-9890 / KW48 Claude E-02) so corrupted partial .ic coverage is never published as Measured.
+    """
+    if not kover_error_log_path or not os.path.isfile(kover_error_log_path):
+        return {
+            "present": False,
+            "has_error": False,
+            "is_oom": False,
+            "status": None,
+            "summary": None,
+            "matched_lines": [],
+            "path": kover_error_log_path,
+        }
+
+    try:
+        with open(kover_error_log_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except OSError as exc:
+        summary = f"Failed to read Kover error log ({kover_error_log_path}): {exc}"
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": False,
+            "status": "INVALID (coverage error)",
+            "summary": summary,
+            "matched_lines": [summary],
+            "path": kover_error_log_path,
+        }
+
+    if not lines:
+        return {
+            "present": True,
+            "has_error": False,
+            "is_oom": False,
+            "status": None,
+            "summary": None,
+            "matched_lines": [],
+            "path": kover_error_log_path,
+        }
+
+    full_text = "\n".join(lines)
+    if _KOVER_OOM_RE.search(full_text):
+        oom_lines = [ln for ln in lines if _KOVER_OOM_RE.search(ln) or "CoverageReport" in ln or "ClassData" in ln]
+        selected = (oom_lines or lines)[:3]
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": True,
+            "status": "INVALID (worker OOM)",
+            "summary": " | ".join(selected),
+            "matched_lines": selected,
+            "path": kover_error_log_path,
+        }
+
+    fatal_lines = [
+        ln for ln in lines
+        if _KOVER_FATAL_RE.search(ln) or not _KOVER_BENIGN_LOG_RE.match(ln)
+    ]
+    if fatal_lines:
+        selected = fatal_lines[:3]
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": False,
+            "status": "INVALID (coverage error)",
+            "summary": " | ".join(selected),
+            "matched_lines": selected,
+            "path": kover_error_log_path,
+        }
+
+    return {
+        "present": True,
+        "has_error": False,
+        "is_oom": False,
+        "status": None,
+        "summary": None,
+        "matched_lines": [],
+        "path": kover_error_log_path,
+    }
+
+
+def parse_kover_xml_report(
+    kover_xml_path: str,
+    kover_error_log_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Parses JaCoCo-compatible Kover XML report (reportDebug.xml) for global
+    and package-level line/branch coverage metrics (REQ-PRO-100.3).
+    Invalidates partial coverage if coverage-error.log indicates worker OOM or fatal errors (ATT-9890).
+    """
+    error_info = inspect_kover_error_log(kover_error_log_path)
+    if error_info["has_error"]:
+        return {
+            "measured": False,
+            "status": error_info["status"],
+            "reason": f"Kover coverage invalidated by {error_info['path']}: {error_info['summary']}",
+            "error_summary": error_info["summary"],
+            "error_log": error_info,
+            "global": {"line_percent": None, "branch_percent": None},
+            "critical_packages": {},
+        }
+
+    if not os.path.isfile(kover_xml_path):
+        return {
+            "measured": False,
+            "status": "Not Measured",
+            "reason": f"Kover XML report not found at {kover_xml_path} (e.g. only unit tests executed without koverXmlReport)",
+            "error_log": error_info,
+            "global": {"line_percent": None, "branch_percent": None},
+            "critical_packages": {},
+        }
+
+    try:
+        tree = ET.parse(kover_xml_path)
+        root = tree.getroot()
+
+        # 1. Global counters (direct children of <report>)
+        global_counters = {}
+        for c in root.findall("counter"):
+            c_type = c.attrib.get("type", "")
+            missed = int(c.attrib.get("missed", 0))
+            covered = int(c.attrib.get("covered", 0))
+            global_counters[c_type] = {"missed": missed, "covered": covered}
+
+        def calc_pct(c_dict: Dict[str, Any], c_type: str) -> Optional[float]:
+            if c_type in c_dict:
+                tot = c_dict[c_type]["covered"] + c_dict[c_type]["missed"]
+                if tot > 0:
+                    return round((c_dict[c_type]["covered"] / tot) * 100.0, 2)
+            return None
+
+        global_line_pct = calc_pct(global_counters, "LINE")
+        global_branch_pct = calc_pct(global_counters, "BRANCH")
+
+        # 2. Package-level counters
+        # Map package name (slashes or dots) to its counters
+        package_counters: Dict[str, Dict[str, Dict[str, int]]] = {}
+        for pkg in root.findall("package"):
+            pkg_name = pkg.attrib.get("name", "").replace("/", ".")
+            counters: Dict[str, Dict[str, int]] = {}
+            for c in pkg.findall("counter"):
+                c_type = c.attrib.get("type", "")
+                missed = int(c.attrib.get("missed", 0))
+                covered = int(c.attrib.get("covered", 0))
+                counters[c_type] = {"missed": missed, "covered": covered}
+            package_counters[pkg_name] = counters
+
+        # 3. Aggregate critical subsystems
+        critical_results: Dict[str, Any] = {}
+        for sub_id, sub_info in CRITICAL_SUBSYSTEMS.items():
+            tot_line_cov = 0
+            tot_line_mis = 0
+            tot_branch_cov = 0
+            tot_branch_mis = 0
+            matched_any = False
+
+            for pkg_pattern in sub_info["packages"]:
+                for pkg_name, counters in package_counters.items():
+                    if pkg_name == pkg_pattern or pkg_name.startswith(pkg_pattern + "."):
+                        matched_any = True
+                        if "LINE" in counters:
+                            tot_line_cov += counters["LINE"]["covered"]
+                            tot_line_mis += counters["LINE"]["missed"]
+                        if "BRANCH" in counters:
+                            tot_branch_cov += counters["BRANCH"]["covered"]
+                            tot_branch_mis += counters["BRANCH"]["missed"]
+
+            sub_line_tot = tot_line_cov + tot_line_mis
+            sub_branch_tot = tot_branch_cov + tot_branch_mis
+            line_pct = (
+                round((tot_line_cov / sub_line_tot) * 100.0, 2)
+                if sub_line_tot > 0
+                else None
+            )
+            branch_pct = (
+                round((tot_branch_cov / sub_branch_tot) * 100.0, 2)
+                if sub_branch_tot > 0
+                else None
+            )
+
+            line_status = (
+                "PASS"
+                if line_pct is not None and line_pct >= sub_info["line_floor"]
+                else ("FAIL" if line_pct is not None else "N/A")
+            )
+            branch_status = (
+                "PASS"
+                if branch_pct is not None and branch_pct >= sub_info["branch_floor"]
+                else ("FAIL" if branch_pct is not None else "N/A")
+            )
+
+            critical_results[sub_id] = {
+                "name": sub_info["name"],
+                "packages": sub_info["packages"],
+                "line_percent": line_pct,
+                "line_floor": sub_info["line_floor"],
+                "line_status": line_status,
+                "branch_percent": branch_pct,
+                "branch_floor": sub_info["branch_floor"],
+                "branch_status": branch_status,
+                "matched": matched_any,
+            }
+
+        return {
+            "measured": True,
+            "status": "Measured",
+            "error_log": error_info,
+            "global": {
+                "line_percent": global_line_pct,
+                "branch_percent": global_branch_pct,
+            },
+            "critical_packages": critical_results,
+        }
+
+    except Exception as e:
+        return {
+            "measured": False,
+            "status": "Not Measured",
+            "reason": f"Failed to parse Kover XML report ({kover_xml_path}): {e}",
+            "error_log": error_info,
+            "global": {"line_percent": None, "branch_percent": None},
+            "critical_packages": {},
+        }
+
+
+def _strip_md_cell(text: str) -> str:
+    """Strips Markdown backticks and bold/italic markers from a table cell."""
+    return text.strip().strip("*").strip("`").strip()
+
+
+def _parse_manual_protocol_ledger(manual_protocol_path: Optional[str]) -> Tuple[bool, List[Dict[str, Any]]]:
+    """
+    Parses attested Group B manual protocol rows from nfr_manual_protocol_template.md.
+    Never fabricates PASS/Verified status: reports MISSING PROTOCOL if file absent,
+    or the actual table verdict (e.g. PENDING MANUAL, PASS, FAIL) per REQ-NFR row.
+    """
+    manual_exists = bool(manual_protocol_path and os.path.isfile(manual_protocol_path))
+    parsed_rows: Dict[str, Dict[str, str]] = {}
+
+    if manual_exists and manual_protocol_path:
+        try:
+            with open(manual_protocol_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    stripped = line.strip()
+                    if not stripped.startswith("|"):
+                        continue
+                    cells = [c.strip() for c in stripped.strip("|").split("|")]
+                    if len(cells) < 8:
+                        continue
+                    req_match = re.search(r"REQ-NFR-\d{3}", cells[0])
+                    if not req_match:
+                        continue
+                    req_id = req_match.group(0)
+                    parsed_rows[req_id] = {
+                        "device_build": _strip_md_cell(cells[3]),
+                        "date": _strip_md_cell(cells[4]),
+                        "operator": _strip_md_cell(cells[5]),
+                        "measured_value": _strip_md_cell(cells[6]),
+                        "status": _strip_md_cell(cells[7]) or "PENDING MANUAL",
+                    }
+        except OSError:
+            manual_exists = False
+
+    entries: List[Dict[str, Any]] = []
+    for item in GROUP_B_MANUAL_NFRS:
+        row = parsed_rows.get(item["req_id"])
+        if not manual_exists:
+            status = "MISSING PROTOCOL"
+            device_build = "<MISSING>"
+            date = "<MISSING>"
+            operator = "<MISSING>"
+            measured_val = "<NOT MEASURED>"
+        elif row is None:
+            status = "PENDING MANUAL"
+            device_build = "<TBD>"
+            date = "<TBD>"
+            operator = "<TBD>"
+            measured_val = "<NOT MEASURED>"
+        else:
+            status = row["status"]
+            device_build = row["device_build"]
+            date = row["date"]
+            operator = row["operator"]
+            measured_val = row["measured_value"]
+
+        entries.append(
+            {
+                **item,
+                "verification_method": "On-Device Manual",
+                "device_build": device_build,
+                "date": date,
+                "operator": operator,
+                "measured_value": measured_val,
+                "status": status,
+                "note": "MANUAL PROTOCOL — NOT EXECUTED IN JVM"
+                if status in ("PENDING MANUAL", "MISSING PROTOCOL")
+                else f"ATTESTED ON-DEVICE ({device_build}, {date})",
+            }
+        )
+    return manual_exists, entries
+
+
+def classify_nfr_measurement_sanity(entry: Dict[str, Any]) -> Tuple[bool, str]:
+    """
+    Discriminating sanity guard for Group A NFR measurements (ATT-10518 / C50-11).
+    Flags tautological measurements that equal their budget threshold by construction
+    or report an exact 0.0 value without discriminating separation.
+    """
+    val = entry.get("measured_value")
+    budget_str = str(entry.get("budget") or "").strip()
+    unit_str = str(entry.get("unit") or "").strip().lower()
+    verification_mode = str(entry.get("verification_mode") or "").strip()
+    explicit_disc = entry.get("discriminating")
+    explicit_status = str(entry.get("sanity_status") or "").strip()
+
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        fval = float(val)
+        if abs(fval) < 1e-12:
+            return False, explicit_status or "NOT DISCRIMINATING (exact 0.0)"
+        m_budget = re.match(r"^(?:<=|>=|<|>|==|=)\s*([0-9]+(?:\.[0-9]+)?)", budget_str)
+        if m_budget:
+            bval = float(m_budget.group(1))
+            if abs(fval - bval) < 1e-9 and (
+                verification_mode == "design_constant_and_virtual_clock" or unit_str != "emissions"
+            ):
+                return False, explicit_status or "NOT DISCRIMINATING (equals budget)"
+
+    if explicit_disc is False:
+        return False, explicit_status or "NOT DISCRIMINATING"
+
+    return True, explicit_status or "DISCRIMINATING"
+
+
+def parse_nfr_measurements(
+    nfr_json_path: str,
+    manual_protocol_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Parses measured JVM/Robolectric NFR benchmark results (nfr_measurements.json and/or
+    atomic per-NFR REQ-NFR-*.json files) and parses Group B On-Device Manual protocol
+    status from nfr_manual_protocol_template.md (REQ-PRO-113.3 / ATT-8158).
+    """
+    manual_exists, manual_entries = _parse_manual_protocol_ledger(manual_protocol_path)
+
+    nfr_dir = os.path.dirname(nfr_json_path)
+    per_nfr_files = (
+        sorted(
+            os.path.join(nfr_dir, fn)
+            for fn in os.listdir(nfr_dir)
+            if fn.startswith("REQ-NFR-") and fn.endswith(".json") and os.path.isfile(os.path.join(nfr_dir, fn))
+        )
+        if nfr_dir and os.path.isdir(nfr_dir)
+        else []
+    )
+
+    if not os.path.isfile(nfr_json_path) and not per_nfr_files:
+        return {
+            "measured": False,
+            "reason": f"NFR measurement report not found at {nfr_json_path}",
+            "measured_count": 0,
+            "passed_count": 0,
+            "failed_count": 0,
+            "measurements": [],
+            "manual_protocol_present": manual_exists,
+            "manual_protocols": manual_entries,
+        }
+
+    try:
+        items_by_req: Dict[str, Dict[str, Any]] = {}
+        suite_name = "MeasuredNfrBenchmarkTest"
+
+        if os.path.isfile(nfr_json_path):
+            with open(nfr_json_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            suite_name = raw.get("suite", suite_name)
+            items = raw.get("measurements", [])
+            if not isinstance(items, list):
+                raise ValueError("'measurements' field must be a list")
+            for entry in items:
+                if isinstance(entry, dict) and entry.get("req_id"):
+                    items_by_req[str(entry["req_id"])] = entry
+
+        for per_path in per_nfr_files:
+            with open(per_path, "r", encoding="utf-8") as pf:
+                per_entry = json.load(pf)
+            if isinstance(per_entry, dict) and per_entry.get("req_id"):
+                items_by_req[str(per_entry["req_id"])] = per_entry
+
+        cleaned: List[Dict[str, Any]] = []
+        passed_count = 0
+        failed_count = 0
+        non_discriminating_reqs: List[str] = []
+        for req_key in sorted(items_by_req.keys()):
+            entry = items_by_req[req_key]
+            passed = bool(entry.get("passed", False))
+            if passed:
+                passed_count += 1
+            else:
+                failed_count += 1
+            is_discriminating, sanity_status = classify_nfr_measurement_sanity(entry)
+            if not is_discriminating:
+                non_discriminating_reqs.append(str(entry.get("req_id", req_key)))
+            item_dict = {
+                "req_id": entry.get("req_id", ""),
+                "tst_id": entry.get("tst_id", ""),
+                "name": entry.get("name", ""),
+                "metric": entry.get("metric", ""),
+                "measured_value": entry.get("measured_value"),
+                "unit": entry.get("unit", ""),
+                "budget": entry.get("budget", ""),
+                "passed": passed,
+                "discriminating": is_discriminating,
+                "sanity_status": sanity_status,
+                "warmup_iterations": entry.get("warmup_iterations", 0),
+                "measured_iterations": entry.get("measured_iterations", 0),
+                "details": entry.get("details", ""),
+            }
+            if entry.get("verification_mode"):
+                item_dict["verification_mode"] = entry.get("verification_mode")
+            if entry.get("baseline_allocated_mb") is not None:
+                item_dict["baseline_allocated_mb"] = entry.get("baseline_allocated_mb")
+            cleaned.append(item_dict)
+
+        return {
+            "measured": len(cleaned) > 0,
+            "suite": suite_name,
+            "measured_count": len(cleaned),
+            "passed_count": passed_count,
+            "failed_count": failed_count,
+            "non_discriminating_count": len(non_discriminating_reqs),
+            "non_discriminating_reqs": non_discriminating_reqs,
+            "measurements": cleaned,
+            "manual_protocol_present": manual_exists,
+            "manual_protocols": manual_entries,
+        }
+    except Exception as e:
+        return {
+            "measured": False,
+            "reason": f"Failed to parse NFR measurement report ({nfr_json_path}): {e}",
+            "measured_count": 0,
+            "passed_count": 0,
+            "failed_count": 0,
+            "measurements": [],
+            "manual_protocol_present": manual_exists,
+            "manual_protocols": manual_entries,
+        }
+
+
+def render_markdown_evidence(
+    target_id: str,
+    target_type: str,
+    commit_sha: str,
+    timestamp: str,
+    test_summary: Dict[str, Any],
+    tst_results: Dict[str, Any],
+    coverage_summary: Dict[str, Any],
+    nfr_summary: Optional[Dict[str, Any]] = None,
+    rebaseline_summary: Optional[Dict[str, Any]] = None,
+    python_summary: Optional[Dict[str, Any]] = None,
+    commit_metadata: Optional[Dict[str, Any]] = None,
+    non_baseline_dirty_tree: bool = False,
+    rerun_provenance: Optional[Dict[str, Any]] = None,
+    integrated_commit: Optional[str] = None,
+    drift_since_baseline: Optional[Dict[str, Any]] = None,
+    single_full_green_run: bool = False,
+) -> str:
+    """Renders structured Markdown test evidence deliverable (REQ-PRO-100.1)."""
+    failures = test_summary.get("failures", 0)
+    errors = test_summary.get("errors", 0)
+    total = test_summary.get("total", 0)
+    passed = test_summary.get("passed", 0)
+    skipped = test_summary.get("skipped", 0)
+    time_sec = test_summary.get("time", 0.0)
+
+    overall_result = derive_overall_test_result(
+        test_summary,
+        rerun_provenance=rerun_provenance,
+        single_full_green_run=single_full_green_run,
+    )
+
+    md = [
+        f"# Test & Coverage Evidence: {target_id}",
+        "",
+        f"- **Target**: `{target_id}` (Type: `{target_type}`)",
+        f"- **Git Commit**: `{commit_sha}`",
+    ]
+    if integrated_commit:
+        md.append(f"- **Integrated Commit**: `{integrated_commit}`")
+    if commit_metadata:
+        branch_label = commit_metadata.get("branch") or "N/A"
+        reachable = commit_metadata.get("reachable_branches") or []
+        reach_str = ", ".join(f"`{b}`" for b in reachable) if reachable else "None (unreachable/detached)"
+        if commit_metadata.get("in_git_worktree"):
+            md.append(
+                f"- **Branch / Reachability**: `{branch_label}` | Reachable on: {reach_str} | "
+                f"Clean Tree: `{commit_metadata.get('clean_tree')}`"
+            )
+    if non_baseline_dirty_tree:
+        md.append(
+            "- **Baseline Status**: **NON-BASELINE (DIRTY WORKING TREE OVERRIDE via `--allow-dirty-non-baseline`)**"
+        )
+    first_run_note = ""
+    if rerun_provenance and int(rerun_provenance.get("first_run_failures") or 0) > 0:
+        if single_full_green_run:
+            first_run_note = (
+                f"; prior run had {int(rerun_provenance['first_run_failures'])} failure(s), "
+                "superseded by single full green run on integrated SHA"
+            )
+        else:
+            first_run_note = f"; first-run had {int(rerun_provenance['first_run_failures'])} failure(s) before targeted re-run"
+    md.extend([
+        f"- **Timestamp**: `{timestamp}`",
+        f"- **Overall Test Result**: **{overall_result}** ({failures} failure(s), {errors} error(s){first_run_note})",
+    ])
+    if drift_since_baseline is not None:
+        md.append(format_drift_since_baseline_line(drift_since_baseline))
+    md.extend([
+        "",
+        "---",
+        "",
+        "## 1. Unit Test Metrics",
+        f"- **Total Tests Executed**: {total:,}",
+        f"- **Passed**: {passed:,}",
+        f"- **Failures**: {failures:,}",
+        f"- **Errors**: {errors:,}",
+        f"- **Skipped**: {skipped:,}",
+        f"- **Execution Duration**: {time_sec:.2f}s",
+    ])
+    if rerun_provenance:
+        fr_fail = int(rerun_provenance.get("first_run_failures") or 0)
+        suites = rerun_provenance.get("targeted_rerun_suites") or []
+        suites_str = ", ".join(f"`{s}`" for s in suites) if suites else "None"
+        md.append(f"- **First-Run Failures (Pre-Rerun)**: {fr_fail:,}")
+        md.append(f"- **Targeted Re-Run Suites**: {suites_str}")
+        if rerun_provenance.get("rerun_note"):
+            md.append(f"- **Re-Run Provenance Note**: {rerun_provenance['rerun_note']}")
+    if python_summary and int(python_summary.get("total", 0) or 0) > 0:
+        md.append(
+            f"- **Python Tooling Tests Included**: {int(python_summary.get('passed', 0)):,}/"
+            f"{int(python_summary.get('total', 0)):,} passed "
+            f"({int(python_summary.get('failures', 0))} fail, {int(python_summary.get('errors', 0))} err, "
+            f"{int(python_summary.get('skipped', 0))} skipped)"
+        )
+    md.extend([
+        "",
+        "---",
+        "",
+        "## 2. Code Coverage Metrics (Kover)",
+    ])
+
+    if coverage_summary.get("measured", False):
+        glob = coverage_summary.get("global", {})
+        line_p = glob.get("line_percent")
+        branch_p = glob.get("branch_percent")
+        status_label = coverage_summary.get("status", "Measured")
+        md.append(f"- **Status**: {status_label}")
+        md.append(f"- **Global Line Coverage**: `{line_p}%`" if line_p is not None else "- **Global Line Coverage**: `N/A`")
+        md.append(f"- **Global Branch Coverage**: `{branch_p}%`" if branch_p is not None else "- **Global Branch Coverage**: `N/A`")
+        md.append("")
+        md.append("### Critical Subsystem Coverage")
+        md.append("| Subsystem | Line Coverage | Floor | Line Verdict | Branch Coverage | Floor | Branch Verdict |")
+        md.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |")
+        for sub_id, sub in coverage_summary.get("critical_packages", {}).items():
+            l_val = f"{sub['line_percent']}%" if sub['line_percent'] is not None else "N/A"
+            b_val = f"{sub['branch_percent']}%" if sub['branch_percent'] is not None else "N/A"
+            md.append(
+                f"| **{sub['name']}** | {l_val} | {sub['line_floor']}% | {sub['line_status']} | "
+                f"{b_val} | {sub['branch_floor']}% | {sub['branch_status']} |"
+            )
+    else:
+        status_label = coverage_summary.get("status", "Not Measured")
+        md.append(f"- **Status**: {status_label} ({coverage_summary.get('reason', 'N/A')})")
+        if coverage_summary.get("error_summary"):
+            md.append(f"- **Kover Error Summary**: `{coverage_summary['error_summary']}`")
+
+    md.extend([
+        "",
+        "---",
+        "",
+        "## 3. Evaluated TST Specifications (Method-Level Correlation)",
+        f"- **Correlation Mode**: `method_level` (ATT-9515 / Finding C-01; zero comment-only or class-level inflation)",
+        f"- **Total Correlated TSTs**: {len(tst_results):,}",
+    ])
+    if rebaseline_summary:
+        md.append(
+            f"- **Method-Level `[Verified]` Re-Baseline**: "
+            f"{rebaseline_summary.get('method_level_linked_count', 0)}/{rebaseline_summary.get('total_verified_tsts', 0)} "
+            f"({rebaseline_summary.get('method_level_linked_pct', 0.0):.1f}%) method-level linked "
+            f"({rebaseline_summary.get('method_level_passing_count', 0)} passing, "
+            f"{rebaseline_summary.get('doc_lint_only_excluded_count', 0)} doc-lint-only excluded, "
+            f"{rebaseline_summary.get('legacy_comment_only_count', 0)} legacy comment-only pending `@Tst` migration)"
+        )
+    md.extend([
+        "",
+        "| TST ID | Status | Passing Cases | Failing Cases | Skipped Cases |",
+        "| :--- | :---: | :---: | :---: | :---: |",
+    ])
+
+    sorted_tsts = sorted(tst_results.items())
+    for tid, tdata in sorted_tsts[:50]:  # Show top 50 in MD, full list in JSON
+        p_count = len(tdata.get("passing_cases", []))
+        f_count = len(tdata.get("failing_cases", []))
+        s_count = len(tdata.get("skipped_cases", []))
+        md.append(f"| `{tid}` | **{tdata.get('status', 'UNKNOWN')}** | {p_count} | {f_count} | {s_count} |")
+
+    if len(sorted_tsts) > 50:
+        md.append(f"\n*(Remaining {len(sorted_tsts) - 50} TST specifications recorded in companion JSON)*")
+
+    if nfr_summary is not None:
+        md.extend([
+            "",
+            "---",
+            "",
+            "## 4. Non-Functional Requirements (NFR) Verification Summary",
+        ])
+        if nfr_summary.get("measured", False):
+            non_disc_count = int(nfr_summary.get("non_discriminating_count") or 0)
+            non_disc_note = (
+                f"; {non_disc_count} non-discriminating/tautological flagged"
+                if non_disc_count > 0
+                else "; 0 tautological"
+            )
+            md.append(
+                f"- **Group A (JVM/Robolectric Measured)**: {nfr_summary.get('passed_count', 0)}/"
+                f"{nfr_summary.get('measured_count', 0)} passed "
+                f"({nfr_summary.get('failed_count', 0)} failed{non_disc_note})"
+            )
+            md.append("")
+            md.append("| REQ ID | TST ID | Metric | Measured Value | Budget | Verdict |")
+            md.append("| :--- | :--- | :--- | :---: | :---: | :---: |")
+            for item in nfr_summary.get("measurements", []):
+                verdict = "PASS" if item.get("passed") else "FAIL"
+                if not item.get("discriminating", True):
+                    verdict_cell = f"**{verdict}** *(NOT DISCRIMINATING)*"
+                else:
+                    verdict_cell = f"**{verdict}**"
+                val = item.get("measured_value")
+                unit = item.get("unit", "")
+                val_str = f"`{val:.4f} {unit}`" if isinstance(val, (int, float)) else f"`{val} {unit}`"
+                md.append(
+                    f"| `{item.get('req_id')}` | `{item.get('tst_id')}` | `{item.get('metric')}` | "
+                    f"{val_str} | `{item.get('budget')}` | {verdict_cell} |"
+                )
+        else:
+            md.append(
+                f"- **Group A (JVM/Robolectric Measured)**: Not Measured ({nfr_summary.get('reason', 'N/A')})"
+            )
+
+        manual_items = nfr_summary.get("manual_protocols", [])
+        if manual_items:
+            md.extend([
+                "",
+                "### Group B — On-Device Manual Protocols (`[MANUAL PROTOCOL — NOT EXECUTED IN JVM]`)",
+                "| REQ ID | TST ID | Budget | Method | Device / Build | Measured | Verdict |",
+                "| :--- | :--- | :---: | :--- | :--- | :---: | :---: |",
+            ])
+            for m in manual_items:
+                md.append(
+                    f"| `{m.get('req_id')}` | `{m.get('tst_id')}` | `{m.get('budget')}` | "
+                    f"{m.get('verification_method')} | `{m.get('device_build', '<TBD>')}` | "
+                    f"`{m.get('measured_value', '<NOT MEASURED>')}` | **{m.get('status')}** |"
+                )
+
+    md.append("")
+    return "\n".join(md)
+
+
+def should_skip_kover(
+    target_id: str,
+    target_type: str = "sprint",
+    kover_xml_path: Optional[str] = None,
+    skip_kover: bool = False,
+) -> bool:
+    """Skip Kover for regular Schicht sprints; Kover runs in weekly Code Review / ASPICE Audit and releases."""
+    if skip_kover:
+        return True
+    if kover_xml_path:
+        return False
+    if target_type == "sprint" and target_id:
+        lowered = target_id.lower()
+        if any(tag in lowered for tag in ("01_früh", "01_frueh", "02_spät", "02_spaet", "03_nacht")):
+            return True
+    return False
+
+
+def snapshot_junit_results(source_dir: str, snapshot_dir: str) -> int:
+    """Copies all JUnit TEST-*.xml files from source_dir into snapshot_dir before targeted re-runs (ATT-9497)."""
+    if not source_dir or not os.path.isdir(source_dir):
+        raise ValueError(f"JUnit source directory does not exist: {source_dir}")
+    os.makedirs(snapshot_dir, exist_ok=True)
+    copied = 0
+    for dirpath, _, filenames in os.walk(source_dir):
+        for fname in filenames:
+            if fname.startswith("TEST-") and fname.endswith(".xml"):
+                src = os.path.join(dirpath, fname)
+                rel = os.path.relpath(src, source_dir)
+                dst = os.path.join(snapshot_dir, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+                copied += 1
+    return copied
+
+
+def merge_junit_xml_directories(source_dirs: List[str], staging_dir: str) -> int:
+    """
+    Merges JUnit TEST-*.xml files across multiple directories in chronological order into staging_dir (ATT-9497).
+    Later directories (e.g. targeted re-runs) update only matching suite filenames while preserving all other
+    suites from earlier full Tier-2 snapshots.
+    """
+    os.makedirs(staging_dir, exist_ok=True)
+    merged_by_name: Dict[str, str] = {}
+    for sdir in source_dirs:
+        if not sdir or not os.path.isdir(sdir):
+            continue
+        for dirpath, _, filenames in os.walk(sdir):
+            for fname in sorted(filenames):
+                if fname.startswith("TEST-") and fname.endswith(".xml"):
+                    merged_by_name[fname] = os.path.join(dirpath, fname)
+    for fname, src_path in sorted(merged_by_name.items()):
+        shutil.copy2(src_path, os.path.join(staging_dir, fname))
+    return len(merged_by_name)
+
+
+def _has_junit_xmls(directory: str) -> bool:
+    if not directory or not os.path.isdir(directory):
+        return False
+    for _, _, filenames in os.walk(directory):
+        if any(fn.startswith("TEST-") and fn.endswith(".xml") for fn in filenames):
+            return True
+    return False
+
+
+def resolve_batch_archive_dir(repo_root: str, target_id: str, commit_sha: str) -> str:
+    """
+    Returns a gitignored per-(target_id, commit) batch staging directory under .gradle/test-evidence-batches/
+    so sequential Tier-2 batches preserve Batch 1 XMLs across Gradle cleanups and test overwrites (ATT-9900).
+    """
+    file_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", (target_id or "default").replace("/", "_"))
+    commit_key = re.sub(r"[^A-Za-z0-9_.-]", "_", (commit_sha or "HEAD").strip()[:16]) or "HEAD"
+    return os.path.join(repo_root, ".gradle", "test-evidence-batches", file_stem, commit_key)
+
+
+def clear_batch_archive(repo_root: str, target_id: str, commit_sha: str) -> None:
+    archive_dir = resolve_batch_archive_dir(repo_root, target_id, commit_sha)
+    if os.path.isdir(archive_dir):
+        shutil.rmtree(archive_dir, ignore_errors=True)
+
+
+def _sync_staging_to_archive(staging_dir: str, archive_dir: str) -> int:
+    """Atomically replaces archive_dir XML contents with the merged TEST-*.xml files in staging_dir."""
+    if not staging_dir or not os.path.isdir(staging_dir):
+        return 0
+    parent_dir = os.path.dirname(archive_dir)
+    os.makedirs(parent_dir, exist_ok=True)
+    tmp_dst = tempfile.mkdtemp(prefix="att_batch_sync_", dir=parent_dir)
+    count = 0
+    try:
+        for fn in sorted(os.listdir(staging_dir)):
+            if fn.startswith("TEST-") and fn.endswith(".xml"):
+                src = os.path.join(staging_dir, fn)
+                if os.path.isfile(src):
+                    shutil.copy2(src, os.path.join(tmp_dst, fn))
+                    count += 1
+        if os.path.isdir(archive_dir):
+            shutil.rmtree(archive_dir, ignore_errors=True)
+        os.replace(tmp_dst, archive_dir)
+    except Exception:
+        shutil.rmtree(tmp_dst, ignore_errors=True)
+        raise
+    return count
+
+
+def archive_batch_results(
+    target_id: str,
+    repo_root: Optional[str] = None,
+    results_dir: Optional[str] = None,
+    commit_sha: Optional[str] = None,
+    merge_results_dirs: Optional[List[str]] = None,
+    fresh_batches: bool = False,
+) -> Tuple[str, int]:
+    """
+    Preserves current batch JUnit TEST-*.xml files into the per-(target_id, commit) batch archive
+    before subsequent Gradle batch runs wipe app/build/test-results/ (ATT-9900).
+    """
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    commit = commit_sha or get_git_commit(root)
+    if fresh_batches:
+        clear_batch_archive(root, target_id, commit)
+    archive_dir = resolve_batch_archive_dir(root, target_id, commit)
+
+    ordered_dirs: List[str] = []
+    if _has_junit_xmls(archive_dir):
+        ordered_dirs.append(archive_dir)
+    if merge_results_dirs:
+        for d in merge_results_dirs:
+            if d and os.path.isdir(d) and d not in ordered_dirs:
+                ordered_dirs.append(d)
+    src_dir = results_dir or os.path.join(root, "app", "build", "test-results")
+    if not src_dir or not os.path.isdir(src_dir):
+        raise ValueError(f"JUnit source directory does not exist: {src_dir}")
+    if src_dir not in ordered_dirs:
+        ordered_dirs.append(src_dir)
+
+    tmp_stage = tempfile.mkdtemp(prefix="att_batch_archive_")
+    try:
+        merged_count = merge_junit_xml_directories(ordered_dirs, tmp_stage)
+        if merged_count == 0:
+            raise ValueError(f"No JUnit TEST-*.xml files found in {src_dir} to archive.")
+        synced = _sync_staging_to_archive(tmp_stage, archive_dir)
+    finally:
+        shutil.rmtree(tmp_stage, ignore_errors=True)
+    return archive_dir, synced
+
+
+def generate_test_evidence(
+    target_id: str,
+    target_type: str = "sprint",
+    repo_root: Optional[str] = None,
+    results_dir: Optional[str] = None,
+    archive_path: Optional[str] = None,
+    kover_xml_path: Optional[str] = None,
+    kover_error_log_path: Optional[str] = None,
+    out_dir: Optional[str] = None,
+    commit_sha: Optional[str] = None,
+    timestamp: Optional[str] = None,
+    skip_kover: bool = False,
+    nfr_json_path: Optional[str] = None,
+    merge_results_dirs: Optional[List[str]] = None,
+    min_tests: Optional[int] = None,
+    allow_failure: bool = False,
+    preserve_batches: bool = True,
+    fresh_batches: bool = False,
+    python_results_json_path: Optional[str] = None,
+    python_results_json_paths: Optional[List[str]] = None,
+    run_python_tests: Optional[bool] = None,
+    allow_dirty_non_baseline: bool = False,
+    first_run_failures: Optional[int] = None,
+    targeted_rerun_suites: Optional[List[str]] = None,
+    rerun_note: Optional[str] = None,
+    integrated_commit: Optional[str] = None,
+    baseline_commit: Optional[str] = None,
+    single_full_green_run: bool = False,
+) -> Tuple[str, str, Dict[str, Any]]:
+    """
+    Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900 / ATT-10124 / ATT-10512).
+    Produces:
+      docs/engineering/test_evidence/<target_id>.md
+      docs/engineering/test_evidence/<target_id>.json
+      docs/engineering/test_evidence/<target_id>.manifest.json (for weekly_* baselines)
+    Returns (md_path, json_path, payload_dict).
+    Raises ValueError if weekly_* runs on a dirty git tree without allow_dirty_non_baseline,
+    if total tests < min_tests, or if failures/errors > 0 without allow_failure=True.
+    """
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    is_weekly_target = str(target_id or "").startswith("weekly_")
+
+    if first_run_failures is not None and int(first_run_failures) < 0:
+        raise ValueError(f"--first-run-failures must be >= 0 (got {first_run_failures}).")
+
+    is_clean_tree, dirty_entries = check_git_clean_tree(root)
+    if is_weekly_target:
+        if is_clean_tree is None and commit_sha is None and not allow_dirty_non_baseline:
+            raise ValueError(
+                f"Refusing to generate weekly baseline '{target_id}' outside a git repository without "
+                "explicit --commit or --allow-dirty-non-baseline (C49-03 / ATT-10124)."
+            )
+        if is_clean_tree is False and not allow_dirty_non_baseline:
+            preview = "; ".join(dirty_entries[:5])
+            extra = f" (+{len(dirty_entries) - 5} more)" if len(dirty_entries) > 5 else ""
+            raise ValueError(
+                f"Refusing to generate weekly baseline '{target_id}' on a dirty working tree "
+                f"({len(dirty_entries)} uncommitted/untracked path(s): {preview}{extra}). "
+                "Commit/integrate all changes first so git rev-parse HEAD binds the final state, "
+                "or pass --allow-dirty-non-baseline for non-baseline runs (C49-03 / ATT-10124)."
+            )
+
+    head_commit = get_git_commit(root) if is_clean_tree is not None else None
+    if is_weekly_target and is_clean_tree is not None and commit_sha and head_commit and commit_sha != head_commit and not allow_dirty_non_baseline:
+        raise ValueError(
+            f"Refusing to bind stale/mismatched commit '{commit_sha}' for weekly baseline '{target_id}' "
+            f"(current HEAD is '{head_commit}'). Run without --commit or commit cleanly first (C49-03)."
+        )
+
+    commit = commit_sha or head_commit or get_git_commit(root)
+    commit_metadata = get_git_commit_metadata(root, commit_sha=commit)
+    commit_metadata["clean_tree"] = is_clean_tree
+    commit_metadata["dirty_paths_count"] = len(dirty_entries)
+    non_baseline_dirty = bool(allow_dirty_non_baseline and is_clean_tree is False)
+    commit_metadata["non_baseline_dirty_tree"] = non_baseline_dirty
+
+    cur_br = str(commit_metadata.get("branch") or "")
+    reach = commit_metadata.get("reachable_branches") or []
+    on_integrated_ref = bool(
+        commit_metadata.get("in_git_worktree")
+        and not cur_br.startswith(("feature/", "feat/"))
+        and (
+            cur_br == "develop"
+            or cur_br.startswith("sprint/")
+            or (cur_br == "HEAD (detached)" and any(b == "develop" or b.startswith("sprint/") for b in reach))
+        )
+    )
+    resolved_integrated_commit = str(integrated_commit).strip() if integrated_commit else None
+    if not resolved_integrated_commit and on_integrated_ref and commit == head_commit:
+        resolved_integrated_commit = commit
+    if resolved_integrated_commit:
+        commit_metadata["integrated_commit"] = resolved_integrated_commit
+
+    normalized_rerun_suites = _normalize_targeted_rerun_suites(targeted_rerun_suites)
+    if single_full_green_run:
+        if is_clean_tree is not True:
+            raise ValueError(
+                "--single-full-green-run requires a strictly clean git working tree (got clean_tree="
+                f"{is_clean_tree!r})."
+            )
+        if not resolved_integrated_commit or not on_integrated_ref or resolved_integrated_commit != commit:
+            raise ValueError(
+                "--single-full-green-run requires an integrated sprint/* or develop SHA matching HEAD "
+                "(refusing feature/* or unintegrated SHAs)."
+            )
+        if normalized_rerun_suites:
+            raise ValueError(
+                "--single-full-green-run cannot be combined with --targeted-rerun-suites."
+            )
+    rerun_provenance: Optional[Dict[str, Any]] = None
+    if first_run_failures is not None or normalized_rerun_suites or (rerun_note and str(rerun_note).strip()) or single_full_green_run:
+        fr_count = int(first_run_failures) if first_run_failures is not None else 0
+        rerun_provenance = {
+            "had_first_run_failures": fr_count > 0,
+            "first_run_failures": fr_count,
+            "targeted_rerun_suites": normalized_rerun_suites,
+            "rerun_note": str(rerun_note).strip() if rerun_note and str(rerun_note).strip() else None,
+            "single_full_green_run": bool(single_full_green_run),
+        }
+
+    ts = timestamp or datetime.datetime.now(datetime.timezone.utc).isoformat()
+    output_directory = out_dir or os.path.join(root, "docs", "engineering", "test_evidence")
+    os.makedirs(output_directory, exist_ok=True)
+
+    # 1. Parse JUnit XML Results (merging prior preserved batches + explicit merge dirs + current results)
+    parsed_junit: Dict[str, Any] = {"summary": {}, "by_tst": {}}
+    temp_merge_dir: Optional[str] = None
+    effective_results_dir = results_dir
+    batch_archive_dir: Optional[str] = None
+    if preserve_batches and archive_path is None:
+        if fresh_batches:
+            clear_batch_archive(root, target_id, commit)
+        batch_archive_dir = resolve_batch_archive_dir(root, target_id, commit)
+
+    try:
+        ordered_dirs: List[str] = []
+        prior_archived = bool(batch_archive_dir and _has_junit_xmls(batch_archive_dir))
+        if prior_archived and batch_archive_dir:
+            ordered_dirs.append(batch_archive_dir)
+        if merge_results_dirs:
+            for d in merge_results_dirs:
+                if d and d not in ordered_dirs:
+                    ordered_dirs.append(d)
+
+        if ordered_dirs or batch_archive_dir:
+            default_dir = results_dir or os.path.join(root, "app", "build", "test-results")
+            if default_dir and os.path.isdir(default_dir) and default_dir not in ordered_dirs:
+                ordered_dirs.append(default_dir)
+            if ordered_dirs:
+                temp_merge_dir = tempfile.mkdtemp(prefix="att_junit_merge_")
+                merged_suites = merge_junit_xml_directories(ordered_dirs, temp_merge_dir)
+                if prior_archived:
+                    print(
+                        f"Merged multi-batch JUnit XMLs with prior batch archive ({merged_suites} suite(s) total)."
+                    )
+                effective_results_dir = temp_merge_dir
+
+        if parse_junit_xml_results:
+            parsed_junit = parse_junit_xml_results(
+                results_dir=effective_results_dir,
+                archive_path=archive_path,
+                repo_root=root,
+            )
+
+        # 1b. Ingest structured Python unittest results (ATT-10106 / Q49-04)
+        explicit_py_paths: List[str] = []
+        if python_results_json_path:
+            explicit_py_paths.append(python_results_json_path)
+        if python_results_json_paths:
+            for jp in python_results_json_paths:
+                if jp and jp not in explicit_py_paths:
+                    explicit_py_paths.append(jp)
+        discovered_py_paths: List[str] = []
+        if not explicit_py_paths:
+            for rel_p in DEFAULT_PYTHON_SUMMARY_REL_PATHS:
+                cand_p = os.path.join(root, rel_p)
+                if os.path.isfile(cand_p):
+                    discovered_py_paths.append(cand_p)
+            if results_dir and os.path.isdir(results_dir):
+                res_py = os.path.join(results_dir, "python_junit_summary.json")
+                if os.path.isfile(res_py) and res_py not in discovered_py_paths:
+                    discovered_py_paths.append(res_py)
+
+        py_json_sources = explicit_py_paths or discovered_py_paths
+        python_cases: List[Dict[str, Any]] = []
+        python_summary: Optional[Dict[str, Any]] = None
+        if py_json_sources:
+            python_cases, python_summary = parse_python_results_json(py_json_sources)
+        elif run_python_tests is True or (
+            run_python_tests is None and (str(target_id).startswith("weekly_") or target_type == "release")
+        ):
+            py_files = discover_python_test_files(root)
+            if py_files:
+                ag_mod = _load_sibling_auto_gate()
+                if ag_mod is not None and hasattr(ag_mod, "run_python_tests"):
+                    py_run = ag_mod.run_python_tests(py_files, repo_root=root)
+                    python_cases, python_summary = _normalize_python_testcases(
+                        py_run.get("testcases") or [],
+                        "tools/test_*.py",
+                    )
+
+        if python_cases:
+            parsed_junit.setdefault("testcases", []).extend(python_cases)
+            base_sum = parsed_junit.setdefault("summary", {
+                "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
+            })
+            base_sum["total"] = int(base_sum.get("total", 0) or 0) + int(python_summary["total"])
+            base_sum["passed"] = int(base_sum.get("passed", 0) or 0) + int(python_summary["passed"])
+            base_sum["failures"] = int(base_sum.get("failures", 0) or 0) + int(python_summary["failures"])
+            base_sum["errors"] = int(base_sum.get("errors", 0) or 0) + int(python_summary["errors"])
+            base_sum["skipped"] = int(base_sum.get("skipped", 0) or 0) + int(python_summary["skipped"])
+            base_sum["time"] = round(float(base_sum.get("time", 0.0) or 0.0) + float(python_summary["time"]), 6)
+
+        # Correlate strictly at method level (@Tst/@tst/method name) excluding doc-lint for SW TSTs (ATT-9515)
+        method_links = (
+            extract_method_level_tst_links(repo_root=root, exclude_doc_lint_for_sw=True)
+            if extract_method_level_tst_links
+            else None
+        )
+        code_tags = (
+            extract_test_code_tags(repo_root=root, include_legacy_comments=False, exclude_doc_lint_for_sw=True)
+            if (method_links is None and extract_test_code_tags)
+            else None
+        )
+        if correlate_test_results_to_tsts:
+            correlate_test_results_to_tsts(
+                parsed_junit,
+                code_tags=code_tags,
+                method_links=method_links,
+                exclude_doc_lint_for_sw=True,
+            )
+
+        test_summary = parsed_junit.get("summary", {
+            "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
+        })
+        tst_results = parsed_junit.get("by_tst", {})
+
+        # ATT-9497 / Finding K3 Guardrails: Refuse truncated/overwritten or failing evidence unless overridden
+        total_tests = int(test_summary.get("total", 0) or 0)
+        total_failures = int(test_summary.get("failures", 0) or 0)
+        total_errors = int(test_summary.get("errors", 0) or 0)
+
+        if min_tests is not None and min_tests > 0 and total_tests < min_tests:
+            raise ValueError(
+                f"Refusing to archive test evidence for '{target_id}': executed only {total_tests} test(s), "
+                f"below minimum Tier-2 threshold ({min_tests}) (ATT-9497 / Finding K3). "
+                "Preserve full Tier-2 XMLs with --archive-batch / --snapshot-to / --merge-results-dir before "
+                "targeted re-runs, or pass --min-tests 0 only for intentional synthetic runs."
+            )
+        if (total_failures > 0 or total_errors > 0) and not allow_failure:
+            raise ValueError(
+                f"Refusing to archive failing test evidence for '{target_id}': "
+                f"{total_failures} failure(s), {total_errors} error(s) (ATT-9497 / Finding K3). "
+                "Fix failing tests first or pass --allow-failure to record an explicit deviation."
+            )
+
+        # Persist merged JUnit XMLs to batch_archive_dir after validation so subsequent batches never lose Batch 1
+        if batch_archive_dir and temp_merge_dir and _has_junit_xmls(temp_merge_dir):
+            _sync_staging_to_archive(temp_merge_dir, batch_archive_dir)
+    finally:
+        if temp_merge_dir and os.path.isdir(temp_merge_dir):
+            shutil.rmtree(temp_merge_dir, ignore_errors=True)
+
+    # 2. Parse Kover XML Report (skipped on regular Schichten; run in weekly reviews/audits & releases)
+    if should_skip_kover(target_id=target_id, target_type=target_type, kover_xml_path=kover_xml_path, skip_kover=skip_kover):
+        coverage_summary = {
+            "measured": False,
+            "status": "Not Measured",
+            "reason": "Kover skipped for regular Schicht (executed in weekly Code Review / ASPICE Audit and releases)",
+            "global": {"line_percent": None, "branch_percent": None},
+            "critical_packages": {},
+        }
+    else:
+        effective_kover_xml = kover_xml_path or os.path.join(root, "app", "build", "reports", "kover", "reportDebug.xml")
+        effective_kover_error_log = kover_error_log_path or os.path.join(
+            root, "app", "build", "kover", "bin-reports", "coverage-error.log"
+        )
+        coverage_summary = parse_kover_xml_report(
+            effective_kover_xml,
+            kover_error_log_path=effective_kover_error_log,
+        )
+
+    # 2b. Parse NFR Benchmark Measurements & Manual Protocol Status (REQ-PRO-113.3)
+    effective_nfr_json = nfr_json_path or os.path.join(root, "app", "build", "reports", "nfr", "nfr_measurements.json")
+    manual_protocol_path = os.path.join(root, "docs", "engineering", "test_evidence", "nfr_manual_protocol_template.md")
+    nfr_summary = parse_nfr_measurements(effective_nfr_json, manual_protocol_path=manual_protocol_path)
+
+    # 3. Assemble JSON Payload (ATT-9515: method-level correlation + per-method pass index)
+    tst_clean_results: Dict[str, Any] = {}
+    for tid, tdata in sorted(tst_results.items()):
+        passing_cases = tdata.get("passing_cases", [])
+        failing_cases = tdata.get("failing_cases", [])
+        skipped_cases = tdata.get("skipped_cases", [])
+        tst_clean_results[tid] = {
+            "status": tdata.get("status", "UNKNOWN"),
+            "passing_cases_count": len(passing_cases),
+            "failing_cases_count": len(failing_cases),
+            "skipped_cases_count": len(skipped_cases),
+            "passing_methods": sorted(
+                {f"{c.get('classname', '')}#{c.get('name', '')}" for c in passing_cases}
+            ),
+            "failing_cases": [
+                {
+                    "name": c.get("name"),
+                    "classname": c.get("classname"),
+                    "failure_message": c.get("failure_message") or c.get("message") or "",
+                }
+                for c in failing_cases
+            ],
+        }
+
+    passed_methods_by_class: Dict[str, List[str]] = {}
+    failed_methods_by_class: Dict[str, List[str]] = {}
+    skipped_methods_by_class: Dict[str, List[str]] = {}
+    for tc in parsed_junit.get("testcases", []):
+        cls_name = tc.get("classname", "") or ""
+        m_name = tc.get("name", "") or ""
+        st = tc.get("status", "")
+        if not cls_name or not m_name:
+            continue
+        if st == "PASS":
+            passed_methods_by_class.setdefault(cls_name, []).append(m_name)
+        elif st in ("FAIL", "ERROR"):
+            failed_methods_by_class.setdefault(cls_name, []).append(m_name)
+        elif st == "SKIPPED":
+            skipped_methods_by_class.setdefault(cls_name, []).append(m_name)
+
+    for bucket in (passed_methods_by_class, failed_methods_by_class, skipped_methods_by_class):
+        for cls_name in list(bucket.keys()):
+            bucket[cls_name] = sorted(set(bucket[cls_name]))
+
+    rebaseline_summary: Optional[Dict[str, Any]] = None
+    docs_tests_dir = os.path.join(root, "docs", "tests")
+    if compute_verified_tst_rebaseline_report and os.path.isdir(docs_tests_dir):
+        try:
+            rb = compute_verified_tst_rebaseline_report(
+                repo_root=root,
+                test_results=parsed_junit,
+            )
+            rebaseline_summary = {
+                "total_tsts": rb["total_tsts"],
+                "total_verified_tsts": rb["total_verified_tsts"],
+                "method_level_linked_count": rb["method_level_linked_count"],
+                "method_level_linked_pct": rb["method_level_linked_pct"],
+                "method_level_passing_count": len(rb["method_level_passing"]),
+                "method_level_failing_count": len(rb["method_level_failing"]),
+                "method_level_skipped_count": len(rb["method_level_skipped"]),
+                "method_level_pending_baseline_count": len(rb["method_level_pending_baseline"]),
+                "doc_lint_only_excluded_count": len(rb["doc_lint_only_excluded"]),
+                "legacy_comment_only_count": len(rb["legacy_comment_only"]),
+                "completely_unlinked_count": len(rb["completely_unlinked"]),
+            }
+        except Exception:
+            rebaseline_summary = None
+
+    file_stem = target_id.replace("/", "_")
+    manifest_path = os.path.join(output_directory, f"{file_stem}.manifest.json") if is_weekly_target else None
+
+    overall_result = derive_overall_test_result(
+        test_summary,
+        rerun_provenance=rerun_provenance,
+        single_full_green_run=single_full_green_run,
+    )
+
+    drift_since_baseline: Optional[Dict[str, Any]] = None
+    if is_weekly_target or baseline_commit:
+        eff_base = baseline_commit
+        eff_base_target: Optional[str] = None
+        eff_target_ref = commit
+        if not eff_base and commit_metadata.get("in_git_worktree") and head_commit and commit != head_commit and _is_valid_git_commit(root, commit):
+            eff_base = commit
+            eff_base_target = target_id
+            eff_target_ref = head_commit
+        elif not eff_base:
+            prior_info = _find_prior_weekly_baseline(output_directory, file_stem)
+            if prior_info:
+                eff_base_target, eff_base = prior_info
+        drift_since_baseline = compute_baseline_drift(
+            repo_root=root,
+            baseline_commit=eff_base,
+            target_ref=eff_target_ref,
+            baseline_target=eff_base_target,
+        )
+
+    payload = {
+        "target": target_id,
+        "type": target_type,
+        "commit": commit,
+        "commit_metadata": commit_metadata,
+        "timestamp": ts,
+        "overall_result": overall_result,
+        "correlation_mode": "method_level",
+        "unit_tests": test_summary,
+        "coverage": coverage_summary,
+        "tst_results": tst_clean_results,
+        "passed_methods": passed_methods_by_class,
+        "failed_methods": failed_methods_by_class,
+        "skipped_methods": skipped_methods_by_class,
+        "nfr_verification": nfr_summary,
+    }
+    if resolved_integrated_commit:
+        payload["integrated_commit"] = resolved_integrated_commit
+    if drift_since_baseline is not None:
+        payload["drift_since_baseline"] = drift_since_baseline
+    if non_baseline_dirty:
+        payload["non_baseline_dirty_tree"] = True
+    if rerun_provenance is not None:
+        payload["rerun_provenance"] = rerun_provenance
+    if manifest_path is not None:
+        payload["manifest_file"] = os.path.basename(manifest_path)
+    if python_summary is not None and int(python_summary.get("total", 0) or 0) > 0:
+        payload["python_tests"] = python_summary
+    if rebaseline_summary is not None:
+        payload["method_level_rebaseline"] = rebaseline_summary
+
+    # 4. Write Files
+    # Normalize filename: e.g. sprint/2026-46.8 -> sprint_2026-46.8
+    json_path = os.path.join(output_directory, f"{file_stem}.json")
+    md_path = os.path.join(output_directory, f"{file_stem}.md")
+
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+
+    md_content = render_markdown_evidence(
+        target_id=target_id,
+        target_type=target_type,
+        commit_sha=commit,
+        timestamp=ts,
+        test_summary=test_summary,
+        tst_results=tst_results,
+        coverage_summary=coverage_summary,
+        nfr_summary=nfr_summary,
+        rebaseline_summary=rebaseline_summary,
+        python_summary=python_summary,
+        commit_metadata=commit_metadata,
+        non_baseline_dirty_tree=non_baseline_dirty,
+        rerun_provenance=rerun_provenance,
+        integrated_commit=resolved_integrated_commit,
+        drift_since_baseline=drift_since_baseline,
+        single_full_green_run=single_full_green_run,
+    )
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write(md_content)
+
+    if manifest_path is not None:
+        manifest_payload = {
+            "schema_version": "1.0.0",
+            "target": target_id,
+            "type": target_type,
+            "commit_sha": commit,
+            "overall_result": overall_result,
+            "timestamp_utc": ts,
+            "non_baseline_dirty_tree": non_baseline_dirty,
+            "commit_metadata": commit_metadata,
+            "generated_by": {
+                "tool": "tools/generate_test_evidence.py",
+                "script_sha256": _sha256_file(os.path.abspath(__file__)),
+            },
+            "files": {
+                os.path.basename(json_path): _sha256_file(json_path),
+                os.path.basename(md_path): _sha256_file(md_path),
+            },
+        }
+        if resolved_integrated_commit:
+            manifest_payload["integrated_commit"] = resolved_integrated_commit
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump(manifest_payload, mf, indent=2, sort_keys=True)
+
+    print(f"Generated test evidence files:")
+    print(f"  Markdown: {md_path}")
+    print(f"  JSON:     {json_path}")
+    if manifest_path is not None:
+        print(f"  Manifest: {manifest_path}")
+    print(f"Summary: {test_summary.get('total', 0)} tests, {test_summary.get('failures', 0)} failures, Kover measured: {coverage_summary.get('measured')}")
+
+    return md_path, json_path, payload
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate versioned test and coverage evidence per sprint or release (ASPICE SWE.4/SWE.5/SWE.6/SUP.8 / REQ-PRO-100)."
+    )
+    parser.add_argument(
+        "--sprint",
+        type=str,
+        default=None,
+        help="Sprint identifier or name (e.g. sprint_2026-46.8 or 2026-46.8).",
+    )
+    parser.add_argument(
+        "--release",
+        type=str,
+        default=None,
+        help="Release tag identifier (e.g. V5.0.0 or V5.0.0__2026111201).",
+    )
+    parser.add_argument(
+        "--target",
+        type=str,
+        default=None,
+        help="Generic target name if neither --sprint nor --release is provided.",
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=str,
+        default=None,
+        help="Repository root directory.",
+    )
+    parser.add_argument(
+        "--test-results-dir",
+        type=str,
+        default=None,
+        help="Path to JUnit XML directory (default: app/build/test-results/**).",
+    )
+    parser.add_argument(
+        "--test-archive-path",
+        type=str,
+        default=None,
+        help="Path to JUnit zip archive.",
+    )
+    parser.add_argument(
+        "--kover-xml",
+        type=str,
+        default=None,
+        help="Path to Kover XML report (default: app/build/reports/kover/reportDebug.xml).",
+    )
+    parser.add_argument(
+        "--kover-error-log",
+        type=str,
+        default=None,
+        help="Path to Kover worker error log (default: app/build/kover/bin-reports/coverage-error.log).",
+    )
+    parser.add_argument(
+        "--no-kover",
+        action="store_true",
+        help="Skip reading Kover XML coverage (auto-skipped for regular Schicht sprints).",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=str,
+        default=None,
+        help="Output directory (default: docs/engineering/test_evidence).",
+    )
+    parser.add_argument(
+        "--commit",
+        type=str,
+        default=None,
+        help="Commit SHA (defaults to git rev-parse HEAD).",
+    )
+    parser.add_argument(
+        "--nfr-json",
+        type=str,
+        default=None,
+        help="Path to measured NFR benchmark JSON (default: app/build/reports/nfr/nfr_measurements.json).",
+    )
+    parser.add_argument(
+        "--snapshot-to",
+        type=str,
+        default=None,
+        help="Snapshot current JUnit TEST-*.xml files into this directory before targeted re-runs and exit (ATT-9497).",
+    )
+    parser.add_argument(
+        "--archive-batch",
+        action="store_true",
+        help="Preserve current batch JUnit TEST-*.xml files into per-target batch archive before next batch and exit (ATT-9900).",
+    )
+    parser.add_argument(
+        "--fresh-batches",
+        action="store_true",
+        help="Clear any prior archived batch JUnit XMLs for this target/commit before processing (ATT-9900).",
+    )
+    parser.add_argument(
+        "--no-preserve-batches",
+        action="store_true",
+        help="Disable automatic multi-batch JUnit XML preservation/merging for this invocation.",
+    )
+    parser.add_argument(
+        "--merge-results-dir",
+        action="append",
+        default=None,
+        help="Additional JUnit XML snapshot directory to merge chronologically before current results (repeatable, ATT-9497).",
+    )
+    parser.add_argument(
+        "--min-tests",
+        type=int,
+        default=None,
+        help=f"Minimum executed test count required to archive sprint/release evidence (default: {DEFAULT_MIN_TIER2_TESTS} for sprint/release, 0 disables).",
+    )
+    parser.add_argument(
+        "--allow-failure",
+        action="store_true",
+        help="Explicit deviation flag allowing archival when test failures or errors > 0 (ATT-9497).",
+    )
+    parser.add_argument(
+        "--python-results-json",
+        action="append",
+        default=None,
+        help="Path to structured Python python_junit_summary.json artifact to ingest (repeatable, ATT-10106).",
+    )
+    parser.add_argument(
+        "--run-python-tests",
+        dest="run_python_tests",
+        action="store_true",
+        default=None,
+        help="Execute tools/test_*.py via structured runner and include in evidence (auto-enabled on weekly_*/release when JSON absent).",
+    )
+    parser.add_argument(
+        "--no-run-python-tests",
+        dest="run_python_tests",
+        action="store_false",
+        help="Skip automatic tools/test_*.py execution even on weekly_*/release targets.",
+    )
+    parser.add_argument(
+        "--allow-dirty-non-baseline",
+        action="store_true",
+        help="Override dirty working tree check on weekly_* targets and mark non_baseline_dirty_tree=true (ATT-10124).",
+    )
+    parser.add_argument(
+        "--first-run-failures",
+        type=int,
+        default=None,
+        help="Number of failures/errors observed in the initial full run prior to targeted re-runs (ATT-10124).",
+    )
+    parser.add_argument(
+        "--targeted-rerun-suites",
+        action="append",
+        default=None,
+        help="Targeted re-run suite name(s) (comma-separated or repeatable) recorded in rerun_provenance (ATT-10124).",
+    )
+    parser.add_argument(
+        "--rerun-note",
+        type=str,
+        default=None,
+        help="Explanation of initial failures and targeted re-run resolution recorded in rerun_provenance (ATT-10124).",
+    )
+    parser.add_argument(
+        "--integrated-commit",
+        type=str,
+        default=None,
+        help="Optional integrated sprint/develop commit SHA bound to the baseline (ATT-10512).",
+    )
+    parser.add_argument(
+        "--baseline-commit",
+        type=str,
+        default=None,
+        help="Optional prior baseline commit SHA for drift_since_baseline calculation (ATT-10512).",
+    )
+    parser.add_argument(
+        "--single-full-green-run",
+        action="store_true",
+        help="Certify a single full green run on the integrated SHA, overriding PASS (reconciled) to PASS (ATT-10512).",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force sprint evidence export even when baseline_manager.check_tier2_mode resolves merge-safety (ATT-10562).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = parse_args(argv)
+
+    if args.snapshot_to:
+        root = args.repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        src_dir = args.test_results_dir or os.path.join(root, "app", "build", "test-results")
+        try:
+            count = snapshot_junit_results(src_dir, args.snapshot_to)
+            print(f"Snapshotted {count} JUnit XML suite file(s) from {src_dir} to {args.snapshot_to}.")
+            return 0
+        except ValueError as err:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+
+    target_id = args.sprint or args.release or args.target
+    if not target_id:
+        print("Error: Must specify --sprint, --release, or --target.", file=sys.stderr)
+        return 1
+
+    target_type = "sprint" if args.sprint else ("release" if args.release else "generic")
+    if target_type == "sprint" and not target_id.startswith("sprint_"):
+        target_id = f"sprint_{target_id}"
+
+    if target_type == "sprint" and not args.force:
+        bm_mod = _load_sibling_baseline_manager()
+        if bm_mod is not None and hasattr(bm_mod, "check_tier2_mode"):
+            eff_root = args.repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            schicht_name = target_id[len("sprint_"):] if target_id.startswith("sprint_") else target_id
+            tier2_report = bm_mod.check_tier2_mode(
+                schicht_name,
+                target_ref="HEAD",
+                develop_ref="develop",
+                repo_root=eff_root,
+            )
+            resolved_mode = str((tier2_report or {}).get("mode") or "").strip().lower()
+            if resolved_mode in ("merge-safety", "merge_safety"):
+                formatter = getattr(bm_mod, "format_merge_safety_fast_exit_message", None)
+                if callable(formatter):
+                    print(formatter(schicht_name, tier2_report))
+                else:
+                    print(
+                        f"FAST-EXIT (ATT-10562 / REQ-PRO-162): Tier-2 gate mode for '{schicht_name}' resolved to '{resolved_mode}'.\n"
+                        "Skipping export-test-evidence (no Gradle test suite execution or synthetic sprint XMLs required).\n"
+                        f"Proceed directly to baseline_manager.py --tier2-mode auto "
+                        f"(python3 tools/baseline_manager.py manifest sprint/{schicht_name} --tier2-mode auto)."
+                    )
+                return 0
+
+    if args.archive_batch:
+        try:
+            arch_dir, count = archive_batch_results(
+                target_id=target_id,
+                repo_root=args.repo_root,
+                results_dir=args.test_results_dir,
+                commit_sha=args.commit,
+                merge_results_dirs=args.merge_results_dir,
+                fresh_batches=args.fresh_batches,
+            )
+            print(f"Archived {count} JUnit XML suite file(s) for '{target_id}' into {arch_dir}.")
+            return 0
+        except ValueError as err:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+
+    effective_min_tests = args.min_tests
+    if effective_min_tests is None and target_type in ("sprint", "release"):
+        effective_min_tests = DEFAULT_MIN_TIER2_TESTS
+
+    try:
+        generate_test_evidence(
+            target_id=target_id,
+            target_type=target_type,
+            repo_root=args.repo_root,
+            results_dir=args.test_results_dir,
+            archive_path=args.test_archive_path,
+            kover_xml_path=args.kover_xml,
+            kover_error_log_path=args.kover_error_log,
+            out_dir=args.out_dir,
+            commit_sha=args.commit,
+            skip_kover=args.no_kover,
+            nfr_json_path=args.nfr_json,
+            merge_results_dirs=args.merge_results_dir,
+            min_tests=effective_min_tests,
+            allow_failure=args.allow_failure,
+            preserve_batches=not args.no_preserve_batches,
+            fresh_batches=args.fresh_batches,
+            python_results_json_paths=args.python_results_json,
+            run_python_tests=args.run_python_tests,
+            allow_dirty_non_baseline=args.allow_dirty_non_baseline,
+            first_run_failures=args.first_run_failures,
+            targeted_rerun_suites=args.targeted_rerun_suites,
+            rerun_note=args.rerun_note,
+            integrated_commit=args.integrated_commit,
+            baseline_commit=args.baseline_commit,
+            single_full_green_run=args.single_full_green_run,
+        )
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

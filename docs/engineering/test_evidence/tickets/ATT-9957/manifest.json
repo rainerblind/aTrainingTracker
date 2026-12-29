@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d602120e5f1c6d43b464bc9a12eb4e5b623318f7",
+  "files": {
+    "evidence_summary.json": "dc57dbc6f8d46416c096c46bf4c144a82d9710ff5d40bd63daa9e276360b5796",
+    "junit_summary.json": "c787da9796efa5ae4b83719ca36e3786e91956ac783e0fae65857b8844e16847",
+    "screenshots/01_smartphone_devices_light.png": "a34b858cf1342b815f0175d21a801a58f790563e1c9152a5e7abc71a7401be64",
+    "screenshots/02_att_fused_edit_vertical_light.png": "d7707f6cb67b3d26a698655cdfbf5ae3ab664aa70750f4a29f6dfbd3d32b067c",
+    "screenshots/03_smartphone_devices_dark.png": "27a26f112b5866fb510e2aa5c69ba65c38821ab4c5cf890b54f3e340aa3b3472",
+    "screenshots/04_att_fused_edit_vertical_dark.png": "b6d7127686e2d0be5e3937801752e5f01d9d761bddf5dc4afe5818dfd98a430d",
+    "screenshots/05_sensor_source_altitude_light.png": "db2307c921cfd01870f3613a069b4215a5eae7fe372a66b7ad70ab1d50d70973",
+    "screenshots/06_v17_to_v18_upgrade_vertical_only_att_fused.png": "5f4198c0a4c27290edd0ba34c46e096642467d75784c32b529a5a1c1449bbb86"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T09:21:28.328773+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9957"
+}

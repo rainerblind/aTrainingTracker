@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "76e58a8a57a527c63dbd70b409c1b6c9b3b306f1",
+  "files": {
+    "evidence_summary.json": "afc942e6e09e54239e627f01558196749186ac63f088de8590af960ff844b3f9",
+    "legacy_junit_summary.json": "e151f34c54cf5014ede04eefa0996f70ac60a4eb52cc6b94b7b35f962e612cc5",
+    "screenshots/ATT-9720_startup_verify.png": "c991968a7149ace91352dbc719c9ecd88773b847b3a0765bd69180476b1816e3"
+  },
+  "run_started_utc": "2026-11-26T08:29:37.364712+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9720"
+}

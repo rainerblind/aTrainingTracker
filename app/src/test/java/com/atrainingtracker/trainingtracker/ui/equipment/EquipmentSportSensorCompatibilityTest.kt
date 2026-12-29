@@ -18,15 +18,17 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
+import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Unit verification suite for sport-specific sensor classification and compatibility helpers
- * (REQ-UI-256, TST-UI-230, ATT-2382).
+ * (REQ-UI-256, REQ-UI-2808, TST-UI-230, ATT-2382, ATT-10039).
  */
 class EquipmentSportSensorCompatibilityTest {
 
@@ -57,7 +59,7 @@ class EquipmentSportSensorCompatibilityTest {
 
     @Test
     fun testIsSharedSensor_universalSensorsClassification() {
-        assertTrue("HRM must be classified as shared sensor", DevicesDatabaseManager.isSharedSensor(DeviceType.HRM))
+        assertFalse("HRM must NOT be classified as equipment-linkable shared sensor (REQ-UI-2808)", DevicesDatabaseManager.isSharedSensor(DeviceType.HRM))
         assertTrue("ENVIRONMENT must be classified as shared sensor", DevicesDatabaseManager.isSharedSensor(DeviceType.ENVIRONMENT))
 
         // Single-sport sensors must not be classified as shared
@@ -65,6 +67,28 @@ class EquipmentSportSensorCompatibilityTest {
         assertFalse("BIKE_SPEED must not be shared sensor", DevicesDatabaseManager.isSharedSensor(DeviceType.BIKE_SPEED))
         assertFalse("RUN_SPEED must not be shared sensor", DevicesDatabaseManager.isSharedSensor(DeviceType.RUN_SPEED))
         assertFalse("Null must return false", DevicesDatabaseManager.isSharedSensor(null))
+    }
+
+    @Test
+    fun testSupportsEquipmentLinking_excludesSmartphoneAndHrmWhilePreservingBikeRunEnvironment() {
+        // Excluded: Built-in Smartphone sensors (Protocol.SMARTPHONE)
+        assertFalse(DeviceDataRepository.supportsEquipmentLinking(Protocol.SMARTPHONE, DeviceType.ATT_FUSED))
+        assertFalse(DeviceDataRepository.supportsEquipmentLinking(Protocol.SMARTPHONE, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED))
+        assertFalse(DeviceDataRepository.supportsEquipmentLinking(Protocol.SMARTPHONE, DeviceType.SPEED_AND_LOCATION_GPS))
+        assertFalse(DeviceDataRepository.supportsEquipmentLinking(Protocol.SMARTPHONE, DeviceType.BIKE_SPEED))
+
+        // Excluded: Body-worn Heart Rate sensors (DeviceType.HRM)
+        assertFalse(DeviceDataRepository.supportsEquipmentLinking(Protocol.BLUETOOTH_LE, DeviceType.HRM))
+        assertFalse(DeviceDataRepository.supportsEquipmentLinking(Protocol.ANT_PLUS, DeviceType.HRM))
+
+        // Allowed: Mounted Bike, Footpod/Run (incl. multi-profile strap footpod rows), and Environment sensors
+        assertTrue(DeviceDataRepository.supportsEquipmentLinking(Protocol.BLUETOOTH_LE, DeviceType.BIKE_POWER))
+        assertTrue(DeviceDataRepository.supportsEquipmentLinking(Protocol.ANT_PLUS, DeviceType.BIKE_SPEED))
+        assertTrue(DeviceDataRepository.supportsEquipmentLinking(Protocol.BLUETOOTH_LE, DeviceType.BIKE_CADENCE))
+        assertTrue(DeviceDataRepository.supportsEquipmentLinking(Protocol.ANT_PLUS, DeviceType.BIKE_SPEED_AND_CADENCE))
+        assertTrue(DeviceDataRepository.supportsEquipmentLinking(Protocol.BLUETOOTH_LE, DeviceType.BIKE_RADAR))
+        assertTrue(DeviceDataRepository.supportsEquipmentLinking(Protocol.BLUETOOTH_LE, DeviceType.RUN_SPEED))
+        assertTrue(DeviceDataRepository.supportsEquipmentLinking(Protocol.ANT_PLUS, DeviceType.ENVIRONMENT))
     }
 
     @Test

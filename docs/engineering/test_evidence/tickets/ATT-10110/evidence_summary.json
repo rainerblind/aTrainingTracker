@@ -1,0 +1,84 @@
+{
+  "android_prod_or_test_changed": false,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 0,
+    "batches_total": 0,
+    "details": "No Android tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: No Android tests selected. | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt skipped (0 modified .kt files).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "Tier C fast lane: zero stage deliverables required.",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (0 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19480 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "5be468dee1532e019e439d5f1e0338c20a47b933",
+  "detekt_summary": {
+    "details": "Detekt skipped (0 modified .kt files).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [],
+    "passed": true,
+    "skipped": true
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 0,
+    "suites": 0,
+    "tests": 0,
+    "time_seconds": 0.0
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": false,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-c",
+  "run_started_utc": "2026-12-05T14:51:43.046039+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-10110",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

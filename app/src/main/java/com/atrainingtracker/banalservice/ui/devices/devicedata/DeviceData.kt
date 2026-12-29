@@ -24,8 +24,23 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.Manufacturer
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
+import com.atrainingtracker.banalservice.sensor.HrModality
+import com.atrainingtracker.banalservice.sensor.PrimaryHrSensorArbitrator
+import com.atrainingtracker.trainingtracker.database.WheelPosition
+import java.util.Locale
+
+/**
+ * Returns true if [deviceType] represents a physical bike wheel speed sensor
+ * supporting Front/Rear mounting position tracking (`REQ-SEN-029`, `REQ-SEN-031`).
+ */
+fun isWheelSpeedSensor(deviceType: DeviceType): Boolean =
+    deviceType == DeviceType.BIKE_SPEED || deviceType == DeviceType.BIKE_SPEED_AND_CADENCE
 
 
 /**
@@ -45,7 +60,15 @@ data class DeviceRawData(
     val availableEquipment: List<String>,
     val powerFeaturesFlags: Int?,
     val linkedSportTypes: List<String> = emptyList(),
-    val baselineCircumference: Double? = null
+    val baselineCircumference: Double? = null,
+    val polarH10OfflineRecording: Boolean = true,
+    val polarLiveImuEnabled: Boolean = false,
+    val polarPpiEnabled: Boolean = false,
+    val linkedWheelPositions: Map<String, WheelPosition> = emptyMap(),
+    val wheelPositionConflicts: Map<String, Map<WheelPosition, String>> = emptyMap(),
+    val btAddress: String? = null,
+    val footPodAutoCalibrate: Boolean = true,
+    val crankLengthMm: Double? = null
 )
 
 /**
@@ -76,12 +99,22 @@ data class DeviceUiData(
     val calibrationFactor: Double?,
     val powerFeatures: BikePowerFeatures?,
     val baselineCircumference: Double? = null,
+    val polarH10OfflineRecording: Boolean = true,
 
     // stuff that we don't get from the database but from the devices itself.
     val isConnected: Boolean,
     val mainValue: String?,
     val allValues: List<String>?,
-    val isNewlyDiscovered: Boolean = false
+    val isNewlyDiscovered: Boolean = false,
+    val polarLiveImuEnabled: Boolean = false,
+    val polarPpiEnabled: Boolean = false,
+    val linkedWheelPositions: Map<String, WheelPosition> = emptyMap(),
+    val wheelPositionConflicts: Map<String, Map<WheelPosition, String>> = emptyMap(),
+    val btAddress: String? = null,
+    val hrModality: HrModality? = null,
+    val capabilitySubtitle: String? = null,
+    val footPodAutoCalibrate: Boolean = true,
+    val crankLengthMm: Double? = null
 )
 
 // --- THE NEW, SIMPLIFIED FACTORY ---
@@ -112,10 +145,37 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
 
     // for smartphone devices, we get the battery percentage from the system
     val batteryPercentage = when (rawData.protocol) {
-        Protocol.SMARTPHONE -> getSmartphoneBatteryPercentage(context)
-        else -> rawData.batteryPercentage
+        Protocol.SMARTPHONE -> BleBatteryLevelValidator.normalizeBatteryPercentage(
+            getSmartphoneBatteryPercentage(context)
+        )
+        else -> BleBatteryLevelValidator.normalizeBatteryPercentage(rawData.batteryPercentage)
     }
 
+    val hrModality = if (rawData.deviceType == DeviceType.HRM) {
+        PrimaryHrSensorArbitrator.resolveModality(
+            protocol = rawData.protocol,
+            deviceType = rawData.deviceType,
+            deviceName = rawData.deviceName,
+            manufacturer = rawData.manufacturer,
+            macAddress = rawData.btAddress,
+            context = context
+        )
+    } else {
+        null
+    }
+
+
+    val capabilitySubtitle = if (rawData.deviceType.canonical() == DeviceType.ATT_FUSED) {
+        runCatching {
+            formatAttFusedCapabilitySubtitle(
+                context = context,
+                positionEnabled = AttFusedPreferences.isPositionFusionEnabled(context),
+                altitudeEnabled = AttFusedPreferences.isAltitudeFusionEnabled(context)
+            )
+        }.getOrNull()
+    } else {
+        null
+    }
 
     // Now, construct the single DeviceUiData object
     return DeviceUiData(
@@ -123,7 +183,7 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
         protocol = rawData.protocol,
         deviceType = rawData.deviceType,
         lastSeen = rawData.lastSeen,
-        manufacturer = rawData.manufacturer ?: context.getString(R.string.devices_unknown_manufacturer),
+        manufacturer = formatDeviceManufacturer(rawData, context),
         deviceName = rawData.deviceName ?: context.getString(R.string.devices_unknown_device),
         isPaired = rawData.isPaired,
         linkedEquipment = rawData.linkedEquipment,
@@ -139,13 +199,74 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
         calibrationFactor = calibrationFactor,
         powerFeatures = powerFeatures,
         baselineCircumference = rawData.baselineCircumference,
+        polarH10OfflineRecording = rawData.polarH10OfflineRecording,
 
         // set by observing the devices
         isConnected = false,
         mainValue = null,
         allValues = null,
-        linkedSportTypes = rawData.linkedSportTypes
-        )
+        linkedSportTypes = rawData.linkedSportTypes,
+        polarLiveImuEnabled = rawData.polarLiveImuEnabled,
+        polarPpiEnabled = rawData.polarPpiEnabled,
+        linkedWheelPositions = rawData.linkedWheelPositions,
+        wheelPositionConflicts = rawData.wheelPositionConflicts,
+        btAddress = rawData.btAddress,
+        hrModality = hrModality,
+        capabilitySubtitle = capabilitySubtitle,
+        footPodAutoCalibrate = rawData.footPodAutoCalibrate,
+        crankLengthMm = rawData.crankLengthMm
+    )
+}
+
+/**
+ * Formats a concise localized capability subtitle summarizing the active horizontal/vertical fusion
+ * axes for the unified `DeviceType.ATT_FUSED` smartphone sensor card (`REQ-FIL-066.1`, `ATT-9861`).
+ */
+internal fun formatAttFusedCapabilitySubtitle(
+    context: Context,
+    positionEnabled: Boolean,
+    altitudeEnabled: Boolean
+): String {
+    val resId = when {
+        positionEnabled && altitudeEnabled -> R.string.device_att_fused_capabilities_both
+        positionEnabled -> R.string.device_att_fused_capabilities_position_only
+        altitudeEnabled -> R.string.device_att_fused_capabilities_altitude_only
+        else -> R.string.device_att_fused_capabilities_none
+    }
+    return context.getString(resId)
+}
+
+/**
+ * Formats the display manufacturer for [rawData], enforcing canonical virtual-sensor attribution
+ * (`"a Training Tracker"` with preserved lowercase `'a'` for fused/DEM sensors and `"Google"` for
+ * Google Fused Location) while normalizing phone OEM brands and localized unknown placeholders
+ * (`ATT-8111`).
+ */
+@Suppress("DEPRECATION")
+internal fun formatDeviceManufacturer(rawData: DeviceRawData, context: Context): String {
+    val override = if (rawData.protocol == Protocol.SMARTPHONE) {
+        when (rawData.deviceType) {
+            DeviceType.ATT_FUSED,
+            DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
+            DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
+            DeviceType.ALTITUDE_FROM_POSITION -> Manufacturer.MANUFACTURER_A_TRAINING_TRACKER
+            DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED -> Manufacturer.MANUFACTURER_GOOGLE
+            else -> null
+        }
+    } else {
+        null
+    }
+    if (override != null) return override
+    val base = if (rawData.protocol == Protocol.SMARTPHONE) {
+        rawData.manufacturer?.takeIf { it.isNotBlank() } ?: context.getString(R.string.devices_unknown_manufacturer)
+    } else {
+        rawData.manufacturer ?: context.getString(R.string.devices_unknown_manufacturer)
+    }
+    return if (base == Manufacturer.MANUFACTURER_A_TRAINING_TRACKER) {
+        base
+    } else {
+        base.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+    }
 }
 
 // Helper to get the smartphone battery percentage
@@ -187,7 +308,11 @@ data class BikePowerFeatures(
     val wheelSpeedDataSupported: Boolean = false,
     val wheelDistanceDataSupported: Boolean = false,
     val pedalSmoothnessSupported: Boolean = false,
-    val torqueEffectivenessSupported: Boolean = false
+    val torqueEffectivenessSupported: Boolean = false,
+    val offsetCompensationSupported: Boolean = false,
+    val crankLengthAdjustmentSupported: Boolean = false,
+    val enhancedOffsetCompensationSupported: Boolean = false,
+    val powerBalanceScaleMode: BlePowerBalanceScaleMode = BlePowerBalanceScaleMode.AUTO
 ) {
     /**
      * A companion object to hold the logic for creating an instance
@@ -216,7 +341,12 @@ data class BikePowerFeatures(
                 wheelSpeedDataSupported = BikePowerSensorsHelper.isWheelSpeedDataSupported(featureFlags),
                 wheelDistanceDataSupported = BikePowerSensorsHelper.isWheelDistanceDataSupported(featureFlags),
                 pedalSmoothnessSupported = BikePowerSensorsHelper.isPedalSmoothnessSupported(featureFlags),
-                torqueEffectivenessSupported = BikePowerSensorsHelper.isTorqueEffectivenessSupported(featureFlags)
+                torqueEffectivenessSupported = BikePowerSensorsHelper.isTorqueEffectivenessSupported(featureFlags),
+                offsetCompensationSupported = BikePowerSensorsHelper.isOffsetCompensationSupported(featureFlags),
+                crankLengthAdjustmentSupported = BikePowerSensorsHelper.isCrankLengthAdjustmentSupported(featureFlags),
+                enhancedOffsetCompensationSupported =
+                    BikePowerSensorsHelper.isEnhancedOffsetCompensationSupported(featureFlags),
+                powerBalanceScaleMode = BikePowerSensorsHelper.getPowerBalanceScaleMode(featureFlags)
             )
         }
     }
@@ -227,18 +357,26 @@ data class PowerFeatureDisplay(
     val isDeemphasized: Boolean
 )
 
+private const val BATTERY_ICON_FULL_MIN = 80
+private const val BATTERY_ICON_GOOD_MIN = 60
+private const val BATTERY_ICON_OK_MIN = 40
+private const val BATTERY_ICON_LOW_MIN = 20
+
 fun getBatteryStatusIconRes(batteryStatusPercentage: Int): Int {
+    if (!BleBatteryLevelValidator.isValidBatteryPercentage(batteryStatusPercentage)) {
+        return R.drawable.stat_sys_battery_unknown
+    }
     return when {
-        batteryStatusPercentage >= 80 -> R.drawable.stat_sys_battery_80
-        batteryStatusPercentage >= 60 -> R.drawable.stat_sys_battery_60
-        batteryStatusPercentage >= 40 -> R.drawable.stat_sys_battery_40
-        batteryStatusPercentage >= 20 -> R.drawable.stat_sys_battery_20
-        batteryStatusPercentage > 0 -> R.drawable.stat_sys_battery_10
-        else -> R.drawable.stat_sys_battery_unknown
+        batteryStatusPercentage >= BATTERY_ICON_FULL_MIN -> R.drawable.stat_sys_battery_80
+        batteryStatusPercentage >= BATTERY_ICON_GOOD_MIN -> R.drawable.stat_sys_battery_60
+        batteryStatusPercentage >= BATTERY_ICON_OK_MIN -> R.drawable.stat_sys_battery_40
+        batteryStatusPercentage >= BATTERY_ICON_LOW_MIN -> R.drawable.stat_sys_battery_20
+        else -> R.drawable.stat_sys_battery_10
     }
 }
 
 
+@Suppress("DEPRECATION")
 fun getIconId(deviceType: DeviceType, protocol: Protocol): Int {
     return when (protocol) {
         Protocol.ANT_PLUS -> {
@@ -249,6 +387,7 @@ fun getIconId(deviceType: DeviceType, protocol: Protocol): Int {
                 DeviceType.BIKE_SPEED_AND_CADENCE -> R.drawable.bike_speed_and_cadence
                 DeviceType.BIKE_POWER -> R.drawable.bike_pwr
                 DeviceType.RUN_SPEED -> R.drawable.run_spd
+                DeviceType.BIKE_RADAR -> R.drawable.bike_radar
                 DeviceType.ENVIRONMENT -> R.drawable.temp
                 else -> protocol.iconId
             }
@@ -260,14 +399,15 @@ fun getIconId(deviceType: DeviceType, protocol: Protocol): Int {
             DeviceType.BIKE_CADENCE -> R.drawable.bt_bike_cad
             DeviceType.BIKE_SPEED_AND_CADENCE -> R.drawable.bt_bike_speed_and_cadence
             DeviceType.BIKE_POWER -> R.drawable.bt_bike_pwr
+            DeviceType.BIKE_RADAR -> R.drawable.bt_bike_radar
             DeviceType.RUN_SPEED -> R.drawable.bt_run
             else -> protocol.iconId
         }
 
-        Protocol.SMARTPHONE -> when (deviceType) {
+        Protocol.SMARTPHONE -> when (deviceType.canonical()) {
             DeviceType.SPEED_AND_LOCATION_GPS -> R.drawable.ic_location
-            DeviceType.SPEED_AND_LOCATION_NETWORK -> R.drawable.ic_cell_5_bar
             DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED -> R.drawable.ic_navigation_arrow
+            DeviceType.ATT_FUSED -> R.drawable.ic_att_fused
             DeviceType.ALTITUDE_FROM_PRESSURE -> R.drawable.ic_altitude
             DeviceType.ALTITUDE_FROM_POSITION -> R.drawable.ic_altitude
             else -> protocol.iconId

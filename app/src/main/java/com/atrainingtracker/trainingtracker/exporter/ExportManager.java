@@ -48,6 +48,7 @@ import com.atrainingtracker.util.CursorUtils;
 import com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter;
 import com.atrainingtracker.trainingtracker.exporter.writer.GCFileWriter;
 import com.atrainingtracker.trainingtracker.exporter.writer.GPXFileWriter;
+import com.atrainingtracker.trainingtracker.exporter.writer.RawSensorFileExporter;
 import com.atrainingtracker.trainingtracker.exporter.writer.TCXFileWriter;
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData;
 
@@ -85,7 +86,9 @@ public class ExportManager {
                     case TCX -> new TCXFileWriter(context);
                     case GPX -> new GPXFileWriter(context);
                     case FIT -> new FitFileWriter(context);
-                    case STRAVA -> new TCXFileWriter(context);
+                    case RAW_SENSOR -> new RawSensorFileExporter(context);
+                    case STRAVA -> new FitFileWriter(context);
+                    default -> new NotYetImplementedExporter(context);
                 };
             case DROPBOX:
                 return new DropboxUploader(context);
@@ -94,8 +97,7 @@ public class ExportManager {
             case COMMUNITY:
                 return switch (exportInfo.getFileFormat()) {
                     case STRAVA -> new StravaUploader(context);
-                    default ->
-                            throw new IllegalStateException("Unexpected value: " + exportInfo.getFileFormat());
+                    default -> new NotYetImplementedExporter(context);
                 };
         }
         // this should never happen
@@ -205,6 +207,14 @@ public class ExportManager {
         }
         if (DEBUG) Log.d(TAG, "exportWorkout: " + workoutData.getFileBaseName());
 
+        // Android Health Connect automatic workout synchronization (ATT-3052 / REQ-SET-103, ATT-7669)
+        Boolean syncHc = workoutData.getSyncToHealthConnect();
+        boolean shouldSyncHc = (syncHc != null) ? syncHc : TrainingApplication.syncToHealthConnect();
+        if (shouldSyncHc && mContext != null) {
+            boolean forceSync = Boolean.TRUE.equals(syncHc);
+            com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager.syncWorkoutAsync(mContext, workoutData, forceSync);
+        }
+
         for (FileFormat fileFormat : FileFormat.values()) {
             if (TrainingApplication.exportToFile(fileFormat)) {
                 if (fileFormat == FileFormat.STRAVA && workoutData.getUploadToStrava() == 0) {
@@ -282,8 +292,13 @@ public class ExportManager {
     }
 
     /**
-     * Defensive pre-crop cache invalidation: cancels running export tasks and deletes cached export files.
-     * Marks export status as WAITING so that post-crop export refreshes cleanly.
+     * Defensive pre-crop / pre-re-export cache invalidation: cancels running export tasks and deletes
+     * ONLY regenerable derived export cache files ({@link FileFormat#isDerivedExportFile()}).
+     * Irreplaceable live-recorded raw sensor sidecars ({@link FileFormat#RAW_SENSOR}, i.e.
+     * {@code files/raw_sensor/*.polar_raw.csv.gz}, {@code *.phone_raw.csv.gz}, and {@code *.tmp})
+     * are strictly preserved and may only be deleted via explicit workout deletion cascade or
+     * {@code PolarRawTelemetryPruner} retention pruning (REQ-EXP-048.2).
+     * Marks export status as WAITING so that subsequent export refreshes cleanly (REQ-DAT-029.4).
      *
      * @param fileBaseName The unique workout base name.
      */
@@ -307,17 +322,31 @@ public class ExportManager {
             Log.w(TAG, "Could not cancel WorkManager tasks for " + fileBaseName, t);
         }
 
-        // 2. Delete cached files defensively
+        // 2. Delete cached derived export files defensively (never delete irreplaceable raw sensor sidecars; REQ-EXP-048.2)
         File baseDir = BaseExporter.getBaseDirFile(mContext);
-        for (FileFormat format : FileFormat.values()) {
-            try {
-                File targetFile = new File(baseDir, format.getDirName() + File.separator + fileBaseName + format.getFileEnding());
-                if (targetFile.exists()) {
-                    boolean deleted = targetFile.delete();
-                    if (DEBUG) Log.d(TAG, "Deleted export file: " + targetFile.getAbsolutePath() + " (success=" + deleted + ")");
+        String basePath = baseDir != null ? baseDir.getPath() : null;
+        if (basePath != null && !basePath.isEmpty()) {
+            for (FileFormat format : FileFormat.values()) {
+                if (!format.isDerivedExportFile() || format.getFileEnding().isEmpty()) {
+                    continue;
                 }
-            } catch (Throwable t) {
-                Log.w(TAG, "Failed deleting cached export file for " + format + ": " + fileBaseName, t);
+                try {
+                    File targetFile = new File(baseDir, format.getDirName() + File.separator + fileBaseName + format.getFileEnding());
+                    if (targetFile.exists()) {
+                        boolean deleted = targetFile.delete();
+                        if (DEBUG) Log.d(TAG, "Deleted export file: " + targetFile.getAbsolutePath() + " (success=" + deleted + ")");
+                    }
+                    // Also clean residual pre-upgrade Strava/*.tcx so fallback upload cannot pick up stale pre-crop TCX (REQ-EXP-051.2)
+                    if (format == FileFormat.STRAVA) {
+                        File legacyStravaTcx = new File(baseDir, format.getDirName() + File.separator + fileBaseName + ".tcx");
+                        if (legacyStravaTcx.exists()) {
+                            boolean deletedLegacy = legacyStravaTcx.delete();
+                            if (DEBUG) Log.d(TAG, "Deleted legacy Strava TCX cache: " + legacyStravaTcx.getAbsolutePath() + " (success=" + deletedLegacy + ")");
+                        }
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "Failed deleting cached export file for " + format + ": " + fileBaseName, t);
+                }
             }
         }
 
@@ -340,8 +369,8 @@ public class ExportManager {
      **********************************************************************************************/
 
     private void startFullExportProcess(String fileBaseName, FileFormat fileFormat) {
-        if (!ExportStatusDatabaseManager.isValidFileBaseName(fileBaseName)) {
-            Log.w(TAG, "Cannot startFullExportProcess for invalid fileBaseName: " + fileBaseName);
+        if (!ExportStatusDatabaseManager.isValidFileBaseName(fileBaseName) || fileFormat == FileFormat.HEALTH_CONNECT) {
+            Log.w(TAG, "Cannot startFullExportProcess for invalid fileBaseName: " + fileBaseName + " or format " + fileFormat);
             return;
         }
         Log.i(TAG, "startFullExportProcess: fileBaseName=" + fileBaseName + ", format=" + fileFormat);

@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3477934fa8fffabc4f079857f1e0dcc61ee42011",
+  "files": {
+    "evidence_summary.json": "c917fda6d079fff6ea2bd93684948b5cfdf63177fec7cd8b431cb1bcb59e7054",
+    "junit_summary.json": "28f613cfa3e4c9dceaa9c1f2c5a710b6080d04c249044b00bcebe8246af15c56",
+    "screenshots/ATT-9978_01_injured_panel_en_light.png": "37c93fe098d03844a127008ea564252ac258cf100d4b0ba2304e4c899181a898",
+    "screenshots/ATT-9978_02_sick_panel_en_light.png": "9df5ae19941c57eb4f11f30d904e83e89aeb9ffd4a2f3b9559deb9626b7b2877",
+    "screenshots/ATT-9978_03_hrv_history_badges_en_light.png": "43d745910bace4daff72149a610b33f2f6d287a2fb5a08a7dd82dc7e47a59e19",
+    "screenshots/ATT-9978_04_injured_panel_de_dark.png": "dd9d2f51a2ef9c9c7ace3ee5f4a95682ab37d8965f062ba67c75bc3a4ba12000",
+    "screenshots/ATT-9978_05_sick_panel_de_dark.png": "84fbf7c9b4ef8eed7550ce13e2026d3325777f71307f740d9374a4d977e77a5a",
+    "screenshots/ATT-9978_06_injured_panel_de_light.png": "f78dcaffc8fedd448962394f5a847e4f5ad39f9ef82d1702a955e9cf1319cb23"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T19:45:52.472092+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9978"
+}

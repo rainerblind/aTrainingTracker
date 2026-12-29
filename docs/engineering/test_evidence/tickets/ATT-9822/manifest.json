@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "0e4db9bb310a3aa75f2f2429ae887fba63e66f88",
+  "files": {
+    "evidence_summary.json": "d2257492294fd859d6545d5498af3f4a4a3c310ca7c3022b8fed215a182030a1",
+    "legacy_junit_summary.json": "4026f6a96082481efc062343321c4e7f29acb8cd0ca1362fb7f6c6d79ab073c7",
+    "screenshots/att9822_smoke.png": "b44e1f9c048d91e19a5ecd4cb3c48ebce6e5d30d1ed07dab0388c2799e3b4223"
+  },
+  "run_started_utc": "2026-11-28T03:25:22.061781+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9822"
+}

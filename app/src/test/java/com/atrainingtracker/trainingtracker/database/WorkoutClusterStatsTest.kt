@@ -35,7 +35,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Verification test suite for REQ-SET-070 and TST-SET-070 (ATT-221):
+ * Verification test suite for REQ-SET-068 and TST-SET-055 (ATT-221):
  * Aggregate performance statistics for workout clusters.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -52,7 +52,7 @@ class WorkoutClusterStatsTest {
     private class TestWorkoutSummariesDatabaseManager(
         private val db: SQLiteDatabase
     ) : WorkoutSummariesDatabaseManager(null) {
-        override fun getDatabase(): SQLiteDatabase = db
+        override val database: SQLiteDatabase get() = db
     }
 
     @Before
@@ -84,10 +84,16 @@ class WorkoutClusterStatsTest {
         WorkoutClusterDatabaseManager.resetForTesting(mockClusterDb)
         RoutesDatabaseManager.resetForTesting(mockRoutesDb)
         every { mockRoutesDb.getRouteByClusterId(any()) } returns null
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkAll()
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)

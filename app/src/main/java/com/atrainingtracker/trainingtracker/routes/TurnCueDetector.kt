@@ -59,6 +59,9 @@ data class TurnCueDetectorConfig(
  */
 object TurnCueDetector {
 
+    private const val HALF_CIRCLE_DEGREES = 180.0
+    private const val FULL_CIRCLE_DEGREES = 360.0
+
     /**
      * Extracts existing turn waypoints from [route] or synthesizes them from [route.path] geometry.
      */
@@ -225,7 +228,7 @@ object TurnCueDetector {
                 if (segLen > config.shortWindowMeters) {
                     val t = if (segLen > 1e-6) ((dInShort - distances[prevShort]) / segLen).coerceIn(0.0, 1.0) else 0.0
                     val latIn = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonIn = p0.longitude + t * (p1.longitude - p0.longitude)
+                    val lonIn = interpolateLongitude(p0.longitude, p1.longitude, t)
                     RouteAutoDetector.computeBearing(latIn, lonIn, curLat, curLon)
                 } else {
                     RouteAutoDetector.computeBearing(p0.latitude, p0.longitude, curLat, curLon)
@@ -246,7 +249,7 @@ object TurnCueDetector {
                 if (segLen > config.shortWindowMeters) {
                     val t = if (segLen > 1e-6) ((dOutShort - distances[nextShort - 1]) / segLen).coerceIn(0.0, 1.0) else 0.0
                     val latOut = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonOut = p0.longitude + t * (p1.longitude - p0.longitude)
+                    val lonOut = interpolateLongitude(p0.longitude, p1.longitude, t)
                     RouteAutoDetector.computeBearing(curLat, curLon, latOut, lonOut)
                 } else {
                     RouteAutoDetector.computeBearing(curLat, curLon, p1.latitude, p1.longitude)
@@ -268,7 +271,7 @@ object TurnCueDetector {
                 if (segLen > config.longWindowMeters) {
                     val t = if (segLen > 1e-6) ((dInLong - distances[prevLong]) / segLen).coerceIn(0.0, 1.0) else 0.0
                     val latIn = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonIn = p0.longitude + t * (p1.longitude - p0.longitude)
+                    val lonIn = interpolateLongitude(p0.longitude, p1.longitude, t)
                     RouteAutoDetector.computeBearing(latIn, lonIn, curLat, curLon)
                 } else {
                     RouteAutoDetector.computeBearing(p0.latitude, p0.longitude, curLat, curLon)
@@ -289,7 +292,7 @@ object TurnCueDetector {
                 if (segLen > config.longWindowMeters) {
                     val t = if (segLen > 1e-6) ((dOutLong - distances[nextLong - 1]) / segLen).coerceIn(0.0, 1.0) else 0.0
                     val latOut = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonOut = p0.longitude + t * (p1.longitude - p0.longitude)
+                    val lonOut = interpolateLongitude(p0.longitude, p1.longitude, t)
                     RouteAutoDetector.computeBearing(curLat, curLon, latOut, lonOut)
                 } else {
                     RouteAutoDetector.computeBearing(curLat, curLon, p1.latitude, p1.longitude)
@@ -440,12 +443,32 @@ object TurnCueDetector {
         )
     )
 
+    private fun wrapDegrees180(degrees: Double): Double {
+        var normalized = degrees
+        while (normalized > HALF_CIRCLE_DEGREES) normalized -= FULL_CIRCLE_DEGREES
+        while (normalized < -HALF_CIRCLE_DEGREES) normalized += FULL_CIRCLE_DEGREES
+        return normalized
+    }
+
+    /**
+     * Interpolates longitude along the shortest arc across the ±180° antimeridian and normalizes
+     * the result to `[-180.0, 180.0]` (REQ-MAP-028.7).
+     */
+    internal fun interpolateLongitude(lon0: Double, lon1: Double, t: Double): Double {
+        if (!lon0.isFinite() || !lon1.isFinite() || !t.isFinite()) {
+            return if (lon0.isFinite()) lon0 else 0.0
+        }
+        val deltaLon = wrapDegrees180(lon1 - lon0)
+        return wrapDegrees180(lon0 + t * deltaLon)
+    }
+
     /**
      * Calculates the signed difference in heading between two bearings:
      * - Positive value: Clockwise / Turn Right.
      * - Negative value: Counter-clockwise / Turn Left.
      */
     fun computeSignedAngleDelta(bearingFrom: Float, bearingTo: Float): Float {
+        if (!bearingFrom.isFinite() || !bearingTo.isFinite()) return 0f
         var diff = (bearingTo - bearingFrom) % 360f
         if (diff > 180f) diff -= 360f
         if (diff <= -180f) diff += 360f
@@ -453,14 +476,17 @@ object TurnCueDetector {
     }
 
     /**
-     * Classifies a signed angular heading change into a [TurnDirection].
+     * Classifies a signed angular heading change into a [TurnDirection] (REQ-MAP-028.7).
+     * Non-finite (`NaN`, `±Infinity`), zero (`0f`), and sub-threshold deltas classify as [TurnDirection.STRAIGHT].
      */
     fun classifyTurn(
         deltaDegrees: Float,
         config: TurnCueDetectorConfig = TurnCueDetectorConfig()
     ): TurnDirection {
+        if (!deltaDegrees.isFinite() || deltaDegrees == 0f) return TurnDirection.STRAIGHT
         val absDelta = abs(deltaDegrees)
         return when {
+            absDelta < config.thresholdSlightDeg -> TurnDirection.STRAIGHT
             absDelta >= config.thresholdUTurnDeg -> TurnDirection.U_TURN
             deltaDegrees > 0f -> when {
                 absDelta < config.thresholdRegularDeg -> TurnDirection.SLIGHT_RIGHT

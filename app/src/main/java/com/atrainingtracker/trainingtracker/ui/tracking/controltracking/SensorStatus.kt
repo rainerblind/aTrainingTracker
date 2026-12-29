@@ -38,9 +38,15 @@ import com.atrainingtracker.trainingtracker.repositories.DeviceTelemetry
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus
 
 
@@ -55,130 +61,49 @@ fun SensorStatus(
     onDeviceClick: (Long) -> Unit = {},
     onCalibrateAltitude: ((referenceAltitudeMeters: Double, locationName: String?, saveAsKnownLocation: Boolean) -> Unit)? = null,
     onMenuClick: (() -> Unit)? = null,
+    onSupporterClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    isCompactLandscape: Boolean = false
+    isCompactLandscape: Boolean = false,
+    onSensorIconClick: ((SensorType) -> Unit)? = null
 ) {
     var selectedSensor by remember { mutableStateOf<SensorType?>(null) }
 
-    // Fixed order definition
-    val sensorDefinitions = remember {
-        listOf(
-            SensorType.TIME_ACTIVE,
-            SensorType.ACCURACY,  // i.e., position
-            SensorType.ALTITUDE,
-            SensorType.DISTANCE_m,
-            SensorType.SPEED_mps,
-            SensorType.CADENCE,
-            SensorType.HR,
-            SensorType.POWER
-        )
+    val context = LocalContext.current
+    val proFeatureManager = remember(context) { ProFeatureManager.getInstance(context.applicationContext) }
+    val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
+    val supporterEmblemRes = resolveSupporterStatusEmblem(effectiveTier)
+    val onSensorTap: (SensorType) -> Unit = { type ->
+        if (onSensorIconClick != null) onSensorIconClick(type) else selectedSensor = type
     }
 
     if (isCompactLandscape) {
-        // Landscape Mode: compact horizontal status bar row centering icons and menu button (REQ-UI-434.1 / ATT-4773)
-        Row(
+        SensorStatusCompactLandscapeRow(
+            sensorDefinitions = SENSOR_STATUS_DEFINITIONS,
+            activeSensors = activeSensors,
+            supporterEmblemRes = supporterEmblemRes,
+            onMenuClick = onMenuClick,
+            onSupporterClick = onSupporterClick,
+            onSensorTap = onSensorTap,
             modifier = modifier
-                .fillMaxWidth()
-                .heightIn(max = 28.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            if (onMenuClick != null) {
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-
-            sensorDefinitions.forEach { type ->
-                val isAvailable = activeSensors.contains(type)
-                val iconAlpha = if (isAvailable) 1f else INACTIVE_SENSOR_ALPHA
-
-                Icon(
-                    painter = safePainterResource(id = type.iconResId, fallback = Icons.Default.Sensors),
-                    contentDescription = type.name,
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(18.dp)
-                        .alpha(iconAlpha)
-                        .clickable {
-                            selectedSensor = type
-                        },
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
+        )
     } else {
-        // Portrait Mode: preserved multi-row / full-width row with left-aligned menu button and centered sensor icons
-        Row(
+        SensorStatusPortraitRow(
+            sensorDefinitions = SENSOR_STATUS_DEFINITIONS,
+            activeSensors = activeSensors,
+            supporterEmblemRes = supporterEmblemRes,
+            onMenuClick = onMenuClick,
+            onSupporterClick = onSupporterClick,
+            onSensorTap = onSensorTap,
             modifier = modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (onMenuClick != null) {
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.size(24.dp))
-            }
-
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    sensorDefinitions.forEach { type ->
-                        val isAvailable = activeSensors.contains(type)
-                        val iconAlpha = if (isAvailable) 1f else INACTIVE_SENSOR_ALPHA
-
-                        Icon(
-                            painter = safePainterResource(id = type.iconResId, fallback = Icons.Default.Sensors),
-                            contentDescription = type.name,
-                            modifier = Modifier
-                                .padding(horizontal = 6.dp)
-                                .size(22.dp)
-                                .alpha(iconAlpha)
-                                .clickable {
-                                    selectedSensor = type
-                                },
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
+        )
     }
 
     // Source Dialog
     selectedSensor?.let { sensor ->
         val sourceId = sourceMapping[sensor] ?: -1
-        val sourceDevice = allDevices.find { it.id == sourceId }
-
         SensorSourceDialog(
             sensorType = sensor,
-            sourceDevice = sourceDevice,
+            sourceDevice = allDevices.find { it.id == sourceId },
             allTelemetry = allTelemetry,
             allDevices = allDevices,
             currentAltitude = currentAltitude,
@@ -190,8 +115,181 @@ fun SensorStatus(
     }
 }
 
+private val SENSOR_STATUS_DEFINITIONS = listOf(
+    SensorType.TIME_ACTIVE,
+    SensorType.ACCURACY,  // i.e., position
+    SensorType.ALTITUDE,
+    SensorType.DISTANCE_m,
+    SensorType.SPEED_mps,
+    SensorType.CADENCE,
+    SensorType.HR,
+    SensorType.POWER,
+    SensorType.RADAR_THREAT_COUNT
+)
+
+private fun resolveSupporterStatusEmblem(tier: SupporterTier): Int? = when (tier) {
+    SupporterTier.PIONEER -> R.drawable.ic_supporter_emblem_pioneer
+    SupporterTier.BRONZE -> R.drawable.ic_supporter_emblem_bronze
+    SupporterTier.SILVER -> R.drawable.ic_supporter_emblem_silver
+    SupporterTier.GOLD -> R.drawable.ic_supporter_emblem_gold
+    SupporterTier.DIAMOND -> R.drawable.ic_supporter_emblem_diamond
+    SupporterTier.OPEN_SOURCE -> R.drawable.ic_supporter_emblem_open_source
+    SupporterTier.FREE -> null
+}
+
+@Composable
+private fun SensorStatusCompactLandscapeRow(
+    sensorDefinitions: List<SensorType>,
+    activeSensors: Set<SensorType>,
+    supporterEmblemRes: Int?,
+    onMenuClick: (() -> Unit)?,
+    onSupporterClick: (() -> Unit)?,
+    onSensorTap: (SensorType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    // Landscape Mode: compact horizontal status bar row centering icons and menu button (REQ-UI-434.1 / ATT-4773)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = 28.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (onMenuClick != null) {
+            IconButton(onClick = onMenuClick, modifier = Modifier.size(24.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = stringResource(R.string.navigation_drawer_open),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+
+        sensorDefinitions.forEach { type ->
+            val iconAlpha = if (activeSensors.contains(type)) 1f else INACTIVE_SENSOR_ALPHA
+            Icon(
+                painter = safePainterResource(id = type.iconResId, fallback = Icons.Default.Sensors),
+                contentDescription = type.getFullName(context),
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(18.dp)
+                    .alpha(iconAlpha)
+                    .clickable { onSensorTap(type) },
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        if (supporterEmblemRes != null) {
+            Spacer(modifier = Modifier.width(6.dp))
+            SensorStatusSupporterButton(supporterEmblemRes, onSupporterClick, 24.dp, 20.dp)
+        } else if (onMenuClick != null) {
+            Spacer(modifier = Modifier.width(30.dp))
+        }
+    }
+}
+
+@Composable
+private fun SensorStatusPortraitRow(
+    sensorDefinitions: List<SensorType>,
+    activeSensors: Set<SensorType>,
+    supporterEmblemRes: Int?,
+    onMenuClick: (() -> Unit)?,
+    onSupporterClick: (() -> Unit)?,
+    onSensorTap: (SensorType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    // Portrait Mode: full-width row with left-aligned menu button and centered sensor icons
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = SENSOR_STATUS_PORTRAIT_HORIZONTAL_PADDING,
+                vertical = SENSOR_STATUS_PORTRAIT_VERTICAL_PADDING
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onMenuClick != null) {
+            IconButton(onClick = onMenuClick, modifier = Modifier.size(SENSOR_STATUS_ACTION_BUTTON_SIZE)) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = stringResource(R.string.navigation_drawer_open),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(SENSOR_STATUS_ACTION_ICON_SIZE)
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.size(SENSOR_STATUS_ACTION_BUTTON_SIZE))
+        }
+
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                sensorDefinitions.forEach { type ->
+                    val iconAlpha = if (activeSensors.contains(type)) 1f else INACTIVE_SENSOR_ALPHA
+                    Icon(
+                        painter = safePainterResource(id = type.iconResId, fallback = Icons.Default.Sensors),
+                        contentDescription = type.getFullName(context),
+                        modifier = Modifier
+                            .padding(horizontal = SENSOR_STATUS_ICON_HORIZONTAL_PADDING)
+                            .size(SENSOR_STATUS_ICON_SIZE)
+                            .alpha(iconAlpha)
+                            .clickable { onSensorTap(type) },
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        if (supporterEmblemRes != null) {
+            SensorStatusSupporterButton(
+                emblemRes = supporterEmblemRes,
+                onSupporterClick = onSupporterClick,
+                buttonSize = SENSOR_STATUS_ACTION_BUTTON_SIZE,
+                iconSize = SENSOR_STATUS_ACTION_ICON_SIZE
+            )
+        } else {
+            Spacer(modifier = Modifier.size(SENSOR_STATUS_ACTION_BUTTON_SIZE))
+        }
+    }
+}
+
+@Composable
+private fun SensorStatusSupporterButton(
+    emblemRes: Int,
+    onSupporterClick: (() -> Unit)?,
+    buttonSize: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp
+) {
+    IconButton(
+        onClick = { onSupporterClick?.invoke() },
+        enabled = onSupporterClick != null,
+        modifier = Modifier.size(buttonSize)
+    ) {
+        Icon(
+            painter = safePainterResource(id = emblemRes, fallback = Icons.Default.Sensors),
+            contentDescription = stringResource(R.string.supporter_status_emblem_cd),
+            tint = Color.Unspecified,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
 // Inactive sensor content alpha adhering to Material Design 3 disabled content standards (REQ-UI-173)
 internal const val INACTIVE_SENSOR_ALPHA = 0.38f
+
+// Option A: 16 dp total display offset for cockpit top action icons (REQ-UI-451 / ATT-5422).
+// Outer Surface in TrackingTabsScreen provides 4.dp, outer Row provides 8.dp horizontal padding,
+// and 32.dp IconButton provides 4.dp internal icon inset for the 24.dp icon (4 + 8 + 4 = 16.dp).
+internal val SENSOR_STATUS_PORTRAIT_HORIZONTAL_PADDING = 8.dp
+internal val SENSOR_STATUS_PORTRAIT_VERTICAL_PADDING = 4.dp
+internal val SENSOR_STATUS_ACTION_BUTTON_SIZE = 32.dp
+internal val SENSOR_STATUS_ACTION_ICON_SIZE = 24.dp
+internal val SENSOR_STATUS_ICON_SIZE = 22.dp
+internal val SENSOR_STATUS_ICON_HORIZONTAL_PADDING = 4.dp
 
 // --- Previews ---
 

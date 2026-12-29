@@ -1,0 +1,112 @@
+{
+  "commit_sha": "841bbfe2753aaa150b0e9e4431d209945d201c41",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T05:14:27.157260+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml",
+      "source_xml_sha256": "34fe781e60cc128131b277e96004efd27784d63443630148d0b9f0b1d7bab837",
+      "tests": 43,
+      "time": 70.823
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml",
+      "source_xml_sha256": "06c83103dc5af3bf468be66fab3b287b260a9e35aedb7f8966a8e30ffd104f60",
+      "tests": 11,
+      "time": 0.087
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml",
+      "source_xml_sha256": "3b7c5b8f7538bef678b5d13e2d33804d90951554a0c350d2694899033549d73b",
+      "tests": 12,
+      "time": 0.027
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml",
+      "source_xml_sha256": "093f84435cd971e316815037c3a7d997fc42140f114ab3435b52eccf3e81bc0d",
+      "tests": 39,
+      "time": 4.305
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml",
+      "source_xml_sha256": "17be8db3a6ea1cb808f451ed8cbb4c155a26a5970b31a4efc6dcc0090638578a",
+      "tests": 28,
+      "time": 341.977
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml",
+      "source_xml_sha256": "83793145d51405d1ef011ffbb893589fc5780721c41425198cfa18e4141ea15b",
+      "tests": 2,
+      "time": 0.426
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+      "source_xml_sha256": "2d1700847f57241174175adf6901f4b260290b99ad5a7f1d048f4b51788ecb56",
+      "tests": 14,
+      "time": 5.438
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+      "source_xml_sha256": "e094b75beae8857b5fe4ec4e89abc60c73a266923b8711daaf43b96106a2c408",
+      "tests": 3,
+      "time": 0.711
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+      "source_xml_sha256": "0a096d04323ce77362ac60343d9988026845a7db7f2cb0743e8995d3a326bb49",
+      "tests": 3,
+      "time": 0.507
+    }
+  ],
+  "ticket_key": "ATT-9990",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 9,
+    "suites": 9,
+    "tests": 155,
+    "time_seconds": 424.301
+  }
+}

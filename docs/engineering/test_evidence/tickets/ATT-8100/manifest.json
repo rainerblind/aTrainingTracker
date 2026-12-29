@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3f730c88c1b2729ea9a792ec36e298b1d9f48f20",
+  "files": {
+    "evidence_summary.json": "e0502a300b904458ef572643a8dfdfa4858f581097d92f16c3a2d338474039be",
+    "legacy_junit_summary.json": "2cf4063d8787fc3cb495cbdfccf6f20305c8bba93171ccb4201c0278a8fd83e0",
+    "screenshots/att8100_strava_settings.png": "d57518321fa48a3b9565bfa9d0bf452f649ac5756fe142d869ea89e3ddeef8d6"
+  },
+  "run_started_utc": "2026-11-25T07:35:59.778797+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8100"
+}

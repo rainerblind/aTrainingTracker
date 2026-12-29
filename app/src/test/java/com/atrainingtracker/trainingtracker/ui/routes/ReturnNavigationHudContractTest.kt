@@ -20,7 +20,10 @@ package com.atrainingtracker.trainingtracker.ui.routes
 
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.routes.ReturnNavigationState
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -146,6 +149,27 @@ class ReturnNavigationHudContractTest {
             "R.string.nav_stop_return must be defined in resource table",
             com.atrainingtracker.R.string.nav_stop_return != 0
         )
+    }
+
+    @Test
+    @Tst("TST-MAP-086.2")
+    fun sharedFormatters_reflectDynamicUnitSwitchingAcrossRepeatedReads() {
+        val state = ReturnNavigationState(
+            isActive = true,
+            remainingDistanceMeters = 5000.0,
+            remainingElevationGainMeters = 200.0
+        )
+        try {
+            TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+            assertTrue(state.formattedRemainingDistance.endsWith("km"))
+            assertEquals("+200 m", state.formattedRemainingClimb)
+
+            TrainingApplication.setUnitForTesting(MyUnits.IMPERIAL)
+            assertTrue(state.formattedRemainingDistance.endsWith("mile"))
+            assertTrue(state.formattedRemainingClimb.endsWith("ft"))
+        } finally {
+            TrainingApplication.setUnitForTesting(null)
+        }
     }
 }
 

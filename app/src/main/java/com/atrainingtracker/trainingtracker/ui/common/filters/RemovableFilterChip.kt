@@ -29,34 +29,50 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 
 /**
  * Standardized removable filter chip displayed in horizontal active filter strips.
  *
- * Renders an [InputChip] with leading/body label and trailing close/remove icon ([Icons.Default.Close]).
- * Clicking the chip invokes [onRemove].
+ * Renders an [InputChip] with optional [leadingIcon], single-line non-wrapping body label,
+ * and trailing close/remove icon ([Icons.Default.Close]). Clicking the chip invokes [onRemove].
  *
  * @param label Text label to display within the chip.
  * @param onRemove Callback invoked when the chip or its trailing close icon is tapped.
  * @param modifier Optional modifier for styling or layout.
+ * @param leadingIcon Optional leading vector icon tinted with `onSecondaryContainer`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemovableFilterChip(
     label: String,
     onRemove: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null
 ) {
     InputChip(
         selected = true,
         onClick = onRemove,
+        leadingIcon = leadingIcon?.let { icon ->
+            {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        },
         label = {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         },
         trailingIcon = {
@@ -69,6 +85,7 @@ fun RemovableFilterChip(
         colors = InputChipDefaults.inputChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
             selectedTrailingIconColor = MaterialTheme.colorScheme.onSecondaryContainer
         ),
         modifier = modifier

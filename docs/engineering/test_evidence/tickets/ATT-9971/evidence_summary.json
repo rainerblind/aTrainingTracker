@@ -1,0 +1,125 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 4,
+    "batches_total": 4,
+    "details": "1227 Android unit tests passed (149 JUnit XML, 4 batch(es), 3 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1227,
+    "reused_xml_count": 3
+  },
+  "checks": [
+    {
+      "details": "Android: 1227 Android unit tests passed (149 JUnit XML, 4 batch(es), 3 reused). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 28 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (31 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18787 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "515fe0e6d952f40373a08b29bd02ae17737106e8",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 28 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/hrv/HrvReadinessDatabaseManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/hrv/HrvReadinessEntry.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/hrv/HrvReadinessRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/settings/SleepInputMode.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStore.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/settings/TuningPreferencesDefaults.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckPreviews.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvContextComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvSleepComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvSleepCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/SleepScheduleMath.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/MorningCheckSection.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectSyncTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/hrv/DatabaseSchemaRegistryHrvTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/hrv/HrvReadinessDatabaseManagerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/hrv/HrvReadinessEntryTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStoreRoundTripTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAutoSaveAndWellnessDecouplingTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckScreenTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModelHelpers.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvSleepUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvSleepViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/SleepScheduleMathTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 149,
+    "suites": 149,
+    "tests": 1227,
+    "time_seconds": 1168.745
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-01T05:46:00.305688+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-9971_emu_morning_check.png",
+    "screenshots/ATT-9971_emu_settings.png",
+    "screenshots/ATT-9971_emu_time_picker.png",
+    "screenshots/ATT-9971_sleep_summary_light_dark.png",
+    "screenshots/ATT-9971_stress_de_360dp.png",
+    "screenshots/ATT-9971_stress_pl_360dp.png"
+  ],
+  "ticket_key": "ATT-9971",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

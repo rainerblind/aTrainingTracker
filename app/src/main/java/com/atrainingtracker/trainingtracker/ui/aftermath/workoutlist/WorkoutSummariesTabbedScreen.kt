@@ -30,24 +30,27 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
+import com.atrainingtracker.trainingtracker.migration.AutoImportManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -59,17 +62,22 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySyncCoordinator
 import com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcaster
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkoutReliabilityBannerHost
 import com.atrainingtracker.trainingtracker.ui.theme.getBatterySnackbarColors
 import com.atrainingtracker.trainingtracker.ui.aftermath.DeletionProgress
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
+import com.atrainingtracker.trainingtracker.ui.aftermath.toWorkoutDetailSectionType
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelFactory
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
 import kotlinx.coroutines.launch
 
 /**
@@ -79,17 +87,23 @@ import kotlinx.coroutines.launch
 fun WorkoutSummariesTabbedScreen(
     viewModel: WorkoutSummariesViewModel = viewModel(),
     trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(),
+    isPushed: Boolean = false,
+    initialWorkoutId: Long? = null,
+    onMenuClick: (() -> Unit)? = null,
+    onBackClick: (() -> Unit)? = null,
+    isExternalModalActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val tuningDataStore = remember(context) { TuningPreferencesDataStore.getInstance(context) }
+    val hasDismissedReliabilityPrompt: Boolean? by tuningDataStore.hasDismissedBackgroundReliabilityPromptFlow.collectAsState(initial = null)
 
-    val isPlayAvailable = remember(context) {
-        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
-    }
+    val isPlayAvailable = rememberGoogleMapsReadinessState() != MapsReadinessState.UNAVAILABLE
 
     LaunchedEffect(Unit) {
         viewModel.loadWorkoutsIfNeeded()
+        AutoImportManager.triggerSyncIfNeeded(context.applicationContext)
     }
 
     // 1. HOIST SCROLL STATES
@@ -189,6 +203,19 @@ fun WorkoutSummariesTabbedScreen(
     val workoutCardPreferences by viewModel.workoutCardPreferences.collectAsStateWithLifecycle()
     val workoutSectionsOrder by viewModel.workoutSectionsOrder.collectAsStateWithLifecycle()
     val filterCriteria by viewModel.filterCriteria.collectAsStateWithLifecycle()
+
+    // Synchronize pager state when sport type filter is applied (ATT-6321, REQ-MAP-062.4)
+    LaunchedEffect(filterCriteria.bSportType) {
+        val targetPage = when (filterCriteria.bSportType) {
+            BSportType.BIKE -> 1
+            BSportType.RUN -> 2
+            BSportType.UNKNOWN -> 3
+            BSportType.CONFLICT, null -> null
+        }
+        if (targetPage != null && pagerState.currentPage != targetPage) {
+            pagerState.scrollToPage(targetPage)
+        }
+    }
     val allWorkouts by viewModel.allWorkouts.collectAsStateWithLifecycle()
     val knownLocations by viewModel.knownLocations.collectAsStateWithLifecycle()
     val availableClusters by viewModel.availableClusters.collectAsStateWithLifecycle()
@@ -208,54 +235,69 @@ fun WorkoutSummariesTabbedScreen(
         }
     }
 
-    val viewSensorsLabel = stringResource(R.string.sensor_battery_action_view_sensors)
-    LaunchedEffect(Unit) {
-        WorkoutNavigationEvents.lowBatteryAlert.collect { alert ->
-            if (alert != null) {
-                if (alert.severity == WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL) {
-                    val currentVisuals = snackbarHostState.currentSnackbarData?.visuals as? WorkoutNavigationEvents.BatterySnackbarVisuals
-                    if (currentVisuals != null && currentVisuals.severity == WorkoutNavigationEvents.BatteryAlertSeverity.WARNING) {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                    }
-                }
-                val visuals = WorkoutNavigationEvents.BatterySnackbarVisuals(
-                    message = alert.message,
-                    actionLabel = viewSensorsLabel,
-                    duration = SnackbarDuration.Long,
-                    severity = alert.severity
-                )
-                val result = snackbarHostState.showSnackbar(visuals)
-                if (result == SnackbarResult.ActionPerformed) {
-                    (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors)
-                }
-                WorkoutNavigationEvents.consumeLowBatteryAlert()
-            }
-        }
+    var selectedWorkoutIdForDetails by rememberSaveable(initialWorkoutId) { mutableStateOf<Long?>(initialWorkoutId) }
+    val initialNavEditWorkoutId = WorkoutNavigationEvents.navigateToEdit.replayCache
+        .lastOrNull()
+        ?.takeIf { it != -1L }
+    var selectedWorkoutIdForEdit by rememberSaveable {
+        mutableStateOf(initialNavEditWorkoutId)
     }
-
-    var selectedWorkoutIdForDetails by rememberSaveable { mutableStateOf<Long?>(null) }
-    var selectedWorkoutIdForEdit by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isPostTrackingEdit by rememberSaveable {
+        mutableStateOf(initialNavEditWorkoutId != null)
+    }
+    var headerExpandCounter by rememberSaveable { mutableIntStateOf(0) }
+    var autoShareSnapshotOnOpen by rememberSaveable { mutableStateOf(false) }
+    var initialDetailSection by rememberSaveable { mutableStateOf<WorkoutDetailSectionType?>(null) }
+    var hasWorkoutTabsModalActive by remember { mutableStateOf(false) }
 
     // Observe the event stream
     LaunchedEffect(Unit) {
         WorkoutNavigationEvents.navigateToEdit.collect { workoutId ->
-            if (workoutId != -1L) {
+            if (workoutId != null && workoutId != -1L) {
                 selectedWorkoutIdForEdit = workoutId
+                isPostTrackingEdit = true
             }
         }
     }
 
+    val isBlockingModalActive = isBlockingWorkoutListModalActive(
+        isExternalModalActive = isExternalModalActive,
+        selectedWorkoutIdForEdit = selectedWorkoutIdForEdit,
+        deletionProgress = deletionProgress,
+        hasWorkoutTabsModalActive = hasWorkoutTabsModalActive
+    )
+
+    LowBatterySnackbarEffect(
+        snackbarHostState = snackbarHostState,
+        isBlockingModalActive = isBlockingModalActive,
+        onViewSensors = {
+            (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors)
+        }
+    )
+
     val selectedWorkoutForDetails = selectedWorkoutIdForDetails?.let { id ->
-        workouts.find { it.id == id }
+        workouts.find { it.id == id } ?: allWorkouts.find { it.id == id }
     }
 
     // Process-death and configuration change restoration (REQ-UI-427.2)
-    LaunchedEffect(selectedWorkoutIdForDetails, selectedWorkoutForDetails) {
+    LaunchedEffect(selectedWorkoutIdForDetails, selectedWorkoutForDetails != null) {
         if (selectedWorkoutForDetails != null) {
-            val currentTracks = trackOnMapViewModel.uiState.value.tracks
-            val alreadyLoaded = currentTracks.any { it.id == selectedWorkoutForDetails.id }
+            val alreadyLoaded = trackOnMapViewModel.uiState.value.loadedWorkoutId == selectedWorkoutIdForDetails
             if (!alreadyLoaded) {
                 trackOnMapViewModel.loadAftermathData(selectedWorkoutForDetails)
+            }
+        }
+    }
+
+    // Reload detail telemetry/HR graph when deferred Polar retry sync commits (REQ-SET-119.2)
+    val currentSelectedWorkoutForDetails by rememberUpdatedState(selectedWorkoutForDetails)
+    LaunchedEffect(selectedWorkoutIdForDetails) {
+        val activeId = selectedWorkoutIdForDetails ?: return@LaunchedEffect
+        PolarRetrySyncCoordinator.completedWorkoutEvents.collect { completedWorkoutId ->
+            if (completedWorkoutId == activeId) {
+                currentSelectedWorkoutForDetails?.let { workout ->
+                    trackOnMapViewModel.loadAftermathData(workout)
+                }
             }
         }
     }
@@ -292,6 +334,7 @@ fun WorkoutSummariesTabbedScreen(
             if (selectedWorkoutForDetails != null) {
                 val aftermathUIState by trackOnMapViewModel.uiState.collectAsStateWithLifecycle()
                 val enabledTrackTypes by trackOnMapViewModel.enabledTrackTypes.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalSingleSourceNames provides aftermathUIState.singleSourceNames) {
                 TrackOnMapScreen(
                     workoutData = selectedWorkoutForDetails,
                     tracks = aftermathUIState.tracks,
@@ -299,25 +342,69 @@ fun WorkoutSummariesTabbedScreen(
                     segments = aftermathUIState.segments,
                     routes = aftermathUIState.routes,
                     markers = aftermathUIState.markers,
+                    climbs = aftermathUIState.climbs,
+                    knownLocations = aftermathUIState.knownLocations,
                     enabledTrackTypes = enabledTrackTypes,
                     onToggleTrackType = { trackOnMapViewModel.toggleTrackTypeEnabled(it) },
                     showTechnicalTracks = true,
                     onClusterClick = { clusterId -> WorkoutNavigationEvents.triggerCluster(clusterId) },
-                    onEditWorkout = { id -> selectedWorkoutIdForEdit = id },
+                    onEditWorkout = { id ->
+                        isPostTrackingEdit = false
+                        selectedWorkoutIdForEdit = id
+                    },
                     hrZoneDistribution = aftermathUIState.hrZoneDistribution,
                     powerZoneDistribution = aftermathUIState.powerZoneDistribution,
+                    gradeZoneDistribution = aftermathUIState.gradeZoneDistribution,
                     hrZoneThresholds = aftermathUIState.hrThresholds,
                     powerZoneThresholds = aftermathUIState.powerThresholds,
+                    recentSessions = aftermathUIState.recentSessions,
+                    isSmoothedStream = aftermathUIState.isSmoothedHrvStream,
+                    onUpdateFtp = { trackOnMapViewModel.updateFtp(it) },
+                    onUpdatePowerThresholds = { ftp, lt1 -> trackOnMapViewModel.updateFtp(ftp, lt1PowerWatts = lt1) },
+                    onUpdateHrZones = { t1, t2 -> trackOnMapViewModel.updateHrZones(t1, t2) },
                     telemetryPath = aftermathUIState.telemetryPath,
+                    hrvTelemetryPath = aftermathUIState.hrvTelemetryPath,
+                    hrvDurabilityResult = aftermathUIState.hrvDurabilityResult,
+                    multiSensorOverlays = aftermathUIState.multiSensorOverlays,
+                    activityCarriageTimeline = aftermathUIState.activityCarriageTimeline,
+                    workoutMmpSnapshot = aftermathUIState.workoutMmpSnapshot,
+                    athleteWeightKg = aftermathUIState.athleteWeightKg,
+                    onToggleExcludeFromPrs = trackOnMapViewModel::toggleExcludeFromPrs,
+                    onDismissSoftPowerAnomaly = trackOnMapViewModel::dismissSoftPowerAnomaly,
+                    initialSection = initialDetailSection,
+                    isAftermathLoading = aftermathUIState.isLoading,
+                    initialAutoShareSnapshot = autoShareSnapshotOnOpen,
+                    onSnapshotComplete = {
+                        if (autoShareSnapshotOnOpen) {
+                            selectedWorkoutIdForDetails = null
+                            autoShareSnapshotOnOpen = false
+                            initialDetailSection = null
+                        }
+                    },
                     modifier = Modifier
                 )
+                }
 
                 // 4. Handle System Back Button
                 BackHandler {
-                    selectedWorkoutIdForDetails = null
+                    if (initialWorkoutId != null && isPushed && onBackClick != null) {
+                        onBackClick()
+                    } else {
+                        selectedWorkoutIdForDetails = null
+                        autoShareSnapshotOnOpen = false
+                        initialDetailSection = null
+                    }
                 }
             } else {
+                if (isPushed && onBackClick != null && selectedWorkoutIdForEdit == null) {
+                    BackHandler {
+                        onBackClick()
+                    }
+                }
                 // 3. Render the Tabbed UI
+                CompositionLocalProvider(
+                    LocalWorkoutListModalReporter provides { hasWorkoutTabsModalActive = it }
+                ) {
                 WorkoutTabsScreen(
                     workouts = workouts,
                     pagerState = pagerState,
@@ -325,6 +412,8 @@ fun WorkoutSummariesTabbedScreen(
                     bikeListState = bikeListState,
                     runListState = runListState,
                     otherListState = otherListState,
+                    onMenuClick = if (isPushed) null else onMenuClick,
+                    onBackClick = if (isPushed) onBackClick else null,
                     onExportWorkoutTo = { workoutId, fileFormat ->
                         viewModel.onExportWorkoutTo(workoutId, fileFormat)
                     },
@@ -335,16 +424,32 @@ fun WorkoutSummariesTabbedScreen(
                         viewModel.deleteWorkout(workoutId)
                     },
                     onEditWorkout = { workoutId ->
+                        isPostTrackingEdit = false
                         selectedWorkoutIdForEdit = workoutId
                     },
                     onMapClick = { workoutData ->
                         selectedWorkoutIdForDetails = workoutData.id
+                        initialDetailSection = null
+                        autoShareSnapshotOnOpen = false
+                        trackOnMapViewModel.loadAftermathData(workoutData)
+                    },
+                    onSectionClick = { workoutData, sectionType ->
+                        selectedWorkoutIdForDetails = workoutData.id
+                        initialDetailSection = sectionType.toWorkoutDetailSectionType()
+                        autoShareSnapshotOnOpen = false
+                        trackOnMapViewModel.loadAftermathData(workoutData)
+                    },
+                    onShareMapSnapshot = { workoutData ->
+                        selectedWorkoutIdForDetails = workoutData.id
+                        initialDetailSection = null
+                        autoShareSnapshotOnOpen = true
                         trackOnMapViewModel.loadAftermathData(workoutData)
                     },
                     isPlayServiceAvailable = isPlayAvailable,
                     sortOrder = sortOrder,
                     onSortOrderChange = { viewModel.setSortOrder(it) },
                     scrollToTop = viewModel.shouldScrollToTop(sortOrder),
+                    headerExpandTrigger = headerExpandCounter,
                     isCompactView = isCompactView,
                     onToggleCompactView = { viewModel.toggleCompactView() },
                     onDeleteOldWorkouts = { daysToKeep ->
@@ -362,6 +467,24 @@ fun WorkoutSummariesTabbedScreen(
                     availableClusters = availableClusters,
                     workoutCardPreferences = workoutCardPreferences,
                     workoutSectionsOrder = workoutSectionsOrder
+                )
+                }
+
+                // Post-Workout Deferred Screen-Off Background Reliability Prompt (REQ-PRI-007 / ATT-9638)
+                val finishedWorkoutCount = allWorkouts.count { it.finished }
+                PostWorkoutReliabilityBannerHost(
+                    finishedWorkoutCount = finishedWorkoutCount,
+                    hasDismissedPrompt = hasDismissedReliabilityPrompt,
+                    isExternalModalActive = isBlockingModalActive,
+                    onDismissPersist = {
+                        scope.launch {
+                            tuningDataStore.setHasDismissedBackgroundReliabilityPrompt(true)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 )
             }
 
@@ -387,8 +510,26 @@ fun WorkoutSummariesTabbedScreen(
                         EditWorkoutScreen(
                             viewModel = editViewModel,
                             onBack = {
+                                val shouldScrollToTopAfterPostTrackingEdit =
+                                    isPostTrackingEdit && sortOrder == WorkoutSortOrder.DATE
+                                isPostTrackingEdit = false
                                 selectedWorkoutIdForEdit = null
                                 WorkoutNavigationEvents.reset()
+                                if (shouldScrollToTopAfterPostTrackingEdit) {
+                                    val activeListState = when (pagerState.currentPage) {
+                                        1 -> bikeListState
+                                        2 -> runListState
+                                        3 -> otherListState
+                                        else -> allListState
+                                    }
+                                    headerExpandCounter++
+                                    scope.launch {
+                                        activeListState.scrollToItem(0)
+                                        if (activeListState !== allListState) {
+                                            allListState.scrollToItem(0)
+                                        }
+                                    }
+                                }
                             }
                         )
                     }

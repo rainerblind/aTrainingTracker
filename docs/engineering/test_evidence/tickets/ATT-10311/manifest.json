@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "da17be747534bdbe466b3e88f1e3a6c12c7406aa",
+  "files": {
+    "evidence_summary.json": "f5a9fac6e83e5eeb7d6e94903b45f72d0f77f612d5bf2bab00762c9a6f5bbd09",
+    "junit_summary.json": "21a4b978e552ad254a54dc8ccd307d6737cc623a775e784d352242aef1b3552c",
+    "screenshots/ATT-10311_01_running_pace_en_light.png": "7c7675b1ce2c8b9f0730341a35a0ceefd3ffea7a817ee98632ec3c8546102bf7",
+    "screenshots/ATT-10311_02_running_hr_de_light.png": "a2315c05e3fd3cc91102fc9e7c8d2e3a77b33700889464a7c182b599330f1b91",
+    "screenshots/ATT-10311_03_running_pace_de_dark.png": "96665ca7dbff9fed2108b8253778c4088a3f2744cb2d2b6b66c9fdb01d7a8dac",
+    "screenshots/ATT-10311_04_cycling_hr_pl_amoled.png": "0bdcdfd381892a7b19d26b4cf92882b9cd6029fab1a0a848575d52988e48502d",
+    "screenshots/ATT-10311_05_running_pace_en_amoled_imperial.png": "33b1f3f9ecbede4f2f861585c0236fef07f0ae0e655896a3f9195d05ed8a4af2"
+  },
+  "generated_by": {
+    "script_sha256": "408887e62859d58f05b3dec42c9ae2799293916a56dff8fb13eb2362c1eff32c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-08T22:37:23.015488+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10311"
+}

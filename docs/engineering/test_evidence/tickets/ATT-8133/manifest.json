@@ -1,0 +1,11 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "c00879b25acbf799e721e8664ea8f8170603868f",
+  "files": {
+    "evidence_summary.json": "c0ec45ceb7fb84688d718c17178a39480622068c52e11a393b4bad6766e14e64",
+    "legacy_junit_summary.json": "ba6a267e34e346f59ac94078b23a03f19942886a4d7f2323b1127423f6783c8a"
+  },
+  "run_started_utc": "2026-11-23T07:14:18.148866+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8133"
+}

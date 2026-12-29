@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3f885784263dd543dd0e10b71466a1911bd39619",
+  "files": {
+    "evidence_summary.json": "45e31c4afb995ca21c6dcbb1af9b0e8575456c32708579d3aea53abc3b117bfa",
+    "legacy_junit_summary.json": "497ce628256889c0b57e8dd05f720c15b9db03abcee2b83e65a39bce8b96fc2c",
+    "screenshots/att9626_zone_markers.png": "5872f2781e93fad728f7ad6abaf1b6968dada4a27697ed1119bc3623811c312d",
+    "screenshots/att9626_zone_overview.png": "812012900791c061d450e89273fd9bbbd838abb6cc51875aa09f232cf30e647d"
+  },
+  "run_started_utc": "2026-11-25T15:09:05.598557+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9626"
+}

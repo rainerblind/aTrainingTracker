@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "27cf58855c2250c38d191764e339b7dff15f3607",
+  "files": {
+    "evidence_summary.json": "2f8f48babf8839d4bf8a0b5e70c34cb1c2676338cd4913af0b2497ab5d0c842c",
+    "legacy_junit_summary.json": "3b2135177203c64ddb35838b77c5c8f9ae3359fcadbd921a228f81b55d47aedb",
+    "screenshots/ATT-9880_emulator_map.png": "6fbb84b3a7fa135d9decb16b6e1ad560f1658e22fbb0495321eb86cd7f756221",
+    "screenshots/ATT-9880_fallback_light_dark_de.png": "857c9e879da7e0fad9b01754c47728f6cd44c8d5a03a1e7e2d33d7588c7e4ee5"
+  },
+  "run_started_utc": "2026-11-29T07:22:39.207506+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9880"
+}

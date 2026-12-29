@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "58172a9c1a113144e447f6b58f6ea5576912a51c",
+  "files": {
+    "evidence_summary.json": "5494c61cc85fbfd2fe761f3a6715eedc4dbca9fdb0bdbcb50a137e445affa6be",
+    "legacy_junit_summary.json": "ce6cbfac9bb88509b37abe790413b74abf23ee86ed22aacd2819bbc787684c9a",
+    "screenshots/ATT-9742_emulator_flowrow_ui.png": "ffe84eacdab5082adddc7f56b6fad753eece3027d4a600760b3c63da93150361"
+  },
+  "run_started_utc": "2026-11-26T20:08:36.767974+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9742"
+}

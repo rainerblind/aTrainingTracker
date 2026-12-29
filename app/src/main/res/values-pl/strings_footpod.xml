@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="footpod_auto_calibrate_title">Autokalibracja</string>
+    <string name="footpod_auto_calibrate_summary">Automatycznie dostosuj współczynnik kalibracji za pomocą GNSS na zewnątrz i wygładzania po treningu.</string>
+    <string name="footpod_reset_factor_action">Resetuj 1,000</string>
+    <string name="footpod_scope_shoe_format">Aktywny współczynnik buta: %1$s</string>
+    <string name="footpod_scope_sensor_fallback">Domyślny współczynnik czujnika (brak powiązanego buta)</string>
+    <string name="footpod_scope_multi_shoe_fallback">Domyślny współczynnik czujnika (powiązano kilka butów)</string>
+    <string name="footpod_history_title">Historia kalibracji czujnika biegowego</string>
+    <string name="footpod_history_empty">Brak historii kalibracji. Ukończ bieg na zewnątrz z GNSS, aby skalibrować automatycznie.</string>
+    <string name="footpod_current_factor_format">Bieżący: %1$s (%2$s)</string>
+    <string name="footpod_baseline_reference_label">Baza 1,000</string>
+    <string name="footpod_source_online_gnss">GNSS online</string>
+    <string name="footpod_source_post_workout_erts">Po treningu</string>
+    <string name="footpod_source_manual_override">Ręczny</string>
+    <string name="footpod_source_manual_reset">Zresetowany</string>
+</resources>

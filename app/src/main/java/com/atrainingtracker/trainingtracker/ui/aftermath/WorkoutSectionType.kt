@@ -34,6 +34,8 @@ enum class WorkoutDisplayContext {
  * and detailed aftermath views (REQ-UI-255 / ATT-2176).
  */
 enum class WorkoutSectionType(@StringRes val titleRes: Int) {
+    RPE_AND_FEEL(R.string.settings_workout_card_rpe_feel),
+    DETAILS(R.string.workout_detail_section_details),
     DESCRIPTION(R.string.settings_workout_card_description),
     EXTREMA(R.string.settings_workout_card_extrema),
     LAPS(R.string.settings_workout_card_laps),
@@ -42,16 +44,24 @@ enum class WorkoutSectionType(@StringRes val titleRes: Int) {
     ELEVATION(R.string.settings_workout_card_elevation),
     CHARTS(R.string.settings_workout_card_charts),
     ZONES(R.string.settings_workout_card_zones),
-    EXPORT_STATUS(R.string.export_status);
+    GRADE_DISTRIBUTION(R.string.settings_workout_card_grade_distribution),
+    HRV(R.string.settings_workout_card_hrv),
+    EXPORT_STATUS(R.string.export_status),
+    PHOTOS(R.string.settings_workout_card_photos);
 
     companion object {
         val DEFAULT_ORDER: List<WorkoutSectionType> = listOf(
+            RPE_AND_FEEL,
+            DETAILS,
             DESCRIPTION,
             EXTREMA,
+            PHOTOS,
             MAP,
             ELEVATION,
             CHARTS,
             ZONES,
+            GRADE_DISTRIBUTION,
+            HRV,
             LAPS,
             EXPORT_STATUS,
             STRAVA
@@ -61,6 +71,9 @@ enum class WorkoutSectionType(@StringRes val titleRes: Int) {
          * Deserializes a comma-separated string into a list of [WorkoutSectionType]s.
          * Falls back safely to [DEFAULT_ORDER] if the string is blank or invalid.
          * Appends any missing enum values to ensure self-healing completeness.
+         *
+         * Backwards-compatible migration for RPE_AND_FEEL (ATT-6879) and DETAILS (REQ-UI-499.2 / ATT-6213):
+         * Inserts RPE_AND_FEEL at index 0 if absent, and inserts DETAILS if absent.
          */
         fun fromSerializedString(serialized: String?): List<WorkoutSectionType> {
             if (serialized.isNullOrBlank()) return DEFAULT_ORDER
@@ -71,9 +84,27 @@ enum class WorkoutSectionType(@StringRes val titleRes: Int) {
                 .distinct()
             if (parsed.isEmpty()) return DEFAULT_ORDER
 
+            val withDetails = if (!parsed.contains(DETAILS)) {
+                val mutable = parsed.toMutableList()
+                if (mutable.firstOrNull() == PHOTOS) {
+                    mutable.add(1, DETAILS)
+                } else {
+                    mutable.add(0, DETAILS)
+                }
+                mutable
+            } else {
+                parsed
+            }
+
+            val withRpeFeel = if (!withDetails.contains(RPE_AND_FEEL)) {
+                listOf(RPE_AND_FEEL) + withDetails
+            } else {
+                withDetails
+            }
+
             // Append any missing enum values to maintain self-healing complete list
-            val missing = values().filter { !parsed.contains(it) }
-            return parsed + missing
+            val missing = values().filter { !withRpeFeel.contains(it) }
+            return withRpeFeel + missing
         }
 
         /**

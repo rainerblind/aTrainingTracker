@@ -53,6 +53,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
+import com.atrainingtracker.trainingtracker.ui.tracking.resolveTrackingTabTitle
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorStatus
 
 /**
@@ -68,6 +69,7 @@ fun TrackingTabPreviewHeader(
     viewInfo: TrackingViewInfo,
     onToggleMode: () -> Unit,
     onExitConfig: () -> Unit = {},
+    sportName: String = "",
 ) {
     Surface(
         color = Color.Transparent,
@@ -84,11 +86,19 @@ fun TrackingTabPreviewHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = viewInfo.name.ifEmpty { stringResource(R.string.app_name) },
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                if (sportName.isNotEmpty()) {
+                    Text(
+                        text = sportName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Text(
+                    text = resolveTrackingTabTitle(viewInfo.name).ifEmpty { stringResource(R.string.app_name) },
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
 
             // EDIT BUTTON
             IconButton(onClick = onToggleMode) {

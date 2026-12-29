@@ -1,0 +1,168 @@
+build:
+  maxIssues: 0
+  excludeCorrectable: false
+
+naming:
+  active: true
+  FunctionNaming:
+    active: true
+    ignoreAnnotated:
+      - "Composable"
+  PackageNaming:
+    active: true
+    # Repository uses canonical ant_plus and bluetooth_le package segments.
+    packagePattern: '[a-z]+(\.[a-z][A-Za-z0-9_]*)*'
+  FunctionParameterNaming:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  VariableNaming:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+
+empty-blocks:
+  active: true
+  EmptyFunctionBlock:
+    active: true
+    # Test fakes/stubs legitimately provide empty no-op overrides.
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+
+complexity:
+  active: true
+  ComplexCondition:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  CyclomaticComplexMethod:
+    active: true
+    threshold: 15
+    ignoreSingleWhenExpression: true
+    ignoreSimpleWhenEntries: true
+    ignoreNestingFunctions: false
+    nestingFunctions:
+      - "also"
+      - "apply"
+      - "forEach"
+      - "isNotNull"
+      - "let"
+      - "run"
+      - "use"
+      - "with"
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  LargeClass:
+    active: true
+    threshold: 800
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  LongMethod:
+    active: true
+    threshold: 60
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  LongParameterList:
+    active: true
+    functionThreshold: 8
+    constructorThreshold: 10
+    ignoreDefaultParameters: true
+    ignoreDataClasses: true
+    ignoreAnnotated:
+      - "Composable"
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  NestedBlockDepth:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  TooManyFunctions:
+    active: true
+    thresholdInFiles: 30
+    thresholdInClasses: 30
+    thresholdInInterfaces: 30
+    thresholdInObjects: 30
+    thresholdInEnums: 30
+    ignoreDeprecated: true
+    ignorePrivate: true
+    ignoreOverridden: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+
+style:
+  active: true
+  DestructuringDeclarationWithTooManyEntries:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  LoopWithTooManyJumpStatements:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  MagicNumber:
+    active: true
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreAnnotation: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  MaxLineLength:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  ReturnCount:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  ThrowsCount:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  UnusedParameter:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  UnusedPrivateMember:
+    active: true
+    ignoreAnnotated:
+      - "Preview"
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  UnusedPrivateProperty:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  UseCheckOrError:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  UseRequire:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"
+  WildcardImport:
+    active: true
+    excludes:
+      - "**/test/**"
+      - "**/androidTest/**"

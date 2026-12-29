@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e09c3cc867fd39ee05ae7412d130658e4307747c",
+  "files": {
+    "evidence_summary.json": "d205be2a5e656bb552d0de678c77d469a7d2a7b9624c6b8d4c27b95fe53d4d9c",
+    "junit_summary.json": "0598ab5361b886182b9ba51b5b0acaff50209fa39d2ee3f1926945ba884340a0",
+    "screenshots/01_sensors_known_list.png": "3a58c8d7a5d2456560e925adde336984b6c0137a16da011fd5a8c5061c53cb2d",
+    "screenshots/02_edit_att_fused.png": "7623578fd081c5e424a7d8b1dbbc69047d472ce81e0c73254dc9be295b980e66",
+    "screenshots/03_edit_phone_gps.png": "2cb4fa464286d9d2248faee5b3ae6d608a978fdad52fab8929a7c97f35a6afd4",
+    "screenshots/04_edit_hrm_sensor.png": "cd8676db08ee9c604699d2e00a36a57386882c6fde17d32b8e50438204b513c3",
+    "screenshots/05_bikes_matrix.png": "57c0135fa3bc1a2bfbe5735cca1f572ef3cbf3ab4833142a67600cf13cbf64ef",
+    "screenshots/06_shoes_matrix.png": "63be00d698703a711845054a2adfc1052c90ca3cdafd472bcc4591a32848dfb6"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T10:41:42.910453+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10039"
+}

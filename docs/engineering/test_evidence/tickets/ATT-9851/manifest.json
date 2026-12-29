@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ad3b24fd919522d4be29ea38fa21778a40539cc4",
+  "files": {
+    "evidence_summary.json": "efdd515e0166b595937c7b4264eb8f496570b3849aa170e05d9bcfc3f7453355",
+    "junit_summary.json": "4ad9608c83a713fea7b769fe5f1cb69e028ba7e040875d65414eec18b5e0cc18",
+    "screenshots/ATT-9851_emu_routes_dark_offline_osm.png": "029c7baaa52e26599b47e468c48bf86c9633bb19a852c5593e843cf3977f878a",
+    "screenshots/ATT-9851_emu_routes_light_offline_osm.png": "e7fb575f31912967f9e7bbad202e2a90500a0e7821fc20ded5f8ac36fd790b37",
+    "screenshots/ATT-9851_emu_routes_uncovered_fallback.png": "d99c190ec0ffb84cb1211f6b8711425573407e46ac232fcfee39f1889f296712",
+    "screenshots/ATT-9851_offline_preview_light_dark.png": "9cb155c76c111d49a45d204a20526be11081dbd1935481d6a3f45d785ce76f37"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T19:29:29.721209+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9851"
+}

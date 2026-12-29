@@ -1,0 +1,97 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 4,
+    "batches_total": 4,
+    "details": "1030 Android unit tests passed (156 JUnit XML, 4 batch(es), 2 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1030,
+    "reused_xml_count": 2
+  },
+  "checks": [
+    {
+      "details": "Android: 1030 Android unit tests passed (156 JUnit XML, 4 batch(es), 2 reused). | Python: 183 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 5 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (3 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19562 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "a47c0e9352828da4c0d3b55fccc039644f79f016",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 5 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/AthleteMetricsDatabaseManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
+      "app/src/main/java/com/atrainingtracker/util/LifecycleUtils.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/repositories/WorkoutCropExtremaRecomputerTest.kt",
+      "app/src/test/java/com/atrainingtracker/util/LifecycleUtilsTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "83a2a3135522bd29baed72c3051c12ac339eb15ce7f0eb0ff4a2e3a06e5c1b31",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 156,
+    "suites": 156,
+    "tests": 1030,
+    "time_seconds": 1350.321
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": true,
+  "python_test_summary": {
+    "details": "183 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 183
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-06T01:38:26.347043+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10107_emulator_smoke.png"
+  ],
+  "ticket_key": "ATT-10107",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

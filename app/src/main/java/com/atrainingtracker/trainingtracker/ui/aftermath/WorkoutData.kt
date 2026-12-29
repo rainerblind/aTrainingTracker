@@ -20,7 +20,11 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
+import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusGroupData
 import com.atrainingtracker.trainingtracker.ui.components.workoutdescription.DescriptionData
 import com.atrainingtracker.trainingtracker.ui.components.workoutdetails.WorkoutDetailsData
@@ -79,6 +83,9 @@ data class WorkoutData(
     val commute: Boolean,
     val trainer: Boolean,
     val race: Boolean = false,
+    val epic: Boolean = false,
+    val excludeFromPrs: Boolean = false,
+    val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE,
     val source: WorkoutSource = WorkoutSource.TRACKED,
     val mapPolyline: String,
     val encodedAltitudes: String,
@@ -104,10 +111,19 @@ data class WorkoutData(
     val description: String?,
     val goal: String?,
     val method: String?,
+    val calories: Int? = null,
 
     val stravaSportName: String?,
 
     val stravaActivityData: String? = null,
+    val recordingErrors: String? = null,
+    val rpe: Int? = null,
+    val feel: Int? = null,
+    val polarSyncPending: Boolean = false,
+    val polarDeviceId: String? = null,
+    val polarExerciseId: String? = null,
+    val polarExpectedStartMs: Long = 0L,
+    val polarExpectedEndMs: Long = 0L,
     val clusterId: Long = -1,
     val clusterName: String? = null,
     val startLocationName: String? = null,
@@ -130,15 +146,27 @@ data class WorkoutData(
     val normalizedPowerWatts: Double? = null,
     val intensityFactor: Double? = null,
     val tss: Double? = null,
+    val trainingLoad: ResolvedTrainingLoad? = null,
     val workKj: Double? = null,
     val avgPowerToWeight: Double? = null,
     val maxPowerToWeight: Double? = null,
     val variabilityIndex: Double? = null,
+    val cardioPowerDynamics: CardioPowerDynamicsRecord? = null,
+    val radarTrafficSummary: RadarTrafficSummary? = null,
+    val runningDynamicsSummary: RunningDynamicsSummary? = null,
+    val pedalPowerBalanceSummary: PedalPowerBalanceSummary? = null,
+    val dfaA1FreshBaseline: Double? = null,
+    val dfaA1LateMean: Double? = null,
+    val dfaA1DurabilityDriftPct: Double? = null,
+    val protocolType: HrvProtocolType = resolveProtocolType(method, goal, description, workoutName),
 
     // --- 3. Heavy/Live Data ---
     val exportStatuses: List<ExportStatusGroupData> = emptyList(),
     val extremaRows: List<ExtremaDataRow> = emptyList(),
-    val laps: List<LapData> = emptyList()
+    val laps: List<LapData> = emptyList(),
+
+    // Per-workout transient Health Connect sync flag (REQ-REV-014.1 / ATT-7669)
+    val syncToHealthConnect: Boolean? = null
 ) {
 
     // --- 3. Computed Component Properties ---
@@ -158,13 +186,16 @@ data class WorkoutData(
             commute = commute,
             trainer = trainer,
             race = race,
+            epic = epic,
             source = source,
             uploadToStrava = uploadToStrava,
             stravaSportName = stravaSportName,
             clusterId = clusterId,
             clusterName = clusterName,
             startLocationName = startLocationName,
-            endLocationName = endLocationName
+            endLocationName = endLocationName,
+            recordingErrors = recordingErrors,
+            fileBaseName = fileBaseName
         )
 
 
@@ -188,10 +219,13 @@ data class WorkoutData(
             normalizedPowerWatts = normalizedPowerWatts,
             intensityFactor = intensityFactor,
             tss = tss,
+            trainingLoad = trainingLoad,
             workKj = workKj,
             avgPowerToWeight = avgPowerToWeight,
             maxPowerToWeight = maxPowerToWeight,
-            variabilityIndex = variabilityIndex
+            variabilityIndex = variabilityIndex,
+            cardioPowerDynamics = cardioPowerDynamics,
+            pedalPowerBalanceSummary = pedalPowerBalanceSummary
         )
 
     val descriptionData: DescriptionData
@@ -206,4 +240,32 @@ data class WorkoutData(
             dataRows = extremaRows,
             workoutId = id
         )
+
+    /**
+     * Determines whether this workout represents a point-to-point (A->B) route rather than a closed loop (REQ-SET-097.5, ATT-7315).
+     */
+    val isPointToPoint: Boolean
+        get() = if (startLatLng != null && endLatLng != null) {
+            com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, endLatLng) >= 150f
+        } else false
+
+    companion object {
+        fun resolveProtocolType(
+            method: String?,
+            goal: String?,
+            description: String?,
+            workoutName: String?
+        ): HrvProtocolType {
+            val combined = "${workoutName.orEmpty()} ${method.orEmpty()} ${goal.orEmpty()} ${description.orEmpty()}"
+            return when {
+                combined.contains("GUIDED_STEP", ignoreCase = true) ||
+                combined.contains("Step Test", ignoreCase = true) -> HrvProtocolType.GUIDED_STEP
+
+                combined.contains("GUIDED_RAMP", ignoreCase = true) ||
+                combined.contains("Ramp Test", ignoreCase = true) -> HrvProtocolType.GUIDED_RAMP
+
+                else -> HrvProtocolType.FREE_WORKOUT
+            }
+        }
+    }
 }

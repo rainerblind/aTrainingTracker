@@ -1,0 +1,100 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "details": "401 Android unit tests passed (53 JUnit XML, 2 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 401,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 401 Android unit tests passed (53 JUnit XML, 2 batch(es)). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (8 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18737 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "06318ed3838a83c6a092fdeda2eee0557e66a804",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerServiceLifecycleHelper.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingNotificationManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingService.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/TrackerServiceFinalizationTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/TrackerServiceResilienceTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/TrackerServiceResumeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingNotificationManagerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingServiceTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 53,
+    "suites": 53,
+    "tests": 401,
+    "time_seconds": 328.59
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-01T00:11:52.600263+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-9940_emulator_smoke.png"
+  ],
+  "ticket_key": "ATT-9940",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

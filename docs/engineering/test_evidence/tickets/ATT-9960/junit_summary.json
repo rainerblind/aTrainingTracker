@@ -1,0 +1,32 @@
+{
+  "commit_sha": "073bd0d146f1112aa27fa46455b1cfd45140f518",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T07:01:43.778784+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest.xml",
+      "source_xml_sha256": "d4e86ffc2c058273f7ee9c4f234ed8ed44461804bfa310cfe260e43ea8c5d37d",
+      "tests": 8,
+      "time": 0.193
+    }
+  ],
+  "ticket_key": "ATT-9960",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 1,
+    "suites": 1,
+    "tests": 8,
+    "time_seconds": 0.193
+  }
+}

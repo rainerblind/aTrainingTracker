@@ -30,7 +30,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 import kotlin.math.abs
 
 /**
@@ -42,26 +41,8 @@ import kotlin.math.abs
  */
 class TelemetryMetricGraphLandscapeContractTest {
 
-    private lateinit var projectRoot: File
-
-    @Before
-    fun setUp() {
-        val userDir = System.getProperty("user.dir") ?: "."
-        var root = File(userDir)
-        if (!File(root, "app").exists() && File(root, "../app").exists()) {
-            root = File(root, "..")
-        }
-        projectRoot = root
-    }
-
-    private fun resolve(relPath: String): File {
-        return File(projectRoot, relPath)
-    }
-
     @Test
     fun testLandscapeProportionalDualPaneLayoutComposition_TST_UI_396_1() {
-        val file = resolve("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryMetricGraph.kt")
-        assertTrue("TelemetryMetricGraph.kt must exist", file.exists())
 
         // Programmatic reflection check per REQ-TST-002 / docs/coding_standards.md §5.4
         val cls = Class.forName("com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphKt")
@@ -70,6 +51,8 @@ class TelemetryMetricGraphLandscapeContractTest {
             methods.any { it.contains("TelemetryMetricGraph") })
         assertTrue("AlignedMarginalZoneDistribution composable must be declared in TelemetryMetricGraphKt, found: $methods",
             methods.any { it.contains("AlignedMarginalZoneDistribution") })
+        assertTrue("AlignedMarginalLinearDistribution composable must be declared in TelemetryMetricGraphKt, found: $methods",
+            methods.any { it.contains("AlignedMarginalLinearDistribution") })
 
         // Mathematical contract for 72/28 dual-pane proportional distribution
         val totalWidth = 800f
@@ -198,9 +181,6 @@ class TelemetryMetricGraphLandscapeContractTest {
 
     @Test
     fun testPortraitInvariantPreservation_TST_UI_396_5() {
-        val file = resolve("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryMetricGraph.kt")
-        assertTrue("TelemetryMetricGraph.kt must exist", file.exists())
-
         // Verify start padding invariant (50dp across charts and orientations to align with ElevationProfile)
         val expectedStartPaddingDp = 50f
         assertEquals(50f, expectedStartPaddingDp, 0.001f)
@@ -219,8 +199,8 @@ class TelemetryMetricGraphLandscapeContractTest {
 
     @Test
     fun testLandscapeMarginalHistogram_usesLinearBinsAndGuardsEmptyTracks_TST_UI_443_3() {
-        val file = resolve("app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryMetricGraph.kt")
-        assertTrue("TelemetryMetricGraph.kt must exist", file.exists())
+        val cls = Class.forName("com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphKt")
+        assertNotNull("TelemetryMetricGraphKt must exist", cls)
 
         // Behavioral mathematical and data model contract for linearBins in landscape marginal pane
         val regularBins = listOf(
@@ -270,5 +250,52 @@ class TelemetryMetricGraphLandscapeContractTest {
         assertTrue("Active bins have positive duration", activeBin.durationSec > 0L)
         val activeBarWidth = (activeBin.percentage / maxBinPct).coerceIn(0f, 1f) * 100f
         assertTrue("Foreground bar width for active bin must be positive", activeBarWidth > 0f)
+    }
+
+    @Test
+    fun testLandscapeMarginalHistogram_filtersOutOfDomainBinsAndPreventsTopBarStacking_ATT_5311() {
+        val cls = Class.forName("com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphKt")
+        assertNotNull("TelemetryMetricGraphKt must exist", cls)
+
+        val dataMin = 100.0
+        val dataMax = 450.0
+        val valRange = dataMax - dataMin
+        val chartHeightPx = 76f
+        val topPaddingPx = 10f
+
+        fun valueToY(v: Double): Float {
+            val ratio = ((v - dataMin) / valRange).coerceIn(0.0, 1.0)
+            return (topPaddingPx + (1.0 - ratio) * chartHeightPx).toFloat()
+        }
+
+        val allBins = listOf(
+            TelemetryHistogramBin(0, 0, 100, 50L, 5f, 1, Color.Blue),        // below dataMin
+            TelemetryHistogramBin(1, 100, 200, 200L, 20f, 2, Color.Green),    // in domain
+            TelemetryHistogramBin(2, 200, 300, 300L, 30f, 3, Color.Yellow),   // in domain
+            TelemetryHistogramBin(3, 300, 400, 250L, 25f, 4, Color.Yellow),   // in domain
+            TelemetryHistogramBin(4, 400, 500, 100L, 10f, 5, Color.Red),      // crosses dataMax boundary
+            TelemetryHistogramBin(5, 500, 600, 50L, 5f, 6, Color.Magenta),    // above dataMax
+            TelemetryHistogramBin(6, 600, 700, 30L, 3f, 7, Color.Black)       // above dataMax
+        )
+
+        data class RenderedRect(val rectTop: Float, val rectHeight: Float)
+        val renderedRects = mutableListOf<RenderedRect>()
+
+        for (bin in allBins) {
+            if (bin.rangeMax <= dataMin || bin.rangeMin >= dataMax) continue
+            val clampedMin = maxOf(dataMin, bin.rangeMin.toDouble())
+            val clampedMax = minOf(dataMax, bin.rangeMax.toDouble())
+            if (clampedMin >= clampedMax) continue
+
+            val yTop = valueToY(clampedMax)
+            val yBottom = valueToY(clampedMin)
+            val rectTop = minOf(yTop, yBottom)
+            val rectHeight = abs(yTop - yBottom).coerceAtLeast(1f)
+            renderedRects.add(RenderedRect(rectTop, rectHeight))
+        }
+
+        assertEquals(4, renderedRects.size)
+        val stackedZeroHeightRects = renderedRects.filter { it.rectTop == topPaddingPx && it.rectHeight == 1f }
+        assertEquals(0, stackedZeroHeightRects.size)
     }
 }

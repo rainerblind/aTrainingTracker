@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -53,7 +54,8 @@ import java.io.File
 /**
  * Unit tests verifying TCX workout name and description extraction, structured extension parsing,
  * bracket notation heuristics, Garmin training plan fallback, character unescaping,
- * and cluster overwrite immunity (REQ-DAT-013, TST-DAT-007, ATT-922, ATT-924).
+ * original filename preservation, and cluster overwrite immunity
+ * (REQ-DAT-013, TST-DAT-007, ATT-922, ATT-924; REQ-MIG-022, TST-MIG-019).
  */
 class LegacyImportEngineWorkoutNameTest {
 
@@ -63,6 +65,8 @@ class LegacyImportEngineWorkoutNameTest {
     private lateinit var mockLapsDb: LapsDatabaseManager
     private lateinit var mockSportTypeDb: SportTypeDatabaseManager
     private lateinit var mockSqlDb: SQLiteDatabase
+    private lateinit var mockClusterEngine: WorkoutClusterEngine
+    private lateinit var mockClusterDb: WorkoutClusterDatabaseManager
 
     private val contentValueStores = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<ContentValues, MutableMap<String, Any?>>())
 
@@ -108,10 +112,24 @@ class LegacyImportEngineWorkoutNameTest {
         }
 
         mockContext = mockk(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(
+                mockContext,
+                com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.createForTesting(
+                mockContext,
+                dataStoreOverride = com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
         mockSqlDb = mockk(relaxed = true)
 
         mockSummariesDb = mockk(relaxed = true)
         every { mockSummariesDb.database } returns mockSqlDb
+        every { mockSummariesDb.getLong(any(), WorkoutSummaries.CLUSTER_ID) } returns -1L
         mockkStatic(WorkoutSummariesDatabaseManager::class)
         every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
 
@@ -130,6 +148,21 @@ class LegacyImportEngineWorkoutNameTest {
         every { mockSportTypeDb.getBSportType(1L) } returns BSportType.RUN
         mockkStatic(SportTypeDatabaseManager::class)
         every { SportTypeDatabaseManager.getInstance(any()) } returns mockSportTypeDb
+
+        mockClusterEngine = mockk(relaxed = true)
+        every { mockClusterEngine.suggestCluster(any(), any(), any(), any(), any(), any<Set<BSportType>>(), any(), any(), any(), any()) } returns null
+        every { mockClusterEngine.suggestCluster(any(), any(), any(), any(), any(), any<Set<BSportType>>(), any(), any(), any(), any(), any()) } returns null
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), any<Set<BSportType>>(),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns null
+        every { mockClusterEngine.assignClusterToWorkout(any(), any(), any(), any(), any()) } returns Unit
+        WorkoutClusterEngine.resetForTesting(mockClusterEngine)
+
+        mockClusterDb = mockk(relaxed = true)
+        WorkoutClusterDatabaseManager.resetForTesting(mockClusterDb)
 
         contentValueStores.clear()
         mockkConstructor(ContentValues::class)
@@ -205,6 +238,10 @@ class LegacyImportEngineWorkoutNameTest {
 
     @After
     fun tearDown() {
+        WorkoutClusterEngine.resetForTesting(null)
+        WorkoutClusterDatabaseManager.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 
@@ -419,6 +456,131 @@ class LegacyImportEngineWorkoutNameTest {
             assertTrue(updatedValues.any { it.getAsString(WorkoutSummaries.DESCRIPTION) == "Zone 4 <hard> \"effort\" 'test'" })
         } finally {
             tempFile.delete()
+        }
+    }
+
+    @Test
+    fun testImportClusterDecision_persistsCustomWorkoutName_whenClustered() = runBlocking {
+        every { TrainingApplication.askOnNewClusterDuringImport() } returns true
+        val tcx = generateTcx(
+            activityNotes = null,
+            activityExtensionName = null,
+            activityExtensionDesc = null
+        )
+
+        val tempFile = File.createTempFile("test_cluster_decision_clustered_", ".tcx")
+        tempFile.writeText(tcx)
+
+        try {
+            val mockListener = mockk<LegacyImportEngine.ProgressListener>(relaxed = true)
+            coEvery {
+                mockListener.onNewClusterCandidate(
+                    date = any(),
+                    start = any(),
+                    end = any(),
+                    apex = any(),
+                    distance = any(),
+                    bSportType = any(),
+                    polyline = any(),
+                    workoutName = any(),
+                    candidateSportTypes = any(),
+                    minAltPos = any(),
+                    maxAltPos = any()
+                )
+            } returns LegacyImportEngine.ClusterDecision(
+                clusterId = 12L,
+                newClusterName = null,
+                customWorkoutName = "My Custom Clustered Workout"
+            )
+
+            val result = LegacyImportEngine.importFromTcx(mockContext, tempFile, listener = mockListener)
+            assertTrue("Import must succeed", result)
+
+            verify {
+                mockClusterEngine.assignClusterToWorkout(
+                    mockContext,
+                    101L,
+                    12L,
+                    true,
+                    "My Custom Clustered Workout"
+                )
+            }
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun testImportClusterDecision_persistsCustomWorkoutName_whenUnclustered() = runBlocking {
+        every { TrainingApplication.askOnNewClusterDuringImport() } returns true
+        val tcx = generateTcx(
+            activityNotes = null,
+            activityExtensionName = null,
+            activityExtensionDesc = null
+        )
+
+        val tempFile = File.createTempFile("test_cluster_decision_unclustered_", ".tcx")
+        tempFile.writeText(tcx)
+
+        try {
+            val mockListener = mockk<LegacyImportEngine.ProgressListener>(relaxed = true)
+            coEvery {
+                mockListener.onNewClusterCandidate(
+                    date = any(),
+                    start = any(),
+                    end = any(),
+                    apex = any(),
+                    distance = any(),
+                    bSportType = any(),
+                    polyline = any(),
+                    workoutName = any(),
+                    candidateSportTypes = any(),
+                    minAltPos = any(),
+                    maxAltPos = any()
+                )
+            } returns LegacyImportEngine.ClusterDecision(
+                clusterId = null,
+                newClusterName = null,
+                customWorkoutName = "My Custom Unclustered Workout"
+            )
+
+            val result = LegacyImportEngine.importFromTcx(mockContext, tempFile, listener = mockListener)
+            assertTrue("Import must succeed", result)
+
+            val updatedValues = mutableListOf<ContentValues>()
+            verify { mockSqlDb.update(WorkoutSummaries.TABLE, capture(updatedValues), any(), any()) }
+            assertTrue(
+                "Workout name must be updated with custom workout name",
+                updatedValues.any { it.getAsString(WorkoutSummaries.WORKOUT_NAME) == "My Custom Unclustered Workout" }
+            )
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun testImportFromTcx_preservesOriginalFilenameWithoutCounter_TST_MIG_019() = runBlocking {
+        val tcx = generateTcx(
+            activityNotes = null,
+            activityExtensionName = null,
+            activityExtensionDesc = null
+        )
+
+        val tempDir = java.nio.file.Files.createTempDirectory("tst_mig_019").toFile()
+        val exactFile = File(tempDir, "2026-08-01_10-00-00.tcx")
+        exactFile.writeText(tcx)
+
+        try {
+            val result = LegacyImportEngine.importFromTcx(mockContext, exactFile)
+            assertTrue("Import must succeed", result)
+
+            val insertedValues = mutableListOf<ContentValues>()
+            verify { mockSqlDb.insert(WorkoutSummaries.TABLE, null, capture(insertedValues)) }
+            assertEquals(1, insertedValues.size)
+            assertEquals("2026-08-01_10-00-00", insertedValues[0].getAsString(WorkoutSummaries.FILE_BASE_NAME))
+            assertEquals("2026-08-01_10-00-00", insertedValues[0].getAsString(WorkoutSummaries.WORKOUT_NAME))
+        } finally {
+            tempDir.deleteRecursively()
         }
     }
 }

@@ -38,7 +38,6 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -49,6 +48,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -72,7 +72,6 @@ class TcxImportPeriodAndClusterIntegrationTest {
     private lateinit var mockSamplesDb: WorkoutSamplesDatabaseManager
     private lateinit var mockLapsDb: LapsDatabaseManager
     private lateinit var mockSportTypeDb: SportTypeDatabaseManager
-    private lateinit var mockPeriodDb: PeriodSummariesDatabaseManager
     private lateinit var mockSqlDb: SQLiteDatabase
     private lateinit var mockClusterEngine: WorkoutClusterEngine
     private lateinit var mockDiscovery: EquipmentAndSportTypeDiscoveryManager
@@ -124,7 +123,20 @@ class TcxImportPeriodAndClusterIntegrationTest {
 
         mockApp = mockk(relaxed = true)
         mockContext = mockk(relaxed = true)
+        every { mockApp.applicationContext } returns mockApp
         every { mockContext.applicationContext } returns mockApp
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(
+                mockApp,
+                com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.createForTesting(
+                mockApp,
+                dataStoreOverride = com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
 
         mockSqlDb = mockk(relaxed = true)
 
@@ -157,10 +169,6 @@ class TcxImportPeriodAndClusterIntegrationTest {
         every { SportTypeDatabaseManager.getSportTypeId(BSportType.RUN) } returns 1L
         every { SportTypeDatabaseManager.getSportTypeId(BSportType.BIKE) } returns 2L
 
-        mockPeriodDb = mockk(relaxed = true)
-        every { mockPeriodDb.isSyncFinished() } returns true
-        PeriodSummariesDatabaseManager.setInstanceForTesting(mockPeriodDb)
-
         mockDiscovery = mockk(relaxed = true)
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(mockDiscovery)
 
@@ -169,6 +177,24 @@ class TcxImportPeriodAndClusterIntegrationTest {
 
         mockWorkoutRepo = mockk(relaxed = true)
         every { mockWorkoutRepo.allWorkouts } returns kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+        every { mockWorkoutRepo.getWorkoutIdByBaseFileName(any()) } returns -1L
+        every { mockWorkoutRepo.getWorkoutClusterId(any()) } returns -1L
+        every { mockWorkoutRepo.getWorkoutSportId(any()) } returns -1L
+        every { mockWorkoutRepo.isWorkoutExisting(any(), any(), any()) } returns false
+        every { mockWorkoutRepo.isWorkoutExisting(any()) } returns false
+        every { mockWorkoutRepo.insertImportedWorkout(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            mockSqlDb.insert(WorkoutSummaries.TABLE, null, ContentValues())
+            101L
+        }
+        every { mockWorkoutRepo.updateImportedWorkoutStats(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            val wId = firstArg<Long>()
+            val bSport = arg<BSportType>(8)
+            val cv = ContentValues().apply {
+                put(WorkoutSummaries.B_SPORT, bSport.name)
+            }
+            mockSqlDb.update(WorkoutSummaries.TABLE, cv, "${WorkoutSummaries.C_ID}=?", arrayOf(wId.toString()))
+            1
+        }
         WorkoutRepository.resetForTesting(mockWorkoutRepo)
 
         mockClusterRepo = mockk(relaxed = true)
@@ -248,10 +274,11 @@ class TcxImportPeriodAndClusterIntegrationTest {
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
-        PeriodSummariesDatabaseManager.setInstanceForTesting(null)
         PeriodsRepository.setInstanceForTesting(null)
         WorkoutRepository.resetForTesting(null)
         WorkoutClusterRepository.resetForTesting(null)
@@ -315,7 +342,8 @@ class TcxImportPeriodAndClusterIntegrationTest {
                 any(), any(), any(), any(),
                 captureNullable(workoutNameSlot),
                 capture(candidateSportsSlot),
-                any(), any()
+                any(), any(), any(), any(),
+                any(), any(), any()
             )
         } returns mockMatchingCluster
 
@@ -364,28 +392,134 @@ class TcxImportPeriodAndClusterIntegrationTest {
     }
 
     @Test
-    fun testTST_MIG_023_selfHealingPeriodSync_detectsDiscrepancyAndTriggersMigration() = runBlocking {
-        // Given: A state where WorkoutSummaries contains 15 finished workouts, but PeriodSummaries only has 10 DAY workouts
-        every { mockSummariesDb.getFinishedWorkoutCount() } returns 15
-        every { mockPeriodDb.getTotalDayWorkoutsCount() } returns 10
-        every { mockPeriodDb.isSyncFinished() } returns true
+    fun testTST_MIG_023_reactivePeriodProjection_syncsImportedWorkoutsAutomatically() {
+        // Given: WorkoutRepository.allWorkouts emits imported finished workouts
+        val workoutsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData>>(emptyList())
+        every { mockWorkoutRepo.allWorkouts } returns workoutsFlow
 
-        val repo = PeriodsRepository.getInstance(mockApp)
+        val repo = PeriodsRepository(
+            application = mockApp,
+            defaultDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            workoutRepo = mockWorkoutRepo
+        )
+        val collectorJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            repo.groupedPeriods.collect {}
+        }
+        try {
+            assertTrue("Periods must start empty when no finished workouts exist", repo.groupedPeriods.value[0].isEmpty())
 
-        // When: checkIntegrityAndSync is called
-        val discrepancyDetected = repo.checkIntegrityAndSync()
+            // When: 15 finished workouts arrive via WorkoutRepository.allWorkouts
+            val baseTimeS = 1700000000L
+            val ldt = java.time.LocalDateTime.of(2023, 11, 14, 10, 0)
+            workoutsFlow.value = (1L..15L).map { id ->
+                com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData(
+                    id = id,
+                    finished = true,
+                    fileBaseName = "imported_$id",
+                    workoutName = "Imported Ride $id",
+                    sportId = 2L,
+                    sportName = "Cycling",
+                    bSportType = BSportType.BIKE,
+                    startTimeS = baseTimeS + id * 60L,
+                    formattedDate = "2023-11-14",
+                    formattedTime = "10:00",
+                    localDateTime = ldt,
+                    equipmentName = null,
+                    equipmentId = 0L,
+                    commute = false,
+                    trainer = false,
+                    mapPolyline = "",
+                    encodedAltitudes = "",
+                    encodedDistances = "",
+                    uploadToStrava = 0,
+                    totalDistance = 10000.0,
+                    maxDisplacement = 0.0,
+                    activeTimeSec = 1800L,
+                    totalTimeSec = 1800L,
+                    avgSpeedMps = 5.5,
+                    ascentMeters = 100L,
+                    descentMeters = 100L,
+                    minAltitude = 0.0,
+                    maxAltitude = 100.0,
+                    description = null,
+                    goal = null,
+                    method = null,
+                    stravaSportName = null
+                )
+            }
 
-        // Then: Discrepancy is detected (15 > 10), returns true
-        assertTrue("Discrepancy must be detected when finished workouts exceed period summaries", discrepancyDetected)
+            // Then: Day/Week/Month/Year totals immediately reflect all 15 workouts without SQLite cache drift
+            assertEquals(15, repo.groupedPeriods.value[0].sumOf { it.totalWorkouts })
+            assertEquals(15, repo.groupedPeriods.value[1].sumOf { it.totalWorkouts })
+            assertEquals(15, repo.groupedPeriods.value[2].sumOf { it.totalWorkouts })
+            assertEquals(15, repo.groupedPeriods.value[3].sumOf { it.totalWorkouts })
+            assertEquals(150_000.0, repo.groupedPeriods.value[0].sumOf { it.totalDistance }, 0.001)
+        } finally {
+            collectorJob.cancel()
+        }
+    }
 
-        // And Given: Sync is in parity (15 finished workouts == 15 period workouts)
-        every { mockSummariesDb.getFinishedWorkoutCount() } returns 15
-        every { mockPeriodDb.getTotalDayWorkoutsCount() } returns 15
+    @Test
+    fun testTST_STB_021_3_singleFileImportSuppressesDuplicateLocalBroadcast() = runBlocking {
+        val mockLbm = mockk<androidx.localbroadcastmanager.content.LocalBroadcastManager>(relaxed = true)
+        mockkStatic(androidx.localbroadcastmanager.content.LocalBroadcastManager::class)
+        every { androidx.localbroadcastmanager.content.LocalBroadcastManager.getInstance(any()) } returns mockLbm
 
-        // When: checkIntegrityAndSync is called again
-        val inSync = repo.checkIntegrityAndSync()
+        val tcx = generateTcx(sport = "Running", workoutName = "Single Run")
+        val tempFile = File.createTempFile("test_tcx_single_no_dup_bcast_", ".tcx")
+        tempFile.writeText(tcx)
+        try {
+            val result = LegacyImportEngine.importFromTcx(mockContext, tempFile)
+            assertTrue("Single-file import must succeed", result)
 
-        // Then: No discrepancy, returns false
-        assertFalse("No discrepancy when finished workouts match period summaries", inSync)
+            coVerify(exactly = 1) { mockWorkoutRepo.reloadWorkoutData(101L) }
+            coVerify(exactly = 1) { mockClusterRepo.refreshClusters() }
+            verify(exactly = 0) { mockLbm.sendBroadcast(any()) }
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun testTST_STB_021_3_bulkImportBatchDefersReloadAndReconcilesOnce() = runBlocking {
+        val mockLiveClimbsRepo = mockk<com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository>(relaxed = true)
+        com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository.resetForTesting(mockLiveClimbsRepo)
+        val mockPeriodsRepo = mockk<PeriodsRepository>(relaxed = true)
+        PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
+        coEvery { mockWorkoutRepo.extractAndPersistClimbsWithoutRefresh(any()) } returns listOf(501L)
+
+        val tempFiles = (1..3).map { idx ->
+            File.createTempFile("test_tcx_bulk_$idx", ".tcx").apply {
+                writeText(generateTcx(sport = "Biking", workoutName = "Bulk Ride $idx"))
+            }
+        }
+        try {
+            withBulkImportBatch { batch ->
+                tempFiles.forEachIndexed { idx, file ->
+                    every { mockWorkoutRepo.getWorkoutIdByBaseFileName(any()) } returns -1L
+                    assertTrue(
+                        "Bulk workout $idx must import",
+                        LegacyImportEngine.importFromTcx(mockContext, file)
+                    )
+                }
+                reconcileBulkImportBatch(
+                    context = mockApp,
+                    refreshClimbs = batch?.hasPersistedClimbs == true
+                )
+            }
+
+            // Per-workout in-memory reloads and broadcasts are suppressed during the batch
+            coVerify(exactly = 0) { mockWorkoutRepo.reloadWorkoutData(any()) }
+            coVerify(exactly = 3) { mockWorkoutRepo.extractAndPersistClimbsWithoutRefresh(101L) }
+
+            // Single post-batch reconciliation executes exactly once across all repositories
+            coVerify(exactly = 1) { mockWorkoutRepo.loadAllWorkouts() }
+            coVerify(exactly = 1) { mockClusterRepo.refreshClusters() }
+            coVerify(exactly = 1) { mockLiveClimbsRepo.refreshClimbs() }
+        } finally {
+            tempFiles.forEach { it.delete() }
+            com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository.resetForTesting(null)
+            PeriodsRepository.setInstanceForTesting(null)
+        }
     }
 }

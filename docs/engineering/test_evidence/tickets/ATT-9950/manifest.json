@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "c52189fa95ca83fa20d05126d5fdbcceae9ddb27",
+  "files": {
+    "evidence_summary.json": "fcee9b22539230ace1f09fb8cf24389f415a5c195cfda323f6aedecb38d41344",
+    "junit_summary.json": "c6e2476b340cb06af9e16eb82ab2ce10cd3fe5081143f269a5772ca4758de94a",
+    "screenshots/ATT-9950_emulator_cockpit_smoke.png": "8e9cb48523478858b25781b27003489f2c8bcdc6ed541c7887886ed675feda0e",
+    "screenshots/ATT-9950_tpms_banner_de_360dp_130pct.png": "1814c0e07290da3a45104e1818a4380dcbcf08fbe5c6848f163f9d39f47c266a",
+    "screenshots/ATT-9950_tpms_banner_pl_360dp_130pct.png": "775ef3930682a425f310d098b1ad559543f28ca2103f847d80fb1029a889f7c5",
+    "screenshots/ATT-9950_tpms_banner_themes.png": "88762b18599ea4b3070d4a257ddd22a0954b4062903827d5ea64ad2a752eb197"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T10:38:39.337754+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9950"
+}

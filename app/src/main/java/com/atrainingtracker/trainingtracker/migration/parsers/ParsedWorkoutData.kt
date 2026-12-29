@@ -21,7 +21,9 @@ package com.atrainingtracker.trainingtracker.migration.parsers
 import android.content.ContentValues
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.LapRunningDynamics
 import com.atrainingtracker.trainingtracker.migration.ParsedLap
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.google.android.gms.maps.model.LatLng
 
 /**
@@ -36,8 +38,18 @@ data class ParsedWorkoutData(
     val sportName: String? = null,
     val bSportType: BSportType = BSportType.UNKNOWN,
     val resolvedSportId: Long = -1L,
+    val equipmentId: Long = -1L,
+    val equipmentName: String? = null,
+    val isCommute: Boolean = false,
+    val isTrainer: Boolean = false,
+    val isRace: Boolean = false,
+    val isEpic: Boolean = false,
+    val method: String? = null,
+    val goal: String? = null,
+    val stravaActivityId: String? = null,
     val firstTime: String? = null,
     val lastTime: String? = null,
+    val activeTimeSeconds: Int? = null,
     val points: List<LatLng> = emptyList(),
     val altitudes: List<Double> = emptyList(),
     val distances: List<Double> = emptyList(),
@@ -51,5 +63,20 @@ data class ParsedWorkoutData(
     val sessionNormalizedPowerWatts: Double? = null,
     val sessionIntensityFactor: Double? = null,
     val sessionTss: Double? = null,
-    val sessionWorkKj: Double? = null
+    val sessionWorkKj: Double? = null,
+    val sessionRpe: Int? = null,
+    val sessionFeel: Int? = null,
+    val rawRrIntervals: List<Double> = emptyList(),
+    val parsedRrBeats: List<FitRrBeat> = emptyList(),
+    val raceResult: RaceResult? = null,
+    val sessionRunningDynamics: LapRunningDynamics? = null
+)
+
+/**
+ * Encapsulates a parsed RR interval paired with its chronologically interleaved
+ * FIT RecordMesg or SessionMesg reference timestamp anchor (REQ-PER-034.5, ATT-6716).
+ */
+data class FitRrBeat(
+    val rrMs: Double,
+    val anchorTimestampMs: Long
 )

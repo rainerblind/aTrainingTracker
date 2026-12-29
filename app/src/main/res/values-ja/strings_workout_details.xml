@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="track_type_att_fused">ATT Fused</string>
+    <string name="graph_heading_slope">勾配</string>
+    <string name="graph_heading_temperature">温度</string>
+    <string name="charts_visibility_button">表示するグラフ</string>
+    <string name="charts_visibility_summary">表示するグラフ (%1$d/%2$d)</string>
+    <string name="charts_visibility_cd">表示するグラフを選択</string>
+    <string name="charts_visibility_none_selected_hint">すべてのグラフが非表示です。上のフィルターから再表示できます。</string>
+    <string name="charts_order_config_subtitle">表示を切り替えるか、ハンドルをドラッグしてグラフの順序を変更します。</string>
+    <string name="charts_order_reset_defaults">デフォルトの順序に戻す</string>
+    <string name="chart_overlay_source_gps">GPS</string>
+    <string name="chart_overlay_source_google_fused">Google Fused</string>
+    <string name="chart_overlay_source_att_fused">ATT Fused</string>
+    <string name="chart_overlay_source_att_fused_alt_slope">ATT Fused (高度/勾配)</string>
+    <string name="chart_single_source_cd">データソース: %1$s</string>
+    <string name="chart_overlay_mean_value">Ø %1$s</string>
+    <string name="tuning_summary_matrix_tabs_format">%1$d/%2$d 一覧, %3$d タブ (%4$d/%5$d)</string>
+    <string name="carriage_timeline_card_title">アクティビティと携帯位置</string>
+    <string name="carriage_timeline_phase_count">フェーズ: %1$d</string>
+    <string name="carriage_timeline_breakdown_title">フェーズ詳細</string>
+    <string name="carriage_timeline_show_phases">表示</string>
+    <string name="carriage_timeline_hide_phases">非表示</string>
+    <string name="carriage_timeline_time_range">%1$s – %2$s</string>
+    <string name="carriage_timeline_duration_percent">%1$s (%2$d%%)</string>
+    <string name="carriage_timeline_segment_repeats">%1$dx</string>
+    <string name="workout_detail_section_activity_carriage_bar">アクティビティと携帯位置バー</string>
+    <string name="workout_map_open_fullscreen">全画面マップを開く</string>
+    <string name="workout_map_close_fullscreen">全画面マップを閉じる</string>
+    <string name="workout_map_scrubber_metric_elevation">標高</string>
+    <string name="workout_map_scrubber_collapse">メトリクスグラフを折りたたむ</string>
+    <string name="workout_map_scrubber_expand">メトリクスグラフを展開</string>
+    <string name="workout_map_scrubber_clear_selection">選択位置をクリア</string>
+    <string name="workout_map_scrubber_metric_selector_cd">グラフのメトリクスを選択</string>
+    <string name="epic">エピック</string>
+    <string name="epic_badge">エピック</string>
+    <string name="filter_epic_only">エピックのみ</string>
+    <string name="workout_classification_routine_header">日常の分類</string>
+    <string name="workout_classification_special_header">特別な記録</string>
+    <string name="drawer_races_epics">レース＆エピック</string>
+    <string name="milestones_tab_races">レース</string>
+    <string name="milestones_tab_epics">エピックワークアウト</string>
+    <string name="milestones_races_hall_of_fame">レース実績</string>
+    <string name="milestones_epics_hall_of_fame">エピックの記録</string>
+    <string name="milestones_empty_races_title">レース記録はまだありません</string>
+    <string name="milestones_empty_races_hint">ワークアウト編集で「レース」をオンにするとここに表示されます。</string>
+    <string name="milestones_empty_epics_title">エピック記録はまだありません</string>
+    <string name="milestones_empty_epics_hint">ワークアウト編集で思い出の記録に「エピック」をオンにするとここに表示されます。</string>
+    <string name="milestones_notes_label">メモ</string>
+    <string name="milestones_official_rank_total_pct">%1$s位 / %2$s人 · 上位 %3$s%%</string>
+    <string name="milestones_hof_podiums">表彰台: %1$d</string>
+    <string name="milestones_hof_top_ten_pct">上位10%%: %1$d</string>
+    <string name="milestones_photo_thumbnail_cd">ワークアウト写真 %1$d</string>
+    <string name="workout_detail_tab_power_curve">パワーカーブ</string>
+    <string name="workout_mmp_card_title">パワーカーブ (MMP)</string>
+    <string name="workout_mmp_legend_session">今回</string>
+    <string name="workout_mmp_ref_all_time">歴代 PR</string>
+    <string name="workout_mmp_ref_42_days">42日間 PR</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">歴代 PR に対する割合 (%)</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">42日間 PR に対する割合 (%)</string>
+    <string name="workout_mmp_first_baseline_caption">初のパワー記録ベースライン</string>
+    <string name="workout_mmp_no_42d_baseline_caption">直近42日間に他のパワー記録はありません</string>
+    <string name="workout_mmp_density_toggle">密度</string>
+    <string name="workout_mmp_legend_median">中央値 (P50)</string>
+    <string name="workout_mmp_scrub_max">最大 %1$d W</string>
+    <string name="workout_mmp_scrub_median">中央値 %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">選択を解除</string>
+    <!-- MMP PR Benchmark Protection & Rolling Windows (ATT-9817 / REQ-DAT-053) -->
+    <string name="workout_mmp_ref_90_days">90日間PR</string>
+    <string name="workout_mmp_ref_12_months">12か月PR</string>
+    <string name="workout_mmp_ref_42_days_short">42日</string>
+    <string name="workout_mmp_ref_90_days_short">90日</string>
+    <string name="workout_mmp_ref_12_months_short">12月</string>
+    <string name="workout_mmp_ref_all_time_short">全期間</string>
+    <string name="workout_mmp_table_pct_90_days_caption" formatted="false">90日間PR比 (%)</string>
+    <string name="workout_mmp_table_pct_12_months_caption" formatted="false">12か月PR比 (%)</string>
+    <string name="workout_mmp_no_window_baseline_caption">選択期間に他のパワー記録がありません</string>
+    <string name="workout_mmp_exclude_from_prs_title">PRから除外</string>
+    <string name="workout_mmp_exclude_from_prs_subtitle">記録は残し、PR基準とパワーカーブから除外</string>
+    <string name="workout_mmp_excluded_badge">PR対象外</string>
+    <string name="workout_mmp_excluded_banner_desc">このワークアウトはPR基準およびパワーカーブ集計から除外されています。</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">パワーデータをPRから除外しました</string>
+    <string name="workout_power_outlier_hard_banner_message">異常なパワーデータが検出されたため、PRとMMPから除外されました。</string>
+    <string name="workout_power_outlier_include_anyway">このまま含める</string>
+    <string name="workout_power_outlier_soft_banner_message">他のライドと比べてパワーが異常に高いです。PRから除外しますか？</string>
+    <string name="workout_power_outlier_exclude_action">PRから除外</string>
+    <string name="workout_power_outlier_dismiss_action">閉じる</string>
+    <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
+    <string name="workout_map_layer_pauses">一時停止</string>
+    <string name="workout_pause_type_auto">自動一時停止</string>
+    <string name="workout_pause_type_manual">手動一時停止</string>
+    <string name="workout_pause_type_unknown">一時停止</string>
+    <string name="workout_pause_callout_started_at">開始 %1$s</string>
+    <string name="workout_pause_callout_close">一時停止の詳細を閉じる</string>
+    <!-- Workout Details Pauses Tab & Duration Distribution (ATT-9904 / REQ-WKO-043) -->
+    <string name="workout_detail_tab_pauses">一時停止</string>
+    <string name="workout_detail_section_pauses">一時停止</string>
+    <string name="workout_pauses_summary_title">一時停止サマリー</string>
+    <string name="workout_pauses_total_count">一時停止回数</string>
+    <string name="workout_pauses_total_time">合計一時停止時間</string>
+    <string name="workout_pauses_elapsed_share">全体の%1$s</string>
+    <string name="workout_pauses_min">最短</string>
+    <string name="workout_pauses_median">中央値</string>
+    <string name="workout_pauses_avg">平均</string>
+    <string name="workout_pauses_max">最長</string>
+    <string name="workout_pauses_distribution_title">一時停止の分布</string>
+    <string name="workout_pauses_mode_count">回数</string>
+    <string name="workout_pauses_mode_time">時間</string>
+    <string name="workout_pauses_list_title">一時停止リスト</string>
+    <string name="workout_pauses_auto_short">自動 %1$d</string>
+    <string name="workout_pauses_manual_short">手動 %1$d</string>
+    <string name="workout_pauses_bucket_under_15s">&lt;15秒</string>
+    <string name="workout_pauses_bucket_15_30s">15–30秒</string>
+    <string name="workout_pauses_bucket_30_60s">30–60秒</string>
+    <string name="workout_pauses_bucket_1_2m">1–2分</string>
+    <string name="workout_pauses_bucket_2_5m">2–5分</string>
+    <string name="workout_pauses_bucket_5_15m">5–15分</string>
+    <string name="workout_pauses_bucket_over_15m">&gt;15分</string>
+    <!-- Full-Screen Workout Map Photo Thumbnail Markers (ATT-9905 / REQ-MAP-079) -->
+    <string name="workout_map_layer_photos">写真</string>
+    <string name="workout_map_photo_marker_single_desc">ワークアウトの写真</string>
+    <string name="workout_map_photo_marker_group_desc">ワークアウトの写真 %1$d 枚</string>
+    <string name="workout_photo_preview_previous">前の写真</string>
+    <string name="workout_photo_preview_next">次の写真</string>
+    <string name="workout_photo_preview_counter">%1$d / %2$d</string>
+
+    <!-- Running Dynamics Summary Card (REQ-REV-029 / ATT-8194) -->
+    <string name="workout_detail_section_running_dynamics">ランニングダイナミクス</string>
+    <string name="running_dynamics_summary_range_format">%1$s – %2$s</string>
+    <string name="running_dynamics_expand_cd">ランニングダイナミクスを展開</string>
+    <string name="running_dynamics_collapse_cd">ランニングダイナミクスを折りたたむ</string>
+
+    <!-- Multi-Sport Training Load & Source Indicator (REQ-WKO-047 / ATT-10896) -->
+    <string name="training_load_source_power">パワー</string>
+    <string name="training_load_source_hr">心拍</string>
+    <string name="training_load_source_rpe">RPE</string>
+    <string name="training_load_primary_format">%1$d&#160;(%2$s)</string>
+    <string name="training_load_secondary_hr_format">(%1$d&#160;%2$s)</string>
+    <string name="training_load_per_hour_label">負荷 / h</string>
+    <string name="training_load_per_hour_format">%1$d&#160;/h</string>
+
+    <!-- L/R Pedal Power Balance Aftermath (REQ-REV-030 / ATT-10993) -->
+    <string name="graph_heading_pedal_power_balance">左右バランス</string>
+    <string name="pedal_power_balance_extrema_label">左右バランス</string>
+    <string name="pedal_power_balance_summary_title">ペダル左右バランス</string>
+</resources>

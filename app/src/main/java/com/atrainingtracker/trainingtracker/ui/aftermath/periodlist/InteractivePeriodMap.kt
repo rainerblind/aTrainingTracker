@@ -16,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -145,7 +144,12 @@ fun InteractivePeriodMap(
                     }
                     LocationMarker(
                         position = marker.pos, iconResId = marker.iconResId, title = marker.title,
-                        iconDescriptor = createSensorMarker(context, marker.iconResId, color, Color.White),
+                        iconDescriptor = createSensorMarker(
+                            context,
+                            marker.iconResId,
+                            color,
+                            TTColor.MapPinIconContent
+                        ),
                         alpha = 0.9f,
                         onClick = { onWorkoutClick(marker.workoutId); true }
                     )
@@ -170,7 +174,12 @@ fun InteractivePeriodMap(
                     }
                     LocationMarker(
                         position = marker.pos, iconResId = marker.iconResId, title = marker.title,
-                        iconDescriptor = createSensorMarker(context, marker.iconResId, color, Color.White),
+                        iconDescriptor = createSensorMarker(
+                            context,
+                            marker.iconResId,
+                            color,
+                            TTColor.MapPinIconContent
+                        ),
                         alpha = 0.9f,
                         onClick = { onWorkoutClick(marker.workoutId); true }
                     )

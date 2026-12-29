@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4108f83b9e2f56df1c04decc3dfa08099f49118c",
+  "files": {
+    "evidence_summary.json": "5bd7b107f9aa3fef10f758f5e927dc60a2fda77d0a701197b8e299ab26e14885",
+    "junit_summary.json": "9b505e3ab67c27f65efeaac85559b45c80c4f69552f0871ac7ec0ace173a82da",
+    "python_junit_summary.json": "e47da8b9ad7bda5cf442836076bdd99189f76adb0763fa47b91fb9868a41bdac",
+    "screenshots/ATT-10154_aftermath_smoke.png": "0d2e74771d167482c115638481b9932cb188684d810296a9b06cdab4d09a562b",
+    "screenshots/ATT-10154_periods_smoke.png": "9f55edd741d490d007a1f4e7ca5b91d006b28efcf662cc1d23dddc9bfdb8fa14"
+  },
+  "generated_by": {
+    "script_sha256": "a5e838cd0fa4ba9ff6c6a297133c32cb5ecd0682b52e0645795d6ba933f46ee2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T15:16:43.609503+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10154"
+}

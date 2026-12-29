@@ -27,6 +27,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.IntentSender
 import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -37,38 +38,21 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.PowerManager
-import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import android.view.MenuItem
-import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.ComposeView
 import com.atrainingtracker.trainingtracker.ui.ant.AntDialogState
-import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.atrainingtracker.util.safeStartService
 import com.atrainingtracker.util.safeUnregisterReceiver
-import androidx.core.view.GravityCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.drawerlayout.widget.DrawerLayout
-import androidx.fragment.app.DialogFragment
-import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentManager
-import androidx.fragment.app.FragmentTransaction
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.preference.PreferenceFragmentCompat
@@ -77,69 +61,57 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.Protocol
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
-import com.atrainingtracker.banalservice.devices.DeviceType
-import com.atrainingtracker.banalservice.helpers.BatteryStatusHelper
-import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedContainerFragment
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
+import com.atrainingtracker.banalservice.ui.devices.devicedata.CriticalBatteryDevice
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModel
-import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceFragmentFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
-import com.atrainingtracker.banalservice.ui.sporttype.SportTypeListFragment
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.ActiveDevicesDbHelper
-import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
-import com.atrainingtracker.trainingtracker.dialogs.GPSDisabledDialog
-import com.atrainingtracker.trainingtracker.dialogs.StartOrResumeDialog
-import com.atrainingtracker.trainingtracker.interfaces.StartOrResumeInterface
-import com.atrainingtracker.trainingtracker.migration.BackupRestoreFragment
+import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
+import com.atrainingtracker.trainingtracker.monetization.GarageNudgeEvent
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
+import com.atrainingtracker.trainingtracker.monetization.evaluatePostWorkoutGarageNudgeIfUnpreempted
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
+import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManager
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.repositories.BanalServiceLifecycleCoordinator
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingTrimFeedback
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodSummary
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsFragment
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterCriteria
-import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesTabbedFragment
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Collections
-import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
-import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersFragment
+import java.util.concurrent.atomic.AtomicBoolean
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersViewModel
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
-import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentFragment
-import com.atrainingtracker.trainingtracker.ui.map.MapFragmentWithTrack
 import com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerApp
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerController
 import com.atrainingtracker.trainingtracker.ui.navigation.SettingsBottomSheetType
-import com.atrainingtracker.trainingtracker.ui.navigation.setupComposeNavigationDrawer
-import com.atrainingtracker.trainingtracker.ui.routes.RoutesFragment
-import com.atrainingtracker.trainingtracker.ui.segments.segmentlist.StarredSegmentsFragment
-import com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsDialogFragment
-import com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogFragment
-import com.atrainingtracker.trainingtracker.ui.settings.export.ExportSettingsDialogFragment
-import com.atrainingtracker.trainingtracker.ui.settings.search.SearchSettingsDialogFragment
-import com.atrainingtracker.trainingtracker.ui.settings.strava.StravaSettingsDialogFragment
-import com.atrainingtracker.trainingtracker.ui.settings.trackingtabs.ActivityTypeSelectionHelper
-import com.atrainingtracker.trainingtracker.ui.settings.units.UnitsSettingsDialogFragment
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.CATEGORY_HEALTH_CONNECT_PERMISSIONS
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.isHealthConnectRationaleIntent
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
-import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsFragment
 import com.atrainingtracker.trainingtracker.batterysaver.DisplayBrightnessMode
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModel
@@ -147,23 +119,22 @@ import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTab
 import com.dsi.ant.plugins.antplus.pccbase.AntPluginPcc
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GooglePlayServicesUtil
-import com.google.android.gms.maps.MapsInitializer
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import java.util.LinkedList
 
 /**
  * Primary navigation activity and lifecycle cockpit for aTrainingTracker.
  *
- * Coordinates top-level navigation, Jetpack Compose navigation drawer hosting,
- * fragment backstack transactions, BANALService connection lifecycle,
- * system broadcast reception, and workout crash recovery.
+ * Coordinates top-level Jetpack Compose navigation, navigation drawer hosting,
+ * BANALService connection lifecycle, system broadcast reception, and workout crash recovery.
  *
  * Migrated to Kotlin under ATT-657 (fulfills REQ-UI-124, verified by TST-NAV-008).
  */
+@Suppress("LargeClass")
 class MainActivityWithNavigation :
     AppCompatActivity(),
     BANALService.GetBanalServiceInterface,
-    PreferenceFragmentCompat.OnPreferenceStartScreenCallback,
-    StartOrResumeInterface {
+    PreferenceFragmentCompat.OnPreferenceStartScreenCallback {
 
     companion object {
         @JvmField
@@ -177,6 +148,9 @@ class MainActivityWithNavigation :
 
         const val EXTRA_DRAWER_ITEM_ID = "com.atrainingtracker.EXTRA_DRAWER_ITEM_ID"
         const val EXTRA_FILTER_CRITICAL_BATTERY = "EXTRA_FILTER_CRITICAL_BATTERY"
+        private const val STATE_SHOW_START_OR_RESUME_DIALOG = "STATE_SHOW_START_OR_RESUME_DIALOG"
+        private const val STATE_SHOW_GPS_DISABLED_DIALOG = "STATE_SHOW_GPS_DISABLED_DIALOG"
+        private const val STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET = "STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET"
 
         private val DEBUG: Boolean
             get() = TrainingApplication.getDebug(true)
@@ -184,12 +158,13 @@ class MainActivityWithNavigation :
         private const val TAG = "MainActivityWithNavigat"
         private const val DEFAULT_SELECTED_FRAGMENT_ID = R.id.drawer_start_tracking
         private const val REQUEST_INSTALL_GOOGLE_PLAY_SERVICE = 2
-        private const val WAITING_TIME_BEFORE_DISCONNECTING = 5L * 60 * 1000 // 5 min
         const val LOW_BATTERY_WARNING_LEVEL = 20
         const val CRITICAL_BATTERY_LEVEL = 10
 
         internal val sInRideAlertedSensorIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
         internal val sInRideCriticalAlertedSensorIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
+        internal val sHasPerformedColdLaunchBatteryCheck = AtomicBoolean(false)
+        internal val sBatteryAlertLock = Any()
 
         @VisibleForTesting
         internal var defaultIoDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -218,12 +193,14 @@ class MainActivityWithNavigation :
 
     @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
     internal var mPlayServicesErrorDialog: Dialog? = null
-    protected var mDrawerLayout: DrawerLayout? = null
     protected val mDrawerController: NavigationDrawerController =
         NavigationDrawerController(DEFAULT_SELECTED_FRAGMENT_ID, R.string.tab_start)
-    protected var mFragment: Fragment? = null
     var navController: NavHostController? = null
     private var mPendingDrawerItemId: Int? = null
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    fun isNavGraphReady(controller: NavHostController?): Boolean =
+        controller != null && runCatching { controller.graph }.isSuccess
 
     /**
      * Invoked when Compose NavHostController is initialized and bound to ATrainingTrackerApp.
@@ -238,18 +215,22 @@ class MainActivityWithNavigation :
     }
     @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
     internal val mHandler: Handler = Handler(Looper.getMainLooper())
-    protected var mStartAndNotResume: Boolean = true
     private var mResumingFromInterruptedNotification: Boolean = false
     protected var mBanalServiceComm: BANALService.BANALServiceComm? = null
+    @VisibleForTesting
+    internal var mIsBanalServiceBoundByActivity: Boolean = false
+    internal var currentNavRoute: String = NavRoutes.START_TRACKING
+        set(value) {
+            field = value
+            BANALServiceRepository.getInstance(this).onForegroundRouteChanged(value)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) syncForegroundBanalBinding()
+        }
     internal val mConnectionStatusListeners: LinkedList<BANALService.GetBanalServiceInterface.ConnectionStatusListener> = LinkedList()
 
     /* Broadcast Receivers to adapt title based on tracking state */
     internal val mStartTrackingReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             mDrawerController.startTrackingTitleRes = R.string.Tracking
-            if (intent?.action == TrainingApplication.REQUEST_START_TRACKING) {
-                checkSensorBatteryOnStart()
-            }
             startInRideBatteryMonitoring()
         }
     }
@@ -262,22 +243,46 @@ class MainActivityWithNavigation :
 
     internal val mStopTrackingReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            mDrawerController.startTrackingTitleRes = R.string.Start
+            val isStopping = TrainingApplication.isStoppingWorkout() || TrackerService.isRunning()
+            mDrawerController.startTrackingTitleRes = if (isStopping) R.string.saving_workout_tab else R.string.Start
             stopInRideBatteryMonitoring()
-            mInRideAlertedSensorIds.clear()
-            mInRideCriticalAlertedSensorIds.clear()
+            clearBatteryAlertDeduplication()
         }
     }
 
-    protected val mTrackingStoppedReceiver = object : BroadcastReceiver() {
+    internal val mTrackingStoppedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            mDrawerController.startTrackingTitleRes = R.string.Start
             stopInRideBatteryMonitoring()
-            mInRideAlertedSensorIds.clear()
-            mInRideCriticalAlertedSensorIds.clear()
-            mSelectedFragmentId = R.id.drawer_workouts
-            navigateToDrawerItem(mSelectedFragmentId)
+            clearBatteryAlertDeduplication()
+            navigateToWorkoutsIfNeeded()
+            syncForegroundBanalBinding()
             val workoutId = intent?.getLongExtra(TrackerService.WORKOUT_ID, -1L) ?: -1L
             checkSensorBatteryAfterWorkout(workoutId)
+
+            val isFirstJubilee = intent?.getBooleanExtra(MilestoneAutoNamingManager.EXTRA_IS_FIRST_JUBILEE, false) ?: false
+            if (isFirstJubilee) {
+                val count = intent?.getIntExtra(MilestoneAutoNamingManager.EXTRA_MILESTONE_COUNT, 0) ?: 0
+                val sportName = intent?.getStringExtra(MilestoneAutoNamingManager.EXTRA_MILESTONE_SPORT_NAME) ?: ""
+                if (count > 0) {
+                    firstJubileeCelebrationState = MilestoneAutoNamingManager.MilestoneCelebrationData(workoutId, count, sportName)
+                }
+            }
+
+            // Evaluate post-workout N+1 garage nudge only when Jubilee & quota dialogs are inactive (REQ-SET-115.2)
+            lifecycleScope.launch {
+                val event = evaluatePostWorkoutGarageNudgeIfUnpreempted(
+                    detector = GarageLeagueDetector(applicationContext),
+                    isJubileeActive = { firstJubileeCelebrationState != null },
+                    isQuotaSheetActive = {
+                        SensorQuotaReconciliationManager.getInstance(applicationContext)
+                            .keepExternalSensorDialogEvent.value != null
+                    }
+                )
+                if (event != null) {
+                    garageNudgeState = event
+                }
+            }
         }
     }
 
@@ -294,13 +299,21 @@ class MainActivityWithNavigation :
     }
 
     val tuningPreferencesDataStore: TuningPreferencesDataStore by lazy {
-        TuningPreferencesDataStore(applicationContext)
+        TuningPreferencesDataStore.getInstance(applicationContext)
     }
     var isAntMissingAdapterDialogSuppressed: Boolean = false
         internal set
+    internal var isAntMissingAdapterSuppressionLoaded: Boolean = false
+    internal var hasPendingAntAdapterMissingBroadcast: Boolean = false
+    internal var isPersistingAntMissingAdapterSuppression: Boolean = false
 
     var antDialogState: AntDialogState? by mutableStateOf(null)
     var showAntStatusSheet: Boolean by mutableStateOf(false)
+    var firstJubileeCelebrationState: MilestoneAutoNamingManager.MilestoneCelebrationData? by mutableStateOf(null)
+    var garageNudgeState: GarageNudgeEvent? by mutableStateOf(null)
+    var showStartOrResumeDialogState: Boolean by mutableStateOf(false)
+    var showGpsDisabledDialog: Boolean by mutableStateOf(false)
+    var showHealthConnectRationaleSheet: Boolean by mutableStateOf(false)
 
     fun showSpecificInstallANTDialog() {
         if (antDialogState != null || showAntStatusSheet) {
@@ -318,7 +331,50 @@ class MainActivityWithNavigation :
         if (isAntMissingAdapterDialogSuppressed || antDialogState != null || showAntStatusSheet) {
             return
         }
+        if (!isAntMissingAdapterSuppressionLoaded) {
+            hasPendingAntAdapterMissingBroadcast = true
+            return
+        }
         antDialogState = AntDialogState.MissingAdapter
+    }
+
+    /**
+     * Synchronously marks the missing ANT+ adapter dialog as suppressed and closes it so
+     * back-to-back broadcasts cannot reopen the popup before DataStore persistence completes
+     * (ATT-9065 / REQ-UI-353).
+     */
+    internal fun onAntMissingAdapterDialogDismissed() {
+        isAntMissingAdapterSuppressionLoaded = true
+        hasPendingAntAdapterMissingBroadcast = false
+        isPersistingAntMissingAdapterSuppression = true
+        isAntMissingAdapterDialogSuppressed = true
+        antDialogState = null
+    }
+
+    /**
+     * Applies persisted suppression emissions from [TuningPreferencesDataStore.suppressAntMissingAdapterDialogFlow],
+     * guarding cold-start broadcasts that arrive prior to initial DataStore hydration (ATT-9065 / REQ-UI-353).
+     */
+    internal fun applyAntMissingAdapterSuppressionState(suppressed: Boolean) {
+        isAntMissingAdapterSuppressionLoaded = true
+        if (isPersistingAntMissingAdapterSuppression) {
+            if (suppressed) {
+                isPersistingAntMissingAdapterSuppression = false
+                isAntMissingAdapterDialogSuppressed = true
+                hasPendingAntAdapterMissingBroadcast = false
+            }
+            return
+        }
+        isAntMissingAdapterDialogSuppressed = suppressed
+        if (suppressed) {
+            hasPendingAntAdapterMissingBroadcast = false
+            if (antDialogState is AntDialogState.MissingAdapter) {
+                antDialogState = null
+            }
+        } else if (hasPendingAntAdapterMissingBroadcast) {
+            hasPendingAntAdapterMissingBroadcast = false
+            showANTAdapterMissingDialog()
+        }
     }
 
     public override fun onNewIntent(intent: Intent) {
@@ -330,7 +386,7 @@ class MainActivityWithNavigation :
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal fun handleIntent(intent: Intent?) {
-        if (intent == null) {
+        if (intent == null || consumeHealthConnectRationaleIntent(intent)) {
             return
         }
         if (intent.getBooleanExtra(EXTRA_RESUME_INTERRUPTED_WORKOUT, false)) {
@@ -357,24 +413,7 @@ class MainActivityWithNavigation :
             val selectedName = intent.getStringExtra(SELECTED_FRAGMENT)
             intent.removeExtra(SELECTED_FRAGMENT)
             if (selectedName != null) {
-                try {
-                    val selected = SelectedFragment.valueOf(selectedName)
-                    when (selected) {
-                        SelectedFragment.WORKOUT_LIST -> {
-                            mSelectedFragmentId = R.id.drawer_workouts
-                            navigateToDrawerItem(mSelectedFragmentId)
-                        }
-                        SelectedFragment.START_OR_TRACKING -> {
-                            mSelectedFragmentId = R.id.drawer_start_tracking
-                            navigateToDrawerItem(mSelectedFragmentId)
-                        }
-                        SelectedFragment.SENSORS -> {
-                            mSelectedFragmentId = R.id.drawer_my_sensors
-                            navigateToDrawerItem(mSelectedFragmentId)
-                        }
-                    }
-                } catch (ignored: IllegalArgumentException) {
-                }
+                handleSelectedFragmentExtra(selectedName)
             }
         }
 
@@ -391,21 +430,48 @@ class MainActivityWithNavigation :
         setIntent(intent)
     }
 
+    private fun consumeHealthConnectRationaleIntent(intent: Intent): Boolean {
+        if (!isHealthConnectRationaleIntent(intent)) {
+            return false
+        }
+        intent.action = null
+        intent.removeCategory(CATEGORY_HEALTH_CONNECT_PERMISSIONS)
+        showHealthConnectRationaleSheet = true
+        setIntent(intent)
+        return true
+    }
+
+    private fun handleSelectedFragmentExtra(selectedName: String) {
+        try {
+            val targetId = when (SelectedFragment.valueOf(selectedName)) {
+                SelectedFragment.WORKOUT_LIST -> R.id.drawer_workouts
+                SelectedFragment.START_OR_TRACKING -> R.id.drawer_start_tracking
+                SelectedFragment.SENSORS -> R.id.drawer_my_sensors
+            }
+            mSelectedFragmentId = targetId
+            navigateToDrawerItem(mSelectedFragmentId)
+        } catch (_: IllegalArgumentException) {
+            // Ignore unknown external fragment names safely.
+        }
+    }
+
     private lateinit var mStartTrackingFilter: IntentFilter
-    private var mAlreadyTriedToRequestDropboxToken: Boolean = false
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal val mBanalConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             if (DEBUG) Log.i(TAG, "onServiceConnected")
+            if (!mIsBanalServiceBoundByActivity) {
+                runCatching { unbindService(this) }
+                return
+            }
 
             mBanalServiceComm = service as? BANALService.BANALServiceComm
 
             // create all the filters
             mBanalServiceComm?.let { comm ->
                 lifecycleScope.launch(ioDispatcher) {
-                    val devicesDatabaseManager = DevicesDatabaseManager.getInstance(applicationContext)
-                    val filters = TrackingViewsDatabaseManager.getInstance(applicationContext).getAllFilterData(devicesDatabaseManager)
+                    val filters = TrackingViewsRepository.getInstance(applicationContext).getAllFilterData()
                     for (filterData in filters) {
                         comm.createFilter(filterData)
                     }
@@ -441,13 +507,8 @@ class MainActivityWithNavigation :
 
         enableEdgeToEdge()
 
-        // Initialize Google Maps SDK explicitly to prevent IBitmapDescriptorFactory errors in Compose
-        MapsInitializer.initialize(applicationContext, MapsInitializer.Renderer.LATEST) { renderer ->
-            when (renderer) {
-                MapsInitializer.Renderer.LATEST -> Log.d(TAG, "The latest version of the Google Maps renderer is in use.")
-                MapsInitializer.Renderer.LEGACY -> Log.d(TAG, "The legacy version of the Google Maps renderer is in use.")
-            }
-        }
+        // Async storage pre-warm + deferred Google Maps SDK initialization (REQ-STB-031.2, ATT-9903)
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(applicationContext)
 
         (application as? TrainingApplication)?.let { mTrainingApplication = it }
 
@@ -456,8 +517,7 @@ class MainActivityWithNavigation :
         }
 
         if (savedInstanceState != null) {
-            mSelectedFragmentId = savedInstanceState.getInt(SELECTED_FRAGMENT_ID, DEFAULT_SELECTED_FRAGMENT_ID)
-            mDrawerController.selectedItemId = mSelectedFragmentId
+            restoreSavedInstanceState(savedInstanceState)
         }
 
         try {
@@ -477,48 +537,87 @@ class MainActivityWithNavigation :
             handleIntent(intent)
         }
 
+        checkSensorBatteryOnLaunch()
+        observeVehicleDrivingTrimFeedback()
+
         lifecycleScope.launch(ioDispatcher) {
             checkGpsEnabledIfPermitted()
-        }
-
-        val dialog = GooglePlayServicesUtil.getErrorDialog(
-            GooglePlayServicesUtil.isGooglePlayServicesAvailable(this),
-            this,
-            REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
-        )
-        if (dialog != null) {
-            mPlayServicesErrorDialog = dialog
-            if (TrainingApplication.showInstallPlayServicesDialog()) {
-                dialog.show()
+            com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
+                .recoverPendingWorkouts(applicationContext)
+            runCatching {
+                WorkoutRepository.getInstance(applicationContext).triggerHistoricalPowerPeakBackfillIfPending()
+            }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                Log.w(TAG, "Failed to launch historical power peak backfill", err)
             }
+            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+                .getInstance(applicationContext).triggerDriftedClusterHealIfPending()
         }
 
+        scheduleAsyncPlayServicesCheck()
         observeNavigationEvents()
     }
 
-    private fun observeNavigationEvents() {
-        WorkoutNavigationEvents.navigateToEditLiveData.observe(this) { workoutId: Long? ->
-            if (workoutId == null) return@observe
+    /**
+     * Offloads Play Services availability check to an isolated IO coroutine so GMS Binder IPC
+     * never blocks Frame 1 or couples to repository backfills (ATT-9893 / REQ-STB-033.3).
+     */
+    private fun scheduleAsyncPlayServicesCheck() {
+        lifecycleScope.launch(ioDispatcher) {
+            val status = runCatching {
+                GooglePlayServicesUtil.isGooglePlayServicesAvailable(applicationContext)
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to query Google Play Services availability", err)
+            }.getOrNull() ?: return@launch
 
-            mSelectedFragmentId = R.id.drawer_workouts
-            mDrawerController.selectedItemId = mSelectedFragmentId
-            navigateToDrawerItem(R.id.drawer_workouts)
+            if (status != com.google.android.gms.common.ConnectionResult.SUCCESS) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (isFinishing || isDestroyed) return@withContext
+                    val dialog = runCatching {
+                        GooglePlayServicesUtil.getErrorDialog(
+                            status,
+                            this@MainActivityWithNavigation,
+                            REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
+                        )
+                    }.onFailure { err ->
+                        Log.w(TAG, "Failed to query Google Play Services error dialog", err)
+                    }.getOrNull()
+                    if (dialog != null) {
+                        mPlayServicesErrorDialog = dialog
+                        if (TrainingApplication.showInstallPlayServicesDialog()) {
+                            dialog.show()
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private fun isAlreadyAtRootWorkoutsDestination(): Boolean = navController?.takeIf(::isNavGraphReady)?.let { c ->
+        c.currentDestination?.route == NavRoutes.WORKOUTS_PATTERN &&
+            c.currentBackStackEntry?.arguments?.getBoolean(NavRoutes.ARG_PUSHED) != true
+    } ?: (mSelectedFragmentId == R.id.drawer_workouts &&
+        (mPendingDrawerItemId == null || mPendingDrawerItemId == R.id.drawer_workouts))
+
+    private fun navigateToWorkoutsIfNeeded(): Boolean {
+        val navigated = if (isAlreadyAtRootWorkoutsDestination()) false else navigateToDrawerItem(R.id.drawer_workouts)
+        mSelectedFragmentId = R.id.drawer_workouts
+        mDrawerController.selectedItemId = R.id.drawer_workouts
+        return navigated
+    }
+
+    private fun observeNavigationEvents() {
+        WorkoutNavigationEvents.navigateToEditLiveData.observe(this) { if (it != null) navigateToWorkoutsIfNeeded() }
 
         WorkoutNavigationEvents.navigateToClusterLiveData.observe(this) { clusterId: Long? ->
             if (clusterId == null || clusterId <= 0) return@observe
-
-            val clustersViewModel = ViewModelProvider(this)[WorkoutClustersViewModel::class.java]
-            clustersViewModel.selectClusterById(clusterId)
-
-            navController?.navigate(NavRoutes.locations(clusterId))
-
+            ViewModelProvider(this)[WorkoutClustersViewModel::class.java].selectClusterById(clusterId)
+            if (isNavGraphReady(navController)) navController?.navigate(NavRoutes.locations(clusterId))
             WorkoutNavigationEvents.resetCluster()
         }
 
         WorkoutNavigationEvents.navigateToWorkoutLiveData.observe(this) { workoutId: Long? ->
             if (workoutId == null || workoutId <= 0) return@observe
-
             if (mSelectedFragmentId != R.id.drawer_workouts) {
                 mSelectedFragmentId = R.id.drawer_workouts
                 mDrawerController.selectedItemId = mSelectedFragmentId
@@ -528,28 +627,44 @@ class MainActivityWithNavigation :
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
-                tuningPreferencesDataStore.suppressAntMissingAdapterDialogFlow.collect { suppressed ->
-                    isAntMissingAdapterDialogSuppressed = suppressed
+                tuningPreferencesDataStore.suppressAntMissingAdapterDialogFlow.collect {
+                    applyAntMissingAdapterSuppressionState(it)
                 }
             }
         }
+        val repo = BANALServiceRepository.getInstance(this)
+        repo.trackingMode.observe(this) {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) syncForegroundBanalBinding()
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { repo.isStoppingWorkout.collect(::syncDrawerTrackingTitle) }
+        }
+    }
+
+    private fun syncDrawerTrackingTitle(isStopping: Boolean) {
+        if (isStopping) mDrawerController.startTrackingTitleRes = R.string.saving_workout_tab
+        else if (mDrawerController.startTrackingTitleRes == R.string.saving_workout_tab) {
+            mDrawerController.startTrackingTitleRes = when (TrainingApplication.getTrackingMode()) {
+                TrackingMode.PAUSED -> R.string.Pause
+                TrackingMode.TRACKING -> R.string.Tracking
+                else -> R.string.Start
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        BANALServiceRepository.getInstance(this).onActivityStarted()
     }
 
     @SuppressLint("SourceLockedOrientationActivity")
     override fun onResume() {
         super.onResume()
         if (DEBUG) Log.d(TAG, "onResume")
-
-        val banalServiceIntent = Intent(this, BANALService::class.java)
-        safeStartService(banalServiceIntent, TAG)
-
-        if (mBanalServiceComm == null) {
-            bindService(banalServiceIntent, mBanalConnection, Context.BIND_AUTO_CREATE)
-        }
-
-        BANALServiceRepository.getInstance(this).bindToBANALService()
+        LauncherIconManager.notifyHostActivityResumed()
 
         mHandler.removeCallbacks(mDisconnectFromBANALServiceRunnable)
+        syncForegroundBanalBinding()
 
         checkPreferences()
 
@@ -567,14 +682,21 @@ class MainActivityWithNavigation :
             com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper.resetBatteryKillCount(this)
         }
 
+        try {
+            com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+                .getInstance(this).refreshPurchases()
+            com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
+                .getInstance(this).triggerDowngradeReconciliationCheck()
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Monetization resume check deferred", e) }
+        }
+
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             BANALService.checkOrInitializeLocationDevices()
         }
 
         checkUnfinishedWorkout()
-        if (TrainingApplication.isTracking()) {
-            startInRideBatteryMonitoring()
-        }
+        startInRideBatteryMonitoring()
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
@@ -583,15 +705,13 @@ class MainActivityWithNavigation :
             mResumingFromInterruptedNotification = false
             return
         }
-        if (!TrainingApplication.isTracking()) {
+        if (!TrainingApplication.isTracking() && !TrainingApplication.isStoppingWorkout()) {
             lifecycleScope.launch(ioDispatcher) {
-                val hasUnfinished = WorkoutSummariesDatabaseManager.getInstance(applicationContext).hasUnfinishedWorkout()
+                val hasUnfinished = WorkoutRepository.getInstance(applicationContext).hasUnfinishedWorkout()
                 if (hasUnfinished) {
                     withContext(Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed && !supportFragmentManager.isStateSaved) {
-                            if (supportFragmentManager.findFragmentByTag(StartOrResumeDialog.TAG) == null) {
-                                showStartOrResumeDialog()
-                            }
+                        if (!isFinishing && !isDestroyed && !showStartOrResumeDialogState) {
+                            showStartOrResumeDialog()
                         }
                     }
                 }
@@ -613,19 +733,15 @@ class MainActivityWithNavigation :
 
         if (TrainingApplication.uploadToGoogleDrive()) {
             val token = TrainingApplication.getGoogleDriveAuthToken()
-            val account = try {
-                com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(this)
-            } catch (_: Throwable) {
-                null
-            }
-            if (token.isNullOrBlank() && account == null) {
+            val hasAccount = GoogleDriveAuthManager.hasSignedInAccount(this)
+            if (token.isNullOrBlank() && !hasAccount) {
                 Log.i(TAG, "Google Drive enabled but credentials missing; resetting uploadToGoogleDrive to false")
                 TrainingApplication.setUploadToGoogleDrive(false)
             } else {
                 lifecycleScope.launch(ioDispatcher) {
                     try {
                         var effectiveToken = token
-                        if (effectiveToken.isNullOrBlank() && account != null) {
+                        if (effectiveToken.isNullOrBlank() && hasAccount) {
                             effectiveToken = GoogleDriveAuthManager.refreshTokenSync(this@MainActivityWithNavigation).getOrNull()
                         }
                         if (!effectiveToken.isNullOrBlank()) {
@@ -685,11 +801,26 @@ class MainActivityWithNavigation :
         window.attributes = lp
     }
 
+    /**
+     * Optional hardware key event interceptor (REQ-TRK-054.2, ATT-5905).
+     * When registered and returns true, event consumption is complete and system handling is bypassed.
+     */
+    var hardwareKeyInterceptor: ((KeyEvent) -> Boolean)? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (hardwareKeyInterceptor?.invoke(event) == true) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (DEBUG) Log.i(TAG, "onActivityResult: requestCode=$requestCode, resultCode=$resultCode")
 
         when (requestCode) {
             REQUEST_INSTALL_GOOGLE_PLAY_SERVICE -> {
+                GoogleMapsAvailabilityGuard.invalidateCache()
+                GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(applicationContext)
                 if (GooglePlayServicesUtil.isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS) {
                     // Google Play Services available
                 }
@@ -701,19 +832,74 @@ class MainActivityWithNavigation :
         }
     }
 
-    override fun onSaveInstanceState(savedInstanceState: Bundle) {
+    @VisibleForTesting
+    internal fun restoreSavedInstanceState(savedInstanceState: Bundle) {
+        mSelectedFragmentId = savedInstanceState.getInt(SELECTED_FRAGMENT_ID, DEFAULT_SELECTED_FRAGMENT_ID)
+        mDrawerController.selectedItemId = mSelectedFragmentId
+        showStartOrResumeDialogState = savedInstanceState.getBoolean(STATE_SHOW_START_OR_RESUME_DIALOG, false)
+        showGpsDisabledDialog = savedInstanceState.getBoolean(STATE_SHOW_GPS_DISABLED_DIALOG, false)
+        showHealthConnectRationaleSheet = savedInstanceState.getBoolean(
+            STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET,
+            false
+        )
+    }
+
+    @VisibleForTesting
+    internal fun saveUiInstanceState(outState: Bundle) {
+        outState.putInt(SELECTED_FRAGMENT_ID, mSelectedFragmentId)
+        outState.putBoolean(STATE_SHOW_START_OR_RESUME_DIALOG, showStartOrResumeDialogState)
+        outState.putBoolean(STATE_SHOW_GPS_DISABLED_DIALOG, showGpsDisabledDialog)
+        outState.putBoolean(STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET, showHealthConnectRationaleSheet)
+    }
+
+    public override fun onSaveInstanceState(outState: Bundle) {
         if (DEBUG) Log.i(TAG, "onSaveInstanceState")
 
-        val fragment = mFragment
-        if (fragment != null && fragment.isAdded) {
-            supportFragmentManager.putFragment(savedInstanceState, "mFragment", fragment)
+        saveUiInstanceState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    private inline fun runGuardedExternalLaunch(isExternal: Boolean, launch: () -> Unit) {
+        val armedHere = isExternal && LauncherIconManager.armExternalNavigationIfIdleForSingleton()
+        var succeeded = false
+        try {
+            launch()
+            succeeded = true
+        } finally {
+            if (armedHere && !succeeded) LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
+        }
+    }
+
+    override fun startActivity(intent: Intent, options: Bundle?) =
+        runGuardedExternalLaunch(isExternalActivityIntent(intent, packageName)) {
+            super.startActivity(intent, options)
         }
 
-        savedInstanceState.putInt(SELECTED_FRAGMENT_ID, mSelectedFragmentId)
-        super.onSaveInstanceState(savedInstanceState)
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) =
+        runGuardedExternalLaunch(isExternalActivityIntent(intent, packageName)) {
+            super.startActivityForResult(intent, requestCode, options)
+        }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun startIntentSenderForResult(
+        intent: IntentSender,
+        requestCode: Int,
+        fillInIntent: Intent?,
+        flagsMask: Int,
+        flagsValues: Int,
+        extraFlags: Int,
+        options: Bundle?
+    ) = runGuardedExternalLaunch(isExternal = true) {
+        super.startIntentSenderForResult(
+            intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options
+        )
     }
 
     public override fun onPause() {
+        LauncherIconManager.notifyHostActivityPaused()
         super.onPause()
         if (DEBUG) Log.d(TAG, "onPause")
 
@@ -727,9 +913,16 @@ class MainActivityWithNavigation :
         if (!TrainingApplication.isTracking()) {
             stopInRideBatteryMonitoring()
         }
+    }
 
+    override fun onStop() {
+        super.onStop()
         if (!isChangingConfigurations) {
-            mHandler.postDelayed(mDisconnectFromBANALServiceRunnable, WAITING_TIME_BEFORE_DISCONNECTING)
+            unbindActivityBanalConnection()
+            BANALServiceRepository.getInstance(this).onActivityStopped()
+            if (!TrainingApplication.isTracking()) {
+                disconnectFromBANALService()
+            }
         }
     }
 
@@ -740,7 +933,7 @@ class MainActivityWithNavigation :
         stopInRideBatteryMonitoring()
 
         mHandler.removeCallbacks(mDisconnectFromBANALServiceRunnable)
-        disconnectFromBANALService()
+        disconnectFromBANALService(preserveRepoAcrossConfigChange = isChangingConfigurations)
 
         mPlayServicesErrorDialog?.let { dialog ->
             if (dialog.isShowing) {
@@ -766,28 +959,31 @@ class MainActivityWithNavigation :
         val route = NavRoutes.fromDrawerItemId(itemId)
         if (route != null) {
             if (itemId == R.id.drawer_start_tracking || (mSelectedFragmentId == R.id.drawer_workouts && itemId != R.id.drawer_workouts)) {
-                MyPreferenceManager(applicationContext).clearWorkoutFilterCriteria()
+                MyPreferenceManager.getInstance(applicationContext).clearWorkoutFilterCriteria()
             }
             if (itemId == R.id.drawer_start_tracking || (mSelectedFragmentId == R.id.drawer_routes && itemId != R.id.drawer_routes)) {
-                MyPreferenceManager(applicationContext).clearRouteFilterCriteria()
+                MyPreferenceManager.getInstance(applicationContext).clearRouteFilterCriteria()
             }
             if (itemId == R.id.drawer_start_tracking || (mSelectedFragmentId == R.id.drawer_my_locations && itemId != R.id.drawer_my_locations)) {
-                MyPreferenceManager(applicationContext).clearClusterFilterCriteria()
+                MyPreferenceManager.getInstance(applicationContext).clearClusterFilterCriteria()
             }
             mSelectedFragmentId = itemId
             mDrawerController.selectedItemId = itemId
 
             val controller = navController
-            if (controller == null) {
+            if (!isNavGraphReady(controller)) {
                 mPendingDrawerItemId = itemId
             } else {
-                controller.navigate(route) {
+                controller!!.navigate(route) {
                     popUpTo(controller.graph.findStartDestination().id) {
                         saveState = true
                     }
                     launchSingleTop = true
                     restoreState = true
                 }
+            }
+            if (itemId == R.id.drawer_start_tracking && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                startInRideBatteryMonitoring()
             }
             return true
         }
@@ -841,7 +1037,12 @@ class MainActivityWithNavigation :
         )
         val summariesViewModel = androidx.lifecycle.ViewModelProvider(this)[WorkoutSummariesViewModel::class.java]
         summariesViewModel.setFilterCriteria(criteria)
-        navigateToDrawerItem(R.id.drawer_workouts)
+        val controller = navController
+        if (isNavGraphReady(controller)) {
+            controller!!.navigate(NavRoutes.workouts(pushed = true))
+        } else {
+            navigateToDrawerItem(R.id.drawer_workouts)
+        }
     }
 
     fun startWorkoutSummaryListFromPeriod(
@@ -851,11 +1052,17 @@ class MainActivityWithNavigation :
     ) {
         val criteria = WorkoutFilterCriteria(
             startDateS = periodSummary.startTimestampS.takeIf { it > 0 },
-            endDateS = periodSummary.endTimestampS.takeIf { it > 0 }
+            endDateS = periodSummary.endTimestampS.takeIf { it > 0 },
+            bSportType = bSportType
         )
         val summariesViewModel = androidx.lifecycle.ViewModelProvider(this)[WorkoutSummariesViewModel::class.java]
         summariesViewModel.setFilterCriteria(criteria)
-        navigateToDrawerItem(R.id.drawer_workouts)
+        val controller = navController
+        if (isNavGraphReady(controller)) {
+            controller!!.navigate(NavRoutes.workouts(pushed = true))
+        } else {
+            navigateToDrawerItem(R.id.drawer_workouts)
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -886,14 +1093,14 @@ class MainActivityWithNavigation :
     internal fun checkSensorBatteryAfterWorkout(workoutId: Long) {
         lifecycleScope.launch(ioDispatcher) {
             try {
+                val devRepo = DeviceDataRepository.getInstance(applicationContext)
                 val activeDeviceIds = if (workoutId > 0) {
-                    ActiveDevicesDbHelper.getInstance(applicationContext).getDatabaseIdsOfActiveDevices(workoutId)
+                    devRepo.getActiveDeviceIdsForWorkout(workoutId)
                 } else {
                     emptyList()
                 }
 
-                val devDbManager = DevicesDatabaseManager.getInstance(applicationContext)
-                val allCritical = devDbManager.getCriticalBatteryDevices(LOW_BATTERY_WARNING_LEVEL)
+                val allCritical = devRepo.getCriticalBatteryDevices(LOW_BATTERY_WARNING_LEVEL)
                 val criticalDevices = if (activeDeviceIds.isNotEmpty()) {
                     allCritical.filter { activeDeviceIds.contains(it.deviceId) }
                 } else if (workoutId <= 0) {
@@ -907,28 +1114,10 @@ class MainActivityWithNavigation :
                     SensorBatteryNotificationManager(applicationContext).showLowBatteryNotification(criticalDevices)
 
                     // 2. Emit In-App Material 3 Snackbar Alert
-                    val message = if (criticalDevices.size == 1) {
-                        val dev = criticalDevices[0]
-                        getString(R.string.sensor_battery_snackbar_single, dev.name, dev.batteryPercentage)
-                    } else {
-                        val names = criticalDevices.joinToString(", ") { "${it.name} (${it.batteryPercentage}%)" }
-                        getString(R.string.sensor_battery_snackbar_many, criticalDevices.size, names)
-                    }
-                    val minBattery = criticalDevices.minOf { it.batteryPercentage }
-                    val severity = if (criticalDevices.any { it.batteryPercentage <= CRITICAL_BATTERY_LEVEL }) {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL
-                    } else {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.WARNING
-                    }
-                    WorkoutNavigationEvents.triggerLowBatteryAlert(
-                        WorkoutNavigationEvents.LowBatteryAlert(
-                            message = message,
-                            deviceNames = criticalDevices.map { it.name },
-                            severity = severity,
-                            lowestBatteryPercentage = minBattery
-                        )
-                    )
+                    emitLowBatterySnackbar(criticalDevices)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error checking sensor battery after workout: ${e.message}", e)
             }
@@ -938,90 +1127,126 @@ class MainActivityWithNavigation :
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal var mInRideBatteryMonitoringJob: Job? = null
 
-    internal fun checkSensorBatteryOnStart() {
-        mInRideAlertedSensorIds.clear()
-        mInRideCriticalAlertedSensorIds.clear()
+    /**
+     * Evaluates persisted low-battery paired sensors once per app process on cold launch
+     * when idle and not recovering an active or interrupted workout (REQ-UI-356, ATT-9938).
+     */
+    internal fun checkSensorBatteryOnLaunch() {
+        if (shouldSkipColdLaunchBatteryCheck() || sHasPerformedColdLaunchBatteryCheck.get()) {
+            return
+        }
         lifecycleScope.launch(ioDispatcher) {
-            try {
-                val devDbManager = DevicesDatabaseManager.getInstance(applicationContext)
-                val allCritical = devDbManager.getCriticalBatteryDevices(LOW_BATTERY_WARNING_LEVEL)
-                val criticalDevices = allCritical.filter { devDbManager.isPaired(it.deviceId) }
+            evaluateColdLaunchBatteryCheck()
+        }
+    }
 
-                if (criticalDevices.isNotEmpty()) {
-                    criticalDevices.forEach { dev ->
-                        mInRideAlertedSensorIds.add(dev.deviceId)
-                        if (dev.batteryPercentage <= CRITICAL_BATTERY_LEVEL) {
-                            mInRideCriticalAlertedSensorIds.add(dev.deviceId)
-                        }
-                    }
-                    val message = if (criticalDevices.size == 1) {
-                        val dev = criticalDevices[0]
-                        getString(R.string.sensor_battery_snackbar_single, dev.name, dev.batteryPercentage)
-                    } else {
-                        val names = criticalDevices.joinToString(", ") { "${it.name} (${it.batteryPercentage}%)" }
-                        getString(R.string.sensor_battery_snackbar_many, criticalDevices.size, names)
-                    }
-                    val minBattery = criticalDevices.minOf { it.batteryPercentage }
-                    val severity = if (criticalDevices.any { it.batteryPercentage <= CRITICAL_BATTERY_LEVEL }) {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL
-                    } else {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.WARNING
-                    }
-                    WorkoutNavigationEvents.triggerLowBatteryAlert(
-                        WorkoutNavigationEvents.LowBatteryAlert(
-                            message = message,
-                            deviceNames = criticalDevices.map { it.name },
-                            severity = severity,
-                            lowestBatteryPercentage = minBattery
-                        )
-                    )
+    private fun shouldSkipColdLaunchBatteryCheck(): Boolean =
+        TrainingApplication.isTracking() ||
+            mResumingFromInterruptedNotification ||
+            TrainingApplication.isResumeFromCrash()
+
+    private fun evaluateColdLaunchBatteryCheck() {
+        try {
+            if (shouldSkipColdLaunchBatteryCheck() ||
+                WorkoutRepository.getInstance(applicationContext).hasUnfinishedWorkout() ||
+                !sHasPerformedColdLaunchBatteryCheck.compareAndSet(false, true)
+            ) {
+                return
+            }
+            val devRepo = DeviceDataRepository.getInstance(applicationContext)
+            val criticalDevices = devRepo.getCriticalBatteryDevices(LOW_BATTERY_WARNING_LEVEL)
+                .filter { devRepo.isPaired(it.deviceId) }
+            val newlyAlerted = recordAlertedDevices(criticalDevices)
+            emitLowBatterySnackbar(newlyAlerted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking sensor battery on launch: ${e.message}", e)
+        }
+    }
+
+    private fun recordAlertedDevices(devices: List<CriticalBatteryDevice>): List<CriticalBatteryDevice> {
+        if (devices.isEmpty()) return emptyList()
+        return synchronized(sBatteryAlertLock) {
+            devices.filter { dev ->
+                if (dev.batteryPercentage <= CRITICAL_BATTERY_LEVEL) {
+                    val addedCritical = mInRideCriticalAlertedSensorIds.add(dev.deviceId)
+                    mInRideAlertedSensorIds.add(dev.deviceId)
+                    addedCritical
+                } else {
+                    mInRideAlertedSensorIds.add(dev.deviceId)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error checking sensor battery on start: ${e.message}", e)
             }
         }
+    }
+
+    private fun clearBatteryAlertDeduplication() {
+        synchronized(sBatteryAlertLock) {
+            mInRideAlertedSensorIds.clear()
+            mInRideCriticalAlertedSensorIds.clear()
+        }
+    }
+
+    private fun emitLowBatterySnackbar(criticalDevices: List<CriticalBatteryDevice>) {
+        if (criticalDevices.isEmpty()) return
+        val message = if (criticalDevices.size == 1) {
+            val dev = criticalDevices[0]
+            getString(R.string.sensor_battery_snackbar_single, dev.name, dev.batteryPercentage)
+        } else {
+            val names = criticalDevices.joinToString(", ") { "${it.name} (${it.batteryPercentage}%)" }
+            getString(R.string.sensor_battery_snackbar_many, criticalDevices.size, names)
+        }
+        val minBattery = criticalDevices.minOf { it.batteryPercentage }
+        val severity = if (criticalDevices.any { it.batteryPercentage <= CRITICAL_BATTERY_LEVEL }) {
+            WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL
+        } else {
+            WorkoutNavigationEvents.BatteryAlertSeverity.WARNING
+        }
+        WorkoutNavigationEvents.triggerLowBatteryAlert(
+            WorkoutNavigationEvents.LowBatteryAlert(
+                message = message,
+                deviceNames = criticalDevices.map { it.name },
+                severity = severity,
+                lowestBatteryPercentage = minBattery
+            )
+        )
     }
 
     internal fun startInRideBatteryMonitoring() {
         if (mInRideBatteryMonitoringJob?.isActive == true) return
         mInRideBatteryMonitoringJob = lifecycleScope.launch(ioDispatcher) {
             DeviceDataRepository.deviceBatteryUpdates.collect { (deviceId, percentage) ->
-                try {
-                    val devDbManager = DevicesDatabaseManager.getInstance(applicationContext)
-                    if (percentage in 0..LOW_BATTERY_WARNING_LEVEL && devDbManager.isPaired(deviceId)) {
-                        if (percentage <= CRITICAL_BATTERY_LEVEL) {
-                            if (mInRideCriticalAlertedSensorIds.add(deviceId)) {
-                                mInRideAlertedSensorIds.add(deviceId)
-                                val deviceName = devDbManager.getDeviceName(deviceId) ?: getString(R.string.sensor)
-                                val message = getString(R.string.sensor_battery_snackbar_single, deviceName, percentage)
-                                WorkoutNavigationEvents.triggerLowBatteryAlert(
-                                    WorkoutNavigationEvents.LowBatteryAlert(
-                                        message = message,
-                                        deviceNames = listOf(deviceName),
-                                        severity = WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL,
-                                        lowestBatteryPercentage = percentage
-                                    )
-                                )
-                            }
-                        } else {
-                            if (mInRideAlertedSensorIds.add(deviceId)) {
-                                val deviceName = devDbManager.getDeviceName(deviceId) ?: getString(R.string.sensor)
-                                val message = getString(R.string.sensor_battery_snackbar_single, deviceName, percentage)
-                                WorkoutNavigationEvents.triggerLowBatteryAlert(
-                                    WorkoutNavigationEvents.LowBatteryAlert(
-                                        message = message,
-                                        deviceNames = listOf(deviceName),
-                                        severity = WorkoutNavigationEvents.BatteryAlertSeverity.WARNING,
-                                        lowestBatteryPercentage = percentage
-                                    )
-                                )
-                            }
-                        }
+                processLiveBatteryUpdate(deviceId, percentage)
+            }
+        }
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun processLiveBatteryUpdate(deviceId: Long, percentage: Int) {
+        try {
+            if (percentage !in 0..LOW_BATTERY_WARNING_LEVEL) return
+            val devRepo = DeviceDataRepository.getInstance(applicationContext)
+            if (!devRepo.isPaired(deviceId)) return
+            val shouldAlert = synchronized(sBatteryAlertLock) {
+                if (percentage <= CRITICAL_BATTERY_LEVEL) {
+                    if (mInRideCriticalAlertedSensorIds.add(deviceId)) {
+                        mInRideAlertedSensorIds.add(deviceId)
+                        true
+                    } else {
+                        false
                     }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error processing in-ride battery update: ${e.message}", e)
+                } else {
+                    mInRideAlertedSensorIds.add(deviceId)
                 }
             }
+            if (shouldAlert) {
+                val deviceName = devRepo.getDeviceName(deviceId) ?: getString(R.string.sensor)
+                emitLowBatterySnackbar(listOf(CriticalBatteryDevice(deviceName, percentage, deviceId)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error processing live battery update: ${e.message}", e)
         }
     }
 
@@ -1067,22 +1292,47 @@ class MainActivityWithNavigation :
         return mBanalServiceComm
     }
 
-    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun disconnectFromBANALService() {
-        if (DEBUG) Log.i(TAG, "disconnectFromBANALService")
-
-        if (mBanalServiceComm != null) {
-            try {
-                unbindService(mBanalConnection)
-            } catch (e: Exception) {
-                Log.w(TAG, "Error unbinding from BANALService: " + e.message)
-            }
-            mBanalServiceComm = null
+    private fun bindActivityBanalConnection() {
+        if (mIsBanalServiceBoundByActivity || mBanalServiceComm != null) return
+        mIsBanalServiceBoundByActivity = true
+        var bound = false
+        try {
+            bound = bindService(Intent(this, BANALService::class.java), mBanalConnection, Context.BIND_AUTO_CREATE)
+        } finally {
+            if (!bound && mBanalServiceComm == null) mIsBanalServiceBoundByActivity = false
         }
+    }
 
-        if (!TrainingApplication.isTracking()) {
+    private fun unbindActivityBanalConnection() {
+        if (!mIsBanalServiceBoundByActivity && mBanalServiceComm == null) return
+        mIsBanalServiceBoundByActivity = false; mBanalServiceComm = null
+        try { unbindService(mBanalConnection) } catch (e: Exception) {
+            Log.w(TAG, "Error unbinding from BANALService: " + e.message)
+        }
+    }
+
+    private fun syncForegroundBanalBinding() {
+        val repo = BANALServiceRepository.getInstance(this)
+        val keepAlive = BanalServiceLifecycleCoordinator.shouldKeepBanalServiceAlive(
+            TrainingApplication.isTracking(), true, currentNavRoute
+        )
+        if (keepAlive) {
+            bindActivityBanalConnection(); repo.acquireForegroundHostBinding()
+        } else {
+            unbindActivityBanalConnection(); repo.releaseForegroundHostBinding()
+            repo.onForegroundRouteChanged(currentNavRoute)
+        }
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun disconnectFromBANALService(preserveRepoAcrossConfigChange: Boolean = false) {
+        if (DEBUG) Log.i(TAG, "disconnectFromBANALService")
+        unbindActivityBanalConnection()
+        val repo = BANALServiceRepository.getInstance(this)
+        if (!preserveRepoAcrossConfigChange) repo.releaseForegroundHostBinding()
+        if (!TrainingApplication.isTracking() && !preserveRepoAcrossConfigChange) {
             if (DEBUG) Log.i(TAG, "Stopping BANALService process (not tracking)")
-            BANALServiceRepository.getInstance(this).forceUnbindFromBANALService()
+            repo.forceUnbindFromBANALService()
             stopService(Intent(this, BANALService::class.java))
         }
     }
@@ -1108,22 +1358,46 @@ class MainActivityWithNavigation :
         }
     }
 
-    private fun showGPSDisabledAlertToUser() {
-        runOnUiThread {
-            if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) {
-                return@runOnUiThread
+    private fun observeVehicleDrivingTrimFeedback() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                VehicleDrivingAlertStateRepository.trimFeedback.collect { feedback ->
+                    if (feedback != null) {
+                        VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+                        showVehicleDrivingTrimFeedbackToast(feedback)
+                    }
+                }
             }
-            val gpsDisabledDialog = GPSDisabledDialog()
-            gpsDisabledDialog.show(supportFragmentManager, GPSDisabledDialog.TAG)
         }
     }
 
-    override fun showStartOrResumeDialog() {
-        val startOrResumeDialog = StartOrResumeDialog()
-        startOrResumeDialog.show(supportFragmentManager, StartOrResumeDialog.TAG)
+    private fun showVehicleDrivingTrimFeedbackToast(feedback: VehicleDrivingTrimFeedback) {
+        val message = when (feedback) {
+            is VehicleDrivingTrimFeedback.Applied -> getString(
+                R.string.vehicle_driving_trim_applied_feedback,
+                TimeFormatter().format_with_units(feedback.trimmedDurationS),
+                DistanceFormatter().format_with_units(feedback.trimmedDistanceM)
+            )
+            is VehicleDrivingTrimFeedback.FallbackUnmodified ->
+                getString(R.string.vehicle_driving_trim_fallback_feedback)
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    override fun chooseStart() {
+    private fun showGPSDisabledAlertToUser() {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) {
+                return@runOnUiThread
+            }
+            showGpsDisabledDialog = true
+        }
+    }
+
+    fun showStartOrResumeDialog() {
+        showStartOrResumeDialogState = true
+    }
+
+    fun chooseStart() {
         try {
             NotificationManagerCompat.from(this).cancel(TrackerService.TRACKING_INTERRUPTED_NOTIFICATION_ID)
         } catch (e: Exception) {
@@ -1131,11 +1405,12 @@ class MainActivityWithNavigation :
         }
         TrainingApplication.setResumeFromCrash(false)
         lifecycleScope.launch(ioDispatcher) {
-            WorkoutSummariesDatabaseManager.getInstance(applicationContext).discardOrFinishUnfinishedWorkout()
+            WorkoutRepository.getInstance(applicationContext).discardOrFinishUnfinishedWorkout()
+            evaluateColdLaunchBatteryCheck()
         }
     }
 
-    override fun chooseResume() {
+    fun chooseResume() {
         try {
             NotificationManagerCompat.from(this).cancel(TrackerService.TRACKING_INTERRUPTED_NOTIFICATION_ID)
         } catch (e: Exception) {
@@ -1146,7 +1421,7 @@ class MainActivityWithNavigation :
             return
         }
         lifecycleScope.launch(ioDispatcher) {
-            if (!WorkoutSummariesDatabaseManager.getInstance(applicationContext).hasUnfinishedWorkout()) {
+            if (!WorkoutRepository.getInstance(applicationContext).hasUnfinishedWorkout()) {
                 Log.w(TAG, "chooseResume: no unfinished workout found in database, ignoring resume request")
                 return@launch
             }
@@ -1156,4 +1431,9 @@ class MainActivityWithNavigation :
             }
         }
     }
+}
+
+internal fun isExternalActivityIntent(intent: Intent?, ownPackageName: String): Boolean {
+    val targetPackage = intent?.component?.packageName ?: intent?.`package`
+    return intent != null && (targetPackage == null || targetPackage != ownPackageName)
 }

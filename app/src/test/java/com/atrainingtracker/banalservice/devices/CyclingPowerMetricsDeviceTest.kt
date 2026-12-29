@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.devices
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
@@ -27,11 +28,14 @@ import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -882,5 +886,100 @@ class CyclingPowerMetricsDeviceTest {
         suspendedDevice.calculateMetrics()
         assertNull(suspendedDevice.powerToWeightSensor.sensorData.value)
         suspendedDevice.shutDown()
+    }
+
+    @Test
+    @Tst("TST-STB-051.1")
+    fun onAccumulatorsReset_viaBroadcastReceiver_resetsAllCrossWorkoutPowerMmpWPrimeAndDriftState_tstStb051_1() {
+        val receiverSlot = slot<BroadcastReceiver>()
+        every {
+            ContextCompat.registerReceiver(any(), capture(receiverSlot), any(), any())
+        } returns null
+
+        val hrSensor = mockk<MySensor<Double>>(relaxed = true)
+        val hrSensorData = mockk<SensorData<Double>>(relaxed = true)
+        every { sensorManager.getSensor(SensorType.HR) } returns hrSensor
+        every { hrSensor.sensorData } returns hrSensorData
+        every { hrSensorData.value } returns 155.0
+
+        var currentPower = 350.0
+        every { powerSensorData.value } answers { currentPower }
+
+        var nowMs = 100_000L
+        val device = CyclingPowerMetricsDevice(
+            context,
+            sensorManager,
+            { false },
+            { 75.0f },
+            { 250 },
+            { nowMs },
+            { 250 },
+            { 20.0f },
+            { true },
+            { CyclingPowerMetricsDevice.DynamicalBaseline(40.0, 90.0, 0.20) },
+            { _, _ -> CyclingPowerMetricsDevice.DynamicalBaseline(35.0, 88.0, 0.22) }
+        )
+        try {
+            // Workout #1: accumulate NP, IF, TSS, Work, W'bal depletion, MMP peaks, and Live HR Drift
+            for (i in 0 until 10) {
+                nowMs += 1000L
+                device.calculateMetrics()
+            }
+            // Buffer in-ride calibration sample at minute 10 and mark calibration completed
+            device.setActivePowerDurationSec(600L)
+            nowMs += 1000L
+            device.calculateMetrics()
+            assertEquals(1, device.inRidePowerSamplesCount)
+            device.attemptInRideCalibration()
+            assertTrue(device.isInRideCalibrated)
+
+            assertNotNull(device.normalizedPowerSensor.sensorData.value)
+            assertNotNull(device.intensityFactorSensor.sensorData.value)
+            assertNotNull(device.tssSensor.sensorData.value)
+            assertNotNull(device.workKjSensor.sensorData.value)
+            assertTrue((device.wPrimeBalSensor.sensorData.value as Double) < 20.0)
+            assertNotNull(device.accumulator5s.getPeak())
+            assertNotNull(device.liveHrDriftSensor.sensorData.value)
+
+            // Fire RESET_ACCUMULATORS_INTENT via MyDevice's captured BroadcastReceiver
+            assertTrue("MyDevice must register resetAccumulatorsReceiver", receiverSlot.isCaptured)
+            receiverSlot.captured.onReceive(context, mockk(relaxed = true))
+
+            // All 15 sensors must clear to null (Rule 52: zero phantom W'bal)
+            assertNull(device.powerToWeightSensor.sensorData.value)
+            assertNull(device.normalizedPowerSensor.sensorData.value)
+            assertNull(device.intensityFactorSensor.sensorData.value)
+            assertNull(device.workKjSensor.sensorData.value)
+            assertNull(device.tssSensor.sensorData.value)
+            assertNull(device.wPrimeBalSensor.sensorData.value)
+            assertNull(device.power5sSensor.sensorData.value)
+            assertNull(device.power1mSensor.sensorData.value)
+            assertNull(device.power5mSensor.sensorData.value)
+            assertNull(device.power20mSensor.sensorData.value)
+            assertNull(device.powerPeak5sSensor.sensorData.value)
+            assertNull(device.powerPeak1mSensor.sensorData.value)
+            assertNull(device.powerPeak5mSensor.sensorData.value)
+            assertNull(device.powerPeak20mSensor.sensorData.value)
+            assertNull(device.liveHrDriftSensor.sensorData.value)
+
+            // Internal accumulators and in-ride calibration state must be reset
+            assertNull(device.accumulator5s.getPeak())
+            assertNull(device.accumulator1m.getPeak())
+            assertNull(device.accumulator5m.getPeak())
+            assertNull(device.accumulator20m.getPeak())
+            assertFalse(device.isInRideCalibrated)
+            assertEquals(0, device.inRidePowerSamplesCount)
+
+            // Workout #2 at 180W (below CP=250W): zero leakage from Workout #1
+            currentPower = 180.0
+            nowMs += 1000L
+            device.calculateMetrics()
+            assertEquals(180.0, device.normalizedPowerSensor.sensorData.value as Double, 0.01)
+            assertEquals(0.18, device.workKjSensor.sensorData.value as Double, 0.001)
+            assertEquals(20.0, device.wPrimeBalSensor.sensorData.value as Double, 0.01)
+            assertEquals(180.0, device.power5sSensor.sensorData.value as Double, 0.01)
+        } finally {
+            device.shutDown()
+        }
     }
 }

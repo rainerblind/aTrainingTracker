@@ -24,8 +24,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,10 +63,8 @@ class MainActivityGoogleDriveStartupRecoveryTest {
         mockkStatic(ExportManager::class)
         every { ExportManager.recoverStuckGoogleDriveExports(any()) } just Runs
 
-        mockkStatic(GoogleSignIn::class)
-        every { GoogleSignIn.getLastSignedInAccount(any()) } returns null
-
         mockkObject(GoogleDriveAuthManager)
+        every { GoogleDriveAuthManager.hasSignedInAccount(any()) } returns false
         every { GoogleDriveAuthManager.refreshTokenSync(any()) } returns Result.failure(IllegalStateException("No account"))
     }
 
@@ -102,8 +98,7 @@ class MainActivityGoogleDriveStartupRecoveryTest {
         TrainingApplication.deleteGoogleDriveCredential()
         TrainingApplication.setUploadToGoogleDrive(true)
 
-        val mockAccount = mockk<GoogleSignInAccount>(relaxed = true)
-        every { GoogleSignIn.getLastSignedInAccount(any()) } returns mockAccount
+        every { GoogleDriveAuthManager.hasSignedInAccount(any()) } returns true
         every { GoogleDriveAuthManager.refreshTokenSync(any()) } returns Result.success("refreshed_mock_token")
 
         val activityController = Robolectric.buildActivity(MainActivityWithNavigation::class.java)
@@ -121,7 +116,7 @@ class MainActivityGoogleDriveStartupRecoveryTest {
     fun testStartup_nullTokenAndNoAccount_disablesUploadWithoutRecovery() {
         TrainingApplication.deleteGoogleDriveCredential()
         TrainingApplication.setUploadToGoogleDrive(true)
-        every { GoogleSignIn.getLastSignedInAccount(any()) } returns null
+        every { GoogleDriveAuthManager.hasSignedInAccount(any()) } returns false
 
         val activityController = Robolectric.buildActivity(MainActivityWithNavigation::class.java)
         val activity = activityController.get()

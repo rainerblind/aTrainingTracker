@@ -1,0 +1,23 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7677bb9474f48a417c9cdd1888dfa11f64cdd241",
+  "files": {
+    "evidence_summary.json": "fa2f2605c9de2fc633778930c058c4404850e979350b30b37ef9d3a4bdc0a4ca",
+    "junit_summary.json": "bda56a107815e6339c238fdcbc0e1da29006a7d0bd4168d051ccc00c577694f6",
+    "screenshots/01_manual_race_entry_light_dark.png": "df84d45cf1de5126c615777c8b04f0b8fe5bb78a34547679b4d21ce8bc402959",
+    "screenshots/02_overlap_and_card_de_130_dark.png": "203a053898bb8d5751213e26e79b2770b26248341767f4a07467162c4487cdb8",
+    "screenshots/03_overlap_and_entry_pl_130_light.png": "993dd649032033dc05171fbed9916b1d0b07257bd311627d0a6239473e5f0ffc",
+    "screenshots/04_live_races_header_add.png": "c34b2703a92cb660737f96d6b5d24db611349126d2f1ad61ab696c1d49f2f358",
+    "screenshots/05_live_manual_race_sheet.png": "348795bacbde58b4a4acfd61bc879a943761e6087396b501b6719f590ec523f3",
+    "screenshots/06_live_standalone_race_saved.png": "7fcc6e7a8d27dee52c36450d1c5003fe4f4db5df26dca17dc51a1e1a41b99c77",
+    "screenshots/07_live_history_trends_standalone.png": "e7a26d27427002d14326e5c77ab19099d6d50baf0f2d6f451222cdad916a64e9"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T22:45:44.292443+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9866"
+}

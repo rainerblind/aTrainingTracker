@@ -1,0 +1,69 @@
+{
+  "android_test_summary": {
+    "details": "71 Android unit tests passed (9 JUnit XML; Stage 6 Bounce 1/5 anchor-snap fix verified).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 71
+  },
+  "checks": [
+    {
+      "details": "Android: 71 Android unit tests passed (9 JUnit XML; Stage 6 Bounce 1/5 anchor-snap fix verified). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (6 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (15470 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "1a93cc4467f36df81a7dfe809512d43c6eb0510b",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpCurveCardTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpMathTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileTabFlowIsolationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-28T09:19:18.968198+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9821_density_de_dark_360dp.png",
+    "screenshots/ATT-9821_density_light_amoled.png",
+    "screenshots/ATT-9821_emulator_dark_density_on.png",
+    "screenshots/ATT-9821_emulator_light_density_off.png",
+    "screenshots/ATT-9821_emulator_light_density_on.png",
+    "screenshots/ATT-9821_emulator_light_scrub.png"
+  ],
+  "ticket_key": "ATT-9821",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

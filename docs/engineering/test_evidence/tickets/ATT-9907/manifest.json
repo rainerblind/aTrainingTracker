@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "30c8f6a277e70c81fe5e07f252817c2fd06d1c6c",
+  "files": {
+    "evidence_summary.json": "02ae46b6aef1a52cb8e03df9991933d4b72e19db78f94854b5c1e172abc7c222",
+    "legacy_junit_summary.json": "444a678635e358f6459c71d8cc51c3d53e347ad597975dbae97e9883d0805b9a",
+    "screenshots/ATT-9907_map_after_return.png": "1b567f47029ba6fefd3d9f13acabbb5fea8558ca5d0a57d2a4754c64f1bc2672",
+    "screenshots/ATT-9907_map_before_switch.png": "e56552133cc608764d9d590b6e9855d203dd7a8457898cb8d16ddcd4e2d9bd0a"
+  },
+  "run_started_utc": "2026-11-29T20:25:38.659194+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9907"
+}

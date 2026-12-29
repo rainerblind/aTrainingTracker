@@ -1,0 +1,23 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "0e5ff3b42e437e6ad169c7f0e54cec5b020ef634",
+  "files": {
+    "evidence_summary.json": "6c2913e4b0b986fc968efff0d19cc37b0ebb596561fffae59283d9eb7f977eff",
+    "junit_summary.json": "e108e132b5ebe8fcec2f3defa8b1fdc2eff71d8d6495f2048602102a3f0bbc16",
+    "screenshots/01_rd_charts_light_en_360dp.png": "52ec70f2484181a7544ca094c9ddc856769323abd33d267ef30acb2eb90728a5",
+    "screenshots/02_rd_charts_dark_en_360dp.png": "dbd0c17f4f5dd1a6092202c74f2a3399431c3f9724d65a217936a419391b5be6",
+    "screenshots/03_rd_charts_amoled_en_360dp.png": "8a6b233f31aab968954ac860352ef19760f8db79862f85a9b740242292b8b0e0",
+    "screenshots/04_rd_charts_stress_de_360dp_130pct.png": "8543a7881e056b7515e896d294c5cbcd3a9c1ab89aa142f232118e3851aa7ef6",
+    "screenshots/05_rd_charts_stress_pl_360dp_130pct.png": "f9f6046275e1147944ecb543b13da65a9c57572f373ce3e9cd6d73d2cfbb2eaf",
+    "screenshots/06_rd_config_sheet_de_360dp_130pct.png": "370b4ce9a7e4d5ef3aef2086525430135ef157d0a007eb02fd09f8f8244e0220",
+    "screenshots/07_emulator_live_rd_charts.png": "f790aa697ce7922e3473487fb39f32dfd77b10b294e19fa45bab1ac736b3ba54"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T01:37:49.250398+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9969"
+}

@@ -16,7 +16,20 @@ Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message
 ## Key Responsibilities (`subagent_flash` as `agent1` — `flash`)
 1. **Requirement Formulation (`REQ-XXX`)**:
    - Write clear SHALL/MUST clauses, structured architectural constraints, and Given-When-Then acceptance criteria.
-   - Insert new requirement rows into the appropriate domain shard under `docs/requirements/` (`docs/requirements.md` master index) using the multi-line section format (or conduct Chesterton's Fence archaeology if modifying existing lines).
+   - Insert new requirement rows into the appropriate domain shard under `docs/requirements/` (`docs/requirements.md` master index) using the multi-line section format:
+   - **`SYS.2` / `SYS.3` System Traceability & Impact Check (`REQ-PRO-131.4`, `ATT-8201`)**: For any `SYSTEM_REFINED_PREFIXES` requirement (`CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`, `DAT`, `EXP`, `EXT`, `MIG`, `GEO`, `MAP`, `NAV`, `ROU`, `CLM`, `RAD`), populate `- **System Requirement(s)**:` with an authentic `SYSREQ-*` parent (or `Derived (SW-only)` rationale) and specify any required `SYS.2` (`docs/system/sysreq_*.md`) or `SYS.3` (`docs/system/system_architecture.md`, `system_context.md`) updates when external sensors, RF protocols, platform HALs, or cloud APIs change.
+     ```markdown
+     ### REQ-DOM-NNN: Formal Title [Planned]
+     - **Tests**: `TST-DOM-NNN`
+     - **Priority**: Critical / High / Medium / Low
+     - **Type**: Functional / Non-Functional
+     - **Verification Method**: Unit / Integration / On-Device Manual / Review / Formal Analysis
+     - **Implementation**: `TargetComponent.kt`
+     - **Rationale**: Architectural justification...
+     - **Description**: Normative contract specification...
+     ```
+   - (or conduct Chesterton's Fence archaeology if modifying existing lines).
+   - Bump `**Version**` patch (keeping `**Status**: Reviewed` and updating `Change History`) on any modified living requirement/test shard (`docs/requirements/*.md`, `docs/tests/*.md`) per `REQ-PRO-120`.
    - Validate governance via `python3 tools/verify_requirement_governance.py`.
 2. **Test Specification (`TST-XXX`)**:
    - Specify deterministic unit, repository, ViewModel, database, and UI test cases.
@@ -24,8 +37,9 @@ Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message
    - Synchronize the appropriate domain shard under `docs/tests/` (`docs/tests.md` master index) with the new test definition.
 3. **Traceability Matrix**:
    - Map all test cases to requirement IDs in a structured markdown table.
-4. **Single-Turn Stage Submission (`submit-stage`) & Concise Deliverable Cap (Rule 60)**:
-   - Author `docs/engineering/test_specs/<TICKET_KEY>_test_spec.md` using `templates/test_spec_template.md` in a **concise bullet-and-table format (target $\le 60\text{--}80$ lines)**.
+4. **Single-Turn Stage Submission (`submit-stage`) & Concise Deliverable Cap (Rule 60, `ATT-9541`)**:
+   - **`tier-a`**: Author `docs/engineering/test_specs/<TICKET_KEY>_test_spec.md` using `templates/test_spec_template.md` in a **concise bullet-and-table format (target $\le 60\text{--}80$ lines)**.
+   - **`tier-b` (`ATT-9541`)**: Populate Section 3 (`REQ / TST Delta`) inside the single combined `docs/engineering/tickets/<TICKET_KEY>.md` and submit `@docs/engineering/tickets/<TICKET_KEY>.md` (no separate `test_specs/` file).
    - Submit Stage 2 in a single composite CLI call (creates/updates `[Req & Test Spec]` sub-task and moves it to `In Überprüfung`):
      ```bash
      python3 tools/jira_util.py --as agent1 submit-stage <TICKET_KEY> 2 @docs/engineering/test_specs/<TICKET_KEY>_test_spec.md
@@ -50,6 +64,8 @@ Message the ticket's persistent `subagent_pro` (`send_message`) to audit the Sta
      - `Root Reason for Existing Formulation` ("Why was this fence built?")
      - `Preservation of Core Invariants` ("Why is it safe to modify now?")
    - Net-new requirements (novel IDs absent from base) are exempt from this hurdle.
+5. **Requirement Attributes Audit (`REQ-PRO-077`, SWE.1 BP2)**:
+   - Verify that new or modified requirements explicitly define valid `Priority` (`Critical`, `High`, `Medium`, `Low`), `Type` (`Functional`, `Non-Functional`), and `Verification Method` (`Unit`, `Integration`, `On-Device Manual`, `Review`, `Formal Analysis`) attributes in living docs and the Stage 2 deliverable.
 4. **Gate Verdict (`gate-verdict`) + Fused Stage 3 Continuation (Rule 60)**:
    - Record the verdict in a single composite CLI call (which closes the sub-task to `Erledigt`, advances the parent ticket to `Implementation Plan`, and automatically injects `stage3-impl-plan/SKILL.md` into stdout):
      ```bash

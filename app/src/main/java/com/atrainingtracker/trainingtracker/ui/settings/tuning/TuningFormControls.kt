@@ -22,14 +22,20 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -50,11 +56,12 @@ fun TuningSliderItem(
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int = 0,
     enabled: Boolean = true,
-    onValueChangeFinished: (() -> Unit)? = null
+    onValueChangeFinished: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val contentAlpha = if (enabled) 1f else TTAlpha.Disabled
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
@@ -66,12 +73,17 @@ fun TuningSliderItem(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(end = 8.dp)
             )
             Text(
                 text = valueText,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
                 color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
             )
         }
@@ -152,12 +164,12 @@ fun TuningToggleItem(
 }
 
 /**
- * Advisory warning banner for advanced tuning and experimental settings.
+ * Advisory notice banner for advanced tuning and experimental settings.
  */
 @Composable
 fun TuningWarningNotice(modifier: Modifier = Modifier) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -166,9 +178,9 @@ fun TuningWarningNotice(modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.Top
         ) {
             Icon(
-                imageVector = Icons.Default.Warning,
+                imageVector = Icons.Default.Tune,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -176,13 +188,26 @@ fun TuningWarningNotice(modifier: Modifier = Modifier) {
                     text = stringResource(R.string.advanced_tuning_warning_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onErrorContainer
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = stringResource(R.string.advanced_tuning_warning_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    }
+}
+
+@Preview(name = "TuningWarningNotice - Light", showBackground = true)
+@Preview(name = "TuningWarningNotice - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun TuningWarningNoticePreview() {
+    ATrainingTrackerTheme {
+        Surface {
+            Box(modifier = Modifier.padding(16.dp)) {
+                TuningWarningNotice()
             }
         }
     }
@@ -272,6 +297,149 @@ private fun SubordinateTuningToggleItemPreview() {
                     onCheckedChange = {},
                     enabled = false
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Standardized single-choice segmented button row form control for advanced tuning options (REQ-UI-262, ATT-7536).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> TuningSegmentedButtonRow(
+    title: String,
+    options: List<T>,
+    selectedOption: T,
+    onOptionSelected: (T) -> Unit,
+    labelProvider: @Composable (T) -> String,
+    modifier: Modifier = Modifier,
+    helperText: String? = null,
+    enabled: Boolean = true
+) {
+    val contentAlpha = if (enabled) 1f else TTAlpha.Disabled
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
+        )
+        if (!helperText.isNullOrEmpty()) {
+            Text(
+                text = helperText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
+            )
+        }
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            options.forEachIndexed { index, option ->
+                val isSelected = option == selectedOption
+                SegmentedButton(
+                    selected = isSelected,
+                    onClick = { onOptionSelected(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    enabled = enabled,
+                    icon = {},
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = labelProvider(option),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Standardized exposed dropdown menu form control for advanced tuning options (REQ-UI-262, ATT-7536).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> TuningDropdownRow(
+    title: String,
+    options: List<T>,
+    selectedOption: T,
+    onOptionSelected: (T) -> Unit,
+    labelProvider: @Composable (T) -> String,
+    modifier: Modifier = Modifier,
+    helperText: String? = null,
+    enabled: Boolean = true,
+    testTag: String? = null,
+    itemTestTagPrefix: String? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val contentAlpha = if (enabled) 1f else TTAlpha.Disabled
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
+        )
+        if (!helperText.isNullOrEmpty()) {
+            Text(
+                text = helperText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
+            )
+        }
+        val menuModifier = Modifier.fillMaxWidth().let {
+            if (testTag != null) it.testTag(testTag) else it
+        }
+        ExposedDropdownMenuBox(
+            expanded = expanded && enabled,
+            onExpandedChange = { if (enabled) expanded = !expanded },
+            modifier = menuModifier
+        ) {
+            OutlinedTextField(
+                value = labelProvider(selectedOption),
+                onValueChange = {},
+                readOnly = true,
+                enabled = enabled,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(),
+                textStyle = MaterialTheme.typography.bodyMedium
+            )
+            ExposedDropdownMenu(
+                expanded = expanded && enabled,
+                onDismissRequest = { expanded = false }
+            ) {
+                options.forEach { option ->
+                    val itemModifier = Modifier.let {
+                        if (itemTestTagPrefix != null) it.testTag("${itemTestTagPrefix}_$option") else it
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = labelProvider(option),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        onClick = {
+                            onOptionSelected(option)
+                            expanded = false
+                        },
+                        modifier = itemModifier
+                    )
+                }
             }
         }
     }

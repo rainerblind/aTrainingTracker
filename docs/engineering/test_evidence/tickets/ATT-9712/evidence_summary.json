@@ -1,0 +1,53 @@
+{
+  "android_test_summary": {
+    "details": "Android: 103/103 Android unit & contract tests passed across 5 JUnit XML suites (Bounce 1 targeted re-run 103/103 PASS + 6 unchanged sibling/contract suites 27/27 PASS; MeasuredNfrBenchmarkTest#testNfr014 excluded due to known pre-existing unrelated Bug ATT-9639). | Python: No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 103
+  },
+  "checks": [
+    {
+      "details": "Android: 103/103 passed across 5 suites (Bounce 1 targeted 103/103 PASS; pre-existing unrelated Bug ATT-9639 on MeasuredNfrBenchmarkTest#testNfr014 noted).",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed.",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "Zero Git conflict markers detected.",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "4a5d513c7e9f05aa56dcb9771cc66e92bf40192f",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-25T23:26:24.036550+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9712",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

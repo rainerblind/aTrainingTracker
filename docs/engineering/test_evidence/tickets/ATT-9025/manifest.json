@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a9be9b302ff3ff7bd3213ef295ac5c2f4d0822b8",
+  "files": {
+    "evidence_summary.json": "462f4393cafc3f1d4e690aa66b8b45223fc6da6226d06fff2dfd39910a4f85dd",
+    "legacy_junit_summary.json": "910903813e688e7cbe1d0752f8f3ca022a202adb865b887bf2cec0a9ecf0840d",
+    "screenshots/ATT-9025_emulator_smoke.png": "1cf421658b5e0817ae28eb2f2079cdc57da9d90178b97b0eac50cb9da2e0462b"
+  },
+  "run_started_utc": "2026-11-25T17:22:13.472274+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9025"
+}

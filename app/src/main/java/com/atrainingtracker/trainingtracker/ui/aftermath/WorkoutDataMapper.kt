@@ -27,20 +27,24 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.sensor.SensorSubCategory
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyHelper
+import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.repositories.TrainingLoadThresholdResolver
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
-import com.atrainingtracker.trainingtracker.ui.utils.NumericalEncodingUtils
+import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.time.LocalDateTime
@@ -59,205 +63,40 @@ class WorkoutDataMapper(
     private val sportTypeDatabaseManager: SportTypeDatabaseManager,
     private val equipmentDbHelper: EquipmentDbHelper,
     private val stravaUploadDbHelper: StravaUploadDbHelper,
-    private val knownLocationsDatabaseManager: KnownLocationsDatabaseManager? = try {
-        KnownLocationsDatabaseManager.getInstance(context)
-    } catch (_: Throwable) {
-        null
-    }
+    private val knownLocationsDatabaseManager: KnownLocationsDatabaseManager? = null,
+    private val knownLocationsRepository: KnownLocationsRepository? = null,
+    private val batchMetadataLoader: com.atrainingtracker.trainingtracker.repositories.BatchMetadataLoader? = null
 ) {
 
+    private val effectiveBatchMetadataLoader: com.atrainingtracker.trainingtracker.repositories.BatchMetadataLoader by lazy {
+        batchMetadataLoader ?: com.atrainingtracker.trainingtracker.repositories.BatchMetadataLoader(
+            context = context,
+            summariesManagerProvider = { workoutSummariesDatabaseManager },
+            sportTypeDbProvider = { sportTypeDatabaseManager },
+            equipmentDbProvider = { equipmentDbHelper },
+            stravaUploadDbProvider = { stravaUploadDbHelper },
+            knownLocationsDbProvider = { knownLocationsDatabaseManager },
+            knownLocationsRepoProvider = { knownLocationsRepository }
+        )
+    }
+
     // Define all sensors to check
-    val sensorsToCheck = SensorType.CORE_METRICS
+    val sensorsToCheck = SensorType.CORE_METRICS +
+        SensorType.PEDAL_POWER_BALANCE +
+        SensorType.values().filter { it.subCategory == SensorSubCategory.RUNNING_DYNAMICS }
 
     /**
      * Creates a WorkoutData object from the current position of a cursor.
+     * Delegates to [readCursorSnapshot] + [fromSnapshot] with a fully populated single-workout
+     * [BatchMetadata] and `reconcile = true` (`REQ-DAT-045.4`, `Rule 20`).
      *
      * @param cursor The cursor, already positioned at the desired row.
      * @return A new WorkoutData object.
      */
     fun fromCursor(cursor: Cursor): WorkoutData {
-
-        val workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
-
-        val sportId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.SPORT_ID))
-        val bSportType = sportTypeDatabaseManager.getBSportType(sportId)
-        val sportName = sportTypeDatabaseManager.getUIName(sportId)
-
-        val equipmentId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.EQUIPMENT_ID))
-        val equipmentName = if (equipmentId > 0) equipmentDbHelper.getEquipmentNameFromId(equipmentId) else null
-
-        val dateTimeResult = formatDateTime(cursor)
-
-        val fileBaseName = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.FILE_BASE_NAME))
-        val stravaActivityData = if (fileBaseName != null) stravaUploadDbHelper.getStravaActivityData(fileBaseName) else null
-
-        val totalDistance = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m))
-        val startLatLng = workoutSummariesDatabaseManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START)
-        val endLatLng = workoutSummariesDatabaseManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END)
-        val rawMaxDispLatLng = workoutSummariesDatabaseManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
-        val rawMaxDisplacement = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
-        val mapPolyline = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.MAP_POLYLINE)) ?: ""
-
-        val resolvedApex = resolveAuthoritativeApex(workoutId, startLatLng, mapPolyline, rawMaxDisplacement, rawMaxDispLatLng)
-        val maxDisplacement = resolvedApex.first
-        val maxDispLatLng = resolvedApex.second
-
-        val encodedAltitudes = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.ALTITUDE_STREAM)) ?: ""
-        val rawMinAltitude = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
-        val rawMaxAltitude = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
-        val resolvedAltitudeExtrema = reconcileAltitudeExtrema(workoutId, encodedAltitudes, rawMinAltitude, rawMaxAltitude)
-        val minAltitude = resolvedAltitudeExtrema.first
-        val maxAltitude = resolvedAltitudeExtrema.second
-
-        val workoutName = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME))
-        val clusterId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.CLUSTER_ID))
-        val clusterName = WorkoutClusterDatabaseManager.getInstance(context).getClusterNameById(clusterId)
-
-        val startLocationName = resolveLocationName(startLatLng)
-        val endLocationName = resolveLocationName(endLatLng)
-
-        val activeTimeSec = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.TIME_ACTIVE_s))
-        val avgSpeedMpsVal = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.SPEED_AVERAGE_mps))
-        val avgPowerWattsVal = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.POWER, ExtremaType.AVG)
-        val maxPowerWattsVal = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.POWER, ExtremaType.MAX)
-        val hasPowerData = (avgPowerWattsVal != null && avgPowerWattsVal > 0.0) || (maxPowerWattsVal != null && maxPowerWattsVal > 0.0)
-
-        val rawMinWPrimeBal = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.W_PRIME_BAL, ExtremaType.MIN)
-        val (minWPrimeBalKj, minWPrimeBalPct, isEmptyTankWarning) = resolveWPrimeBalSummary(rawMinWPrimeBal, hasPowerData = hasPowerData)
-        val aerobicSummary = resolveAerobicEfficiencySummary(
-            powerEf = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.POWER, ExtremaType.EFFICIENCY_FACTOR),
-            powerDecouplingPct = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.POWER, ExtremaType.AEROBIC_DECOUPLING),
-            speedEf = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.SPEED_mps, ExtremaType.EFFICIENCY_FACTOR),
-            speedDecouplingPct = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.SPEED_mps, ExtremaType.AEROBIC_DECOUPLING),
-            avgHrBpm = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.HR, ExtremaType.AVG),
-            avgPowerWatts = avgPowerWattsVal,
-            avgSpeedMps = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.SPEED_mps, ExtremaType.AVG) ?: avgSpeedMpsVal,
-            bSportType = bSportType
-        )
-        val powerSummary = resolvePowerTrainingSummary(
-            npEnd = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.NORMALIZED_POWER, ExtremaType.END),
-            npAvg = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.NORMALIZED_POWER, ExtremaType.AVG),
-            ifEnd = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.INTENSITY_FACTOR, ExtremaType.END),
-            ifAvg = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.INTENSITY_FACTOR, ExtremaType.AVG),
-            tssEnd = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.TSS, ExtremaType.END),
-            tssAvg = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.TSS, ExtremaType.AVG),
-            tssMax = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.TSS, ExtremaType.MAX),
-            workEnd = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.WORK_KJ, ExtremaType.END),
-            workAvg = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.WORK_KJ, ExtremaType.AVG),
-            workMax = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.WORK_KJ, ExtremaType.MAX),
-            ptwAvg = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.POWER_TO_WEIGHT, ExtremaType.AVG),
-            ptwMax = workoutSummariesDatabaseManager.getExtremaValue(workoutId, SensorType.POWER_TO_WEIGHT, ExtremaType.MAX),
-            avgPowerWatts = avgPowerWattsVal,
-            maxPowerWatts = maxPowerWattsVal,
-            activeTimeSec = activeTimeSec,
-            startTimeS = dateTimeResult.timestampS
-        )
-
-        // The mapper is responsible for assembling the final object from its constituent parts.
-        return WorkoutData(
-            id = workoutId,
-            finished = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.FINISHED)) == 1,
-            fileBaseName = fileBaseName,
-            workoutName = workoutName,
-            sportId = sportId,
-            sportName = sportName,
-            formattedDate = dateTimeResult.date,
-            formattedTime = dateTimeResult.time,
-            startTimeS = dateTimeResult.timestampS,
-            localDateTime = dateTimeResult.localDateTime,
-            bSportType = bSportType,
-            equipmentName = equipmentName,
-            equipmentId = equipmentId,
-            commute = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.COMMUTE)) == 1,
-            trainer = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.TRAINER)) == 1,
-            race = cursor.getColumnIndex(WorkoutSummaries.RACE).takeIf { it >= 0 }?.let { cursor.getInt(it) == 1 } ?: false,
-            source = cursor.getColumnIndex(WorkoutSummaries.SOURCE).takeIf { it >= 0 }?.let {
-                WorkoutSource.fromString(cursor.getString(it))
-            } ?: WorkoutSource.TRACKED,
-            uploadToStrava = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.UPLOAD_TO_STRAVA)),
-            mapPolyline = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.MAP_POLYLINE)) ?: "",
-            encodedAltitudes = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.ALTITUDE_STREAM)) ?: "",
-            encodedDistances = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_STREAM)) ?: "",
-            clusterId = clusterId,
-            clusterName = clusterName,
-            startLocationName = startLocationName,
-            endLocationName = endLocationName,
-
-            minLat = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT)),
-            minLng = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LNG))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LNG)),
-            maxLat = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LAT))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LAT)),
-            maxLng = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LNG))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LNG)),
-
-            minWPrimeBalKj = minWPrimeBalKj,
-            minWPrimeBalPct = minWPrimeBalPct,
-            isEmptyTankWarning = isEmptyTankWarning,
-            efficiencyFactor = aerobicSummary.efficiencyFactor,
-            aerobicDecouplingPct = aerobicSummary.aerobicDecouplingPct,
-            isPowerBasedEfficiency = aerobicSummary.isPowerBasedEfficiency,
-            isAerobicDecouplingHighDrift = aerobicSummary.isAerobicDecouplingHighDrift,
-            normalizedPowerWatts = powerSummary.normalizedPowerWatts,
-            intensityFactor = powerSummary.intensityFactor,
-            tss = powerSummary.tss,
-            workKj = powerSummary.workKj,
-            avgPowerToWeight = powerSummary.avgPowerToWeight,
-            maxPowerToWeight = powerSummary.maxPowerToWeight,
-            variabilityIndex = powerSummary.variabilityIndex,
-
-            totalDistance = totalDistance,
-            maxDisplacement = maxDisplacement,
-            activeTimeSec = activeTimeSec,
-            totalTimeSec = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.TIME_TOTAL_s)),
-            avgSpeedMps = avgSpeedMpsVal,
-            ascentMeters = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.ASCENDING)),
-            descentMeters = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.DESCENDING)),
-            minAltitude = minAltitude,
-            maxAltitude = maxAltitude,
-            minAltitudeLatLng = workoutSummariesDatabaseManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN),
-            maxAltitudeLatLng = workoutSummariesDatabaseManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX),
-            maxDisplacementLatLng = maxDispLatLng,
-            startLatLng = startLatLng,
-            endLatLng = endLatLng,
-
-            description = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.DESCRIPTION)),
-            goal = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.GOAL)),
-            method = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.METHOD)),
-
-            stravaSportName = sportTypeDatabaseManager.getStravaName(sportId),
-
-            stravaActivityData = stravaActivityData,
-
-            extremaRows = sensorsToCheck.flatMap { sensorType ->
-                val rows = mutableListOf<ExtremaDataRow>()
-
-                // Primary row data
-                val rawMinVal = workoutSummariesDatabaseManager.getExtremaValue(workoutId, sensorType, ExtremaType.MIN)
-                val rawMinPos = workoutSummariesDatabaseManager.getExtremaPosition(workoutId, sensorType, ExtremaType.MIN)
-                val avgVal = workoutSummariesDatabaseManager.getExtremaValue(workoutId, sensorType, ExtremaType.AVG)
-                val rawMaxVal = workoutSummariesDatabaseManager.getExtremaValue(workoutId, sensorType, ExtremaType.MAX)
-                val rawMaxPos = workoutSummariesDatabaseManager.getExtremaPosition(workoutId, sensorType, ExtremaType.MAX)
-
-                // 1. Create standard row
-                val standardRow = createExtremaRow(
-                    sensorType,
-                    rawMinVal, rawMinPos,
-                    avgVal,
-                    rawMaxVal, rawMaxPos,
-                    bSportType == BSportType.RUN && sensorType == SensorType.SPEED_mps // Special case: label speed even in run
-                )
-                if (standardRow != null) rows.add(standardRow)
-
-                // 2. Special Case: Derive Pace from Speed for Runs
-                if (bSportType == BSportType.RUN && sensorType == SensorType.SPEED_mps) {
-                    val paceRow = createDerivedPaceRow(rawMinVal, rawMinPos, avgVal, rawMaxVal, rawMaxPos)
-                    if (paceRow != null) rows.add(paceRow)
-                }
-
-                rows
-            },
-
-            exportStatuses = emptyList(), // will be added/merged by the viewModel
-            laps = LapsDatabaseManager.getInstance(context).getLaps(workoutId)
-        )
+        val snapshot = readCursorSnapshot(cursor)
+        val singleBatch = effectiveBatchMetadataLoader.loadForSingleWorkout(snapshot)
+        return fromSnapshot(snapshot, singleBatch, reconcile = true)
     }
 
     /**
@@ -495,6 +334,35 @@ class WorkoutDataMapper(
     }
 
     /**
+     * Resolves post-workout cycling rearview radar traffic summary analytics (`REQ-RAD-005` / `ATT-5088`, `ATT-10732`).
+     */
+    internal fun resolveRadarTrafficSummary(
+        totalVehiclesVal: Double?,
+        maxApproachSpeedVal: Double?,
+        maxVehicleSpeedVal: Double?,
+        highThreatPassVal: Double?,
+        totalDistanceM: Double,
+        activeTimeSec: Long,
+        riderMaxSpeedMps: Double? = null,
+        minPassingDistanceVal: Double? = null,
+        closePassCountVal: Int = 0,
+        heavyVehicleCountVal: Double? = null
+    ): RadarTrafficSummary? = RadarTrafficSummaryCalculator.fromExtrema(
+        RadarTrafficExtrema(
+            totalVehiclesVal = totalVehiclesVal,
+            maxApproachSpeedVal = maxApproachSpeedVal,
+            maxVehicleSpeedVal = maxVehicleSpeedVal,
+            highThreatPassVal = highThreatPassVal,
+            totalDistanceM = totalDistanceM,
+            activeTimeSec = activeTimeSec,
+            riderMaxSpeedMps = riderMaxSpeedMps,
+            minPassingDistanceVal = minPassingDistanceVal,
+            closePassCountVal = closePassCountVal,
+            heavyVehicleCountVal = heavyVehicleCountVal
+        )
+    )
+
+    /**
      * DTO for batch-loaded metadata (ATT-359).
      */
     data class SportTypeInfo(
@@ -505,7 +373,10 @@ class WorkoutDataMapper(
 
     data class AthleteMetricsInfo(
         val effectiveFtpWatts: Double,
-        val effectiveWeightKg: Double
+        val effectiveWeightKg: Double,
+        val effectiveHrRestBpm: Double? = null,
+        val effectiveHrMaxBpm: Double? = null,
+        val effectiveLthrBpm: Double? = null
     )
 
     data class BatchMetadata(
@@ -516,7 +387,11 @@ class WorkoutDataMapper(
         val sportTypes: Map<Long, SportTypeInfo> = emptyMap(),
         val equipmentNames: Map<Long, String> = emptyMap(),
         val locationNames: Map<LatLng, String> = emptyMap(),
-        val athleteMetrics: Map<Long, AthleteMetricsInfo> = emptyMap()
+        val athleteMetrics: Map<Long, AthleteMetricsInfo> = emptyMap(),
+        val cardioPowerDynamics: Map<Long, CardioPowerDynamicsRecord> = emptyMap(),
+        val hasEquipmentNames: Boolean = false,
+        val hasLocationNames: Boolean = false,
+        val hasCardioPowerDynamics: Boolean = false
     )
 
     /**
@@ -541,7 +416,8 @@ class WorkoutDataMapper(
         val finished: Boolean,
         val commute: Boolean,
         val trainer: Boolean,
-        val race: Boolean,
+        val race: Boolean, val epic: Boolean = false, val excludeFromPrs: Boolean = false,
+        val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE,
         val source: WorkoutSource = WorkoutSource.TRACKED,
         val uploadToStrava: Int,
         val minLat: Double?,
@@ -555,7 +431,16 @@ class WorkoutDataMapper(
         val descentMeters: Long,
         val description: String?,
         val goal: String?,
-        val method: String?
+        val method: String?,
+        val calories: Int? = null,
+        val recordingErrors: String? = null,
+        val rpe: Int? = null,
+        val feel: Int? = null,
+        val polarSyncPending: Boolean = false,
+        val polarDeviceId: String? = null,
+        val polarExerciseId: String? = null,
+        val polarExpectedStartMs: Long = 0L,
+        val polarExpectedEndMs: Long = 0L
     )
 
     /**
@@ -578,6 +463,11 @@ class WorkoutDataMapper(
         val commute = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.COMMUTE)) == 1
         val trainer = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.TRAINER)) == 1
         val race = cursor.getColumnIndex(WorkoutSummaries.RACE).takeIf { it >= 0 }?.let { cursor.getInt(it) == 1 } ?: false
+        val epic = cursor.getColumnIndex(WorkoutSummaries.EPIC).takeIf { it >= 0 }?.let {
+            !cursor.isNull(it) && cursor.getInt(it) == 1
+        } ?: false
+        val excludeFromPrs = readBooleanColumn(cursor, WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val powerOutlierState = readPowerOutlierStateColumn(cursor)
         val source = cursor.getColumnIndex(WorkoutSummaries.SOURCE).takeIf { it >= 0 }?.let {
             WorkoutSource.fromString(cursor.getString(it))
         } ?: WorkoutSource.TRACKED
@@ -594,6 +484,33 @@ class WorkoutDataMapper(
         val description = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.DESCRIPTION))
         val goal = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.GOAL))
         val method = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.METHOD))
+        val calories = cursor.getColumnIndex(WorkoutSummaries.CALORIES).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) null else cursor.getInt(it)
+        }
+        val recordingErrors = cursor.getColumnIndex(WorkoutSummaries.RECORDING_ERRORS).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) null else cursor.getString(it)
+        }
+        val rpe = cursor.getColumnIndex(WorkoutSummaries.RPE).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) null else cursor.getInt(it)
+        }
+        val feel = cursor.getColumnIndex(WorkoutSummaries.FEEL).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) null else cursor.getInt(it)
+        }
+        val polarSyncPending = cursor.getColumnIndex(WorkoutSummaries.POLAR_SYNC_PENDING).takeIf { it >= 0 }?.let {
+            !cursor.isNull(it) && cursor.getInt(it) == 1
+        } ?: false
+        val polarDeviceId = cursor.getColumnIndex(WorkoutSummaries.POLAR_DEVICE_ID).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) null else cursor.getString(it)
+        }
+        val polarExerciseId = cursor.getColumnIndex(WorkoutSummaries.POLAR_EXERCISE_ID).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) null else cursor.getString(it)
+        }
+        val polarExpectedStartMs = cursor.getColumnIndex(WorkoutSummaries.POLAR_EXPECTED_START_MS).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) 0L else cursor.getLong(it)
+        } ?: 0L
+        val polarExpectedEndMs = cursor.getColumnIndex(WorkoutSummaries.POLAR_EXPECTED_END_MS).takeIf { it >= 0 }?.let {
+            if (cursor.isNull(it)) 0L else cursor.getLong(it)
+        } ?: 0L
 
         return RawCursorSnapshot(
             workoutId = workoutId,
@@ -613,7 +530,7 @@ class WorkoutDataMapper(
             finished = finished,
             commute = commute,
             trainer = trainer,
-            race = race,
+            race = race, epic = epic, excludeFromPrs = excludeFromPrs, powerOutlierState = powerOutlierState,
             source = source,
             uploadToStrava = uploadToStrava,
             minLat = minLat,
@@ -627,7 +544,16 @@ class WorkoutDataMapper(
             descentMeters = descentMeters,
             description = description,
             goal = goal,
-            method = method
+            method = method,
+            calories = calories,
+            recordingErrors = recordingErrors,
+            rpe = rpe,
+            feel = feel,
+            polarSyncPending = polarSyncPending,
+            polarDeviceId = polarDeviceId,
+            polarExerciseId = polarExerciseId,
+            polarExpectedStartMs = polarExpectedStartMs,
+            polarExpectedEndMs = polarExpectedEndMs
         )
     }
 
@@ -644,7 +570,11 @@ class WorkoutDataMapper(
         val bSportType = sportInfo?.bSportType ?: sportTypeDatabaseManager.getBSportType(snapshot.sportId)
         val sportName = sportInfo?.sportName ?: sportTypeDatabaseManager.getUIName(snapshot.sportId)
         val equipmentName = if (snapshot.equipmentId > 0) {
-            batch.equipmentNames[snapshot.equipmentId] ?: equipmentDbHelper.getEquipmentNameFromId(snapshot.equipmentId)
+            if (batch.hasEquipmentNames) {
+                batch.equipmentNames[snapshot.equipmentId]
+            } else {
+                batch.equipmentNames[snapshot.equipmentId] ?: equipmentDbHelper.getEquipmentNameFromId(snapshot.equipmentId)
+            }
         } else null
 
         val stravaActivityData = if (snapshot.fileBaseName != null) batch.stravaData[snapshot.fileBaseName] else null
@@ -659,7 +589,7 @@ class WorkoutDataMapper(
         val rawMaxDisplacement = getBatchVal(SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
 
         val resolvedApex = if (reconcile) {
-            resolveAuthoritativeApex(snapshot.workoutId, startLatLng, snapshot.mapPolyline, rawMaxDisplacement, rawMaxDispLatLng)
+            resolveAuthoritativeApex(snapshot.workoutId, startLatLng, snapshot.mapPolyline, rawMaxDisplacement, rawMaxDispLatLng, endLatLng)
         } else {
             Pair(rawMaxDisplacement, rawMaxDispLatLng)
         }
@@ -677,12 +607,12 @@ class WorkoutDataMapper(
         val maxAltitude = resolvedAltitudeExtrema.second
 
         val clusterName = batch.clusterNames[snapshot.clusterId]
-        val startLocationName = if (startLatLng != null && batch.locationNames.containsKey(startLatLng)) {
+        val startLocationName = if (startLatLng != null && (batch.hasLocationNames || batch.locationNames.containsKey(startLatLng))) {
             batch.locationNames[startLatLng]
         } else {
             resolveLocationName(startLatLng)
         }
-        val endLocationName = if (endLatLng != null && batch.locationNames.containsKey(endLatLng)) {
+        val endLocationName = if (endLatLng != null && (batch.hasLocationNames || batch.locationNames.containsKey(endLatLng))) {
             batch.locationNames[endLatLng]
         } else {
             resolveLocationName(endLatLng)
@@ -705,6 +635,9 @@ class WorkoutDataMapper(
             bSportType = bSportType
         )
         val athleteMetric = batch.athleteMetrics[snapshot.workoutId]
+        val (effectiveFtpWatts, effectiveWeightKg) = TrainingLoadThresholdResolver.resolveEffectiveFtpAndWeight(
+            context, snapshot.startTimeS, athleteMetric
+        )
         val powerSummary = resolvePowerTrainingSummary(
             npEnd = getBatchVal(SensorType.NORMALIZED_POWER, ExtremaType.END),
             npAvg = getBatchVal(SensorType.NORMALIZED_POWER, ExtremaType.AVG),
@@ -722,18 +655,11 @@ class WorkoutDataMapper(
             maxPowerWatts = maxPowerWattsBatch,
             activeTimeSec = snapshot.activeTimeSec,
             startTimeS = snapshot.startTimeS,
-            effectiveFtpWatts = athleteMetric?.effectiveFtpWatts ?: try {
-                com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveFtpAt(
-                    context,
-                    snapshot.startTimeS * 1000L
-                )?.toDouble() ?: 0.0
-            } catch (_: Throwable) { 0.0 },
-            effectiveWeightKg = athleteMetric?.effectiveWeightKg ?: try {
-                com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt(
-                    context,
-                    snapshot.startTimeS * 1000L
-                )?.toDouble() ?: 0.0
-            } catch (_: Throwable) { 0.0 }
+            effectiveFtpWatts = effectiveFtpWatts,
+            effectiveWeightKg = effectiveWeightKg
+        )
+        val resolvedTrainingLoad = TrainingLoadThresholdResolver.resolveForSnapshot(
+            context, snapshot, bSportType, workoutExtrema, athleteMetric, effectiveFtpWatts
         )
 
         return WorkoutData(
@@ -752,8 +678,8 @@ class WorkoutDataMapper(
             equipmentId = snapshot.equipmentId,
             commute = snapshot.commute,
             trainer = snapshot.trainer,
-            race = snapshot.race,
-            source = snapshot.source,
+            race = snapshot.race, epic = snapshot.epic, excludeFromPrs = snapshot.excludeFromPrs,
+            powerOutlierState = snapshot.powerOutlierState, source = snapshot.source,
             uploadToStrava = snapshot.uploadToStrava,
             mapPolyline = snapshot.mapPolyline,
             encodedAltitudes = snapshot.encodedAltitudes,
@@ -778,10 +704,40 @@ class WorkoutDataMapper(
             normalizedPowerWatts = powerSummary.normalizedPowerWatts,
             intensityFactor = powerSummary.intensityFactor,
             tss = powerSummary.tss,
+            trainingLoad = resolvedTrainingLoad,
             workKj = powerSummary.workKj,
             avgPowerToWeight = powerSummary.avgPowerToWeight,
             maxPowerToWeight = powerSummary.maxPowerToWeight,
             variabilityIndex = powerSummary.variabilityIndex,
+            cardioPowerDynamics = if (batch.hasCardioPowerDynamics) {
+                batch.cardioPowerDynamics[snapshot.workoutId]
+            } else {
+                batch.cardioPowerDynamics[snapshot.workoutId]
+                    ?: workoutSummariesDatabaseManager.getCardioPowerDynamics(snapshot.workoutId)
+            },
+            radarTrafficSummary = resolveRadarTrafficSummary(
+                totalVehiclesVal = getBatchVal(SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX)
+                    ?: getBatchVal(SensorType.RADAR_VEHICLE_COUNT, ExtremaType.END),
+                maxApproachSpeedVal = getBatchVal(SensorType.RADAR_APPROACH_SPEED_mps, ExtremaType.MAX),
+                maxVehicleSpeedVal = null,
+                highThreatPassVal = null,
+                totalDistanceM = snapshot.totalDistance,
+                activeTimeSec = snapshot.activeTimeSec,
+                riderMaxSpeedMps = getBatchVal(SensorType.SPEED_mps, ExtremaType.MAX),
+                minPassingDistanceVal = getBatchVal(SensorType.RADAR_PASSING_DISTANCE_m, ExtremaType.MIN),
+                heavyVehicleCountVal = getBatchVal(SensorType.RADAR_LARGE_VEHICLE_COUNT, ExtremaType.MAX)
+            ),
+            runningDynamicsSummary = RunningDynamicsSummary.fromExtrema(
+                bSportType = bSportType,
+                getExtrema = ::getBatchVal
+            ),
+            pedalPowerBalanceSummary = PedalPowerBalanceSummary.fromExtrema(
+                getExtrema = ::getBatchVal
+            ),
+
+            dfaA1FreshBaseline = getBatchVal(SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_FRESH_BASELINE),
+            dfaA1LateMean = getBatchVal(SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_LATE_MEAN),
+            dfaA1DurabilityDriftPct = getBatchVal(SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_DRIFT_PCT),
 
             totalDistance = snapshot.totalDistance,
             maxDisplacement = maxDisplacement,
@@ -801,9 +757,18 @@ class WorkoutDataMapper(
             description = snapshot.description,
             goal = snapshot.goal,
             method = snapshot.method,
+            calories = snapshot.calories,
 
             stravaSportName = sportInfo?.stravaSportName ?: sportTypeDatabaseManager.getStravaName(snapshot.sportId),
             stravaActivityData = stravaActivityData,
+            recordingErrors = snapshot.recordingErrors,
+            rpe = snapshot.rpe,
+            feel = snapshot.feel,
+            polarSyncPending = snapshot.polarSyncPending,
+            polarDeviceId = snapshot.polarDeviceId,
+            polarExerciseId = snapshot.polarExerciseId,
+            polarExpectedStartMs = snapshot.polarExpectedStartMs,
+            polarExpectedEndMs = snapshot.polarExpectedEndMs,
 
             extremaRows = sensorsToCheck.flatMap { sensorType ->
                 val rows = mutableListOf<ExtremaDataRow>()
@@ -844,31 +809,40 @@ class WorkoutDataMapper(
         rawMaxVal: Double?, maxPos: com.google.android.gms.maps.model.LatLng?,
         forceSpeedLabel: Boolean = false
     ): ExtremaDataRow? {
-        val min = rawMinVal?.let { sensorType.myFormatter.format(it) }
-        val avg = avgVal?.let { sensorType.myFormatter.format(it) }
-        val max = rawMaxVal?.let { sensorType.myFormatter.format(it) }
+        val min = rawMinVal?.let { formatExtremaSensorValue(sensorType, it) }
+        val avg = avgVal?.let { formatExtremaSensorValue(sensorType, it) }
+        val max = rawMaxVal?.let { formatExtremaSensorValue(sensorType, it) }
 
-        val iconResId = when (sensorType) {
-            SensorType.HR -> R.drawable.ic_heart_rate
-            SensorType.SPEED_mps -> R.drawable.ic_speed
-            SensorType.PACE_spm -> R.drawable.ic_speed
-            SensorType.CADENCE -> R.drawable.ic_cadence
-            SensorType.POWER -> R.drawable.ic_power
-            SensorType.ALTITUDE -> R.drawable.ic_altitude
-            SensorType.TEMPERATURE -> R.drawable.ic_temp_max
+        val isRunningDynamics = sensorType.subCategory == SensorSubCategory.RUNNING_DYNAMICS
+        val iconResId = when {
+            sensorType == SensorType.HR -> R.drawable.ic_heart_rate
+            sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm -> R.drawable.ic_speed
+            sensorType == SensorType.CADENCE || isRunningDynamics -> R.drawable.ic_cadence
+            sensorType == SensorType.POWER || sensorType == SensorType.PEDAL_POWER_BALANCE -> R.drawable.ic_power
+            sensorType == SensorType.ALTITUDE -> R.drawable.ic_altitude
+            sensorType == SensorType.TEMPERATURE -> R.drawable.ic_temp_max
             else -> null
         }
 
-        val isMinRelevant = when (sensorType) {
-            SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.CADENCE, SensorType.POWER -> {
-                min != null && min != "0" && min != "0.0"&& min != "0,0" && min != "0:00" && min != "~~"
-            }
-            else -> true
+        val isPedalBalance = sensorType == SensorType.PEDAL_POWER_BALANCE
+        val isPositiveOnly = sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm ||
+            sensorType == SensorType.CADENCE || sensorType == SensorType.POWER || isRunningDynamics
+        val isMinRelevant = if (isPedalBalance) {
+            com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath.isValidBalancePct(rawMinVal) &&
+                min != null && min != "--"
+        } else {
+            !isPositiveOnly || (
+                rawMinVal != null && rawMinVal.isFinite() && rawMinVal > 0.0 &&
+                    min != null && min != "~~" && min != "--"
+                )
         }
+        val sensorLabel = context.getString(
+            if (isPedalBalance) R.string.pedal_power_balance_extrema_label else sensorType.shortNameId
+        )
 
         val data = ExtremaDataRow(
-            sensorLabel = context.getString(sensorType.shortNameId),
-            unitLabel = context.getString(com.atrainingtracker.trainingtracker.MyHelper.getUnitsId(sensorType)),
+            sensorLabel = sensorLabel,
+            unitLabel = resolveExtremaUnitLabel(context, sensorType),
             minValue = min,
             minLatLng = minPos,
             avgValue = avg,
@@ -877,8 +851,9 @@ class WorkoutDataMapper(
             iconResId = iconResId,
             isMinRelevant = isMinRelevant,
             boldMin = sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE,
-            boldAvg = sensorType == SensorType.HR || sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm || sensorType == SensorType.CADENCE || sensorType == SensorType.POWER,
-            boldMax = sensorType == SensorType.HR || sensorType == SensorType.POWER || sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE
+            boldAvg = sensorType == SensorType.HR || isPositiveOnly || isPedalBalance,
+            boldMax = sensorType == SensorType.HR || sensorType == SensorType.POWER || sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE,
+            sensorType = sensorType
         )
 
         return if (data.hasAnyData()) data else null
@@ -899,7 +874,7 @@ class WorkoutDataMapper(
         val paceAtAvgSpeed = if (speedAvg != null && speedAvg > 0.001) paceType.myFormatter.format(1.0 / speedAvg) else null
         val paceAtMinSpeed = if (speedMin != null && speedMin > 0.001) paceType.myFormatter.format(1.0 / speedMin) else null
 
-        val isMinRelevant = paceAtMaxSpeed != null && paceAtMaxSpeed != "0:00" && paceAtMaxSpeed != "~~"
+        val isMinRelevant = speedMax != null && speedMax.isFinite() && speedMax > 0.001 && paceAtMaxSpeed != null && paceAtMaxSpeed != "~~"
 
         val data = ExtremaDataRow(
             sensorLabel = context.getString(paceType.shortNameId),
@@ -913,7 +888,8 @@ class WorkoutDataMapper(
             isMinRelevant = isMinRelevant,
             boldMin = false,
             boldAvg = true,
-            boldMax = false
+            boldMax = false,
+            sensorType = paceType
         )
 
         return if (data.hasAnyData()) data else null
@@ -955,17 +931,18 @@ class WorkoutDataMapper(
     /**
      * Resolves the authoritative maximum line distance (Apex) coordinate and value.
      *
-     * REQ-MAP-020 (ATT-528): If maxDispLatLng is missing, or if the recorded apex is geometrically
+     * REQ-MAP-020 (ATT-528), REQ-DAT-039.4 (ATT-6319): If maxDispLatLng is missing, or if the recorded apex is geometrically
      * inconsistent with the recorded polyline track (e.g. displacement is substantially smaller than
-     * the furthest track point due to pre-tracking GPS state or accumulator corruption), this helper
+     * the furthest track point due to pre-tracking GPS state, or degenerate end-apex on A->B routes), this helper
      * derives the true apex from the decoded track points and heals the database.
      */
-    private fun resolveAuthoritativeApex(
+    internal fun resolveAuthoritativeApex(
         workoutId: Long,
         startLatLng: LatLng?,
         mapPolyline: String,
         recordedMaxDisp: Double?,
-        recordedApex: LatLng?
+        recordedApex: LatLng?,
+        endLatLng: LatLng? = null
     ): Pair<Double?, LatLng?> {
         if (startLatLng == null || mapPolyline.isEmpty()) {
             return Pair(recordedMaxDisp, recordedApex)
@@ -975,21 +952,19 @@ class WorkoutDataMapper(
             if (points.isEmpty()) {
                 return Pair(recordedMaxDisp, recordedApex)
             }
-            var calculatedMax = -1.0
-            var calculatedApex: LatLng = points.first()
-            for (pt in points) {
-                val d = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, pt).toDouble()
-                if (d > calculatedMax) {
-                    calculatedMax = d
-                    calculatedApex = pt
-                }
-            }
+            val clusterEngine = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.getInstance(context)
+            val calculatedApex = clusterEngine.findApexFromPoints(startLatLng, points, endLatLng)
+            val calculatedMax = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, calculatedApex).toDouble()
 
             val recordedDistToApex = if (recordedApex != null) {
                 com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, recordedApex).toDouble()
             } else -1.0
 
-            if (recordedApex == null || recordedMaxDisp == null || calculatedMax > recordedDistToApex + 25.0) {
+            val apexMismatch = if (recordedApex != null) {
+                com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(recordedApex, calculatedApex) > 25f
+            } else true
+
+            if (recordedApex == null || recordedMaxDisp == null || apexMismatch || calculatedMax > recordedDistToApex + 25.0) {
                 workoutSummariesDatabaseManager.updateExtremaValue(
                     workoutId,
                     SensorType.LINE_DISTANCE_m,
@@ -1099,13 +1074,28 @@ class WorkoutDataMapper(
      */
     private fun resolveLocationName(latLng: LatLng?): String? {
         if (latLng == null) return null
-        val mgr = knownLocationsDatabaseManager ?: return null
         return try {
-            val myLoc = mgr.getMyLocation(latLng) ?: return null
+            val myLoc = knownLocationsDatabaseManager?.getMyLocation(latLng)
+                ?: knownLocationsRepository?.getMyLocation(latLng)
+                ?: try { KnownLocationsRepository.getInstance(context).getMyLocation(latLng) } catch (_: Throwable) { null }
+                ?: return null
             WorkoutAutoNamingHelper.getDisplayName(context, myLoc)
         } catch (_: Throwable) {
             null
         }
     }
+}
 
+private fun readBooleanColumn(cursor: Cursor, columnName: String): Boolean {
+    val idx = cursor.getColumnIndex(columnName)
+    return idx >= 0 && !cursor.isNull(idx) && cursor.getInt(idx) == 1
+}
+
+private fun readPowerOutlierStateColumn(cursor: Cursor): PowerOutlierState {
+    val idx = cursor.getColumnIndex(WorkoutSummaries.POWER_OUTLIER_STATE)
+    return if (idx >= 0 && !cursor.isNull(idx)) {
+        PowerOutlierState.fromDbCode(cursor.getInt(idx))
+    } else {
+        PowerOutlierState.NONE
+    }
 }

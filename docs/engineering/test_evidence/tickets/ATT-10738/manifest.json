@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ce4ba592b47e998b190a23b1aaab7b82664c1dc6",
+  "files": {
+    "evidence_summary.json": "1ea9a496088c139ca5f8e2468697856d1e408cb154ece71c51bc42e1f4cdfa03",
+    "junit_summary.json": "4b61476a35598f05d4f6cf923c785a43fd1a96344d32a424806ab8e855be5f41",
+    "screenshots/01_triathlon_splits_de_360_130_light.png": "663282930aa4b9ae3c282689e21a9242e14a4367536dc5941eda7cbc159ff60d",
+    "screenshots/02_multiyear_hm_de_360_130_light.png": "e9eec9ec2de83be0cfc5611caa15d17682f8f04308333a40f180db5db8722f09",
+    "screenshots/03_triathlon_callout_light_dark_amoled.png": "3f27b7d3eab4a9f58382b362c03bb50bbc3d418efd5635414a6bd233d3f27a8a",
+    "screenshots/04_emu_multiyear_hm_light.png": "fce055c8a3ff2117c38c091df320dbd28d286d09263e8cbdfed7adc2ef9a2c8a",
+    "screenshots/05_emu_triathlon_splits_light.png": "330e28d39bed98087433901a06178453372019ffc443d45a3b3087f1e3951ae8",
+    "screenshots/06_emu_triathlon_splits_dark.png": "467751c1c8adad205e615bbcf67b6d813d0aee082264d6166fac1397ae68865b"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "12e4efa496dff248a5124b5fb7e7af934ecb649b",
+  "integrated_source_tree_sha": "d0a788383889e2d967161771df07221af98ba7d430e62696a1f5f1ea4d8b6ac0",
+  "integrated_sprint": "sprint/2026-12-23_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "ce4ba592b47e998b190a23b1aaab7b82664c1dc6",
+  "run_started_utc": "2026-12-23T20:22:10.913246+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10738"
+}

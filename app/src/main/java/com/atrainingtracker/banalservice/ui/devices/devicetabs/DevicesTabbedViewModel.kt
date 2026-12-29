@@ -33,13 +33,14 @@ import com.atrainingtracker.util.safeUnregisterReceiver
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.Protocol
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicelist.BatteryFilter
 import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceFilterCriteria
+import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceSortOrder
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -69,15 +71,17 @@ data class ZoneOnboardingPrompt(
 )
 
 /**
- * ViewModel for the DevicesTabbedContainerFragment.
+ * ViewModel for DevicesTabbedScreen.
  * It manages UI state and business logic, surviving configuration changes.
  */
+@android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
 class DevicesTabbedViewModel @JvmOverloads constructor(
     application: Application,
     private val savedStateHandle: SavedStateHandle,
     private val settingsDataStore: SettingsDataStore = SettingsDataStore.getInstance(application),
     private val deviceDBRepository: DeviceDataRepository = DeviceDataRepository.getInstance(application),
-    private val banalServiceRepository: BANALServiceRepository = BANALServiceRepository.getInstance(application)
+    private val banalServiceRepository: BANALServiceRepository = BANALServiceRepository.getInstance(application),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AndroidViewModel(application) {
 
     private val _newDeviceDiscoveredEvent = MutableSharedFlow<String>(extraBufferCapacity = 1)
@@ -107,9 +111,9 @@ class DevicesTabbedViewModel @JvmOverloads constructor(
 
                     val resolvedName = snapshot?.deviceName
                         ?: if (deviceId != -1L) {
-                            withContext(Dispatchers.IO) {
+                            withContext(ioDispatcher) {
                                 runCatching {
-                                    DevicesDatabaseManager.getInstance(getApplication()).getDeviceName(deviceId)
+                                    deviceDBRepository.getDeviceName(deviceId)
                                 }.getOrNull()
                             } ?: "Sensor"
                         } else "Sensor"
@@ -117,9 +121,9 @@ class DevicesTabbedViewModel @JvmOverloads constructor(
 
                     val resolvedType = snapshot?.deviceType
                         ?: if (deviceId != -1L) {
-                            withContext(Dispatchers.IO) {
+                            withContext(ioDispatcher) {
                                 runCatching {
-                                    DevicesDatabaseManager.getInstance(getApplication()).getDeviceType(deviceId)
+                                    deviceDBRepository.getDeviceType(deviceId)
                                 }.getOrNull()
                             }
                         } else null
@@ -183,6 +187,26 @@ class DevicesTabbedViewModel @JvmOverloads constructor(
         updateFilterCriteria(DeviceFilterCriteria(batteryFilter = BatteryFilter.CRITICAL_ONLY))
     }
 
+    private val initialSavedSortOrder: DeviceSortOrder? =
+        savedStateHandle.get<String>(KEY_SORT_ORDER)?.let {
+            safeEnumValueOfOrNull<DeviceSortOrder>(it)
+        }
+
+    @Volatile
+    private var hasExplicitSortOrderSelection: Boolean = initialSavedSortOrder != null
+
+    private val _sortOrder = MutableStateFlow(initialSavedSortOrder ?: DeviceSortOrder.ALPHABETICAL)
+    val sortOrder: StateFlow<DeviceSortOrder> = _sortOrder.asStateFlow()
+
+    fun setSortOrder(order: DeviceSortOrder) {
+        hasExplicitSortOrderSelection = true
+        _sortOrder.value = order
+        savedStateHandle[KEY_SORT_ORDER] = order.name
+        viewModelScope.launch {
+            settingsDataStore.setDeviceSortOrder(order)
+        }
+    }
+
     private val _uiState = MutableLiveData<UiState>()
     val uiState: LiveData<UiState> = _uiState
 
@@ -205,14 +229,26 @@ class DevicesTabbedViewModel @JvmOverloads constructor(
             application.registerReceiver(deviceDiscoveryReceiver, filter)
         }
 
-        // Check if deviceType was already saved or provide safe fallback to ALL (REQ-STB-011)
+        // Check if deviceType was already saved or provide safe fallback to ALL (REQ-STB-011, REQ-FIL-065.1)
         val savedDeviceType: DeviceType = savedStateHandle.get<String>(BANALService.DEVICE_TYPE)?.let { raw ->
-            safeEnumValueOfOrNull<DeviceType>(raw)
+            DeviceType.fromPersistedNameOrNull(raw)
         } ?: DeviceType.ALL.also { savedStateHandle[BANALService.DEVICE_TYPE] = it.name }
 
         _uiState.value = UiState.DisplayingTabs(savedDeviceType)
 
         banalServiceRepository.bindToBANALService()
+
+        if (!hasExplicitSortOrderSelection) {
+            viewModelScope.launch {
+                val persistedOrder = runCatching {
+                    settingsDataStore.deviceSortOrderFlow.firstOrNull()
+                }.getOrNull()
+                if (!hasExplicitSortOrderSelection && persistedOrder != null) {
+                    _sortOrder.value = persistedOrder
+                    savedStateHandle[KEY_SORT_ORDER] = persistedOrder.name
+                }
+            }
+        }
     }
 
     /**
@@ -291,5 +327,6 @@ class DevicesTabbedViewModel @JvmOverloads constructor(
     companion object {
         const val KEY_FILTER_CRITERIA_JSON = "KEY_FILTER_CRITERIA_JSON"
         const val EXTRA_FILTER_CRITICAL_BATTERY = "EXTRA_FILTER_CRITICAL_BATTERY"
+        const val KEY_SORT_ORDER = "KEY_SORT_ORDER"
     }
 }

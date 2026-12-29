@@ -85,9 +85,7 @@ class KnownLocationsManualCalibrationTest {
     }
 
     private fun injectMockDatabase(manager: KnownLocationsDatabaseManager, db: SQLiteDatabase) {
-        val dbField: Field = KnownLocationsDatabaseManager::class.java.getDeclaredField("mDatabase")
-        dbField.isAccessible = true
-        dbField.set(manager, db)
+        manager.setDatabaseForTesting(db)
     }
 
     private fun setupMockCursorColumns(cursor: Cursor) {
@@ -132,7 +130,7 @@ class KnownLocationsManualCalibrationTest {
         every { resultCursor.getDouble(4) } returns 11.234
         every { resultCursor.getDouble(5) } returns 47.567
         every { resultCursor.getInt(6) } returns 200
-        every { resultCursor.getInt(7) } returns 1
+        every { resultCursor.getInt(7) } returns 0
         every { resultCursor.getInt(8) } returns 1
         every { resultCursor.getString(9) } returns "MANUAL_USER"
 
@@ -159,8 +157,12 @@ class KnownLocationsManualCalibrationTest {
         assertEquals(101L, loc!!.id)
         assertEquals("Mountain Pass", loc.name)
         assertEquals(1420.0, loc.altitude, 1e-4)
+        assertEquals(0, loc.hitCount)
         assertTrue(loc.isLocked)
         assertEquals(ElevationSource.MANUAL_USER, loc.source)
+        verify(exactly = 1) {
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.HIT_COUNT, 0)
+        }
     }
 
     @Test

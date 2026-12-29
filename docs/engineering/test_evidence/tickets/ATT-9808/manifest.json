@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "33651ff3b98184499f2b0171efc84be707753ab7",
+  "files": {
+    "evidence_summary.json": "bba0e2b9100736351791624641dadb060285811f55d53367f1d82a0dced20297",
+    "legacy_junit_summary.json": "c2af294a1ea8b95a4703a2e14b11a5bddee34b3b3cf4e443e4bf63d5048485f4",
+    "screenshots/ATT-9808_emu_supporter_de_light_bottom.png": "9da56d773862211488e0bb252253d64e5de2ee04e0f5baffe1bfc12be766a780",
+    "screenshots/ATT-9808_emu_supporter_de_light_top.png": "6a47272bad632711e31a1e499f01f34d1e2503d8f796a550cbf9ee289b95bf82",
+    "screenshots/ATT-9808_emu_supporter_en_dark_bottom.png": "c92f827e9589d0f829dbbe7ff3858c8bb87372c381c2f3ccac1dbdba58d4a344",
+    "screenshots/ATT-9808_emu_supporter_en_dark_top.png": "eb8d8f9c4d5bc8e118dd99e1e1aa333169ecf50567726b4f1c773035ae92f69e",
+    "screenshots/ATT-9808_robo_supporter_de_light.png": "359624c899f8d0448173050a1433254fc8dd5e84d6c13d878e62fe1c82610bf7",
+    "screenshots/ATT-9808_robo_supporter_en_dark.png": "8514108cdcf36d37daa90e7890556493b2b25fef93af7918801b2b907b60edee"
+  },
+  "run_started_utc": "2026-11-28T03:11:02.921390+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9808"
+}

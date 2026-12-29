@@ -21,11 +21,18 @@ package com.atrainingtracker.trainingtracker.ui.map
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.round
 
 /**
  * Geometric and analytical representation of a single horizontal training zone band
@@ -72,7 +79,7 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<TelemetryZoneBand> {
-        if (dataMax <= dataMin) return emptyList()
+        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) return emptyList()
 
         val rawBands = listOf(
             Triple(1, dataMin, thresholds.z1Max.toDouble()),
@@ -108,7 +115,7 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<TelemetryZoneBand> {
-        if (dataMax <= dataMin) return emptyList()
+        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) return emptyList()
 
         val rawBands = listOf(
             Triple(1, dataMin, thresholds.z1Max.toDouble()),
@@ -136,6 +143,16 @@ object TelemetryZoneMath {
             }
         }
     }
+
+    /**
+     * Resolves the visible [TelemetryZoneBand] matching [zoneIndex] strictly by `band.zoneIndex`
+     * rather than positional list offset, preventing marginal zone bars and labels from shifting
+     * when lower bands (`dataMin > z1Max`) are filtered out (`REQ-STB-052.1`, `ATT-10235`).
+     */
+    internal fun findZoneBandForEntry(
+        zoneBands: List<TelemetryZoneBand>,
+        zoneIndex: Int
+    ): TelemetryZoneBand? = zoneBands.firstOrNull { it.zoneIndex == zoneIndex }
 
     /**
      * Returns valid threshold boundary guidelines (Z1..Z4 for HR or custom list) that fall strictly
@@ -274,5 +291,524 @@ object TelemetryZoneMath {
                 PowerZoneThresholds(z1, z2, z3, z4, z5, z6)
             } else null
         }.getOrNull()
+    }
+
+    /**
+     * Maps an instantaneous DFA alpha 1 value to an inverted 3-zone index (1..3) matching
+     * [com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator.calculateZoneColor]:
+     * - Zone 1 (Aerob, `alpha1 > t1`): [TTColor.Zone2]
+     * - Zone 2 (Schwelle, `t2 <= alpha1 <= t1`): [TTColor.Zone3] (preserves `alpha1 == t1 -> Zone3`)
+     * - Zone 3 (Anaerob, `alpha1 < t2`): [TTColor.Zone4]
+     * (REQ-HRV-044.1 / ATT-8710)
+     */
+    fun determineHrvDfaA1Zone(
+        alpha1: Double,
+        t1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
+        t2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
+    ): Int {
+        val effT2 = minOf(t1, t2)
+        val effT1 = maxOf(t1, t2)
+        return when {
+            !alpha1.isFinite() -> 2
+            alpha1 > effT1 -> 1
+            alpha1 >= effT2 -> 2
+            else -> 3
+        }
+    }
+
+    /**
+     * Resolves the semantic [TTColor] token for a DFA alpha 1 value against thresholds [t1] and [t2].
+     * (REQ-HRV-044.1 / ATT-8710)
+     */
+    fun resolveHrvDfaA1ZoneColor(
+        alpha1: Double,
+        t1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
+        t2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
+    ): Color {
+        return when (determineHrvDfaA1Zone(alpha1, t1, t2)) {
+            1 -> TTColor.Zone2
+            2 -> TTColor.Zone3
+            else -> TTColor.Zone4
+        }
+    }
+
+    /**
+     * Calculates up to 3 horizontal inverted DFA alpha 1 zone bands clamped to [dataMin, dataMax]:
+     * - Anaerob (`[dataMin, t2]`, [TTColor.Zone4], `"Z3"`)
+     * - Schwelle (`[t2, t1]`, [TTColor.Zone3], `"Z2"`)
+     * - Aerob (`[t1, dataMax]`, [TTColor.Zone2], `"Z1"`)
+     * (REQ-HRV-044.1 / ATT-8710)
+     */
+    fun calculateHrvDfaA1ZoneBands(
+        t1: Float,
+        t2: Float,
+        dataMin: Double,
+        dataMax: Double
+    ): List<TelemetryZoneBand> {
+        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin || !t1.isFinite() || !t2.isFinite()) {
+            return emptyList()
+        }
+        val effT2 = minOf(t1, t2).toDouble()
+        val effT1 = maxOf(t1, t2).toDouble()
+        val rawBands = listOf(
+            Triple(3, dataMin to effT2, TTColor.Zone4),
+            Triple(2, effT2 to effT1, TTColor.Zone3),
+            Triple(1, effT1 to dataMax, TTColor.Zone2)
+        )
+        return rawBands.mapNotNull { (zoneIndex, bounds, color) ->
+            val clampedMin = maxOf(dataMin, bounds.first)
+            val clampedMax = minOf(dataMax, bounds.second)
+            if (clampedMin < clampedMax) {
+                TelemetryZoneBand(
+                    zoneIndex = zoneIndex,
+                    minVal = clampedMin,
+                    maxVal = clampedMax,
+                    color = color,
+                    label = "Z$zoneIndex"
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    /**
+     * Returns valid DFA alpha 1 threshold boundary guidelines ([t2], [t1]) that fall strictly
+     * within the visible data range `(dataMin < threshold < dataMax)`.
+     * (REQ-HRV-044.4 / ATT-8710)
+     */
+    fun calculateHrvDfaA1ThresholdDashes(
+        t1: Float,
+        t2: Float,
+        dataMin: Double,
+        dataMax: Double
+    ): List<Double> {
+        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) {
+            return emptyList()
+        }
+        val boundaryEps = 1e-5
+        return listOf(t2.toDouble(), t1.toDouble())
+            .filter { it.isFinite() && it > dataMin + boundaryEps && it < dataMax - boundaryEps }
+            .distinct()
+    }
+
+    /**
+     * Returns true when smaller numeric values represent higher physiological effort and should be
+     * plotted toward the top of the chart (`PACE` and `HRV_DFA_A1`) (`REQ-HRV-046.1`).
+     */
+    fun isInvertedTelemetryYAxis(metricType: TelemetryMetricType?): Boolean {
+        return metricType == TelemetryMetricType.PACE || metricType == TelemetryMetricType.HRV_DFA_A1
+    }
+
+    /**
+     * Maps a metric [value] within `[dataMin, dataMax]` onto canvas Y coordinates in
+     * `[topPaddingPx, topPaddingPx + chartHeightPx]`, preserving exact scaling for positive finite
+     * spans (including sub-1.0 Metric Step Length spans) with a safe `1.0` fallback when degenerate
+     * (`REQ-HRV-046.1`, `REQ-REV-028.3`).
+     *
+     * When [isInverted] is true (`PACE`, `HRV_DFA_A1`), `dataMin` maps to `topPaddingPx` (top) and
+     * `dataMax` maps to `topPaddingPx + chartHeightPx` (bottom).
+     */
+    fun mapTelemetryValueToY(
+        value: Double,
+        dataMin: Double,
+        dataMax: Double,
+        topPaddingPx: Float,
+        chartHeightPx: Float,
+        isInverted: Boolean
+    ): Float {
+        if (!topPaddingPx.isFinite() || !chartHeightPx.isFinite()) return 0f
+        val safeHeight = chartHeightPx.coerceAtLeast(0f)
+        val rawRange = dataMax - dataMin
+        val boundsFinite = dataMin.isFinite() && dataMax.isFinite()
+        val valRange = if (boundsFinite && rawRange.isFinite() && rawRange > 1e-6) {
+            rawRange
+        } else {
+            1.0
+        }
+        val ratio = if (!dataMin.isFinite() || !dataMax.isFinite() || value.isNaN()) {
+            0.0
+        } else {
+            val rawRatio = (value - dataMin) / valRange
+            if (rawRatio.isNaN()) 0.0 else rawRatio.coerceIn(0.0, 1.0)
+        }
+        return if (isInverted) {
+            (topPaddingPx + ratio * safeHeight).toFloat()
+        } else {
+            (topPaddingPx + (1.0 - ratio) * safeHeight).toFloat()
+        }
+    }
+
+    /**
+     * Builds monotonically non-decreasing `[0f, 1f]` vertical gradient color stops spanning
+     * `[dataMin, dataMax]` on the inverted DFA alpha 1 Y-axis where `0f` maps to `dataMin`
+     * (top, Anaerob / harder effort) and `1f` maps to `dataMax` (bottom, Aerob / easier effort).
+     * (`REQ-HRV-044.1`, `REQ-HRV-046.2` / `ATT-8953`)
+     */
+    fun buildHrvDfaA1VerticalGradientStops(
+        t1: Float,
+        t2: Float,
+        dataMin: Double,
+        dataMax: Double,
+        topAlpha: Float = 1f,
+        bottomAlpha: Float = 1f
+    ): List<Pair<Float, Color>> {
+        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin || !t1.isFinite() || !t2.isFinite()) {
+            return emptyList()
+        }
+        val effT2 = minOf(t1, t2).toDouble()
+        val effT1 = maxOf(t1, t2).toDouble()
+        val range = dataMax - dataMin
+        val eps = 0.001f
+        val boundaryEps = 1e-5
+
+        fun alphaAt(fraction: Float): Float {
+            return (topAlpha + (bottomAlpha - topAlpha) * fraction).coerceIn(0f, 1f)
+        }
+
+        val topBaseColor = when {
+            effT2 > dataMin + boundaryEps -> TTColor.Zone4
+            effT1 > dataMin + boundaryEps -> TTColor.Zone3
+            else -> TTColor.Zone2
+        }
+        val bottomBaseColor = when {
+            effT2 >= dataMax - boundaryEps -> TTColor.Zone4
+            effT1 >= dataMax - boundaryEps -> TTColor.Zone3
+            else -> TTColor.Zone2
+        }
+
+        val stops = mutableListOf<Pair<Float, Color>>()
+        stops.add(0f to topBaseColor.copy(alpha = alphaAt(0f)))
+        var lastStop = 0f
+
+        if (effT2 > dataMin + boundaryEps && effT2 < dataMax - boundaryEps) {
+            val frac = ((effT2 - dataMin) / range).toFloat().coerceIn(0f, 1f)
+            val upperStop = (frac - eps).coerceIn(lastStop, 1f)
+            val lowerStop = (frac + eps).coerceIn(upperStop, 1f)
+            val belowColor = if (effT2 < effT1 - boundaryEps) TTColor.Zone3 else TTColor.Zone2
+            stops.add(upperStop to TTColor.Zone4.copy(alpha = alphaAt(upperStop)))
+            stops.add(lowerStop to belowColor.copy(alpha = alphaAt(lowerStop)))
+            lastStop = lowerStop
+        }
+
+        if (effT1 > dataMin + boundaryEps && effT1 < dataMax - boundaryEps && effT1 > effT2 + boundaryEps) {
+            val frac = ((effT1 - dataMin) / range).toFloat().coerceIn(0f, 1f)
+            val upperStop = (frac - eps).coerceIn(lastStop, 1f)
+            val lowerStop = (frac + eps).coerceIn(upperStop, 1f)
+            stops.add(upperStop to TTColor.Zone3.copy(alpha = alphaAt(upperStop)))
+            stops.add(lowerStop to TTColor.Zone2.copy(alpha = alphaAt(lowerStop)))
+        }
+
+        stops.add(1f to bottomBaseColor.copy(alpha = alphaAt(1f)))
+        return stops
+    }
+
+    /**
+     * Minimum Y-axis upper bound (ms) for `HRV_RMSSD` graphs so empty, all-zero, or ultra-low
+     * streams remain well-formed (`REQ-HRV-047.1`).
+     */
+    const val MIN_HRV_RMSSD_Y_CEILING = 5.0
+
+    /**
+     * Computes dynamic, outlier-resilient `(dataMin, dataMax)` Y-axis bounds for `HRV_RMSSD`
+     * telemetry graphs (`REQ-HRV-047.1` / `ATT-9171`).
+     *
+     * Filters finite values `>= 0.0` (returning `0.0 to 5.0` when empty), applies a nearest-rank
+     * `P95` spike-ratio guard when `N >= 5 && p95 > 0.0 && max > p95 * 2.0` so transient warmup or
+     * artifact spikes do not flatten steady-state exercise traces, preserves `>= max * 1.15` (zero
+     * clipping) on genuine non-spike recordings (`40..180+ ms`), guards against extreme `Double`
+     * overflow, and rounds upward to clean nice steps (`1/2/5/10/20`).
+     */
+    fun calculateHrvRmssdYAxisBounds(values: List<Double>): Pair<Double, Double> {
+        val finiteValues = values.filter { it.isFinite() && it >= 0.0 }
+        if (finiteValues.isEmpty()) return 0.0 to MIN_HRV_RMSSD_Y_CEILING
+
+        val sorted = finiteValues.sorted()
+        val max = sorted.last()
+        val base = if (sorted.size >= 5) {
+            val p95Index = floor(0.95 * (sorted.size - 1)).toInt().coerceIn(0, sorted.lastIndex)
+            val p95 = sorted[p95Index]
+            if (p95 > 0.0 && max > p95 * 2.0) p95 else max
+        } else {
+            max
+        }
+
+        val scaled = base * 1.15
+        val rawUpper = (if (scaled.isFinite()) scaled else base).coerceAtLeast(MIN_HRV_RMSSD_Y_CEILING)
+        val step = when {
+            rawUpper <= 10.0 -> 1.0
+            rawUpper <= 20.0 -> 2.0
+            rawUpper <= 50.0 -> 5.0
+            rawUpper <= 100.0 -> 10.0
+            else -> 20.0
+        }
+        val rounded = ceil(rawUpper / step) * step
+        val niceCeiling = if (rounded.isFinite()) rounded else rawUpper
+        return 0.0 to niceCeiling
+    }
+
+    /**
+     * Validates that heart rate zone thresholds are strictly ascending and positive (`REQ-UI-2798.1`).
+     */
+    fun isValidHeartRateThresholds(thresholds: HeartRateZoneThresholds): Boolean =
+        thresholds.z1Max > 0 &&
+            thresholds.z2Max > thresholds.z1Max &&
+            thresholds.z3Max > thresholds.z2Max &&
+            thresholds.z4Max > thresholds.z3Max
+
+    /**
+     * Validates that cycling power zone thresholds are strictly ascending and positive (`REQ-UI-2798.1`).
+     */
+    fun isValidPowerThresholds(thresholds: PowerZoneThresholds): Boolean =
+        thresholds.z1Max > 0 &&
+            thresholds.z2Max > thresholds.z1Max &&
+            thresholds.z3Max > thresholds.z2Max &&
+            thresholds.z4Max > thresholds.z3Max &&
+            thresholds.z5Max > thresholds.z4Max &&
+            thresholds.z6Max > thresholds.z5Max
+
+    /**
+     * Builds monotonically non-decreasing `[0f, 1f]` hard-stepped vertical gradient color stops
+     * spanning `[dataMin, dataMax]` for non-inverted zoned metrics (`HEART_RATE`, `POWER`,
+     * `VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`) where `0f` maps to `dataMax` (top) and `1f`
+     * maps to `dataMin` (bottom) (`REQ-UI-2798.1` / `ATT-9164`, `REQ-REV-025.3` / `ATT-10013`).
+     *
+     * Uses canonical zone colors resolved by [bandColorResolver] (defaulting to
+     * [TTColor.resolveCanonicalZoneColor], returning `TTColor.Zone1..Zone6` verbatim across themes
+     * and applying `Zone7StrokeDark` strictly for `Zone7` on Dark/AMOLED surfaces; `ATT-10831`).
+     */
+    fun buildZoneBandsVerticalGradientStops(
+        zoneBands: List<TelemetryZoneBand>,
+        dataMin: Double,
+        dataMax: Double,
+        isDarkSurface: Boolean,
+        topAlpha: Float = 1f,
+        bottomAlpha: Float = 1f,
+        bandColorResolver: (Int, Boolean) -> Color = TTColor::resolveCanonicalZoneColor
+    ): List<Pair<Float, Color>> {
+        val hasInvalidBounds = zoneBands.isEmpty() ||
+            !dataMin.isFinite() ||
+            !dataMax.isFinite() ||
+            dataMax <= dataMin
+        val orderedTopToBottom = if (hasInvalidBounds) {
+            emptyList()
+        } else {
+            zoneBands
+                .mapNotNull { band ->
+                    val clampedMin = maxOf(dataMin, band.minVal)
+                    val clampedMax = minOf(dataMax, band.maxVal)
+                    if (clampedMin < clampedMax) band.copy(minVal = clampedMin, maxVal = clampedMax) else null
+                }
+                .sortedByDescending { it.maxVal }
+        }
+        if (orderedTopToBottom.isEmpty()) return emptyList()
+
+        val range = dataMax - dataMin
+        val eps = 0.001f
+
+        fun alphaAt(fraction: Float): Float =
+            (topAlpha + (bottomAlpha - topAlpha) * fraction).coerceIn(0f, 1f)
+
+        val stops = mutableListOf<Pair<Float, Color>>()
+        var prevColor = bandColorResolver(orderedTopToBottom.first().zoneIndex, isDarkSurface)
+        stops.add(0f to prevColor.copy(alpha = alphaAt(0f)))
+        var lastStop = 0f
+
+        for (i in 1 until orderedTopToBottom.size) {
+            val band = orderedTopToBottom[i]
+            val currColor = bandColorResolver(band.zoneIndex, isDarkSurface)
+            val frac = ((dataMax - band.maxVal) / range).toFloat().coerceIn(0f, 1f)
+            val upperStop = (frac - eps).coerceIn(lastStop, 1f)
+            val lowerStop = (frac + eps).coerceIn(upperStop, 1f)
+            stops.add(upperStop to prevColor.copy(alpha = alphaAt(upperStop)))
+            stops.add(lowerStop to currColor.copy(alpha = alphaAt(lowerStop)))
+            lastStop = lowerStop
+            prevColor = currColor
+        }
+
+        stops.add(1f to prevColor.copy(alpha = alphaAt(1f)))
+        return stops
+    }
+
+    /**
+     * Unified dispatcher producing vertical gradient color stops for zone-colored metrics
+     * (`HRV_DFA_A1`, zoned `HEART_RATE`, zoned `POWER`, and 5-tier Running Dynamics form-banded
+     * `VERTICAL_OSCILLATION` / `GROUND_CONTACT_TIME` unless [hasCustomColorOverride] is set),
+     * or an empty list when unzoned (`REQ-UI-2798.1`, `REQ-REV-025.3`, `ATT-10013`).
+     */
+    fun buildMetricZoneGradientStops(
+        metricType: TelemetryMetricType,
+        zoneBands: List<TelemetryZoneBand>,
+        hrThresholds: HeartRateZoneThresholds? = null,
+        powerThresholds: PowerZoneThresholds? = null,
+        dfaA1ThresholdT1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
+        dfaA1ThresholdT2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2,
+        dataMin: Double,
+        dataMax: Double,
+        isDarkSurface: Boolean,
+        topAlpha: Float = 1f,
+        bottomAlpha: Float = 1f,
+        hasCustomColorOverride: Boolean = false
+    ): List<Pair<Float, Color>> = when (metricType) {
+        TelemetryMetricType.HRV_DFA_A1 -> buildHrvDfaA1VerticalGradientStops(
+            t1 = dfaA1ThresholdT1,
+            t2 = dfaA1ThresholdT2,
+            dataMin = dataMin,
+            dataMax = dataMax,
+            topAlpha = topAlpha,
+            bottomAlpha = bottomAlpha
+        )
+        TelemetryMetricType.HEART_RATE -> if (hrThresholds != null && isValidHeartRateThresholds(hrThresholds) && zoneBands.isNotEmpty()) {
+            buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
+        } else emptyList()
+        TelemetryMetricType.POWER -> if (powerThresholds != null && isValidPowerThresholds(powerThresholds) && zoneBands.isNotEmpty()) {
+            buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
+        } else emptyList()
+        TelemetryMetricType.VERTICAL_OSCILLATION,
+        TelemetryMetricType.GROUND_CONTACT_TIME,
+        TelemetryMetricType.VERTICAL_RATIO -> if (!hasCustomColorOverride && zoneBands.isNotEmpty()) {
+            buildZoneBandsVerticalGradientStops(
+                zoneBands = zoneBands,
+                dataMin = dataMin,
+                dataMax = dataMax,
+                isDarkSurface = isDarkSurface,
+                topAlpha = topAlpha,
+                bottomAlpha = bottomAlpha,
+                bandColorResolver = TTColor::runningFormBandColor
+            )
+        } else emptyList()
+        else -> emptyList()
+    }
+
+    /**
+     * Resolves a single-point or scrub-marker zone stroke color for [metricType] when zone coloring
+     * is active, or `null` to fall back to the metric's standard accent color
+     * (`REQ-UI-2798.1`, `REQ-REV-025.3`, `ATT-10013`).
+     */
+    fun resolveMetricZoneStrokeColor(
+        metricType: TelemetryMetricType,
+        value: Double,
+        hrThresholds: HeartRateZoneThresholds?,
+        powerThresholds: PowerZoneThresholds?,
+        dfaA1ThresholdT1: Float,
+        dfaA1ThresholdT2: Float,
+        isDarkSurface: Boolean,
+        unit: MyUnits = MyUnits.METRIC,
+        hasCustomColorOverride: Boolean = false
+    ): Color? = when (metricType) {
+        TelemetryMetricType.HRV_DFA_A1 -> resolveHrvDfaA1ZoneColor(
+            alpha1 = value,
+            t1 = dfaA1ThresholdT1,
+            t2 = dfaA1ThresholdT2
+        )
+        TelemetryMetricType.HEART_RATE -> hrThresholds?.takeIf(::isValidHeartRateThresholds)?.let {
+            TTColor.resolveCanonicalZoneColor(determineHeartRateZone(value, it), isDarkSurface)
+        }
+        TelemetryMetricType.POWER -> powerThresholds?.takeIf(::isValidPowerThresholds)?.let {
+            TTColor.resolveCanonicalZoneColor(determinePowerZone(value, it), isDarkSurface)
+        }
+        TelemetryMetricType.VERTICAL_OSCILLATION -> if (!hasCustomColorOverride) {
+            RunningDynamicsChartMath.resolveVerticalOscillationFormColor(
+                displayValue = value,
+                unit = unit,
+                isDarkTheme = isDarkSurface
+            )
+        } else null
+        TelemetryMetricType.GROUND_CONTACT_TIME -> if (!hasCustomColorOverride) {
+            RunningDynamicsChartMath.resolveGroundContactTimeFormColor(
+                gctMs = value,
+                isDarkTheme = isDarkSurface
+            )
+        } else null
+        TelemetryMetricType.VERTICAL_RATIO -> if (!hasCustomColorOverride) {
+            RunningDynamicsChartMath.resolveVerticalRatioFormColor(
+                ratioPct = value,
+                isDarkTheme = isDarkSurface
+            )
+        } else null
+        else -> null
+    }
+
+    private const val MAX_NICE_TICK_CAP = 64
+
+    /**
+     * Computes clean intermediate round-number Y-axis tick values strictly inside `(dataMin, dataMax)`
+     * for unzoned `HEART_RATE` (10/20/25/50/100 bpm) and `POWER` (25/50/100/200/250/500 W) graphs,
+     * dynamically choosing the finest step that stays within [maxTickCount] (`REQ-UI-2798.3` / `ATT-9164`).
+     */
+    fun calculateNiceIntermediateTicks(
+        metricType: TelemetryMetricType,
+        dataMin: Double,
+        dataMax: Double,
+        maxTickCount: Int = 4
+    ): List<Double> {
+        val candidateSteps = when (metricType) {
+            TelemetryMetricType.HEART_RATE -> listOf(10.0, 20.0, 25.0, 50.0, 100.0)
+            TelemetryMetricType.POWER -> listOf(25.0, 50.0, 100.0, 200.0, 250.0, 500.0)
+            else -> emptyList()
+        }
+        val span = dataMax - dataMin
+        val boundsFinite = dataMin.isFinite() && dataMax.isFinite() && span.isFinite()
+        val valid = candidateSteps.isNotEmpty() && maxTickCount > 0 && boundsFinite
+        return if (!valid || span <= 0.0) {
+            emptyList()
+        } else {
+            val hardCap = maxTickCount.coerceAtMost(MAX_NICE_TICK_CAP)
+            candidateSteps.firstNotNullOfOrNull { step ->
+                buildNiceTicksForStep(dataMin, dataMax, span, step, hardCap)?.takeIf { it.size <= maxTickCount }
+            } ?: findScaledNiceTicks(dataMin, dataMax, span, candidateSteps.last(), maxTickCount, hardCap)
+        }
+    }
+
+    private fun buildNiceTicksForStep(
+        dataMin: Double, dataMax: Double, span: Double, step: Double, hardCap: Int
+    ): List<Double>? {
+        val estimatedCount = span / step
+        val validStep = step.isFinite() && step > 0.0 && estimatedCount.isFinite()
+        return if (!validStep || estimatedCount > hardCap + 2.0) {
+            null
+        } else {
+            val boundaryEps = 1e-6
+            val result = mutableListOf<Double>()
+            var v = ceil((dataMin + boundaryEps) / step) * step
+            while (v < dataMax - boundaryEps && result.size <= hardCap) {
+                result.add(v)
+                val nextV = v + step
+                if (!nextV.isFinite() || nextV <= v) break
+                v = nextV
+            }
+            result
+        }
+    }
+
+    private fun findScaledNiceTicks(
+        dataMin: Double, dataMax: Double, span: Double, initialStep: Double, maxTickCount: Int, hardCap: Int
+    ): List<Double> {
+        var scaledStep = initialStep
+        var iterations = 0
+        while (iterations < MAX_NICE_TICK_CAP) {
+            val ticks = buildNiceTicksForStep(dataMin, dataMax, span, scaledStep, hardCap)
+            if (ticks != null && ticks.size <= maxTickCount) return ticks
+            val nextStep = scaledStep * 2.0
+            if (!nextStep.isFinite() || nextStep <= scaledStep) break
+            scaledStep = nextStep
+            iterations++
+        }
+        return emptyList()
+    }
+
+    /**
+     * Formats an `HRV_RMSSD` Y-axis boundary label cleanly without silent integer truncation or
+     * `-0.0` / non-finite artifacts (`REQ-HRV-047.2` / `ATT-9171`).
+     */
+    fun formatHrvRmssdAxisLabel(value: Double, locale: Locale = Locale.getDefault()): String {
+        if (!value.isFinite()) return "0"
+        val clean = if (abs(value) < 1e-9) 0.0 else value
+        val nearestInt = round(clean)
+        return when {
+            abs(clean - nearestInt) < 1e-6 && abs(nearestInt) < 9e18 -> "${nearestInt.toLong()}"
+            abs(clean - nearestInt) < 1e-6 -> String.format(locale, "%.0f", clean)
+            else -> String.format(locale, "%.1f", clean)
+        }
     }
 }

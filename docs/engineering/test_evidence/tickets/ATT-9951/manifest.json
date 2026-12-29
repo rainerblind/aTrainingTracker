@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a86c18ef17a416ba4f4fe91e5af87f4356e52e1d",
+  "files": {
+    "evidence_summary.json": "b9531984f60a75f874723e6cb01eb809bc81903f296266d19e1053a5fe807502",
+    "junit_summary.json": "16bcd44135fed9ee5050b80cee96ebcb71219110377df57edbb3e0c0de4135d0",
+    "screenshots/ATT-9951_chart_de_360dp.png": "81f2f1fe91da5b21f4b13d4ee5cc36ee9b16196de6872289d70ee52690257d46",
+    "screenshots/ATT-9951_chart_light_dark_amoled.png": "fbe62cbd775c56a644a951f4a03db7f8e051600c305758dd5dd7558050daacb6",
+    "screenshots/ATT-9951_emulator_edit_bike_chart.png": "3e08e980b11c24620a49ee5454544abaecb27dcf464b16225c6f600678240612"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T01:43:42.558134+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9951"
+}

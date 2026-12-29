@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bcf68b6be5fde13aeb04057bcb02c208518f14e4",
+  "files": {
+    "evidence_summary.json": "01d1ccc398f1833bd08a826f0c25c0b15e66a4084160e47f0887a02cf406292f",
+    "legacy_junit_summary.json": "f5e96ce642311aa10432ae31310301f7210560cf1f3878ef96264e12571f1d05",
+    "screenshots/ATT-9320_edit_equipment_dropdown_dark.png": "7ed0d1f5e4f172ce27b802dae4e3c9c2fa93839bdacd8f67c0e1affd5c44df89",
+    "screenshots/ATT-9320_edit_equipment_dropdown_light.png": "39c45f9229d8531fb124024efb2a574a5f885cbd1b67426531086d39b93df489",
+    "screenshots/ATT-9320_wheel_position_prompt_dark.png": "341aa5b88ee50692e92e26556b9497364f6ca9af97fd942a6997c134fd7d5386",
+    "screenshots/ATT-9320_wheel_position_prompt_light.png": "aff69646275e4a527a5c2902790aad367d50992573d81e866d43bf50fe194cea"
+  },
+  "run_started_utc": "2026-11-24T07:38:34.825371+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9320"
+}

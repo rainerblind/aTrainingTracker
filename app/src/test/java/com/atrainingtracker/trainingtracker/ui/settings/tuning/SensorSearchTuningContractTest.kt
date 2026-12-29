@@ -66,55 +66,83 @@ class SensorSearchTuningContractTest {
     fun testDefaultPreferences_matchFactoryDefaults() {
         val defaults = SensorSearchPreferences()
         assertEquals(3, defaults.numberOfSearchTries)
+        assertEquals(5, defaults.btleSearchPeriodSec)
         assertTrue(defaults.startSearchWhenAppStarts)
         assertTrue(defaults.startSearchWhenResumeFromPaused)
         assertTrue(defaults.startSearchWhenUserChangesSport)
         assertFalse(defaults.startSearchWhenTrackingStarts)
         assertTrue(defaults.searchOnlyForSportSpecificDevices)
         assertTrue(defaults.changeSportWhenDeviceGetsLost)
+        assertTrue(defaults.periodicResearchEnabled)
+        assertEquals(60, defaults.periodicResearchFinalPeriodSec)
     }
 
     @Test
     fun testLoadPreferences_readsFromSharedPreferences() {
         every { mockPrefs.getInt(TrainingApplication.SP_NUMBER_OF_SEARCH_TRIES_INT, 3) } returns 4
+        every { mockPrefs.getInt(TrainingApplication.SP_BTLE_SEARCH_PERIOD_SEC, 5) } returns 7
         every { mockPrefs.getBoolean("startSearchWhenAppStarts", true) } returns false
         every { mockPrefs.getBoolean("startSearchWhenResumeFromPaused", true) } returns true
         every { mockPrefs.getBoolean("startSearchWhenUserChangesSport", true) } returns false
         every { mockPrefs.getBoolean("startSearchWhenTrackingStarts", false) } returns true
         every { mockPrefs.getBoolean("searchOnlyForSportSpecificDevices", true) } returns false
         every { mockPrefs.getBoolean("changeSportWhenDeviceGetsLost", true) } returns false
+        every { mockPrefs.contains(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_ENABLED) } returns true
+        every { mockPrefs.getBoolean(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_ENABLED, true) } returns false
+        every { mockPrefs.contains(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_FINAL_PERIOD_SEC) } returns true
+        every { mockPrefs.getInt(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_FINAL_PERIOD_SEC, 60) } returns 300
 
         val loaded = SensorSearchPreferences.load(mockContext)
         assertEquals(4, loaded.numberOfSearchTries)
+        assertEquals(7, loaded.btleSearchPeriodSec)
         assertFalse(loaded.startSearchWhenAppStarts)
         assertTrue(loaded.startSearchWhenResumeFromPaused)
         assertFalse(loaded.startSearchWhenUserChangesSport)
         assertTrue(loaded.startSearchWhenTrackingStarts)
         assertFalse(loaded.searchOnlyForSportSpecificDevices)
         assertFalse(loaded.changeSportWhenDeviceGetsLost)
+        assertFalse(loaded.periodicResearchEnabled)
+        assertEquals(120, loaded.periodicResearchFinalPeriodSec)
+    }
+
+    @Test
+    fun testLoadPreferences_clampsToMinMax() {
+        every { mockPrefs.getInt(TrainingApplication.SP_BTLE_SEARCH_PERIOD_SEC, 5) } returns 1
+        var loaded = SensorSearchPreferences.load(mockContext)
+        assertEquals(3, loaded.btleSearchPeriodSec)
+
+        every { mockPrefs.getInt(TrainingApplication.SP_BTLE_SEARCH_PERIOD_SEC, 5) } returns 25
+        loaded = SensorSearchPreferences.load(mockContext)
+        assertEquals(15, loaded.btleSearchPeriodSec)
     }
 
     @Test
     fun testSavePreferences_persistsToSharedPreferences() {
         val prefsToSave = SensorSearchPreferences(
             numberOfSearchTries = 5,
+            btleSearchPeriodSec = 8,
             startSearchWhenAppStarts = false,
             startSearchWhenResumeFromPaused = false,
             startSearchWhenUserChangesSport = false,
             startSearchWhenTrackingStarts = true,
             searchOnlyForSportSpecificDevices = false,
-            changeSportWhenDeviceGetsLost = false
+            changeSportWhenDeviceGetsLost = false,
+            periodicResearchEnabled = false,
+            periodicResearchFinalPeriodSec = 120
         )
 
         SensorSearchPreferences.save(mockContext, prefsToSave)
 
         verify { mockEditor.putInt(TrainingApplication.SP_NUMBER_OF_SEARCH_TRIES_INT, 5) }
+        verify { mockEditor.putInt(TrainingApplication.SP_BTLE_SEARCH_PERIOD_SEC, 8) }
         verify { mockEditor.putBoolean("startSearchWhenAppStarts", false) }
         verify { mockEditor.putBoolean("startSearchWhenResumeFromPaused", false) }
         verify { mockEditor.putBoolean("startSearchWhenUserChangesSport", false) }
         verify { mockEditor.putBoolean("startSearchWhenTrackingStarts", true) }
         verify { mockEditor.putBoolean("searchOnlyForSportSpecificDevices", false) }
         verify { mockEditor.putBoolean("changeSportWhenDeviceGetsLost", false) }
+        verify { mockEditor.putBoolean(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_ENABLED, false) }
+        verify { mockEditor.putInt(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_FINAL_PERIOD_SEC, 120) }
         verify { mockEditor.apply() }
     }
 
@@ -123,12 +151,15 @@ class SensorSearchTuningContractTest {
         SensorSearchPreferences.reset(mockContext)
 
         verify { mockEditor.putInt(TrainingApplication.SP_NUMBER_OF_SEARCH_TRIES_INT, 3) }
+        verify { mockEditor.putInt(TrainingApplication.SP_BTLE_SEARCH_PERIOD_SEC, 5) }
         verify { mockEditor.putBoolean("startSearchWhenAppStarts", true) }
         verify { mockEditor.putBoolean("startSearchWhenResumeFromPaused", true) }
         verify { mockEditor.putBoolean("startSearchWhenUserChangesSport", true) }
         verify { mockEditor.putBoolean("startSearchWhenTrackingStarts", false) }
         verify { mockEditor.putBoolean("searchOnlyForSportSpecificDevices", true) }
         verify { mockEditor.putBoolean("changeSportWhenDeviceGetsLost", true) }
+        verify { mockEditor.putBoolean(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_ENABLED, true) }
+        verify { mockEditor.putInt(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_FINAL_PERIOD_SEC, 60) }
         verify { mockEditor.apply() }
     }
 

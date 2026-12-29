@@ -1,0 +1,46 @@
+# Stage 1: Problem Domain & Root Cause Analysis - ATT-10359: Derive Live `GROUND_CONTACT_BALANCE` (% L / % R) from 200 Hz Polar H10 3D Sternum ACC
+
+**Ticket**: `ATT-10359` (`3 SP`, `Feature`, `tier-a`) | **Parent Epic**: `ATT-8190` | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-10_01_Früh` | **Branch**: `feature/ATT-10359` (base `22ec2928`) | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-10
+
+---
+
+## 1. Problem Domain, Gap Analysis & Codebase Audit
+Downstream telemetry consumers already support `SensorType.GROUND_CONTACT_BALANCE` (`%` Left share in `[0.0, 100.0]`, Garmin FIT convention): `SensorType.java:503`, `GroundContactBalanceFormatter.kt`, `RunningDynamicsMath.kt`, `ActivityType.java:108`, `MySensorManager.java:187,766` (`RUNNING_DYNAMICS_PRIORITY`), `TrackerService.java:158`, `LiveWorkoutSession.java:172`, `WorkoutSamples.db`/`LapsDatabaseManager.java`, `WorkoutRepository.kt`, `FitRunningDynamicsCodec.kt`, `FitFileWriter.kt`, and Aftermath charts/map scrubber (`ATT-10308`). Four upstream gaps leave Polar H10 live `GROUND_CONTACT_BALANCE` unpopulated:
+1. **1D Vertical-Only Projection (`PolarH10RunningDynamicsEstimator.kt:149,197-215`)**: `onAccSample()` projects 3D sternum `(xMg, yMg, zMg)` onto 1D vertical gravity (`historyDynMps2`), discarding horizontal sagittal and mediolateral dynamics needed to distinguish Left vs. Right footstrikes.
+2. **Missing Dynamic Bridge Registration (`PolarOnlineStreamingBridge.kt:148-150,234-239,1315-1322,1392-1394`)**: Only `VERTICAL_OSCILLATION` and `GROUND_CONTACT_TIME` are registered for H10 in `BSportType.RUN`. **Critical LoC Constraint**: `PolarOnlineStreamingBridge.kt` is currently **`1,494 / 1,500` LoC** (non-monolith hard ceiling in `ArchitectureConformanceContractTest`); edits MUST stay `<= 1,496` LoC.
+3. **Capability & DeviceType Gating Gaps (`HrmSensorCapabilityHelper.kt:38-42,81-87`, `DeviceType.java:228-233`)**: `HrmSensorCapabilityHelper` omits `GROUND_CONTACT_BALANCE` from `requiresPolarLiveImu()` and H10-only `isSensorSupported()`. Furthermore, `DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE)` returns an empty set (missing `DeviceType.HRM`), preventing `SensorSourceDialog.kt:86` and `DevicesDatabaseManager.java:404` from listing opted-in BLE Polar H10 straps.
+4. **Non-IMU Boundary (`BTLEHeartRateDevice.java`)**: Confirmed zero IMU/RD sensors; non-opted-in or Android `< 13` H10 connections stay untouched.
+
+---
+
+## 2. Independent Peer Review & Empirical Verification (4-Augen-Prinzip — Rules 69 & 70)
+1. **Empirical Validation on Archived 61-Min Forest Run (`2026-12-07_173436.polar_raw.csv.gz`, `deviceId = 250FA637`)**:
+   * Replayed all `738,180` Polar H10 ACC samples (`61.01 min`, median `dt = 4.959 ms` / `201.65 Hz`, mean `g = (-1004.4, -29.0, +44.0) mG` confirming H10 sternum frame `-X = Up`, `+Z = Forward`, `+Y = Left`) using sub-sample `IC`/`TO` linear interpolation (`STANCE_BOUNDARY_FRACTION = 0.168`, aligned with in-flight sibling `ATT-10361`).
+   * **SO(3) Orientation-Free 3D Basis**: Computing `e_Up = g / |g|` (`0.25 Hz` LPF), pair-averaged horizontal stance braking-to-propulsion `e_Fwd = norm(EMA(0.5*(bp_{k-1} + bp_k)_horiz))` (`bp = post_mean - pre_mean`, cancelling alternating lateral terms in 2 steps; empirical `|fwd| = 1.53..1.74 m/s²`), and right-handed **`e_Left = e_Up x e_Fwd`** recovers anatomical Left **completely independent of upright, upside-down, or arbitrarily tilted strap orientation**.
+   * **Mediolateral Parity & Stability**: Stance loading-to-pushoff dipole `ml_k = pre_ml - 0.5 * post_ml` (`ml < 0 -> Left`, `ml > 0 -> Right` by Newton's 2nd Law medial GRF) achieves `lag1_corr = -0.959`, **`99.4%` step alternation (`0.988..0.996`)** across `9,328` running steps (`mean = 50.90% L`, `median = 51.00% L`, `stdev = 1.08%`, `p5..p95 = 49.0..52.5%`), **`0` balance emissions** during the `2218..2260 s` stop, and **`0.0000%` delta** (`51.298%` vs `51.298%`) under a `180°` upside-down strap flip (`x -> -x, y -> -y`).
+   * **Synthetic Asymmetric Verification**: Validated `50/50 -> 50.0%`, `52/48 -> 51.9%`, `48/52 -> 48.1%`, `35°+25°` tilted `52/48 -> 51.9%`, `180°` inverted `52/48 -> 51.9%`, `< 130 spm` walk `-> null`, and 1D vertical / low lateral SNR `-> null` (while keeping VO/GCT intact).
+2. **Sibling Ticket `ATT-10361` Coordination & Modularity**: Lane 1 `ATT-10361` concurrently adds sub-sample `IC`/`TO` linear interpolation (`STANCE_BOUNDARY_FRACTION = 0.168`) in `PolarH10RunningDynamicsEstimator.detectStanceDurationMs()`. Isolating the 3D orientation/parity/balance state machine in a focused pure-Kotlin `PolarH10GroundContactBalanceTracker.kt` (`<= 230` LoC) and rebasing onto `sprint/2026-12-10_01_Früh` post-`ATT-10361` before Stage 4 guarantees zero merge friction and keeps `PolarH10RunningDynamicsEstimator.kt <= 650 / 1,500` LoC.
+3. **Side-Effect Audit (`Rule 68`)**: Adding `DeviceType.HRM` to `DeviceType.getDeviceTypeList(GROUND_CONTACT_BALANCE)` requires updating one pre-existing assertion in `RunningDynamicsFormattersAndMathTest.kt:88` (`ATT-8191`, originally asserted `false` before Polar H10 emitted balance). All non-H10 / non-opted-in / Android `< 13` HRMs remain strictly excluded by `HrmSensorCapabilityHelper`.
+
+---
+
+## 3. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Refines `REQ-SET-116` (`req_settings_profiles.md:2762`), `REQ-CON-057`/`REQ-CON-064` (`req_tracking_cockpit_part3.md:1606,1965`), and `REQ-EXP-054.1` (`RunningDynamicsFormattersAndMathTest.kt:88`) via net-new `REQ-SET-149` (skipping `148` as cross-lane collision guard for sibling `ATT-10361`).
+2. **Historical Origin & Commit Trace**: `6be4eb31` (`ATT-8018` initial Polar H10 VO/GCT), `530b576f` (`ATT-10386` `< 130 spm` VO suppression), `aed8c02d` (`ATT-8991` capability gating), `bdc89438` (`ATT-8446` Live-IMU opt-in & API 33+ gate), `085a2752`/`4fa294bf` (`ATT-8191`/`ATT-10011` RD domain taxonomy).
+3. **Root Reason for Existing Formulation**: `ATT-8018` implemented 1D vertical projection only (VO + GCT), so `ATT-8191`/`ATT-8991` intentionally omitted `DeviceType.HRM` from `GROUND_CONTACT_BALANCE` to avoid advertising an unimplemented sensor channel.
+4. **Preservation of Core Invariants**: Existing `REQ-SET-116` VO (`5.0..13.0 cm`) & GCT (`140..400 ms`) formulas, `ATT-10361` sub-sample `IC`/`TO` interpolation (`0.168`), `< 130.0 spm` walking & `>= 2.5 s` standstill single-`null` suppression, `Verity Sense` (`52 Hz`, zero RD sensors), non-opted-in/ANT+/non-Polar HRM exclusion (`HrmSensorCapabilityHelper`), `STEP_LENGTH`/`VERTICAL_RATIO` HRM exclusion, `BTLEHeartRateDevice.java`, SQLite schemas, FIT codecs, and 9-locale strings remain 100% preserved.
+
+---
+
+## 4. Scope Bounding & Complexity Assessment (`ATT-1250`, `REQ-PRO-029`)
+* **In Scope (`3 SP`, `tier-a` — cohesive 3D DSP + bridge/capability wiring, no split needed)**: `PolarH10GroundContactBalanceTracker.kt`, 3D dynamic rings & balance hook in `PolarH10RunningDynamicsEstimator.kt` (composing cleanly atop `ATT-10361` sub-sample `IC`/`TO`), dynamic `GROUND_CONTACT_BALANCE` lifecycle in `PolarOnlineStreamingBridge.kt`, H10-only gating in `HrmSensorCapabilityHelper.kt` & `DeviceType.java`, SWE.2/SWE.3 docs, and synthetic + archived-run unit tests.
+* **Out of Scope**: `BTLEHeartRateDevice.java`, Verity Sense, `ATT_FUSED` smartphone balance, SQLite schema bumps, FIT writers/readers, Compose UI, and `strings*.xml`.
+
+---
+
+## Change-Request Impact Analysis
+* **Affected Requirements**: Adds `REQ-SET-149` (`.1`–`.4`) & `TST-SET-149` (`.1`–`.4`) in `req_settings_profiles.md` / `tst_settings_profiles.md` (refining `REQ-SET-116`, `REQ-CON-057`, `REQ-CON-064`, `REQ-EXP-054.1`). **SYS.2/SYS.3 Impact (`REQ-PRO-131.4`)**: Zero new RF protocols, GATT characteristics, FGS permissions, or cloud APIs (reuses existing Polar H10 200 Hz PMD `ACC` stream & `SensorType.GROUND_CONTACT_BALANCE` channel); `SYSREQ-TRK-001` already allocates `DeviceType.java` and `HrmSensorCapabilityHelper.kt`.
+* **Affected Architecture Elements**: New `PolarH10GroundContactBalanceTracker.kt` (`<= 230` LoC), `PolarH10RunningDynamicsEstimator.kt` (`566 -> <= 650` LoC), `PolarOnlineStreamingBridge.kt` (`1,494 -> <= 1,496 / 1,500` LoC), `HrmSensorCapabilityHelper.kt` (`121 -> <= 130` LoC), `DeviceType.java` (`316 -> <= 320` LoC), plus SWE.2 (`docs/architecture.md` §2/§3.4) and SWE.3 (`docs/architecture/detailed_design/my_btle_device.md`).
+* **Verification Impact & Test Surface**: Extend `PolarH10RunningDynamicsEstimatorTest`, `PolarOnlineStreamingBridgeTest`, `HrmSensorCapabilityHelperTest`, `DeviceTypeSensorMappingTest`, `SensorSourceDialogPriorityTest`, and update `RunningDynamicsFormattersAndMathTest:88`; run `PolarDualImuBoundedHeapStressTest` + governance contracts (`ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`).
+* **Risk Assessment & Invariants**: **HIGH (`tier-a`)** — live 200 Hz 3D biomechanics DSP & sensor lifecycle (`PolarOnlineStreamingBridge.kt` near 1,500 LoC limit). Mitigated by empirical 61-min forest-run proof, zero-allocation primitive rings, hysteresis SNR/orientation gates, strict `sensorStateLock` hygiene, `PolarOnlineStreamingBridge.kt <= 1,496` LoC budget, and Gate 3 plan review prior to any `app/src/` edit.

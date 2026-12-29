@@ -25,12 +25,12 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager;
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager;
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo;
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository;
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData;
 
 import org.json.JSONArray;
@@ -102,6 +102,7 @@ public class GCFileWriter extends BaseFileWriter {
         final String TAGS = "TAGS";
         final String DATA = "Data";
         final String SPORT = "Sport";
+        final String SUB_SPORT = "SubSport";
         final String WORKOUT_CODE = "Workout Code";
         final String SECS = "SECS";
         final String KM = "KM";
@@ -131,9 +132,19 @@ public class GCFileWriter extends BaseFileWriter {
             bufferedWriter.write(String.format(FORMAT_qq, DEVICETYPE, TrainingApplication.getAppName()));
             bufferedWriter.write(String.format(FORMAT_qq, IDENTIFIER, ""));
 
+            GoldenCheetahSportTags gcSportTags = ExportSportMapper.resolveGoldenCheetahTags(
+                    mContext,
+                    SportTypesRepository.getInstance(mContext),
+                    sportTypeId,
+                    indoorTrainerSession
+            );
+
             JSONObject tags = new JSONObject();
             tags.put(DATA, data);
-            tags.put(SPORT, SportTypeDatabaseManager.getInstance(mContext).getGcName(sportTypeId));
+            tags.put(SPORT, gcSportTags.getSport());
+            if (gcSportTags.getSubSport() != null && !gcSportTags.getSubSport().isEmpty()) {
+                tags.put(SUB_SPORT, gcSportTags.getSubSport());
+            }
             String workoutCode = (goal + " " + method).trim();
             tags.put(WORKOUT_CODE, workoutCode);
             if (workoutName != null && !workoutName.trim().isEmpty()) {

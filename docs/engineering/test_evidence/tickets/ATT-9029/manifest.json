@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "5c62fcef6820b2e1b4196cf23f78607ca332d977",
+  "files": {
+    "evidence_summary.json": "a42e5325f7b6ba36e1850f75ef7677a8e7b2c2d933c3a031b1c1dc489a69597a",
+    "legacy_junit_summary.json": "fe617b693bea4bc935473961d53d85d68353cb5d2df41ea9c24aa74e5971ea38",
+    "screenshots/ATT-9029_embedded_map.png": "0fd060fdd3d4bdc0960f90ef4168a9d1ced0546e7ec331fa8636d4878e40bc62",
+    "screenshots/ATT-9029_fullscreen_dark.png": "be271b72a3ba9eba72c2dd16b987b1bfbd0fed4476381fcbfbeccecef08922ad",
+    "screenshots/ATT-9029_fullscreen_map.png": "00b4fea1c6fcb728e79ea9fd442f3bb07d0086a2e2b4d6861e3b75a42d5c0aa1",
+    "screenshots/ATT-9029_fullscreen_satellite.png": "0924dbae501e6a25910de716ecf38839659edebf00fdd253d25d5f9b5e132045",
+    "screenshots/ATT-9029_layers_sheet.png": "c19f599e0d0cc884ababbe0e61aa1d9c1388b5e00e2053b2702e011b60c0e2b0",
+    "screenshots/ATT-9029_layers_sheet_dark.png": "12ab0a13e08c38dee6e7fb5a71f906c838bd71a5f290d5317a665e90af9c5a8f"
+  },
+  "run_started_utc": "2026-11-24T02:58:13.580745+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9029"
+}

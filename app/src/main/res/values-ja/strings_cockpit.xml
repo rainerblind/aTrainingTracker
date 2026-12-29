@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <!-- Cockpit MMP and Duration Power Metrics (REQ-TRK-058) -->
+    <string name="power_5s">パワー (5秒)</string>
+    <string name="power_5s_short">5秒 W</string>
+    <string name="power_1m">パワー (1分)</string>
+    <string name="power_1m_short">1分 W</string>
+    <string name="power_5m">パワー (5分)</string>
+    <string name="power_5m_short">5分 W</string>
+    <string name="power_20m">パワー (20分)</string>
+    <string name="power_20m_short">20分 W</string>
+
+    <string name="power_peak_5s">ピークパワー (5秒)</string>
+    <string name="power_peak_5s_short">Pk 5秒</string>
+    <string name="power_peak_1m">ピークパワー (1分)</string>
+    <string name="power_peak_1m_short">Pk 1分</string>
+    <string name="power_peak_5m">ピークパワー (5分)</string>
+    <string name="power_peak_5m_short">Pk 5分</string>
+    <string name="power_peak_20m">ピークパワー (20分)</string>
+    <string name="power_peak_20m_short">Pk 20分</string>
+
+    <string name="mmp_curve">平均最大パワー曲線</string>
+    <string name="mmp_curve_short">MMP</string>
+    <string name="config_tracking__show_mmp_curve">MMP曲線</string>
+    <string name="mmp_breakthrough_pr">PR!</string>
+
+    <!-- Cockpit Live Sparkline Graph & Time Horizon (REQ-TRK-059, ATT-1294) -->
+    <string name="sensor_field_show_graph">グラフ</string>
+    <string name="sensor_field_graph_horizon">タイムホライズン</string>
+    <string name="graph_horizon_1m">1分</string>
+    <string name="graph_horizon_2m">2分</string>
+    <string name="graph_horizon_5m">5分</string>
+    <string name="graph_horizon_10m">10分</string>
+    <string name="graph_horizon_20m">20分</string>
+    <string name="graph_horizon_1h">1時間</string>
+    <string name="graph_horizon_full">ワークアウト全体</string>
+    <string name="sparkline_axis_now">今</string>
+
+    <!-- 2-Level Sensor Taxonomy & SensorSubCategory (REQ-TRK-070, ATT-6726) -->
+    <string name="sensor_category_elevation">標高</string>
+    <string name="sensor_sub_category_power_load">パワー負荷・作業量</string>
+    <string name="sensor_sub_category_power_rolling">移動平均</string>
+    <string name="sensor_sub_category_power_peak">ピークパワー</string>
+    <string name="sensor_sub_category_pedaling_dynamics">ペダリングダイナミクス</string>
+    <string name="sensor_sub_category_hrv_and_drift">HRV・有酸素ドリフト</string>
+    <string name="sensor_sub_category_lap_metrics">ラップ指標</string>
+    <string name="sensor_sub_category_radar_safety">レーダー安全性</string>
+    <string name="sensor_sub_category_ambient_temperature">周囲温度</string>
+    <string name="sensor_sub_category_phone_battery">スマートフォンバッテリー</string>
+    <string name="sensor_sub_category_running_dynamics">ランニングダイナミクス</string>
+    <string name="sensor_capability_bar">バー</string>
+    <string name="sensor_capability_graph">グラフ</string>
+
+    <!-- Cockpit Live Sparkline Graph Color Customization (REQ-TRK-081, ATT-7760) -->
+    <string name="cockpit_graph_color_title">グラフ色</string>
+    <string name="cockpit_graph_color_this_tile">このタイル</string>
+    <string name="cockpit_graph_color_all_metric">すべての%1$s</string>
+    <string name="cockpit_graph_color_theme_default">テーマ既定</string>
+    <string name="cockpit_graph_color_dynamic_zone">ダイナミックゾーン</string>
+    <!-- Multisport Automatic Named Laps (REQ-FIL-031.4, ATT-8917) -->
+    <string name="lap_name_bike">バイク</string>
+    <string name="lap_name_transition">トランジション</string>
+    <string name="lap_name_run">ラン</string>
+    <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
+    <string name="config_tracking__mmp_pr_window_title">PR比較期間</string>
+    <string name="live_mmp_ref_window_badge">%1$s PR</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">運転リマインダー</string>
+    <string name="vehicle_driving_channel_description">ワークアウト記録中に車の運転を検出したときの高優先度アラート。</string>
+    <string name="vehicle_driving_alert_title">運転を検出しましたか？</string>
+    <string name="vehicle_driving_alert_body">ワークアウトの記録が続いています。記録を停止するか、この通知を閉じてください。</string>
+    <string name="vehicle_driving_action_stop_tracking">記録を停止</string>
+    <string name="vehicle_driving_action_not_driving">運転していない</string>
+    <string name="vehicle_driving_tts_prompt">運転を検出しました。ワークアウトの記録が続いています。</string>
+    <string name="tuning_car_driving_reminder_title">運転リマインダー</string>
+    <string name="tuning_car_driving_reminder_desc">記録中に車の運転を検出した場合、通知・音声・コックピットバナーでお知らせします。</string>
+    <string name="tuning_car_driving_reminder_audio_title">効果音と音声案内</string>
+    <!-- One-Tap Stop & Trim Car-Driving Tail (REQ-WKO-041 / ATT-9837) -->
+    <string name="vehicle_driving_action_stop_and_trim">停止してカット</string>
+    <string name="vehicle_driving_action_stop_only">停止のみ</string>
+    <string name="vehicle_driving_trim_applied_feedback">運転区間 %1$s（%2$s）をカットしました</string>
+    <string name="vehicle_driving_trim_fallback_feedback">カットせずにワークアウトを保存しました</string>
+    <!-- Cockpit Tab Delete & Localization Parity (REQ-UI-2810 / ATT-10151) -->
+    <string name="cockpit_loading_tabs">タブを読み込み中…</string>
+    <string name="delete_tab_dialog_title">タブを削除しますか？</string>
+    <string name="delete_tab_dialog_message">タブ「%1$s」とそのレイアウト設定を削除しますか？</string>
+    <string name="cockpit_weight_unit_kg">kg</string>
+    <string name="cockpit_weight_unit_lbs">lbs</string>
+    <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
+    <!-- Running Dynamics Cockpit Form & Symmetry Indicators (REQ-TRK-103 / ATT-8194) -->
+    <string name="running_form_band_1_short">優秀</string>
+    <string name="running_form_band_2_short">良好</string>
+    <string name="running_form_band_3_short">平均</string>
+    <string name="running_form_band_4_short">やや高</string>
+    <string name="running_form_band_5_short">高い</string>
+    <string name="gct_balance_status_balanced">均衡</string>
+    <string name="gct_balance_status_moderate">やや偏り</string>
+    <string name="gct_balance_status_severe">非対称</string>
+    <string name="sport_type_lock_tap_to_auto_cd">手動スポーツ固定が有効です。もう一度タップすると自動検出に戻ります。</string>
+    <string name="sport_type_sub_locked_tap_to_clear_cd">詳細スポーツが選択・固定されています。もう一度タップすると自動に戻ります。</string>
+    <string name="sport_type_sub_auto_detected_cd">接続されたセンサーにより自動検出されました。</string>
+    <string name="sport_type_open_sub_sports_cd">スポーツまたはサブタイプを選択</string>
+    <string name="saving_workout">ワークアウトを保存中…</string>
+    <string name="saving_workout_tab">保存中…</string>
+</resources>

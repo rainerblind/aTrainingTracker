@@ -29,6 +29,7 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import io.mockk.clearAllMocks
 import io.mockk.every
@@ -59,7 +60,6 @@ class DeviceManagerLocationInitTest {
 
     private val gpsDeviceId = 101L
     private val fusedDeviceId = 102L
-    private val networkDeviceId = 103L
 
     companion object {
         @JvmStatic
@@ -85,6 +85,7 @@ class DeviceManagerLocationInitTest {
 
     @Before
     fun setUp() {
+        DeviceDataRepository.resetForTesting()
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -109,10 +110,8 @@ class DeviceManagerLocationInitTest {
         every { DevicesDatabaseManager.getInstance(any()) } returns mockDevicesDbManager
         every { mockDevicesDbManager.getSpeedAndLocationGPSDeviceId() } returns gpsDeviceId
         every { mockDevicesDbManager.getSpeedAndLocationGoogleFusedDeviceId() } returns fusedDeviceId
-        every { mockDevicesDbManager.getSpeedAndLocationNetworkDeviceId() } returns networkDeviceId
         every { mockDevicesDbManager.isPaired(gpsDeviceId) } returns true
         every { mockDevicesDbManager.isPaired(fusedDeviceId) } returns false
-        every { mockDevicesDbManager.isPaired(networkDeviceId) } returns false
 
         mockLocationManager = mockk(relaxed = true)
         every { mockLocationManager.allProviders } returns listOf(LocationManager.GPS_PROVIDER)
@@ -130,6 +129,7 @@ class DeviceManagerLocationInitTest {
 
     @After
     fun tearDown() {
+        DeviceDataRepository.resetForTesting()
         clearAllMocks(answers = false)
     }
 

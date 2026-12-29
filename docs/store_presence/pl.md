@@ -1,58 +1,38 @@
 # Google Play Store Presence - Polish
 
-**App Title**: aTrainingTracker – Tracker sportowy (30/30)
+**App Title**: aTrainingTracker: Rower i Bieg (30/30)
 
 **Short Description**:
-Inteligentny licznik rowerowy z ANT+, BLE, Strava i segmentami na żywo. (71/80)
+Licznik rowerowy i sportowy z ANT+, BLE, Radarem, HRV, .FIT i prywatnością. (75/80)
 
 **Full Description**:
 <b>aTrainingTracker – Inteligentny tracker sportowy na Twój smartfon</b>
 
 Skup się na treningu. My zajmiemy się technologią.
 
-Przestań martwić się o czujniki, sprzęt i ręczne przesyłanie danych. aTrainingTracker to inteligentny tracker sportowy dla sportowców, którzy cenią automatyzację, precyzję i prywatność. Aplikacja automatycznie wykrywa uprawiany sport, wybiera odpowiedni sprzęt i organizuje ulubione trasy. Po prostu naciśnij Start — aplikacja zajmie się resztą w tle.
+aTrainingTracker zamienia smartfon z Androidem w licznik rowerowy i tracker wielosportowy stawiający na prywatność i precyzję. Stworzony dla kolarzy, biegaczy i sportowców wytrzymałościowych ceniących rzetelną telemetrię, praktyczną automatyzację i pełną kontrolę nad danymi. Bez przymusu konta, bez chmury i w 100% bez reklam.
 
-Idealny dla kolarzy, biegaczy, wędrowców i innych sportowców wytrzymałościowych, którzy oczekują niezawodnego śledzenia, inteligentnego zarządzania czujnikami i pełnej kontroli nad swoimi danymi.
+<b>CZUJNIKI, RADAR ROWEROWY I EKOSYSTEM POLAR</b>
+Łącz czujniki Bluetooth® LE oraz ANT+®: tętno, kadencję, prędkość, moc, temperaturę oraz ciśnienie w oponach BLE iTPMS.
+• <b>Priorytet czujników i failover</b>: Czujniki prędkości na kole mają automatyczny priorytet nad GPS; w razie utraty sygnału GPS przejmuje pomiar bez luk.
+• <b>Odometria ATT-Fused i EKF barometryczny</b>: Fuzja czujników z barometrycznym EKF, wygładzaniem ERTS i kalibracją wysokości w znanych punktach.
+• <b>Radar wsteczny i inteligentne światło</b>: Obsługa radarów BLE i ANT+ (Garmin Varia, Magene, Bryton, Wahoo) z podglądem nadjeżdżających pojazdów na żywo, alertami dźwiękowymi/haptycznymi i sterowaniem światłem tylnym/stop.
+• <b>Polar H10 i Verity Sense</b>: Zapis offline w pamięci flash z automatycznym uzupełnieniem po zakończeniu treningu, dynamika biegu i kadencja IMU 200 Hz na żywo oraz tryb pływania (basen i wody otwarte).
 
-<b>INTELIGENTNIEJSZE ŚLEDZENIE</b>
-Zmień swój smartfon w inteligentny licznik rowerowy, który uczy się Twojego sposobu trenowania.
-• <b>Automatyczne wykrywanie</b>: Automatycznie rozpoznaje dyscyplinę sportu i przypisuje odpowiedni rower lub buty na podstawie wykrytych czujników.
-• <b>Osobne panele dla każdego sportu</b>: Doświadcz kokpitu, który dostosowuje się do Ciebie. Personalizuj osobne układy dla kolarstwa, biegania, wędrówek i nie tylko. Zobacz dokładnie te dane, których potrzebujesz do każdej aktywności.
-• <b>Inteligencja aktywności</b>: Przestań ręcznie organizować swoje treningi. Często używane trasy są automatycznie rozpoznawane i grupowane, dzięki czemu Twój dziennik treningowy pozostaje uporządkowany bez żadnego wysiłku.
+<b>FIZJOLOGIA, HRV I PROGI DFA ALPHA 1 NA ŻYWO</b>
+Zaawansowana analityka bezpośrednio na smartfonie:
+• <b>HRV i próg DFA-a1 w czasie rzeczywistym</b>: Interwały RR uderzenie po uderzeniu, live DFA-a1 i rMSSD w 3 strefach, test stopniowany DFA-a1 z prowadzeniem, Morning HRV Readiness i synchronizacja Health Connect.
+• <b>Pakiet Coggana</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) oraz Variability Index (VI).
+• <b>Bateria Skiba W' i wykres PMC</b>: Rezerwa beztlenowa na żywo (2-punktowy model CP/W'), długofalowy wykres PMC (CTL, ATL, TSB, ACWR), współczynnik wydajności (EF) i rozprzężenie tlenowe (Pw:Hr %).
 
-<b>INTELIGENTNE ZARZĄDZANIE CZUJNIKAMI</b>
-Podłącz jednocześnie wiele czujników Bluetooth® LE oraz ANT+® — w tym tętno, kadencję, prędkość, moc, temperaturę i inne.
-W przeciwieństwie do standardowych aplikacji, aTrainingTracker nie tylko łączy się z czujnikami — inteligentnie wybiera najlepsze źródło danych, abyś Ty nie musiał tego robić:
-• <b>Priorytet sprzętowy</b>: Dedykowane czujniki prędkości są automatycznie preferowane nad GPS w celu uzyskania maksymalnej precyzji.
-• <b>Nigdy nie trać danych o prędkości</b>: Jeśli czujnik koła rozłączy się, GPS płynnie przejmuje kontrolę, zapewniając brak luk w danych.
-• <b>Zawsze najlepszy czujnik</b>: Aplikacja automatycznie korzysta z najdokładniejszego dostępnego źródła danych.
+<b>NAWIGACJA, ULUBIONE TRASY I PERIODS 2.0</b>
+• <b>Klastry tras (Lieblingsstrecken)</b>: Automatyczne rozpoznawanie i nazywanie stałych pętli z porównaniem rekordów.
+• <b>Strava Live Segments i podjazdy</b>: Podgląd postępu względem PR i KOM z profilem wysokości, nawigacja po śladach GPX/Strava i elektroniczny dzwonek rowerowy.
+• <b>Periods 2.0 i interfejs Compose</b>: Roczne siatki aktywności dla każdej dyscypliny w Material 3 (Jetpack Compose) z trybem czerni AMOLED.
 
-<b>ULUBIONE TRASY</b>
-Trenujesz regularnie na tych samych trasach? aTrainingTracker zajmuje się organizacją. Często używane trasy są automatycznie rozpoznawane i grupowane, dając Ci pełną historię każdego przejazdu na danej trasie.
-• <b>Rekordy życiowe</b>: Automatycznie porównuj wszystkie swoje wysiłki na konkretnych trasach.
-• <b>Wizualna ewolucja</b>: Przeglądaj historię treningów dzięki szczegółowym mapom ciepła (heatmaps).
-• <b>Statystyki tras</b>: Uzyskaj kompleksowe dane dla swoich regularnych pętli treningowych bez ręcznego tagowania.
+<b>SUWERENNOŚĆ DANYCH, FREE CORE I SUPPORTER</b>
+Twoje dane należą do Ciebie. Wszystkie treningi zapisywane są lokalnie w bazie SQLite na urządzeniu.
+• <b>Natywna obsługa .FIT i triada w chmurze</b>: Eksport i import offline w .FIT, TCX, GPX i CSV oraz automatyczna kopia na Google Drive, Dropbox i Strava według Twojego wyboru.
+• <b>Przejrzysty model Free Core i Supporter</b>: Rejestrowanie treningów, mapy, wszystkie wewnętrzne czujniki smartfona (GPS, Google Fused, ATT-Fused, barometr/wysokość), 1 czujnik zewnętrzny BLE/ANT+ (np. pas tętna) i eksport offline GPX/TCX/FIT są w 100% darmowe i bez reklam. Każdy próg wsparcia Supporter (płać, ile chcesz) odblokowuje nielimitowaną liczbę czujników zewnętrznych i bezpośrednio finansuje dalszy rozwój.
 
-<b>SEGMENTY NA ŻYWO I NAWIGACJA</b>
-Wznieś swoje wyniki na wyższy poziom dzięki informacjom i wskazówkom w czasie rzeczywistym.
-• <b>Segmenty na żywo Strava</b>: Śledź swoje postępy w stosunku do rekordu życiowego w czasie rzeczywistym podczas biegu lub jazdy.
-• <b>Nawigacja po trasie</b>: Importuj pliki GPX lub trasy Strava i podążaj za nimi na interaktywnej mapie na żywo.
-• <b>Zony treningowe</b>: Trenuj z odpowiednią intensywnością dzięki konfigurowalnym strefom tętna i mocy.
-
-<b>SZCZEGÓŁOWA ANALIZA</b>
-Po zakończeniu sesji znajdziesz pełne lokalne statystyki gotowe do przejrzenia:
-• <b>Narzędzia analityczne</b>: Interaktywne wykresy, mapy ciepła, porównania tras i statystyki sprzętu.
-• <b>Dane środowiskowe</b>: Przewyższenie, nachylenie i temperatura.
-• <b>Metryki wydajności</b>: Dystans, prędkość, moc, tętno, kadencja.
-
-<b>TWOJE DANE, TWÓJ WYBÓR</b>
-Ty decydujesz, gdzie trafiają Twoje dane. aTrainingTracker stawia prywatność na pierwszym miejscu, oferując jednocześnie wygodę chmury.
-• <b>Prywatność domyślnie</b>: Brak konieczności zakładania konta. Brak obowiązkowej chmury. Twoje treningi pozostają na Twoim urządzeniu, chyba że zdecydujesz inaczej.
-• <b>Import treningów</b>: łatwo migruj historię treningów z poprzednich urządzeń, importując pliki TCX.
-• <b>Opcjonalna synchronizacja z chmurą</b>: Automatycznie przesyłaj nowe aktywności do Stravy lub Dropboxa w celu dalszej analizy.
-• <b>Popularne formaty</b>: Eksportuj swoje treningi jako GPX, TCX, CSV i inne standardowe formaty.
-
-<b>ZBUDOWANY DLA POWAŻNYCH SPORTOWCÓW</b>
-Rozwijany nieprzerwanie od ponad 15 lat z jednym celem: uczynienia rejestracji aktywności tak niezawodną i automatyczną, jak to tylko możliwe. Bez szumu społecznościowego, bez rozpraszaczy — po prostu doskonałe śledzenie.
-
-Ty skupiasz się na treningu. aTrainingTracker zajmuje się rejestracją.
+Rozwijany nieprzerwanie od ponad 15 lat przez i dla sportowców wytrzymałościowych.

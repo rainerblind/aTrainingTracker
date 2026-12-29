@@ -42,6 +42,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.unmockkStatic
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -53,6 +54,7 @@ import org.junit.Test
  * are symmetrically extracted into [WorkoutDataMapper.RawCursorSnapshot] and forwarded
  * into [WorkoutData] via [WorkoutDataMapper.fromSnapshot] and [WorkoutDataMapper.fromCursor] batch.
  */
+// Linked test specs: TST-DAT-016, TST-UI-365, TST-LOG-001, TST-LOG-002
 class WorkoutDataMappingSymmetryTest {
 
     private val context = mockk<Context>(relaxed = true)
@@ -111,7 +113,14 @@ class WorkoutDataMappingSymmetryTest {
         unmockkStatic(Log::class)
     }
 
-    private fun createMockCursor(sourceString: String? = "TCX", raceInt: Int = 1): Cursor {
+    @Suppress("LongMethod")
+    private fun createMockCursor(
+        sourceString: String? = "TCX",
+        raceInt: Int = 1,
+        epicInt: Int = 0,
+        excludeFromPrsInt: Int = 0,
+        powerOutlierStateInt: Int = 0
+    ): Cursor {
         val cursor = mockk<Cursor>(relaxed = true)
 
         val columns = mapOf(
@@ -143,7 +152,10 @@ class WorkoutDataMappingSymmetryTest {
             WorkoutSummaries.GOAL to 25,
             WorkoutSummaries.METHOD to 26,
             WorkoutSummaries.RACE to 27,
-            WorkoutSummaries.SOURCE to 28
+            WorkoutSummaries.SOURCE to 28,
+            WorkoutSummaries.EPIC to 29,
+            WorkoutSummaries.EXCLUDE_FROM_PRS to 30,
+            WorkoutSummaries.POWER_OUTLIER_STATE to 31
         )
 
         columns.forEach { (colName, index) ->
@@ -173,6 +185,12 @@ class WorkoutDataMappingSymmetryTest {
         every { cursor.getInt(19) } returns 1
         every { cursor.getInt(27) } returns raceInt
         every { cursor.getString(28) } returns sourceString
+        every { cursor.isNull(29) } returns false
+        every { cursor.getInt(29) } returns epicInt
+        every { cursor.isNull(30) } returns false
+        every { cursor.getInt(30) } returns excludeFromPrsInt
+        every { cursor.isNull(31) } returns false
+        every { cursor.getInt(31) } returns powerOutlierStateInt
 
         return cursor
     }
@@ -182,6 +200,15 @@ class WorkoutDataMappingSymmetryTest {
         val snapshotFields = WorkoutDataMapper.RawCursorSnapshot::class.java.declaredFields.map { it.name }
         assertTrue("RawCursorSnapshot must declare 'source' field (Rule 20)", snapshotFields.contains("source"))
         assertTrue("RawCursorSnapshot must declare 'race' field", snapshotFields.contains("race"))
+        assertTrue("RawCursorSnapshot must declare 'epic' field (REQ-DAT-050.2)", snapshotFields.contains("epic"))
+        assertTrue(
+            "RawCursorSnapshot must declare 'excludeFromPrs' field (REQ-DAT-053.2)",
+            snapshotFields.contains("excludeFromPrs")
+        )
+        assertTrue(
+            "RawCursorSnapshot must declare 'powerOutlierState' field (REQ-DAT-053.7)",
+            snapshotFields.contains("powerOutlierState")
+        )
         assertTrue("RawCursorSnapshot must declare 'workoutId' field", snapshotFields.contains("workoutId"))
     }
 
@@ -227,49 +254,123 @@ class WorkoutDataMappingSymmetryTest {
         // Verify Race and other primitive flags symmetry
         assertEquals("Race flag single vs batch", singleData.race, batchData.race)
         assertEquals("Race flag single vs snapshot", singleData.race, snapshotData.race)
+        assertEquals("Epic flag single vs batch", singleData.epic, batchData.epic)
+        assertEquals("Epic flag single vs snapshot", singleData.epic, snapshotData.epic)
         assertEquals("Commute flag single vs batch", singleData.commute, batchData.commute)
         assertEquals("Trainer flag single vs batch", singleData.trainer, batchData.trainer)
         assertEquals("Finished flag single vs batch", singleData.finished, batchData.finished)
     }
 
     @Test
+    fun testRule20_epicFlagSymmetryAndNullMissingFallback_tstDat050_2() {
+        val batchMetadata = WorkoutDataMapper.BatchMetadata(
+            extrema = emptyMap(),
+            stravaData = emptyMap(),
+            clusterNames = mapOf(42L to "Test Cluster"),
+            laps = emptyMap()
+        )
+
+        // Case 1: epic = 1 with race = 1 -> true across all 3 mapping paths
+        val epicTrueCursor = createMockCursor(sourceString = "FIT", raceInt = 1, epicInt = 1)
+        val singleTrue = mapper.fromCursor(epicTrueCursor)
+        val batchTrue = mapper.fromCursor(epicTrueCursor, batchMetadata)
+        val snapTrue = mapper.readCursorSnapshot(epicTrueCursor)
+        val fromSnapTrue = mapper.fromSnapshot(snapTrue, batchMetadata)
+
+        assertTrue(singleTrue.epic)
+        assertTrue(batchTrue.epic)
+        assertTrue(snapTrue.epic)
+        assertTrue(fromSnapTrue.epic)
+        assertTrue(singleTrue.race)
+
+        // Case 2: epic column missing (-1) or NULL -> safely defaults to false
+        val missingColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, epicInt = 1)
+        every { missingColCursor.getColumnIndex(WorkoutSummaries.EPIC) } returns -1
+        assertFalse(mapper.fromCursor(missingColCursor).epic)
+        assertFalse(mapper.fromCursor(missingColCursor, batchMetadata).epic)
+
+        val nullColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, epicInt = 1)
+        every { nullColCursor.isNull(29) } returns true
+        assertFalse(mapper.fromCursor(nullColCursor).epic)
+        assertFalse(mapper.fromCursor(nullColCursor, batchMetadata).epic)
+    }
+
+    @Test
+    fun testRule20_excludeFromPrsFlagSymmetryAndNullMissingFallback_TST_DAT_053_2() {
+        val batchMetadata = WorkoutDataMapper.BatchMetadata(
+            extrema = emptyMap(),
+            stravaData = emptyMap(),
+            clusterNames = mapOf(42L to "Test Cluster"),
+            laps = emptyMap()
+        )
+
+        val excludedCursor = createMockCursor(sourceString = "FIT", raceInt = 0, epicInt = 0, excludeFromPrsInt = 1)
+        val singleExcluded = mapper.fromCursor(excludedCursor)
+        val batchExcluded = mapper.fromCursor(excludedCursor, batchMetadata)
+        val snapExcluded = mapper.readCursorSnapshot(excludedCursor)
+        val fromSnapExcluded = mapper.fromSnapshot(snapExcluded, batchMetadata)
+
+        assertTrue(singleExcluded.excludeFromPrs)
+        assertTrue(batchExcluded.excludeFromPrs)
+        assertTrue(snapExcluded.excludeFromPrs)
+        assertTrue(fromSnapExcluded.excludeFromPrs)
+
+        val missingColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, excludeFromPrsInt = 1)
+        every { missingColCursor.getColumnIndex(WorkoutSummaries.EXCLUDE_FROM_PRS) } returns -1
+        assertFalse(mapper.fromCursor(missingColCursor).excludeFromPrs)
+        assertFalse(mapper.fromCursor(missingColCursor, batchMetadata).excludeFromPrs)
+
+        val nullColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, excludeFromPrsInt = 1)
+        every { nullColCursor.isNull(30) } returns true
+        assertFalse(mapper.fromCursor(nullColCursor).excludeFromPrs)
+        assertFalse(mapper.fromCursor(nullColCursor, batchMetadata).excludeFromPrs)
+
+        val outlierCursor = createMockCursor(
+            sourceString = "TRACKED",
+            raceInt = 0,
+            excludeFromPrsInt = 1,
+            powerOutlierStateInt = com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.AUTO_EXCLUDED_HARD.dbCode
+        )
+        assertEquals(
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.AUTO_EXCLUDED_HARD,
+            mapper.fromCursor(outlierCursor).powerOutlierState
+        )
+        assertEquals(
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.AUTO_EXCLUDED_HARD,
+            mapper.fromCursor(outlierCursor, batchMetadata).powerOutlierState
+        )
+        val missingOutlierColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, powerOutlierStateInt = 1)
+        every { missingOutlierColCursor.getColumnIndex(WorkoutSummaries.POWER_OUTLIER_STATE) } returns -1
+        assertEquals(
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.NONE,
+            mapper.fromCursor(missingOutlierColCursor).powerOutlierState
+        )
+    }
+
+    @Test
     fun testRule20_wPrimeBalSummary_symmetryAcrossSingleBatchAndSnapshot() {
         val cursor = createMockCursor(sourceString = "FIT", raceInt = 0)
-        every {
-            mockSummariesDb.getExtremaValue(
+        val extremaList = listOf(
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
                 5023L,
                 com.atrainingtracker.banalservice.sensor.SensorType.W_PRIME_BAL,
-                com.atrainingtracker.trainingtracker.database.ExtremaType.MIN
-            )
-        } returns 1.5
-        every {
-            mockSummariesDb.getExtremaValue(
+                com.atrainingtracker.trainingtracker.database.ExtremaType.MIN,
+                1.5,
+                null
+            ),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
                 5023L,
                 com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                com.atrainingtracker.trainingtracker.database.ExtremaType.AVG
+                com.atrainingtracker.trainingtracker.database.ExtremaType.AVG,
+                200.0,
+                null
             )
-        } returns 200.0
+        )
+        every { mockSummariesDb.getExtremaForWorkouts(listOf(5023L)) } returns extremaList
 
         val singleData = mapper.fromCursor(cursor)
         val batchMetadata = WorkoutDataMapper.BatchMetadata(
-            extrema = mapOf(
-                5023L to listOf(
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(
-                        5023L,
-                        com.atrainingtracker.banalservice.sensor.SensorType.W_PRIME_BAL,
-                        com.atrainingtracker.trainingtracker.database.ExtremaType.MIN,
-                        1.5,
-                        null
-                    ),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(
-                        5023L,
-                        com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                        com.atrainingtracker.trainingtracker.database.ExtremaType.AVG,
-                        200.0,
-                        null
-                    )
-                )
-            ),
+            extrema = mapOf(5023L to extremaList),
             stravaData = emptyMap(),
             clusterNames = mapOf(42L to "Test Cluster"),
             laps = emptyMap()
@@ -294,41 +395,20 @@ class WorkoutDataMappingSymmetryTest {
         // [TST-TRK-031.6] / REQ-TRK-038.5 (Rule 20 & Rule 52)
         // Given legacy SQLite extrema for W_PRIME_BAL, but zero power data
         val cursor = createMockCursor(sourceString = "FIT", raceInt = 0)
-        every {
-            mockSummariesDb.getExtremaValue(
+        val extremaList = listOf(
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
                 5023L,
                 com.atrainingtracker.banalservice.sensor.SensorType.W_PRIME_BAL,
-                com.atrainingtracker.trainingtracker.database.ExtremaType.MIN
+                com.atrainingtracker.trainingtracker.database.ExtremaType.MIN,
+                20.0,
+                null
             )
-        } returns 20.0
-        every {
-            mockSummariesDb.getExtremaValue(
-                5023L,
-                com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                com.atrainingtracker.trainingtracker.database.ExtremaType.AVG
-            )
-        } returns null
-        every {
-            mockSummariesDb.getExtremaValue(
-                5023L,
-                com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                com.atrainingtracker.trainingtracker.database.ExtremaType.MAX
-            )
-        } returns null
+        )
+        every { mockSummariesDb.getExtremaForWorkouts(listOf(5023L)) } returns extremaList
 
         val singleData = mapper.fromCursor(cursor)
         val batchMetadata = WorkoutDataMapper.BatchMetadata(
-            extrema = mapOf(
-                5023L to listOf(
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(
-                        5023L,
-                        com.atrainingtracker.banalservice.sensor.SensorType.W_PRIME_BAL,
-                        com.atrainingtracker.trainingtracker.database.ExtremaType.MIN,
-                        20.0,
-                        null
-                    )
-                )
-            ),
+            extrema = mapOf(5023L to extremaList),
             stravaData = emptyMap(),
             clusterNames = mapOf(42L to "Test Cluster"),
             laps = emptyMap()
@@ -355,41 +435,27 @@ class WorkoutDataMappingSymmetryTest {
     @Test
     fun `fromCursor and fromSnapshot map Efficiency Factor and Aerobic Decoupling symmetrically (REQ-UI-400_3)`() {
         val cursor = createMockCursor(sourceString = "FIT", raceInt = 0)
-        every {
-            mockSummariesDb.getExtremaValue(
+        val extremaList = listOf(
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
                 5023L,
                 com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                com.atrainingtracker.trainingtracker.database.ExtremaType.EFFICIENCY_FACTOR
-            )
-        } returns 1.65
-        every {
-            mockSummariesDb.getExtremaValue(
+                com.atrainingtracker.trainingtracker.database.ExtremaType.EFFICIENCY_FACTOR,
+                1.65,
+                null
+            ),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
                 5023L,
                 com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                com.atrainingtracker.trainingtracker.database.ExtremaType.AEROBIC_DECOUPLING
+                com.atrainingtracker.trainingtracker.database.ExtremaType.AEROBIC_DECOUPLING,
+                3.8,
+                null
             )
-        } returns 3.8
+        )
+        every { mockSummariesDb.getExtremaForWorkouts(listOf(5023L)) } returns extremaList
 
         val singleData = mapper.fromCursor(cursor)
         val batchMetadata = WorkoutDataMapper.BatchMetadata(
-            extrema = mapOf(
-                5023L to listOf(
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(
-                        5023L,
-                        com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                        com.atrainingtracker.trainingtracker.database.ExtremaType.EFFICIENCY_FACTOR,
-                        1.65,
-                        null
-                    ),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(
-                        5023L,
-                        com.atrainingtracker.banalservice.sensor.SensorType.POWER,
-                        com.atrainingtracker.trainingtracker.database.ExtremaType.AEROBIC_DECOUPLING,
-                        3.8,
-                        null
-                    )
-                )
-            ),
+            extrema = mapOf(5023L to extremaList),
             stravaData = emptyMap(),
             clusterNames = mapOf(42L to "Test Cluster"),
             laps = emptyMap()
@@ -428,38 +494,25 @@ class WorkoutDataMappingSymmetryTest {
         val extMax = com.atrainingtracker.trainingtracker.database.ExtremaType.MAX
         val extEnd = com.atrainingtracker.trainingtracker.database.ExtremaType.END
 
-        every { mockSummariesDb.getExtremaValue(5023L, sensorPower, extAvg) } returns 200.0
-        every { mockSummariesDb.getExtremaValue(5023L, sensorPower, extMax) } returns 600.0
-        // Suppose AVG had an intermediate cumulative mean, while END has the authoritative session end value
-        every { mockSummariesDb.getExtremaValue(5023L, sensorNp, extAvg) } returns 190.0
-        every { mockSummariesDb.getExtremaValue(5023L, sensorNp, extEnd) } returns 210.0
-        every { mockSummariesDb.getExtremaValue(5023L, sensorIf, extAvg) } returns 0.76
-        every { mockSummariesDb.getExtremaValue(5023L, sensorIf, extEnd) } returns 0.84
-        every { mockSummariesDb.getExtremaValue(5023L, sensorTss, extAvg) } returns 40.0
-        every { mockSummariesDb.getExtremaValue(5023L, sensorTss, extEnd) } returns 75.0
-        every { mockSummariesDb.getExtremaValue(5023L, sensorWork, extAvg) } returns 350.0
-        every { mockSummariesDb.getExtremaValue(5023L, sensorWork, extEnd) } returns 720.0
-        every { mockSummariesDb.getExtremaValue(5023L, sensorPtw, extAvg) } returns 2.80
-        every { mockSummariesDb.getExtremaValue(5023L, sensorPtw, extMax) } returns 8.00
+        val extremaList = listOf(
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPower, extAvg, 200.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPower, extMax, 600.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorNp, extAvg, 190.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorNp, extEnd, 210.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorIf, extAvg, 0.76, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorIf, extEnd, 0.84, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorTss, extAvg, 40.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorTss, extEnd, 75.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorWork, extAvg, 350.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorWork, extEnd, 720.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPtw, extAvg, 2.80, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPtw, extMax, 8.00, null)
+        )
+        every { mockSummariesDb.getExtremaForWorkouts(listOf(5023L)) } returns extremaList
 
         val singleData = mapper.fromCursor(cursor)
         val batchMetadata = WorkoutDataMapper.BatchMetadata(
-            extrema = mapOf(
-                5023L to listOf(
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPower, extAvg, 200.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPower, extMax, 600.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorNp, extAvg, 190.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorNp, extEnd, 210.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorIf, extAvg, 0.76, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorIf, extEnd, 0.84, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorTss, extAvg, 40.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorTss, extEnd, 75.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorWork, extAvg, 350.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorWork, extEnd, 720.0, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPtw, extAvg, 2.80, null),
-                    WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, sensorPtw, extMax, 8.00, null)
-                )
-            ),
+            extrema = mapOf(5023L to extremaList),
             stravaData = emptyMap(),
             clusterNames = mapOf(42L to "Test Cluster"),
             laps = emptyMap()
@@ -563,5 +616,117 @@ class WorkoutDataMappingSymmetryTest {
         io.mockk.verify(exactly = 0) {
             mockSummariesDb.updateExtremaValue(any(), any(), any(), any(), any())
         }
+    }
+
+    /**
+     * TST-LOG-001 & TST-LOG-002 (REQ-UI-011): Running workouts derive both Speed and Pace
+     * extrema rows from the single SPEED_mps source, and Pace maintains strict mathematical
+     * ordering (Min column = fastest / numerically smallest time per km; Max column = slowest).
+     */
+    @Test
+    fun testRunningPaceExtrema_derivesBothSpeedAndPaceWithNumericalOrdering_TST_LOG_001_TST_LOG_002() {
+        val speedUnitsId = com.atrainingtracker.trainingtracker.MyHelper.getUnitsId(SensorType.SPEED_mps)
+        val paceUnitsId = com.atrainingtracker.trainingtracker.MyHelper.getUnitsId(SensorType.PACE_spm)
+        every { context.getString(SensorType.SPEED_mps.shortNameId) } returns "Speed"
+        every { context.getString(SensorType.PACE_spm.shortNameId) } returns "Pace"
+        every { context.getString(speedUnitsId) } returns "km/h"
+        every { context.getString(paceUnitsId) } returns "min/km"
+
+        val cursor = createMockCursor(sourceString = "TRACKER", raceInt = 0)
+        val snapshot = mapper.readCursorSnapshot(cursor)
+
+        val slowestSpeedPos = LatLng(48.10, 11.50)
+        val fastestSpeedPos = LatLng(48.20, 11.60)
+        val speedExtrema = listOf(
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
+                snapshot.workoutId, SensorType.SPEED_mps, ExtremaType.MIN, 2.5, slowestSpeedPos
+            ),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
+                snapshot.workoutId, SensorType.SPEED_mps, ExtremaType.AVG, 10.0 / 3.0, null
+            ),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(
+                snapshot.workoutId, SensorType.SPEED_mps, ExtremaType.MAX, 5.0, fastestSpeedPos
+            )
+        )
+
+        val batchMetadata = WorkoutDataMapper.BatchMetadata(
+            extrema = mapOf(snapshot.workoutId to speedExtrema),
+            stravaData = emptyMap(),
+            clusterNames = emptyMap(),
+            laps = emptyMap(),
+            sportTypes = mapOf(
+                snapshot.sportId to WorkoutDataMapper.SportTypeInfo(
+                    bSportType = BSportType.RUN,
+                    sportName = "Running",
+                    stravaSportName = "Run"
+                )
+            )
+        )
+
+        val mapped = mapper.fromSnapshot(snapshot, batchMetadata, reconcile = false)
+        val speedRow = mapped.extremaRows.firstOrNull { it.sensorLabel == "Speed" }
+        val paceRow = mapped.extremaRows.firstOrNull { it.sensorLabel == "Pace" }
+
+        assertNotNull("Running activity must emit Speed extrema row (TST-LOG-002)", speedRow)
+        assertNotNull("Running activity must emit derived Pace extrema row from SPEED_mps (TST-LOG-002)", paceRow)
+
+        // Pace values at 5.0 m/s (3:20/km), 3.333 m/s (5:00/km), 2.5 m/s (6:40/km)
+        val expectedFastestPace = SensorType.PACE_spm.myFormatter.format(1.0 / 5.0)
+        val expectedAvgPace = SensorType.PACE_spm.myFormatter.format(1.0 / (10.0 / 3.0))
+        val expectedSlowestPace = SensorType.PACE_spm.myFormatter.format(1.0 / 2.5)
+
+        assertEquals("Numerical minimum Pace (fastest) must populate minValue (TST-LOG-001)", expectedFastestPace, paceRow!!.minValue)
+        assertEquals(expectedAvgPace, paceRow.avgValue)
+        assertEquals("Numerical maximum Pace (slowest) must populate maxValue (TST-LOG-001)", expectedSlowestPace, paceRow.maxValue)
+        assertEquals(fastestSpeedPos, paceRow.minLatLng)
+        assertEquals(slowestSpeedPos, paceRow.maxLatLng)
+
+        fun paceSeconds(formatted: String): Int {
+            val parts = formatted.split(":")
+            return parts[0].toInt() * 60 + parts[1].toInt()
+        }
+        assertTrue(
+            "Pace min <= avg <= max numerically",
+            paceSeconds(paceRow.minValue!!) <= paceSeconds(paceRow.avgValue!!) &&
+                paceSeconds(paceRow.avgValue!!) <= paceSeconds(paceRow.maxValue!!)
+        )
+    }
+
+    @Test
+    fun testFromCursor_delegatesToFromSnapshotWithReconcileAndFullBatchMetadata_TST_DAT_041_5() {
+        val cursor = createMockCursor(sourceString = "FIT", raceInt = 1)
+        val startPos = LatLng(48.10, 11.50)
+        val endPos = LatLng(48.20, 11.60)
+        val extremaList = listOf(
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, SensorType.LATITUDE, ExtremaType.START, 0.0, startPos),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, SensorType.LATITUDE, ExtremaType.END, 0.0, endPos),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, SensorType.ALTITUDE, ExtremaType.MIN, 500.0, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(5023L, SensorType.ALTITUDE, ExtremaType.MAX, 650.0, null)
+        )
+        every { mockSummariesDb.getExtremaForWorkouts(listOf(5023L)) } returns extremaList
+        every { mockStravaUploadDb.getStravaActivityData("2026-09-09-10-02-00") } returns "{\"id\":99}"
+        val lap = LapData(1L, 5023L, 1L, null, 600, 2000.0, 3.33)
+        every { LapsDatabaseManager.getInstance(any()).getLaps(5023L) } returns listOf(lap)
+
+        val single = mapper.fromCursor(cursor)
+        val snapshot = mapper.readCursorSnapshot(cursor)
+        val explicitBatch = WorkoutDataMapper.BatchMetadata(
+            extrema = mapOf(5023L to extremaList),
+            stravaData = mapOf("2026-09-09-10-02-00" to "{\"id\":99}"),
+            clusterNames = mapOf(42L to "Test Cluster"),
+            laps = mapOf(5023L to listOf(lap))
+        )
+        val viaSnapshot = mapper.fromSnapshot(snapshot, explicitBatch, reconcile = true)
+
+        assertEquals(viaSnapshot.id, single.id)
+        assertEquals(viaSnapshot.stravaActivityData, single.stravaActivityData)
+        assertEquals(viaSnapshot.clusterName, single.clusterName)
+        assertEquals(viaSnapshot.laps, single.laps)
+        assertEquals(viaSnapshot.minAltitude, single.minAltitude)
+        assertEquals(viaSnapshot.maxAltitude, single.maxAltitude)
+        assertEquals(viaSnapshot.startLatLng, single.startLatLng)
+        assertEquals(viaSnapshot.endLatLng, single.endLatLng)
+        assertEquals(viaSnapshot.sportName, single.sportName)
+        assertEquals(viaSnapshot.equipmentName, single.equipmentName)
     }
 }

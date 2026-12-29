@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACWR Trend Chart, 28d Toggle & Training Load / ACWR Info Dialog (ATT-10870 / REQ-UI-2814) -->
+    <string name="athlete_profile_acwr_trend_title">Rácio de carga (7d/28d)</string>
+    <string name="athlete_profile_acwr_28d_toggle">28d</string>
+    <string name="athlete_profile_acwr_28d_toggle_cd">Mostrar ou ocultar a curva crónica de 28 dias no gráfico principal</string>
+    <string name="pmc_info_dialog_title">Guia de carga e ACWR</string>
+    <string name="pmc_info_core_title">Condição, fadiga e forma</string>
+    <string name="pmc_info_fitness_desc">Condição (42d): Média móvel exponencial de 42 dias da sua carga diária de treino.</string>
+    <string name="pmc_info_fatigue_desc">Fadiga (7d): Média ponderada de 7 dias que reflete o esforço agudo recente.</string>
+    <string name="pmc_info_form_desc">Forma (Equilíbrio): Condição menos fadiga. Valores positivos indicam frescura; valores negativos indicam sobrecarga produtiva ou fadiga.</string>
+    <string name="pmc_info_acwr_title">Rácio de carga (ACWR = 7d / 28d)</string>
+    <string name="pmc_info_acwr_desc">Compara a carga aguda de 7 dias com a base crónica de 28 dias. Ative o botão 28d para sobrepor a curva tracejada de 28 dias no gráfico acima.</string>
+    <string name="pmc_info_acwr_zone_under_desc">&lt; 0,80 · Redução — carga recente baixa ou fase de recuperação.</string>
+    <string name="pmc_info_acwr_zone_sweet_desc">0,80 – 1,30 · Zona ideal — progressão produtiva e sustentável.</string>
+    <string name="pmc_info_acwr_zone_caution_desc">1,30 – 1,50 · Carga alta — esforço elevado; monitorize a recuperação.</string>
+    <string name="pmc_info_acwr_zone_danger_desc">&gt; 1,50 · Zona de risco — pico rápido de carga com maior risco de sobrecarga.</string>
+    <string name="pmc_info_building_base_title">Construção de base (28d &lt; 20)</string>
+    <string name="pmc_info_building_base_desc">Enquanto a base crónica de 28 dias estiver abaixo de 20, os alertas ACWR ficam em pausa (\u2014) e a tendência aparece a tracejado discreto para evitar falsos alarmes.</string>
+    <string name="pmc_info_ramp_title">Progressão 7d</string>
+    <string name="pmc_info_ramp_desc">Variação semanal da Condição (42d) nos últimos 7 dias. Aumentos acima de +8,0/sem. assinalam uma progressão agressiva.</string>
+</resources>

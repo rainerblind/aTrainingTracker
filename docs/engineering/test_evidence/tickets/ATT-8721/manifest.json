@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "34b64e4b7bf831745f111d3cf709185c92c99cf8",
+  "files": {
+    "evidence_summary.json": "d820dfecb48a77d68cf217286d60994ac247104af59b9b8ee4f456bc4668be78",
+    "legacy_junit_summary.json": "4dbb286825803d5f718d913f7d1475638b6c42140499eae7df110b0fc1e7b93b",
+    "screenshots/ATT-8721_emulator_map_tab.png": "6a89957c071176a7f9afc2ff45a3391226004a544629a6cade786de126887d3c",
+    "screenshots/ATT-8721_emulator_smoke.png": "b3bdbd429fb22fcfc71d1f91ef4d6e5081f767c7bd12007a99ded12c3a5240a0",
+    "screenshots/ATT-8721_emulator_workouts.png": "0bd9b24772bd593e957e985824573afe0bf4944efab93b41501018a856829171"
+  },
+  "run_started_utc": "2026-11-23T22:49:26.248029+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8721"
+}

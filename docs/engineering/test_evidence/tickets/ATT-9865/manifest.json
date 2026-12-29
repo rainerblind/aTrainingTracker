@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d23ab949f2bcda9f4fd0e95066de2098364df61d",
+  "files": {
+    "evidence_summary.json": "c0fac87489d6f5a4daf8fc5a21e17339ad0c979b65c935acdca4b23758fc2a82",
+    "junit_summary.json": "89648e1e5727b2c2c41e3bc123f3d33f0653875b9b039951726c50068c016066",
+    "screenshots/att9865_map_biker_light_de.png": "ffce02f75d49dcdcb7a33eebf766635d3cb627b3d124fcab871955061ddcca35",
+    "screenshots/att9865_map_hiking_amoled_dark_de.png": "ceeeb2e90a7a430edadda9b99cbf41530e2afaa92e7d8badb76da8aa1f5f5b59",
+    "screenshots/att9865_map_hiking_light_en.png": "90c83eb3a3b7c1125226fb5246867129c04af9753bd976c822b25fd74cf89910",
+    "screenshots/att9865_offline_maps_dropdown_dark_de.png": "e7c6eb1e83c5cdf03b2d1e8a19848eb78d17c5ca24885a2473e28a431ccabcdb",
+    "screenshots/att9865_offline_maps_dropdown_light_en.png": "c5000fc4bd565c72a11b6f17070c315af19de92a9d7b7204ad5d95a3322ccc80"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T13:39:30.837989+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9865"
+}

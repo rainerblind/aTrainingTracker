@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7ca6c790f49e14387f2e0741ecef97d6c5286d1f",
+  "files": {
+    "evidence_summary.json": "23464b5374d00f7113a8412c6fe33950963d66965e3ebc14dfbdcc90d34a66d5",
+    "legacy_junit_summary.json": "1e5e9c28b53757179b4edf1cd0968510b6c9605cd2d04e8d375b283b005676b6",
+    "screenshots/ATT-9860_devices_list.png": "56b6779b3e84543d1446e44050062755ad486eb2e7cc3afabc213a0a48bb144d",
+    "screenshots/ATT-9860_edit_att_fused.png": "90088b48c0a469b69d710dadc927cdc799b0ceb98b68c04af65f17a53b666def"
+  },
+  "run_started_utc": "2026-11-30T00:45:26.630777+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9860"
+}

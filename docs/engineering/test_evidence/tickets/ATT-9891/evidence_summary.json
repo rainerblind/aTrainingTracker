@@ -1,0 +1,151 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 60,
+    "batches_executed": 5,
+    "batches_total": 5,
+    "details": "2015 Android unit tests passed (264 JUnit XML, 5 batch(es), 2 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 2015,
+    "reused_xml_count": 2
+  },
+  "checks": [
+    {
+      "details": "Android: 2015 Android unit tests passed (264 JUnit XML, 5 batch(es), 2 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 59 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (41 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18638 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "7f1f984abc6c31ef1a49b9f989813766f49dea9f",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 59 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV16Helper.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/ant_plus/ANTBikeLightDevice.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/ant_plus/ANTBikeRadarDevice.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarH10OfflineController.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarOnlineStreamingBridge.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarPmdStreamCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarRawSidecarRecovery.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarRawTelemetryRecorder.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarVeritySenseOfflineController.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmoother.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/KinematicAltitudeSlopeEkf.kt",
+      "app/src/main/java/com/atrainingtracker/database/BaseDatabaseManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/climbs/ClimbDeduplicator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/climbs/LiveClimbsRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/SportTypeEquipmentLinkManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutPhotoManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/BaseFileWriter.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/FitFileWriter.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/TCXFileWriter.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/geo/GeoMath.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/migration/BackupRestoreViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BatchMetadataLoader.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/RoutesRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStore.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingService.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RaceHistoryEvaluator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodsRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/YearlyContributionGrid.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/HrvThresholdSummaryCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryOverlayComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TrackOnMapAftermathViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/HrvDfaA1SettingsSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZonePreviewComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/EditSensorFieldViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/util/EncodingUtils.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/util/SnapshotChunkedList.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/AltitudeAndSlopeDevice_ATTFusedTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/DeviceManagerIndoorModeTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarDualImuBoundedHeapStressTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/odometry/AttFusedTimestampNormalizerTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/odometry/KinematicAltitudeSlopeEkfTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/WorkoutMmpBenchmarkQueriesTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/exporter/writer/FitFileWriterTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/migration/WorkoutSensorMergeIntegrationTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/DebugHeapWatchdogTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/PostWorkoutFinalizerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/TrackerServiceFinalizationTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/TrackerServiceResilienceTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendMathTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferencesAndStorageTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingPermissionTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingViewModelWPrimeZoneDisplayTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 264,
+    "suites": 264,
+    "tests": 2015,
+    "time_seconds": 2575.454
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-30T09:20:18.852514+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/att9891_emulator_verify.png"
+  ],
+  "ticket_key": "ATT-9891",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

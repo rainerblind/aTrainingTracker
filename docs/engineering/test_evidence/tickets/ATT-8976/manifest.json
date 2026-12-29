@@ -1,0 +1,32 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b7b30cad42be4d6d27ec11fb23082a942af936c0",
+  "files": {
+    "evidence_summary.json": "9967a230d0122bb0b87de8f0a496ca1d0f72aa6edb1c8f7f1be52791b5dd22cb",
+    "junit_summary.json": "b6b9d06158e1659027da1992dfcb6960e22fb97927a268dc2348430b819529a8",
+    "screenshots/01_cockpit_standard.png": "ae9e90b2e642bd56e756ee812e698c654d83d4ba1ae50cfdcf279507632071a4",
+    "screenshots/02_att_fused_config.png": "176cdc6270d7ea505cff60456de6f2407db1c480d18d256cedac6756be3a5a7f",
+    "screenshots/02_dual_protocol.png": "daacf155d485f66693675fe59d88b004ea7e9255e07bd09220ecc8a15d1adfa9",
+    "screenshots/02_radar_light_sheet.png": "f33145d46f852906bb9f4fe824bb3ce3865705662d8f2e0889b978baaa77bbd1",
+    "screenshots/05_gpx_routes.png": "87ddfeb92858f7e232a85e64581074157a25b2e049929fadd49e85de06805cda",
+    "screenshots/05_map_cockpit.png": "c87dcb4a9aea6adf927cb47dabd72590832364922683df0bd6f29948d4f9df7b",
+    "screenshots/06_cluster_expanded.png": "418c6c20060c6ba025a69c0cd1dfc554a6a81f05e65617ba9aa7c82668cf8cac",
+    "screenshots/07_hrv_dfa_a1.png": "89eebde429c480d90398cf8b91cedd8d7f2e4e133be5a3cfe5d6abb968669335",
+    "screenshots/07_power_distribution.png": "5d754c61bffde78f12bd767a5fe59a5e90672981f93c351be00073422f34baec",
+    "screenshots/08_hrv_dfa_aftermath.png": "f7bd04a39cdad9828507f735a04a3294f767e704d9224918b0e9dae3427aee6c",
+    "screenshots/08_workout_detail.png": "2e4b87f5a8fa4ab94dc43dff2778b25073e11994378e22418265356466069a5d"
+  },
+  "generated_by": {
+    "script_sha256": "cdd246bda2f989cd4def138703aeaeef89607bef93b02d50552cf3c625513979",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "d5b239c61a7fbc784e303ad09249e17d15f534b1",
+  "integrated_source_tree_sha": "63abb22f9e3c3bf671de1df2f57e33b36595937b33fe95479d9ef70ba20664d3",
+  "integrated_sprint": "sprint/2026-12-14_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "b7b30cad42be4d6d27ec11fb23082a942af936c0",
+  "run_started_utc": "2026-12-14T09:31:05.519447+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-8976"
+}

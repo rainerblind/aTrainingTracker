@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "c19c08221f53e526ad83ec34cd839714d8cb04e1",
+  "files": {
+    "evidence_summary.json": "e4bb6ad903050f96252a25061fddff956106db63695711235a562bab787a0ed1",
+    "junit_summary.json": "d9074ca01cd81b9138843408d2c4be83046a60185e2b9bee6ca3cc8ff4565cd6",
+    "screenshots/ATT-9931_emulator_devices.png": "4184634d5ed5f9c539ee60e11a458c5d60b9dbd5dbb61a45197246fe225b59c3",
+    "screenshots/ATT-9931_quota_dialogs_de_360dp.png": "ffc4e90704e9f2d2a6a91e3930b76266e40fe5f0d8c843e2e98a795dd01723cf",
+    "screenshots/ATT-9931_quota_dialogs_en_360dp.png": "1ce1e2e9943cd00d6b15725a07327e5f146b60fbe6e6fa9408a6781e75963604",
+    "screenshots/ATT-9931_quota_dialogs_pl_360dp.png": "c6ea2fe85d48a51fe8375ba5cac53927136af2936868792fded541d154427be6"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T19:23:09.106916+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9931"
+}

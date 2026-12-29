@@ -54,9 +54,7 @@
     <string name="devices_lastSeenText">laatst gezien</string>
     <string name="devices_now">nu</string>
 
-    <string name="devices_correct_calibration_factor_title_bike">Wielomtrek corrigeren</string>
     <string name="devices_correct_calibration_factor_title_run">Kalibratiefactor corrigeren</string>
-    <string name="devices_correct_calibration_explanation_bike">Hier kunt u de wielomtrek corrigeren voor deze sensor.</string>
     <string name="devices_correct_calibration_explanation_run">Hier kunt u de kalibratiefactor corrigeren voor deze sensor.</string>
     <string name="devices_measuredDistanceText">gemeten afstand:</string>
     <string name="devices_correctDistanceText">correcte afstand:</string>
@@ -78,7 +76,6 @@
 
     <string name="devices_editDeviceBikeDeviceNameValue">Garmin snelheid</string>
     <string name="devices_editDeviceBikeDeviceTypeValue">Fiets Snelheid</string>
-    <string name="devices_editDeviceBikeEditCalibrationFactorBasedOnDistance">wielomtrek corrigeren</string>
 
     <string name="devices_editDeviceRunDeviceNameValue">Garmin loop</string>
     <string name="devices_editDeviceRunDeviceTypeValue">Loopsnelheid</string>
@@ -90,8 +87,9 @@
     <string name="devices_last_seen_never">nog niet</string>
 
     <string name="devices_location_GPS">Telefoon GPS (Satelliet)</string>
-    <string name="devices_location_Network">Telefoonlocatie (Netwerk/WiFi)</string>
     <string name="devices_location_GoogleFused">Google Locatie (Fused)</string>
+    <string name="devices_location_ATT_fused">Odometrie-fusie</string>
+    <string name="devices_altitude_slope_ATT_fused">Fused (Hoogte en helling)</string>
     <string name="devices_altitude_from_pressure">Hoogte uit luchtdruk</string>
 
     <!-- Specialized Altitude Devices Explanations (ATT-5073, REQ-SEN-026) -->
@@ -103,6 +101,33 @@
     <string name="device_altitude_position_how_it_works">Koppelt uw GPS-positie aan digitale hoogtemodellen (DEM) uit routecaches of van Open-Meteo.</string>
     <string name="device_altitude_position_pros_cons">+ Immuun voor weer en barometrische drift; absolute hoogte zonder kalibratie.\n- Vereist actieve internetverbinding voor niet-gecachte gebieden; afhankelijk van GPS-nauwkeurigheid (kan verspringen op bruggen en kliffen).</string>
 
+    <!-- Unified ATT-Fused 3D Sensor Configuration (ATT-7751, ATT-6279, ATT-9861, REQ-FIL-066) -->
+    <string name="device_att_fused_capabilities_both">Positie, snelheid, hoogte &amp; helling</string>
+    <string name="device_att_fused_capabilities_position_only">Positie &amp; snelheid</string>
+    <string name="device_att_fused_capabilities_altitude_only">Hoogte &amp; helling</string>
+    <string name="device_att_fused_capabilities_none">Fusie uitgeschakeld</string>
+    <string name="device_att_fused_section_position_title">Positie- &amp; snelheidsfusie</string>
+    <string name="device_att_fused_section_altitude_title">Hoogte- &amp; hellingsfusie</string>
+    <string name="device_att_fused_section_disabled_hint">Sectie uitgeschakeld — schakel de schakelaar hierboven in om bronnen te configureren.</string>
+    <string name="device_att_fused_how_it_works">Combineert horizontale 5-toestands EKF-odometrie (GNSS, wielsensor, 3D-gyroscoop) met verticale hoogte- &amp; hellings-Kalmanfusie (barometer, DEM/GPS, stilstandfix, dh = g * ds) in één 3D-sensor.</string>
+    <string name="device_att_fused_pros_cons">+ Ononderbroken registratie in tunnels en dichte bossen; driftvrije hoogte en responsieve helling zonder spookhoogtemeters bij stilstand.\n- Iets hoger batterijverbruik door continu IMU-bemonsteren.</string>
+    <string name="device_att_fused_toggle_gnss">GNSS-posities gebruiken</string>
+    <string name="device_att_fused_toggle_gnss_hint_disabled">Locatietoestemming vereist</string>
+    <string name="device_att_fused_toggle_wheel">Wielsnelheidssensoren gebruiken</string>
+    <string name="device_att_fused_toggle_wheel_hint_disabled">Geen gekoppelde wielsensor beschikbaar</string>
+    <string name="device_att_fused_toggle_gyro">Gyroscoop-IMU gebruiken</string>
+    <string name="device_att_fused_toggle_gyro_hint_disabled">Geen telefoongyroscoop gedetecteerd</string>
+    <string name="device_att_fused_toggle_autocalib">Continue wiel-autokalibratie</string>
+    <string name="device_att_fused_toggle_autocalib_hint_disabled">Vereist wielsensor en GNSS</string>
+    <string name="device_att_fused_alt_toggle_baro">Barometrische hoogte (Barometer)</string>
+    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Geen telefoonbarometer gedetecteerd</string>
+    <string name="device_att_fused_alt_toggle_dem">Topografische hoogte (DEM)</string>
+    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Locatietoestemming vereist voor topografische hoogte</string>
+    <string name="device_att_fused_alt_toggle_gps">GPS-hoogte (Langetermijndriftcorrectie)</string>
+    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Locatietoestemming vereist</string>
+    <string name="device_att_fused_alt_toggle_speed">Snelheidskoppeling (Stilstandfix &amp; dh = g * ds)</string>
+    <string name="device_att_fused_alt_toggle_speed_hint_disabled">Geen snelheids- of bewegingssensor beschikbaar</string>
+
     <string name="devices_live_sensor_data_header">Sensorgegevens</string>
 
     <string name="devices_dialog_delete_device_title">Echt verwijderen?</string>
@@ -111,5 +136,143 @@
     <string name="devices_equipment_none">- geen -</string>
 
     <!-- Indirect Tire Pressure Monitoring (ATT-4880, REQ-TRK-050) -->
-    <string name="devices_reset_tire_pressure_baseline">Bandenspanning-basiswaarde resetten (net opgepompt)</string>
+
+    <!-- Sensor List Sorting (ATT-7663, REQ-UI-528) -->
+    <string name="devices_sort_alphabetical">Alfabetisch</string>
+    <string name="devices_sort_first_seen">Eerst gezien</string>
+    <string name="devices_sort_last_usage">Laatst gebruikt</string>
+    <string name="devices_sort_battery_level">Batterijniveau</string>
+    <!-- Polar H10 Internal Backup Recording (ATT-7762, REQ-SET-104) -->
+    <string name="device_polar_h10_backup_recording_title">Polar H10 reserve-opname</string>
+    <string name="device_polar_h10_backup_recording_desc">Neemt hartslag en RR-intervallen op in het interne sensorgeheugen (bijv. voor zwemmen).</string>
+    <string name="device_polar_h10_backup_recording_requires_android_13">Vereist Android 13 of nieuwer</string>
+
+    <!-- Polar H10 Workout Stop Backfill & Export Gating (ATT-7918, REQ-SET-105) -->
+    <string name="notification_polar_h10_syncing_title">Polar H10-gegevens synchroniseren</string>
+    <string name="notification_polar_h10_syncing_desc">Hartslag- en RR-intervallen synchroniseren vanuit het sensorgeheugen…</string>
+
+    <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
+    <string name="polar_h10_retry_sync_title">Polar H10 offline gegevens beschikbaar</string>
+    <string name="polar_h10_retry_sync_desc">Offline hartslaggegevens konden bij het stoppen niet worden gesynchroniseerd. Houd de Polar H10 wakker en in de buurt (doe de band om of bevochtig en overbrug beide drukknoppen met uw vingers), zorg dat hij niet met andere apparaten is verbonden en tik op Nu synchroniseren.</string>
+    <string name="polar_h10_retry_sync_action">Nu synchroniseren</string>
+    <string name="polar_h10_retry_sync_dismiss">Negeren</string>
+    <string name="polar_h10_retry_syncing">Polar H10 synchroniseren…</string>
+    <string name="polar_h10_retry_sync_failed">Kan geen verbinding maken met Polar H10. Maak de sensor wakker en probeer het opnieuw.</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Verbonden met Polar H10, maar de gegevensoverdracht is verlopen. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_h10_retry_sync_protocol_error">Verbonden met Polar H10, maar de gegevensoverdracht is onderbroken. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_h10_retry_sync_no_recording">Verbonden met Polar H10, maar er is geen bijbehorende offline opname op de sensor gevonden.</string>
+    <string name="polar_h10_retry_sync_unknown_error">Kan offline gegevens van Polar H10 niet synchroniseren. Houd de sensor wakker en dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 is momenteel niet gekoppeld. Koppel de sensor eerst bij Apparaten voordat u synchroniseert.</string>
+
+    <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
+    <string name="device_polar_verity_backup_recording_title">Polar Verity Sense back-upopname</string>
+    <string name="device_polar_verity_backup_recording_desc">Slaat optische hartslag op in het interne geheugen van de sensor (bijv. bij zwemmen of Bluetooth-onderbrekingen).</string>
+
+    <!-- Polar Verity Sense Stop Backfill & Aftermath Retry (ATT-7924, REQ-SET-109) -->
+    <string name="notification_polar_verity_syncing_title">Polar Verity Sense-gegevens synchroniseren</string>
+    <string name="notification_polar_verity_syncing_desc">Optische hartslaggegevens uit sensorgeheugen synchroniseren…</string>
+    <string name="polar_verity_retry_sync_title">Polar Verity Sense offline gegevens beschikbaar</string>
+    <string name="polar_verity_retry_sync_desc">Offline hartslaggegevens konden bij het stoppen niet worden gesynchroniseerd. Houd uw Polar Verity Sense ingeschakeld in de blauwe sensormodus in de buurt en tik op Nu synchroniseren.</string>
+    <string name="polar_verity_retry_syncing">Polar Verity Sense synchroniseren…</string>
+    <string name="polar_verity_retry_sync_failed">Kan geen verbinding maken met Polar Verity Sense. Schakel deze in via de blauwe sensormodus en probeer het opnieuw.</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Verbonden met Polar Verity Sense, maar de gegevensoverdracht is verlopen. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_verity_retry_sync_protocol_error">Verbonden met Polar Verity Sense, maar de gegevensoverdracht is onderbroken. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_verity_retry_sync_no_recording">Verbonden met Polar Verity Sense, maar er is geen bijbehorende offline opname op de sensor gevonden.</string>
+    <string name="polar_verity_retry_sync_unknown_error">Kan offline gegevens van Polar Verity Sense niet synchroniseren. Houd de sensor ingeschakeld in de blauwe sensormodus in de buurt en probeer het opnieuw.</string>
+    <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense is momenteel niet gekoppeld. Koppel de sensor eerst bij Apparaten voordat u synchroniseert.</string>
+
+    <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->
+    <string name="polar_verity_swim_busy_title">Polar Verity Sense in zwemmodus</string>
+    <string name="polar_verity_swim_busy_desc">Druk op de knop op uw Polar Verity Sense om de zwemmodus te verlaten (terug naar blauwe led) en tik op Nu synchroniseren.</string>
+    <string name="polar_verity_swim_syncing">Zwemmodusgegevens synchroniseren…</string>
+
+    <!-- Polar Live IMU Streaming Bridge (ATT-8016, REQ-SET-112) -->
+    <string name="device_polar_live_imu_title">Live IMU-streaming (ACC/GYRO)</string>
+    <string name="device_polar_h10_live_imu_desc">Streamt live hartslag/RR en versnellingsgegevens via één Polar-verbinding voor hardloopcadans zonder actieve footpod.</string>
+    <string name="device_polar_verity_live_imu_desc">Streamt live hartslag en ACC/GYRO-gegevens in de blauwe sensormodus via één Polar-verbinding voor hardloopcadans zonder actieve footpod.</string>
+    <string name="device_polar_live_imu_requires_android_13">Vereist Android 13 of nieuwer.</string>
+    <string name="polar_live_imu_stream_blocked_warning">%1$s: Live-IMU (%2$s) geblokkeerd door een andere app (bijv. Polar Flow) of een vastgelopen sensorstatus. Sluit Polar Flow of start de sensor opnieuw op.</string>
+
+    <!-- Polar Verity Sense Optical PPI Toggle (ATT-10903, REQ-SET-155) -->
+    <string name="device_polar_verity_optical_ppi_title">Optische PPI-streaming (ochtend-HRV)</string>
+    <string name="device_polar_verity_optical_ppi_desc">Streamt optische slag-op-slag-intervallen in rust voor de ochtend-HRV-meting zonder Live-IMU in te schakelen.</string>
+    <string name="device_polar_verity_streaming_notice">Polar SDK-streaming gebruikt de blauwe sensormodus op Android 13+. Sluit Polar Flow als streams geblokkeerd zijn; optische PPI werkt alleen in rust.</string>
+
+    <!-- Polar H10 Running Dynamics (ATT-8018, REQ-SET-116) -->
+    <string name="vertical_oscillation">Verticale oscillatie</string>
+    <string name="vertical_oscillation_short">Vert. osc.</string>
+    <string name="ground_contact_time">Grondcontacttijd</string>
+    <string name="ground_contact_time_short">GCT</string>
+    <string name="ground_contact_balance">Grondcontactbalans</string>
+    <string name="ground_contact_balance_short">GCT-bal.</string>
+    <string name="step_length">Staplengte</string>
+    <string name="step_length_short">Stapl.</string>
+    <string name="vertical_ratio">Verticale ratio</string>
+    <string name="vertical_ratio_short">Vert. ratio</string>
+    <string name="gct_balance_left_short">L</string>
+    <string name="gct_balance_right_short">R</string>
+
+    <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
+    <string name="raw_telemetry_retention_title">Bewaring ruwe telemetrie</string>
+    <string name="raw_telemetry_retention_desc">Comprimeert hoogfrequente Polar PMD live- en offline-telemetrie in externe bestanden zonder de trainingsdatabase te belasten.</string>
+    <string name="raw_telemetry_retention_30_days">30 dagen</string>
+    <string name="raw_telemetry_retention_keep_all">Alles bewaren</string>
+    <string name="raw_telemetry_retention_7_days">7 dagen</string>
+    <string name="raw_telemetry_retention_off">Uit</string>
+
+    <!-- Phone Carriage & Activity Mode Classifier (ATT-8890, REQ-FIL-028) -->
+    <string name="activity_and_carriage_mode">Activiteit &amp; draagwijze</string>
+    <string name="activity_and_carriage_mode_short">Draagwijze</string>
+    <string name="carriage_mode_unknown">Onbekend</string>
+    <string name="carriage_mode_stationary">Stilstaand</string>
+    <string name="carriage_mode_walking_transition">Wandelen / Transitie</string>
+    <string name="carriage_mode_bike_handlebar">Fiets (Stuur)</string>
+    <string name="carriage_mode_bike_jersey_back">Fiets (Achterzak)</string>
+    <string name="carriage_mode_bike_front_pocket">Fiets (Broekzak)</string>
+    <string name="carriage_mode_run_waist_hip">Hardlopen (Heupriem)</string>
+    <string name="carriage_mode_run_bicep_arm">Hardlopen (Armband)</string>
+    <string name="carriage_mode_run_handheld">Hardlopen (In hand)</string>
+
+    <!-- Extended Periodic Sensor Re-Search & Backoff (ATT-8965, ATT-9178, REQ-CON-052.3) -->
+    <string name="prefs_periodic_research_enabled_title">Periodiek opnieuw zoeken</string>
+    <string name="prefs_periodic_research_enabled_summary">Verloren sensoren die in deze sessie verbonden waren automatisch opnieuw proberen met oplopende intervallen</string>
+    <string name="prefs_periodic_research_final_period_title">Definitief zoekinterval</string>
+    <string name="prefs_periodic_research_final_period_summary">Maximaal interval na backoff-stappen (1s → 2s → 4s → … → 2 min)</string>
+    <string name="prefs_research_period_15s">15 s</string>
+    <string name="prefs_research_period_30s">30 s</string>
+    <string name="prefs_research_period_1m">1 min</string>
+    <string name="prefs_research_period_2m">2 min</string>
+
+    <!-- Wheel Circumference Auto-Calibration & History (ATT-8422, REQ-SEN-033) -->
+    <string name="devices_wheel_circumference_auto_hint">Startbandenmaat voor nieuwe sensoren — wordt tijdens ritten automatisch via GNSS gekalibreerd.</string>
+    <string name="devices_wheel_baseline_format">Basiswaarde: %1$d mm</string>
+    <string name="devices_wheel_baseline_pending">Bandenspanning-basiswaarde: kalibreert bij volgende rit</string>
+    <string name="devices_wheel_history_empty">Nog geen kalibratiegeschiedenis. Voltooi een rit met GNSS en deze wielsensor om het verloop te bekijken.</string>
+    <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
+    <string name="tuning_record_smartphone_raw_title">Ruwe smartphonesensoren opnemen</string>
+    <string name="tuning_record_smartphone_raw_desc">Sla gecomprimeerde IMU-, barometer-, stap- en GNSS-gegevens per training op voor offline herhaling</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Nulpuntkalibratie</string>
+    <string name="power_meter_calibration_instructions">Klik de pedalen uit en houd de cranks verticaal en stil vóór het kalibreren.</string>
+    <string name="power_meter_calibrate_action">Kalibreren (nulpunt)</string>
+    <string name="power_meter_calibrating">Kalibreren…</string>
+    <string name="power_meter_calibration_success_offset">Gekalibreerd (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Kalibratie geslaagd</string>
+    <string name="power_meter_calibration_connect_hint">Verbind de vermogensmeter om te kalibreren.</string>
+    <string name="power_meter_calibration_error_position">Houd de cranks stil en onbelast en probeer opnieuw.</string>
+    <string name="power_meter_calibration_error_timeout">Time-out. Wek de sensor en probeer opnieuw.</string>
+    <string name="power_meter_calibration_error_disconnected">Vermogensmeter verbroken tijdens aanvraag.</string>
+    <string name="power_meter_calibration_error_unsupported">Deze sensor ondersteunt deze opdracht niet.</string>
+    <string name="power_meter_calibration_error_failed">Kalibratie mislukt. Probeer opnieuw.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">Aan</string>
+    <string name="power_meter_auto_zero_off">Uit</string>
+    <string name="power_meter_auto_zero_not_supported">Niet ondersteund</string>
+    <string name="power_meter_crank_length_label">Cranklengte (mm)</string>
+    <string name="power_meter_crank_length_apply">Toepassen</string>
+    <string name="power_meter_crank_length_saved_format">Cranklengte ingesteld op %1$s mm</string>
+    <string name="power_meter_crank_length_invalid_range">Voer 110,0–%1$s mm in stappen van 0,5 mm in.</string>
+    <string name="power_meter_crank_length_custom">Aangepast</string>
 </resources>
+

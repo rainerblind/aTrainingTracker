@@ -1,0 +1,69 @@
+# Stage 3: Implementation Plan — ATT-10425 (Rev 1 — Gate 3 `ATT-10441` Hardening)
+
+**Ticket**: `ATT-10425` (`2 SP`, `Bug`, `tier-a`) | **Epic**: `ATT-5910` | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-10_03_Nacht` | **Branch**: `feature/ATT-10425` | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-11  
+**Traceability**: `REQ-CON-071` (`.1`–`.4`) <-> `TST-CON-072` (`.1`–`.4`) | **SWE.3 Anchors (`REQ-PRO-114`)**: `my_btle_device.md`, `banal_service.md`
+
+---
+
+## 1. SWE.2 / SWE.3 Architectural Decomposition, Lock DAG & LoC Budgets (`REQ-PRO-114`, `REQ-PRO-129.2`)
+1. **`MyBTLEDevice.java` (`app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/MyBTLEDevice.java`, `1,476 -> <= 1,495 / 1,500` LoC, `0` new PMD violations)**:
+   * **Per-GATT Configuration Identity (`mConfiguredGatt`, guarded by `mGattLock`)**: Tracks the active configured `BluetoothGatt`; in `setBluetoothGattForTesting(gatt)` under `mGattLock`, clear `if (gatt == null || gatt != mBluetoothGatt) mConfiguredGatt = null; mBluetoothGatt = gatt;`.
+   * **Compact Shared Teardown Helpers (preserving `<= 1,495` LoC & `REQ-CON-050.1`)**:
+     - `private void clearGattTrackingLocked()`: Under `mGattLock` across `handleScanAssistMatched`, `startSearching` (stale connected handle), `pauseGattOperations`, `disconnectFromGattInternal`, `resetSessionConnectionState`, `onBluetoothAdapterTurnedOff`, and `onBluetoothAdapterTurnedOn`, atomically clears `mGattQueue`, `mGattOperationPending = false`, `mBluetoothGatt = null`, `mConfiguredGatt = null`, `mCurrentGattAutoConnect = false`, and `mBatteryCharacteristic = null`. (`disconnectFromGattInternal` retains its own `try { closeGattSafely(...); } finally { if (onGattClosed != null) onGattClosed.run(); }` & same-looper sync contract per `REQ-CON-050.1` / `TST-CON-054.1`.)
+     - `protected void onGattTeardownCleanup() {}` & `private void finishGattTeardownOutsideLock(@Nullable BluetoothGatt gatt, boolean unregister, boolean closeSync, String reason)`: Strictly outside `mGattLock`, removes `mBatteryReadRunnable`/`mGattTimeoutRunnable`, clears `mReadCharacteristicQueue`, calls `unregisterSensors()` iff `unregister`, invokes `onGattTeardownCleanup()` whenever `unregister || gatt != null`, and closes `gatt` via `closeGattSafely()` (synchronously when `closeSync || isOnHandlerLooper()`, else posted FIFO to `mHandler` with synchronous fallback if `!posted`).
+   * **`readNextCharacteristic(@Nullable BluetoothGatt expectedGatt)` (`REQ-CON-071.1`)**: When `mReadCharacteristicQueue` is empty, under `mGattLock` check `!mIsShutDown && !mIsGattPaused` and `expectedGatt == null || (mBluetoothGatt != null && expectedGatt == mBluetoothGatt)`; compute `needRegister = !sensorsRegistered()`, `targetGatt = mBluetoothGatt`, `needConfigure = (targetGatt != null && mConfiguredGatt != targetGatt)`. Return if `!needRegister && !needConfigure` (duplicate `onServicesDiscovered` idempotency). Else set `mState = CONNECTED_WITH_SERVICE`, `mHasConnectedInSession = true`, `mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS`, and `if (needConfigure) mConfiguredGatt = targetGatt;` under `mGattLock`. Outside `mGattLock`, call `setLastActive()`, `if (needRegister) registerSensors()`, and post runnable `R1` (`expected = expectedGatt != null ? expectedGatt : targetGatt`) to `mHandler`: if `mHandler == null || !mHandler.post(R1)` OR inside `R1` `!hasBluetoothConnectPermission()`, roll back `if (needConfigure) synchronized (mGattLock) { if (mConfiguredGatt == targetGatt) mConfiguredGatt = null; }` and return. Inside `R1` under `mGattLock`, verify `!mIsShutDown && !mIsGattPaused && mState == State.CONNECTED_WITH_SERVICE`, `gatt = mBluetoothGatt`, and `gatt != null && (expected == null || gatt == expected) && mConfiguredGatt == gatt` (aborting stale `R1` after concurrent `STATE_CONNECTED`, while preserving TC-2 null-GATT early return) before running `configureServices(gatt)` + `BleDisReconnectBackfillHelper.enqueueMissingManufacturerRead(this, gatt)`.
+   * **`onConnectionStateChange(GATT_SUCCESS, STATE_CONNECTED)`**: Under `mGattLock` when `accepted`, clear `mConfiguredGatt = null`, `mGattQueue.clear()`, `mGattOperationPending = false`, `mBatteryCharacteristic = null`, remove `mGattTimeoutRunnable`/`mBatteryReadRunnable` (alongside `mReconnectRunnable`/`mSearchTimeoutRunnable`), and call `mReadCharacteristicQueue.clear()` so OS-reused `autoConnect = true` handles reconnecting without `STATE_DISCONNECTED` start with a clean queue and fresh battery ref.
+   * **`handleScanAssistMatched()` & `startSearching()` (`REQ-CON-071.2`)**: In `handleScanAssistMatched()`, capture `gattToClose` + `needUnregister = sensorsRegistered()` and call `clearGattTrackingLocked()` under `mGattLock`, then `finishGattTeardownOutsideLock(gattToClose, needUnregister, true, "superseded scan-assist GATT")` before `connectGatt(...)`. In `startSearching()` (invoked on `DeviceManager-DB-IO`), if prior `mState == CONNECTED_TO_GATT || mState == CONNECTED_WITH_SERVICE`, capture `staleGatt` + `needUnregister` and call `clearGattTrackingLocked()` under `mGattLock`, then `finishGattTeardownOutsideLock(staleGatt, needUnregister, false, "startSearching stale GATT")` (`closeSync = false` posts FIFO onto `mHandler` strictly ahead of `triggerGattConnect`/`handleScanAssistMatched` without blocking `DeviceManager-DB-IO`) before `initiateScanAndConnect(true)`.
+   * **`public boolean hasActiveGattOrRegisteredSensors()` & `onBluetoothAdapterTurnedOff()`/`On()` (`REQ-CON-071.3`)**: Declare **`public`** (cross-package for `DeviceManager`): under `mGattLock` return `!mIsShutDown && !mIsGattPaused && (mState != State.DISCONNECTED || mBluetoothGatt != null || sensorsRegistered() || mIsBackgroundReconnecting || mIsScanning)` (keeping idle `DISCONNECTED` devices & relaxed MockK mocks `false`). In `onBluetoothAdapterTurnedOff()`, atomically set `mState = DISCONNECTED`, clear `mIsBackgroundReconnecting`/`mLastDirectConnectAddressType`, cancel search/reconnect timers, and call `clearGattTrackingLocked()` under `mGattLock`, then outside `mGattLock` call `finishGattTeardownOutsideLock(staleGatt, needUnregister, false, "BT STATE_OFF reset")` and `if (wasSearching) notifyStopSearching(false)`. In `onBluetoothAdapterTurnedOn()`, **preserve** `if (mIsShutDown || mIsGattPaused || mState != State.DISCONNECTED) return;` (duplicate-`STATE_ON` safety per `TST-CON-071.3` / `DeviceManagerSearchQueueTest:628`, relying on `STATE_OFF` teardown for active BLE devices) while using `clearGattTrackingLocked()` + `finishGattTeardownOutsideLock(staleGatt, needUnregister, false, "BT STATE_ON reset")` for any stale GATT/queues/sensors lingering in `State.DISCONNECTED`.
+2. **`DeviceManager.java` (`1,685 -> <= 1,695 / 1,708` LoC, `0` new PMD violations)**:
+   * In `onBluetoothAdapterTurnedOff()` strictly outside `synchronized (mSearchQueue)` after unwinding `bleToUnwind`, iterate `getRemoteDeviceList()` and invoke `bleDev.onBluetoothAdapterTurnedOff()` for every `MyBTLEDevice` where `dev != bleToUnwind && bleDev.hasActiveGattOrRegisteredSensors()` (leaving `MyANTDevice` and idle BLE mocks untouched).
+3. **`BTLERadarDevice.java` (`1,482 -> <= 1,495 / 1,500` LoC, `0` new PMD violations)**:
+   * In `configureServices(BluetoothGatt gatt)`, cancel pending `mV2SilenceRunnable` and clear `mTrackHistory`.
+   * Override `protected void onGattTeardownCleanup()` to invoke owner-guarded `resetConnectionState()` (`RadarLightController.unregisterRadarDevice(this)`, `deactivateBondSession(false)`, clearing stale light characteristics & radar timers) on stale-GATT teardown (`startSearching`, `handleScanAssistMatched`, `pauseGattOperations`, `STATE_OFF`/`STATE_ON`).
+   * Override `public void onBluetoothAdapterTurnedOff()`: capture `shouldReset = !mIsShutDown && !isGattPaused() && (mState == CONNECTED_TO_GATT || mState == CONNECTED_WITH_SERVICE || sensorsRegistered())`, invoke **`super.onBluetoothAdapterTurnedOff()` FIRST** (committing `DISCONNECTED` + `mBluetoothGatt = null` + `onGattTeardownCleanup()`/`resetConnectionState()` so concurrent `mHandler` callbacks cannot re-publish `CONNECTED`), then strictly **after** `super` run `if (shouldReset) { publishBleDisconnectAndClearLight(); resetSensorsToClear(); }`.
+4. **Concurrency, Threading & Acyclic Lock DAG**:
+   * **Dispatcher Ownership**: `BluetoothGattCallback`/`ScanCallback` on Binder threads; GATT I/O (`connectGatt`, `discoverServices`, `configureServices`, `closeGattSafely`) on Main Looper (`mHandler`) or outside locks.
+   * **Acyclic Lock DAG (`0` Binder IPC under locks)**: **L1** `{DeviceManager.mSearchQueue, MyBTLEDevice.mGattLock}` (non-nesting) -> **L4** `{MyDevice(this), mTrackHistory, mBondReceiverLock, mLightRegistrationLock}` -> **L5 (leaf)** `MySensorManager(this)`.
+
+| Target File (`app/src/main/java/...`) | Action | Current LoC | Max LoC Cap | Subclass / Invariant Check |
+| :--- | :---: | :---: | :---: | :--- |
+| `.../bluetooth_le/MyBTLEDevice.java` | Edit | `1,476` | `<= 1,495` | `<= 1,500`, `0` new PMD, ABI & `REQ-CON-050.1` intact |
+| `.../bluetooth_le/BTLERadarDevice.java` | Edit | `1,482` | `<= 1,495` | V1/V2/light re-sub, post-`super` `STATE_OFF` & stale teardown |
+| `.../devices/DeviceManager.java` | Edit | `1,685` | `<= 1,695` | `<= 1,708`, ANT+ & idle mock isolation |
+| `BTLEHeartRateDevice`/`Bike`/`Power`/`RunSpeed` | Audit | Unchanged | Unchanged | Verified idempotent `configureServices()` + `unregisterSensors()` resets |
+
+---
+
+## 2. Invariants, Failure/Rollback, UI Consistency & Strict Code Lock
+* **Invariants**: Single `configureServices(gatt)` per active GATT; `0` duplicate `registerSensors()`; TC-2 null-GATT safety; `REQ-CON-050.1` `onGattClosed` `try/finally`; `REQ-TRK-093.4` sync pause/resume; `REQ-CON-070.3` ANT+ & duplicate-`STATE_ON` isolation; `REQ-SET-123` passive workout `autoConnect`; `REQ-SEN-042` CSC reset; `UI Consistency / Upgrade Path`: `N/A - 0 UI/string/SQLite changes`.
+* **Failure & Rollback**: Failed `mHandler.post` & permission-denied `R1` roll back `mConfiguredGatt`; `R1` checks `mState == CONNECTED_WITH_SERVICE && mConfiguredGatt == gatt`; `closeGattSafely` shields `SecurityException`/`Exception`; atomic commit revert restores prior state.
+* **Strict Code Lock (`Rule 4.1`)**: Zero `app/src/` edits until `python3 tools/jira_util.py check-gate ATT-10441` exits `0`.
+
+---
+
+## 3. Atomic Stage 4 Implementation Sequence & Verification
+* **Step 0 — Gate 3 Check (`Rule 4.1`)**: Confirm `python3 tools/jira_util.py check-gate ATT-10441` exits `0` (`GATE_PASSED`).
+* **Step 1 — Core Per-GATT Tracking & Teardown (`REQ-CON-071.1`–`.3`)**: Implement `mConfiguredGatt`, `clearGattTrackingLocked()`, `onGattTeardownCleanup()`, `finishGattTeardownOutsideLock()`, hardened `readNextCharacteristic()`/`R1`, `STATE_CONNECTED` queue/battery/configured clear, `handleScanAssistMatched()`, `startSearching()` (`closeSync = false`), `public hasActiveGattOrRegisteredSensors()`, and `onBluetoothAdapterTurnedOff()`/`On()` in `MyBTLEDevice.java`; wire active BLE `STATE_OFF` teardown in `DeviceManager.java`.
+* **Step 2 — Radar Re-Subscription & Post-`super` Teardown (`REQ-CON-071.4`)**: Update `BTLERadarDevice.configureServices()`, `onGattTeardownCleanup()`, and post-`super` `onBluetoothAdapterTurnedOff()`.
+* **Step 3 — Author `@Tst("TST-CON-072.*")` Unit Tests (`TST-CON-072.1`–`.4`)**: Add the 4 behavioral `@Tst("TST-CON-072.*")` methods across `MyBTLEDeviceLifecycleTest`, `MyBTLEDeviceAddressAndSearchTest`, `BluetoothAdapterStateMonitorTest`, and `BTLERadarDeviceTest`.
+* **Step 4 — Sync SWE.3 Living Docs (`REQ-PRO-114`) & Run Tier-1 Verification (`Rule 7.5`)**: Update `docs/architecture/detailed_design/my_btle_device.md` and `banal_service.md`; run `:app:pmdMain`, `:app:detekt`, `:app:assembleDebug`, and targeted unit/contract tests (`--rerun`):
+  ```bash
+  ./gradlew :app:pmdMain :app:detekt :app:testDebugUnitTest --rerun \
+    --tests "com.atrainingtracker.banalservice.devices.bluetooth_le.*" \
+    --tests "com.atrainingtracker.banalservice.devices.DeviceManagerSearchQueueTest" \
+    --tests "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest" \
+    --tests "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest" \
+    --tests "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest" :app:assembleDebug
+  ```
+* **Step 5 — Stage 5 Verification & Promotion**: Run `python3 tools/auto_gate.py --ticket ATT-10425 --tier tier-a --write-bundle --advance-jira`, `emulator-5554` smoke (`0` crashes), promote `REQ-CON-071`/`TST-CON-072` to `[Verified]`, and author `docs/engineering/walkthroughs/ATT-10425_walkthrough.md`.
+
+---
+
+## 4. Requirement-to-Step & Test Traceability Matrix
+| Requirement | Plan Step(s) | Target File(s) | Test Case | `@Tst` Method Target |
+| :--- | :---: | :--- | :---: | :--- |
+| `REQ-CON-071.1` | Steps 1, 3 | `MyBTLEDevice.java` | `TST-CON-072.1` | `MyBTLEDeviceLifecycleTest#replacementGattAndSameHandleReconnect_whileSensorsRegistered_reconfiguresServicesAndRemainsIdempotent_tstCon072_1` |
+| `REQ-CON-071.2` | Steps 1, 3 | `MyBTLEDevice.java`, `BTLERadarDevice.java` | `TST-CON-072.2` | `MyBTLEDeviceAddressAndSearchTest#scanAssistReplacementAndStaleConnectedSearch_clearsQueuesUnregistersAndConfiguresNewGatt_tstCon072_2` |
+| `REQ-CON-071.3` | Steps 1–3 | `MyBTLEDevice.java`, `DeviceManager.java`, `BTLERadarDevice.java` | `TST-CON-072.3` | `BluetoothAdapterStateMonitorTest#btOffOnWithoutStateDisconnected_tearsDownActiveBlePreservingAntAndReconfiguresOnReconnect_tstCon072_3` |
+| `REQ-CON-071.4` | Steps 2–5 | `BTLERadarDevice.java`, `MyBTLEDevice.java`, SWE.3 docs | `TST-CON-072.4` | `BTLERadarDeviceTest#replacementGattWhileSensorsRegistered_clearsStaleRadarStateAndResubscribesV1V2AndLightControl_tstCon072_4` + Regression/Contracts |

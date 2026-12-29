@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_format_raw_sensor">Datos sin procesar del sensor</string>
+    <string name="report_raw_sensor_data">Notificar datos del sensor</string>
+    <string name="diagnostic_share_sheet_title">Paquete de diagnóstico del sensor</string>
+    <string name="diagnostic_share_sheet_description">Empaquetar registros sin procesar del sensor y métricas para solucionar problemas.</string>
+    <string name="diagnostic_include_gps_location">Incluir ubicación GPS</string>
+    <string name="diagnostic_include_gps_description">Incluir coordenadas geográficas en el paquete de diagnóstico.</string>
+    <string name="diagnostic_symptom_notes">Notas de síntomas</string>
+    <string name="diagnostic_symptom_notes_placeholder">Describa desconexiones, picos o problemas observados…</string>
+    <string name="diagnostic_share_button">Compartir paquete de diagnóstico</string>
+    <string name="diagnostic_bundle_packaging">Empaquetando diagnóstico…</string>
+    <string name="diagnostic_no_sidecar_warning">No hay registro de sensor sin procesar disponible para este entrenamiento.</string>
+    <string name="strava_activity_photos_section">Fotos de la actividad</string>
+    <string name="strava_download_photos_title">Descargar fotos de Strava</string>
+    <string name="strava_download_photos_desc">Importar fotos de actividades sincronizadas de Strava a la galería local del entrenamiento</string>
+    <string name="gc_subsport_label">SubSport de GoldenCheetah</string>
+    <string name="gc_subsport_auto_default">Automático (predeterminado)</string>
+    <string name="gc_subsport_auto_hint_format">Automático: %1$s</string>
+    <string name="gc_subsport_optional_hint">Opcional — sustituye la etiqueta SubSport automática</string>
+    <string name="gc_subsport_clear">Borrar SubSport</string>
+</resources>

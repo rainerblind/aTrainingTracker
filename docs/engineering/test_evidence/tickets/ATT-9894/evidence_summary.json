@@ -1,0 +1,77 @@
+{
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "12 Android unit tests passed (1 JUnit XML, 1 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 12,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 12 Android unit tests passed (1 JUnit XML, 1 batch(es)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 1 modified .kt file(s); 10067 pre-existing finding(s) in unmodified files ignored).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Tier C fast lane: zero stage deliverables required.",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (0 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18624 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "c2ecb1b531bc14aa9fb9c1a19ad1cc552f85e191",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 1 modified .kt file(s); 10067 pre-existing finding(s) in unmodified files ignored).",
+    "findings": [],
+    "ignored_unmodified_findings": 10067,
+    "modified_kt_files": [
+      "app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-c",
+  "run_started_utc": "2026-11-30T06:13:51.801552+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/zones_de_after.png",
+    "screenshots/zones_de_hr_zones.png",
+    "screenshots/zones_de_pwr_after.png"
+  ],
+  "ticket_key": "ATT-9894",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9809b3866cc5dc0943f397e7798c9b2c7d82c21a",
+  "files": {
+    "evidence_summary.json": "a72647eb6ec57e97da1034c02ae9c72950926eee9a03676c25347c06499c0bec",
+    "legacy_junit_summary.json": "088e6cf9445ded59444cdc84771355adef1634b56ff0f2ed026dfdfe88598a30",
+    "screenshots/att9172_activity_carriage_sync_bar_light_dark.png": "699d7351f29216221f2fb98134d2b8c63653888e5f27d9e978fa6d3ccea7b82b"
+  },
+  "run_started_utc": "2026-11-22T08:49:53.613190+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9172"
+}

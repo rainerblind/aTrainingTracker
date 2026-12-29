@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "61c3ccb5871ce315e5e148a4736723a55ae148fe",
+  "files": {
+    "evidence_summary.json": "f0e6a8915b81d85512dce7522f85dc1a67b4457ede8871f5a0522831ad20f970",
+    "legacy_junit_summary.json": "27cc8e7b91353713bc2eda72333a5ed9b8713996273ecbe1ec15088961a516f6",
+    "screenshots/att8124_emulator_smoke.png": "97f2a9cae025ce648901ef8116ef14470bf303ee0be64aa7a0d4247c46627243"
+  },
+  "run_started_utc": "2026-11-22T12:05:02.325368+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8124"
+}

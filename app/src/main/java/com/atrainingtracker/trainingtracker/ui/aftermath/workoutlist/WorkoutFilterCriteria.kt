@@ -19,11 +19,13 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist
 
 import androidx.compose.runtime.Immutable
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.util.safeEnumValueOfOrNull
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.google.android.gms.maps.model.LatLng
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -47,6 +49,7 @@ data class WorkoutFilterCriteria(
     val isCommute: Boolean? = null,
     val isTrainer: Boolean? = null,
     val isRace: Boolean? = null,
+    val isEpic: Boolean? = null,
     val hasGpsTrack: Boolean? = null,
     val minDistanceMeters: Double? = null,
     val maxDistanceMeters: Double? = null,
@@ -60,7 +63,10 @@ data class WorkoutFilterCriteria(
     val startLocationRadiusM: Double? = null,
     val clusterId: Long? = null,
     val clusterName: String? = null,
-    val source: WorkoutSource? = null
+    val source: WorkoutSource? = null,
+    val bSportType: BSportType? = null,
+    val workoutIds: Set<Long>? = null,
+    val workoutIdsLabel: String? = null
 ) {
     /**
      * Total count of distinct active filter dimensions.
@@ -70,11 +76,13 @@ data class WorkoutFilterCriteria(
             var count = 0
             if (query.isNotBlank()) count++
             if (year != null || month != null || startDateS != null || endDateS != null) count++
+            if (bSportType != null) count++
             if (sportTypeId != null) count++
             if (equipmentId != null) count++
             if (isCommute != null) count++
             if (isTrainer != null) count++
             if (isRace != null) count++
+            if (isEpic != null) count++
             if (hasGpsTrack == true) count++
             if (minDistanceMeters != null || maxDistanceMeters != null) count++
             if (minDurationSec != null || maxDurationSec != null) count++
@@ -82,6 +90,7 @@ data class WorkoutFilterCriteria(
             if (startLocationLat != null && startLocationLng != null) count++
             if (clusterId != null) count++
             if (source != null) count++
+            if (!workoutIds.isNullOrEmpty()) count++
             return count
         }
 
@@ -139,6 +148,11 @@ data class WorkoutFilterCriteria(
             return false
         }
 
+        // Base Sport Type filter (ATT-6321)
+        if (bSportType != null && workout.bSportType != bSportType) {
+            return false
+        }
+
         // Specific Sport ID
         if (sportTypeId != null && workout.sportId != sportTypeId) {
             return false
@@ -161,6 +175,11 @@ data class WorkoutFilterCriteria(
 
         // Race flag (ATT-2005)
         if (isRace != null && workout.race != isRace) {
+            return false
+        }
+
+        // Epic flag (ATT-9022 / REQ-REV-018.3)
+        if (isEpic != null && workout.epic != isEpic) {
             return false
         }
 
@@ -213,6 +232,11 @@ data class WorkoutFilterCriteria(
             return false
         }
 
+        // Explicit workout IDs filter (Polar Radar multi-workout bubble drill-down, ATT-10558)
+        if (!workoutIds.isNullOrEmpty() && workout.id !in workoutIds) {
+            return false
+        }
+
         return true
     }
 
@@ -233,6 +257,7 @@ data class WorkoutFilterCriteria(
         isCommute?.let { json.put("isCommute", it) }
         isTrainer?.let { json.put("isTrainer", it) }
         isRace?.let { json.put("isRace", it) }
+        isEpic?.let { json.put("isEpic", it) }
         hasGpsTrack?.let { json.put("hasGpsTrack", it) }
         minDistanceMeters?.let { json.put("minDistanceMeters", it) }
         maxDistanceMeters?.let { json.put("maxDistanceMeters", it) }
@@ -247,6 +272,13 @@ data class WorkoutFilterCriteria(
         clusterId?.let { json.put("clusterId", it) }
         clusterName?.let { json.put("clusterName", it) }
         source?.let { json.put("source", it.name) }
+        bSportType?.let { json.put("bSportType", it.name) }
+        workoutIds?.takeIf { it.isNotEmpty() }?.let { ids ->
+            val arr = JSONArray()
+            ids.forEach { arr.put(it) }
+            json.put("workoutIds", arr)
+            workoutIdsLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { json.put("workoutIdsLabel", it) }
+        }
         return json.toString()
     }
 
@@ -261,6 +293,19 @@ data class WorkoutFilterCriteria(
             if (jsonStr.isNullOrBlank()) return WorkoutFilterCriteria()
             return try {
                 val json = JSONObject(jsonStr)
+                val parsedWorkoutIds = json.optJSONArray("workoutIds")?.let { arr ->
+                    buildSet {
+                        for (i in 0 until arr.length()) {
+                            val id = arr.optLong(i, -1L)
+                            if (id > 0L) add(id)
+                        }
+                    }.takeIf { it.isNotEmpty() }
+                }
+                val parsedWorkoutIdsLabel = if (parsedWorkoutIds != null && json.has("workoutIdsLabel")) {
+                    json.optString("workoutIdsLabel").trim().takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
                 WorkoutFilterCriteria(
                     query = json.optString("query", ""),
                     year = if (json.has("year")) json.optInt("year") else null,
@@ -272,6 +317,7 @@ data class WorkoutFilterCriteria(
                     isCommute = if (json.has("isCommute")) json.optBoolean("isCommute") else null,
                     isTrainer = if (json.has("isTrainer")) json.optBoolean("isTrainer") else null,
                     isRace = if (json.has("isRace")) json.optBoolean("isRace") else null,
+                    isEpic = if (json.has("isEpic")) json.optBoolean("isEpic") else null,
                     hasGpsTrack = if (json.has("hasGpsTrack")) json.optBoolean("hasGpsTrack") else null,
                     minDistanceMeters = if (json.has("minDistanceMeters")) json.optDouble("minDistanceMeters") else null,
                     maxDistanceMeters = if (json.has("maxDistanceMeters")) json.optDouble("maxDistanceMeters") else null,
@@ -287,7 +333,12 @@ data class WorkoutFilterCriteria(
                     clusterName = if (json.has("clusterName")) json.optString("clusterName") else null,
                     source = if (json.has("source")) {
                         safeEnumValueOfOrNull<WorkoutSource>(json.optString("source").trim().uppercase(), "WorkoutFilterCriteria")
-                    } else null
+                    } else null,
+                    bSportType = if (json.has("bSportType")) {
+                        safeEnumValueOfOrNull<BSportType>(json.optString("bSportType").trim().uppercase(), "WorkoutFilterCriteria")
+                    } else null,
+                    workoutIds = parsedWorkoutIds,
+                    workoutIdsLabel = parsedWorkoutIdsLabel
                 )
             } catch (e: Exception) {
                 WorkoutFilterCriteria()

@@ -24,8 +24,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,6 +43,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +51,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.helpers.UIHelper
@@ -53,18 +59,26 @@ import com.atrainingtracker.banalservice.ui.devices.DeviceTypeSelectionDialog
 import com.atrainingtracker.banalservice.ui.devices.PairingProtocolBottomSheet
 import com.atrainingtracker.banalservice.ui.devices.devicelist.*
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.banalservice.ui.devices.polar.PolarPmdStreamWarningEffect
+import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
 import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialog
 import androidx.compose.foundation.rememberScrollState
 import com.atrainingtracker.trainingtracker.ui.common.filters.FilterActionButton
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSportSensorMatrix
 import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModel
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
+import com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialog
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusSheet
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
-import com.atrainingtracker.trainingtracker.ui.utils.CollapsingAppBarNestedScrollConnection
+import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import kotlinx.coroutines.launch
 
 @Composable
@@ -75,6 +89,9 @@ fun DevicesTabbedScreen(
     initialTab: Int = 0,
     onCheckAntInstallation: () -> Unit = {},
     onNavigateToZones: ((initialTab: Int, promptReason: String?) -> Unit)? = null,
+    onNavigateToSupporter: ((planId: String?) -> Unit)? = null,
+    onMenuClick: (() -> Unit)? = null,
+    onBackClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(listViewModel) {
@@ -87,11 +104,12 @@ fun DevicesTabbedScreen(
     val scanningProtocol by tabViewModel.scanningProtocol.collectAsState()
     val scanningDeviceType by tabViewModel.scanningDeviceType.collectAsState()
     val filterCriteria by tabViewModel.filterCriteria.collectAsState()
+    val sortOrder by tabViewModel.sortOrder.collectAsState()
     val zonePrompt by tabViewModel.zonePromptState.collectAsState()
     
     val protocol = tabViewModel.protocol
     var showDeleteConfirmFor by remember { mutableStateOf<DeviceUiData?>(null) }
-    var editingDeviceId by remember { mutableStateOf<Long?>(null) }
+    var editingDeviceId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showProtocolSheet by remember { mutableStateOf(false) }
     var showFilterSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -100,6 +118,7 @@ fun DevicesTabbedScreen(
     var showAntStatusSheet by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val checkHasBluetoothScan = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ContextCompat.checkSelfPermission(
@@ -133,6 +152,7 @@ fun DevicesTabbedScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                listViewModel.checkDowngradeReconciliation()
                 val granted = checkHasBluetoothScan()
                 hasBluetoothScanPermission = granted
                 if (granted) {
@@ -171,6 +191,7 @@ fun DevicesTabbedScreen(
     val shoesHorizontalScrollState = rememberScrollState()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    PolarPmdStreamWarningEffect(snackbarHostState)
     val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(tabViewModel) {
@@ -178,7 +199,7 @@ fun DevicesTabbedScreen(
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             availableListState.animateScrollToItem(0)
             snackbarHostState.showSnackbar(
-                message = context.getString(R.string.devices_new_sensor_discovered, deviceName),
+                message = appContext.getString(R.string.devices_new_sensor_discovered, deviceName),
                 duration = SnackbarDuration.Short
             )
         }
@@ -228,6 +249,7 @@ fun DevicesTabbedScreen(
                                 headerHeightPx = appBarMaxHeightPx.toFloat(),
                                 onCheckAntInstallation = { showAntStatusSheet = true },
                                 filterCriteria = filterCriteria,
+                                sortOrder = sortOrder,
                                 onScanForSensors = { showProtocolSheet = true }
                             )
                             1 -> DeviceListScreen(
@@ -241,6 +263,7 @@ fun DevicesTabbedScreen(
                                 headerHeightPx = appBarMaxHeightPx.toFloat(),
                                 onCheckAntInstallation = { showAntStatusSheet = true },
                                 filterCriteria = filterCriteria,
+                                sortOrder = sortOrder,
                                 onScanForSensors = { showProtocolSheet = true }
                             )
                             2 -> DeviceListScreen(
@@ -254,6 +277,7 @@ fun DevicesTabbedScreen(
                                 headerHeightPx = appBarMaxHeightPx.toFloat(),
                                 onCheckAntInstallation = { showAntStatusSheet = true },
                                 filterCriteria = filterCriteria,
+                                sortOrder = sortOrder,
                                 onScanForSensors = { showProtocolSheet = true }
                             )
                             3 -> EquipmentSportSensorMatrix(
@@ -262,6 +286,9 @@ fun DevicesTabbedScreen(
                                 isBike = true,
                                 onToggleLink = { eqId, sId, isLinked ->
                                     equipmentViewModel.setSensorLink(eqId, sId, isLinked)
+                                },
+                                onSetWheelPosition = { eqId, sId, position, isLinked ->
+                                    equipmentViewModel.setWheelSensorLink(eqId, sId, position, isLinked)
                                 },
                                 appBarOffsetPx = connection.appBarOffset,
                                 headerHeightPx = appBarMaxHeightPx.toFloat(),
@@ -298,7 +325,7 @@ fun DevicesTabbedScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                                        .padding(horizontal = 16.dp),
+                                        .padding(start = 4.dp, end = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -306,6 +333,24 @@ fun DevicesTabbedScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.weight(1f)
                                     ) {
+                                        if (onBackClick != null) {
+                                            IconButton(onClick = onBackClick) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                    contentDescription = stringResource(R.string.back),
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        } else if (onMenuClick != null) {
+                                            IconButton(onClick = onMenuClick) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Menu,
+                                                    contentDescription = stringResource(R.string.navigation_drawer_open),
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        }
+
                                         // 1. Icon (Protocol or Device Type)
                                         val headerIcon = when {
                                             deviceType != DeviceType.ALL -> com.atrainingtracker.banalservice.ui.devices.devicedata.getIconId(deviceType, protocol)
@@ -339,11 +384,61 @@ fun DevicesTabbedScreen(
                                             style = MaterialTheme.typography.titleLarge,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = if (headerIcon == null) Modifier.padding(start = 4.dp) else Modifier
                                         )
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        // Sort Action Button & Dropdown Menu (Only shown on sensor tabs 0..2)
+                                        if (pagerState.currentPage < 3) {
+                                            var showSortMenu by remember { mutableStateOf(false) }
+
+                                            Box {
+                                                IconButton(
+                                                    onClick = { showSortMenu = true },
+                                                    modifier = Modifier.testTag("devices_sort_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                                                        contentDescription = stringResource(R.string.sort),
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+
+                                                DropdownMenu(
+                                                    containerColor = MaterialTheme.colorScheme.surface,
+                                                    expanded = showSortMenu,
+                                                    onDismissRequest = { showSortMenu = false }
+                                                ) {
+                                                    DeviceSortOrder.entries.forEach { order ->
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    text = stringResource(order.labelResId),
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                tabViewModel.setSortOrder(order)
+                                                                showSortMenu = false
+                                                            },
+                                                            leadingIcon = {
+                                                                if (sortOrder == order) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.Check,
+                                                                        contentDescription = null,
+                                                                        tint = MaterialTheme.colorScheme.onSurface
+                                                                    )
+                                                                }
+                                                            },
+                                                            modifier = Modifier.testTag("devices_sort_${order.name.lowercase()}")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
                                         FilterActionButton(
                                             onClick = { showFilterSheet = true },
                                             isFilterActive = filterCriteria.isNotEmpty,
@@ -448,6 +543,7 @@ fun DevicesTabbedScreen(
                                         )
                                         Button(
                                             onClick = {
+                                                LauncherIconManager.notifyExternalNavigationLaunched()
                                                 bluetoothScanLauncher.launch(
                                                     arrayOf(
                                                         Manifest.permission.BLUETOOTH_SCAN,
@@ -488,6 +584,15 @@ fun DevicesTabbedScreen(
                         )
                     }
 
+                    // --- PERSISTENT RADAR V2 BONDING PROMPT (REQ-CON-061.3 / ATT-9813) ---
+                    RadarV2BondingPromptOverlay(
+                        isAllowedToShow = true,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 80.dp)
+                            .navigationBarsPadding()
+                    )
+
                     // --- DISCOVERY SNACKBAR HOST (ATT-3099) ---
                     SnackbarHost(
                         hostState = snackbarHostState,
@@ -521,6 +626,7 @@ fun DevicesTabbedScreen(
                             showProtocolSheet = false
                             if (selectedProtocol == Protocol.BLUETOOTH_LE && !hasBluetoothScanPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 pendingPairingProtocol = selectedProtocol
+                                LauncherIconManager.notifyExternalNavigationLaunched()
                                 bluetoothScanLauncher.launch(
                                     arrayOf(
                                         Manifest.permission.BLUETOOTH_SCAN,
@@ -587,12 +693,13 @@ fun DevicesTabbedScreen(
             title = { Text(stringResource(R.string.devices_dialog_delete_device_title)) },
             text = { Text(stringResource(R.string.devices_dialog_delete_device_message, device.deviceName)) },
             confirmButton = {
-                TextButton(onClick = {
-                    listViewModel.deleteDevice(device.id)
-                    showDeleteConfirmFor = null
-                }) {
-                    Text(stringResource(R.string.delete))
-                }
+                AppDialogActions.DestructiveConfirmButton(
+                    onClick = {
+                        listViewModel.deleteDevice(device.id)
+                        showDeleteConfirmFor = null
+                    },
+                    text = stringResource(R.string.delete)
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmFor = null }) {
@@ -628,6 +735,62 @@ fun DevicesTabbedScreen(
             },
             onDismiss = {
                 tabViewModel.dismissZonePrompt()
+            }
+        )
+    }
+
+    // Swap-or-Upgrade Quota Dialog (REQ-SET-084, REQ-SET-115.5)
+    val swapDialogEvent by listViewModel.swapOrUpgradeDialogEvent.collectAsState()
+    val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
+    val proFeatureManager = remember(context) { ProFeatureManager.getInstance(context) }
+    LaunchedEffect(swapDialogEvent != null) {
+        if (swapDialogEvent != null) {
+            billingOfferProvider.refreshOffers()
+        }
+    }
+    swapDialogEvent?.let { event ->
+        val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
+        val hydratedEffectiveTier by proFeatureManager.hydratedEffectiveTier.collectAsState()
+        val isPioneerActive by proFeatureManager.isPioneerActive.collectAsState()
+        val isPioneerForTrial = if (hydratedEffectiveTier == null) true else isPioneerActive
+        val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
+        val showFreeTrialHint = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
+            val resolved = SupporterOfferSelector.resolveAllPlanOffers(
+                plans = SupporterBasePlan.PLANS,
+                offers = subscriptionOffers,
+                effectiveTier = effectiveTier,
+                isPioneer = isPioneerForTrial
+            )
+            SupporterOfferSelector.hasAnyEligibleYearlyTrial(resolved, effectiveTier, isPioneerForTrial)
+        }
+        SwapOrUpgradeDialog(
+            candidateDevice = event.candidateDevice,
+            currentlyPairedDevices = event.currentlyPairedDevices,
+            recommendedUnpairDeviceId = event.recommendedUnpairDeviceId,
+            onSwapConfirmed = { unpairId, pairId ->
+                listViewModel.executeSwapAndPair(unpairId, pairId)
+            },
+            onNavigateToSupporter = {
+                onNavigateToSupporter?.invoke(null)
+            },
+            onDismiss = {
+                listViewModel.dismissSwapOrUpgradeDialog()
+            },
+            showFreeTrialHint = showFreeTrialHint
+        )
+    }
+
+    // N+1 Garage Upgrade Nudge Dialog (REQ-SET-088.5)
+    val garageNudgeEvent by listViewModel.garageNudgeEvent.collectAsState()
+    garageNudgeEvent?.let { event ->
+        GarageUpgradeNudgeDialog(
+            event = event,
+            onUpgrade = { planId ->
+                listViewModel.dismissGarageNudge()
+                onNavigateToSupporter?.invoke(planId)
+            },
+            onDismiss = {
+                listViewModel.dismissGarageNudge()
             }
         )
     }

@@ -40,16 +40,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.atrainingtracker.trainingtracker.ui.components.FastScrollableBox
+import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -67,6 +69,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,11 +82,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.atrainingtracker.R
@@ -91,6 +98,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
+import com.atrainingtracker.trainingtracker.ui.common.DateTimeUtils
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
@@ -98,16 +106,31 @@ import com.atrainingtracker.trainingtracker.ui.components.stats.RichStatsSheet
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsSummaryBlock
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
-import com.atrainingtracker.trainingtracker.ui.utils.CollapsingAppBarNestedScrollConnection
+import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SportTypesTabsScreen(
     viewModel: SportTypeViewModel,
-    onNavigateToWorkouts: (StatsData) -> Unit
+    onNavigateToWorkouts: (StatsData) -> Unit,
+    onMenuClick: (() -> Unit)? = null,
+    onBackClick: (() -> Unit)? = null
 ) {
     val sportTypes by viewModel.sportTypes.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.loadSportTypes()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     // Define our tabs mapping to BSportType
     val tabs = listOf(
@@ -186,13 +209,16 @@ fun SportTypesTabsScreen(
                                 SportTypeCard(
                                     item = item,
                                     onConfigClick = { itemToEdit = item },
-                                    onStatsClick = { item ->
-                                        // 1. Fetch detailed periods from ViewModel
-                                        val periods = viewModel.getDetailedStats(item.name, item.id, item.firstUsed)
-                                        // 2. Combine with the "Total" stats already in the item
-                                        val allStats = listOf(item.statsData) + periods
-                                        // 3. Show the sheet
-                                        statsToShow = Pair(item.name, allStats)
+                                    onStatsClick = { clickedItem ->
+                                        coroutineScope.launch {
+                                            val periods = viewModel.getDetailedStats(
+                                                clickedItem.name,
+                                                clickedItem.id,
+                                                clickedItem.firstUsed
+                                            )
+                                            val allStats = listOf(clickedItem.statsData) + periods
+                                            statsToShow = Pair(clickedItem.name, allStats)
+                                        }
                                     },
                                     onDelete = { itemToDelete = item }
                                 )
@@ -212,15 +238,40 @@ fun SportTypesTabsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 4.dp, end = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = stringResource(R.string.sport_types),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (onBackClick != null) {
+                                IconButton(onClick = onBackClick) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.back),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            } else if (onMenuClick != null) {
+                                IconButton(onClick = onMenuClick) {
+                                    Icon(
+                                        imageVector = Icons.Default.Menu,
+                                        contentDescription = stringResource(R.string.navigation_drawer_open),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.sport_types),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
                     }
 
                     PrimaryScrollableTabRow(
@@ -285,6 +336,7 @@ fun SportTypesTabsScreen(
                             BSportType.RUN -> "run"
                             else -> "walk"
                         },
+                        gcSubSport = "",
                         linkedEquipmentIds = emptyList(),
                         linkedEquipmentNames = "",
                         isEditable = true,
@@ -357,6 +409,33 @@ fun SportTypeCard(
 
     var showMenu by remember { mutableStateOf(false) }
 
+    // Strava mapping
+    val stravaUiNames = stringArrayResource(R.array.Strava_Sport_Types_UI_Names)
+    val stravaDbValues = stringArrayResource(R.array.Strava_Sport_Types_Strava_Names)
+    val stravaMap = remember(stravaUiNames, stravaDbValues) {
+        stravaDbValues.zip(stravaUiNames).toMap()
+    }
+    val localizedStrava = item.stravaName?.let { stravaMap[it] ?: it } ?: stringResource(R.string.no_upload)
+
+    // TCX mapping
+    val tcxNames = stringArrayResource(R.array.TCX_Sport_Types)
+    val tcxCanonicalKeys = remember { listOf("Other", "Walking", "Running", "Biking") }
+    val tcxIndex = tcxCanonicalKeys.indexOf(item.tcxName)
+    val localizedTcx = if (tcxIndex >= 0 && tcxIndex < tcxNames.size) tcxNames[tcxIndex] else item.tcxName
+
+    // GoldenCheetah mapping
+    val gcNames = stringArrayResource(R.array.GC_Sport_Types)
+    val gcCanonicalKeys = remember { listOf("walk", "run", "mtb", "bike") }
+    val gcIndex = gcCanonicalKeys.indexOf(item.gcName)
+    val localizedGc = if (gcIndex >= 0 && gcIndex < gcNames.size) gcNames[gcIndex] else item.gcName
+
+    // Display Name: Localize default locked sport types via BSportType.stringResId
+    val displayName = if (!item.isEditable) {
+        stringResource(item.bSportType.stringResId)
+    } else {
+        item.name
+    }
+
     Box {
         MappableListItem(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -393,7 +472,7 @@ fun SportTypeCard(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = item.name,
+                            text = displayName,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -472,7 +551,7 @@ fun SportTypeCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.mapping_format_strava, item.stravaName ?: stringResource(R.string.no_upload)),
+                            text = stringResource(R.string.mapping_format_strava, localizedStrava),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -487,12 +566,28 @@ fun SportTypeCard(
                             tint = MaterialTheme.colorScheme.outline
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val trimmedGcSubSport = item.gcSubSport.trim()
+                        val gcDisplayValue = when {
+                            !localizedGc.isNullOrBlank() && trimmedGcSubSport.isNotEmpty() ->
+                                stringResource(
+                                    R.string.mapping_format_gc_with_subsport,
+                                    localizedGc,
+                                    trimmedGcSubSport
+                                )
+                            !localizedGc.isNullOrBlank() -> localizedGc
+                            trimmedGcSubSport.isNotEmpty() -> trimmedGcSubSport
+                            else -> ""
+                        }
                         Text(
-                            text = stringResource(
-                                R.string.sport_type_file_mapping_format,
-                                stringResource(R.string.mapping_format_tcx, item.tcxName),
-                                stringResource(R.string.mapping_format_gc, item.gcName)
-                            ),
+                            text = if (gcDisplayValue.isBlank()) {
+                                stringResource(R.string.mapping_format_tcx, localizedTcx)
+                            } else {
+                                stringResource(
+                                    R.string.sport_type_file_mapping_format,
+                                    stringResource(R.string.mapping_format_tcx, localizedTcx),
+                                    stringResource(R.string.mapping_format_gc, gcDisplayValue)
+                                )
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -523,13 +618,13 @@ fun SportTypeCard(
                             item.firstUsed?.let {
                                 UsageItem(
                                     label = stringResource(R.string.stats_first_activity),
-                                    date = it
+                                    date = DateTimeUtils.formatIsoDate(it)
                                 )
                             }
                             item.lastUsed?.let {
                                 UsageItem(
                                     label = stringResource(R.string.stats_last_activity),
-                                    date = it,
+                                    date = DateTimeUtils.formatIsoDate(it),
                                     alignEnd = true
                                 )
                             }

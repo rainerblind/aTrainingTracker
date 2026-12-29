@@ -37,7 +37,11 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
-import com.atrainingtracker.trainingtracker.ui.components.FastScrollableBox
+import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
+import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.ui.platform.LocalContext
@@ -57,12 +61,14 @@ fun RouteList(
     isFilterActive: Boolean = false
 ) {
     val density = LocalDensity.current
+    val context = LocalContext.current
+    val openOfflineMaps = LocalOpenOfflineMaps.current
+    val coverageEnv = rememberOfflineCoverageEnvironment()
     // val topPadding = with(density) { (headerHeightPx + appBarOffsetPx).toDp() }
     val topPadding = with(density) { (headerHeightPx + appBarOffsetPx).toDp() }
     val bottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
 
     if (routes.isEmpty()) {
-        val context = LocalContext.current
         EmptyStatePlaceholder(
             modifier = Modifier.padding(top = topPadding),
             icon = Icons.Default.Route,
@@ -100,6 +106,10 @@ fun RouteList(
                     routes,
                     key = { route -> route.summary.id }
                 ) { route ->
+                    val routeCoverage = rememberOfflineRouteCoverage(
+                        route = route,
+                        coverageEnv = coverageEnv
+                    )
                     RouteItem(
                         summary = route.summary,
                         pathPoints = route.path,
@@ -110,6 +120,19 @@ fun RouteList(
                         onDeleteConfirmed = onDeleteConfirmed,
                         onDuplicateAsLocal = onDuplicateAsLocal,
                         waypoints = route.waypoints,
+                        offlineCoverage = routeCoverage,
+                        coverageDownloadStates = coverageEnv.downloadsByRegionId,
+                        onDownloadMissingMaps = routeCoverage?.takeIf { it.needsDownload }?.let { cov ->
+                            {
+                                if (cov.missingRegions.isNotEmpty()) {
+                                    if (enqueueMissingOfflineMapRegions(context, cov.missingRegions).isEmpty()) {
+                                        openOfflineMaps?.invoke()
+                                    }
+                                } else {
+                                    openOfflineMaps?.invoke()
+                                }
+                            }
+                        },
                         modifier = Modifier
                     )
                 }

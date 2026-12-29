@@ -25,6 +25,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
@@ -119,8 +121,8 @@ class WorkoutRepositoryProjectionTest {
                 "LONGITUDE (GPS)" REAL,
                 "LATITUDE (Google Fused)" REAL,
                 "LONGITUDE (Google Fused)" REAL,
-                "LATITUDE (Network)" REAL,
-                "LONGITUDE (Network)" REAL
+                LATITUDE_att_fused REAL,
+                LONGITUDE_att_fused REAL
             );
             """.trimIndent()
         )
@@ -132,7 +134,7 @@ class WorkoutRepositoryProjectionTest {
                 LATITUDE, LONGITUDE,
                 "LATITUDE (GPS)", "LONGITUDE (GPS)",
                 "LATITUDE (Google Fused)", "LONGITUDE (Google Fused)",
-                "LATITUDE (Network)", "LONGITUDE (Network)"
+                LATITUDE_att_fused, LONGITUDE_att_fused
             ) VALUES (
                 '2026-10-16 05:57:00', 0, 0, 0.0, 520.0, 140, 200, 5.0, 0.0,
                 48.137, 11.575,
@@ -150,7 +152,7 @@ class WorkoutRepositoryProjectionTest {
                 LATITUDE, LONGITUDE,
                 "LATITUDE (GPS)", "LONGITUDE (GPS)",
                 "LATITUDE (Google Fused)", "LONGITUDE (Google Fused)",
-                "LATITUDE (Network)", "LONGITUDE (Network)"
+                LATITUDE_att_fused, LONGITUDE_att_fused
             ) VALUES (
                 '2026-10-16 05:57:10', 10, 10, 50.0, 525.0, 155, 230, 5.5, 1.2,
                 48.138, 11.576,
@@ -183,19 +185,20 @@ class WorkoutRepositoryProjectionTest {
         assertEquals("\"LATITUDE\"", WorkoutRepository.quoteSqlIdentifier("LATITUDE"))
         assertEquals("\"LATITUDE (Google Fused)\"", WorkoutRepository.quoteSqlIdentifier("LATITUDE (Google Fused)"))
         assertEquals("\"LATITUDE (GPS)\"", WorkoutRepository.quoteSqlIdentifier("LATITUDE (GPS)"))
-        assertEquals("\"LATITUDE (Network)\"", WorkoutRepository.quoteSqlIdentifier("LATITUDE (Network)"))
+        assertEquals("\"LATITUDE_att_fused\"", WorkoutRepository.quoteSqlIdentifier("LATITUDE_att_fused"))
         assertEquals("\"column\"\"name\"", WorkoutRepository.quoteSqlIdentifier("column\"name"))
     }
 
     @Test
     fun testLoadWorkoutDetailTelemetry_withSourceQualifiedLocationColumns_executesWithoutException() = runBlocking {
+        // TST-PER-052.1, TST-UI-055
         val telemetry = repository.loadWorkoutDetailTelemetry(testWorkoutId, BSportType.BIKE)
 
         assertEquals(4, telemetry.tracks.size)
         assertTrue(telemetry.tracks.containsKey(TrackType.BEST))
         assertTrue(telemetry.tracks.containsKey(TrackType.GPS))
         assertTrue(telemetry.tracks.containsKey(TrackType.FUSED))
-        assertTrue(telemetry.tracks.containsKey(TrackType.NETWORK))
+        assertTrue(telemetry.tracks.containsKey(TrackType.ATT_FUSED))
 
         val fusedPoints = telemetry.tracks[TrackType.FUSED]!!
         assertEquals(2, fusedPoints.size)
@@ -209,10 +212,10 @@ class WorkoutRepositoryProjectionTest {
         assertEquals(48.1371, gpsPoints[0].latLng.latitude, 0.0001)
         assertEquals(11.5751, gpsPoints[0].latLng.longitude, 0.0001)
 
-        val networkPoints = telemetry.tracks[TrackType.NETWORK]!!
-        assertEquals(2, networkPoints.size)
-        assertEquals(48.1373, networkPoints[0].latLng.latitude, 0.0001)
-        assertEquals(11.5753, networkPoints[0].latLng.longitude, 0.0001)
+        val attFusedPoints = telemetry.tracks[TrackType.ATT_FUSED]!!
+        assertEquals(2, attFusedPoints.size)
+        assertEquals(48.1373, attFusedPoints[0].latLng.latitude, 0.0001)
+        assertEquals(11.5753, attFusedPoints[0].latLng.longitude, 0.0001)
 
         val bestPoints = telemetry.tracks[TrackType.BEST]!!
         assertEquals(2, bestPoints.size)
@@ -225,6 +228,7 @@ class WorkoutRepositoryProjectionTest {
 
     @Test
     fun testGetWorkoutTrackPoints_forAllTrackTypes_executesWithoutException() = runBlocking {
+        // TST-PER-052.1
         for (trackType in TrackType.entries) {
             val points = repository.getWorkoutTrackPoints(testWorkoutId, trackType)
             assertEquals("Failed to extract track points for $trackType", 2, points.size)
@@ -241,7 +245,7 @@ class WorkoutRepositoryProjectionTest {
                     assertEquals(48.1372, points[0].latLng.latitude, 0.0001)
                     assertEquals(11.5752, points[0].latLng.longitude, 0.0001)
                 }
-                TrackType.NETWORK -> {
+                TrackType.ATT_FUSED -> {
                     assertEquals(48.1373, points[0].latLng.latitude, 0.0001)
                     assertEquals(11.5753, points[0].latLng.longitude, 0.0001)
                 }
@@ -258,5 +262,54 @@ class WorkoutRepositoryProjectionTest {
         val pwrDist = repository.getPowerZoneDistribution(testWorkoutId)
         assertNotNull(pwrDist)
         assertEquals(6L, pwrDist!!.totalActiveTimeSec)
+    }
+
+    @Test
+    fun testStreamSamples_projectsVerticalOscillationAndGroundContactTime() {
+        // TST-SET-118.4
+        val rdFile = "2026-10-16_060000"
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(rdFile)
+        every { mockSamplesDb.existsTable(rdFile) } returns true
+        realDb.execSQL(
+            """
+            CREATE TABLE $tableName (
+                _id INTEGER PRIMARY KEY AUTOINCREMENT,
+                time TEXT,
+                LAP_NR INTEGER,
+                CADENCE REAL,
+                VERTICAL_OSCILLATION REAL,
+                GROUND_CONTACT_TIME REAL
+            );
+            """.trimIndent()
+        )
+        realDb.execSQL(
+            """
+            INSERT INTO $tableName (time, LAP_NR, CADENCE, VERTICAL_OSCILLATION, GROUND_CONTACT_TIME)
+            VALUES ('2026-10-16 06:00:00', 1, 86.0, 8.4, 245.0),
+                   ('2026-10-16 06:00:01', 1, 88.0, 8.8, 235.0);
+            """.trimIndent()
+        )
+
+        val streamed = mutableListOf<WorkoutSampleRecord>()
+        repository.streamSamples(rdFile) { streamed.add(it) }
+
+        assertEquals(2, streamed.size)
+        assertEquals(8.4, streamed[0].verticalOscillationCm!!, 0.001)
+        assertEquals(245.0, streamed[0].groundContactTimeMs!!, 0.001)
+        assertEquals(8.8, streamed[1].verticalOscillationCm!!, 0.001)
+        assertEquals(235.0, streamed[1].groundContactTimeMs!!, 0.001)
+
+        every {
+            mockSamplesDb.calcExtremaValue(mockSummariesDb, rdFile, ExtremaType.AVG, SensorType.VERTICAL_OSCILLATION)
+        } returns 8.6
+        every {
+            mockSamplesDb.calcExtremaValue(mockSummariesDb, rdFile, ExtremaType.AVG, SensorType.GROUND_CONTACT_TIME)
+        } returns 240.0
+        repository.calculateAndSaveExtrema(testWorkoutId, rdFile)
+
+        verify {
+            mockSummariesDb.updateExtremaValue(testWorkoutId, SensorType.VERTICAL_OSCILLATION, ExtremaType.AVG, 8.6, null)
+            mockSummariesDb.updateExtremaValue(testWorkoutId, SensorType.GROUND_CONTACT_TIME, ExtremaType.AVG, 240.0, null)
+        }
     }
 }

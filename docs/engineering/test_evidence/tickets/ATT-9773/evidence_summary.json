@@ -1,0 +1,55 @@
+{
+  "android_test_summary": {
+    "details": "30 Android unit tests passed (3 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 30
+  },
+  "checks": [
+    {
+      "details": "Android: 30 Android unit tests passed (3 JUnit XML). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14368 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "e901aa5ddf5bd4cffa3441a34eb2f8fe44d85b56",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-27T02:14:48.370062+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/att9773_offline_maps_queue_en.png",
+    "screenshots/att9773_offline_maps_queue_after_cancel_en.png",
+    "screenshots/att9773_offline_maps_queue_de_dark.png"
+  ],
+  "ticket_key": "ATT-9773",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

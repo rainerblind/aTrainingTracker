@@ -1,0 +1,134 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 3,
+    "batches_total": 3,
+    "details": "1041 Android unit tests passed (171 JUnit XML, 3 batch(es), 55 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1041,
+    "reused_xml_count": 55
+  },
+  "checks": [
+    {
+      "details": "Android: 1041 Android unit tests passed (171 JUnit XML, 3 batch(es), 55 reused). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 22 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (18 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11202 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "4108f83b9e2f56df1c04decc3dfa08099f49118c",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 22 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/climbs/WorkoutClimbIngestionCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodsRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodsViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/SwimWorkoutAdjustCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutSummariesViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/util/CoroutineSafety.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/migration/TcxImportPeriodAndClusterIntegrationTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutClusteringTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutEquipmentTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutRaceResultViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutThreadingAndCacheTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutViewModelRetiredEquipmentTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodReactiveProjectionTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodsRepositorySyncTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodsViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/SwimWorkoutAdjustCardRollbackUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutSummariesViewModelFilterTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/util/CoroutineSafetyAndCancellationTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "a5e838cd0fa4ba9ff6c6a297133c32cb5ecd0682b52e0645795d6ba933f46ee2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 171,
+    "suites": 171,
+    "tests": 1041,
+    "time_seconds": 1496.274
+  },
+  "junit_xml_files": [],
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 15,
+    "ran": 15,
+    "skipped": 0,
+    "time_seconds": 50.721557
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 15,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 15,
+    "time_seconds": 50.698118
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-06T15:16:43.609503+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10154_aftermath_smoke.png",
+    "screenshots/ATT-10154_periods_smoke.png"
+  ],
+  "ticket_key": "ATT-10154",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

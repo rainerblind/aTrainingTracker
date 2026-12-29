@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "33224e2ca1f0428fdb0ea6b784f9bff9bdcd85ff",
+  "files": {
+    "evidence_summary.json": "c2527f86cdd884f5cea4626004fc995a318376ce653467df39c0c8e61cc01e15",
+    "legacy_junit_summary.json": "d9914946122fffd738dd0b980c22b089ead1556ae0915d1b7c57e49bb9e6125a",
+    "screenshots/att8101_sensors.png": "388ac8c802696b036fd8e21e28cb109a57d5ae12fff1576f84a1ca2ac496b2fb"
+  },
+  "run_started_utc": "2026-11-25T06:05:26.649350+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8101"
+}

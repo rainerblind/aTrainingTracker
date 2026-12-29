@@ -1,0 +1,145 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 4,
+    "batches_total": 4,
+    "details": "1320 Android unit tests passed (199 JUnit XML, 4 batch(es), 27 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1320,
+    "reused_xml_count": 27
+  },
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-a' matches Jira ATT-10153 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 1320 Android unit tests passed (199 JUnit XML, 4 batch(es), 27 reused). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 23 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 62 <ID> entries (limit=62, base=62, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (26 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11237 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "d0869d6b90d7273a32dd9bc781d76e3e9830d99b",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 23 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/sensor/formater/AltitudeFormatter.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutCropExtremaRecomputer.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/CardioPowerDynamicsCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/crop/CropWorkoutModels.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/crop/CropWorkoutScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/crop/CropWorkoutViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodBarGraph.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/HrvThresholdEstimator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/HrvThresholdSummaryCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/zones/TelemetryHistogramCalculator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/zones/HrvZoneComparisonMath.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterPointToPointApexTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/repositories/WorkoutCropExtremaRecomputerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/CardioPowerDynamicsCardTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/crop/CropWorkoutScreenUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/crop/CropWorkoutViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodBarGraphNonFiniteUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodBarGraphTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/HrvThresholdEstimatorTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/HrvThresholdSummaryCardNonFiniteUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/zones/TelemetryHistogramCalculatorTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "489c822b8f7e65cacfe67bb5f1a254befbaa438b79b498e2ce8201a73e6af324",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 199,
+    "suites": 199,
+    "tests": 1320,
+    "time_seconds": 1537.437
+  },
+  "junit_xml_files": [],
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 15,
+    "ran": 15,
+    "skipped": 0,
+    "time_seconds": 46.576918
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 15,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 15,
+    "time_seconds": 46.567057
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-06T20:22:53.714045+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10153_aftermath_smoke.png",
+    "screenshots/ATT-10153_periods_smoke.png"
+  ],
+  "ticket_key": "ATT-10153",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

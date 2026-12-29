@@ -1,0 +1,516 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="hrv_rmssd">rMSSD</string>
+    <string name="hrv_rmssd_short">rMSSD</string>
+    <string name="hrv_dfa_a1">DFA α1</string>
+    <string name="hrv_dfa_a1_short">α1</string>
+    <string name="hrv_artifact_rate">Taux d\'artefacts</string>
+    <string name="hrv_artifact_rate_short">Art. %</string>
+    <string name="hrv_sdnn">SDNN</string>
+    <string name="hrv_sdnn_short">SDNN</string>
+
+    <!-- Training Zones Tab (ATT-7317 / REQ-TRK-061.4) -->
+    <string name="tab_hrv_dfa_a1">VFC (DFA α1)</string>
+    <string name="hrv_zone_aerobic_base_label">Base Aérobie</string>
+    <string name="hrv_zone_threshold_transition_label">Transition de Seuil</string>
+    <string name="hrv_zone_anaerobic_label">Haute Intensité / Anaérobie</string>
+    <string name="hrv_t1_aerobic_threshold_label">Seuil Aérobie T1 (HRVT1)</string>
+    <string name="hrv_t2_anaerobic_threshold_label">Seuil Anaérobie T2 (HRVT2)</string>
+    <string name="hrv_zone_aerobic_base_desc">Allure d\'endurance de base aérobie, faible stress autonome</string>
+    <string name="hrv_zone_threshold_transition_desc">Transition du seuil aérobie à anaérobie, fatigue modérée</string>
+    <string name="hrv_zone_anaerobic_desc">Anaérobie / haute intensité, épuisement autonome rapide</string>
+    <string name="hrv_t1_aerobic_threshold_desc">Seuil aérobie (par défaut 0,75). Invariant : T1 \u2265 T2 + 0,05</string>
+    <string name="hrv_t2_anaerobic_threshold_desc">Seuil anaérobie (par défaut 0,50). Invariant : T2 \u2264 T1 - 0,05</string>
+    <string name="hrv_start_guided_ramp_test">Démarrer le test de seuil guidé</string>
+    <string name="hrv_preview_pill_aerobic">Aérobie</string>
+    <string name="hrv_preview_pill_transition">Transition</string>
+    <string name="hrv_preview_pill_anaerobic">Anaérobie</string>
+    <string name="hrv_zones_guidance_desc">Les seuils DFA α1 guident l\'allure et l\'intensité aérobie. Des valeurs plus élevées indiquent une plus grande variabilité fractale (aérobie). La Zone 2 est verte (&gt; T1), la Zone 3 orange (T2..T1) et la Zone 4 rouge (&lt; T2).</string>
+
+    <string name="hrv_info_title">Variabilité de la fréquence cardiaque et seuils aérobies</string>
+    <string name="hrv_info_trailing_lag_title">Fenêtre glissante et délai d\'allure</string>
+    <string name="hrv_info_trailing_lag_desc">Le DFA α1 en temps réel est calculé sur une fenêtre glissante de 2 minutes (mise à jour toutes les 5 secondes) et le rMSSD sur 60 secondes. Les changements d\'allure mettent 1 à 2 minutes à se refléter dans la télémétrie autonome.</string>
+    <string name="hrv_info_sensor_recommendation_title">Recommandations de capteurs</string>
+    <string name="hrv_info_sensor_recommendation_desc">Des intervalles RR battement par battement précis nécessitent une ceinture pectorale ECG non lissée (comme Polar H10, Polar H9, Garmin HRM-Dual, HRM-Pro ou HRM-Pro Plus). Les capteurs optiques au poignet et ceintures économiques avec lissage par micrologiciel (ex. Magene, CooSpo) faussent les intervalles et ne conviennent pas au DFA α1.</string>
+    <string name="hrv_info_smoothed_warning_title">Flux RR lissé détecté</string>
+    <string name="hrv_info_smoothed_warning_desc">Votre capteur actif applique un lissage par micrologiciel ou une quantification synthétique aux intervalles RR. Le DFA α1 et les seuils aérobies sont faussés et peu fiables.</string>
+    <string name="hrv_info_zones_title">Zones de seuil aérobie</string>
+    <string name="hrv_info_zones_desc">DFA α1 &gt; 0,75 indique une endurance aérobie fondamentale (Zone 2). Les valeurs entre 0,75 et 0,50 marquent la transition vers le seuil anaérobie (Zone 3). Les valeurs inférieures à 0,50 signalent une forte intensité anaérobie (Zone 4).</string>
+    <string name="hrv_info_disclaimer_title">Avertissement médical</string>
+    <string name="hrv_info_disclaimer_desc">Les métriques de VRC dans aTrainingTracker sont conçues pour le guidage de l\'entraînement et ne remplacent pas un avis médical. Les arythmies cardiaques ou extrasystoles peuvent invalider les estimations de seuils.</string>
+
+    <!-- Morning Resting HRV Check (ATT-3556 / REQ-PER-032) -->
+    <string name="morning_hrv_title">Contrôle matinal VRC</string>
+    <string name="morning_hrv_subtitle">Mesure au repos dès le réveil</string>
+    <string name="morning_hrv_posture_label">Posture</string>
+    <string name="morning_hrv_posture_supine">Couché</string>
+    <string name="morning_hrv_posture_seated">Assis</string>
+    <string name="morning_hrv_posture_standing">Debout</string>
+    <string name="morning_hrv_posture_overnight_wearable">Wearable de nuit</string>
+    <string name="morning_hrv_duration_label">Durée</string>
+    <string name="morning_hrv_duration_60s">60 s (Standard)</string>
+    <string name="morning_hrv_duration_120s">120 s (Étendu)</string>
+    <string name="morning_hrv_state_ready">Prêt à mesurer</string>
+    <string name="morning_hrv_state_no_sensor">Aucun capteur FC connecté</string>
+    <string name="morning_hrv_no_sensor_hint">Connectez un capteur de fréquence cardiaque compatible (ceinture pectorale ECG ou capteur optique PPI) pour démarrer la mesure VRC.</string>
+    <string name="morning_hrv_state_no_rr">Aucun signal RR/PPI</string>
+    <string name="morning_hrv_rr_waiting_short">En attente des intervalles RR/PPI…</string>
+    <string name="morning_hrv_no_rr_hint">Capteur FC connecté, mais aucun intervalle RR/PPI battement par battement reçu. Attendez le verrouillage optique/ECG, vérifiez le contact ou utilisez un capteur compatible VRC.</string>
+    <string name="morning_hrv_rr_dropout_title">Intervalles RR/PPI absents</string>
+    <string name="morning_hrv_rr_dropout_hint">Intervalles battement par battement interrompus. Restez immobile, vérifiez le contact du capteur ou annulez et attendez un signal VRC stable.</string>
+    <string name="morning_hrv_state_completed">Mesure terminée</string>
+    <string name="morning_hrv_result_title">Résultat de la mesure</string>
+    <string name="morning_hrv_btn_start">Démarrer la mesure</string>
+    <string name="morning_hrv_btn_cancel">Annuler</string>
+    <string name="morning_hrv_btn_save">Enregistrer</string>
+    <string name="morning_hrv_btn_discard">Ignorer</string>
+    <string name="morning_hrv_instructions_title">Protocole standardisé</string>
+    <string name="morning_hrv_instructions_desc">Mesurer au repos directement au réveil. Rester immobile et respirer normalement sans parler. Garder la même posture pour des comparaisons fiables.</string>
+    <string name="morning_hrv_artifact_warning_title">Taux élevé d\'artefacts</string>
+    <string name="morning_hrv_artifact_warning_desc">Le taux d\'artefacts dépasse 5%% (%1$.1f%%). Humidifiez les électrodes de la ceinture pectorale et ajustez sa position.</string>
+    <string name="morning_hrv_smoothed_warning_title">Flux RR lissé détecté</string>
+    <string name="morning_hrv_smoothed_warning_desc">Un lissage par micrologiciel a été détecté sur ce capteur. La variance battement par battement est artificiellement réduite (rMSSD anormalement bas). Nous recommandons de ne pas enregistrer cette mesure pour ne pas fausser votre référence de récupération.</string>
+    <string name="morning_hrv_summary_rmssd">rMSSD : %1$.1f ms</string>
+    <string name="morning_hrv_summary_ln_rmssd">ln(rMSSD) : %1$.2f</string>
+    <string name="morning_hrv_summary_resting_hr">FC au repos : %1$d bpm</string>
+    <string name="morning_hrv_summary_sdnn">SDNN : %1$.1f ms</string>
+    <string name="morning_hrv_summary_artifact_rate">Taux d\'artefacts : %1$.1f%%</string>
+    <string name="morning_hrv_saved_toast">Mesure matinale de VRC enregistrée</string>
+    <string name="morning_hrv_auto_saved_toast">Mesure matinale de VRC enregistrée automatiquement</string>
+    <string name="morning_hrv_error_no_rr">Aucun intervalle RR enregistré. Veuillez vérifier la connexion du capteur de fréquence cardiaque.</string>
+    <string name="morning_hrv_beat_count">%1$d battements</string>
+    <string name="morning_hrv_status_optimal">Disponibilité autonome optimale</string>
+    <string name="morning_hrv_status_fatigued_low">Faible disponibilité (fatigue autonome)</string>
+    <string name="morning_hrv_status_elevated">Activité parasimpatique élevée</string>
+    <string name="morning_hrv_calibration_baseline_progress">Jour %1$d sur %2$d de calibrage de référence</string>
+    <string name="morning_hrv_calibration_weekly_progress">Jour %1$d sur %2$d mesures hebdomadaires</string>
+    <string name="morning_hrv_calibration_complete">Calibrage terminé</string>
+    <string name="morning_hrv_btn_saved">Enregistré</string>
+    <string name="morning_hrv_auto_saved_indicator">Enregistré automatiquement</string>
+
+    <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
+    <string name="hrv_readiness_trend_title">Tendance de récupération VRC</string>
+    <string name="hrv_readiness_trend_title_with_rhr">Tendance VRC et FC au repos</string>
+    <string name="hrv_readiness_trend_subtitle">Moyenne sur 7 jours et corridor SWC sur 60 jours</string>
+    <string name="hrv_readiness_metric_ln_rmssd">ln(rMSSD)</string>
+    <string name="hrv_readiness_metric_rmssd">rMSSD (ms)</string>
+    <string name="hrv_readiness_toggle_training_load">Charge d’entraînement</string>
+    <string name="hrv_readiness_toggle_resting_hr">FC au repos (bpm)</string>
+    <string name="hrv_readiness_rhr_axis_unit">bpm</string>
+    <string name="hrv_readiness_no_entries_posture">Aucune mesure enregistrée pour la posture %1$s</string>
+    <string name="hrv_readiness_swc_baseline_label">Base SWC 60 j</string>
+    <string name="hrv_readiness_rolling_avg_label">Moyenne mobile 7 j</string>
+
+    <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
+    <string name="hrv_scatter_card_title">Dynamique des seuils aérobies DFA α1</string>
+    <string name="hrv_scatter_card_subtitle">α1 vs fréquence cardiaque et puissance</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs fréquence cardiaque et allure</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs fréquence cardiaque, puissance et allure</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs fréquence cardiaque</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs puissance et allure</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs puissance</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs allure</string>
+    <string name="hrv_scatter_aerobic_threshold">Seuil aérobie (α1 = 0,75)</string>
+    <string name="hrv_scatter_anaerobic_threshold">Seuil anaérobie (α1 = 0,50)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">Seuil aérobie\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">Seuil anaérobie\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_toggle_hr">Fréquence cardiaque</string>
+    <string name="hrv_scatter_toggle_power">Puissance</string>
+    <string name="hrv_scatter_toggle_pace">Allure</string>
+    <string name="hrv_scatter_smoothed_warning_title">Flux de capteur lissé</string>
+    <string name="hrv_scatter_smoothed_warning_desc">Les intervalles RR enregistrés présentent un lissage par micrologiciel ou une quantification synthétique. Les estimations de seuils (α1 = 0,75 / 0,50) peuvent être faussées.</string>
+    <string name="hrv_scatter_artifact_suppressed">Intervalles à forts artéfacts (&gt;5%) supprimés</string>
+    <string name="hrv_scatter_no_data">Aucune donnée VRC disponible pour cet entraînement</string>
+    <string name="hrv_chart_artifact_gap_label">Interruption d\'artéfact</string>
+
+    <!-- DFA α1 Threshold Tuning & Dynamic Zones (ATT-6715 / REQ-TRK-061) -->
+    <string name="tuning_dfa_a1_t1_title">Seuil aérobie DFA α1 (T1)</string>
+    <string name="tuning_dfa_a1_t1_desc">Seuil séparant l\'endurance aérobie (Zone 2) de la transition (Zone 3). Plus élevé = plus fractal / aérobie.</string>
+    <string name="tuning_dfa_a1_t2_title">Seuil anaérobie DFA α1 (T2)</string>
+    <string name="tuning_dfa_a1_t2_desc">Seuil séparant la transition (Zone 3) de l\'intensité anaérobie (Zone 4). Plus élevé = plus fractal / aérobie.</string>
+    <string name="tuning_dfa_a1_default">Par défaut : %1$.2f (Invariant : T1 \u2265 T2 + 0.05)</string>
+    <string name="hrv_info_zones_desc_fmt">DFA α1 &gt; %1$.2f indique une endurance aérobie fondamentale (Zone 2). Les valeurs entre %1$.2f et %2$.2f marquent la transition vers le seuil anaérobie (Zone 3). Les valeurs inférieures à %2$.2f signalent une forte intensité anaérobie (Zone 4).</string>
+
+    <!-- Configurable Artifact Gate Threshold (ATT-6714 / REQ-TRK-060.4) -->
+    <string name="tuning_hrv_artifact_gate_title">Seuil de filtre d\'artefacts VFC</string>
+    <string name="tuning_hrv_artifact_gate_desc" formatted="false">Taux maximal d\'artefacts dans la fenêtre avant la suppression du calcul DFA α1. Plage : 3,0 % à 5,0 %.</string>
+    <string name="tuning_hrv_artifact_gate_default">Par défaut : %1$.1f%%</string>
+
+    <!-- Morning HRV CTA & Onboarding in Fitness & Physiology (ATT-6720 / REQ-UI-513) -->
+    <string name="hrv_measure_morning_cta">Mesurer VRC matinale</string>
+    <string name="hrv_empty_onboarding_title">Suivez votre récupération avec la VRC matinale</string>
+    <string name="hrv_empty_onboarding_desc">Effectuez une mesure matinale rapide de 60 à 120s avec une ceinture cardiaque pour établir votre ligne de base autonome et votre couloir de récupération.</string>
+    <string name="hrv_delete_entry_title">Supprimer la mesure VRC</string>
+    <string name="hrv_delete_entry_confirm">Voulez-vous vraiment supprimer cette mesure de VRC matinale ?</string>
+    <string name="hrv_history_title">Historique VRC matinale</string>
+
+    <!-- Lag-Aligned, Confidence-Gated HRVT1/HRVT2 Thresholds (ATT-3554 / REQ-PER-036) -->
+    <string name="hrv_threshold_card_title">Estimations des seuils DFA α1 (HRVT1 / HRVT2)</string>
+    <string name="hrv_threshold_card_subtitle">Seuils physiologiques avec compensation de latence et indice de confiance</string>
+    <string name="hrv_threshold_hrvt1_label">Seuil aérobie (HRVT1)</string>
+    <string name="hrv_threshold_hrvt2_label">Seuil anaérobie (HRVT2)</string>
+    <string name="hrv_threshold_power_t1_label">Puissance aérobie (T1)</string>
+    <string name="hrv_threshold_power_t2_label">Puissance anaérobie (T2)</string>
+    <string name="hrv_threshold_pace_t1_label">Allure aérobie (T1)</string>
+    <string name="hrv_threshold_pace_t2_label">Allure anaérobie (T2)</string>
+    <string name="hrv_threshold_confidence_high">Confiance élevée</string>
+    <string name="hrv_threshold_confidence_medium">Confiance moyenne</string>
+    <string name="hrv_threshold_confidence_low">Faible confiance</string>
+    <string name="hrv_threshold_insufficient_span">Plage insuffisante</string>
+    <string name="hrv_threshold_provenance_free">Entraînement libre (fenêtre fraîche 10–60 min)</string>
+    <string name="hrv_threshold_provenance_step">Test par paliers guidé</string>
+    <string name="hrv_threshold_provenance_ramp">Rampe continue guidée (ajustée MRT)</string>
+    <string name="hrv_threshold_stat_r2">R²: %1$.2f</string>
+    <string name="hrv_threshold_stat_neff">N: %1$d min</string>
+    <string name="hrv_threshold_stat_neff_steps">N: %1$d paliers</string>
+    <string name="hrv_threshold_stat_artifact">Taux d\'artefacts moyen : %1$.1f%%</string>
+    <string name="hrv_threshold_diag_steady">Endurance stable : DFA α1 est resté au-dessus de la plage seuil</string>
+    <string name="hrv_threshold_diag_high_artifact">Taux élevé d\'artefacts RR (%1$.1f%% &gt; 5.0%%)</string>
+    <string name="hrv_threshold_diag_short_duration">Durée de transition insuffisante (N = %1$d &lt; %2$d)</string>
+    <string name="hrv_threshold_diag_low_r2">Faible corrélation linéaire (R² = %1$.2f &lt; %2$.2f)</string>
+    <string name="hrv_threshold_no_estimate">--</string>
+    <string name="hrv_threshold_informative_only">À titre informatif uniquement ; exclu de la mise à jour des zones</string>
+
+    <!-- Guided DFA α1 Ramp/Step Test Screen (ATT-4969 / REQ-TRK-071) -->
+    <string name="hrv_test_title">Test guidé des seuils DFA α1</string>
+    <string name="hrv_test_subtitle">Protocole de seuils aérobie et anaérobie</string>
+    <string name="hrv_test_protocol_label">Type de protocole</string>
+    <string name="hrv_test_protocol_step">Test par paliers progressifs</string>
+    <string name="hrv_test_protocol_ramp">Test sur rampe continue</string>
+    <string name="hrv_test_sport_label">Sport</string>
+    <string name="hrv_test_sport_cycling">Cyclisme (Watts)</string>
+    <string name="hrv_test_sport_running">Course à pied (Vitesse / Allure)</string>
+    <string name="hrv_test_step_duration_label">Durée du palier</string>
+    <string name="hrv_test_step_duration_4min">4 min (Recommandé)</string>
+    <string name="hrv_test_step_duration_3min">3 min (Minimum)</string>
+    <string name="hrv_test_start_load_label">Charge initiale</string>
+    <string name="hrv_test_increment_label">Incrément par palier</string>
+    <string name="hrv_test_warmup_label">Durée d\'échauffement</string>
+    <string name="hrv_test_warmup_desc">Échauffement régulier de 10 minutes avant les paliers du protocole</string>
+    <string name="hrv_test_preflight_title">État du capteur et du signal</string>
+    <string name="hrv_test_preflight_checking">Vérification du flux RR ECG et de la qualité du signal…</string>
+    <string name="hrv_test_preflight_pass" formatted="false">Haute qualité du capteur (Artéfacts ≤ 3,0 %)</string>
+    <string name="hrv_test_preflight_warning" formatted="false">Qualité modérée du capteur (Artéfacts 3,0–5,0 %)</string>
+    <string name="hrv_test_preflight_fail" formatted="false">Capteur inadapté (Artéfacts &gt; 5,0 % ou pas de données RR)</string>
+    <string name="hrv_test_preflight_no_sensor">Aucun capteur de fréquence cardiaque connecté. Veuillez connecter une ceinture pectorale ECG.</string>
+    <string name="hrv_test_phase_warmup">Échauffement</string>
+    <string name="hrv_test_phase_step">Palier %1$d</string>
+    <string name="hrv_test_phase_ramp">Rampe</string>
+    <string name="hrv_test_phase_cooldown">Retour au calme</string>
+    <string name="hrv_test_target_power">Cible : %1$d W</string>
+    <string name="hrv_test_target_pace">Cible : %1$s</string>
+    <string name="hrv_test_time_remaining">Temps restant : %1$s</string>
+    <string name="hrv_test_live_a1">α1 en direct : %1$.2f</string>
+    <string name="hrv_test_live_artifacts">Artéfacts : %1$.1f%%</string>
+    <string name="hrv_test_early_complete_title">Seuils capturés !</string>
+    <string name="hrv_test_early_complete_desc">DFA α1 est descendu sous 0,45. HRVT1 et HRVT2 sont tous deux capturés. Vous pouvez maintenant passer au retour au calme sans aller jusqu\'à l\'épuisement.</string>
+    <string name="hrv_test_btn_start">Démarrer le test</string>
+    <string name="hrv_test_btn_finish">Terminer le test</string>
+    <string name="hrv_test_btn_cooldown">Commencer le retour au calme</string>
+    <string name="hrv_test_btn_cancel">Annuler le test</string>
+    <string name="hrv_workout_name_step">Test par paliers VRC (DFA α1)</string>
+    <string name="hrv_workout_name_ramp">Test en rampe VRC (DFA α1)</string>
+
+    <!-- Active Pacing Guidance (ATT-7529) -->
+    <string name="hrv_test_pacing_target_header">Cible</string>
+    <string name="hrv_test_pacing_actual_header">Actuel (Réel)</string>
+    <string name="hrv_test_live_power_fmt">Puissance : %1$d W</string>
+    <string name="hrv_test_live_speed_fmt">Vitesse : %1$.1f km/h</string>
+    <string name="hrv_test_live_hr_fmt">FC : %1$d bpm</string>
+
+    <!-- Protocol Info & Pros/Cons (ATT-7529) -->
+    <string name="hrv_test_info_procedure_label">Déroulement et exécution</string>
+    <string name="hrv_test_title_step_fmt">Test progressif par paliers (%1$d min)</string>
+    <string name="hrv_test_title_ramp">Test continu sur rampe</string>
+    <string name="hrv_test_badge_step_4min">Recommandé · Haute précision</string>
+    <string name="hrv_test_badge_step_3min">Compact · Test par paliers</string>
+    <string name="hrv_test_badge_ramp">Gain de temps · Corrigé MRT</string>
+    <string name="hrv_test_step1_warmup_cycling" formatted="false">Échauffement (10 min) : Rouler souplement à 100 W (~45% FTP).</string>
+    <string name="hrv_test_step1_warmup_running">Échauffement (10 min) : Course d\'échauffement facile à 8,0 km/h (7:30 min/km).</string>
+    <string name="hrv_test_step2_step_cycling_fmt">Paliers (+20 W toutes les %1$d min) : Maintenir la puissance constante par palier ; les 2 dernières min de chaque palier sont évaluées.</string>
+    <string name="hrv_test_step2_step_running_fmt">Paliers (+0,5 km/h toutes les %1$d min) : Allure régulière par palier (parcours plat ou tapis recommandé).</string>
+    <string name="hrv_test_step2_ramp_cycling">Rampe (+15 W/min) : Montée en puissance linéaire et continue (idéal en mode ERG home-trainer).</string>
+    <string name="hrv_test_step2_ramp_running">Rampe (+0,25 km/h par min) : Augmentation linéaire et continue de la vitesse.</string>
+    <string name="hrv_test_step3_completion">Fin sous-maximale : Dès que DFA α1 descend sous 0,45 pendant 60 s, HRVT1 &amp; HRVT2 sont enregistrés – pas d\'épuisement requis !</string>
+    <string name="hrv_test_pro_label">Avantage :</string>
+    <string name="hrv_test_con_label">Inconvénient :</string>
+    <string name="hrv_test_pro_step_4min">Précision physiologique maximale : après 2 min d\'adaptation, une fenêtre stable de 2 min à l\'état d\'équilibre est évaluée.</string>
+    <string name="hrv_test_con_step_4min">Durée de test plus longue (~30–38 min avec échauffement).</string>
+    <string name="hrv_test_pro_step_3min">Véritable protocole par paliers avec durée réduite (~25–30 min).</string>
+    <string name="hrv_test_con_step_3min">Temps d\'adaptation plus court (60 s) avant la fenêtre d\'évaluation de 120 s que dans le protocole de 4 min.</string>
+    <string name="hrv_test_pro_ramp">Durée totale plus courte (~20–25 min) et progression continue et fluide sans à-coups.</string>
+    <string name="hrv_test_con_ramp">La fréquence cardiaque et la HRV accusent un retard d\'environ 45 s sur la puissance (temps de réponse moyen), corrigé mathématiquement (-11 W à +15 W/min).</string>
+
+    <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
+    <string name="hrv_zone_comparison_title">Comparaison des zones d\'entraînement</string>
+    <string name="hrv_zone_comparison_subtitle">Comparaison avec les zones de puissance Coggan &amp; FC configurées</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">Comparaison avec les zones de fréquence cardiaque configurées</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">Comparaison avec les zones de puissance Coggan configurées</string>
+    <string name="hrv_zone_comparison_power_header">Puissance cycliste (Coggan)</string>
+    <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs Z2 Max (%1$s W)</string>
+    <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs FTP (%1$s W)</string>
+    <string name="hrv_zone_comparison_configured_ftp">FTP configuré : %1$d W</string>
+    <string name="hrv_zone_comparison_hr_header">Zones de fréquence cardiaque</string>
+    <string name="hrv_zone_comparison_hrvt1_hr_delta">HRVT1 vs Z2 Max (%1$s bpm)</string>
+    <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs Z4 Max (%1$s bpm)</string>
+    <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1 : %1$d%% FCmax</string>
+    <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2 : %1$d%% FCmax</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">Les zones FC dans Paramètres sont ancrées par défaut sur FCmax, où le seuil aérobie HRVT1 se situe généralement entre 75 et 82% FCmax. Une fois le consensus déverrouillé, vous pouvez appliquer les ancres validées HRVT1/HRVT2 via « Mettre à jour zones FC ».</string>
+    <string name="hrv_consensus_badge_unlocked">Consensus déverrouillé</string>
+    <string name="hrv_consensus_badge_locked">Consensus verrouillé</string>
+    <string name="hrv_consensus_reason_guided_high">Protocole de test guidé à haute confiance vérifié.</string>
+    <string name="hrv_consensus_reason_multi_session">Consensus multisession vérifié (%1$d séances dans ±10 W).</string>
+    <string name="hrv_consensus_reason_insufficient_sessions">Nécessite un test guidé à haute confiance ou ≥3 séances concordantes en 30 jours.</string>
+    <string name="hrv_consensus_reason_spread_too_high">Les estimations récentes varient de plus de ±10 W.</string>
+    <string name="hrv_zone_comparison_btn_update_power">Mettre à jour les zones de puissance</string>
+    <string name="hrv_zone_comparison_dialog_title">Mettre à jour les zones de puissance (FTP)</string>
+    <string name="hrv_zone_comparison_dialog_body">Mettre à jour le FTP configuré de %1$d W à %2$d W ?\n\nProtocole : %3$s\nAjustement : %4$s\n\nAttention : Le seuil DFA α1 (HRVT2/RCP) peut se situer 3–5%% au-dessus du MLSS 60 min lors d\'un test en rampe.</string>
+    <string name="hrv_zone_comparison_dialog_confirm">Mettre à jour FTP</string>
+    <string name="hrv_zone_comparison_dialog_cancel">Annuler</string>
+    <string name="hrv_zone_comparison_forward_mader">Calibrer le modèle métabolique</string>
+    <string name="hrv_hr_consensus_reason_guided_high">Protocole de test guidé FC à haute confiance vérifié.</string>
+    <string name="hrv_hr_consensus_reason_multi_session">Consensus FC multi-séances vérifié (%1$d séances à ±6 bpm).</string>
+    <string name="hrv_hr_consensus_reason_insufficient_sessions">Nécessite un test guidé haute confiance ou ≥3 séances cohérentes sur 30 jours.</string>
+    <string name="hrv_hr_consensus_reason_spread_too_high">Les estimations récentes de FC varient de plus de ±6 bpm.</string>
+    <string name="hrv_zone_comparison_btn_update_hr">Mettre à jour zones FC</string>
+    <string name="hrv_zone_comparison_dialog_hr_title">Mettre à jour les zones de fréquence cardiaque</string>
+    <string name="hrv_zone_comparison_dialog_hr_body">Mettre à jour les zones d\'entraînement FC ancrées sur les seuils physiologiques ?\n\n• Zone 2 (Plafond aérobie) : %1$d bpm (auparavant %2$d bpm)\n• Zone 4 (Anaérobie / LTHR) : %3$d bpm (auparavant %4$d bpm)\n• Protocole : %5$s\n\nRemarque : L\'application des ancres physiologiques recalculera les zones standard d\'après HRVT1/HRVT2, tout en préservant la possibilité de modifications manuelles dans les paramètres de zone.</string>
+    <string name="hrv_zone_comparison_dialog_hr_confirm">Mettre à jour zones FC</string>
+    <string name="hrv_zone_comparison_dialog_hr_cancel">Annuler</string>
+
+    <!-- Autonomic Durability & Drift (ATT-4970 / REQ-PER-038) -->
+    <string name="hrv_durability_title">Durabilité autonomique</string>
+    <string name="hrv_durability_subtitle">Dérive DFA α1 &amp; endurance aérobie (Rogers et al. 2021)</string>
+    <string name="hrv_durability_fresh_baseline">Ligne de base fraîche (15–45 min)</string>
+    <string name="hrv_durability_late_mean">Segment tardif (>60 min)</string>
+    <string name="hrv_durability_drift">Dérive autonomique (Δα1)</string>
+    <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
+    <string name="hrv_durability_insufficient_data">Données à intensité appariée insuffisantes (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Frais (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Tardif (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Tardif (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Dérive (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Stable (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Dérive modérée (10–20%)</string>
+    <string name="hrv_durability_badge_high">Dérive élevée (&gt;20%)</string>
+    <string name="hrv_durability_matched_intensity">Intensité appariée : %1$d W (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Allure appariée : %1$s (±10%%)</string>
+    <string name="hrv_durability_trajectory_title">Trajectoire par tranches de 15 min</string>
+    <string name="hrv_durability_slice_label">%1$d–%2$d min</string>
+    <string name="hrv_durability_description">Compare DFA α1 de la ligne de base fraîche (15–45 min) aux segments tardifs (&gt;60 min) à intensité appariée pour quantifier la fatigue autonomique et la résistance au retrait vagal.</string>
+    <string name="hrv_durability_description_range_fmt">Compare DFA α1 de la fenêtre fraîche (%1$d–%2$d min) à la fenêtre tardive (%3$d–%4$d min) à intensité appariée pour quantifier la fatigue autonomique et la résistance au retrait vagal.</string>
+
+    <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
+    <string name="tuning_morning_sleep_wellness_title">Sommeil et bien-être matinal</string>
+    <string name="tuning_morning_sleep_wellness_desc">Enregistrer durée du sommeil, qualité et énergie matinale avec ou sans ceinture pectorale FC</string>
+    <string name="tuning_morning_sleep_wellness_short">Sommeil &amp; bien-être</string>
+    <string name="tuning_morning_sleep_duration_quality_title">Durée et qualité du sommeil (1–5)</string>
+    <string name="tuning_morning_energy_title">Énergie / forme matinale (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Ressenti musculaire (courbatures, 1–5)</string>
+    <string name="tuning_morning_context_tags_title">Balises contextuelles (Malade, Blessé, Alcool, Voyage, Repos)</string>
+
+    <string name="morning_hrv_wellness_title">Sommeil et bien-être matinal</string>
+    <string name="morning_hrv_wellness_subtitle">Suivi subjectif du sommeil et de la forme</string>
+    <string name="morning_hrv_wellness_empty_hint">Aucune métrique de bien-être activée dans les paramètres experts.</string>
+    <string name="morning_hrv_sleep_duration_label">Durée du sommeil : %s</string>
+    <string name="morning_hrv_sleep_quality_label">Qualité du sommeil : %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Mauvaise</string>
+    <string name="morning_hrv_sleep_quality_high">Excellente</string>
+    <string name="morning_hrv_morning_energy_label">Énergie matinale : %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Épuisé</string>
+    <string name="morning_hrv_morning_energy_high">En forme</string>
+    <string name="morning_hrv_muscle_soreness_label">Ressenti musculaire : %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Très courbaturé</string>
+    <string name="morning_hrv_muscle_feel_high">Frais</string>
+    <string name="morning_hrv_context_tags_label">Balises contextuelles</string>
+    <string name="morning_hrv_tag_sick">Malade</string>
+    <string name="morning_hrv_tag_alcohol">Alcool</string>
+    <string name="morning_hrv_tag_alcohol_with_portions">Alcool (%1$s)</string>
+    <string name="morning_hrv_alcohol_portions_label">Verres standard</string>
+    <string name="morning_hrv_tag_travel">Voyage</string>
+    <string name="morning_hrv_tag_rest">Repos</string>
+    <string name="morning_hrv_btn_save_wellness">Enregistrer le bien-être matinal</string>
+    <string name="morning_hrv_wellness_saved_toast">Bien-être matinal enregistré</string>
+
+    <!-- Morning HRV Check on Start Screen (ATT-7532 / REQ-UI-525) -->
+    <string name="hrv_morning_check_start_button">Contrôle matinal</string>
+    <string name="tuning_show_morning_check_on_start_screen_title">Contrôle VRC matinal sur l\'écran d\'accueil</string>
+    <string name="tuning_show_morning_check_on_start_screen_desc">Affiche un bouton sur l\'écran de démarrage avant l\'entraînement pour lancer le contrôle VRC matinal si un capteur de fréquence cardiaque est appairé.</string>
+    <string name="tuning_morning_check_cutoff_hour_title">Heure limite du contrôle matinal</string>
+    <string name="tuning_morning_check_cutoff_hour_desc">Affiché sur l\'écran d\'accueil jusqu\'à %d:00.</string>
+    <string name="tuning_cat_morning_check">Contrôles matinaux &amp; bien-être</string>
+    <string name="tuning_morning_check_start_short">Bouton accueil (jusqu\'à %02d:00)</string>
+    <string name="tuning_morning_check_none_enabled">Désactivé</string>
+
+    <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
+    <string name="morning_hrv_optical_guidance_title">PPI optique (Verity Sense)</string>
+    <string name="morning_hrv_optical_guidance_desc">Restez parfaitement immobile avec le brassard bien ajusté sur la peau. Enregistré dans une référence optique distincte afin de préserver vos tendances ECG.</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">Restez parfaitement immobile avec le brassard bien ajusté sur la peau.</string>
+    <string name="morning_hrv_optical_artifact_warning_desc">Le taux d\'artefacts optiques de contact ou de mouvement dépasse 5%% (%1$.1f%%). Gardez le bras immobile et vérifiez le bon contact du brassard sur la peau.</string>
+    <string name="hrv_modality_ecg_short">ECG</string>
+    <string name="hrv_modality_optical_ppi_short">Optique (PPI)</string>
+    <string name="hrv_modality_optical_ppi_badge">PPI optique</string>
+
+    <!-- Morning Check Bedtime & Wake-up Sleep Input (ATT-9971 / REQ-HRV-055) -->
+    <string name="tuning_morning_sleep_input_mode_title">Mode de saisie du sommeil</string>
+    <string name="tuning_morning_sleep_input_mode_bedtime">Coucher et réveil</string>
+    <string name="tuning_morning_sleep_input_mode_slider">Curseur durée</string>
+    <string name="morning_hrv_sleep_bedtime_label">Heure de coucher</string>
+    <string name="morning_hrv_sleep_wakeup_label">Heure de réveil</string>
+    <string name="morning_hrv_sleep_step_minus_5m">-5m</string>
+    <string name="morning_hrv_sleep_step_plus_5m">+5m</string>
+    <string name="morning_hrv_sleep_picker_bedtime_title">Choisir l\'heure de coucher</string>
+    <string name="morning_hrv_sleep_picker_wakeup_title">Choisir l\'heure de réveil</string>
+    <string name="morning_hrv_sleep_summary_with_range">Sommeil : %1$s (%2$s – %3$s)</string>
+    <string name="morning_hrv_sleep_summary_duration_only">Sommeil : %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">Bien-être</string>
+    <string name="wellness_log_morning_cta">Saisir le bilan matinal</string>
+    <string name="wellness_trend_title">Bien-être matinal</string>
+    <string name="wellness_trend_subtitle">Sommeil, ressenti et étiquettes</string>
+    <string name="wellness_range_7d">7 jours</string>
+    <string name="wellness_range_14d">14 jours</string>
+    <string name="wellness_range_28d">4 sem.</string>
+    <string name="wellness_lane_sleep">Sommeil (h)</string>
+    <string name="wellness_lane_ratings">Notes (1–5)</string>
+    <string name="wellness_lane_tags">Tags</string>
+    <string name="wellness_legend_sleep_duration">Sommeil</string>
+    <string name="wellness_legend_sleep_target">Objectif 7,5h</string>
+    <string name="wellness_legend_sleep_quality">Qualité sommeil</string>
+    <string name="wellness_legend_morning_feeling">Ressenti matinal</string>
+    <string name="wellness_legend_muscle_soreness">Ressenti musc.</string>
+    <string name="wellness_legend_alcohol_scale">Alcool (1–4+)</string>
+    <string name="wellness_readout_no_entry">Aucune saisie</string>
+    <string name="wellness_readout_score_fmt">%1$s : %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">Touchez ou glissez pour inspecter</string>
+    <string name="wellness_empty_onboarding_title">Suivez votre bien-être matinal</string>
+    <string name="wellness_empty_onboarding_desc">Enregistrez durée de sommeil, ressenti matinal, ressenti musculaire et étiquettes de contexte dans le bilan matinal, avec ou sans capteur VRC.</string>
+    <string name="wellness_empty_window_title">Aucune entrée sur cette période</string>
+    <string name="wellness_empty_window_desc">Sélectionnez une plage plus longue ou enregistrez un nouveau bilan matinal.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Protocole VFC matinal</string>
+    <string name="hrv_info_morning_protocol_desc">Mesurez au repos dès le réveil. Restez immobile, respirez normalement sans parler et gardez toujours la même posture (allongé, assis ou debout) afin de préserver la fiabilité de votre moyenne sur 7 jours et du corridor SWC sur 60 jours.</string>
+    <string name="hrv_info_wellness_title">Sommeil &amp; bien-être matinal</string>
+    <string name="hrv_info_wellness_desc">Suivez la durée et la qualité du sommeil, l\'énergie matinale, le ressenti musculaire et les tags de contexte (Malade, Alcool, Voyage, Repos) avec ou sans VFC. Le ressenti subjectif éclaire les tendances VFC et SWC pour distinguer la fatigue d\'entraînement d\'un mauvais sommeil, d\'un voyage ou d\'un début de maladie, et peut être rempli pendant le décompte ou enregistré seul.</string>
+    <string name="morning_hrv_protocol_hint_compact">Mesurez immobile au réveil</string>
+    <string name="morning_hrv_protocol_expand_cd">Afficher ou masquer les détails du protocole</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Fermer le conseil du protocole</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Modifier la posture ou la durée de mesure</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabilisation</string>
+    <string name="morning_hrv_pinned_phase_measuring">Mesure</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">VFC matinale et bien-être enregistrés automatiquement</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Sommeil &amp; bien-être enregistrés</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">Prolongation pour signal plus propre… (+%1$d s)</string>
+    <string name="morning_hrv_extending_artifact_rate">Artefacts : %1$.1f%% · %2$d battements</string>
+    <string name="morning_hrv_pinned_artifact_rate">Artefacts : %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">Terminer</string>
+    <string name="morning_hrv_extension_aborted_dropout">Signal du capteur perdu pendant la prolongation. Vérifiez le contact du capteur de fréquence cardiaque et réessayez.</string>
+
+    <!-- Fixed-Height Pinned Live Bar In-Place Overrides & Locked Posture Summary (ATT-10165 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_extending">Prolongation</string>
+    <string name="morning_hrv_pinned_phase_high_artifacts">Artefacts élevés</string>
+    <string name="morning_hrv_pinned_phase_signal_lost">Signal perdu</string>
+    <string name="morning_hrv_pinned_artifact_strap_hint">%1$.1f%% · Vérif. ceinture</string>
+    <string name="morning_hrv_pinned_artifact_optical_hint">%1$.1f%% · Restez immobile</string>
+    <string name="morning_hrv_posture_duration_locked_cd">Posture et durée verrouillées pendant la mesure</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Modifier le bilan matinal</string>
+    <string name="hrv_history_edit_measured_readonly_hint">Les mesures VFC sont en lecture seule</string>
+    <string name="hrv_history_edit_no_hrv_badge">Bien-être uniquement</string>
+    <string name="hrv_history_edit_entry_cd">Modifier les valeurs manuelles du bilan matinal</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">Blessé</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">Gravité</string>
+    <string name="morning_hrv_tag_severity_mild">Léger</string>
+    <string name="morning_hrv_tag_severity_moderate">Modéré</string>
+    <string name="morning_hrv_tag_severity_severe">Sévère</string>
+    <string name="morning_hrv_injured_details_title">Détails blessure</string>
+    <string name="morning_hrv_injured_regions_label">Zones du corps</string>
+    <string name="morning_hrv_injured_region_knee">Genou</string>
+    <string name="morning_hrv_injured_region_calf">Mollet</string>
+    <string name="morning_hrv_injured_region_achilles">Achille</string>
+    <string name="morning_hrv_injured_region_foot_ankle">Pied / Cheville</string>
+    <string name="morning_hrv_injured_region_hamstring">Ischios</string>
+    <string name="morning_hrv_injured_region_quad">Quadriceps</string>
+    <string name="morning_hrv_injured_region_hip_glute">Hanche / Fessier</string>
+    <string name="morning_hrv_injured_region_back">Dos</string>
+    <string name="morning_hrv_injured_region_shoulder">Épaule</string>
+    <string name="morning_hrv_sick_details_title">Détails maladie</string>
+    <string name="morning_hrv_sick_symptoms_label">Symptômes</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">Rhume</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">Mal de gorge</string>
+    <string name="morning_hrv_sick_symptom_fever">Fièvre</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">Estomac / GI</string>
+    <string name="morning_hrv_sick_symptom_headache">Mal de tête</string>
+    <string name="morning_hrv_sick_symptom_fatigue">Fatigue</string>
+    <string name="morning_hrv_tag_detail_other">Autre</string>
+    <string name="morning_hrv_tag_note_label">Note (facultatif)</string>
+    <string name="morning_hrv_injured_note_placeholder">ex. genou gauche externe</string>
+    <string name="morning_hrv_sick_note_placeholder">ex. légers frissons</string>
+    <string name="hrv_zone_comparison_adjustment_ramp">Correction MRT (-45 s)</string>
+    <string name="hrv_zone_comparison_adjustment_step">État stable par palier</string>
+    <string name="hrv_zone_comparison_adjustment_free">Médiane de consensus</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">Mise au repos</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">Restez immobile et respirez calmement. Posture et durée modifiables ci-dessus.</string>
+    <string name="morning_hrv_active_slot_measuring_title">Mesure stable</string>
+    <string name="morning_hrv_active_slot_measuring_body">Restez immobile et respirez normalement. Saisissez sommeil et bien-être dessous.</string>
+    <string name="morning_hrv_active_slot_optical_body">Gardez le bras immobile, brassard bien ajusté. Enregistré sur base optique.</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">Gardez le bras immobile, brassard bien ajusté.</string>
+    <string name="morning_hrv_active_slot_extending_title">Prolongation du signal</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">Restez immobile pour passer sous 4 %, ou appuyez sur Terminer maintenant.</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">Artefacts %1$.1f%% (&gt;5%%). Humidifiez les électrodes et ajustez la ceinture.</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">Artefacts %1$.1f%% (&gt;5%%). Gardez le bras immobile et vérifiez le brassard.</string>
+    <string name="morning_hrv_active_slot_dropout_title">Signal RR/PPI en pause</string>
+    <string name="morning_hrv_active_slot_dropout_body">Restez immobile et vérifiez le contact, ou annulez en attendant un signal stable.</string>
+    <string name="morning_hrv_active_slot_error_title">Erreur de mesure</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Prêt</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Attente RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Aucun capteur</string>
+    <string name="morning_hrv_pinned_btn_start">Démarrer</string>
+    <string name="morning_hrv_pinned_btn_done">Terminé</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Connecter FC</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">FC seule</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR prêt</string>
+    <string name="morning_hrv_pinned_status_optimal">Optimal</string>
+    <string name="morning_hrv_pinned_status_low">Faible</string>
+    <string name="morning_hrv_pinned_status_elevated">Élevée</string>
+    <string name="morning_hrv_pinned_status_calibrating">Calibrage</string>
+    <string name="morning_hrv_pinned_status_completed">Terminé</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Auto-enregistré</string>
+    <string name="morning_hrv_pinned_review_quality">Vérifier signal</string>
+    <string name="morning_hrv_pinned_not_saved">Non enregistré</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Aucun capteur FC</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Connectez une ceinture ECG ou un capteur PPI. Vous pouvez saisir le bien-être dessous.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">FC connectée ; attente des battements RR/PPI. Vérifiez le contact ou patientez.</string>
+    <string name="morning_hrv_active_slot_ready_body">Signal VFC prêt. Touchez Démarrer ci-dessus ou saisissez sommeil et bien-être dessous.</string>
+</resources>

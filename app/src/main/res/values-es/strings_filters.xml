@@ -51,4 +51,25 @@
     <string name="filter_mode_presets">Ajustes rápidos</string>
     <string name="filter_mode_custom">Personalizado / Experto</string>
 
+    <!-- Imperial Filter Intervals (ATT-6168 / REQ-UI-508) -->
+    <string name="filter_min_distance_format_mi">&gt; %1$s mi</string>
+    <string name="filter_max_distance_format_mi">&lt; %1$s mi</string>
+    <string name="filter_distance_interval_format_mi">%1$s - %2$s mi</string>
+    <string name="filter_min_elevation_format_ft">&gt; %1$s ft</string>
+    <string name="filter_max_elevation_format_ft">&lt; %1$s ft</string>
+    <string name="filter_elevation_interval_format_ft">%1$s - %2$s ft</string>
+
+    <!-- Filter Unit Labels (REQ-UI-2810 / ATT-10151) -->
+    <string name="filter_unit_sec">seg</string>
+    <string name="filter_unit_min">min</string>
+    <string name="filter_unit_samples">muestras</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Inicios mínimos</string>
+    <string name="tuning_known_locations_min_starts_helper">Se aplica al mapa principal, ubicaciones favoritas y filtros (1 = mostrar todo · más alto = solo frecuentes). Casa y lugares manuales siguen visibles.</string>
+
+    <!-- Favorite Locations Manual Filter Toggle (REQ-UI-466 / ATT-10333) -->
+    <string name="filter_always_show_manual_locations">Mostrar siempre ubicaciones añadidas manualmente</string>
+    <string name="filter_always_show_manual_locations_desc">Incluye ubicaciones manuales incluso por debajo del mínimo de inicios</string>
+    <string name="filter_always_show_manual_chip">Mostrar manuales</string>
 </resources>

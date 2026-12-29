@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3cdc67fe1b591192508788c760c4f304edfeba2e",
+  "files": {
+    "evidence_summary.json": "c7ef1ba4d2c4efaad027a417c677a1b8a6a3fbcc32bfc840ad224ade5637546e",
+    "junit_summary.json": "de92293b8886cd9f4d9995c53c74b6c11639ed3cc3f8ab4dad856ee5aabbb482",
+    "screenshots/ATT-10754_post_modal_low_battery_snackbar_de.png": "3cc7fbdee13dc3ac2f71f3b75af4ec9793d6fdc42ca2760b83ebbf6deef0eb24"
+  },
+  "generated_by": {
+    "script_sha256": "c43e798f97110b74d13c17620bd35a20e348328aa08da3328963d4dc58d7134c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "43b7539a3bd7d016666612b3b2f0a8f7be4aeb1b",
+  "integrated_source_tree_sha": "3cf4524651c9c3424c630255bcd534e1cb7a996b97ba5cdf7703ec965aaca0d0",
+  "integrated_sprint": "sprint/2026-12-21_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "3cdc67fe1b591192508788c760c4f304edfeba2e",
+  "run_started_utc": "2026-12-21T03:38:59.232081+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10754"
+}

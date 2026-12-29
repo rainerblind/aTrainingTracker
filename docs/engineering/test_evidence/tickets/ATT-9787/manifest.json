@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "6ce86ab7e274fd3e721f2f8c7ca105e274cc8466",
+  "files": {
+    "evidence_summary.json": "f02482ef9d3d1ff717bd823246c19e8f10a70b4b2b97d49e8991f015c43d62ac",
+    "legacy_junit_summary.json": "9da54560cc405d34e2c0463cdb131637d614c165b46a7e5ff4f3a1bd8508370b",
+    "screenshots/ATT-9787_emulator_smoke.png": "2f0c2a73496c5f8e11b2d13414bed24c6fde157c01698c47c763e890e6a402c3"
+  },
+  "run_started_utc": "2026-11-27T17:58:38.362583+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9787"
+}

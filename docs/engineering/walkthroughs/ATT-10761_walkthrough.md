@@ -1,0 +1,30 @@
+# Stage 5 Walkthrough: ATT-10761 — Live iTPMS Handlebar Convergence, BLE Hardware Event-Time Alignment & Baseline Persistence (Stage 6 Bounce 1/5 Healed)
+
+- **Ticket**: `ATT-10761` (`tier-a`, `5 SP`, `Bug`, `severity-major`, Epic `ATT-166`, Target Release `V5.0.0`)
+- **Branch**: `feature/ATT-10761` (rebased onto `sprint/2026-12-20_01_Früh` @ `8e293bbf`; Gate 3 `ATT-10773` `GATE_PASSED`)
+- **Requirements / Tests Promoted to `[Verified]`**: `REQ-SEN-040` (`.1`, `.2`, `.6`, `.7`, `req_tracking_cockpit_part3.md` `v1.0.260`) $\leftrightarrow$ `TST-SEN-040` (`tst_tracking_cockpit_part2.md` `v1.0.289`, `3,995 / 4,000` lines)
+- **Localization Parity**: `N/A - 0 string changes` (backend sensor & iTPMS pipeline only; no UI/APK changes)
+
+## 1. Root-Cause Remediation & Stage 6 Bounce 1/5 Heal Summary
+1. **RC-A — Handlebar Gyro Weave & Wheel Burst Stalls (`IndirectTpmsEstimator.kt`, `694 / 695` LoC)**:
+   - Fixed `8`-slot `3.0 s` signed mean gyro yaw window (`|mean| < 3.0 deg/s`, `>= 12.0 deg/s` instant sharp-turn rejection) retaining the ring across moderate weave half-cycles while clearing on `breakSegment()`, `resetSession()`, `!timingOk`, `!hasGyroYaw`, `wheelBackward`, and sharp turns.
+   - Raised `MAX_STALL_TICKS = 5` and `MAX_ANCHOR_SPAN_SEC = 7.0 s` (keeping `MAX_DT_SEC = 5.0 s`).
+2. **RC-B — BLE Hardware `wheelEventTime` Alignment & Multi-Fix Pending GNSS Queue (`CscRevolutionTracker.kt` `460 / 485`, `BTLEBikeDevice.java` `459 / 460`, `BTLEBikePowerDevice.java` `563 / 580`, `MySensorManager.java` `964 / 975`, `WheelDistanceSynchronizer.kt` `148 / 165`, `ItpmsLocationBridge.kt` `322 / 330` LoC)**:
+   - Lower-envelope hardware `wheelEventTime` (`1024 Hz` CSC / `2048 Hz` CPS) causal monotonic aligner (`eventTimestampMonoMs <= nowMs`, `> 5_000 ms` stop/rollover re-anchor, post-`IGNORED_OUT_OF_RANGE` re-init) preserving `ATT-10718` wheel-speed decay.
+   - Propagated `eventTimestampMonoMs` via lock-free `mPendingWheelEventMonoMs` keyed by `resolveWheelSensorId(distanceSensor)` in `try/finally` (cleared in `shutDown()`) and 4-arg default `WheelMeasurementListener.onWheelDistance`, keeping `BTLEBikePowerDevice` `notifyWheelRevolutions` omitted (`REQ-SEN-042.4`).
+   - Upgraded `WheelDistanceSynchronizer` (`16` slots / `5_000 ms` span) and `ItpmsLocationBridge` (strict-FIFO `6`-fix / `4_500 ms` queue + `onWheelSensorDisconnected()` pruning).
+3. **RC-C — Bounded-Variance Huber, Mature Convergence & Mid-Calibration Stationarity Guard (`IndirectTpmsEstimator.kt`, `ItpmsSessionCoordinator.kt` `687 / 690` LoC)**:
+   - Added MAD+IQR-scaled bounded-variance squared Huber weights for `n >= 12` (`h_i = (k/r)^2`, `k = 2.0 * max(1.4826 * MAD, IQR / 1.349, 0.002 * median)`) and mature CI `r_95 <= 0.32%` for `n >= 20 && n_eff >= 15.0` (preserving `0.20%` for `n < 20`).
+   - **Bounce 1/5 Finding 1 Heal**: Added chronological `isCalibrationWindowStationary()` guard (weighted OLS total window drift `<= 0.40%` / half-window mean diff `<= 0.28%` for early `n < 20`, tightened to `<= 0.30%` / `<= 0.20%` for mature `n >= 20`, ring-wrap safe) enforced on **both** early `0.20%` and mature `0.32%` lock gates. Monte Carlo verified (`400` trials each): `-0.075%/block` + `0.5%` noise lock rate drops `96.8% -> 3.2–4.0%`, `-0.100%/block` + `0.3%` drops `71.0% -> 3.2–6.0%`, `-0.100%/block` + `0.5%` drops `34.0% -> 1.2–1.8%`, while `0.25%` clean locks `99.8%`, `0.65%` urban locks `81.8–91.2%`, `0.60% + 2×±3%` spikes lock `76.0–86.2%` (`0/400` error `>= 0.6%`), and `1.5%` multipath stays `<= 2.0%`.
+   - Added safe `runCatching { Log.i(...) }` finalization diagnostics in `ItpmsSessionCoordinator` without modifying nominal `Devices4.calibrationFactor` or SQLite schemas (`Devices.db` v18 / `Equipment.db` v5 unchanged).
+4. **SWE.3 Documentation**: Updated [`my_btle_device.md`](../../architecture/detailed_design/my_btle_device.md) (`v1.0.54`) and [`banal_service.md`](../../architecture/detailed_design/banal_service.md) (`v1.0.51`).
+
+## 2. Verification Evidence (Bounce 1/5 Healed)
+- **Tier-1 Targeted Unit & Replay Suite (`--verify-warm`, `--rerun`)**: **135 / 135 PASS (`0` failures)** across the 7 targeted suites (`CscRevolutionTrackerTest`, `BTLEMeasurementParsingTest`, `com.atrainingtracker.banalservice.tpms.*`, `BANALServiceRepositoryItpmsWiringTest`, `BANALServiceRepositoryMultiWheelTpmsTest`, `ItpmsSessionCoordinatorResilienceTest`, `PostWorkoutFinalizerItpmsTest`), including:
+  - **Finding 1 Regression (`IndirectTpmsEstimatorTest`)**: Clean & noisy (`0.3%` & `0.5%`, `50` seeds each) `-0.075%/block` and `-0.100%/block` deflation ramps over `40` blocks (incl. ring wrap-around) refused; urban `0.70% + 2×±3%` spikes lock cleanly; `Random(77L)` `1.5%` & alternating `±1.8%` multipath refused.
+  - **Finding 2 Non-Vacuous Differential Yaw-Gate Proofs (`IndirectTpmsEstimatorTest`)**: Alternating `±12.5 deg/s` sharp turns over `400 m` (`0` blocks vs `>= 1` without guard), `!hasGyroYaw` stale `-8 deg/s` clear over `35 × 30 m` (`350 m` gated potential), and `wheelBackward` stale `-8 deg/s` clear over `35 × 40 m` (`350 m` gated potential).
+  - **Finding 3 Transparent Replay Coverage (`ItpmsLocationBridgeAndSyncTest`)**: Part A replays real Pixel 10 `att10630_2026-12-16_060629_compact.csv.gz` GNSS trajectory paired with reconstructed BLE CSC `1/1024 s` `wheelEventTime` packets and `2.8 s` BLE delivery bursts across 5 carry-over rides (persisting `Devices4.baselineCircumference` & `FRONT`/`REAR` `WheelCircumferenceHistory`); Part B replays a modeled `2026-12-19_085437` handlebar weave (`±5 deg/s`), noisy-GNSS (`acc ~ 6.1 m`, `±0.45 m` jitter), and staggered `3 s` CYCPLUS burst ride (no raw hardware wheel-pulse capture claimed).
+- **Static Analysis & Governance**:
+  - `:app:detekt`: **PASS (`0` issues)**; `check_static_analysis_baselines.py --require-pmd --base-ref sprint/2026-12-20_01_Früh`: **PASS** (`detekt=8168`, `lint=128`, `Recycle=0`, `pmd=60 <= 62`).
+  - `verify_requirement_governance.py`: **PASS (`0` errors)**.
+- **SHA-256 Automated Gate Bundle**: `docs/engineering/test_evidence/tickets/ATT-10761/manifest.json`

@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs
 
-
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -28,30 +27,45 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.ActivityType
+import com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicy
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.LapEvent
+import com.atrainingtracker.trainingtracker.repositories.PowerMeterControlRepository
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.database.ExtremaType
-import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
 import com.atrainingtracker.trainingtracker.location.LocationNameResolver
 
 // helper class to navigate the fragment container after adding or deletion of a tab
@@ -68,12 +82,61 @@ class TrackingTabsViewModel(
     private val devicesRepository: DeviceDataRepository,
     liveSegmentsRepository: com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository? = null,
     knownLocationsRepository: com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository? = null,
-    bikeBellAudioSynthesizer: com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer? = null,
-    private val timeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    bikeBellAudioSynthesizer: BikeBellAudioSynthesizer? = null,
+    private val timeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val bellSynthesizerFactory: (Application) -> BikeBellAudioSynthesizer = { BikeBellAudioSynthesizer(it) },
+    private val bellPrewarmDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val powerMeterControlRepository: PowerMeterControlRepository? = null
 ) : AndroidViewModel(application) {
 
-    val bikeBellSynthesizer: com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer =
-        bikeBellAudioSynthesizer ?: com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer(application)
+    private data class LocationCalibrationInput(
+        val location: LatLng?,
+        val accuracyMeters: Double?,
+        val knownLocations: List<com.atrainingtracker.trainingtracker.repositories.KnownLocationItem>,
+        val isCalibrated: Boolean,
+        val trackingMode: TrackingMode,
+        val currentAltitude: Double?
+    )
+
+    private val bellSynthesizerLock = Any()
+    @Volatile private var _bikeBellSynthesizer: BikeBellAudioSynthesizer? = bikeBellAudioSynthesizer
+    @Volatile private var isBellSynthesizerCleared: Boolean = false
+    @Volatile private var isBellRollRequested: Boolean = false
+    private var bellPrewarmJob: Job? = null
+
+    private fun getOrCreateBikeBellSynthesizer(): BikeBellAudioSynthesizer? {
+        val existing = _bikeBellSynthesizer
+        if (existing != null || isBellSynthesizerCleared) return existing
+        val created = bellSynthesizerFactory(getApplication())
+        var closeCreated = false
+        val result = synchronized(bellSynthesizerLock) {
+            if (isBellSynthesizerCleared) { closeCreated = true; null }
+            else if (_bikeBellSynthesizer != null) { closeCreated = true; _bikeBellSynthesizer }
+            else { _bikeBellSynthesizer = created; created }
+        }
+        if (closeCreated) created.close()
+        return result
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun prewarmBikeBellSynthesizerAsync() {
+        if (_bikeBellSynthesizer != null || isBellSynthesizerCleared) return
+        val jobToStart = synchronized(bellSynthesizerLock) {
+            if (_bikeBellSynthesizer != null || bellPrewarmJob != null || isBellSynthesizerCleared) return
+            viewModelScope.launch(bellPrewarmDispatcher, start = CoroutineStart.LAZY) {
+                try { getOrCreateBikeBellSynthesizer() }
+                catch (e: CancellationException) { throw e }
+                catch (t: Throwable) { Log.w("TrackingTabsViewModel", "Async bike bell pre-warm failed", t) }
+                finally {
+                    synchronized(bellSynthesizerLock) {
+                        if (bellPrewarmJob === coroutineContext[Job]) bellPrewarmJob = null
+                    }
+                }
+            }.also { bellPrewarmJob = it }
+        }
+        jobToStart.start()
+    }
 
     private var lastRingTimestampMs: Long = -10000L
     private var bellEscalationStage: Int = 1
@@ -99,6 +162,8 @@ class TrackingTabsViewModel(
         )
 
     val trackingMode: LiveData<TrackingMode> = banalServiceRepository.trackingMode
+    val isStoppingWorkout: StateFlow<Boolean> =
+        com.atrainingtracker.trainingtracker.repositories.safeBooleanStateFlow(banalServiceRepository.isStoppingWorkout)
     val activeSensors = banalServiceRepository.activeSensors
     val sensorSourceMapping = banalServiceRepository.sensorSourceDeviceIds
     val allTelemetry = banalServiceRepository.allActiveDevicesTelemetry
@@ -114,6 +179,23 @@ class TrackingTabsViewModel(
 
     val lapEvent: LiveData<LapEvent?> = banalServiceRepository.lapEvent
     fun clearLapEvent() = banalServiceRepository.clearLapEvent()
+
+    /** Reactive car-driving reminder banner state synced with notification actions (`REQ-TRK-100`). */
+    val vehicleDrivingAlertState: StateFlow<VehicleDrivingAlertUiState> =
+        VehicleDrivingAlertStateRepository.alertState
+
+    fun stopTrackingFromVehicleDrivingAlert() {
+        VehicleDrivingAlertManager.handleStopTrackingAction(getApplication())
+    }
+
+    fun stopAndTrimFromVehicleDrivingAlert() {
+        com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinator
+            .requestStopAndTrim(getApplication())
+    }
+
+    fun dismissVehicleDrivingAlertForCurrentWorkout() {
+        VehicleDrivingAlertManager.handleDismissNotDrivingAction(getApplication())
+    }
 
     // Screen mode is now local to the ViewModel to prevent background state leakage (ATT-245)
     private val _screenMode = MutableStateFlow(ScreenMode.TRACKING)
@@ -154,58 +236,103 @@ class TrackingTabsViewModel(
     }
 
     private val knownLocationsRepo: com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository? = knownLocationsRepository
-    private var lastCalibratedLocationId: Long? = null
+    private val calibrationLock = Any()
+    @Volatile private var lastCalibratedLocationId: Long? = null
+    @Volatile private var lastAutoCalibrationTimestampMs: Long? = null
+    @Volatile private var wasAltimeterCalibrated: Boolean = false
 
     val locationCalibrationStatus: StateFlow<LocationCalibrationStatus?> = if (knownLocationsRepo == null) {
         MutableStateFlow(null)
     } else {
-        kotlinx.coroutines.flow.combine(
+        val baseInputsFlow = kotlinx.coroutines.flow.combine(
             banalServiceRepository.currentLocation,
+            banalServiceRepository.currentLocationAccuracy,
             knownLocationsRepo.locationsFlow,
             banalServiceRepository.isAltimeterCalibrated
-        ) { location, knownLocations, isCalibrated ->
-            if (location == null) {
-                lastCalibratedLocationId = null
-                null
-            } else {
-                var closestItem: com.atrainingtracker.trainingtracker.repositories.KnownLocationItem? = null
-                var minDistance = Float.MAX_VALUE
-                val results = FloatArray(1)
-                for (item in knownLocations) {
-                    android.location.Location.distanceBetween(
-                        location.latitude, location.longitude,
-                        item.latLng.latitude, item.latLng.longitude,
-                        results
-                    )
-                    val dist = results[0]
-                    if (dist < item.radius && dist < minDistance) {
-                        minDistance = dist
-                        closestItem = item
-                    }
-                }
-                if (closestItem != null) {
-                    // Trigger altimeter calibration with reference altitude on geofence transition or when uncalibrated (REQ-UI-199, REQ-CON-017)
-                    if (closestItem.id != lastCalibratedLocationId || !isCalibrated) {
-                        banalServiceRepository.calibrateAltimeter(closestItem.altitude)
-                        lastCalibratedLocationId = closestItem.id
-                    }
-
-                    LocationCalibrationStatus(
-                        locationId = closestItem.id,
-                        locationName = closestItem.name,
-                        referenceAltitude = closestItem.altitude,
-                        isCalibrated = isCalibrated,
-                        source = closestItem.source
-                    )
-                } else {
-                    lastCalibratedLocationId = null
-                    null
-                }
-            }
+        ) { location, accuracyMeters, knownLocations, isCalibrated ->
+            LocationCalibrationInput(location, accuracyMeters, knownLocations, isCalibrated, TrackingMode.READY, null)
+        }
+        val modeFlow = banalServiceRepository.trackingMode.asFlow()
+            .onStart { emit(banalServiceRepository.trackingMode.value ?: TrackingMode.READY) }
+            .distinctUntilChanged()
+        kotlinx.coroutines.flow.combine(
+            baseInputsFlow,
+            modeFlow,
+            banalServiceRepository.currentAltitude
+        ) { base, mode, currentAlt ->
+            base.copy(trackingMode = mode, currentAltitude = currentAlt)
+        }.map { input ->
+            evaluateAndApplyLocationCalibration(input)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = null
+        )
+    }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+    private fun evaluateAndApplyLocationCalibration(
+        input: LocationCalibrationInput
+    ): LocationCalibrationStatus? {
+        val (prevCalibratedId, prevTimestampMs) = synchronized(calibrationLock) {
+            if (!wasAltimeterCalibrated && input.isCalibrated) {
+                if (lastAutoCalibrationTimestampMs == null) lastAutoCalibrationTimestampMs = timeProvider()
+            } else if (!input.isCalibrated) {
+                lastAutoCalibrationTimestampMs = null
+                if (wasAltimeterCalibrated) lastCalibratedLocationId = null
+            }
+            wasAltimeterCalibrated = input.isCalibrated
+            if (input.location == null) lastCalibratedLocationId = null
+            lastCalibratedLocationId to lastAutoCalibrationTimestampMs
+        }
+        val location = input.location
+        var closestItem: com.atrainingtracker.trainingtracker.repositories.KnownLocationItem? = null
+        var minDistance = Double.MAX_VALUE
+        if (location != null) {
+            for (item in input.knownLocations) {
+                val dist = KnownLocationCalibrationPolicy.haversineDistanceMeters(
+                    location.latitude, location.longitude,
+                    item.latLng.latitude, item.latLng.longitude
+                )
+                if (dist < item.radius && dist < minDistance) {
+                    minDistance = dist
+                    closestItem = item
+                }
+            }
+        }
+        if (closestItem == null) {
+            if (location != null) synchronized(calibrationLock) { lastCalibratedLocationId = null }
+            return null
+        }
+        val isActiveWorkout = input.trackingMode == TrackingMode.TRACKING || input.trackingMode == TrackingMode.PAUSED
+        val elapsedMs = prevTimestampMs?.let { (timeProvider() - it).coerceAtLeast(0L) } ?: -1L
+        val decision = KnownLocationCalibrationPolicy.evaluate(
+            distanceMeters = minDistance,
+            geofenceRadiusMeters = closestItem.radius,
+            accuracyMeters = input.accuracyMeters,
+            referenceAltitudeMeters = closestItem.altitude,
+            isLocked = closestItem.isLocked,
+            elevationSource = closestItem.source,
+            localDemAltitudeMeters = null,
+            isActiveWorkout = isActiveWorkout,
+            isAlreadyCalibrated = input.isCalibrated,
+            currentCalibratedAltitudeMeters = input.currentAltitude,
+            elapsedSinceLastCalibrationMs = elapsedMs
+        )
+        if (decision.shouldCalibrate && (closestItem.id != prevCalibratedId || !input.isCalibrated)) {
+            val dispatched = banalServiceRepository.calibrateAltimeter(closestItem.altitude)
+            synchronized(calibrationLock) {
+                if (dispatched || !input.isCalibrated) lastCalibratedLocationId = closestItem.id
+                if (dispatched) lastAutoCalibrationTimestampMs = timeProvider()
+            }
+        }
+        val effectiveCalibratedId = synchronized(calibrationLock) { lastCalibratedLocationId }
+        return LocationCalibrationStatus(
+            locationId = closestItem.id,
+            locationName = closestItem.name,
+            referenceAltitude = closestItem.altitude,
+            isCalibrated = input.isCalibrated && (effectiveCalibratedId == closestItem.id),
+            source = closestItem.source
         )
     }
 
@@ -240,6 +367,7 @@ class TrackingTabsViewModel(
     ) { type, _ ->
         trackingViewsRepository.getTrackingViewsFlow(type)
     }.flatMapLatest { it }
+        .onEach { views -> if (views.any { it.showBikeBell }) prewarmBikeBellSynthesizerAsync() }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -354,9 +482,15 @@ class TrackingTabsViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        // unbind from the BANALService
         banalServiceRepository.unbindFromBANALService()
-        bikeBellSynthesizer.close()
+        val (jobToCancel, synthToClose) = synchronized(bellSynthesizerLock) {
+            isBellSynthesizerCleared = true
+            isBellRollRequested = false
+            val job = bellPrewarmJob; bellPrewarmJob = null
+            val synth = _bikeBellSynthesizer; _bikeBellSynthesizer = null
+            job to synth
+        }
+        jobToCancel?.cancel(); synthToClose?.close()
     }
 
     // Method for the Fragment to set the explicit ActivityType
@@ -407,54 +541,34 @@ class TrackingTabsViewModel(
     }
 
     fun onUpdateShowLapButton(tabViewId: Long, show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowLapButton(tabViewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowLapButton(tabViewId, show) }
     }
-
     fun onUpdateShowLiveSegments(tabViewId: Long, show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowLiveSegments(tabViewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowLiveSegments(tabViewId, show) }
     }
-
     fun onUpdateShowMap(tabViewId: Long, show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowMap(tabViewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowMap(tabViewId, show) }
     }
-
     fun onUpdateShowElevationProfile(tabViewId: Long, show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowElevationProfile(tabViewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowElevationProfile(tabViewId, show) }
     }
-
     fun onUpdateShowLiveClimbs(tabViewId: Long, show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowLiveClimbs(tabViewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowLiveClimbs(tabViewId, show) }
     }
-
     fun onUpdateShowNavigationHints(tabViewId: Long, show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowNavigationHints(tabViewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowNavigationHints(tabViewId, show) }
     }
-
     fun onAddTabRelative(tabViewId: Long, addAfter: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.addEmptyTabView(tabViewId, addAfter)
-        }
+        viewModelScope.launch { trackingViewsRepository.addEmptyTabView(tabViewId, addAfter) }
     }
 
     fun onDeleteTab(tabViewId: Long) {
         viewModelScope.launch {
             val currentList = trackingViews.value
+            if (currentList.size <= 1) return@launch
             val indexToDelete = currentList.indexOfFirst { it.tabViewId == tabViewId }
             if (indexToDelete != -1) {
                 trackingViewsRepository.deleteTab(tabViewId)
-                // If we deleted the current tab or something after it, adjust navigation
                 val newTarget = if (indexToDelete >= currentList.size - 1) {
                     (currentList.size - 2).coerceAtLeast(0)
                 } else {
@@ -468,41 +582,27 @@ class TrackingTabsViewModel(
     fun onMoveTab(tabViewId: Long, moveLeft: Boolean) {
         viewModelScope.launch {
             val newIndex = trackingViewsRepository.moveTabView(tabViewId, moveLeft)
-            if (newIndex >= 0) {
-                _navigationEvent.send(TabNavigationEvent.NavigateTo(newIndex))
-            }
+            if (newIndex >= 0) _navigationEvent.send(TabNavigationEvent.NavigateTo(newIndex))
         }
     }
 
-    fun onOpenCopyTabDialog(tabViewId: Long) {
-        _copySourceTabId.value = tabViewId
-    }
-
-    fun onDismissCopyTabDialog() {
-        _copySourceTabId.value = null
-    }
+    fun onOpenCopyTabDialog(tabViewId: Long) { _copySourceTabId.value = tabViewId }
+    fun onDismissCopyTabDialog() { _copySourceTabId.value = null }
 
     fun onConfirmCopyTab(sourceViewId: Long, targetTypes: List<ActivityType>) {
         _copySourceTabId.value = null
         if (targetTypes.isEmpty()) return
-
         viewModelScope.launch {
             val currentSportType = activityType.value
             val currentList = trackingViews.value
             trackingViewsRepository.copyTabView(sourceViewId, targetTypes)
-
-            // If the current profile is among the targets, navigate to the newly appended tab
             if (targetTypes.contains(currentSportType)) {
-                val newTargetIndex = currentList.size
-                _navigationEvent.send(TabNavigationEvent.NavigateTo(newTargetIndex))
+                _navigationEvent.send(TabNavigationEvent.NavigateTo(currentList.size))
             }
         }
     }
 
-
-    fun onLapButtonClick() {
-        trackingViewsRepository.requestNewLap()
-    }
+    fun onLapButtonClick() { trackingViewsRepository.requestNewLap() }
 
     /**
      * Triggers electronic bike bell ring with 3-stage logarithmic loudness escalation (REQ-UI-421.5).
@@ -512,6 +612,7 @@ class TrackingTabsViewModel(
      * - 3rd+ Tap within <= 5s or Long-Press: Maximum hardware output (1.00f, 0 dB)
      * - Resets back to Stage 1 after > 5s of silence.
      */
+    @Suppress("TooGenericExceptionCaught")
     fun triggerBellRing(isLongPress: Boolean = false) {
         val now = timeProvider()
         val volume = if (isLongPress) {
@@ -531,23 +632,53 @@ class TrackingTabsViewModel(
             }
         }
         lastRingTimestampMs = now
-        bikeBellSynthesizer.ring(volume)
+        val warm = _bikeBellSynthesizer
+        if (warm != null) {
+            warm.ring(volume)
+        } else if (!isBellSynthesizerCleared) {
+            viewModelScope.launch(bellPrewarmDispatcher) {
+                try {
+                    getOrCreateBikeBellSynthesizer()?.ring(volume)
+                } catch (t: Throwable) {
+                    t.rethrowIfCancellation()
+                    Log.w("TrackingTabsViewModel", "Async bike bell ring failed", t)
+                }
+            }
+        }
     }
 
     /**
-     * Starts continuous urgent striker roll (*"Brriiiing!"*) at 100% volume (REQ-UI-421.2).
+     * Starts continuous urgent striker roll (*"Brriiiing!"*) at 100% volume (REQ-UI-421.2, REQ-STB-040.3).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun triggerBellRoll() {
         lastRingTimestampMs = timeProvider()
         bellEscalationStage = 3
-        bikeBellSynthesizer.startRoll(1.0f)
+        isBellRollRequested = true
+        val warm = _bikeBellSynthesizer
+        if (warm != null) {
+            warm.startRoll(1.0f)
+        } else if (!isBellSynthesizerCleared) {
+            viewModelScope.launch(bellPrewarmDispatcher) {
+                try {
+                    val synth = getOrCreateBikeBellSynthesizer()
+                    if (synth != null && isBellRollRequested && !isBellSynthesizerCleared) {
+                        synth.startRoll(1.0f)
+                    }
+                } catch (t: Throwable) {
+                    t.rethrowIfCancellation()
+                    Log.w("TrackingTabsViewModel", "Async bike bell roll failed", t)
+                }
+            }
+        }
     }
 
     /**
      * Stops continuous striker roll playback.
      */
     fun stopBellRoll() {
-        bikeBellSynthesizer.stopRoll()
+        isBellRollRequested = false
+        _bikeBellSynthesizer?.stopRoll()
     }
 
     /**
@@ -560,54 +691,87 @@ class TrackingTabsViewModel(
     }
 
     /**
-     * Calibrates altimeter reading manually from tracking cockpit (REQ-TRK-047).
+     * Calibrates altimeter reading manually from tracking cockpit (REQ-TRK-047, REQ-STB-040.3).
      * Optionally saves/updates landmark to Known Locations with ElevationSource.MANUAL_USER.
      */
+    @Suppress("TooGenericExceptionCaught")
     fun calibrateAltitude(
         referenceAltitudeMeters: Double,
         locationName: String? = null,
         saveAsKnownLocation: Boolean = false
     ) {
+        if (!referenceAltitudeMeters.isFinite()) return
         val matched = locationCalibrationStatus.value
         if (matched != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val db = KnownLocationsDatabaseManager.getInstance(getApplication())
-                db.updateLocation(
-                    matched.locationId,
-                    matched.locationName,
-                    referenceAltitudeMeters,
-                    ElevationSource.MANUAL_USER,
-                    true
-                )
-                knownLocationsRepo?.loadLocations()
+            viewModelScope.launch(ioDispatcher) {
+                try {
+                    knownLocationsRepo?.updateLocation(
+                        matched.locationId,
+                        matched.locationName,
+                        referenceAltitudeMeters,
+                        ElevationSource.MANUAL_USER,
+                        true
+                    )
+                } catch (t: Throwable) {
+                    t.rethrowIfCancellation()
+                    Log.w("TrackingTabsViewModel", "Failed to update known location altitude", t)
+                }
             }
         } else if (saveAsKnownLocation) {
             val location = banalServiceRepository.currentLocation.value
             if (location != null) {
-                viewModelScope.launch(Dispatchers.IO) {
-                    val finalName = if (!locationName.isNullOrBlank()) {
-                        locationName
-                    } else {
-                        LocationNameResolver.resolveLocationName(
-                            getApplication(),
-                            location.latitude,
-                            location.longitude
+                viewModelScope.launch(ioDispatcher) {
+                    try {
+                        val finalName = if (!locationName.isNullOrBlank()) {
+                            locationName
+                        } else {
+                            LocationNameResolver.resolveLocationName(
+                                getApplication(),
+                                location.latitude,
+                                location.longitude
+                            )
+                        }
+                        knownLocationsRepo?.upsertLocationByGeofence(
+                            location,
+                            referenceAltitudeMeters,
+                            finalName,
+                            ExtremaType.START,
+                            ElevationSource.MANUAL_USER,
+                            true
                         )
+                    } catch (t: Throwable) {
+                        t.rethrowIfCancellation()
+                        Log.w("TrackingTabsViewModel", "Failed to upsert known location altitude", t)
                     }
-                    val db = KnownLocationsDatabaseManager.getInstance(getApplication())
-                    db.upsertLocationByGeofence(
-                        location,
-                        referenceAltitudeMeters,
-                        finalName,
-                        ExtremaType.START,
-                        ElevationSource.MANUAL_USER,
-                        true
-                    )
-                    knownLocationsRepo?.loadLocations()
                 }
             }
         }
-        banalServiceRepository.calibrateAltimeter(referenceAltitudeMeters)
+        val dispatched = banalServiceRepository.calibrateAltimeter(referenceAltitudeMeters)
+        synchronized(calibrationLock) {
+            if (dispatched) {
+                lastAutoCalibrationTimestampMs = timeProvider()
+            }
+            if (matched != null && (dispatched || !banalServiceRepository.isAltimeterCalibrated.value)) {
+                lastCalibratedLocationId = matched.locationId
+            }
+        }
+    }
+
+    private fun resolvePowerMeterControlRepository(): PowerMeterControlRepository? =
+        powerMeterControlRepository
+            ?: runCatching { PowerMeterControlRepository.getInstance(getApplication()) }.getOrNull()
+
+    /** Observes live calibration state for [deviceId] strictly while `SensorSourceDialog` is open (`REQ-UI-2813.2`). */
+    fun observePowerMeterControl(deviceId: Long): Flow<PowerMeterControlSnapshot> =
+        resolvePowerMeterControlRepository()?.observeDevice(deviceId)
+            ?: kotlinx.coroutines.flow.flowOf(PowerMeterControlSnapshot(deviceId = deviceId))
+
+    /** Triggers 1-tap manual zero-offset calibration from Cockpit `SensorSourceDialog` (`REQ-UI-2813.2`). */
+    fun calibratePowerMeter(deviceId: Long) {
+        val repo = resolvePowerMeterControlRepository() ?: return
+        viewModelScope.launch {
+            repo.requestManualZeroOffset(deviceId)
+        }
     }
 }
 

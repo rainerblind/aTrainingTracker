@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Dinâmica de corrida</string>
+    <string name="tuning_rd_none_enabled">Nenhuma ativada</string>
+    <string name="tuning_rd_section_hint">Apenas exibição — os sensores continuam gravando toda a dinâmica de corrida e as exportações FIT permanecem completas.</string>
+    <string name="tuning_rd_info_cd">Informações sobre %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Distância percorrida a cada passada na corrida (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">Quanto o tronco sobe e desce em cada passo (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Tempo que o pé permanece em contato com o solo em cada passo (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Oscilação vertical dividida pelo comprimento da passada — quanto menor, maior a eficiência (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Simetria do tempo de contato entre pé esquerdo e direito (% E / D).</string>
+
+    <string name="tuning_rd_info_section_measurement">Como é medido</string>
+    <string name="tuning_rd_info_section_ranges">Faixas típicas</string>
+    <string name="tuning_rd_info_section_trends">Orientação de treino e técnica</string>
+    <string name="tuning_rd_info_section_display_only_title">Apenas exibição — sem perda de dados</string>
+    <string name="tuning_rd_info_section_display_only_body">Desativar esta métrica apenas a oculta nos resumos, gráficos e no seletor do Cockpit. A gravação dos sensores, o histórico e as exportações FIT continuam normalmente; ao reativar, os dados antigos aparecem de imediato.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Medido de um toque no solo ao seguinte por cinta peitoral ou pod ANT+ de dinâmica de corrida, sensor de pé BLE calibrado ou celular na cintura.</string>
+    <string name="tuning_rd_info_step_length_ranges">Tipicamente 0,80–1,50 m (2,6–4,9 ft), conforme altura, ritmo e terreno. Ritmos mais rápidos alongam naturalmente a passada.</string>
+    <string name="tuning_rd_info_step_length_trends">Velocidade é cadência vezes comprimento da passada. Alongue o passo empurrando para trás em vez de estender demais a perna à frente, evitando frenagem.</string>
+
+    <string name="tuning_rd_info_vo_measurement">Mede o deslocamento vertical do tronco a cada passada pelo acelerômetro da cinta peitoral (ex.: Garmin HRM-Pro, Polar H10), pod de corrida ou celular na cintura.</string>
+    <string name="tuning_rd_info_vo_ranges">Tipicamente 6,0–13,0 cm (2,4–5,1 in). Corredores de fundo experientes costumam ficar entre 6,5 e 9,5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Menor oscilação vertical reduz o desperdício de energia para cima. Um aumento no final de treinos longos costuma indicar fadiga postural.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Mede em milissegundos quanto tempo cada pé fica em contato com o solo por passo via cinta peitoral, pod ou acelerômetro torácico de 200 Hz.</string>
+    <string name="tuning_rd_info_gct_ranges">Tipicamente 190–300 ms. Corredores rápidos e eficientes costumam ficar abaixo de 240 ms, enquanto trotes leves ficam em torno de 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Menor tempo de contato associa-se a maior reatividade elástica e cadência mais alta. Um aumento progressivo em ritmo constante indica fadiga neuromuscular.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Calculado como a oscilação vertical dividida pelo comprimento da passada em porcentagem. Fornecido direto pela cinta ou derivado das duas métricas.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Tipicamente 6,0%–10,5%. Valores abaixo de 7,5% indicam ótima economia de corrida; acima de 9,5% sugerem alto movimento vertical para sua passada.</string>
+    <string name="tuning_rd_info_vr_trends">Quanto menor, mais energia impulsiona para a frente. Compare tendências em ritmos semelhantes em vez de comparar trote leve com tiros.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Mede a simetria esquerda-direita do tempo de contato usando um acelerômetro 3D na cinta peitoral (Garmin HRM-Pro, Polar H10) ou pod na cintura.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">Simetria equilibrada fica perto de 50,0% E / 50,0% D (normalmente 49,5%–50,5%). Pequenos desvios de 0,5%–1,0% são comuns em ruas inclinadas ou subidas.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Assimetria persistente acima de 1–2%, especialmente se aumentar com a fadiga, pode indicar desequilíbrio muscular ou compensação inicial de lesão.</string>
+</resources>

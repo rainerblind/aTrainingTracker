@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "061a1ee6c21b95602986f10cb765dc3309eb00d1",
+  "files": {
+    "evidence_summary.json": "26f52f4c7a0e45b8ff62b1650e8f51320f94622ae26dac95bbfab8c3a4afdc2e",
+    "legacy_junit_summary.json": "86dded1ce574f706e6e272cf15a9f2bd3da4db6231baee10fce079ee21a4f241",
+    "screenshots/att8130_advanced_tuning.png": "bfe9e5135f107520ee769e4b4cd483fa0bd225f6c671bf18ee4d5fb17e8f8c0b",
+    "screenshots/att8130_cockpit_smoke.png": "30f8f78a8d66ae82b59052bacae4320995d6fd50d29e0588374d9ba4f4d15b57",
+    "screenshots/att8130_zones_preview.png": "67f8cd48d62560127f3b95f6f992880a6d552e48bc080e56e13e6acee68d0fc1",
+    "screenshots/att8130_zones_settings.png": "51401a50f703fc091e7c751fd287b540d2db74943a24d416eb0f4f41a4a12ff7"
+  },
+  "run_started_utc": "2026-11-23T00:02:43.325852+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8130"
+}

@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1477de8610e38a8fafa6147120c4511ac18ae677",
+  "files": {
+    "evidence_summary.json": "8441abe6a838c31ff24ba6e53eb157509fb33f4c9bf061aa4bf1667ac0283fa0",
+    "legacy_junit_summary.json": "a465552be93d20f29735af2f22a86118e704acb0e6339264702620e457322833",
+    "screenshots/att9815_emulator_settings_de_dark.png": "18182f8884e08af6bf2b48ca2a0f7d5ff62a09fa554e8463fe34b54d4b60f7dc",
+    "screenshots/att9815_emulator_settings_de_light.png": "e7e34fdd418e844ef81194b63b8f9c081d9f28b009df0e5ca54d57bcc960dc4a",
+    "screenshots/att9815_emulator_settings_en_light.png": "6c4898e78d7a588220d462f77036ebffb46b0670516387ab61bf8d0a9607b4b6",
+    "screenshots/att9815_smart_overlay_1d_2d_entry_exit.png": "5159e10465ea9c3db91ec0a2b381042b0fcde78d8b4462190c44893c964c7a6e"
+  },
+  "run_started_utc": "2026-11-28T08:13:36.724649+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9815"
+}

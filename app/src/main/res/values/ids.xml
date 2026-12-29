@@ -6,7 +6,9 @@
     <!-- Training -->
     <item name="drawer_start_tracking" type="id" />
     <item name="drawer_workouts" type="id" />
+    <item name="drawer_races_epics" type="id" />
     <item name="drawer_periods" type="id" />
+    <item name="drawer_morning_hrv" type="id" />
 
     <!-- Maps -->
     <item name="drawer_map" type="id" />
@@ -29,15 +31,19 @@
     <item name="drawer_strava" type="id" />
     <item name="drawer_dropbox" type="id" />
     <item name="drawer_google_drive" type="id" />
+    <item name="drawer_health_connect" type="id" />
     <item name="drawer_export" type="id" />
 
     <!-- Settings -->
     <item name="drawer_units" type="id" />
     <item name="drawer_display_settings" type="id" />
+    <item name="drawer_offline_maps" type="id" />
     <item name="drawer_advanced_tuning" type="id" />
     <item name="drawer_tracking_layouts" type="id" />
     <item name="drawer_search_settings" type="id" />
     <item name="drawer_backup_restore" type="id" />
     <item name="drawer_tips_guide" type="id" />
     <item name="drawer_privacy_policy" type="id" />
+    <item name="drawer_supporter" type="id" />
+    <item name="drawer_developer_menu" type="id" />
 </resources>

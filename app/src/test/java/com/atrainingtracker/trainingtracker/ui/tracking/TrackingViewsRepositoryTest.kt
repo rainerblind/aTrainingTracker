@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.tracking
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.util.Log
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -67,6 +68,11 @@ class TrackingViewsRepositoryTest {
 
         mockkStatic(DevicesDatabaseManager::class)
         every { DevicesDatabaseManager.getInstance(any()) } returns mockDevicesDbManager
+
+        mockkStatic(Log::class)
+        every { Log.i(any(), any()) } returns 0
+        every { Log.w(any(), any<String>()) } returns 0
+        every { Log.e(any(), any<String>()) } returns 0
 
         resetSingleton()
     }
@@ -471,5 +477,178 @@ class TrackingViewsRepositoryTest {
         verify(exactly = 1) {
             mockViewsDbManager.moveTabView(10L, true)
         }
+    }
+
+    /**
+     * TST-TRK-081.2: TrackingViewsRepository insert and update delegate graphColor to TrackingViewsDatabaseManager.
+     */
+    @Test
+    fun testInsertAndUpdateSensorFieldConfig_delegatesGraphColor() = runBlocking {
+        // TST-TRK-081
+        val repository = TrackingViewsRepository.getInstance(mockContext)
+
+        repository.insertSensorFieldConfig(
+            tabViewId = 1L,
+            rowNr = 2,
+            colNr = 0,
+            newSensorType = SensorType.POWER,
+            newViewSize = ViewSize.NORMAL,
+            newSourceDeviceId = null,
+            newSourceDeviceName = null,
+            newFilterType = FilterType.INSTANTANEOUS,
+            newFilterConstant = 1.0,
+            showValue = true,
+            showBar = false,
+            colWeight = 1.0f,
+            showGraph = true,
+            graphHorizonSeconds = 300,
+            graphColor = "VIOLET"
+        )
+
+        verify(exactly = 1) {
+            mockViewsDbManager.insertSensorFieldAt(
+                1L,
+                2,
+                0,
+                SensorType.POWER,
+                ViewSize.NORMAL,
+                null,
+                FilterType.INSTANTANEOUS,
+                1.0,
+                true,
+                false,
+                1.0f,
+                true,
+                300,
+                "VIOLET"
+            )
+        }
+
+        repository.updateSensorFieldConfig(
+            sensorFieldId = 42L,
+            newSensorType = SensorType.HR,
+            newViewSize = ViewSize.LARGE,
+            newSourceDeviceId = 12L,
+            newSourceDeviceName = "Garmin HRM",
+            newFilterType = FilterType.AVERAGE,
+            newFilterConstant = 5.0,
+            showValue = true,
+            showBar = true,
+            colWeight = 2.0f,
+            showGraph = true,
+            graphHorizonSeconds = 600,
+            graphColor = "CRIMSON"
+        )
+
+        verify(exactly = 1) {
+            mockViewsDbManager.updateSensorView(
+                42L,
+                SensorType.HR,
+                ViewSize.LARGE,
+                12L,
+                FilterType.AVERAGE,
+                5.0,
+                true,
+                true,
+                2.0f,
+                true,
+                600,
+                "CRIMSON"
+            )
+        }
+    }
+
+    // Verifies REQ-DAT-047 / TST-DAT-043
+    @Test
+    fun mutateViewConfig_incrementsTriggerAndPreservesReturnValuesForMoveAndCopy() = runBlocking {
+        val repository = TrackingViewsRepository.getInstance(mockContext)
+        val triggerField = TrackingViewsRepository::class.java.getDeclaredField("configUpdateTrigger")
+        triggerField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val triggerFlow = triggerField.get(repository) as kotlinx.coroutines.flow.MutableStateFlow<Int>
+        val initial = triggerFlow.value
+
+        every { mockViewsDbManager.moveTabView(10L, true) } returns 2
+        every {
+            mockViewsDbManager.copyTabViewToActivityTypes(
+                10L,
+                listOf(com.atrainingtracker.banalservice.ActivityType.RUN_SPEED_AND_CADENCE)
+            )
+        } returns listOf(101L, 102L)
+
+        repository.updateTabName(10L, "Renamed")
+        val newIndex = repository.moveTabView(10L, true)
+        val copiedIds = repository.copyTabView(10L, listOf(com.atrainingtracker.banalservice.ActivityType.RUN_SPEED_AND_CADENCE))
+
+        assertEquals(2, newIndex)
+        assertEquals(listOf(101L, 102L), copiedIds)
+        assertEquals(initial + 3, triggerFlow.value)
+        verify(exactly = 1) { mockViewsDbManager.updateNameOfTabView(10L, "Renamed") }
+        verify(exactly = 1) { mockViewsDbManager.moveTabView(10L, true) }
+        verify(exactly = 1) {
+            mockViewsDbManager.copyTabViewToActivityTypes(
+                10L,
+                listOf(com.atrainingtracker.banalservice.ActivityType.RUN_SPEED_AND_CADENCE)
+            )
+        }
+    }
+
+    /**
+     * TST-TRK-058.7 (ATT-9719): getAllFilterData appends deduplicated instantaneous MMP filters
+     * whenever any view has ShowMmpCurve = 1, and omits them when no view enables ShowMmpCurve.
+     */
+    @Test
+    fun getAllFilterData_appendsDeduplicatedMmpFiltersWhenAnyViewHasShowMmpCurve() {
+        val repository = TrackingViewsRepository.getInstance(mockContext)
+        val existingFilters = listOf(
+            com.atrainingtracker.banalservice.filters.FilterData(null, SensorType.POWER, FilterType.MOVING_AVERAGE_TIME, 3.0),
+            com.atrainingtracker.banalservice.filters.FilterData(null, SensorType.POWER_5S, FilterType.INSTANTANEOUS, 1.0)
+        )
+        every { mockViewsDbManager.getAllFilterData(mockDevicesDbManager) } returns existingFilters
+
+        val mmpCursor = mockk<Cursor>(relaxed = true)
+        every { mmpCursor.moveToFirst() } returns true
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE}=1",
+                null, null, null, null, "1"
+            )
+        } returns mmpCursor
+
+        val result = repository.getAllFilterData()
+
+        // 2 existing + 7 missing MMP sensors (POWER_5S deduplicated) = 9 total
+        assertEquals(9, result.size)
+        val mmpInstantaneous = result.filter {
+            it.deviceName == null && it.filterType == FilterType.INSTANTANEOUS && it.sensorType in MmpSensorFilterHelper.MMP_SENSOR_TYPES
+        }
+        assertEquals(8, mmpInstantaneous.size)
+        assertEquals(MmpSensorFilterHelper.MMP_SENSOR_TYPES.toSet(), mmpInstantaneous.map { it.sensorType }.toSet())
+    }
+
+    @Test
+    fun getAllFilterData_omitsMmpFiltersWhenNoViewHasShowMmpCurve() {
+        val repository = TrackingViewsRepository.getInstance(mockContext)
+        val existingFilters = listOf(
+            com.atrainingtracker.banalservice.filters.FilterData(null, SensorType.POWER, FilterType.INSTANTANEOUS, 1.0)
+        )
+        every { mockViewsDbManager.getAllFilterData(mockDevicesDbManager) } returns existingFilters
+
+        val emptyCursor = mockk<Cursor>(relaxed = true)
+        every { emptyCursor.moveToFirst() } returns false
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE}=1",
+                null, null, null, null, "1"
+            )
+        } returns emptyCursor
+
+        val result = repository.getAllFilterData()
+        assertEquals(1, result.size)
+        assertEquals(SensorType.POWER, result[0].sensorType)
     }
 }

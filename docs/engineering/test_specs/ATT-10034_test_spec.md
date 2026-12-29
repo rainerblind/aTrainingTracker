@@ -1,0 +1,60 @@
+# Stage 2: Requirement & Test Specification - ATT-10034: Fix iTPMS Wheel Circumference Calibration Failing to Lock on Real Rides
+
+**Ticket**: `ATT-10034` (`5 SP`, `Bug`, `severity-major`, `tier-a`) | **Parent Epic**: `ATT-166` | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-03_03_Nacht` | **Branch**: `feature/ATT-10034` (base `181dc832`)  
+**Requirement Mapping**: `REQ-SEN-040` (`REQ-SEN-040.1`–`.5`) | **Test Spec ID**: `TST-SEN-040` (`TST-SEN-040.1`–`.5`)  
+**Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-03
+
+---
+
+## 1. Requirement Specification (`REQ-SEN-040`)
+
+### 1.1 Attributes
+* **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+* **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+* **Implementation**: `IndirectTpmsEstimator.kt`, `WheelDistanceSynchronizer.kt`, `ItpmsLocationBridge.kt`, `ItpmsSessionCoordinator.kt`, `BANALServiceRepository.kt`, `BANALService.java`, `SpeedAndLocationDevice.java`, `AttFusedHorizontalController.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`, `PostWorkoutFinalizer.kt`, `EquipmentViewModel.kt`, `EquipmentTabsScreen.kt`, `EditEquipmentDialog.kt`
+* **Localization Parity**: `N/A - 0 UI string additions or edits across all 9 locales (values, de, es, fr, it, ja, nl, pl, pt); BikeTypeSelector already falls back to equipment_select_bike_type for frameType == 0`
+
+### 1.2 Normative Clauses
+1. **Anchor-Holding Segment Integration, Gyro Straight Gating & Reliability-Weighted Student-t CI (`REQ-SEN-040.1`)**:
+   * `IndirectTpmsEstimator.processTelemetry(..., yawRateRadPerSec: Double? = null)` **SHALL** separate per-tick freshness (`lastObservedWheelDistanceMeters`, `prevTick*`) from the synchronized step anchor (`anchorLat/Lon/Elev/Ts/WheelDist`), holding the anchor across up to `MAX_STALL_TICKS = 3` (`dtAnchor <= 5.0 s`) staggered slips and consuming `(dist3d, wheelDelta / calibrationFactor)` strictly when both streams freshly advance. `breakSegment()` **SHALL** clear in-flight anchor/stall/bearing state on `PAUSED`, disconnect, gate violation, backward jump, or stall timeout without wiping completed `250 m` blocks, `isStartLocked`, or Phase 2 CUSUM.
+   * Straight-line gating **SHALL** prefer finite gyro `yawRateRadPerSec` (`|yawRate| < Math.toRadians(3.0)`) and fall back to circular-EMA smoothed GNSS bearing (`alpha = 0.4`, `< 3.0 deg/s` plus instant `>= 8.0 deg/s` turn rejection).
+   * GNSS horizontal accuracy gating **SHALL** accept `accuracyMeters <= MAX_GNSS_ACCURACY_METERS = 10.0` m, weight each `250 m` block by `w_i = 1 / max(meanAcc_i, 3.0)^2`, and compute unbiased reliability-weighted SE `SE_w = sqrt((W2 / (W * (W^2 - W2))) * sum(w_i * (x_i - mean_w)^2))` (guarded on `W > 0.0 && W^2 - W2 > 1e-12`, Kish `n_eff = W^2 / W2`, `df = max(1, floor(n_eff) - 1)`, locking when `n >= 8`, `n_eff >= 6.0`, `mean_w in 0.5..4.0`, `r_95 <= 0.20%`), reducing algebraically to unweighted `REQ-SEN-039.2` math under uniform accuracy and preserving `0.6%` low-pressure false-alarm protection.
+2. **Monotonic Causal Event-Driven Raw Pre-EKF GNSS & `ClockDevice` Dual-Wheel Ingestion (`REQ-SEN-040.2`)**:
+   * `ItpmsLocationBridge` and `WheelDistanceSynchronizer` **SHALL** unify GNSS (`location.elapsedRealtimeNanos / 1_000_000L` with `±60 s` skew fallback) and wheel arrival timestamps onto one injectable monotonic clock (`ClockDevice.getMonotonicTimeMs()`), deduplicating raw pre-EKF `Location` callbacks from `SpeedAndLocationDevice` (`SPEED_AND_LOCATION_GPS`) and `AttFusedHorizontalController` (never `ATT_FUSED` EKF output or `fusedAccuracy`). Each fix + `yawRateRadPerSec` **SHALL** buffer in a causal **1-tick delayed `pendingGnssFix`** evaluated upon bracketing wheel arrival (`t_w0 <= pending.tsMonoMs <= t_w1`) or next fix/tick, with explicit session resets on `RESET_ACCUMULATORS_INTENT`, `TrackingMode.READY`, `BANALService.onDestroy()`, `PAUSED`, and backward distance jumps.
+   * `BANALService` **SHALL** register/unregister BOTH `mItpmsClockTickListener` (driving GPS-free `DualWheelTpmsEstimator` without `MainActivity`) and `mItpmsWheelMeasurementListener` in `onCreate()`/`onDestroy()` and reset `ItpmsLocationBridge` on `onDestroy()`. `ItpmsLocationBridge` **MUST NOT** cold-instantiate `BANALServiceRepository.getInstance(context)` when `mode != TRACKING` or zero active wheel devices exist (using `getExistingInstanceOrNull()` for `PAUSED`/`READY`/disconnect breaks). `BANALServiceRepository` **SHALL** remove its `delay(1000)` iTPMS loop, read active devices from `DeviceManager` when unbound, lazily refresh wheel positions on active-wheel-set change, and call `breakAllSegments()` on `PAUSED`.
+3. **Zero-SQLite Wheel-Capable `BIKE_POWER` Inclusion (`REQ-SEN-040.3`)**:
+   * `ItpmsLocationBridge.isItpmsWheelDevice(MyDevice)` **SHALL** execute strictly in-memory (`0` SQLite reads on the 1-Hz hotpath): `BIKE_SPEED || BIKE_SPEED_AND_CADENCE || (BIKE_POWER && getSensor(DISTANCE_m)?.value is Number)`, keeping `BikePowerSensorsHelper` DB queries strictly on `Dispatchers.IO`.
+4. **Non-Empty Intersected Wheel-Sensor & Post-Cluster Bike Resolution (`REQ-SEN-040.4`)**:
+   * `EquipmentAndSportTypeDiscoveryManager.resolveIdentity()` **SHALL** intersect strictly **non-empty** per-device non-retired equipment sets (ignoring unlinked GPS/`ATT_FUSED`/unlinked sensors, with `bSportType`-filtered fallback when cross-sport links empty the full intersection). `PostWorkoutFinalizer` Stage 7a **SHALL** fall back to `repository.getWorkoutDataDirect(workoutId)?.equipmentId` post-clustering. `BANALServiceRepository.persistConvergedCircumferences(equipmentId = null)` **SHALL** intersect non-retired `BSportType.BIKE` links strictly across the **converged wheel device IDs** from `ItpmsSessionCoordinator` with zero `firstOrNull()` fallback.
+5. **`BSportType.BIKE` Chart Guard & Invariant/ABI/LoC Preservation (`REQ-SEN-040.5`)**:
+   * `EquipmentItem` **SHALL** expose `sportType: BSportType = if (frameType > 0) BIKE else RUN` and `val isBike` hydrated from `EquipmentData.sportType`; `EquipmentTabsScreen` and `EditEquipmentDialog` **SHALL** guard circumference observation, chart visibility, bike sensors, and sport types on `item.isBike`. Preserves 0-arg `clearBreadcrumbs()`, `REQ-SEN-036.4` `-1.0` reset, `IF-SWE-03`, `Devices.db` v18 / `Equipment.db` v5, SWE.3 `banal_service.md`, and all LoC budgets (`0` edits to `WorkoutRepository.kt`).
+
+---
+
+## 2. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Net-new `REQ-SEN-040`, refining `REQ-TRK-050.1`/`.2`, `REQ-SEN-030.3`/`.4`, `REQ-SEN-034.2`, `REQ-SEN-036.3`, `REQ-SEN-038.3`, and `REQ-SEN-039.1`/`.2`.
+2. **Historical Origin & Commit Trace**: `e7cc0f39` (`ATT-4880`), `a5665f9a` (`ATT-7753`), `fd9ae6ea` (`ATT-8421`), `164a2247` (`ATT-9948`), `cf7c2238` (`ATT-9949`), `a91132b3` (`ATT-9951`), `8d6b5e9e` (`ATT-9989`).
+3. **Root Reason for Existing Formulation**: Prior stages polled `BANALServiceComm.getBestSensorData()` inside `BANALServiceRepository` before `ATT_FUSED` topped `LOCATION_PRIORITY` and before `ATT-9989`'s `0.20%` CI exposed async anchor-drop spikes and multi-bike fallback mismatches.
+4. **Preservation of Core Invariants**: 0-arg `clearBreadcrumbs()`, `REQ-SEN-036.4` `-1.0` reset, `REQ-SEN-034.2` GPS-free dual-wheel alerting, `0.6%` low-pressure / `1.0%` CUSUM thresholds, exact unweighted `ATT-9989` Student-t CI algebra, `Devices.db` v18 & `Equipment.db` v5, and 9-locale UI strings remain intact.
+
+---
+
+## 3. Acceptance Criteria (Given-When-Then)
+* **AC-1 (Async Jitter & Zero `ATT_FUSED` Feedback)**: *Given* `ATT_FUSED` enabled and a BLE/ANT+ wheel sensor with `±100–500 ms` phase jitter relative to 1-Hz GPS, *When* raw `GPS_PROVIDER` callbacks feed causal 1-tick monotonic iTPMS, *Then* `0` `-50% / +100%` anchor-drop spikes occur, `ATT_FUSED` EKF output is never fed into `IndirectTpmsEstimator`, and `C_start` locks within `±0.20%` CI and persists `WheelCircumferenceHistory` (`SOURCE_GNSS_AUTO`) and `Devices.db.baselineCircumference`.
+* **AC-2 (Screen-Off / Unbound Event-Driven Ingestion)**: *Given* a ride started without `MainActivity` binding `BANALServiceRepository` (or screen-off / Doze), *When* raw GPS, wheel distance, and 1-Hz `ClockDevice` ticks fire inside `BANALService`, *Then* both single-wheel GNSS and GPS-free dual-wheel iTPMS ingest all ticks event-driven, `PAUSED`/disconnect calls `breakAllSegments()`, and `READY`/zero-wheel ticks never cold-instantiate `BANALServiceRepository`.
+* **AC-3 (Multi-Bike Shared-Sensor & Post-Cluster Resolution)**: *Given* a shared HRM linked to Bike A + Bike B plus unlinked GPS/`ATT_FUSED` while riding Bike B (wheel sensor linked only to Bike B), OR a cluster-assigned bike, *When* finalizing, *Then* circumference persists strictly under **Bike B** (never Bike A).
+* **AC-4 (`BIKE_POWER` Wheel Inclusion)**: *Given* an active wheel-capable `BIKE_POWER` meter (`DISTANCE_m.value is Number`), *When* riding outdoors, *Then* it calibrates with `0` hotpath SQLite reads and persists identically to `BIKE_SPEED`, while crank-only power meters are excluded.
+* **AC-5 (Strava `frameType == 0` Bike Chart)**: *Given* a Strava `BSportType.BIKE` with `frameType == 0`, *When* opening `EditEquipmentDialog`, *Then* `WheelCircumferenceHistoryChart` renders and observes its history.
+* **AC-6 (Real-Ride Pixel 10 Replay)**: *Given* an async GPS + BLE phase-jitter telemetry replay modeled on Pixel 10 `2026-12-03_060509.csv` (`2,351 m`, median `acc = 5.61 m`), *When* unit tests run, *Then* `0` anchor-drop outliers occur and converged circumference locks within `±0.20%`.
+
+---
+
+## 4. Test Specification & Traceability Matrix (`TST-SEN-040`)
+| Test Case | Scope & Concrete Assertions | Target Test Suite(s) | Requirement | Status |
+| :--- | :--- | :--- | :---: | :---: |
+| `TST-SEN-040.1` | Anchor-holding across staggered slips (`0` `-50%/+100%` spikes), gyro straight gating + circular-EMA bearing fallback, `<= 10 m` unbiased reliability-weighted `SE_w` Kish `n_eff` Student-t CI (exact `TST-SEN-039.2` algebraic parity + `W^2-W2` guard + `0.6%` protection), `breakSegment()`, and Pixel 10 `2026-12-03_060509.csv` replay (`<= ±0.20%`) | `IndirectTpmsEstimatorTest`, `ItpmsLocationBridgeAndSyncTest` | `REQ-SEN-040.1` | Planned |
+| `TST-SEN-040.2` | Single monotonic clock domain + causal 1-tick delayed `pendingGnssFix` interpolation, raw pre-EKF GPS dedup (zero `ATT_FUSED` EKF feed), `RESET_ACCUMULATORS`/`READY`/`PAUSED`/`onDestroy()`/backward-jump resets, unbound `MainActivity` `ClockDevice` dual-wheel + `DeviceManager` wheel-cache refresh, `PAUSED -> breakAllSegments()`, both listeners unregistered in `onDestroy()`, and zero cold-instantiation on `READY`/zero-wheel ticks (`§5.5`) | `ItpmsLocationBridgeAndSyncTest`, `BANALServiceRepositoryItpmsWiringTest`, `BANALServiceLifecycleTest` | `REQ-SEN-040.2` | Planned |
+| `TST-SEN-040.3` | Zero-SQLite `isItpmsWheelDevice()` includes wheel-capable `BIKE_POWER` (`DISTANCE_m.value is Number`) and persists baseline + history, while excluding crank-only `BIKE_POWER` (`DISTANCE_m == null`) | `ItpmsLocationBridgeAndSyncTest`, `BANALServiceRepositoryItpmsWiringTest` | `REQ-SEN-040.3` | Planned |
+| `TST-SEN-040.4` | Shared HRM (Bike A + Bike B) + unlinked GPS/`ATT_FUSED` + Bike B wheel sensor resolves strictly to Bike B (`non-empty` intersection + `bSportType` fallback); post-cluster `equipmentId` honored in Stage 7a; converged wheel-ID intersection in `persistConvergedCircumferences(null)` never falls back to wrong bike | `EquipmentAndSportTypeDiscoveryManagerMovingSpeedTest`, `BANALServiceRepositoryItpmsWiringTest`, `PostWorkoutFinalizerItpmsTest` | `REQ-SEN-040.4` | Planned |
+| `TST-SEN-040.5` | Strava `BSportType.BIKE` with `frameType == 0` renders `WheelCircumferenceHistoryChart` and calls `observeCircumferenceHistory(bikeId)`; 0-arg `clearBreadcrumbs()`, `-1.0` reset, `IF-SWE-03`, SWE.3 `banal_service.md`, LoC, and governance contracts PASS | `EditEquipmentDialogWheelPositionTest`, `EquipmentTabsCircumferenceRefreshUiTest`, Governance Contracts | `REQ-SEN-040.5` | Planned |

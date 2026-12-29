@@ -1,0 +1,37 @@
+# Stage 1 Analysis: `ATT-9854` — Prevent Unanchored Raw ISA Altitude Publication on Row 0 After Indoor Pre-Start Wait
+
+**Ticket**: `ATT-9854` (`1 SP`, `tier-a`, Bug, `severity-minor`) | **Target Release**: `V5.0.0` | **Epic**: `ATT-166` | **Branch**: `feature/ATT-9854`
+
+## 1. Problem Domain & Code-Grounded Forensic Root Cause Analysis
+In Pixel 10 field session `2026-11-28_090621` (`5.0.0-dev-a60249a6`), `ALTITUDE (att_fused_altitude_slope)` logged `312.94 m` on workout `r=0` (`TT=1`, `08:06:21`) while `DEM = 438.0 m`, `BARO = 437.41 m`, and `GPS = 434.44 m` were already live, then jumped `+125.06 m` to `438.00 m` on `r=1` (`TT=2`, `08:06:22`), corrupting stream stats (`min = 312.94 m`, `span = 137.24 m`, `net = +122.89 m` on a `15 m`-relief closed loop).
+
+### Verified Failure Chain (`Rule 8.7`)
+| Stage / Symbol | Verified Location | Exact Mechanism |
+| :--- | :--- | :--- |
+| Pre-Tracking Grace Clock Burn | `AltitudeAndSlopeDevice_ATTFused.kt:159, 292-297` | `init` registers `Sensor.TYPE_PRESSURE` immediately when `BANALService` starts in `TrackingMode.READY`. `handlePressureMeasurement()` stamps `mFirstBaroTimestampMs` and `mStartupGraceStartTimestampMs` unconditionally, even while `!TrainingApplication.isTracking()` indoors. |
+| `READY` Paused 1-Hz Scheduler | `AltitudeAndSlopeDevice_ATTFused.kt:402-405` & `TrainingApplication.java:1375-1377, 1421-1423` | `TrainingApplication.isPaused()` returns `cTrackingMode != TrackingMode.TRACKING` (`true` in `READY`), so `calculateMetrics()` returns early and **never** calls `checkReferenceAltitudeFromSensors()` in `READY`, while `onSensorChanged()` -> `handlePressureMeasurement()` keeps running continuously. |
+| Unanchored Pre-Tracking Publish | `AltitudeAndSlopeDevice_ATTFused.kt:534-540` | After `>= 5 s` indoors in `READY`, `nowMs - mFirstBaroTimestampMs >= STARTUP_REFERENCE_GRACE_MS` (`5_000L`) stops suppressing publication, emitting raw `1013.25 hPa` ISA altitude (`312.94 m`) onto `mAltitudeSensor` (rank 0 in `MySensorManager.ALTITUDE_PRIORITY`). |
+| Missing Pre-Publish Ref Check | `AltitudeAndSlopeDevice_ATTFused.kt:363-378` | `ingestFilteredBaroAltitude()` calls `publishAltitudeAndMetrics()` directly without calling `checkReferenceAltitudeFromSensors(timestampMs)`. Even after stepping outdoors with live DEM (`438.0 m`), `mAltitudeSensor` stays stuck at `312.94 m` through `r=0` until `calculateMetrics()` fires at `r=1`. |
+
+## 2. Independent Peer Review & Verification (4-Augen-Prinzip)
+Audited `AltitudeAndSlopeDevice_ATTFused.kt` (`587` LoC), `AltitudeAndSlopeDevice_ATTFusedTest.kt` (`1,432` LoC), `MySensorManager.java:86-97, 538-564`, `MyDevice.java:61-75`, `MyAccumulatorSensor.java:81-83`, and `TrainingApplication.java:1375-1423, 1726-1735, 1927-1931`:
+1. **`MySensorManager` Priority Nuance**: `MySensorManager.getBestSensor(SensorType.ALTITUDE)` (`:538-564`) binds `ProxySensor(ALTITUDE)` strictly by registration presence (`ALTITUDE_AND_SLOPE_ATT_FUSED` is rank 0), NOT by non-null value. Therefore, keeping `mAltitudeSensor.value == null` while unanchored in `READY` emits clean `null` (`"--"` / `NULL` on `r=0`) rather than switching `ProxySensor` to another device, AND consuming DEM inside `ingestFilteredBaroAltitude()` lets `mAltitudeSensor` publish calibrated `438.0 m` as soon as DEM arrives outdoors!
+2. **Two Blind Spots Beyond Ticket Prompt**:
+   - **Pre-Tracking Grace Expiry on `r=0`**: Even if pre-tracking publication is suppressed, stamping `mFirstBaroTimestampMs` / `mStartupGraceStartTimestampMs` during `!isTracking()` expires BOTH `REQ-FIL-040.3` and `REQ-FIL-058.1` immediately on `r=0` if the user taps Start before DEM arrives (`t_dem = r=2`). Gating grace-clock seeding on `TrainingApplication.isTracking()` guarantees a full fresh `5 s` grace after tracking starts while preserving offline `>= 5 s` fallback (`tstFil040_3`, `tstFil058_2`).
+   - **Synthetic Future-Timestamped Test Refs**: Existing `tstFil022_3` (`AltitudeAndSlopeDevice_ATTFusedTest.kt:511-529`) stubs `demSensor.lastUpdateTimestamp = 5000L` before calling `handlePressureMeasurement(p568, 1000..1800L)` and asserts `mAltitudeSensor?.value == null`. Passing `maxRefTimestampMs = timestampMs` when calling `checkReferenceAltitudeFromSensors()` from `ingestFilteredBaroAltitude()` enforces causal time (`lastUpdateTimestamp <= maxRefTimestampMs`) and preserves 100% of existing tests untouched.
+   - **Post-Offline Workout #1 -> Workout #2 Leak**: Overriding `protected override fun onAccumulatorsReset()` (`MyDevice.java:74`) resets `mAscentDescentAnchorAltitude` and, when unanchored in 3-State mode, clears grace timestamps (`-1L`) and stale unanchored `mAltitudeSensor` (`null`) while preserving any already-valid DEM anchor.
+
+## 3. Scope Boundaries & Chesterton's Fence (`REQ-PRO-022`)
+- **In Scope**: `AltitudeAndSlopeDevice_ATTFused.kt`, `AltitudeAndSlopeDevice_ATTFusedTest.kt`, and SWE.3 `docs/architecture/detailed_design/fusion_ekf.md` (`REQ-PRO-114`).
+- **Out of Scope**: `KinematicAltitudeSlopeEkf.kt`, `MySensorManager.java`, `AttFusedAltitudePreferences.kt`, `OfflineTelemetryReplayHarness.kt`, `TrackerService.java`, UI, DB schemas, and `strings*.xml` (`0` edits).
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-FIL-063` refining `REQ-FIL-040.3` and `REQ-FIL-058.1`/`.2` strictly in `AltitudeAndSlopeDevice_ATTFused.kt`.
+  2. *Historical Origin & Commit Trace*: `ad12299e` (`ATT-9602`, `STARTUP_REFERENCE_GRACE_MS = 5_000L`) and `15cebf5d` (`ATT-9785`, `mStartupGraceStartTimestampMs` & `shouldDeferGpsForStartupDemGrace()`).
+  3. *Root Reason for Existing Formulation*: Both commits assumed barometer ingestion started alongside tracking (`isTracking() == true`) and relied on 1-Hz `calculateMetrics()` for DEM consumption, missing that `calculateMetrics()` is paused in `READY` while hardware `TYPE_PRESSURE` runs continuously.
+  4. *Preservation of Core Invariants*: Preserves active-tracking `5 s` offline fallback (`tstFil040_3`), `5 s` DEM-over-GPS grace & cached GPS fallback (`tstFil058_1`/`2`), `0 ms` 2-State & `reanchorOnResume()` publication (`TST_STB_025_3`), `0.0 m` bogus descent (`tstFil022_3`), `@Synchronized` thread safety, public ABI, and `<= 1,500` LoC.
+
+## 4. Change Impact Analysis (`REQ-PRO-064` / ASPICE SUP.10)
+- **Affected Requirements**: Adds `REQ-FIL-063` (`.1`–`.3`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008` (`0` external sensor/HAL/RF/cloud API changes -> `SYS.2`/`SYS.3` unchanged).
+- **Affected Architecture Elements**: `AltitudeAndSlopeDevice_ATTFused.kt` (`587 -> <= 630 / 1,500` LoC), SWE.3 `docs/architecture/detailed_design/fusion_ekf.md` (`v1.0.4 -> v1.0.5`). `O(1)` timestamp/boolean checks under existing `@Synchronized` lock; zero new allocations or public ABI changes.
+- **Verification Impact & Test Surface**: `TST-FIL-063.1`–`.3` in `AltitudeAndSlopeDevice_ATTFusedTest.kt` + regression on `KinematicAltitudeSlopeEkfTest`, `BarometricBucketDispersionTest`, `OfflineTelemetryReplayHarnessTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, and `DetailedDesignParityContractTest`.
+- **Risk Assessment & Invariants**: `HIGH` (`tier-a`, core live altitude sensor-fusion device); `1 SP` (Fibonacci) confirmed. Invariants: zero regression on 2-State/offline/resume/DEM-grace tests, `AltitudeAndSlopeDevice_ATTFused.kt <= 630 / 1,500` LoC, `0` new Detekt/compiler warnings, `0` UI/string/DB edits (`non-UI` ticket).

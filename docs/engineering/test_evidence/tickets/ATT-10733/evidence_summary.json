@@ -1,0 +1,165 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 0,
+    "batches_total": 0,
+    "cache_reused_xml_count": 15,
+    "details": "78 Android unit tests passed (15 JUnit XML, 0 batch(es), 15 reused (15 from ticket/SHA cache)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 78,
+    "reused_xml_count": 15,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "author_conv_id": "bde89045-740b-40ad-8959-80024a86aca3",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Jira risk-tier cross-check skipped (offline/no Jira config).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 78 Android unit tests passed (15 JUnit XML, 0 batch(es), 15 reused (15 from ticket/SHA cache)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 7 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (4 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13681 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 3 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "4 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "b9e835a906f48f161b0e227e8ceacef8b6d44dc8",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 7 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/OfficialRaceResultFormCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/TriathlonSplitsComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/ManualRaceEntrySheet.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/DurationInput.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/ManualRaceEntryUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/TriathlonRaceUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/components/core/DurationInputTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 4,
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "7d2cc3e085d7a076f7ed2fd2d6f000e976511462",
+  "integrated_source_tree_sha": "5a74c2f1da138189cc7486c4e5fd8c29ca827107617143b0967aa6da4118b0b2",
+  "integrated_sprint": "sprint/2026-12-23_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 15,
+    "suites": 15,
+    "tests": 78,
+    "time_seconds": 67.836
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "b9e835a906f48f161b0e227e8ceacef8b6d44dc8",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-23T08:17:48.150173+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_duration_input_de_360_130_light.png",
+    "screenshots/02_duration_input_en_dark_amoled.png",
+    "screenshots/03_emulator_live_en_triathlon.png",
+    "screenshots/04_emulator_live_de_triathlon.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10733",
+  "tier0_count": 3,
+  "tier1_count": 0,
+  "tier2_selected_count": 12,
+  "transitive_only_candidates_count": 11,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

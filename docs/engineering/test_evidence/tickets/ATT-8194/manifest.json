@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ab4e2117d3b8eb35532321e86c5b49bc433eb2b3",
+  "files": {
+    "evidence_summary.json": "e7a52c4d901e4546e62d07df82943648ed9159653bfcdfbb9889f8a60d021578",
+    "junit_summary.json": "5c51bb3f13a76588c28148c1b4e8b77a67225aee962e8bc14185950ba81cac5a",
+    "screenshots/ATT-8194_01_cockpit_rd_en_light.png": "6c402ca8b1041923e7f3758698f633d8de1e993d49b57a20a32f1e956ac97996",
+    "screenshots/ATT-8194_02_cockpit_rd_de_dark_130pct.png": "b9ff0fd0462a4da5bcef1af8b1d7fe92b6ff70cf61b8fa312731177d2ba222f5",
+    "screenshots/ATT-8194_03_cockpit_rd_pl_amoled_130pct.png": "4825fec87ee889c2a2e47c9869aaae5eb4db885772c3603d72aa8f2c26fad80c",
+    "screenshots/ATT-8194_04_aftermath_rd_card_en_light.png": "70859b3f2683e0fcc34f0e97623a6fa772bb6c0a1ecb8a6790e562d1db98a775",
+    "screenshots/ATT-8194_05_aftermath_rd_card_de_dark_130pct.png": "443d564b92cee08faa8f708f2cc719cd693fcea1f2a9e2a082c316ea6abf154a",
+    "screenshots/ATT-8194_06_aftermath_rd_card_pl_amoled_130pct.png": "5cf141705c63c3b0c554603d8cfa4d2fced841e5f47dcd4cf23759ddabb75e2e",
+    "screenshots/ATT-8194_07_emulator_aftermath_rd_light.png": "cc7e905a7b5a90992d84c009076300644422468a7de6f7c9f892215e23a0312e",
+    "screenshots/ATT-8194_08_emulator_aftermath_rd_dark.png": "2a00be6faa055a4cc18313ffb26461a1b182bd7daa3abb5ca4db440555db4416",
+    "screenshots/ATT-8194_09_emulator_map_graphs_dark.png": "6df34c91249718cba9cf8e5b75210ea2961d0fd7eeaef9fbfe34ac87a9507f12"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-12T08:04:05.487058+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-8194"
+}

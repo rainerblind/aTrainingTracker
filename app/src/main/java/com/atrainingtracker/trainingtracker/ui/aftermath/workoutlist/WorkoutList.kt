@@ -42,7 +42,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSectionType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
-import com.atrainingtracker.trainingtracker.ui.components.FastScrollableBox
+import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import androidx.compose.runtime.collectAsState
@@ -65,6 +65,8 @@ fun WorkoutList(
     onDeleteRequest: (Long) -> Unit,
     onEditWorkout: (Long) -> Unit,
     onMapClick: (WorkoutData) -> Unit,
+    onSectionClick: ((WorkoutData, WorkoutSectionType) -> Unit)? = null,
+    onShareMapSnapshot: ((WorkoutData) -> Unit)? = null,
     isCompactView: Boolean,
     appBarOffsetPx: Int,
     headerHeightPx: Float,
@@ -74,7 +76,7 @@ fun WorkoutList(
     workoutSectionsOrder: List<WorkoutSectionType> = WorkoutSectionType.DEFAULT_ORDER
 ) {
     val context = LocalContext.current
-    val tuningDataStore = remember(context) { TuningPreferencesDataStore(context.applicationContext) }
+    val tuningDataStore = remember(context) { TuningPreferencesDataStore.getInstance(context) }
     val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(initial = TuningConfig())
     val density = LocalDensity.current
     val topPadding = with(density) { (headerHeightPx + appBarOffsetPx).toDp() }
@@ -127,6 +129,10 @@ fun WorkoutList(
                             onDeleteRequest = { onDeleteRequest(workoutData.id) },
                             onEditWorkout = { onEditWorkout(workoutData.id) },
                             onMapClick = { onMapClick(workoutData) },
+                            onSectionClick = onSectionClick?.let { callback ->
+                                { sectionType -> callback(workoutData, sectionType) }
+                            },
+                            onShareMapSnapshot = onShareMapSnapshot,
                             onClusterClick = onClusterClick,
                             onMarkFinished = { onMarkFinished(workoutData.id) },
                             preferences = workoutCardPreferences,

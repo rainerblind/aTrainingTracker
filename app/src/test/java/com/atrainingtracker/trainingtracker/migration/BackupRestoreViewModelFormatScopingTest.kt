@@ -18,6 +18,9 @@ import android.util.Log
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
 import com.dropbox.core.oauth.DbxCredential
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +45,9 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupRestoreViewModelFormatScopingTest {
 
+    @get:org.junit.Rule
+    val tempFolder = org.junit.rules.TemporaryFolder()
+
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var mockApp: Application
     private lateinit var mockContext: Context
@@ -53,14 +59,42 @@ class BackupRestoreViewModelFormatScopingTest {
 
         mockkStatic(Log::class)
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
 
+        val filesDir = tempFolder.newFolder("files")
         mockApp = mockk(relaxed = true)
         mockContext = mockk(relaxed = true)
+        every { mockApp.filesDir } returns filesDir
+        every { mockContext.filesDir } returns filesDir
+        every { mockApp.applicationContext } returns mockApp
+        every { mockContext.applicationContext } returns mockApp
+
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(
+                mockApp,
+                com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.createForTesting(
+                mockApp,
+                dataStoreOverride = com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
         mockPrefs = mockk(relaxed = true)
+
+        val mockSummaryDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        val mockStravaDb = mockk<StravaUploadDbHelper>(relaxed = true)
+        every { mockSummaryDb.allFileBaseNames } returns emptySet()
+        every { mockStravaDb.allActivityIds } returns emptySet()
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(mockSummaryDb)
+        StravaUploadDbHelper.resetForTesting(mockStravaDb)
+        val mockPeriodsRepo = mockk<PeriodsRepository>(relaxed = true)
+        PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
 
         mockkStatic(PreferenceManager::class)
         every { PreferenceManager.getDefaultSharedPreferences(any()) } returns mockPrefs
@@ -90,7 +124,13 @@ class BackupRestoreViewModelFormatScopingTest {
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
+        runCatching { WorkoutSummariesDatabaseManager.setInstanceForTesting(null) }
+        runCatching { StravaUploadDbHelper.resetForTesting(null) }
+        runCatching { PeriodsRepository.setInstanceForTesting(null) }
+        runCatching { PeriodsRepository.resetInstanceForTesting() }
         unmockkAll()
     }
 
@@ -175,13 +215,13 @@ class BackupRestoreViewModelFormatScopingTest {
 
         val viewModel = BackupRestoreViewModel(mockApp)
 
-        viewModel.importLegacyFile(mockContext, mockUri, "tcx")
-        advanceUntilIdle()
+        val jobTcx = viewModel.importLegacyFile(mockContext, mockUri, "tcx", testDispatcher)
+        jobTcx.join()
 
         coVerify(exactly = 1) { LegacyImportEngine.importFromTcxResult(any(), any(), any(), any()) }
 
-        viewModel.importLegacyFile(mockContext, mockUri, "gpx")
-        advanceUntilIdle()
+        val jobGpx = viewModel.importLegacyFile(mockContext, mockUri, "gpx", testDispatcher)
+        jobGpx.join()
 
         coVerify(exactly = 1) { LegacyImportEngine.importFromGpxResult(any(), any(), any(), any()) }
     }

@@ -1,0 +1,23 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2f8d46779695313ce2e97c4144e475e186f99a3a",
+  "files": {
+    "evidence_summary.json": "672e77b3180796ccc6795c425a3e036a105663767503a652d5aa7b245f41731c",
+    "junit_summary.json": "0f36c22ac0c71da785b0ec7ad2bb8e35c3802428838852424372bc04b97894f9",
+    "python_junit_summary.json": "fd5586756558cb704f1561289034017febf222ea9b6d36f72a016c25bec48593",
+    "screenshots/ATT-10762_reactive_wheel_calibration.png": "de7c137866565a10a3609cd1b06016e5aa4ff29c05ef4b12fb90a7ec5b3447e0"
+  },
+  "generated_by": {
+    "script_sha256": "c43e798f97110b74d13c17620bd35a20e348328aa08da3328963d4dc58d7134c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "3135cb8de9c4fc68c4333244464442be03dfb3d2",
+  "integrated_source_tree_sha": "3ffa7eebab9182a5adddc875e5a20918ce691b60263a1c67b10272a4442a9c6e",
+  "integrated_sprint": "sprint/2026-12-20_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "2f8d46779695313ce2e97c4144e475e186f99a3a",
+  "run_started_utc": "2026-12-20T16:25:34.330894+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10762"
+}

@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "78d03295a012795620e6f5caf5296528b2fef4d0",
+  "files": {
+    "evidence_summary.json": "a9b1117f756aadf889dbcf8d3b2202dc9be58d931b11df6086cea9a2b15630d2",
+    "junit_summary.json": "41826835793dd705a799676a32fc9d303738bd49e2fb8b5e0b54e4e28c535c85",
+    "screenshots/01_veteran_hero_and_gallery_en_light_360dp.png": "7ecbd76871d8309049844d5391e853bb0ba34c574e89c589f4bca1bc731a2578",
+    "screenshots/01b_veteran_around_world_detail_en_light_360dp.png": "8e6afd9fdb4fb6e2f1fadf087058c311cfa1a7bd4790709f3278048cbd3f9ca1",
+    "screenshots/02_veteran_hero_and_gallery_en_dark_360dp.png": "d2382af53f918165d852c50b882874b5988510fe9448397d6422cf90cc5812ae",
+    "screenshots/03_veteran_gallery_en_amoled_imperial_360dp.png": "282484c7669cb8b2f5fe09dc49315d0531305efe8f94fee88cb94fe857fb66cb",
+    "screenshots/04_veteran_de_130pct_light_360dp.png": "55666d3bca74d6ea711df1f16202214c0905ec89c44c9cc02ef7cd814b05a085",
+    "screenshots/04b_veteran_de_130pct_scrolled_light_360dp.png": "6a7cee80ad809fbcca49b284dccd0a1c64ac06371232ac7e7222e8bb0eecf3e0",
+    "screenshots/05_veteran_pl_130pct_dark_360dp.png": "e38afb353e4f38363676fb303e9a9801774ad9a7b2d7f8abf924d78603f4d7d5",
+    "screenshots/05b_veteran_pl_130pct_scrolled_dark_360dp.png": "2cb03680851f34e1f3729acf912248a452e2b0e43571e0cf9fcd75e7fe85fb0e",
+    "screenshots/06_share_card_veteran_114pct_dark_1080x1350.png": "adabd8888d961e015ad5a17cc426436a9b45c900fa5665f0d57c113263ecf494",
+    "screenshots/07_share_card_veteran_114pct_de_light_1080x1350.png": "c61ff08d67c458505c895375695664375de0c7defb8e7cbf7acc9d7af851ff80",
+    "screenshots/08_live_emulator_sporting_journey.png": "e26aa5a838255328b330bcaceacef09f103c34ee6ba8faf35bea53a918bc9849",
+    "screenshots/08b_live_emulator_trophy_gallery.png": "3060c4122cea5e8d1bd91869a85d782d7a9c080ad83da83c527548ec289c45e1"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T08:08:41.125813+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10017"
+}

@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4afd4ef3fe2400cdd68e5aed101ac507f9da5641",
+  "files": {
+    "evidence_summary.json": "deeb9da67ef8e960845312931fe95936609b67807bc7617e2113310543b4fc9b",
+    "legacy_junit_summary.json": "3d53cf5acba389c310a5023584809b525b7190d9da6dc23e00d778cd6f60ae6a",
+    "screenshots/ATT-8723_emulator_smoke.png": "ddca61ee82aa43d5f363932ea58327fb2cc95256412c2907096047eb83866a1c"
+  },
+  "run_started_utc": "2026-11-24T22:57:26.720139+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8723"
+}

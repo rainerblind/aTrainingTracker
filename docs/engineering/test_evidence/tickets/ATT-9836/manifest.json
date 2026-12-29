@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e0cd8e01b553a04d6bf06a83c52726415ddb4174",
+  "files": {
+    "evidence_summary.json": "dfc4601d57c60a5c1bb6c97636e592c5425486dc42fb802d14bd85007a8a8115",
+    "legacy_junit_summary.json": "e63602a8a5f74f3b064cc7ab5693258566cfd01f5a191985d3969f168fadb790",
+    "screenshots/ATT-9836_banner_de_360dp.png": "44e9216a7afb2e2739f56a94ec9db5effc3a8dc6b9c8904d7c3f017dc9815b20",
+    "screenshots/ATT-9836_banner_themes.png": "1666e210d19176ac4af581a00464614b0a666fd817d818eb3a00f1ef5d0ce109",
+    "screenshots/ATT-9836_emulator_cockpit.png": "e6ab5da7cb45f27d67a6a91c5e60e47776451314b380bf1cc6af2c3f64c48eb5",
+    "screenshots/ATT-9836_emulator_settings.png": "f855ee1532f69f940d378a1516c203af3247d794f16d8299530a236d05871440"
+  },
+  "run_started_utc": "2026-11-29T15:37:36.718997+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9836"
+}

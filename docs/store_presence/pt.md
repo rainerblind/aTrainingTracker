@@ -1,58 +1,38 @@
 # Google Play Store Presence - Portuguese
 
-**App Title**: aTrainingTracker – Tracker desportivo (30/30)
+**App Title**: aTrainingTracker: Bici & Sport (30/30)
 
 **Short Description**:
-Ciclocomputador inteligente com ANT+, BLE, Strava e segmentos live. (69/80)
+Ciclocomputador com ANT+, BLE, Radar, HRV, .FIT, Strava e privacidade. (70/80)
 
 **Full Description**:
 <b>aTrainingTracker – O tracker desportivo inteligente para o seu smartphone</b>
 
 Concentre-se no seu treino. Nós tratamos da tecnologia.
 
-Pare de se preocupar com sensores, equipamento e carregamentos manuais. O aTrainingTracker é um tracker desportivo inteligente para atletas que valorizam a automatização, a precisão e a privacidade. Deteta automaticamente o seu desporto, seleciona o equipamento correto e organiza as suas rotas favoritas. Basta premir Start — a aplicação trata do resto em segundo plano.
+aTrainingTracker transforma o seu smartphone Android num ciclocomputador e rastreador multidesportivo focado na privacidade e precisão. Feito para ciclistas, corredores e atletas de resistência que valorizam telemetria fiável, automação útil e soberania total dos dados. Sem conta obrigatória, sem nuvem forçada e 100% sem anúncios.
 
-Perfeito para ciclistas, corredores, caminhantes e outros atletas de resistência que procuram um registo fiável, gestão inteligente de sensores e controlo total sobre os seus dados.
+<b>GESTÃO DE SENSORES, RADAR E ECOSSISTEMA POLAR</b>
+Ligue sensores Bluetooth® LE e ANT+®: frequência cardíaca, cadência, velocidade, potência, temperatura e pressão de pneus BLE iTPMS.
+• <b>Prioridade de hardware e failover</b>: Sensores de velocidade na roda têm prioridade automática sobre o GPS; em caso de falha, o GPS assume de imediato.
+• <b>Odometria ATT-Fused e EKF barométrico</b>: Fusão de sensores com EKF barométrico, suavização ERTS e calibração de altitude por locais conhecidos.
+• <b>Radar traseiro de bicicleta e luz inteligente</b>: Suporte BLE e ANT+ (Garmin Varia, Magene, Bryton, Wahoo) com sobreposição de veículos em aproximação ao vivo, alertas sonoros/táteis e controlo de luz traseira e de travagem.
+• <b>Polar H10 e Verity Sense</b>: Gravação offline em memória flash com preenchimento automático ao parar, dinâmica de corrida e cadência IMU a 200 Hz em tempo real e modo de natação (piscina e águas abertas).
 
-<b>TRACKING MAIS INTELIGENTE</b>
-Transforme o seu smartphone num ciclocomputador inteligente que aprende como treina.
-• <b>Deteção Automática</b>: Reconhece automaticamente o seu desporto e atribui a bicicleta ou os sapatos corretos com base nos sensores detetados.
-• <b>Painéis Personalizados para cada desporto</b>: Experimente um cockpit que se adapta a si. Personalize layouts independentes para ciclismo, corrida, caminhada e muito mais. Veja as métricas exatas de que precisa para cada atividade.
-• <b>Inteligência de Atividade</b>: Pare de organizar os seus treinos manualmente. As rotas utilizadas com frequência são automaticamente reconhecidas e nomeadas, mantendo o seu log de treino organizado sem esforço.
+<b>CIÊNCIA DESPORTIVA, HRV E DFA ALPHA 1 EM DIRETO</b>
+Análises fisiológicas avançadas diretamente no telemóvel:
+• <b>HRV e limiar DFA-a1 em tempo real</b>: Intervalos RR batimento a batimento, DFA-a1 e rMSSD ao vivo com 3 zonas, teste em patamares guiado DFA-a1, Morning HRV Readiness e sincronização Health Connect.
+• <b>Métricas Coggan</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) e Variability Index (VI).
+• <b>Bateria Skiba W' e gráfico PMC</b>: Reserva anaeróbica em tempo real (CP/W' de 2 pontos), gráfico PMC longitudinal (CTL, ATL, TSB, ACWR), fator de eficiência (EF) e desacoplamento aeróbico (Pw:Hr %).
 
-<b>GESTÃO INTELIGENTE DE SENSORES</b>
-Ligue simultaneamente múltiplos sensores Bluetooth® LE e ANT+® — incluindo frequência cardíaca, cadência, velocidade, potência, temperatura e muito mais.
-Ao contrário das aplicações de tracking padrão, o aTrainingTracker não se limita a ligar-se aos sensores — seleciona inteligentemente a melhor fonte de dados para que não tenha de o fazer:
-• <b>Prioridade ao Hardware</b>: Sensores de velocidade dedicados são automaticamente preferidos ao GPS para uma precisão máxima.
-• <b>Nunca perca dados de velocidade</b>: Se um sensor de roda se desligar, o GPS assume o controlo de forma transparente para garantir que não existam falhas nos datos.
-• <b>Sempre o melhor sensor</b>: A aplicação utiliza automaticamente o sensor mais preciso disponível.
+<b>NAVEGAÇÃO, ROTAS HABITUAIS E PERIODS 2.0</b>
+• <b>Rotas frequentes (Lieblingsstrecken)</b>: Reconhecimento e nomeação automáticos de percursos habituais com comparação de recordes pessoais.
+• <b>Strava Live Segments e subidas</b>: Acompanhe o progresso face ao PR e KOM com perfil altimétrico, navegação de rotas GPX/Strava e campainha eletrónica integrada.
+• <b>Periods 2.0 e UI Compose</b>: Grelhas anuais de atividade por modalidade em Jetpack Compose Material 3 com modo escuro AMOLED.
 
-<b>ROTAS FAVORITAS</b>
-Treina nas mesmas rotas regularmente? O aTrainingTracker trata da organização. As rotas utilizadas com frequência são automaticamente reconhecidas e agrupadas, oferecendo-lhe um histórico completo de cada saída nessa rota.
-• <b>Recordes Pessoais</b>: Compare automaticamente todos os seus esforços em rotas específicas.
-• <b>Evolução Visual</b>: Visualize o seu histórico de treino através de mapas de calor (heatmaps) detalhados.
-• <b>Estatísticas de Rota</b>: Obtenha dados abrangentes para as suas voltas de treino regulares sem marcação manual.
+<b>SOBERANIA DOS DADOS, FREE CORE E APOIADORES</b>
+Os seus dados pertencem-lhe. Todos os treinos ficam guardados localmente numa base de dados SQLite no seu equipamento.
+• <b>Suporte nativo .FIT e tríade na nuvem</b>: Exportação e importação offline em .FIT, TCX, GPX e CSV, com sincronização automática para o Google Drive, Dropbox e Strava à sua escolha.
+• <b>Modelo transparente Free Core vs. Supporter</b>: A gravação de treinos, os mapas, todos os sensores internos do smartphone (GPS, Google Fused, ATT-Fused, barómetro/altitude), 1 sensor externo BLE/ANT+ (ex. banda cardíaca) e a exportação offline GPX/TCX/FIT são 100% gratuitos e sem anúncios. Qualquer plano Supporter «pague o que quiser» desbloqueia sensores externos ilimitados e financia diretamente o desenvolvimento contínuo.
 
-<b>SEGMENTOS LIVE E NAVEGAÇÃO</b>
-Leve a sua performance ao próximo nível com feedback e orientação em tempo real.
-• <b>Strava Live Segments</b>: Acompanhe o seu progresso em relação ao seu recorde pessoal em tempo real enquanto corre ou pedala.
-• <b>Navegação de Rota</b>: Importe ficheiros GPX ou rotas do Strava e siga-os no mapa interativo em direto.
-• <b>Zonas de Treino</b>: Treine na intensidade certa com zonas de frequência cardíaca e potência configuráveis.
-
-<b>ANÁLISE DETALHADA</b>
-Assim que a sua sessão terminar, encontre estatísticas locais completas prontas para revisão:
-• <b>Ferramentas Analíticas</b>: Gráficos interativos, mapas de calor, comparações de rotas e estatísticas de equipamento.
-• <b>Dados de Ambiente</b>: Ganho de elevação, inclinação e temperatura.
-• <b>Métricas de Performance</b>: Distância, velocidade, potência, frequência cardíaca, cadenza.
-
-<b>SEUS DADOS, SUA ESCOLHA</b>
-Você decide para onde vão os seus dados. O aTrainingTracker coloca a privacidade em primeiro lugar, oferecendo ao mesmo tempo a conveniência da nuvem.
-• <b>Privacidade por Defeito</b>: Sem necessidade de conta. Sem nuvem obrigatória. Os seus treinos ficam no seu dispositivo, a menos que escolha o contrário.
-• <b>Importação de treinos</b>: migre facilmente seu histórico de treino de dispositivos anteriores importando ficheiros TCX.
-• <b>Sincronização na Nuvem Opcional</b>: Carregue automaticamente as novas atividades para o Strava ou Dropbox para análise posterior.
-• <b>Formatos Populares</b>: Exporte os seus treinos como GPX, TCX, CSV e outros formatos padrão.
-
-<b>CONSTRUÍDO PARA ATLETAS SÉRIOS</b>
-Desenvolvido continuamente há mais de 15 ans com um único objetivo: tornar o registo de atividades o mais fiável e automático possível. Sem ruído social, sem distrações — apenas um registo de excelência.
-
-Você foca-se no seu treino. O aTrainingTracker cuida do registo.
+Desenvolvido continuamente há mais de 15 anos por e para atletas de resistência.

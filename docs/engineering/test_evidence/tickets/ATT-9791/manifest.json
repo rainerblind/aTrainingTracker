@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "972ca7a53c90682ec6656893c6ad3ed97f01d8f0",
+  "files": {
+    "evidence_summary.json": "4f39dd5b422b0e8a5be806e61713acd3bfe2d6ac867db9f0155189cd7be1b0b2",
+    "legacy_junit_summary.json": "59afd96ac85ff921ff68b3a8c912d2cb9a33476015f7b044216f76a76593cbee",
+    "screenshots/ATT-9791_emu_smoke.png": "894bc59a1473f67042df90602aeed2a0136c586413baf73c2ad3d8b9b4711c8b"
+  },
+  "run_started_utc": "2026-11-27T17:40:12.745296+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9791"
+}

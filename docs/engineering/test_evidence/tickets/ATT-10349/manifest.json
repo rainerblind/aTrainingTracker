@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "be5c3f882d0bb399c68841c510285f157e5506f3",
+  "files": {
+    "evidence_summary.json": "ba55103ff3d9754e0517cd6de983a361e3b3661071de423cded3ec1bc4ac6d89",
+    "junit_summary.json": "4c1a021e123286cfeae9af25a0e83fbf1207c0789d8c59ae2b3d3392f453f13a",
+    "screenshots/01_robolectric_ready_and_active_de.png": "0e2f1d4bf9b17e319887ad07523b55c6a9c8ce5b1a4b0dc210a87842bc7a0c67",
+    "screenshots/02_robolectric_completed_unscrolled_vs_scrolled_de.png": "013bb859a23b4b6409413cfbd0a53e6db5cee2b9a704056a79ba4c7ddc9a3c7e",
+    "screenshots/03_robolectric_stress_1_3x_de_pl.png": "2a48c2d5af83a652bef017fcf3fc9b6c7aa6e280d9c97704d3c4f70fd345c119",
+    "screenshots/04_emulator_morning_hrv_live.png": "bfe84499069bbc228286c2c91d91040cc960520745b4d69c3fcc8f247bec3fbe",
+    "screenshots/05_emulator_morning_hrv_scrolled.png": "f55808cc28eb62f5037b9c50337b99ee74ea295b62bb27265c1684b573848a1e"
+  },
+  "generated_by": {
+    "script_sha256": "6eaf2bd764d2826b633a03609e124254335c54081834f115e7d0667c4745f3b5",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-10T06:08:03.350805+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10349"
+}

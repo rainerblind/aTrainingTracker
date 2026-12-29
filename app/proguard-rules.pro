@@ -1,7 +1,7 @@
 # --- Legacy Dependency Fixes ---
 # These libraries reference old Apache or internal classes that R8 can't find.
+-dontwarn org.apache.http.**
 -dontwarn android.net.http.AndroidHttpClient
--dontwarn com.getpebble.android.kit.**
 -dontwarn com.dsi.ant.**
 
 # --- Google Maps & Location ---
@@ -36,16 +36,18 @@
 -keep class com.dsi.ant.** { *; }
 -dontwarn com.dsi.ant.**
 
-# --- PebbleKit ---
--keep class com.getpebble.android.kit.** { *; }
--dontwarn com.getpebble.android.kit.**
-
 # --- Dropbox SDK ---
 -keep class com.dropbox.core.** { *; }
 -dontwarn com.dropbox.core.**
 
 # --- GPX Parser ---
 -keep class io.ticofab.androidgpxparser.** { *; }
+
+# --- Mapsforge Offline Vector Maps & AndroidSVG (ATT-8175 / REQ-MAP-071.1) ---
+-keep class org.mapsforge.** { *; }
+-dontwarn org.mapsforge.**
+-keep class com.caverock.androidsvg.** { *; }
+-dontwarn com.caverock.androidsvg.**
 
 # --- AndroidX Lifecycle ViewModels ---
 # Preserve constructors accessed via ViewModelProvider reflection
@@ -57,3 +59,8 @@
 # Preserve file names and line numbers for Firebase Crashlytics & Play Console deobfuscation
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# --- Polar BLE SDK Periodic GATT 0x2A19 Battery Refresh (ATT-10015 / REQ-CON-067.1) ---
+-keepclassmembers class com.polar.sdk.impl.BDBleApiImpl {
+    private com.polar.androidcommunications.api.ble.BleDeviceListener listener;
+}

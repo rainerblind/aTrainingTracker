@@ -51,7 +51,16 @@ class PermissionOnboardingLocalizationTest {
         "permission_onboarding_notification_title",
         "permission_onboarding_notification_desc",
         "permission_onboarding_battery_title",
-        "permission_onboarding_battery_desc"
+        "permission_onboarding_battery_desc",
+        "settings_permissions_reliability_title",
+        "settings_permissions_reliability_subtitle_ok",
+        "settings_permissions_reliability_subtitle_action",
+        "background_reliability_prompt_title",
+        "background_reliability_prompt_desc_both",
+        "background_reliability_prompt_desc_bg_location",
+        "background_reliability_prompt_desc_battery",
+        "background_reliability_prompt_action",
+        "background_reliability_prompt_dismiss_desc"
     )
 
     private lateinit var resDir: File
@@ -116,6 +125,25 @@ class PermissionOnboardingLocalizationTest {
                 "permission_onboarding_step_format in '$locale' must contain '%2\$d'",
                 formatStr.contains("%2\$d")
             )
+        }
+    }
+
+    @Test
+    fun stepTitlesAndDescriptions_areDistinctAcrossAll4StepsInAll9Locales() {
+        val steps = listOf("location", "bluetooth", "notification", "battery")
+        for (locale in locales) {
+            val map = parseStringsXml(locale)
+            val titles = steps.map { map["permission_onboarding_${it}_title"]!!.trim() }
+            val descs = steps.map { map["permission_onboarding_${it}_desc"]!!.trim() }
+
+            assertEquals("All 4 step titles must be unique in '$locale'", 4, titles.toSet().size)
+            assertEquals("All 4 step descriptions must be unique in '$locale'", 4, descs.toSet().size)
+            for (i in steps.indices) {
+                assertTrue(
+                    "Title and description for step '${steps[i]}' in '$locale' must not be identical",
+                    titles[i] != descs[i]
+                )
+            }
         }
     }
 }

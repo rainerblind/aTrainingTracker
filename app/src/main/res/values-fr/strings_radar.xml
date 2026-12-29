@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <!-- DeviceType BIKE_RADAR (ATT-5083 / REQ-CON-028.1) -->
+    <string name="device_type_bike_radar">radar vélo</string>
+    <string name="device_type_short_bike_radar">radar</string>
+
+    <!-- Radar Scalar Sensor Types (ATT-5083 / REQ-CON-028.5) -->
+    <string name="radar_threat_count">Nombre de menaces radar</string>
+    <string name="radar_threat_count_short">Menaces</string>
+
+    <string name="radar_closest_distance">Distance radar la plus proche</string>
+    <string name="radar_closest_distance_short">Dist radar</string>
+
+    <string name="radar_approach_speed">Vitesse d\'approche radar</string>
+    <string name="radar_approach_speed_short">Vitesse rad</string>
+
+    <string name="radar_vehicle_count">Nombre de véhicules radar</string>
+    <string name="radar_vehicle_count_short">Véhicules</string>
+
+    <!-- Radar V2 Passing Clearance & Vehicle Sizing (ATT-5095 / REQ-CON-030) -->
+    <string name="radar_passing_distance">Distance de dépassement radar</string>
+    <string name="radar_passing_distance_short">Dist dépas</string>
+    <string name="radar_large_vehicle_count">Véhicules lourds radar</string>
+    <string name="radar_large_vehicle_count_short">Véh lourds</string>
+    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062 / ATT-9815) -->
+    <string name="radar_overlay_settings_title">Superposition radar</string>
+    <string name="radar_overlay_mode_title">Mode d\'affichage</string>
+    <string name="radar_overlay_mode_compact_strip">Bande compacte</string>
+    <string name="radar_overlay_mode_fullscreen">Smart Overlay</string>
+    <string name="radar_overlay_mode_compact_strip_desc">Fine bande latérale avec points colorés le long du bord de l\'écran</string>
+    <string name="radar_overlay_mode_smart_overlay_desc">Véhicules alignés au bord en radar 1D ; voies 2D pleine largeur en radar V2</string>
+    <string name="radar_overlay_edge_side">Bord d\'écran</string>
+    <string name="radar_overlay_edge_left">Bord gauche</string>
+    <string name="radar_overlay_edge_right">Bord droit</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">Aligne les radars 1D (ANT+/V1) sur ce bord avec le badge à l\'opposé ; les radars V2 2D utilisent les voies pleine largeur</string>
+    <string name="radar_smart_overlay_vehicle_style_title">Style de véhicule</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">Standard</string>
+    <string name="radar_smart_overlay_vehicle_style_retro_pixel">Rétro 8-Bit</string>
+    <string name="radar_overlay_threats_format">%1$d menaces</string>
+    <string name="radar_overlay_threats_fast_format">%1$d menaces (grande vitesse)</string>
+
+    <!-- Radar Audio & Haptic Alerts (ATT-5086 / REQ-TRK-063) -->
+    <string name="radar_alerts_settings_title">Alertes radar et audio</string>
+    <string name="radar_alert_mode_title">Mode d\'alerte audio</string>
+    <string name="radar_alert_mode_all">Toutes</string>
+    <string name="radar_alert_mode_approach_fast">Approche</string>
+    <string name="radar_alert_mode_fast_only">Rapides seuls</string>
+    <string name="radar_alert_mode_muted">Muet</string>
+    <string name="radar_alert_mode_all_desc">Émet des alertes sonores pour tous les véhicules en approche</string>
+    <string name="radar_alert_mode_approach_fast_desc">Émet des alertes sonores pour l\'approche standard et les menaces rapides</string>
+    <string name="radar_alert_mode_fast_only_desc">Émet des alertes sonores uniquement pour les véhicules à grande vitesse (&gt;= 30 km/h)</string>
+    <string name="radar_alert_mode_muted_desc">Bandeau visuel uniquement ; toutes les alertes sonores sont coupées</string>
+    <string name="radar_alert_volume_title">Volume d\'alerte</string>
+    <string name="radar_alert_speaker_boost">Amplifier le haut-parleur</string>
+    <string name="radar_alert_speaker_boost_desc">Augmente temporairement le haut-parleur pendant les alertes</string>
+    <string name="radar_alert_route_title">Sortie audio</string>
+    <string name="radar_alert_route_default">Système / Casque</string>
+    <string name="radar_alert_route_speaker">Haut-parleur</string>
+    <string name="radar_alert_haptic_title">Vibration haptique</string>
+    <string name="radar_alert_haptic_desc">Vibrer à l\'approche d\'un véhicule et lors des alertes</string>
+    <string name="radar_advanced_audio_options_title">Options audio avancées</string>
+
+    <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
+    <string name="radar_light_settings_title">Commande du feu arrière</string>
+    <string name="radar_light_control_mode_title">Mode de commande du feu</string>
+    <string name="radar_light_control_mode_manual">Manuel</string>
+    <string name="radar_light_control_mode_manual_desc">Le feu arrière est géré manuellement et reste inchangé au démarrage/à la fin</string>
+    <string name="radar_light_control_mode_fixed">Mode fixe</string>
+    <string name="radar_light_control_mode_fixed_desc">Le feu arrière s\'allume au début de l\'entraînement et s\'éteint à la fin</string>
+    <string name="radar_light_control_mode_smart">Automatique</string>
+    <string name="radar_light_control_mode_smart_desc">Le feu arrière s\'adapte automatiquement à la luminosité, aux tunnels et au trafic</string>
+    <string name="radar_light_mode_title">Mode d\'éclairage</string>
+    <string name="radar_light_mode_off">Éteint (Radar uniquement)</string>
+    <string name="radar_light_mode_day_flash">Flash de jour</string>
+    <string name="radar_light_mode_night_flash">Flash de nuit</string>
+    <string name="radar_light_mode_solid">Continu</string>
+    <string name="radar_light_mode_peloton">Peloton</string>
+    <string name="radar_light_auto_switch">Éclairage d\'entraînement automatique</string>
+    <string name="radar_light_auto_switch_desc">Allume le feu arrière au début de l\'entraînement et l\'éteint à la fin</string>
+    <string name="radar_smart_light_automation">Automatisation intelligente de l\'éclairage</string>
+    <string name="radar_smart_light_automation_desc">Adapte l\'éclairage au jour, aux tunnels, au crépuscule et au trafic</string>
+    <string name="radar_light_sheet_title">Feu arrière radar</string>
+    <string name="radar_light_stvzo_notice">Mode StVZO (Clignotement désactivé)</string>
+    <string name="radar_light_active_mode_format">Actif : %1$s</string>
+    <string name="radar_light_offline_hint">Non connecté — le mode sélectionné sera appliqué lors de la prochaine connexion.</string>
+
+    <!-- Radar Audio Snooze, Peloton Sync & Urban Suppression (ATT-5119 / REQ-TRK-064) -->
+    <string name="radar_snooze_title">Rappel d\'alerte audio</string>
+    <string name="radar_snooze_15m">Silencieux 15 min</string>
+    <string name="radar_snooze_30m">Silencieux 30 min</string>
+    <string name="radar_snooze_fast_only">Menaces élevées uniquement</string>
+    <string name="radar_snooze_rest_of_ride">Silencieux pour le reste du trajet</string>
+    <string name="radar_snooze_resume">Reprendre les alertes audio</string>
+    <string name="radar_snooze_active_format">Audio radar en sourdine (%1$s)</string>
+    <string name="radar_peloton_audio_sync_title">Synchronisation audio mode peloton</string>
+    <string name="radar_peloton_audio_sync_desc">Désactiver les signaux d\'approche standard lorsque le feu arrière est en mode peloton</string>
+    <string name="radar_smart_urban_mute_title">Filtre intelligent d\'embouteillage urbain</string>
+    <string name="radar_smart_urban_mute_desc">Supprimer les signaux répétitifs dans le trafic lent tout en maintenant les alertes à grande vitesse</string>
+
+    <!-- 3D Stereo Audio Panning & Speed Pitch Modulation (ATT-5120 / REQ-TRK-065) -->
+    <string name="radar_spatial_audio_title">Spatialisation audio stéréo 3D</string>
+    <string name="radar_spatial_audio_desc">Orienter l\'alerte dans les écouteurs vers la voie de dépassement</string>
+    <string name="radar_traffic_orientation_title">Sens de circulation</string>
+    <string name="radar_traffic_orientation_rht">Circulation à droite</string>
+    <string name="radar_traffic_orientation_lht">Circulation à gauche</string>
+    <string name="radar_lane_change_tick_title">Signal de changement de voie</string>
+    <string name="radar_lane_change_tick_desc">Clic discret lorsqu\'un véhicule passe sur la voie de dépassement</string>
+    <string name="radar_speed_pitch_title">Hauteur sonore adaptative</string>
+    <string name="radar_speed_pitch_desc">Augmenter la fréquence du signal pour les véhicules rapides</string>
+    <string name="radar_preview_title">Aperçu audio</string>
+    <string name="radar_preview_centered">Dans la voie</string>
+    <string name="radar_preview_passing">Dépassement</string>
+    <string name="radar_preview_slow">Lent</string>
+    <string name="radar_preview_fast">Menace rapide</string>
+    <string name="radar_preview_lane_change">Changement de voie</string>
+
+    <!-- Advanced Settings / Tuning Accordion Category (ATT-6702 / REQ-UI-512) -->
+    <string name="tuning_cat_cycling_radar">Radar cycliste</string>
+
+    <!-- Post-Workout Traffic Analytics & Map Hotspots (ATT-5088 / REQ-RAD-005 / REQ-RAD-006) -->
+    <string name="radar_traffic_card_title">Résumé du trafic radar</string>
+    <string name="radar_total_vehicles">Véhicules dépassés</string>
+    <string name="radar_traffic_density_km">Densité (véh/km)</string>
+    <string name="radar_traffic_density_hour">Densité (véh/h)</string>
+    <string name="radar_max_closing_speed">Vitesse max. d\'approche</string>
+    <string name="radar_max_vehicle_speed">Vitesse max. du véhicule</string>
+    <string name="radar_high_threat_passes">Dépasse&#173;ments à haut risque</string>
+    <string name="radar_marker_pass_title">Dépassement de véhicule (%1$s km/h)</string>
+    <string name="radar_marker_high_threat_title">Dépassement à haut risque (%1$s km/h)</string>
+
+    <!-- Résumé de circulation radar et dépassements rapprochés Strava/Partage (ATT-5122 / REQ-RAD-007) -->
+    <string name="radar_strava_summary_title">Résumé de trafic Strava</string>
+    <string name="radar_strava_summary_desc">Ajouter le décompte des dépassements et vitesses à la description Strava</string>
+    <string name="radar_share_summary_title">Partager le résumé de trafic</string>
+    <string name="radar_share_summary_desc">Inclure le décompte des dépassements et vitesses dans le texte partagé</string>
+    <string name="radar_summary_header">📡 Radar : %1$d véhicules ont dépassé (%2$s/km)</string>
+    <string name="radar_summary_close_passes">⚠️ %1$d dépassements rapprochés (&lt;1,5m, min %2$sm)</string>
+    <string name="radar_summary_close_passes_singular">⚠️ 1 dépassement rapproché (&lt;1,5m, min %1$sm)</string>
+    <string name="radar_summary_heavy_vehicles">🚛 %1$d poids lourds</string>
+    <string name="radar_summary_heavy_vehicles_singular">🚛 1 poids lourd</string>
+    <string name="radar_summary_max_speed">🚀 Max %1$s km/h (+%2$s km/h approche)</string>
+    <string name="radar_summary_max_speed_simple">🚀 Max %1$s km/h</string>
+    <string name="radar_close_pass_threshold_title">Seuil de dépassement serré</string>
+    <string name="radar_close_pass_threshold_summary">Met en évidence les véhicules dépassant sous la distance de sécurité minimale sur la carte</string>
+    <string name="radar_close_pass_threshold_1_0m">1,0 m (3,3 ft)</string>
+    <string name="radar_close_pass_threshold_1_5m">1,5 m (5,0 ft)</string>
+    <string name="radar_close_pass_threshold_2_0m">2,0 m (6,6 ft)</string>
+    <string name="radar_marker_close_pass_title">⚠️ Dépassement serré (%1$sm) • %2$s • %3$s km/h</string>
+    <string name="radar_vehicle_size_light">Véhicule léger</string>
+    <string name="radar_vehicle_size_car">Voiture</string>
+    <string name="radar_vehicle_size_truck">Poids lourd (Camion/Bus)</string>
+    <string name="radar_min_passing_distance">Écartement minimal</string>
+    <string name="radar_close_pass_warning">⚠️ %1$d dépassements serrés (&lt;%2$sm)</string>
+    <string name="radar_close_passes_count_label">Dépasse&#173;ments serrés</string>
+    <string name="radar_heavy_vehicle_share">Poids lourds</string>
+
+    <!-- Smartphone IMU/GPS Deceleration Brake-Light Trigger (ATT-5121 / REQ-CON-035) -->
+    <string name="radar_brake_light_title">Feu stop de décélération</string>
+    <string name="radar_brake_light_desc">Allume le feu arrière lors d\'une forte décélération IMU/GPS (maintien de 2,0 s, contourné sur RearVue 820)</string>
+    <!-- Developer Menu (ATT-7659 / REQ-SET-087.2 / REQ-CON-030.8) -->
+    <string name="developer_menu_title">Menu développeur</string>
+    <string name="developer_menu_radar_section_title">Débogage du radar vélo</string>
+    <string name="developer_menu_radar_v1_only_title">Forcer le protocole radar V1 (hérité)</string>
+    <string name="developer_menu_radar_v1_only_desc">Ignore la détection des caractéristiques Garmin Varia V2 et bascule immédiatement sur le streaming V1 hérité (6a4e3203).</string>
+    <!-- BLE V2 Bluetooth Bonding Hint & Pair Action (ATT-8731 / REQ-CON-061) -->
+    <string name="radar_v2_bonding_hint_title">Appairage Bluetooth requis pour V2</string>
+    <string name="radar_v2_bonding_hint_desc">Ce radar prend en charge la télémétrie 2D V2 (taille des véhicules et distance latérale), mais fonctionne actuellement en mode V1. Appairez-le via Bluetooth Android pour activer V2 à la prochaine connexion.</string>
+    <string name="radar_v2_bonding_pair_action">Appairer via Bluetooth</string>
+    <string name="radar_v2_bonding_pair_action_short">Appairer</string>
+    <string name="radar_v2_bonding_initiated_hint">Appairage Bluetooth lancé. La télémétrie V2 s\'activera une fois appairé et à la prochaine connexion.</string>
+    <string name="radar_v2_bonding_snackbar_message">Radar en mode V1. Appairez via Bluetooth pour activer la télémétrie 2D V2.</string>
+    <string name="radar_v2_bonding_failed_title">Échec de l\'appairage Bluetooth</string>
+    <string name="radar_v2_bonding_failed_message">Mettez le radar en mode appairage et réessayez dans les paramètres du capteur, ou appairez-le via les paramètres Bluetooth Android. Le radar reste actif en mode V1.</string>
+    <string name="radar_v2_bonding_failed_card_hint">La dernière tentative d\'appairage a échoué. Mettez le radar en mode appairage et réessayez, ou appairez-le dans les paramètres Bluetooth Android.</string>
+    <string name="radar_v2_bonding_open_settings_action">Paramètres Bluetooth</string>
+    <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
+    <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">Fonctionnement du mode Auto</string>
+    <string name="radar_light_auto_info_day">Jour : Éteint sans trafic, Continu (25 lm) à l\'approche, Flash de jour (100 lm) en approche rapide (~3,5 s de maintien).</string>
+    <string name="radar_light_auto_info_night">Nuit, crépuscule et tunnels : Peloton (8 lm) sans trafic, Continu (25 lm) à l\'approche, Flash de nuit (40 lm anti-éblouissement, jamais Flash de jour) en approche rapide.</string>
+    <string name="radar_light_threat_flash_title">Flash d\'alerte matériel</string>
+    <string name="radar_light_threat_flash_desc">Le RearVue 820 clignote de manière autonome à l\'approche de véhicules, même feu éteint. Choisissez quand l\'autoriser :</string>
+    <string name="radar_light_threat_flash_off">En mode Éteint (Radar seul)</string>
+    <string name="radar_light_threat_flash_auto">En mode Automatique</string>
+    <string name="radar_light_threat_flash_fixed">En modes fixes (Fixe, Peloton, Flash)</string>
+</resources>

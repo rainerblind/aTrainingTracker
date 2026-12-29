@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <!-- DeviceType BIKE_RADAR (ATT-5083 / REQ-CON-028.1) -->
+    <string name="device_type_bike_radar">自転車レーダー</string>
+    <string name="device_type_short_bike_radar">レーダー</string>
+
+    <!-- Radar Scalar Sensor Types (ATT-5083 / REQ-CON-028.5) -->
+    <string name="radar_threat_count">レーダー脅威数</string>
+    <string name="radar_threat_count_short">脅威数</string>
+
+    <string name="radar_closest_distance">レーダー最近接距離</string>
+    <string name="radar_closest_distance_short">レーダー距離</string>
+
+    <string name="radar_approach_speed">レーダー接近速度</string>
+    <string name="radar_approach_speed_short">レーダー速度</string>
+
+    <string name="radar_vehicle_count">レーダー通過車両数</string>
+    <string name="radar_vehicle_count_short">通過車両</string>
+
+    <!-- Radar V2 Passing Clearance & Vehicle Sizing (ATT-5095 / REQ-CON-030) -->
+    <string name="radar_passing_distance">レーダー追越間隔</string>
+    <string name="radar_passing_distance_short">追越間隔</string>
+    <string name="radar_large_vehicle_count">レーダー大型車数</string>
+    <string name="radar_large_vehicle_count_short">大型車</string>
+    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062 / ATT-9815) -->
+    <string name="radar_overlay_settings_title">レーダーオーバーレイ</string>
+    <string name="radar_overlay_mode_title">オーバーレイモード</string>
+    <string name="radar_overlay_mode_compact_strip">コンパクトバー</string>
+    <string name="radar_overlay_mode_fullscreen">スマートオーバーレイ</string>
+    <string name="radar_overlay_mode_compact_strip_desc">画面端に色付きターゲットドットを表示するスリムバー</string>
+    <string name="radar_overlay_mode_smart_overlay_desc">1Dレーダーは画面端に車両表示、V2レーダーは全幅2D車線表示</string>
+    <string name="radar_overlay_edge_side">画面端の位置</string>
+    <string name="radar_overlay_edge_left">左端</string>
+    <string name="radar_overlay_edge_right">右端</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">1Dレーダー（ANT+/V1）は選択した端に車両を表示しバッジを反対側の隅に配置します（2D V2レーダーは全幅車線）</string>
+    <string name="radar_smart_overlay_vehicle_style_title">車両スタイル</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">標準</string>
+    <string name="radar_smart_overlay_vehicle_style_retro_pixel">レトロ8ビット</string>
+    <string name="radar_overlay_threats_format">%1$d 件の脅威</string>
+    <string name="radar_overlay_threats_fast_format">%1$d 件の脅威（高速接近）</string>
+
+    <!-- Radar Audio & Haptic Alerts (ATT-5086 / REQ-TRK-063) -->
+    <string name="radar_alerts_settings_title">レーダー警告と音声</string>
+    <string name="radar_alert_mode_title">音声警告モード</string>
+    <string name="radar_alert_mode_all">すべて</string>
+    <string name="radar_alert_mode_approach_fast">接近</string>
+    <string name="radar_alert_mode_fast_only">高速のみ</string>
+    <string name="radar_alert_mode_muted">消音</string>
+    <string name="radar_alert_mode_all_desc">接近中および高速接近中のすべての車両に対して音声アラートを鳴らします</string>
+    <string name="radar_alert_mode_approach_fast_desc">標準接近および高速接近の脅威に対して音声アラートを鳴らします</string>
+    <string name="radar_alert_mode_fast_only_desc">高速接近車両（時速30km以上）に対してのみ音声アラートを鳴らします</string>
+    <string name="radar_alert_mode_muted_desc">画面端の視覚オーバーレイのみ表示し、音声アラートはミュートします</string>
+    <string name="radar_alert_volume_title">警告音量</string>
+    <string name="radar_alert_speaker_boost">スピーカー音量を増幅</string>
+    <string name="radar_alert_speaker_boost_desc">警告時にスマホの控えめなスピーカー音量を一時的に増幅します</string>
+    <string name="radar_alert_route_title">音声出力先</string>
+    <string name="radar_alert_route_default">システム / ヘッドホン</string>
+    <string name="radar_alert_route_speaker">スマホのスピーカー</string>
+    <string name="radar_alert_haptic_title">触覚バイブレーション</string>
+    <string name="radar_alert_haptic_desc">車両接近および脅威変化時に振動します</string>
+    <string name="radar_advanced_audio_options_title">高度な音声オプション</string>
+
+    <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
+    <string name="radar_light_settings_title">テールライト制御</string>
+    <string name="radar_light_control_mode_title">テールライト制御モード</string>
+    <string name="radar_light_control_mode_manual">手動</string>
+    <string name="radar_light_control_mode_manual_desc">テールライトは手動操作され、ワークアウト開始/終了時も維持されます</string>
+    <string name="radar_light_control_mode_fixed">固定モード</string>
+    <string name="radar_light_control_mode_fixed_desc">ワークアウト開始時に点灯し、終了時に消灯します</string>
+    <string name="radar_light_control_mode_smart">自動</string>
+    <string name="radar_light_control_mode_smart_desc">周囲の明るさ、トンネル、後続車に応じて自動調整します</string>
+    <string name="radar_light_mode_title">点灯モード</string>
+    <string name="radar_light_mode_off">オフ（レーダーのみ）</string>
+    <string name="radar_light_mode_day_flash">デイフラッシュ</string>
+    <string name="radar_light_mode_night_flash">ナイトフラッシュ</string>
+    <string name="radar_light_mode_solid">点灯</string>
+    <string name="radar_light_mode_peloton">プロトン</string>
+    <string name="radar_light_auto_switch">ワークアウト自動点灯</string>
+    <string name="radar_light_auto_switch_desc">ワークアウト開始時に点灯し、終了時に消灯します</string>
+    <string name="radar_smart_light_automation">スマートライト自動化</string>
+    <string name="radar_smart_light_automation_desc">昼光、トンネル、夕暮れ、交通の脅威に合わせてライトを適応</string>
+    <string name="radar_light_sheet_title">レーダーテールライト</string>
+    <string name="radar_light_stvzo_notice">StVZOモード（点滅無効）</string>
+    <string name="radar_light_active_mode_format">アクティブ: %1$s</string>
+    <string name="radar_light_offline_hint">未接続 — 選択したモードは次回接続時に適用されます。</string>
+
+    <!-- Radar Audio Snooze, Peloton Sync & Urban Suppression (ATT-5119 / REQ-TRK-064) -->
+    <string name="radar_snooze_title">レーダー音声スヌーズ</string>
+    <string name="radar_snooze_15m">15分間ミュート</string>
+    <string name="radar_snooze_30m">30分間ミュート</string>
+    <string name="radar_snooze_fast_only">高脅威のみ</string>
+    <string name="radar_snooze_rest_of_ride">ライド終了までミュート</string>
+    <string name="radar_snooze_resume">音声アラート再開</string>
+    <string name="radar_snooze_active_format">レーダー音声ミュート中 (%1$s)</string>
+    <string name="radar_peloton_audio_sync_title">集団モード音声同期</string>
+    <string name="radar_peloton_audio_sync_desc">テールライトが集団モードの時は標準接近アラート音を抑制します</string>
+    <string name="radar_smart_urban_mute_title">スマート市街地混雑フィルター</string>
+    <string name="radar_smart_urban_mute_desc">低速な市街地渋滞での連続接近音を抑制し、高速接近アラートのみ鳴らします</string>
+
+    <!-- 3D Stereo Audio Panning & Speed Pitch Modulation (ATT-5120 / REQ-TRK-065) -->
+    <string name="radar_spatial_audio_title">3Dステレオ空間オーディオ</string>
+    <string name="radar_spatial_audio_desc">ヘッドフォンで追い越し車両の車線方向に警告音を定位</string>
+    <string name="radar_traffic_orientation_title">通行区分</string>
+    <string name="radar_traffic_orientation_rht">右側通行</string>
+    <string name="radar_traffic_orientation_lht">左側通行</string>
+    <string name="radar_lane_change_tick_title">車線変更空間合図</string>
+    <string name="radar_lane_change_tick_desc">車両が追い越し車線へ移行した際にクリック音を再生</string>
+    <string name="radar_speed_pitch_title">速度連動ピッチ変調</string>
+    <string name="radar_speed_pitch_desc">急接近する車両に対して警告音の音程を高く調整</string>
+    <string name="radar_preview_title">オーディオプレビュー</string>
+    <string name="radar_preview_centered">車線内</string>
+    <string name="radar_preview_passing">追い越し</string>
+    <string name="radar_preview_slow">低速</string>
+    <string name="radar_preview_fast">高速接近</string>
+    <string name="radar_preview_lane_change">車線変更</string>
+
+    <!-- Advanced Settings / Tuning Accordion Category (ATT-6702 / REQ-UI-512) -->
+    <string name="tuning_cat_cycling_radar">自転車レーダー</string>
+
+    <!-- Post-Workout Traffic Analytics & Map Hotspots (ATT-5088 / REQ-RAD-005 / REQ-RAD-006) -->
+    <string name="radar_traffic_card_title">レーダートラフィック概要</string>
+    <string name="radar_total_vehicles">追い越し車両数</string>
+    <string name="radar_traffic_density_km">トラフィック密度 (台/km)</string>
+    <string name="radar_traffic_density_hour">トラフィック密度 (台/h)</string>
+    <string name="radar_max_closing_speed">最大接近速度</string>
+    <string name="radar_max_vehicle_speed">最大車両速度</string>
+    <string name="radar_high_threat_passes">高リスク追い越し数</string>
+    <string name="radar_marker_pass_title">車両追い越し (%1$s km/h)</string>
+    <string name="radar_marker_high_threat_title">高リスク追い越し (%1$s km/h)</string>
+
+    <!-- レーダー交通および接近追越しサマリー Strava/共有 (ATT-5122 / REQ-RAD-007) -->
+    <string name="radar_strava_summary_title">Strava交通サマリー</string>
+    <string name="radar_strava_summary_desc">Stravaアクティビティ説明に車両通過数と速度サマリーを追加</string>
+    <string name="radar_share_summary_title">交通サマリーを共有</string>
+    <string name="radar_share_summary_desc">ワークアウト共有テキストに車両通過数と速度サマリーを含める</string>
+    <string name="radar_summary_header">📡 レーダー: %1$d 台の車両が通過 (%2$s/km)</string>
+    <string name="radar_summary_close_passes">⚠️ %1$d 回の接近通過 (&lt;1.5m、最小 %2$sm)</string>
+    <string name="radar_summary_close_passes_singular">⚠️ 1 回の接近通過 (&lt;1.5m、最小 %1$sm)</string>
+    <string name="radar_summary_heavy_vehicles">🚛 %1$d 台の大型車両</string>
+    <string name="radar_summary_heavy_vehicles_singular">🚛 1 台の大型車両</string>
+    <string name="radar_summary_max_speed">🚀 最高 %1$s km/h (+%2$s km/h 接近)</string>
+    <string name="radar_summary_max_speed_simple">🚀 最高 %1$s km/h</string>
+    <string name="radar_close_pass_threshold_title">至近距離追越警告しきい値</string>
+    <string name="radar_close_pass_threshold_summary">最低安全間隔を下回る追越車両をマップ上で強調表示します</string>
+    <string name="radar_close_pass_threshold_1_0m">1.0 m (3.3 ft)</string>
+    <string name="radar_close_pass_threshold_1_5m">1.5 m (5.0 ft)</string>
+    <string name="radar_close_pass_threshold_2_0m">2.0 m (6.6 ft)</string>
+    <string name="radar_marker_close_pass_title">⚠️ 至近距離通過 (%1$sm) • %2$s • %3$s km/h</string>
+    <string name="radar_vehicle_size_light">小型車両</string>
+    <string name="radar_vehicle_size_car">乗用車</string>
+    <string name="radar_vehicle_size_truck">大型車両 (トラック/バス)</string>
+    <string name="radar_min_passing_distance">最小側方間隔</string>
+    <string name="radar_close_pass_warning">⚠️ %1$d 回の至近距離追越 (&lt;%2$sm)</string>
+    <string name="radar_close_passes_count_label">至近距離追越数</string>
+    <string name="radar_heavy_vehicle_share">大型車両数</string>
+
+    <!-- Smartphone IMU/GPS Deceleration Brake-Light Trigger (ATT-5121 / REQ-CON-035) -->
+    <string name="radar_brake_light_title">減速ブレーキライト</string>
+    <string name="radar_brake_light_desc">急減速時にテールライトを高輝度点灯（2.0秒保持、RearVue 820では自動バイパス）</string>
+    <!-- Developer Menu (ATT-7659 / REQ-SET-087.2 / REQ-CON-030.8) -->
+    <string name="developer_menu_title">開発者メニュー</string>
+    <string name="developer_menu_radar_section_title">自転車レーダーデバッグ</string>
+    <string name="developer_menu_radar_v1_only_title">レーダーV1プロトコルを強制 (レガシー)</string>
+    <string name="developer_menu_radar_v1_only_desc">Garmin Varia V2の特性検出をバイパスし、レガシーなV1ストリーミング (6a4e3203) に即座にフォールバックします。</string>
+    <!-- BLE V2 Bluetooth Bonding Hint & Pair Action (ATT-8731 / REQ-CON-061) -->
+    <string name="radar_v2_bonding_hint_title">V2にはBluetoothペアリングが必要です</string>
+    <string name="radar_v2_bonding_hint_desc">このレーダーは2D V2テレメトリ（車両サイズと側方通過距離）に対応していますが、現在はV1モードで動作しています。AndroidのBluetoothでペアリングすると次回接続時にV2が有効になります。</string>
+    <string name="radar_v2_bonding_pair_action">Bluetoothでペアリング</string>
+    <string name="radar_v2_bonding_pair_action_short">ペアリング</string>
+    <string name="radar_v2_bonding_initiated_hint">Bluetoothペアリングを開始しました。ペアリング完了後の次回接続時にV2テレメトリが有効になります。</string>
+    <string name="radar_v2_bonding_snackbar_message">レーダーはV1モードで動作中です。Bluetoothでペアリングして2D V2テレメトリを有効にしてください。</string>
+    <string name="radar_v2_bonding_failed_title">Bluetoothペアリングに失敗しました</string>
+    <string name="radar_v2_bonding_failed_message">レーダーをペアリングモードにしてセンサー設定から再試行するか、AndroidのBluetooth設定からペアリングしてください。レーダーはV1モードで動作し続けます。</string>
+    <string name="radar_v2_bonding_failed_card_hint">前回のペアリングに失敗しました。レーダーをペアリングモードにして再試行するか、AndroidのBluetooth設定からペアリングしてください。</string>
+    <string name="radar_v2_bonding_open_settings_action">Bluetooth設定</string>
+    <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
+    <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">オートの動作について</string>
+    <string name="radar_light_auto_info_day">日中：車両なしはオフ、接近時は点灯（25 lm）、高速接近時はデイフラッシュ（100 lm、約3.5秒保持）。</string>
+    <string name="radar_light_auto_info_night">夜間・薄暮・トンネル：車両なしはプロトン（8 lm）、接近時は点灯（25 lm）、高速接近時はナイトフラッシュ（40 lm眩惑防止、デイフラッシュ不使用）。</string>
+    <string name="radar_light_threat_flash_title">ハードウェア警告点滅</string>
+    <string name="radar_light_threat_flash_desc">RearVue 820はテールライト消灯時でも車両接近時に自動で点滅します。ハードウェア警告点滅を許可するモードを選択してください：</string>
+    <string name="radar_light_threat_flash_off">オフ（レーダーのみ）モード時</string>
+    <string name="radar_light_threat_flash_auto">スマートオートモード時</string>
+    <string name="radar_light_threat_flash_fixed">固定モード時（点灯・プロトン・点滅）</string>
+</resources>

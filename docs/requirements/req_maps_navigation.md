@@ -1,1941 +1,1464 @@
-# Living Requirements: Maps, Polylines & Navigation
+# Living Requirements: Maps, Routes, Navigation & Geospatial
+
+**Document ID**: `DOC-REQ-MAPS`  
+**Version**: 1.0.77  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `maps_navigation`  
-**Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
-**Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Requirements**: 58
+**Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
+**Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
+**Total Requirements**: 94
 
 ---
 
-### REQ-MAP-001: Interactive workout tracks with "Roughness" [Verified]
-- **Tests**: `TST-REG-001`
-- **Implementation**: `ATrainingTrackerMap.kt`
-- **Rationale**: Smooth map interaction for long activities.
-- **Description**: Interactive workout tracks with "Roughness".
+## 1. Map Canvas, DSL Architecture, Styling & Offline Vector Base Maps
+*Core Compose map canvas DSL, lazy projection, reactive redraw, lifecycle-safe bounds framing, dark styling, and the full Mapsforge Offline OSM vector, `.map` catalog, `.hgt` DEM, 3D hillshading, and sport-specific render theme stack.*
 
-### REQ-MAP-002: Training heatmaps (Cyan -> Indigo gradient) [Verified]
-- **Tests**: `TST-MAN-001`
-- **Implementation**: `ATrainingTrackerMap.kt`
-- **Rationale**: Visualize training density professionally.
-- **Description**: Training heatmaps (Cyan -> Indigo gradient).
-
-### REQ-MAP-003: Low-pass filtered map camera bearing [Verified]
-- **Tests**: `TST-REG-001`
-- **Implementation**: `ATrainingTrackerMap.kt`
-- **Rationale**: Reduce rotation jitter from noisy GPS.
-- **Description**: Low-pass filtered map camera bearing.
-
-### REQ-MAP-004: Zoom depending on speed [Verified]
-- **Tests**: `TST-REG-001`
-- **Implementation**: `ATrainingTrackerMap.kt`
-- **Rationale**: Wider context at speed, detail when slow.
-- **Description**: Zoom depending on speed.
-
-### REQ-MAP-005: Strava Segments and Routes as map overlays [Verified]
-- **Tests**: `TST-REG-002`
-- **Implementation**: `MapFragmentWithTrack.kt`
-- **Rationale**: Integrate community data directly on map.
-- **Description**: Strava Segments and Routes as map overlays.
-
-### REQ-MAP-006: Declarative Map DSL with modular layers [Verified]
+### REQ-MAP-006: Declarative Map DSL with modular layers [Implemented]
 - **Tests**: `TST-STR-005`
-- **Implementation**: `ATrainingTrackerMap.kt`, `MapLayers.kt`
-- **Rationale**: Standardize map rendering and behavior across screens.
-- **Description**: Declarative Map DSL with modular layers.
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `ATrainingTrackerMap.kt`, `MapContentScope.kt`, `MapLayers.kt`
+- **Rationale**: Replaces imperative per-screen `GoogleMap` marker and polyline management with a unified declarative DSL so tracking, routes, periods, segments, climbs, and aftermath screens share identical styling and camera logic.
+- **Description**: `ATrainingTrackerMap` and `MapContentScope` SHALL expose a declarative map layer DSL supporting `path`, `tracks`, `segments`, `routes`, `clusters`, `contextualPaths`, `markers`, `workoutPauses`, and heatmap/cluster/climb overlays across all interactive map screens.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* any map screen using `ATrainingTrackerMap`, *When* layers are declared inside the `MapContentScope` block, *Then* `ATrainingTrackerMap` renders each track, route, segment, cluster, marker, and overlay via shared `MapLayers` primitives.
 
 ### REQ-MAP-007: Lazy coordinate projection for path rendering [Verified]
-- **Tests**: `TST-UNT-009`
+- **Tests**: `TST-UNT-010`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit
 - **Implementation**: `MapModels.kt`
-- **Rationale**: Optimize performance for long tracks and multiple layers.
-- **Description**: Lazy coordinate projection for path rendering.
+- **Rationale**: Avoids eager allocation and transformation of `LatLng` lists when mapping `WorkoutData`, `RouteWithPath`, `SegmentWithPath`, or `WorkoutCluster` domain objects until a map surface actually renders them.
+- **Description**: `MappablePath` and its model implementations (`MapTrack`, `MapRoute`, `MapSegment`, `MapCluster`) SHALL evaluate projected coordinate collections (`points`, `latLngs`) lazily rather than eagerly materializing map geometry for unrendered items.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a collection of workout, route, segment, or cluster domain models wrapped for map display, *When* only metadata is inspected without rendering geometry, *Then* `LatLng` projection is deferred until accessed by the map layer.
 
-### REQ-MAP-008: Global Path Context [In Progress]
+### REQ-MAP-008: Global Path Context [Implemented]
 - **Tests**: `TST-REG-005`
-- **Implementation**: `MapDetailLayout.kt`, `*OnMapScreen.kt`
-- **Rationale**: In any detail map view, show all loaded Segments and Routes in the background. Use tiered alpha levels: same sport type = muted (0.3), different sport type = highly muted (0.1).
-- **Description**: Global Path Context.
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `MapDetailLayout.kt`, `TrackOnMapScreen.kt`, `RouteOnMapScreen.kt`, `SegmentOnMapScreen.kt`, `ClimbOnMapScreen.kt`
+- **Rationale**: Shows nearby historical routes, segments, and tracks around the focused path in muted background alpha so athletes can perceive local network intersections while keeping the foreground activity visually dominant.
+- **Description**: `MapContentScope.contextualPaths` and map detail screens SHALL render non-selected surrounding routes, segments, and tracks behind the primary path with tiered opacity (`0.5` same-sport alpha and `0.2` cross-sport alpha).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout, route, segment, or climb detail map with nearby contextual paths, *When* the detail map composes, *Then* same-sport context paths render at `0.5` alpha and cross-sport context paths render at `0.2` alpha beneath the focused path.
 
-### REQ-MAP-009: Reactive Map Layer Redraw [Verified]
+### REQ-MAP-009: Reactive Map Layer Redraw [Implemented]
 - **Tests**: `TST-UI-045`
-- **Implementation**: `ATrainingTrackerMap.kt`, `MapContentScope.kt`
-- **Rationale**: The map SHALL immediately redraw and re-style polylines (Route, Segment, Track) when their underlying selection or visibility state changes in the UI.
-- **Description**: Reactive Map Layer Redraw.
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ATrainingTrackerMap.kt`, `MapContentScope.kt`, `MapLayers.kt`
+- **Rationale**: Ensures user toggles for tracks, routes, climbs, segments, pauses, and base layers update the active map immediately without tearing down or resetting the map host.
+- **Description**: `ATrainingTrackerMap` and `MapContentScopeImpl` SHALL recompute visible map layer collections reactively on state updates and update rendered polylines, markers, and overlays immediately without recreating the underlying map host.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active `ATrainingTrackerMap` instance, *When* any layer toggle or underlying path collection changes, *Then* added or removed layers update on the live map while preserving current camera focus unless explicitly changed.
 
-### REQ-MAP-010: Toggleable Grade Legend [Verified]
-- **Tests**: `TST-UI-051`
-- **Implementation**: `ElevationProfile.kt`
-- **Rationale**: The Elevation Profile SHALL provide a toggleable legend that explains the grade color mapping (e.g., < 2%, 2-5%, etc.) via a dedicated info icon.
-- **Description**: Toggleable Grade Legend.
+### REQ-MAP-021: Dark Mode Map Styling for Live Route Tracking, Navigation, Cockpit, and Secondary Map Views [Verified]
+- **Tests**: `TST-MAP-023`
+- **System Requirement(s)**: Derived (SW-only) — Dark mode visual styling theme for map views.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `DarkMapStyle.kt`, `ATrainingTrackerMap.kt`, `PathPreviewMap.kt`, `EditKnownLocationDialog.kt`, `WorkoutClusterComponents.kt`, `ManualClusterScreen.kt`, `PeriodSummaryCard.kt`, `LapEditBottomSheet.kt`, `ImportBackupTabsScreen.kt`
+- **Rationale**: Prevents blinding white glare during night riding/running and AMOLED cockpit operation across both full-screen and preview Google Maps surfaces.
+- **Description**:
+  1. *Dark Map Style Resolution (`REQ-MAP-021.1`)*: `DarkMapStyle.resolveMapProperties` and `resolveMapProperties` SHALL configure `MapType.NORMAL` with custom dark JSON styling (`DarkMapStyle`) when dark mode is active, and `MapType.TERRAIN` (or caller-supplied light map type) with null style options in light mode.
+  2. *Universal Surface Coverage (`REQ-MAP-021.2`)*: Interactive full-screen maps (`ATrainingTrackerMap`) and Google Maps preview surfaces (`PathPreviewMap`, `EditKnownLocationDialog`, `ManualClusterScreen`, `PeriodSummaryCard`, `LapEditBottomSheet`, `ImportBackupTabsScreen`) SHALL follow the resolved dark/light map property contract consistently, including AMOLED tracking cockpit themes (`ALWAYS_DARK`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* dark theme or AMOLED tracking theme is active, *When* `resolveMapProperties` evaluates Google Maps properties for any interactive map or preview card, *Then* `mapType` is `MapType.NORMAL` with `DarkMapStyle` JSON applied and light mode retains `MapType.TERRAIN`.
 
-### REQ-MAP-055: Climb Detection Performance, Route/TCX Import Fidelity & Power Calibration [`TST-MAP-055`]
-- **Tests**: `ClimbDetector.kt`, `GpxRouteImporter.kt`, `TcxTrackpointParser.kt`, `TrackpointModels.kt`, `PowerPhysiologyCalculator.kt`, `WorkoutRepository.kt`, `ZoneDistributionCalculator.kt`
-- **Implementation**: Optimize climb detection performance, apply GPX elevation gain hysteresis and batch resilience, support decimal tags and indoor trackpoints in TCX ingestion, provide interval-aware Normalized Power, and accurately record coasting in Power Zone 1.
-- **Rationale**: The system SHALL optimize climb detection performance, apply GPX elevation gain hysteresis and batch resilience, support decimal tags and indoor trackpoints in TCX ingestion, provide interval-aware Normalized Power, and accurately record coasting in Power Zone 1 (ATT-4033, Parent Epic ATT-2565, Status: Verified, refining `REQ-MAP-027`, `REQ-MAP-025`, `REQ-EXP-001`, and `REQ-UI-370`):
-1. *Climb Detection Performance & Steep Embedded Ascent Scanning (`ClimbDetector.kt`, `REQ-MAP-055.1`)*:
-• In `ClimbDetector.detectClimbs`, candidate search SHALL advance the scanning index past non-viable bumps via `maxOf(i + 1, peakIdx)`, achieving near-linear $O(N)$ execution on large routes ($N \ge 10,000$ points) and eliminating $O(N^2)$ candidate rescanning loops.
-• The detector SHALL evaluate local gradient thresholds along the ascent profile to detect and isolate steep climb sections embedded in long gentle ascents prior to distance summit dilution.
-• Climb scoring ($\text{Score} = \text{length (m)} \times \text{gradient (\%)}$) and category thresholds (`HC`, `CAT_1`..`CAT_4`) defined in `REQ-MAP-027` SHALL remain strictly preserved.
-2. *GPX Elevation Gain Hysteresis & DEM Batch Fault Resilience (`GpxRouteImporter.kt`, `REQ-MAP-055.2`)*:
-• In `GpxRouteImporter.calculateElevationGain`, the system SHALL implement an elevation delta hysteresis threshold ($\ge 2.0\text{ m}$), accumulating vertical gain only after elevation changes exceed the hysteresis floor, preventing GPS/DEM high-frequency jitter from inflating total route ascent.
-• In `GpxRouteImporter` DEM batch enrichment (`fetchElevationsForBatches`), when an individual batch query fails, times out, or encounters a non-fatal API error, the importer SHALL log a warning and continue processing subsequent batches rather than terminating the entire enrichment loop with `break`.
-3. *TCX Decimal Numeric Rounding & Position-less Trackpoint Ingestion (`TcxTrackpointParser.kt`, `TrackpointModels.kt`, `REQ-MAP-055.3`)*:
-• In `TcxTrackpointParser`, `<Watts>` and `<Cadence>` XML values SHALL be parsed using floating-point string conversion and rounded to nearest integer (`toDoubleOrNull()?.roundToInt()`), preventing `toIntOrNull()` from dropping decimal telemetry.
-• `RawTrackpoint` SHALL declare nullable `lat` and `lng` properties (`Double? = null`). Trackpoints lacking `<Position>` tags SHALL be retained during workout TCX ingestion (`TcxWorkoutParser`), preserving heart rate, power, and cadence telemetry for indoor workouts, while `TcxCourseParser` SHALL filter out position-less points for route polyline projection.
-4. *Interval-Aware Normalized Power Rolling Window & Dead Code Elimination (`PowerPhysiologyCalculator.kt`, `REQ-MAP-055.4`)*:
-• In `PowerPhysiologyCalculator.calculateNormalizedPower`, the 30-second Coggan rolling window size SHALL be calculated dynamically based on the sampling interval: `maxOf(1, (30.0 / sampleIntervalSec).roundToInt())` with default `sampleIntervalSec = 1.0`, ensuring accurate 30-second rolling averages for non-1Hz power streams.
-• In `PowerPhysiologyCalculator.calculateWorkKj`, the redundant `if (activeTimeSeconds > 0)` dead-code branch on lines 843–849 SHALL be cleanly excised.
-5. *Power Zone 1 Coasting Inclusion & Non-Power Null Guard (`WorkoutRepository.kt`, `ZoneDistributionCalculator.kt`, `REQ-MAP-055.5`)*:
-• In `WorkoutRepository.getPowerZoneDistribution` and `ZoneDistributionCalculator.calculateDistribution`, power samples with value `0 W` (coasting) SHALL be included in Power Zone 1 (Active Recovery) if and only if positive power samples exist (`samples.any { it.value > 0 }`).
-• If all power samples are zero or power telemetry is absent/null, the distribution calculation SHALL return `null`, strictly preserving parity with `PowerZoneDistributionCalculatorTest` and preventing phantom Zone 1 cards on non-power workouts.
-6. *Preservation of System Invariants (`REQ-MAP-055.6`)*:
-• Zero alterations to database schemas (`Climbs.db`, `Routes.db`, `WorkoutSummaries.db`).
-• Clean-room full test suite pass rate under `./gradlew testDebugUnitTest` SHALL remain 100%.
+### REQ-MAP-022: Google Maps CameraUpdateFactory Initialization Resilience and Lifecycle Guarding in Import Route Preview [Verified]
+- **Tests**: `TST-MAP-024`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ImportBackupTabsScreen.kt`, `ATrainingTrackerMap.kt`
+- **Rationale**: Prevents `NullPointerException` (`IBitmapDescriptorFactory is not initialized` / `CameraUpdateFactory is not initialized`) when composing preview maps before Google Maps SDK internal factories complete async initialization (`ATT-1672`).
+- **Description**: Import route preview maps (`ImportBackupTabsScreen`) SHALL guard `CameraUpdateFactory` invocations until Google Maps SDK initialization completes (`MapsInitializer.initialize`) and handle pre-initialization states gracefully without throwing uncaught exceptions.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a backup/import route preview rendered prior to Google Maps SDK factory readiness, *When* camera bounds framing runs, *Then* initialization failures are prevented without crashing the UI.
 
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-MAP-055` under Parent Epic `ATT-2565` (*Climbs: Detection, Live ClimbPro & Elevation Pacing*), refining `REQ-MAP-027` (*ClimbPro Detection*), `REQ-MAP-025` (*DEM Elevation Enrichment*), `REQ-EXP-001` (*TCX Interoperability*), and `REQ-UI-370` (*Coggan Power Zones*). Targets `ClimbDetector.kt`, `GpxRouteImporter.kt`, `TcxTrackpointParser.kt`, `TrackpointModels.kt`, `PowerPhysiologyCalculator.kt`, `WorkoutRepository.kt`, and `ZoneDistributionCalculator.kt`.
-2. *Historical Origin & Commit Trace*: Independent whole-app code review of `feature/ATT-3921` (`0234bfc0`, Oct 2026), tracked in `ATT-4033`. Traces to `ClimbDetector.kt` ($O(N^2)$ candidate re-scan introduced in `ATT-1281`, commit `19177a5b`), `GpxRouteImporter.kt` (raw delta sum and DEM batch break in `ATT-1502`, commit `3a65239e`), `TcxTrackpointParser.kt` (integer-only watts/cadence and non-null position guard in `ATT-58`, commit `2b5f7e41`), `PowerPhysiologyCalculator.kt` (hardcoded 30 samples window in `ATT-3184`, commit `25828a66`), and `ZoneDistributionCalculator.kt` (`pwr > 0` coasting drop in `ATT-3188`, commit `889fcebf`).
-3. *Root Reason for Existing Formulation*: Candidate rejection in `ClimbDetector` advanced by single increments (`i++`) to avoid skipping overlapping peaks; GPX elevation gain summed raw deltas without anticipating GPS/DEM jitter; TCX parser assumed all trackpoints contain GPS positions and integer strings; Normalized Power assumed fixed 1 Hz (1s) sampling; Zone distribution filtered positive power (`pwr > 0`) to prevent non-power workouts from emitting empty Zone 1 cards without accounting for legitimate 0 W coasting during cycling.
-4. *Preservation of Core Invariants*: Climb categorization scoring (`dist * avgGrade`) and HC..Cat 4 thresholds (`REQ-MAP-027`) remain strictly unchanged; route polyline projection in `TcxCourseParser` continues to require valid coordinates; zero-power sessions return `null` without phantom Zone 1 cards (`PowerZoneDistributionCalculatorTest` parity); default 1.0s sample interval retains exact bit-parity with existing NP/TSS suites; and 100% full clean-room unit test pass rate.
+### REQ-MAP-051: Referentially Stable Map Polyline Allocation, Static Layer Flow Decoupling, Keyed Layer Composition & Preview Downsampling [Verified]
+- **Tests**: `TST-MAP-053`
+- **System Requirement(s)**: Derived (SW-only) — Referentially stable Compose map polyline allocation optimization.
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `TrackingMapStateFlowBuilder.kt`, `TrackingMapState.kt`, `MapModels.kt`, `MapLayers.kt`, `MapContentScope.kt`, `ATrainingTrackerMap.kt`, `CropWorkoutScreen.kt`, `RoutesDatabaseManager.kt`, `SegmentsRepository.kt`
+- **Rationale**: Eliminates 1 Hz full-polyline memory churn, redundant database fetches, and full-map recomposition during live tracking and interactive crop previews (`ATT-4187`).
+- **Description**:
+  1. *Referentially Stable Live Layer State (`REQ-MAP-051.1`)*: `TrackingMapStateFlowBuilder` and `MapContentScopeImpl` SHALL reuse cached `MapRoute`, `MapSegment`, and static overlay objects across 1 Hz GPS updates unless their underlying domain data changes.
+  2. *Keyed Layer Composition & Downsampling (`REQ-MAP-051.2`)*: `MapLayers` SHALL key map primitives cleanly to prevent teardown during live track updates while interactive workout crop previews (`CropWorkoutScreen`) downsample preview polylines to at most `500` points without altering full-precision crop bounds.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active live tracking session receiving 1 Hz GPS fixes, *When* only the live track grows, *Then* unchanged static routes/segments keep identical object references and `CropWorkoutScreen` caps rendered preview vertices at `<= 500`.
 
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a 10,000-point route or gentle ascent containing an embedded steep climb,
-• *When* `detectClimbs` executes,
-• *Then* peak index advances in $O(N)$ without $O(N^2)$ rescanning, and local steep sections are detected while preserving `REQ-MAP-027` scoring thresholds.
-• *Given* noisy elevation trackpoints oscillating within $< 2.0\text{ m}$,
-• *When* `calculateElevationGain` executes,
-• *Then* elevation changes $< 2.0\text{ m}$ are filtered by hysteresis, and if a DEM batch fails, enrichment logs a warning and continues subsequent batches without aborting.
-• *Given* TCX trackpoints with decimal `<Watts>250.6</Watts>` or missing `<Position>`,
-• *When* parsed,
-• *Then* watts and cadence are rounded to nearest integer via `toDoubleOrNull()?.roundToInt()`, and position-less trackpoints are preserved for indoor workouts while filtered for route polyline projection.
-• *Given* a power stream sampled at interval $\Delta t \ne 1.0\text{ s}$,
-• *When* `calculateNormalizedPower` executes,
-• *Then* the rolling window evaluates $\max(1, \text{round}(30.0 / \Delta t))$ samples, and work-kJ dead code is removed.
-• *Given* a workout with recorded positive power samples containing 0 W coasting,
-• *When* `getPowerZoneDistribution` executes,
-• *Then* 0 W samples are categorized into Power Zone 1 (Active Recovery); if all samples are zero or power data is absent, `null` is returned.
+### REQ-MAP-059: Initial Map Camera Centering, Fallback Cascade & Navigation Bar Insets [Verified]
+- **Tests**: `TST-MAP-061`
+- **System Requirement(s)**: Derived (SW-only) — Initial map camera centering fallback and navigation bar inset layout.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `MapInitialLocationResolver.kt`, `ATrainingTrackerMap.kt`, `MapScreenWithTrack.kt`, `MapBehaviors.kt`
+- **Rationale**: Replaces cold-start Null Island `(0.0, 0.0)` Gulf of Guinea centering with an authentic location fallback cascade and protects bottom map controls/attribution from Android navigation bar overlap (`ATT-6052`).
+- **Description**:
+  1. *Authentic Location Fallback Cascade (`REQ-MAP-059.1`)*: `MapInitialLocationResolver` SHALL resolve initial map camera center coordinates through an ordered fallback cascade prioritizing authentic GPS/Fused fix, most recent stored workout endpoint, saved Home known location, and device locale capital before failing gracefully.
+  2. *Edge-to-Edge Navigation Bar Inset Clearance (`REQ-MAP-059.2`)*: Interactive map containers (`MapScreenWithTrack`, `ATrainingTrackerMap`) SHALL apply system navigation-bar inset padding to bottom-aligned overlays, scale/compass controls, and attribution badges so controls remain unobscured under edge-to-edge display.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* cold start with no prior GPS fix on the current session, *When* the map initializes, *Then* the camera centers on the highest-priority valid fallback coordinate instead of `(0.0, 0.0)` and bottom overlays clear the system navigation bar.
 
-**Invariants**: Zero database schema changes, strict preservation of `REQ-MAP-027` climb scoring thresholds, coordinate validation in route importer, and 100% clean-room unit test suite pass rate.
+### REQ-MAP-060: Local Bounds Proximity Guard & Initial Location Fallback [Verified]
+- **Tests**: `TST-MAP-062`
+- **System Requirement(s)**: Derived (SW-only) — Local viewport bounds proximity framing guard.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapBehaviors.kt`, `ATrainingTrackerMap.kt`, `MapScreenWithTrack.kt`
+- **Rationale**: Prevents `FIT_ALL` framing from zooming out to global world view when stale remote routes or segments exist thousands of kilometers away from the user's local corridor (`ATT-6052` follow-up).
+- **Description**: `MapBehaviors` and `MapScreenWithTrack` SHALL filter `FIT_ALL` framing bounds against a local proximity radius around the active user/session anchor so distant unvisited routes or segments do not stretch the initial viewport across continents.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an athlete in Europe with a legacy test route in another continent, *When* live map bounds framing runs with `FIT_ALL`, *Then* the viewport frames local paths near the athlete rather than zooming out to global scale.
 
-### REQ-MAP-015: High-Fidelity Period Tracks [Verified]
-- **Tests**: `TST-UI-058`
-- **Implementation**: `PeriodsViewModel.kt`, `InteractivePeriodMap.kt`
-- **Rationale**: The `PeriodMapScreen` SHALL display originally sampled (fine-granular) location tracks instead of thinned overviews to provide professional analytical depth.
-- **Description**: High-Fidelity Period Tracks.
+### REQ-MAP-071: Mapsforge On-Device Vector `TileProvider` & Offline OSM Base-Map Mode in `ATrainingTrackerMap` & Secondary Interactive Maps [Verified]
+- **Tests**: `TST-MAP-074`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `app/build.gradle`, `app/proguard-rules.pro`, `TrainingApplication.java`, `OfflineMapGraphicInitializer.kt`, `MapBaseSource.kt`, `OfflineMapPreferences.kt`, `OfflineMapStorage.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineBaseMapHelper.kt`, `OfflineOsmAttributionBadge.kt`, `ATrainingTrackerMap.kt`, `EditKnownLocationDialog.kt`, `ManualClusterScreen.kt`, `LapEditBottomSheet.kt`, `strings_offline_maps.xml`
+- **Rationale**: Provides 100% network-independent topographic/cycling/hiking base maps in deep backcountry using Mapsforge `0.25.0` LGPLv3 libraries and OpenStreetMap `.map` vector files while isolating vector tile caches cleanly per theme and scaling mode.
+- **Description**:
+  1. *Mapsforge Library & Graphic Factory Bootstrap (`REQ-MAP-071.1`)*: The application SHALL initialize Mapsforge's `AndroidGraphicFactory` idempotently at most once during application startup (`OfflineMapGraphicInitializer`) with matching ProGuard keep rules and vector SVG decoding support without blocking cold-start responsiveness.
+  2. *Orthogonal Base-Map Mode Setting (`REQ-MAP-071.2`)*: `OfflineMapPreferences` SHALL persist `MapBaseSource` (`GOOGLE_MAPS` default, `OFFLINE_OSM`) orthogonally from light/dark appearance and support runtime switching without mutating Google Maps fallback settings.
+  3. *On-Device Vector Tile Provider (`REQ-MAP-071.3`)*: `MapsforgeOfflineTileProvider` SHALL implement `com.google.android.gms.maps.model.TileProvider` over installed `.map` archives inside `OfflineMapStorage.mapsDirectory()`, returning `NO_TILE` outside covered bounds or on out-of-range coordinates (`0 <= z <= 22`).
+  4. *HiDPI Tile Scaling & Bounded Cache Sizing (`REQ-MAP-071.4`)*: `MapsforgeOfflineTileProvider` SHALL normalize `DisplayModel.setUserScaleFactor` so labels/strokes stay crisp at HiDPI densities and enforce memory-bounded `512x512` (capability-gated) vs. `256x256` PNG tile caching (`4–16 MiB` standard / `<= 8 MiB` low-RAM / `24–32 MiB` HiDPI) while bypassing Mapsforge disk caching via `NoOpMapsforgeTileCache`.
+  5. *`ATrainingTrackerMap` Integration & OSM Attribution (`REQ-MAP-071.5`)*: When Offline OSM mode is active with at least one valid `.map` archive and target bounds fall within installed map coverage (falling back cleanly to Google Maps otherwise), `ATrainingTrackerMap` SHALL set Google's base map to `MapType.NONE`, render the Mapsforge tile overlay beneath athletic layers (`zIndex = -100f`), and display localized OSM ODbL attribution (`OfflineOsmAttributionOverlay`) clear of bottom navigation bars.
+  6. *Secondary Interactive Map Parity (`REQ-MAP-071.6`)*: Secondary Google Maps dialogs/sheets (`EditKnownLocationDialog`, `ManualClusterScreen`, `LapEditBottomSheet`) SHALL consume shared `OfflineBaseMapHelper` state to render Offline OSM vector tiles with automatic Google Maps fallback when uncovered and preserve `PathPreviewMap` invariance when disabled.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `MapBaseSource.OFFLINE_OSM` is selected and `monaco.map` is installed, *When* opening a live or post-workout `ATrainingTrackerMap` covered by `monaco.map`, *Then* Mapsforge vector tiles render offline beneath athletic polylines with localized OSM attribution visible and Google base tiles hidden (`MapType.NONE`).
+  - *Given* `MapBaseSource.GOOGLE_MAPS` is selected or no `.map` file covers the target bounding box, *When* any interactive or secondary map opens, *Then* standard Google Maps terrain/dark tiles render unchanged.
+- **Invariants**: Single-instance `AndroidGraphicFactory` guarded by `AtomicBoolean`; `OfflineMapTileProviderManager` exposes reactive `StateFlow` handles; `PathPreviewMap` Lite Mode remains isolated (`REQ-MAP-078`); `<= 1,500` LoC/file; 9-locale parity in `strings_offline_maps.xml`.
 
-### REQ-MAP-017: Adaptive Heatmap Performance [Verified]
-- **Tests**: `TST-PERF-001`
-- **Implementation**: `MapUtils.kt`, `PeriodMapUtils.kt`
-- **Rationale**: The system SHALL adapt heatmap point density based on the temporal scale (Period Type) to prevent memory exhaustion (OOM). Coarser resolutions (e.g., 50m+) SHALL be used for large periods (Month/Year) where sub-meter precision is not visible on a summary map.
+### REQ-MAP-072: Offline Maps Manager for Regional Mapsforge `.map` Downloads & Scoped Storage Management [Verified]
+- **Tests**: `TST-MAP-075`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapHeaderParser.kt`, `OfflineMapCatalog.kt`, `OfflineMapDirectoryBrowser.kt`, `OfflineMapRepository.kt`, `OfflineMapPartialDownloadStore.kt`, `OfflineMapZipExtractor.kt`, `OfflineMapDownloadQueue.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `OfflineMapsCatalogComponents.kt`, `MapInitialLocationResolver.kt`, `AppNavigationDrawer.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `AdvancedTuningScreen.kt`, `NavigationSection.kt`, `MapScreenWithTrack.kt`, `AndroidManifest.xml`, `ids.xml`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Gives athletes worldwide discovery, queued/resumable download, contour-enabled Freizeitkarte regional extraction, scoped-storage persistence, and deletion of Mapsforge `.map` archives without manual filesystem manipulation (`ATT-8174`, refined through `ATT-10168`).
+- **Description**:
+  1. *Mapsforge Binary Header Validation & Atomic Storage (`REQ-MAP-072.1`)*: `OfflineMapHeaderParser` and `OfflineMapStorage` SHALL validate Mapsforge binary v3–v5 headers (magic bytes, zoom range, bounding box, file integrity), persist installed `.map` files in app-private scoped storage, and clean up corrupted/staging artifacts atomically without leaving broken maps in the provider.
+  2. *Serialized FIFO Download Queue & Worldwide Catalog (`REQ-MAP-072.2`)*: `OfflineMapDownloadQueue`, `OfflineMapCatalog`, `OfflineMapDirectoryBrowser`, and `OfflineMapDownloadWorker` SHALL execute regional downloads strictly one at a time in FIFO order (prioritizing contour-enabled Freizeitkarte `.map.zip` archives with Zip-Slip/zip-bomb checks and worldwide HTTPS directory fallback) while supporting isolated per-region cancellation.
+  3. *Simplified Catalog-Managed Map Lifecycle (`REQ-MAP-072.3`)*: `OfflineMapsScreen` and `OfflineMapRepository` SHALL manage `.map` acquisition exclusively through the curated catalog and dynamic directory browser without manual SAF local `.map` file import buttons (`ATT-10048`).
+  4. *Offline Maps Manager UI & Drawer Navigation (`REQ-MAP-072.4`)*: `OfflineMapsScreen` (accessible via `drawer_offline_maps` in the collapsible Settings drawer and inline Map Layers / pre-ride links) SHALL group catalog regions under localized collapsible country headers prioritized by authentic GPS/locale location, enforce single-tap expand/collapse persistence (`collapsedCountryKeys`), and distinguish installed vs. queued vs. active downloading state clearly.
+  5. *Resumable HTTP Range Downloads & Direct Progress Notifications (`REQ-MAP-072.5`)*: `OfflineMapPartialDownloadStore` and `OfflineMapDownloadWorker` SHALL resume interrupted downloads via HTTP `Range` (`206`/`200`/`416`) `.part` + `.part.meta` persistence, honor Wi-Fi-only preferences, and post cancelable `NotificationManagerCompat` progress notifications (`finally`-cleaned on exit) without requiring a `dataSync` foreground service (`ATT-10168`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* the user opens Offline Maps from the Settings drawer and taps download on multiple regions, *When* the first region downloads (`Downloading...`) and subsequent regions wait (`Queued...`), *Then* downloads execute strictly one at a time, support resumable HTTP `Range` recovery across pauses, and activate immediately in `OfflineMapTileProviderManager` upon completion.
+  - *Given* the user expands or collapses a country accordion in `OfflineMapsScreen`, *When* tapping the country header, *Then* `collapsedCountryKeys` persists single-tap collapse even for prioritized user regions.
+- **Invariants**: No `FOREGROUND_SERVICE_DATA_SYNC` or `setForeground()` dependency (`ATT-10168`); Zip-Slip/zip-bomb & `50 MiB` free-space checks enforced; zero Drawer-level overflow menu; 9-locale parity in `strings_offline_maps.xml`.
+
+### REQ-MAP-073: Built-In Sport & Mapsforge Offline Map Style Presets & 2-Tap Orthogonal In-Map Base Layer Switcher [Verified]
+- **Tests**: `TST-MAP-076`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `assets/mapsforge_themes/outdoor_cycling_topo.xml`, `assets/mapsforge_themes/amoled_outdoor_dark.xml`, `assets/mapsforge_themes/outdoor_hiking_trail.xml`, `assets/mapsforge_themes/amoled_hiking_trail_dark.xml`, `assets/mapsforge_themes/minimal_course_light.xml`, `assets/mapsforge_themes/minimal_course_amoled.xml`, `assets/mapsforge_themes/period_muted_light.xml`, `assets/mapsforge_themes/period_muted_dark.xml`, `OfflineMapRenderTheme.kt`, `OfflineMapThemeManager.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineBaseMapHelper.kt`, `OfflineOsmPreviewTileCache.kt`, `PeriodSummaryCard.kt`, `ATrainingTrackerMap.kt`, `MapScreenWithTrack.kt`, `FullScreenWorkoutMapOverlay.kt`, `TrackOnMapScreen.kt`, `RouteOnMapScreen.kt`, `SensorGridScreen.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `ATrainingTrackerApp.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`)
+- **Rationale**: Combines crisp bundled cycling/hiking/minimal Mapsforge v5 render themes (with smoothed cubic contour lines and muted Period backgrounds) with a 2-tap in-map base-source switcher (`Google Maps` vs. `Offline OSM`) while keeping theme selection sport-aware (`ATT-8173`, refined through `ATT-10170`).
+- **Description**:
+  1. *Six Built-In Light/AMOLED Sport Themes (`REQ-MAP-073.1`)*: `OfflineMapRenderTheme` and `OfflineMapThemeManager` SHALL bundle 6 Light/AMOLED Mapsforge v5 themes (`CYCLING_GRAVEL`, `HIKING_TRAIL`, `MINIMAL_COURSE`, `MAPSFORGE_DEFAULT`, `MAPSFORGE_BIKER`, `MAPSFORGE_MOTORIDER`) featuring smoothed cubic contour rendering (`curve="cubic"`), Freizeitkarte trail classifications, and exclusive-negation tag selectors without double-drawing contours.
+  2. *Hot-Swappable Reactive Render Themes (`REQ-MAP-073.2`)*: `OfflineMapThemeManager` and `OfflineMapTileProviderManager` SHALL hot-swap Mapsforge `XmlRenderTheme` definitions on the live tile provider whenever Light/AMOLED theme mode, effective sport theme, or hillshading changes without leaving mixed tiles in memory.
+  3. *2-Tap In-Map Base Layer Switcher (`REQ-MAP-073.3`)*: `OfflineMapLayerSwitcher` SHALL expose a bottom sheet reachable in at most 2 taps across live tracking, aftermath, route, segment, and climb map screens allowing instantaneous toggle between `Google Maps` and `Offline OSM` plus quick access to `OfflineMapsScreen`, session-only style preview, and 3D hillshading.
+  4. *Legacy Custom Theme Migration (`REQ-MAP-073.4`)*: `OfflineMapPreferences` SHALL migrate legacy persisted `"CUSTOM"` render theme values safely to `CYCLING_GRAVEL` without runtime exceptions (`ATT-10048`).
+  5. *Isolated Muted Period & Heatmap Slot (`REQ-MAP-073.5`)*: `PeriodSummaryCard` and `InteractivePeriodMap` / `PeriodMapScreen` SHALL render dedicated clutter-suppressed `period_muted_light.xml` / `period_muted_dark.xml` themes via an isolated muted provider/cache namespace so outdoor workout/route/navigation maps retain full trail detail (`ATT-10033`).
+  6. *Android `libcore`-Compatible Theme XML Validation (`REQ-MAP-073.6`, `ATT-10990`)*: `OfflineMapThemeManager.validateThemeXml()` SHALL tolerate XML parsers that throw `UnsupportedOperationException` when disabling XInclude awareness on Android `libcore` so all bundled Mapsforge render theme XML assets validate as `true` on real Android runtimes while continuing to disable XInclude on supporting parsers and rejecting `<!DOCTYPE` / `<!ENTITY` payloads as `false`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* Offline OSM is active on any map screen, *When* toggling Light/Dark theme or selecting `Offline OSM` / `Google Maps` via `OfflineMapLayerSwitcher`, *Then* tiles re-render immediately without stale cross-theme tile bleed-through and Period heatmaps remain uncluttered.
+  - *Given* an Android `libcore` XML parser whose `setXIncludeAware(false)` throws `UnsupportedOperationException`, *When* `OfflineMapThemeManager.validateThemeXml()` validates a bundled Mapsforge theme XML vs. a `<!DOCTYPE`/`<!ENTITY` payload, *Then* the bundled theme validates `true` and the XXE payload validates `false`.
+- **Invariants**: File-based thread synchronization, off-main-thread I/O decoding, and `<= 1,500` LoC/file; `0` XML syntax errors across all 8 bundled theme XMLs; 9-locale parity in `strings_offline_maps.xml`.
+- **Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Amends `REQ-MAP-073` in `docs/requirements/req_maps_navigation.md` targeting `OfflineMapThemeManager.kt:287` (`validateThemeXml`).
+  2. *Historical Origin & Commit Trace*: `4fb5efd9` (`ATT-10048`) retained `validateThemeXml()` with unguarded `isXIncludeAware = false` inside outer `runCatching { ... }.getOrDefault(false)`.
+  3. *Root Reason for Existing Formulation*: Disabled XInclude alongside DTD/entity features to keep bundled/parsed Mapsforge theme XML validation XXE-safe.
+  4. *Preservation of Core Invariants*: Guarding `isXIncludeAware = false` preserves XInclude disabling on supporting parsers and retains `FORBIDDEN_XML_CONSTRUCTS`, all 4 `setFeature(...)` flags, and `doc.doctype == null` checks while fixing false-negative returns on real Android `libcore`.
+
+### REQ-MAP-080: Offline `.hgt` DEM Packs: Local SRTM/Sonny Reader, Scoped Storage & Lifecycle-Coupled Offline Integration [Verified]
+- **Tests**: `TST-MAP-080`
+- **System Requirement(s)**: `SYSREQ-DEX-008`, `SYSREQ-TRK-008`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `HgtDemReader.kt`, `OfflineDemStorage.kt`, `OfflineDemImporter.kt`, `OfflineDemTilePlanner.kt`, `OfflineMapRepository.kt`, `AttFusedDemResolver.kt`, `GpxRouteImporter.kt`, `OfflineDemSection.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`)
+- **Rationale**: Enables fully offline elevation queries for `AttFusedDemResolver` and 2D GPX/TCX imports using binary SRTM1/SRTM3 `.hgt` DEM tiles stored in Mapsforge-compatible `dem/` directories (`ATT-10046`, refined `ATT-10166`).
+- **Description**:
+  1. *Binary SRTM1 & SRTM3 Bilinear Reader (`REQ-MAP-080.1`)*: `HgtDemReader` SHALL parse big-endian 16-bit signed `.hgt` tiles at both SRTM1 (`3601x3601`) and SRTM3 (`1201x1201`) resolutions using bilinear interpolation while rejecting void (`-32768`) samples cleanly.
+  2. *Flat Scoped `dem/` Storage Layout (`REQ-MAP-080.2`)*: `OfflineDemStorage` SHALL store canonical `<N|S>dd<E|W>ddd.hgt` files inside a flat `dem/` subdirectory compatible with `DemFolderFS` and validate zip-stream integrity on import.
+  3. *Offline-First Fused DEM Resolution (`REQ-MAP-080.3`)*: `AttFusedDemResolver` SHALL query local `.hgt` DEM tiles before falling back to SQLite elevation cache or remote Open-Elevation API lookups.
+  4. *Offline 2D GPX/TCX Elevation Enrichment (`REQ-MAP-080.4`)*: `GpxRouteImporter` SHALL enrich routes lacking altitude from local `.hgt` tiles via `ElevationService` / `HgtDemReader` prior to attempting network DEM fallback so imported routes work identically offline.
+  5. *`.map`-Coupled Automatic DEM Storage Summary (`REQ-MAP-080.5`)*: `OfflineDemSection`, `StorageAndControlsCard`, and `OfflineMapsScreen` SHALL display unified `.map` + `.hgt` DEM storage consumption and SRTM1 attribution while keeping `.hgt` provisioning coupled to installed `.map` regions (`ATT-10166`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `N48E009.hgt` is stored in `dem/` and the device is offline, *When* importing a 2D GPX route inside that tile or querying `AttFusedDemResolver`, *Then* bilinearly interpolated elevations are resolved locally with zero network requests.
+
+### REQ-MAP-081: Offline OSM 3D Hillshading via Mapsforge `HillsRenderConfig` & Automatic `.map`-Coupled Skadi SRTM1 DEM Lifecycle [Verified]
+- **Tests**: `TST-MAP-081`
+- **System Requirement(s)**: `SYSREQ-DEX-008`, `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineHillshadingConfigFactory.kt`, `OfflineDemTilePlanner.kt`, `OfflineDemDownloadWorker.kt`, `OfflineDemImporter.kt`, `OfflineDemStorage.kt`, `OfflineMapRepository.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapPreferences.kt`, `OfflineMapDownloadWorker.kt`, `OfflineBaseMapHelper.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineDemSection.kt`, `OfflineMapsScreen.kt`, `OfflineMapsViewModel.kt`, `assets/mapsforge_themes/*.xml`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`)
+- **Rationale**: Adds shaded topographic relief over Mapsforge vector maps driven automatically by `.hgt` DEM tiles fetched for installed `.map` regions (`ATT-10047`, refined `ATT-10166`, `ATT-10168`).
+- **Description**:
+  1. *Mapsforge `HillsRenderConfig` Factory (`REQ-MAP-081.1`)*: `OfflineHillshadingConfigFactory` SHALL construct a Mapsforge `HillsRenderConfig` backed by `DemFolderFS`, `AdaptiveClasyHillShading`, and `MemoryCachingHgtReaderTileSource` whenever hillshading is enabled and valid `.hgt` tiles exist in `dem/`.
+  2. *Bit-Indexed Tile Cache Isolation on Hillshading Toggle (`REQ-MAP-081.2`)*: `MapsforgeOfflineTileProvider` and `OfflineMapTileProviderManager` SHALL isolate cached tile keys by hillshading active state and bump/reload active providers immediately whenever hillshading switches or DEM coverage changes.
+  3. *Calibrated Light & AMOLED Dark Hillshading Rules (`REQ-MAP-081.3`)*: Bundled Light and AMOLED Dark Mapsforge v5 XML render themes SHALL declare calibrated `<hillshading>` layer rules (`zoom-min`, `magnitude`) tuned for readability in outdoor sunlight and night mode.
+  4. *Shared Dual Toggles Across Offline Maps & Map Layers (`REQ-MAP-081.4`)*: Both `StorageAndControlsCard` (`OfflineMapsScreen`) and `OfflineMapLayerSwitcher` SHALL expose reactive **3D Hillshading** switches coordinated via `OfflineMapPreferences` so changes propagate instantaneously across screens.
+  5. *`ATT-10166` Automatic `.map`-Coupled DEM Lifecycle & Ocean-Tile Tolerance (`REQ-MAP-081.5`)*: `OfflineDemTilePlanner` and `OfflineMapRepository` SHALL trigger missing Skadi SRTM1 `.hgt.gz` DEM downloads automatically on `.map` download completion (bounded to `<= 64` tiles per job), record HTTP `404` ocean tiles to prevent repeat fetches, and garbage-collect unreferenced `.hgt` tiles safely respecting overlapping regional borders on `.map` deletion.
+  6. *Background DEM Download Progress & Retry Execution (`REQ-MAP-081.6`)*: `OfflineDemDownloadWorker` SHALL execute `.hgt.gz` downloads with GZIP-bomb validation, Wi-Fi/cancellation support, direct `NotificationManagerCompat` progress updates (`finally`-cleaned), and immediate provider invalidation without requiring `FOREGROUND_SERVICE_DATA_SYNC` (`ATT-10168`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an installed `.map` region with downloaded `.hgt` tiles and 3D Hillshading enabled, *When* toggling Hillshading in `OfflineMapLayerSwitcher` or `StorageAndControlsCard`, *Then* relief shading toggles immediately on active tiles with zero cross-state cache corruption.
+- **Invariants**: `OfflineMapTileProviderManager` exposes reactive `StateFlow` handles; no `FOREGROUND_SERVICE_DATA_SYNC` or `setForeground()` (`ATT-10168`).
+
+### REQ-MAP-082: Sport-Specific Offline OSM Render Theme Hierarchy, Persistence, Auto-Detection & Map Integration [Verified]
+- **Tests**: `TST-MAP-082`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `SportTypeDatabaseManager.java`, `EquipmentAndSportTypeDiscoveryManager.kt`, `SportTypesRepository.kt`, `LiveSportTypeDetector.kt`, `BANALServiceRepository.kt`, `OfflineMapRenderTheme.kt`, `OfflineMapPreferences.kt`, `OfflineMapThemeResolver.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineBaseMapHelper.kt`, `OfflineMapLayerSwitcher.kt`, `ATrainingTrackerMap.kt`, `MapDetailLayout.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `FullScreenWorkoutMapOverlay.kt`, `RouteOnMapScreen.kt`, `SegmentOnMapScreen.kt`, `ClimbOnMapScreen.kt`, `MapScreenWithTrack.kt`, `MapFragmentWithTrackViewModel.kt`, `TrackingMapState.kt`, `TrackingMapStateFlowBuilder.kt`, `SensorGridScreen.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`)
+- **Rationale**: Automatically tailors Offline OSM map styling to each sport (e.g., cycling/MTB tracks for bikes, contour/trail clarity for hiking/running) via a 3-tier resolution cascade (`ATT-10053`).
+- **Description**:
+  1. *`SportType.db` v5 Per-Sport Theme Persistence (`REQ-MAP-082.1`)*: `SportTypeDatabaseManager` (`v5`) and `SportTypesRepository` SHALL persist optional `osm_render_theme` overrides per `SportType` (migrating safely from v4 without data loss) alongside reactive change notifications.
+  2. *3-Tier Sport Render Theme Resolution Hierarchy (`REQ-MAP-082.2`)*: `OfflineMapThemeResolver` SHALL resolve the effective `OfflineMapRenderTheme` in strict priority order: (1) explicit `SportType` override, (2) `BSportType` group fallback (`BIKE` -> `CYCLING_GRAVEL`, `RUN` -> `HIKING_TRAIL`, `OTHER` -> global), and (3) global fallback preference (`OfflineMapPreferences`).
+  3. *Live Tracking Sport Auto-Detection (`REQ-MAP-082.3`)*: `LiveSportTypeDetector` and `BANALServiceRepository` SHALL combine explicit sport selection, linked equipment sensors, and kinematic motion inference to feed the active live sport context into `TrackingMapState` so live tracking maps switch Offline OSM themes automatically.
+  4. *Full Surface & Cache Isolation Integration (`REQ-MAP-082.4`)*: All interactive map surfaces (`ATrainingTrackerMap`, Workout/Route/Segment/Climb Detail, Live Tracking) SHALL pass context `sportTypeId` / `bSportType` into `OfflineMapTileProviderManager`, which isolates decoded PNG tiles cleanly by resolved `(renderTheme, isDark, hillshading, isMuted)` key.
+  5. *Pre-Workout & Review Surface Propagation (`REQ-MAP-082.5`)*: Pre-workout map previews and aftermath detail tabs (`TrackOnMapScreen`, `RouteOnMapScreen`, `SegmentOnMapScreen`, `ClimbOnMapScreen`) SHALL preserve the item's own sport render theme instead of resetting to global defaults.
+  6. *Session-Only Layer Switcher Style Override (`REQ-MAP-082.6`)*: `OfflineMapLayerSwitcher` SHALL allow an athlete to override the active map's render style temporarily for the current screen session without overwriting saved `SportType` or global defaults.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `Bike` defaults to `CYCLING_GRAVEL` and `Run` defaults to `HIKING_TRAIL`, *When* viewing a cycling workout vs. a running workout or auto-detecting cycling sensors during live tracking, *Then* each map surface renders with the resolved sport theme and isolated tile cache entries.
+- **Invariants**: Thread-safe `MapsforgeOfflineTileProvider` rendering (`synchronized` guard) and reactive `StateFlow` provider updates; `SportType.db` v5 migration preserves legacy rows.
+
+### REQ-MAP-084: Sport-Specific Offline OSM Map Style Configuration UI in `EditSportTypeDialog` and `OfflineMapsScreen` [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-084`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `SportTypeRow.kt`, `SportTypeDatabaseManager.java`, `SportTypesRepository.kt`, `SportTypeViewModel.kt`, `EditSportTypeDialog.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineMapSportStylesSection.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `values*/strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Gives athletes discoverable controls to inspect and customize the 3-tier Offline OSM theme cascade (`SportType -> BSportType -> Global`) both inline inside `EditSportTypeDialog` and centrally inside `OfflineMapsScreen` (`ATT-10054`).
+- **Description**:
+  1. *`EditSportTypeDialog` OSM Map Style Selector (`REQ-MAP-084.1`)*: `EditSportTypeDialog` SHALL expose an **Offline Map Style** selector for all sport types (both editable custom sports and locked default sports `Bike`, `Run`, and `Other`) offering *"Inherit from `<BSportType>` (`<Effective Theme Name>`)"* (`NULL` override) plus all 6 built-in presets, dynamically updating the inherited preview label when `BSportType` changes inside the dialog and persisting the chosen override on save while preserving `gcSubSport`.
+  2. *`OfflineMapsScreen` Sport Map Styles Hierarchy (`REQ-MAP-084.2`)*: `OfflineMapsScreen` SHALL provide a **Sport Map Styles** configuration section containing the **Global Fallback** selector at the top (retaining all 6 built-in presets and automatic Light/Dark summary) followed by a hierarchical grouped list organized by `BSportType` (`BIKE`, `RUN`, `UNKNOWN`/`OTHER`), where each `BSportType` header edits its Tier-2 fallback (*"Inherit Global (`<Global Theme>`)"* or preset) and each nested active `SportType` row visually distinguishes *Inherited* vs. *Explicit Override* with inline editing.
+  3. *Reactive Bidirectional Sync & Inheritance Cascade (`REQ-MAP-084.3`)*: `OfflineMapsScreen` and `EditSportTypeDialog` SHALL observe reactive theme and sport-type change streams so edits made on either screen immediately reflect on the other and modifying a `BSportType` or Global fallback immediately cascades to all inheriting child `SportType` rows without manual refresh.
+  4. *9-Language Localization Parity & Stress-Locale Ergonomics (`REQ-MAP-084.4`)*: All new labels, inheritance format strings, and Inherited/Override badges SHALL maintain 9/9 localization parity in `values*/strings_offline_maps.xml` with indexed positional format specifiers (`%1$s`, `%2$s`), zero inline emojis, and zero mid-word wrapping or horizontal overflow across `en`/`de`/`pl` at `360.dp` width and `1.3x` font scale.
+  5. *Backwards Compatibility & Persistence Preservation (`REQ-MAP-084.5`)*: Saving sport-type edits without altering map style semantics SHALL preserve existing `SportType.db` v5 schema compatibility and legacy `gcSubSport`-only persistence without requiring a database schema migration.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* the user edits `MTB` in `EditSportTypeDialog` or changes `BSportType.RUN` in `OfflineMapsScreen`, *When* saving or switching selectors, *Then* `SportType.db` persists overrides while inheriting rows update reactively across both screens.
+
+### REQ-MAP-087: Offline Map Preferences Hydration, Chunked Download Validation, Non-Destructive Install & Queue Safety, Redirect Host Allowlisting, Cancellation Propagation & Mapsforge Resource/Mercator Resilience [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-087`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-DEX-008`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `OfflineMapPreferences.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapRepository.kt`, `OfflineMapPartialDownloadStore.kt`, `OfflineMapZipExtractor.kt`, `OfflineMapDownloadQueue.kt`, `OfflineMapCatalog.kt`, `OfflineDemDownloadWorker.kt`, `OfflineDemTilePlanner.kt`, `OfflineMapDirectoryBrowser.kt`, `OfflineMapsViewModel.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapTileIndexReader.kt`, `OfflineMapThemeResolver.kt`
+- **Rationale**: Eliminates preference hydration wipes, false chunked-HTTP-200 download truncations, destructive fallback file replacement, `.part` deletion on transient install errors, trailing ZIP-bomb draining, pending queue drops/lock-across-IPC hazards, HTTPS redirect host allowlist bypasses, swallowed cancellations/errors, Mapsforge FD leaks, muted dark-mode reload drift, polar Mercator crashes, and permanent fallback theme caching identified in KW50 Code Review `ATT-10183` (`G-01`–`G-06`, ticket `ATT-10232`).
+- **Description**:
+  1. *Complete Pre-Write Disk Hydration (`REQ-MAP-087.1`)*: `OfflineMapPreferences` SHALL hydrate all persisted offline-map preference keys from disk before applying any write via `setBaseSource`, `setWifiOnlyDownloads`, or `setHillshadingEnabled` so mutating a single preference prior to the first read never resets unrelated persisted preferences (`renderTheme`, per-sport overrides, or unavailable elevation tile IDs) to defaults.
+  2. *Authoritative vs. Estimated Download Size Validation (`REQ-MAP-087.2`)*: `OfflineMapDownloadWorker` SHALL distinguish authoritative server-declared byte lengths (HTTP `206` `Content-Range` total or positive HTTP `200` `Content-Length`) from approximate catalog size estimates so chunked HTTP `200` downloads without `Content-Length` do not fail exact byte-count truncation checks or persist approximate totals as resume validators while still rejecting empty payloads and authoritative length mismatches.
+  3. *Non-Destructive Replacement, Retriable Install, Bounded ZIP Extraction & Non-Dropping Queue Promotion (`REQ-MAP-087.3`)*: `OfflineMapRepository`, `OfflineMapPartialDownloadStore`, `OfflineMapZipExtractor`, and `OfflineMapDownloadQueue` SHALL preserve existing valid target files and metadata on fallback replacement failures, retain completed `.part` archives as retriable interruptions on transient atomic-install failure, stop reading ZIP archives immediately after extracting the `.map` entry with bounded skipping of preceding non-`.map` entries, and retain pending queued regions without holding queue state locks across external scheduler calls when promotion transiently fails.
+  4. *Per-Hop Trusted Mirror Host Redirect Allowlisting (`REQ-MAP-087.4`)*: `OfflineMapDownloadWorker`, `OfflineDemDownloadWorker`, and `OfflineMapDirectoryBrowser` SHALL verify before accepting any response status or body that every HTTPS redirect hop targets an allowlisted host (`download.mapsforge.org` or `download.freizeitkarte-osm.de` for map/catalog requests; `elevation-tiles-prod.s3.amazonaws.com` or regional `elevation-tiles-prod.s3[.-]<region>.amazonaws.com` for DEM requests) and reject any redirect to an unlisted host.
+  5. *Structured Cancellation & Fatal Error Propagation (`REQ-MAP-087.5`)*: `OfflineMapDownloadWorker`, `OfflineDemDownloadWorker`, and `OfflineMapsViewModel` SHALL propagate coroutine cancellation (`CancellationException`) after local cleanup and propagate fatal JVM `Error` instances instead of swallowing them in broad catch handlers.
+  6. *Mapsforge FD Cleanup, Muted Dark-Mode Reload Parity, Polar Mercator Clamping & Transient Theme Lookup Recovery (`REQ-MAP-087.6`)*: `MapsforgeOfflineTileProvider`, `OfflineMapTileProviderManager`, `OfflineMapTileIndexReader`, and `OfflineMapThemeResolver` SHALL release opened `MultiMapDataStore` and render resources on any initialization failure, pass `lastObservedMutedDarkMode` and theme metadata on every muted-provider load and reload, clamp coordinates to Web Mercator latitude bounds (`±85.05112878°`) and reject non-finite inputs before tile projection, and avoid caching fallback sport theme entries when `SportTypesRepository` lookup fails transiently.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* persisted offline-map preferences on disk in a cold process before any read, *When* `setBaseSource`, `setWifiOnlyDownloads`, or `setHillshadingEnabled` is invoked first, *Then* all unrelated persisted preferences remain intact across subsequent reads.
+  - *Given* a chunked HTTP `200` map response omitting `Content-Length` whose valid payload differs from the catalog estimate, *When* `OfflineMapDownloadWorker` downloads it, *Then* installation succeeds without `ERR_TRUNCATED_DOWNLOAD` while an authoritative `Content-Length` mismatch or empty payload still fails.
+  - *Given* a fallback file replacement I/O error, a transient `onAtomicInstall` failure, a trailing ZIP-bomb entry after `.map`, or a transient `null` queue promotion, *When* each component executes, *Then* the existing valid target remains intact, the completed `.part` is preserved for retry, trailing ZIP entries are not drained, and pending queue items remain preserved without holding locks across external scheduler calls.
+  - *Given* an HTTPS redirect to an unlisted host, a coroutine `CancellationException` / JVM `Error`, a Mapsforge init failure, a muted dark-mode reload, a polar latitude (`±89.5°`), or a transient `SportTypesRepository` error, *When* triggered, *Then* the untrusted redirect is rejected before status/body consumption, cancellation/error propagates, FDs are closed, muted dark mode stays true, polar lookups succeed without throwing, and subsequent sport theme lookups recover cleanly.
+
+---
+
+## 2. Workout Detail Tracks, Scrubber Analytics, Previews & Thermal Heatmaps
+*Post-workout map inspection, multi-source track comparison, bidirectional chart/map scrubbers, zero-OpenGL Offline OSM preview cards, and adaptive/line-density thermal heatmaps.*
+
+### REQ-MAP-001: Interactive workout tracks with "Roughness" [Implemented]
+- **Tests**: `TST-REG-001`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ATrainingTrackerMap.kt`, `MapLayers.kt`, `MapModels.kt`
+- **Rationale**: Allows athletes to inspect recorded GPS/Fused paths with optional elevation-grade and zoom-scaled roughness rendering on post-workout detail maps.
+- **Description**: `ATrainingTrackerMap` and `MapLayers` SHALL render recorded workout tracks (`MapTrack`) interactively with support for configurable stroke width, zoom-adaptive roughness/detail presentation, and start/end/apex markers.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a completed workout with valid location samples, *When* viewed on the Workout Detail map, *Then* its track polyline renders accurately with interactive pan/zoom and track markers.
 
 ### REQ-MAP-011: Multi-Track Selection (Workout Details) [Verified]
-- **Tests**: `TST-UI-055`
-- **Implementation**: `TrackOnMapScreen.kt`, `WorkoutRepository.kt`
-- **Rationale**: The Workout Details map SHALL support displaying multiple location tracks (GPS, Fused, Network) alongside the primary "Tracked" path to allow for technical data quality comparison. This feature SHALL NOT be available in workout summaries or periods to maintain visual simplicity.
-- **Description**: Multi-Track Selection (Workout Details).
+- **Tests**: `TST-UI-055`, `TST-PER-052`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout multi-track UI inspection and track comparison.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `MapModels.kt`, `WorkoutRepository.kt`, `TrackOnMapScreen.kt`, `PeriodMapScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersScreen.kt`
+- **Rationale**: Lets athletes compare multiple simultaneously recorded positioning tracks (`BEST`, `GPS`, `GOOGLE_FUSED`, `ATT_FUSED`) without cluttering the inline map or loading missing optional sources (`ATT-8080`).
+- **Description**:
+  1. *Distinct `TrackType` Visual Identity (`REQ-MAP-011.1`)*: `TrackType` SHALL preserve distinct colors and stroke styling for `BEST`, `GPS`, `GOOGLE_FUSED`, and `ATT_FUSED` (excluding removed `NETWORK` tracks), keeping primary `BEST` enabled by default while starting technical tracks unchecked (`BEST` dotted in emerald when overlaid on primary).
+  2. *On-Demand Non-Empty Optional Track Loading (`REQ-MAP-011.2`)*: `TrackOnMapAftermathViewModel` and `WorkoutRepository` SHALL query which non-empty optional technical track sources exist for a workout and load optional polylines only for sources the user enables.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout containing `BEST`, `GPS`, and `ATT_FUSED` tracks, *When* opening Workout Details -> Map, *Then* only the primary track renders initially while enabling an optional technical source loads and overlays it in its distinct color/pattern.
 
 ### REQ-MAP-012: Track Selection Menu [Verified]
-- **Tests**: `TST-UI-055`
-- **Implementation**: `TrackOnMapScreen.kt`
-- **Rationale**: The Workout Details map SHALL provide a floating action button that opens a selection menu to individually toggle the visibility of Tracked, GPS, Fused, and Network tracks. The selection menu SHALL include a color legend for each track provider.
-- **Description**: Track Selection Menu.
+- **Tests**: `TST-UI-055`, `TST-PER-052`
+- **System Requirement(s)**: Derived (SW-only) — Software map UI track selection menu presentation.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Integration
+- **Implementation**: `TrackOnMapScreen.kt`, `MapModels.kt`, `strings.xml`
+- **Rationale**: Provides localized technical track selection labels without blocking map interactions on Workout Detail screens (`ATT-8080`).
+- **Description**: `TrackOnMapScreen` SHALL present a bottom-sheet layer menu displaying localized labels exclusively for the optional technical track sources (`GPS`, `Google Fused`, `ATT Fused`) that exist in the workout, toggling each source independently without obscuring the primary map controls (`ATT-9716`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout with optional technical track data, *When* opening the Layers sheet, *Then* only non-empty optional sources appear with checkboxes that toggle their overlay state cleanly.
 
 ### REQ-MAP-013: Persistent Map Selection [Verified]
 - **Tests**: `TST-UI-056`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: Low
+- **Type**: Functional
+- **Verification Method**: Unit
 - **Implementation**: `TrackOnMapAftermathViewModel.kt`, `MyPreferenceManager.kt`
-- **Rationale**: The Workout Details map SHALL persist the user's technical track visibility preferences across sessions to streamline repetitive data quality audits.
-- **Description**: Persistent Map Selection.
+- **Rationale**: Remembers the athlete's preferred map inspection layer toggles across workout detail sessions.
+- **Description**: `TrackOnMapAftermathViewModel` and `MyPreferenceManager` SHALL persist and restore user-selected map inspection toggles (`TRACKS`, `ROUTES`, `SEGMENTS`, `CLIMBS`, and `TrackType` technical track preferences) across sessions.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a user disables or enables an optional track or spatial layer preference, *When* reopening Workout Details on another workout, *Then* the persisted preference state is restored.
 
-### REQ-MAP-014: Period FAB Hierarchy [Verified]
+### REQ-MAP-069: Full-Screen Workout Map Mode with Optional Technical Track Source Toggles [Verified]
+- **Tests**: `TST-MAP-072`
+- **System Requirement(s)**: Derived (SW-only) — Full-screen post-workout map inspection UI with track source toggles.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `WorkoutMapLayerModels.kt`, `FullScreenWorkoutMapOverlay.kt`, `ATrainingTrackerMap.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `strings_workout_details.xml`
+- **Rationale**: Enables edge-to-edge post-workout map exploration with a streamlined optional technical track sheet matching the inline Workout Details Layers contract (`ATT-9029`, refined `ATT-9716`).
+- **Description**:
+  1. *Expand Button & Full-Screen Overlay (`REQ-MAP-069.1`)*: `TrackOnMapScreen` SHALL render an expand control launching `FullScreenWorkoutMapOverlay` edge-to-edge while syncing track selection, scrubber position, and active base-map source cleanly back to the inline Workout Details map.
+  2. *Inherited Theme & Offline OSM Overlay Support (`REQ-MAP-069.2`)*: `FullScreenWorkoutMapOverlay` SHALL preserve the Workout Detail host `MaterialTheme`, keep `TERRAIN` (light) / `DarkMapStyle` (dark) base rendering or active Offline OSM tiles (`REQ-MAP-071`/`073`), and render spatial overlays (`Climbs`, `Segments`, `Known Locations`) reliably from cold start.
+  3. *Streamlined Optional Technical Track Sheet (`REQ-MAP-069.3`)*: `WorkoutMapLayersSheet` SHALL hide itself when no optional technical tracks exist (`availableTechnicalTrackTypes.isEmpty()`), display only present optional track sources (`GPS`, `Google Fused`, `ATT Fused`) when non-empty while always rendering the recorded primary track, and persist user toggles via `MyPreferenceManager`.
+  4. *9-Language Localization & System Back Handling (`REQ-MAP-069.4`)*: `FullScreenWorkoutMapOverlay` SHALL dismiss back to Workout Details on Back navigation and maintain 9-locale localization parity in `strings_workout_details.xml`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout opened on Workout Details -> Map, *When* tapping the Expand control, *Then* the map enters edge-to-edge full-screen mode showing the recorded track, spatial overlays, and (when present) the technical `Layers` sheet trigger while Back returns to the inline map.
+
+### REQ-MAP-070: Collapsible Metric Scrubber Graph & Bidirectional Position Sync on Full-Screen Workout Map [Verified]
+- **Tests**: `TST-MAP-073`
+- **System Requirement(s)**: Derived (SW-only) — Collapsible metric scrubber graph on full-screen post-workout map UI.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `FullScreenWorkoutScrubberModels.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `FullScreenWorkoutMapOverlay.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `MapDetailLayout.kt`, `TelemetryChartGestures.kt`, `ElevationProfile.kt`, `TelemetryMetricGraph.kt`, `strings_workout_details.xml`
+- **Rationale**: Lets athletes scrub elevation, speed, heart rate, power, cadence, and grade telemetry directly over the full-screen map while staying bidirectionally aligned with the inline Elevation tab (`ATT-9030`).
+- **Description**:
+  1. *Collapsible Bottom Scrubber Panel & Telemetry Selector (`REQ-MAP-070.1`)*: `FullScreenWorkoutMapScrubberPanel` SHALL dock cleanly at the bottom of `FullScreenWorkoutMapOverlay` with an expand/collapse toggle (`Elevation`, `Speed`, `Heart Rate`, `Power`, `Cadence`, `Grade` selector filtered to populated workout series) and interactive drag scrubbing.
+  2. *Adaptive Safe Zone Insets & Metric Filtering (`REQ-MAP-070.2`)*: While expanded, the map container SHALL dynamically adjust bottom padding/insets so track framing and attribution badges remain clear of the scrubber card.
+  3. *Live Readout Pill & Clear-Scrub Interaction (`REQ-MAP-070.3`)*: Scrubbing along the chart SHALL display a floating distance, time, and metric-value readout pill alongside the synced `ScrubMarkerLayer` map marker until explicitly dismissed or cleared.
+  4. *Bidirectional Inline Sync (`REQ-MAP-070.4`)*: Entering or exiting `FullScreenWorkoutMapOverlay` SHALL preserve and keep coordinated the active scrub distance across both the full-screen panel and the inline Workout Detail map/elevation chart (`ATT-9030`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `FullScreenWorkoutMapOverlay` with expanded scrubber panel, *When* dragging along the telemetry graph and closing full-screen mode, *Then* the floating readout pill and map marker track smoothly and remain aligned with the inline elevation scrubber.
+
+### REQ-MAP-032: Domain-Agnostic Scrubber Marker Synchronization & Telemetry Graph Auto-Centering [Verified]
+- **Tests**: `TST-MAP-034`, `TST-UI-392`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map scrubber marker synchronization and telemetry graph auto-centering.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ATrainingTrackerMap.kt`, `MapLayers.kt`, `MapBehaviors.kt`, `MapDetailLayout.kt`, `TelemetryMetricGraph.kt`, `ElevationProfile.kt`, `FullScreenWorkoutMapScrubberPanel.kt`
+- **Rationale**: Unifies map scrubber marker placement across workouts, routes, segments, climbs, and all telemetry charts so scrubbing any graph highlights the exact geodesic position without triggering camera jitter.
+- **Description**:
+  1. *Direct `PathPoint` Propagation (`REQ-MAP-032.1`)*: Map scrubber layers (`ScrubMarkerLayer`) SHALL bind directly to `PathPoint` coordinates rather than forcing every screen through workout-specific database schemas, supporting workouts, routes, segments, and climbs uniformly.
+  2. *Telemetry Graph Auto-Centering & Smooth Tracking (`REQ-MAP-032.2`)*: `ScrubberController` (`MapBehaviors`) and chart scrubbers (`ElevationProfile`, `TelemetryMetricGraph`) SHALL update the active `ScrubMarkerLayer` position smoothly on scrub gesture changes and gently re-center only if the scrubbed location moves outside the visible viewport margin.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* any `MapDetailLayout` screen (workout, route, segment, or climb), *When* the user drags along the elevation or telemetry metric chart, *Then* the `ScrubMarkerLayer` marker tracks the exact distance point on the map smoothly without camera jumpiness.
+
+### REQ-MAP-010: Toggleable Grade Legend [Verified]
+- **Tests**: `TST-UI-051`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: Low
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ElevationProfile.kt`
+- **Rationale**: Helps users interpret slope-gradient colors cleanly without permanently cluttering small chart viewports.
+- **Description**: `ElevationProfile` SHALL provide an interactive toggle to show or hide the slope-grade color legend alongside elevation charts.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an elevation chart with grade coloring, *When* toggling the legend control, *Then* the color-coded slope key expands or collapses cleanly.
+
+### REQ-MAP-068: PathPreviewMap Immediate Bounds Camera Seeding, Layout Retry & WorkoutSummary Track Memoization [Verified]
+- **Tests**: `TST-MAP-071`
+- **System Requirement(s)**: Derived (SW-only) — PathPreviewMap bounds camera seeding and layout retry UI rendering.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PathPreviewMap.kt`, `WorkoutSummary.kt`
+- **Rationale**: Eliminates `(0.0, 0.0)` Gulf of Guinea flashes and invisible unframed tracks when preview cards render asynchronously inside `LazyColumn` viewports (`ATT-8736`).
+- **Description**:
+  1. *Immediate Bounds Seeding & Layout-Ready Framing (`REQ-MAP-068.1`)*: `PathPreviewMap` SHALL seed its `CameraPositionState` directly from the path bounding-box midpoint and span zoom heuristic before first frame draw, and retry bounds camera movement on `onMapLoaded` / non-zero canvas size readiness without defaulting to `(0.0, 0.0)`.
+  2. *Scroll-Stable Track Point Memoization (`REQ-MAP-068.2`)*: `WorkoutSummary` list cards SHALL memoize downsampled `PathPoint` preview lists stably across `LazyColumn` scroll cycles and skip redundant database track extraction when cached preview geometry already exists.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a `WorkoutSummary` or route list card entering the viewport, *When* `PathPreviewMap` initializes, *Then* the initial camera position immediately frames the activity midpoint and zooms cleanly once layout/map load completes without `(0.0, 0.0)` flash.
+- **Invariants**: Track extraction uses non-blocking composable effects and preserves shard/file LoC limits (`ATT-8736`).
+
+### REQ-MAP-078: Zero-OpenGL Offline OpenStreetMap Tile-Stitched Previews in `PathPreviewMap`, `PeriodSummaryCard`, `KnownLocationsScreen` & Reusable Preview Engine [Verified]
+- **Tests**: `TST-MAP-078`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineOsmPreviewProjection.kt`, `OfflineOsmPreviewTileCache.kt`, `OfflineOsmPreviewCanvas.kt`, `OfflineOsmAttributionBadge.kt`, `PathPreviewMap.kt`, `PeriodSummaryCard.kt`, `KnownLocationsScreen.kt`, `MapUtils.kt`, `MapMemoryTrimHelper.kt`
+- **Rationale**: Avoids instantiating multiple heavy OpenGL `MapView` hosts inside scrolling lists (`PathPreviewMap`, `PeriodSummaryCard`, `KnownLocationsScreen`) by stitching decoded Offline OSM PNGs into a pure Compose Canvas when Offline OSM is enabled (`ATT-9851`, extended `ATT-9852`).
+- **Description**:
+  1. *Pure-JVM Web Mercator Projection (`REQ-MAP-078.1`)*: `OfflineOsmPreviewProjection` SHALL compute Web Mercator (`EPSG:3857`) aspect-ratio-preserving bounds fitting, integer tile zoom selection, tile-range grid indices, and screen pixel coordinate projections purely deterministically with zero Android SDK dependencies.
+  2. *Bounded Decoded Bitmap Tile LRU Cache (`REQ-MAP-078.2`)*: `OfflineOsmPreviewTileCache` SHALL cache decoded preview tile bitmaps (`RGB_565` opaque base / `ARGB_8888` transparent overlay) inside a memory-bounded byte LRU (`4 MiB` low-RAM / `8 MiB` standard) fenced by provider revision and wired into `MapMemoryTrimHelper`.
+  3. *Composable Tile-Stitched Preview Canvas (`REQ-MAP-078.3`)*: `OfflineOsmPreviewCanvas` SHALL fetch covered Mapsforge base tiles (and optional overlay tile providers / `underlayContent`) asynchronously off the main thread without blocking list scroll, automatically refreshing whenever theme, hillshading, or installed maps change.
+  4. *Shared Vector Path, Marker & Overlay Parity (`REQ-MAP-078.4`)*: `OfflineOsmPreviewCanvas` SHALL support vector path polylines, POI/sensor/start/end markers, transparent `overlayTileProvider` thermal heatmaps, and centered heart glyphs via shared marker bitmap helpers (`MapUtils`).
+  5. *`PathPreviewMap` Zero-OpenGL Switch & Fallback (`REQ-MAP-078.5`)*: When Offline OSM mode is active and installed `.map` archives cover the target bounds, `PathPreviewMap` SHALL render `OfflineOsmPreviewCanvas` instead of a Google Maps `MapView`, falling back transparently to `PathPreviewLiveMap` (Google Maps Lite Mode) whenever Offline OSM is off or uncovered.
+  6. *`PeriodSummaryCard` Offline OSM & Heatmap Preview (`REQ-MAP-078.6`)*: `PeriodSummaryCard` SHALL render Offline OSM muted preview canvases for `DAY` polylines and `WEEK`/`MONTH`/`YEAR` transparent thermal `PolylineHeatmapTileProvider` overlays whenever `OfflineMapRepository` covers the period bounds (`ATT-10033`).
+  7. *`KnownLocationsScreen` Offline OSM Geofence Thumbnail (`REQ-MAP-078.7`)*: `KnownLocationsScreen` (`Lieblingsorte`) cards SHALL render covered location thumbnails via `OfflineOsmPreviewCanvas` with latitude-scaled geofence circles, centered Material heart glyph markers, and compact attribution (`ATT-9852`, `ATT-10457`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* Offline OSM is active and `monaco.map` is installed, *When* scrolling Workouts, Routes, Clusters, Periods, or Known Locations within Monaco bounds, *Then* previews render stitched Mapsforge vector canvases without spawning `MapView` instances while uncovered bounds fall back cleanly to Google Maps.
+- **Invariants**: Tile fetching executes off the UI thread (`Dispatchers.IO` / composable async effects); zero OpenGL context allocation inside `OfflineOsmPreviewCanvas`.
+
+### REQ-MAP-083: High-Contrast Route & Known Location Preview Rendering with Muted Offline OSM Tiles, Cased Strokes, Compact Start/End Dots & Compact Attribution [Verified]
+- **Tests**: `TST-MAP-083`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineOsmPreviewCanvas.kt`, `OfflineOsmAttributionBadge.kt`, `PathPreviewMap.kt`, `KnownLocationsScreen.kt`, `WorkoutClusterComponents.kt`, `MapUtils.kt`, `Color.kt`, `ImportBackupTabsScreen.kt`, `values/strings_offline_maps.xml`
+- **Rationale**: Improves glanceability of route lines, heatmaps, and geofence pins over rich Offline OSM vector cartography without altering full-screen interactive maps (`ATT-10429`, refined `ATT-10457`).
+- **Description**:
+  1. *Theme-Aware Offline Preview Tile Muting (`REQ-MAP-083.1`)*: `OfflineOsmPreviewCanvas` SHALL support opt-in `muteBaseTiles = true` (retaining `false` default for `PeriodSummaryCard`), applying ~30% saturation + 25–30% light scrim in Light mode and ~45% saturation + 15–20% dark dim in Dark/AMOLED mode on `PathPreviewMap` and `KnownLocationsScreen` previews beneath crisp unmuted tracks/markers (`ATT-10457`).
+  2. *Cache-Isolated Cased Route Polylines & Cluster Heatmaps (`REQ-MAP-083.2`)*: Decoded preview tile keys (`DecodedPreviewTileKey.isMuted`) SHALL isolate muted vs. unmuted tile slots cleanly while `PathPreviewMap` and cluster cards draw dp-scaled dark/light cased polylines over muted tiles so foreground tracks remain immediately readable.
+  3. *Default Mid-Route Apex Pin Omission (`REQ-MAP-083.3`)*: Static `PathPreviewMap` preview cards SHALL omit the mid-route apex teardrop pin so the route geometry stays unobstructed while retaining interactive handles on lap-editing preview sheets (`CreateLapOnMapSheet`, `MoveLapBoundaryOnMapSheet`).
+  4. *Compact Ringed Start/End Dot Markers (`REQ-MAP-083.4`)*: Preview maps on both Offline OSM and Google Maps Lite Mode SHALL render Start (`emerald`) and End (`red`) endpoints as compact `7–8 dp` white-ringed dots instead of oversized teardrop pins.
+  5. *Compact `© OpenStreetMap` Preview Attribution (`REQ-MAP-083.5`)*: `OfflineOsmAttributionBadge(compact = true)` SHALL render an untruncated compact `© OpenStreetMap` badge at `8.5 sp` on preview thumbnails while `ATrainingTrackerMap` retains full localized attribution (`compact = false`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* Offline OSM is active across Workouts, Routes, Clusters, or Known Locations, *When* preview cards render in Light, Dark, or AMOLED mode, *Then* base tiles appear subtly muted beneath high-contrast cased strokes, compact Start/End dots, crisp unmuted Known Location geofences/hearts, and compact `© OpenStreetMap` attribution.
+
+### REQ-MAP-085: Sport-Specific Offline OSM Render Themes on Map Preview Cards with Bounded Multi-Theme LRU (`ATT-10055`) [Verified]
+- **Tests**: `TST-MAP-085`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `BoundedRenderThemePool.kt`, `PathPreviewMap.kt`, `OfflineOsmPreviewCanvas.kt`, `OfflineOsmPreviewTileCache.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `MapMemoryTrimHelper.kt`, `WorkoutSummary.kt`, `RouteItem.kt`, `WorkoutClusterComponents.kt`, `WorkoutClusterSplitSheet.kt`, `CropWorkoutModels.kt`, `CropWorkoutViewModel.kt`, `CropWorkoutScreen.kt`, `CreateLapOnMapSheet.kt`, `MoveLapBoundaryOnMapSheet.kt`, `TrackOnMapScreen.kt`, `ImportBackupTabsScreen.kt`
+- **Rationale**: Brings sport-specific Offline OSM render theme resolution to mixed-sport scrolling preview lists without triggering tile-provider reloads or Mapsforge `RenderThemeFuture` OOMs (`ATT-10055`).
+- **Description**:
+  1. *Sport-Specific Preview Theme Resolution & Caller Wiring (`REQ-MAP-085.1`)*: `PathPreviewMap` SHALL accept optional `sportTypeId: Long? = null` and `bSportType: BSportType? = null` (inferring `bSportType` from `path?.bSportType ?: paths.firstOrNull()?.bSportType` when omitted), resolve each card's effective `OfflineMapRenderTheme` reactively off the main thread via `rememberResolvedOfflineRenderTheme` (holding `isThemeReady = false` during cold asynchronous background lookup per `Rule 82`), and receive `sportTypeId` / `bSportType` from all sport-bearing preview callers (`WorkoutPathPreviewMap` / `WorkoutSummary` / `MilestoneShowcaseComponents`, `RouteItem`, `WorkoutClusterComponents`, `WorkoutClusterSplitSheet`, `CropWorkoutScreen`, `CreateLapOnMapSheet`, `MoveLapBoundaryOnMapSheet`, `ImportBackupTabsScreen`) while preserving `PeriodSummaryCard`'s isolated muted slot (`REQ-MAP-073.5`) and `KnownLocationsScreen`'s Tier-3 Global fallback resolution.
+  2. *Theme-Isolated Decoded Preview Tile Cache (`REQ-MAP-085.2`)*: `OfflineOsmPreviewTileCache` (`DecodedPreviewTileKey`) and `OfflineOsmPreviewCanvas` SHALL key decoded `RGB_565` preview tiles by `(providerId, revision, renderTheme, isDark, x, y, zoom, isMuted)` while retaining the `4 MiB` low-RAM / `8 MiB` standard byte ceiling and revision fencing, guaranteeing zero tile collision or visual bleed-through between cards rendered with distinct sport themes over overlapping coordinates.
+  3. *Bounded Multi-Theme Render-Theme LRU Pool & Zero Ping-Pong (`REQ-MAP-085.3`)*: `MapsforgeOfflineTileProvider` (`MapsforgeVectorTileEngine`) SHALL support multi-theme preview tile rendering over its single shared `MultiMapDataStore` / `DatabaseRenderer` / `ByteBoundedTileLruCache` without triggering `provider.reload()` ping-pong across mixed-sport lists, retaining at most `3` secondary compiled `RenderThemeFuture` instances on standard devices and `2` on low-RAM (`< 256 MB` / `isLowRamDevice`) devices inside a reference-counted LRU pool (`BoundedRenderThemePool`), reusing the primary `RenderThemeFuture` when a card matches the active primary theme, and releasing evicted `RenderThemeFuture` handles via `decrementRefCount()` safely once in-flight renders complete.
+  4. *Memory-Pressure Eviction & Non-Blocking Trim (`REQ-MAP-085.4`)*: `MapMemoryTrimHelper.trimMemory(level)` (for `TRIM_MEMORY_RUNNING_LOW`, `TRIM_MEMORY_RUNNING_CRITICAL`, `>= TRIM_MEMORY_UI_HIDDEN`) and `MapMemoryTrimHelper.onLowMemory()` SHALL evict `OfflineOsmPreviewTileCache`, `OfflineOsmPreviewMarkerCache`, `MapsforgeOfflineTileProvider`'s compressed PNG LRU, and all retained secondary preview `RenderThemeFuture` instances without blocking the Android Main Thread (`REQ-STB-027.3`) and without closing open `.map` handles or breaking singleton provider identity.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* Offline OSM is enabled and a mixed-sport list renders Bike (`CYCLING_GRAVEL`) and Run (`HIKING_TRAIL`) previews over the same coordinates, *When* scrolling rapidly across 4+ render themes, *Then* each card displays its own resolved theme with zero tile bleed-through and active secondary render themes stay within the bounded LRU cap (`<= 3` standard / `<= 2` low-RAM).
+
+### REQ-MAP-002: Training heatmaps (Cyan -> Indigo gradient) [Implemented]
+- **Tests**: `TST-MAN-001`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `ATrainingTrackerMap.kt`, `ThermalColorLut.kt`, `PolylineHeatmapTileProvider.kt`, `MapUtils.kt`
+- **Rationale**: Visualizes spatial training density across multi-workout periods and cluster screens using an immediately distinguishable sequential gradient.
+- **Description**: `ThermalColorLut` and heatmap tile rendering (`PolylineHeatmapTileProvider` / `createHeatmapProvider`) SHALL support a sequential blue thermal gradient (cyan through blue to deep indigo) to encode workout frequency across training maps.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* aggregated workout coordinates rendered as a thermal heatmap layer, *When* density increases along frequently traversed corridors, *Then* pixel intensity transitions smoothly across the sequential cyan-to-indigo gradient stops.
+
+### REQ-MAP-014: Period FAB Hierarchy [Implemented]
 - **Tests**: `TST-UI-057`
-- **Implementation**: `PeriodMapScreen.kt`
-- **Rationale**: The `PeriodMapScreen` SHALL position the Sharing FAB at the top of the overlay stack to prioritize community engagement features.
-- **Description**: Period FAB Hierarchy.
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: Low
+- **Type**: Functional
+- **Verification Method**: Integration
+- **Implementation**: `PeriodMapScreen.kt`, `InteractivePeriodMap.kt`
+- **Rationale**: Simplifies Period Detail Map navigation chrome by surfacing a primary center/focus action and secondary controls cleanly without visual clutter.
+- **Description**: `PeriodMapScreen` SHALL organize its floating action controls into a single primary focus/center action and secondary toggle controls without competing primary FABs.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a Period Map view (`WEEK`, `MONTH`, `YEAR`, or `DAY`), *When* viewing floating controls, *Then* a clear primary FAB hierarchy controls framing and mode toggling cleanly.
 
-### REQ-MAP-016: Heatmap DSL Support [Verified]
-- **Tests**: `TST-SET-002`, `TST-MAP-010`
-- **Implementation**: `MapContentScope.kt`, `MapUtils.kt`
-- **Rationale**: The Map DSL SHALL support the declarative definition of Heatmap layers using standardized sequential gradients (Cyan -> Blue -> Indigo). The styling SHALL be zoom-adaptive. As the user zooms in, individual workout traces SHALL become fully opaque (Alpha 1.0) while the heatmap background weight recedes to a subtle density shadow. Member marker pins SHALL be culled at city-scale to prevent visual clutter and OOM crashes.
+### REQ-MAP-015: High-Fidelity Period Tracks [Implemented]
+- **Tests**: `TST-UI-058`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PeriodsViewModel.kt`, `InteractivePeriodMap.kt`, `PeriodMapScreen.kt`, `PeriodSummaryCard.kt`
+- **Rationale**: Preserves distinct route geometry and spatial legibility for individual day periods while avoiding visual overload on longer time spans.
+- **Description**: `PeriodsViewModel`, `PeriodSummaryCard`, and `InteractivePeriodMap` SHALL render `DAY` period maps using high-fidelity distinct workout polylines while displaying aggregated density heatmaps for multi-day (`WEEK`, `MONTH`, `YEAR`) periods.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a `DAY` period vs. a `WEEK`/`MONTH`/`YEAR` period, *When* opening the card preview or full `PeriodMapScreen`, *Then* `DAY` renders distinct polylines and multi-day periods render thermal density overlays.
 
-### REQ-MAP-018: Detailed Map View Heatmap Visibility [Verified]
+### REQ-MAP-016: Heatmap DSL Support [Implemented]
+- **Tests**: `TST-MAP-010`
+- **System Requirement(s)**: Derived (SW-only) — Software map heatmap rendering DSL.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapContentScope.kt`, `MapUtils.kt`, `PolylineHeatmapTileProvider.kt`
+- **Rationale**: Integrates heatmap tile layers natively into `MapContentScope` alongside tracks, routes, and markers.
+- **Description**: `MapContentScope` SHALL expose a declarative heatmap layer operation that renders weighted coordinates or polyline densities as a map `TileOverlay` inside `ATrainingTrackerMap`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a `MapContentScope` block declaring a heatmap layer, *When* `ATrainingTrackerMap` composes, *Then* the heatmap `TileOverlay` renders above base tiles and clears cleanly when toggled off.
+
+### REQ-MAP-017: Adaptive Heatmap Performance [Verified]
+- **Tests**: `TST-PERF-001`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map visualization, heatmap rendering, and UI styling
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapUtils.kt`, `PeriodMapUtils.kt`, `PolylineHeatmapTileProvider.kt`
+- **Rationale**: Prevents OOMs and main-thread stalls when computing heatmaps over 500+ annual workouts (`ATT-8324`).
+- **Description**: `MapUtils`, `PeriodMapUtils`, and `PolylineHeatmapTileProvider` SHALL enforce bounded per-workout vertex budgets and adaptive spatial sampling/indexing so multi-hundred-workout period heatmaps render smoothly within bounded memory (`TST-PERF-001` 520-workout budget).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a full year containing 520 GPS workouts, *When* preparing and rasterizing period heatmap geometry, *Then* vertex allocation remains bounded within `TST-PERF-001` budgets without main-thread frame drops or OOM.
+
+### REQ-MAP-018: Detailed Map View Heatmap Visibility [Implemented]
 - **Tests**: `TST-MAP-020`
+- **System Requirement(s)**: Derived (SW-only) — Software detailed map view heatmap layer visibility toggle.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
 - **Implementation**: `MapContentScope.kt`, `MapUtils.kt`, `PeriodMapUtils.kt`, `WorkoutClusterHeatmapScreen.kt`
-- **Rationale**: The system SHALL render density heatmaps across all map views (including detailed Workout Cluster maps and Period Detail maps) at all zoom levels (zoom 1 to 18). Heatmap point weighting and intensity scaling SHALL ensure point density remains clearly visible without vanishing at high zoom levels. **Invariants**: The heatmap overlay MUST NOT obscure map terrain or road labels and MUST NOT exceed the `maxPoints` memory budget.
-
-### REQ-MAP-019: Authoritative Sensor Extrema Spatial Positioning [`TST-MAP-021`]
-- **Tests**: `TrackerService.java`, `LiveWorkoutSession.java`, `WorkoutSamplesDatabaseManager.java`
-- **Implementation**: Ensure extrema markers (e.g. min/max altitude pins) accurately reflect true spatial locations on the route map.
-- **Rationale**: The system SHALL bind sensor extrema (including minimum altitude `ExtremaType.MIN`, maximum altitude `ExtremaType.MAX`, and maximum speed) strictly to authoritative sensor telemetry (`getBestSensorData`), preventing secondary or noisy fallback sensors from polluting session peak values and spatial coordinates. If tracking commences before spatial fix (`currentPos == null`), the system SHALL anchor initial extrema to the first acquired valid GPS coordinate when the initial reading matches the baseline. Furthermore, legacy database queries for extrema positions SHALL filter out records lacking valid coordinates (`LATITUDE IS NOT NULL AND LONGITUDE IS NOT NULL`).
-
-### REQ-MAP-020: Authoritative Workout Max Line Distance (Apex) Calculation & Self-Anchored Displacement Integrity [`TST-MAP-022`]
-- **Tests**: `SpeedAndLocationDevice.java`, `LiveWorkoutSession.java`, `TrackerService.java`, `WorkoutSummariesDatabaseManager.java`, `WorkoutDataMapper.kt`
-- **Implementation**: Ensure the Max Line Distance marker (`ic_distance`) accurately and reliably indicates the true furthest point from the start location on the route map across all recorded workouts.
-- **Rationale**: The system SHALL ensure that a recorded workout's Maximum Line Distance (Apex) value and coordinate (`maxDisplacementLatLng`) accurately and authoritatively reflect the geographical point along the workout's recorded track that has the maximum geodesic displacement from the workout's start point (`startLatLng`) (amended by `REQ-DAT-033` in ATT-4003: apex self-healing writes decoupled from batch cursor iterations). `SpeedAndLocationDevice` SHALL instantiate `mLineDistanceSensor` as an instantaneous scalar gauge `MySensor<Double>` rather than an accumulator (`MyDoubleAccumulatorSensor`), preventing accumulator reset operations from corrupting displacement with negative offsets. During live workout recording, `LiveWorkoutSession` / `TrackerService` SHALL anchor line distance calculations directly to the workout's authoritative start coordinate (`startLatLng`), computing displacement dynamically rather than relying on unanchored or pre-tracking hardware sensor state. Upon workout completion, `TrackerService.finalizeLiveSession()` SHALL deterministically compute the authoritative maximum line distance and apex coordinate by evaluating the geodesic displacement of all recorded track points relative to `startPos`, persisting the result in `WorkoutSummariesDatabaseManager`. The system SHALL provide self-healing recalculation for existing workouts with missing, zero, or geometrically invalid apex coordinates by deriving the apex from the stored `mapPolyline` and `startLatLng`. **Invariants**: Existing raw samples database schema and non-target sensor extrema (Altitude, Speed, HR, Power) MUST NOT be altered.
-
-### REQ-MAP-021: Dark Mode Map Styling for Live Route Tracking, Navigation, Cockpit, and Secondary Map Views [`TST-MAP-023`]
-- **Tests**: `DarkMapStyle.kt`, `ATrainingTrackerMap.kt`, `PathPreviewMap.kt`, `EditKnownLocationDialog.kt`, `WorkoutClusterComponents.kt`, `ManualClusterScreen.kt`, `PeriodSummaryCard.kt`, `LapEditBottomSheet.kt`, `ImportBackupTabsScreen.kt`
-- **Implementation**: Eliminate blinding white screen glare and save display battery on OLED screens across all map views in dark mode by applying universal AMOLED-optimized dark vector tile styling, anti-flash container backgrounds, and active anti-flash surface masks during list scrolling.
-- **Rationale**: The system SHALL provide an AMOLED-optimized dark vector tile style for `ATrainingTrackerMap` and all secondary map views across the application (route previews, cluster heatmaps, lap editors, and dialog mini-maps), eliminating white tile loading flashes and glare in dark mode (ATT-1266, ATT-1479, ATT-1553):
-1. *Universal Dynamic Map Style Resolution (`DarkMapStyle.kt`)*:
-• `DarkMapStyle` SHALL expose `resolveMapProperties(isDark: Boolean, context: Context, isMyLocationEnabled: Boolean = false, lightMapType: MapType = MapType.TERRAIN): MapProperties`.
-• When `isDark == true`, the factory SHALL return `MapProperties(mapType = MapType.NORMAL, mapStyleOptions = DarkMapStyle.getMapStyleOptions(context), isMyLocationEnabled = isMyLocationEnabled)`.
-• When `isDark == false`, the factory SHALL return `MapProperties(mapType = lightMapType, mapStyleOptions = null, isMyLocationEnabled = isMyLocationEnabled)`.
-• All secondary map composables (`PathPreviewMap.kt`, `EditKnownLocationDialog.kt`, `WorkoutClusterComponents.kt`, `ManualClusterScreen.kt`, `PeriodSummaryCard.kt`, `LapEditBottomSheet.kt`, `ImportBackupTabsScreen.kt`, `ATrainingTrackerMap.kt`) SHALL adopt this dynamic resolution.
-2. *Double-Layer Anti-Flash Background & Surface Mask Protection*:
-• All map containers and `GoogleMap` composables SHALL enforce `Modifier.background(if (isDark) Color(0xFF121212) else Color.White)` (or surface color token).
-• All list preview map composables and preview containers (`PeriodSummaryCard.kt`, `PathPreviewMap.kt`, `WorkoutClusterComponents.kt`, `ManualClusterScreen.kt`, `LapEditBottomSheet.kt`, `EditKnownLocationDialog.kt`) SHALL render an active Anti-Flash Surface Mask (`DarkMapAntiFlashOverlay`) on top of the `GoogleMap` composable in dark mode that remains completely opaque until `onMapLoaded` fires, eliminating transient unstyled light tile flashes during view mounting and list scrolling (ATT-1553).
-3. *AMOLED Dark Vector Tile Specification (`res/raw/map_style_dark.json`)*:
-• The dark map styling SHALL define base geometry `#121212` or darker, water `#0A1118`, road hierarchy `#212121` to `#383838`, text labels `#9E9E9E`, and POI icons hidden.
-4. *High-Contrast Live Track Polyline Adaptability*:
-• In `MapLayers.kt`, `LiveTrackLayer` SHALL render the active session track in cyan (`#00E5FF`) in dark mode, and `Color.Blue` in light mode.
-5. *Preserved System Invariants*:
-• Standard light mode behavior (`MapType.TERRAIN`, null style options) SHALL strictly be preserved.
-• Singleton caching in `DarkMapStyle` (<10 KB RAM, <3ms parse) and graceful fallback to unstyled `MapType.NORMAL` on parse errors SHALL be preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-021` targeting `ATrainingTrackerMap.kt`, `DarkMapStyle.kt`, `PeriodSummaryCard.kt`, `PathPreviewMap.kt`, `WorkoutClusterComponents.kt`.
-2. *Historical Origin & Commit Trace*: Commit `5d8a0c23` (ATT-1266, 2026-09-12), commit `ceaf4070` (ATT-1479, 2026-09-28), and ATT-1553 (2026-09-28).
-3. *Root Reason for Existing Formulation*: ATT-1479 introduced `DarkMapStyle.resolveMapProperties` and double-layer background protection behind the map. Physical testing on Google Pixel 10 revealed that native `MapView` surfaces render unstyled light base tiles in front of the Compose background before asynchronous style dispatch completes.
-4. *Preservation of Core Invariants*: Refining `REQ-MAP-021` to mandate an active anti-flash surface mask placed on top of `GoogleMap` until `onMapLoaded` fires eliminates transient white flashes with mathematical certainty while preserving the light mode baseline (`MapType.TERRAIN`, null style options), singleton style caching (<10 KB RAM, <3ms parse), and custom route polyline colors.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the app running in Dark Mode (or AMOLED mode),
-• *When* viewing route previews in `PathPreviewMap`, cluster cards in `WorkoutClusterComponents`, or dialog mini-maps in `EditKnownLocationDialog`,
-• *Then* the map SHALL render with `MapType.NORMAL` and custom dark vector tile styling (`R.raw.map_style_dark`).
-• *Given* the app running in Dark Mode,
-• *When* any map composable mounts, loads tiles asynchronously, or pans into uncached boundaries,
-• *Then* the underlying container background SHALL render `#121212` (zero white flashes).
-• *Given* the app running in Dark Mode,
-• *When* opening or scrolling list views containing maps (`PeriodSummaryCard`, `PathPreviewMap`, `WorkoutClusterComponents`),
-• *Then* the map container SHALL display an opaque dark surface mask (`#121212`) covering the map until `onMapLoaded` fires, preventing any visible white frame or unstyled light tiles from appearing.
-• *Given* the app running in Light Mode,
-• *When* viewing any map composable,
-• *Then* the map SHALL render with `MapType.TERRAIN` and null style options, preserving topographic shading.
-
-**Invariants**: Light mode appearance, singleton caching in `DarkMapStyle`, custom route polyline colors, and 100% full-suite unit test pass rate MUST NOT be broken.
-
-### REQ-MAP-022: Google Maps CameraUpdateFactory Initialization Resilience and Lifecycle Guarding in Import Route Preview [`TST-MAP-024`]
-- **Tests**: `ImportBackupTabsScreen.kt`
-- **Implementation**: Prevent fatal crashes on cold start and rapid dialog launch in ImportBackupTabsScreen while guaranteeing camera re-alignment and zoom bounds fitting across sequential queue items.
-- **Rationale**: The system SHALL guard all camera animation and update calls against premature execution before the Google Maps native renderer and layout view are fully initialized, while guaranteeing that the camera actively re-aligns, centers, and fits bounds for every sequential cluster candidate presented in the import naming queue (ATT-1579, ATT-2022):
-1. *Map Lifecycle Synchronization (`ClusterNamingDialog` in `ImportBackupTabsScreen.kt`)*:
-• In `ClusterNamingDialog`, the system SHALL track map readiness via `var isMapLoaded by remember { mutableStateOf(false) }`, strictly retaining readiness across sequential queue items once the map is loaded.
-• The `GoogleMap` composable SHALL register `onMapLoaded = { isMapLoaded = true }`.
-2. *Guarded Camera Update Execution & Sequential Queue Re-Framing*:
-• The camera animation effect SHALL bind to explicit keys `LaunchedEffect(state, bounds, isMapLoaded)`.
-• The system SHALL only invoke `cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, 50))` when `isMapLoaded == true && bounds != null`.
-• The camera update execution SHALL be enclosed in a defensive `try-catch` block catching `Exception` (`NullPointerException`, `IllegalStateException`).
-• *Explicit Fallback*: If `CameraUpdateFactory.newLatLngBounds` throws an exception, the system SHALL catch the exception without crashing and fall back to static camera centering: `cameraPositionState.position = CameraPosition.fromLatLngZoom(bounds.center, 12f)`.
-3. *Comprehensive Envelope Calculation (Track & Markers)*:
-• In `ClusterNamingDialog`, `bounds` calculation SHALL encompass all decoded polyline coordinates AND include `state.start`, `state.end`, and `state.apex` (when non-null), ensuring route marker icons are never clipped outside the visible viewport.
-4. *Initial Baseline Framing*:
-• `rememberCameraPositionState` SHALL initialize with `position = CameraPosition.fromLatLngZoom(bounds?.center ?: LatLng(0.0, 0.0), 12f)`, guaranteeing non-crashing baseline framing prior to map load.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-022` targeting `ImportBackupTabsScreen.kt`, fulfilling Epic `ATT-111` / `ATT-235` (Target Release: `V4.9.38`).
-2. *Historical Origin & Commit Trace*: Commit `5c5d353dc808` (ATT-294), commit `e99cf4c34ebc` (ATT-304/305/306), and commit `2aab3ef6` (ATT-1579, Sprint 2026-40.4).
-3. *Root Reason for Existing Formulation*: ATT-1579 introduced `isMapLoaded` to prevent cold start NPEs before `CameraUpdateFactory` initialized. However, `isMapLoaded` was erroneously keyed to `remember(state)`. In Jetpack Compose, progressing through queued clusters recomposes `ClusterNamingDialog` without unmounting the map view. Because the native `onMapLoaded` callback only fires once on initial layout, resetting `isMapLoaded` to `false` caused it to stay `false` permanently, preventing camera bounds re-alignment for subsequent clusters.
-4. *Preservation of Core Invariants*: Retaining `isMapLoaded` across recompositions (`remember { mutableStateOf(false) }`), keying `LaunchedEffect(state, bounds, isMapLoaded)`, and including start/end/apex markers in the bounds envelope guarantees smooth camera re-framing for every queued item while strictly preserving the cold-start crash prevention from ATT-1579.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete navigating to the Import/Backup preview tab immediately upon cold start when `CameraUpdateFactory` is not yet initialized by Google Play Services,
-• *When* `ClusterNamingDialog` is composed,
-• *Then* the application SHALL NOT throw `NullPointerException`, and camera animation SHALL be deferred until `isMapLoaded` becomes `true`.
-• *Given* an active `ClusterNamingDialog` where the map completes loading,
-• *When* `isMapLoaded` transitions to `true` and `bounds` is non-null,
-• *Then* the camera SHALL smoothly animate to frame the track bounds with 50dp padding.
-• *Given* an import session with multiple cluster candidates in the queue ($N \ge 2$),
-• *When* the athlete assigns or dismisses cluster 1 and the dialog advances to cluster 2,
-• *Then* `isMapLoaded` SHALL remain `true`, and the camera SHALL immediately re-align, center, and animate to fit the new bounds of cluster 2 with 50dp padding.
-• *Given* a cluster candidate with polyline track points, start pin, end pin, and apex pin,
-• *When* `bounds` is calculated,
-• *Then* the bounds envelope SHALL encompass all decoded polyline points as well as `state.start`, `state.end`, and `state.apex`.
-• *Given* a transient timing anomaly where `CameraUpdateFactory.newLatLngBounds` throws an `IllegalStateException` or `NullPointerException`,
-• *When* the exception is caught,
-• *Then* the dialog SHALL NOT crash, and camera position SHALL fall back to `CameraPosition.fromLatLngZoom(bounds.center, 12f)`.
-
-**Invariants**: Track polyline geometry, marker positioning, cluster scoring engine, queue sequencing, and cold-start crash prevention MUST NOT be broken.
-
-### REQ-MAP-023: Prominent High-Contrast Rendering for Actively Navigated Routes Preserving Multi-Layer X-Ray Segment Synergy [`TST-MAP-025`]
-- **Tests**: `MapModels.kt`, `MapLayers.kt`, `RoutesRepository.kt`, `Color.kt`
-- **Implementation**: Provide prominent, high-contrast, directionally clear rendering for actively navigated routes while preserving multi-layer X-Ray Strava segment visibility.
-- **Rationale**: The system SHALL visually differentiate actively followed/navigated routes from passive background routes on the tracking and detail maps, rendering active routes with prominent thickness, vibrant high-contrast color, and directional chevrons while strictly preserving the multi-layer X-Ray polyline synergy with Strava Live Segments (ATT-1841):
-1. *Active Navigation State in MapRoute & RoutesRepository*:
-• `MapRoute` SHALL include property `isActiveNavigation: Boolean = false`.
-• `RoutesRepository` SHALL expose `val activeNavigatedRouteId: StateFlow<Long?>` and provide `fun setActiveNavigatedRoute(routeId: Long?)`, establishing a reactive single source of truth for active route navigation.
-2. *High-Contrast Visual Hierarchy & Prominence Tokens*:
-• *Color*: When `isActiveNavigation == true`, `MapRoute.color` SHALL resolve to `TTColor.RouteActiveNavigation` (Electric Emerald `Color(0xFF00E676)`). When `isSelected == true && !isActiveNavigation`, `color` SHALL resolve to `TTColor.RouteSelected` (`Color(0xFF228B22)` ForestGreen). When unselected, it SHALL resolve to `TTColor.RouteUnselected`.
-• *Width*: When `isActiveNavigation == true`, `MapRoute.width` SHALL resolve to `MapVisualization.ROUTE_ACTIVE_NAVIGATION_WIDTH` (16f). When `isSelected == true`, it SHALL resolve to `MapVisualization.ROUTE_WIDTH` (10f). When unselected, it SHALL resolve to `MapVisualization.ROUTE_UNSELECTED_WIDTH` (6f).
-3. *Preservation of Multi-Layer X-Ray Polyline Synergy (`XRayPolyline`)*:
-• The Z-index hierarchy SHALL strictly enforce:
-- Active Route Solid Base: `MapVisualization.ROUTE_ACTIVE_BASE_Z_INDEX` (25.0f).
-- Passive Route Solid Base: `MapVisualization.ROUTE_BASE_Z_INDEX` (20.0f).
-- Strava Segments: `MapVisualization.SEGMENT_Z_INDEX` (30.0f).
-- Passive Route Dashed Overlay: `MapVisualization.ROUTE_OVERLAY_Z_INDEX` (40.0f).
-- Active Route Dashed Overlay: `MapVisualization.ROUTE_ACTIVE_OVERLAY_Z_INDEX` (45.0f).
-• This invariant guarantees that Strava segments running along the active route render above the solid green base ($30\text{f} > 25\text{f}$) and remain visible through the dash gaps of the active overlay ($45\text{f}$ dashed), preventing polyline masking.
-4. *Directional Chevrons (Forward Travel Arrows)*:
-• In `MapLayers.kt`, when `path is MapRoute && path.isActiveNavigation && currentZoom > 13f`, the system SHALL render periodic forward-pointing directional chevrons along the polyline using cached `directionIcons`, rotating markers to match polyline segment bearing.
-5. *Passive Route Subordination*:
-• Passive routes marked visible on the map SHALL retain their 10f width and muted green styling, preventing visual clutter when displayed alongside the active route.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-023` targeting `MapModels.kt`, `MapLayers.kt`, `RoutesRepository.kt`, `Color.kt`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1841`, sprint `2026-40.14`, target release `V4.9.39`, Epic `ATT-66` (*[Epic] Improve Routes*).
-3. *Root Reason for Existing Formulation*: Baseline route rendering used uniform 10f green lines with no distinction between passive visible routes and the active navigation path, causing low contrast under outdoor sunlight and directional confusion on overlapping loops.
-4. *Preservation of Core Invariants*: Passive selected routes retain 10f width and ForestGreen styling; Strava Live Segments retain `SEGMENT_Z_INDEX = 30f` and orange color; the 3-tier X-Ray polyline sandwich (`baseZIndex < SEGMENT_Z_INDEX < overlayZIndex`) remains mathematically preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active route set in `RoutesRepository.setActiveNavigatedRoute(routeId)`,
-• *When* rendered on the tracking map,
-• *Then* the active route SHALL render with width 16f and vibrant Electric Emerald `#00E676` color.
-• *Given* an active route overlapping with a Strava segment,
-• *When* rendered on the map,
-• *Then* the orange segment SHALL render between the solid active base ($Z=25\text{f}$) and dashed active overlay ($Z=45\text{f}$), fully visible through the overlay dash gaps.
-• *Given* the map view zoomed to `zoom > 13f`,
-• *When* viewing the active route,
-• *Then* directional chevrons SHALL appear along the polyline indicating the route's travel direction.
-• *Given* passive routes selected on the map alongside the active route,
-• *When* rendered,
-• *Then* passive routes SHALL render with width 10f and ForestGreen `#228B22`, establishing a clear visual hierarchy.
-
-**Invariants**: Strava Live Segment detection and rendering (`SEGMENT_Z_INDEX = 30f`), existing route database schema, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-024: Quick Route Selector from Cockpit with GPS Proximity Sorting and Automated Route Detection [`TST-MAP-026`]
-- **Tests**: `RouteProximityRanker.kt`, `RouteAutoDetector.kt`, `RouteSelectorSheet.kt`, `SensorStatus.kt`, `SensorGridScreen.kt`, `TuningPreferencesDataStore.kt`, `AdvancedTuningDialog.kt`
-- **Implementation**: Provide fast, frictionless route selection from the Cockpit with smart tie-breaking for home routes and automated in-ride route detection.
-- **Rationale**: The system SHALL provide a 1-tap Quick Route Selector accessible directly from the Cockpit, sort and rank candidate routes using multi-stage tie-breaking for shared start locations, and automatically detect matching saved routes during active recording (ATT-1835):
-1. *Cockpit 1-Tap Entry Point*:
-• The Cockpit top action bar (`SensorStatus.kt` / `SensorGridScreen.kt`) and Map overlay SHALL display a route action button.
-• Inactive navigation: Displays route icon with label/affordance to select a route.
-• Active navigation: Displays the active route name with checkmark and provides quick stop/clear.
-• Tapping the button opens `RouteSelectorSheet`.
-2. *Multi-Stage Route Ranking & Tie-Breaking Engine (`RouteProximityRanker`)*:
-• *Tier 1 (Proximity Group)*: Routes whose start point is within $R \le 250\text{ m}$ of the athlete's current location form the top group.
-• *Tier 2 (Sport Match)*: Within the proximity group, routes matching the active workout sport profile (`route.bSportType == activeSport`) take precedence.
-• *Tier 3 (Movement Heading Alignment)*: When the athlete is moving or a valid heading is present, routes whose initial $500\text{ m}$ path departs in the direction of travel ($\Delta \text{bearing} \le 45^\circ$) rank highest.
-• *Tier 4 (Recency & Frequency)*: More recently created/synced/used routes (`syncedAt`) take precedence.
-• *Tier 5 (Fallback)*: Ascending route length or alphabetical sorting.
-• *Out-of-Radius Routes*: Routes starting $> 250\text{ m}$ away are ranked by ascending geodesic distance to start point.
-3. *Adaptive Route Selector Sheet UI (`RouteSelectorSheet.kt`)*:
-• *Dynamic Filter Chips*: When total available routes $\ge 5$, the sheet SHALL display compact distance chips (`< 40 km`, `40–80 km`, `> 80 km`) and sorting chips (*Nähe*, *Zuletzt gefahren*, *Länge*). When $< 5$ routes exist, filter chips SHALL be hidden.
-• *1-Tap Activation & Deselection*: Tapping a route immediately sets it as `activeNavigatedRouteId` via `RoutesRepository.setActiveNavigatedRoute`. When a route is currently active, a dedicated "Route beenden / abwählen" action at the top clears the active route.
-4. *Automated Route Detection Engine (`RouteAutoDetector`)*:
-• During active recording when `activeNavigatedRouteId == null` and `routeAutoDetectEnabled == true`, the system SHALL evaluate the recorded GPS trajectory against saved routes.
-• If cross-track distance is $\le 30\text{ m}$ for a continuous trajectory $\ge \text{threshold}$ (default $200\text{ m}$) and heading aligns ($\Delta \theta \le 35^\circ$), the system SHALL trigger a route detection event.
-• In *Prompt* mode (default), the Cockpit displays an actionable banner/dialog allowing the athlete to activate or dismiss the route. In *Seamless* mode, the route is auto-joined immediately.
-5. *Navigation Tuning Configuration*:
-• `TuningPreferencesDataStore` and `AdvancedTuningDialog` SHALL provide user controls for `routeAutoDetectEnabled` (boolean, default true), `routeAutoJoinMode` (`PROMPT` vs `SEAMLESS`), and `routeAutoDetectThresholdMeters` (integer, default 200m).
-6. *Localization Parity*:
-• All user-facing strings SHALL maintain 100% parity across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement only (`REQ-MAP-024`). No existing requirements modified.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1835`, sprint `2026-40.14`, target release `V4.9.39`, Epic `ATT-66` (*[Epic] Improve Routes*).
-3. *Root Reason for Existing Formulation*: Route selection was disconnected from the tracking Cockpit, requiring multi-step navigation through the drawer and routes list; multiple routes starting from home lacked directional tie-breaking; and in-ride route following lacked automated detection.
-4. *Preservation of Core Invariants*: Existing `RoutesRepository` methods, map layers, tracking lifecycle, and 100% full-suite test pass rate remain preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete at home with 8 routes starting within 250m and beginning to ride east,
-• *When* opening the Route Selector from the Cockpit,
-• *Then* routes departing eastward with matching sport profile and recent usage appear at the top.
-• *Given* a user with fewer than 5 saved routes,
-• *When* opening the Route Selector,
-• *Then* filter chips are hidden; when $\ge 5$ routes exist, filter chips are displayed.
-• *Given* an active workout recording without an active route,
-• *When* the athlete follows a saved route for 200m ($\Delta \text{dist} \le 30\text{m}$, $\Delta \text{bearing} \le 35^\circ$),
-• *Then* the Cockpit prompts the athlete with an auto-detect banner to activate the route.
-• *Given* an active route in navigation,
-• *When* the athlete taps "Route beenden" in the sheet,
-• *Then* `activeNavigatedRouteId` is cleared and active highlighting is removed.
-
-**Invariants**: Route database schema, GPS recording integrity, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-025: Automatic DEM Elevation Enrichment for Imported GPX Routes Lacking Altitude Data [`TST-MAP-027`]
-- **Tests**: `GpxRouteImporter.kt`, `ElevationService.kt`, `GpxImportViewModel.kt`
-- **Implementation**: Automatically enrich altitude-deficient GPX routes with DEM elevation data to restore elevation profiles, climb analytics, and gain calculations while providing resilient offline fallback.
-- **Rationale**: The system SHALL detect imported GPX route files lacking altitude data and automatically enrich their track points with authoritative elevation from the Open-Meteo Digital Elevation Model (DEM) API while guaranteeing robust batching, offline fallback resilience, and preservation of embedded GPX altitude (ATT-1502):
-1. *Deficiency Detection & Elevation Preservation*:
-• During GPX route parsing in `GpxRouteImporter`, the system SHALL evaluate track and route points (`trackPoints`).
-• If at least one point contains non-null, non-zero elevation (`trackPoints.any { it.elevation != null && it.elevation != 0.0 }`), the system SHALL retain the embedded elevations verbatim and MUST NOT execute outbound network enrichment queries.
-• If all points lack elevation or have flat 0.0m altitude (`trackPoints.none { it.elevation != null && it.elevation != 0.0 }`), the system SHALL trigger automatic DEM enrichment.
-2. *Batching & Query Length Protection*:
-• The system SHALL batch coordinates into chunks of at most 100 points (`MAX_BATCH_SIZE = 100`), preventing HTTP 414 (URI Too Long) errors on long routes ($N > 100$).
-• Elevation queries SHALL be dispatched sequentially or with bounded concurrency via `ElevationService.getBatchElevationsAsync(chunk)` on `Dispatchers.IO`.
-3. *Metrics Recalculation & Integrity*:
-• Upon successful enrichment, the system SHALL update each `PathPoint.altitude` with retrieved DEM elevations, retaining point sequence and coordinates.
-• The system SHALL recalculate the route's total `elevationGain` from the enriched profile and persist the updated gain in `RouteSummary`.
-4. *Resilient Offline Fallback & Circuit Breaker Respect*:
-• If network connectivity is unavailable, requests time out, HTTP 429 rate limit is encountered, or the circuit breaker is open, the system SHALL catch the failure gracefully and retain the track with default 0.0m altitude.
-• The route import process SHALL NOT fail or throw exceptions due to elevation lookup failures.
-5. *UI State & Localization Parity*:
-• The import workflow SHALL notify the user of progress during enrichment.
-• All new user-facing status messages SHALL maintain 100% translation parity across all 9 supported locales (EN, DE, ES, FR, IT, JA, NL, PL, PT).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement only (`REQ-MAP-025`). No existing requirements modified.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1502`, sprint `2026-40.14`, target release `V4.9.39`, Epic `ATT-66` (*[Epic] Improve Routes*).
-3. *Root Reason for Existing Formulation*: GPX routes created by third-party planners often omit `<ele>` altitude tags, resulting in flat lines in `ElevationProfile`, zero elevation gain, and broken climb analytics.
-4. *Preservation of Core Invariants*: GPX files with existing valid altitude tags remain untouched; Open-Meteo DEM rate limit backoff and circuit breaker in `ElevationService` are strictly respected; import never crashes or aborts on network error.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an imported GPX route containing valid non-zero `<ele>` elevation tags,
-• *When* parsed by `GpxRouteImporter`,
-• *Then* `ElevationService` SHALL NOT be called, and original elevations SHALL be preserved.
-• *Given* an imported GPX route where all points have null or 0.0m elevation,
-• *When* parsed with active network connection,
-• *Then* coordinates SHALL be chunked into batches ($\le 100$) and enriched via `ElevationService`, updating `PathPoint.altitude` and recalculating `RouteSummary.elevationGain` > 0m.
-• *Given* an altitude-deficient GPX route imported while offline or when the DEM API returns an error / 429 rate limit,
-• *When* enrichment fails,
-• *Then* `GpxRouteImporter` SHALL NOT throw an exception, and the route SHALL successfully import as a 2D track with 0.0m altitude.
-
-**Invariants**: Existing route database schema, GPX trackpoint ordering, `ElevationService` rate limiting and circuit breaker, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-026: Support Waypoints, POIs (Benches, Water, Summits) and TCX Course Points [`TST-MAP-028`]
-- **Tests**: `GpxRouteImporter.kt`, `TcxCourseParser.kt`, `RoutesDatabaseManager.kt`, `RouteWaypoint.kt`, `MapLayers.kt`, `ATrainingTrackerMap.kt`
-- **Implementation**: Support parsing, persisting, projecting, and visualizing waypoints and course points from imported GPX and TCX route files.
-- **Rationale**: The system SHALL support parsing, persisting, projecting, and visualizing waypoints and course points from imported GPX and TCX route files (ATT-58):
-1. *GPX Waypoint Parsing (`GpxRouteImporter.kt`)*:
-• During GPX parsing, the system SHALL extract `<wpt>` elements (`latitude`, `longitude`, `elevation`, `name`, `desc`, `sym`, `type`).
-• The system SHALL classify GPX symbols and types into standard `WaypointType` enums: Benches (`POI_BENCH`), Water Sources (`POI_WATER`), Summits/Passes (`POI_SUMMIT`), Food/Cafes (`POI_FOOD`), Viewpoints (`POI_VIEWPOINT`), Hazards (`POI_DANGER`), First Aid (`POI_FIRST_AID`), and Generic landmarks (`GENERIC`).
-2. *TCX Course & Course Point Parsing (`TcxCourseParser.kt`)*:
-• The system SHALL parse TCX course files (`.tcx`) containing `<Courses><Course>`, extracting trackpoints and `<CoursePoint>` elements.
-• The system SHALL map TCX `PointType` values (`Water`, `Food`, `Summit`, `Valley`, `Danger`, `First Aid`, `Left`, `Right`, `Straight`, `Generic`) to corresponding `WaypointType` enums.
-3. *Distance Along Route Calculation (`WaypointDistanceCalculator.kt`)*:
-• For each imported waypoint, the system SHALL calculate its orthogonal or nearest projection along the route's polyline segments and assign cumulative `distance_from_start` (in meters).
-4. *Database Schema Extension & Cascade Deletion (`RoutesDatabaseManager.kt`)*:
-• The system SHALL upgrade `RoutesDbHelper.DB_VERSION` from 9 to 10 by creating table `route_waypoints` (`id INTEGER PRIMARY KEY AUTOINCREMENT`, `route_id INTEGER NOT NULL`, `lat REAL NOT NULL`, `lng REAL NOT NULL`, `altitude REAL DEFAULT 0.0`, `name TEXT`, `description TEXT`, `type TEXT NOT NULL`, `distance_from_start REAL DEFAULT 0.0`, with foreign key `route_id REFERENCES routes(id) ON DELETE CASCADE`) and index `idx_route_waypoints_route_id`.
-• Deleting a route SHALL automatically purge all associated waypoints via SQLite cascade deletion.
-• `RouteWithPath` SHALL include property `val waypoints: List<RouteWaypoint> = emptyList()`, preserving full backwards compatibility.
-5. *Map Visualization & Interactive POIs (`MapLayers.kt`, `ATrainingTrackerMap.kt`)*:
-• The map SHALL render distinct vector marker icons for waypoints of the active or selected route above the route polyline ($Z \ge 50\text{f}$).
-• Tapping a waypoint marker SHALL display an interactive info card showing name, waypoint category, altitude, and distance from start.
-6. *9-Language Localization Parity*:
-• All waypoint types, category labels, and cue sheet strings SHALL maintain 100% parity across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement only (`REQ-MAP-026`). No existing requirements modified.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-58`, sprint `2026-40.14`, target release `V4.9.39`, Epic `ATT-66` (*[Epic] Improve Routes*).
-3. *Root Reason for Existing Formulation*: Routes imported from GPX and TCX discarded all `<wpt>` waypoints and course points, rendering routes as static lines without landmarks, water stops, or turn cues.
-4. *Preservation of Core Invariants*: Backwards compatibility of `RoutesDatabaseManager` for existing routes without waypoints; SQLite foreign key cascade deletion; 100% full-suite unit test pass rate.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a GPX file containing trackpoints and `<wpt>` tags for a water fountain and a rest bench,
-• *When* imported via `GpxRouteImporter`,
-• *Then* `route_waypoints` in `Routes.db` SHALL store both waypoints classified as `POI_WATER` and `POI_BENCH` with accurate projected `distance_from_start`.
-• *Given* a TCX course file containing `<CoursePoint>` elements for `Left` and `Summit`,
-• *When* imported,
-• *Then* the waypoints SHALL be persisted with types `TURN_LEFT` and `POI_SUMMIT`.
-• *Given* an existing route with stored waypoints,
-• *When* the route is deleted from `RoutesDatabaseManager`,
-• *Then* all associated waypoints in `route_waypoints` SHALL be automatically removed by `ON DELETE CASCADE`.
-• *Given* an active route rendered on the map,
-• *When* viewing at navigational zoom,
-• *Then* waypoint markers with distinct icons SHALL render along the route, and tapping a marker SHALL display its details.
-
-**Invariants**: Route polyline coordinates, DEM elevation enrichment (`REQ-MAP-025`), SQLite cascade deletion, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-027: Persistent Climbs Database & Live ClimbPro Cockpit Sheet (Route & Free-Riding Support) [`TST-MAP-029`]
-- **Tests**: `ClimbDetector.kt`, `ClimbsDatabaseManager.kt`, `LiveClimbsRepository.kt`, `LiveClimbSheet.kt`, `SensorGridScreen.kt`
-- **Implementation**: Support detecting, persisting, tracking, and visualizing climbs with dynamic grade profiles during route navigation and free riding.
-- **Rationale**: The system SHALL detect, persist, track, and visualize climbs with dynamic grade profiles during route navigation and free riding (ATT-1281):
-1. *Automated Climb Detection Engine (`ClimbDetector.kt`)*:
-• The system SHALL analyze route trackpoints (`PathPoint`) with elevation profiles to detect ascents matching configurable thresholds: length $\ge 500\text{ m}$, average gradient $\ge 3.0\%$, and vertical gain $\ge 20\text{ m}$.
-• The detector SHALL tolerate micro-dips within a climb ($\le 15\text{ m}$ descent or $\le 150\text{ m}$ flat) without splitting the ascent, provided net slope remains positive.
-• Climbs SHALL be classified into standard categories based on $\text{Score} = \text{length (m)} \times \text{gradient (\%)}$: `HC` ($\ge 80,000$), `CAT_1` ($\ge 64,000$), `CAT_2` ($\ge 32,000$), `CAT_3` ($\ge 16,000$), `CAT_4` ($\ge 8,000$), or `UNCATEGORIZED`.
-2. *Persistent Climbs Database & Spatial Deduplication (`ClimbsDatabaseManager.kt`)*:
-• The system SHALL maintain an independent SQLite database `Climbs.db` with table `climbs` (`id INTEGER PRIMARY KEY AUTOINCREMENT`, `name TEXT NOT NULL`, `route_id INTEGER`, `start_lat REAL NOT NULL`, `start_lng REAL NOT NULL`, `end_lat REAL NOT NULL`, `end_lng REAL NOT NULL`, `distance_m REAL NOT NULL`, `elevation_gain_m REAL NOT NULL`, `avg_grade REAL NOT NULL`, `max_grade REAL NOT NULL`, `climb_category TEXT NOT NULL`, `path_polyline TEXT NOT NULL`) and spatial indexes.
-• Spatial deduplication SHALL skip or update redundant entries when both start and summit lie within $50\text{ m}$ of an existing climb.
-3. *Live Climb Tracking Engine (`LiveClimbsRepository.kt`)*:
-• The system SHALL track live GPS coordinates and bearing, managing transitions: `FAR_FAR_AWAY`, `APPROACHING` ($\le 250\text{ m}$, bearing $\Delta \le 45^\circ$), `ON_CLIMB` (crossed start gate), and `FINISHED` (summit crossed).
-• When navigating an active route, climbs along the route SHALL be sequenced with index and total count. When free riding, all nearby stored climbs SHALL be monitored.
-4. *Live Climb Cockpit Sheet UI (`LiveClimbSheet.kt`, `SensorGridScreen.kt`)*:
-• The Cockpit BottomSheet SHALL display the climb name, category badge, real-time color-coded slope profile (`TTColor.Zone1` to `Zone5`), rider position pin, distance to summit, remaining elevation gain, and current gradient.
-• If a Strava Live Segment is active (`ON_SEGMENT`), it SHALL take visual precedence, reverting to the climb upon completion.
-5. *Tuning & Localization Parity*:
-• Configurable toggles `showLiveClimbs`, `climbMinLengthMeters`, `climbMinGradientPercent` in `TuningPreferencesDataStore`. All strings SHALL maintain 100% parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement only (`REQ-MAP-027`). No existing requirements modified.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1281`, sprint `2026-40.14`, target release `V4.9.39`, Epic `ATT-66` (*[Epic] Improve Routes*).
-3. *Root Reason for Existing Formulation*: Athletes tracking workouts lack automated climb awareness, summit countdowns, and real-time grade profiles during outdoor workouts.
-4. *Preservation of Core Invariants*: Existing route database schema v10, Strava Live Segments priority, and 100% full-suite unit test pass rate MUST NOT be broken.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an imported route with a 1.2km hill ascending 84m (7% average grade),
-• *When* parsed by `ClimbDetector`,
-• *Then* exactly 1 climb SHALL be detected with category `CAT_4`, length ~1200m, and gain ~84m.
-• *Given* two routes sharing the same climb within 50m of start and end coordinates,
-• *When* saved to `ClimbsDatabaseManager`,
-• *Then* the climb SHALL be deduplicated without creating duplicate rows.
-• *Given* an athlete approaching a stored climb within 250m with aligned heading,
-• *When* tracking in the Cockpit,
-• *Then* `LiveClimbSheet` SHALL slide up displaying the color-coded profile, countdown distance, and remaining vertical gain.
-
-**Invariants**: Strava Live Segment priority, single-threaded database access, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-028: Visual & Auditory Turn-by-Turn Navigation Prompts, Battery Saver Wake-Up & Off-Route Alerts [Provide visual countdown prompts, auditory alert chimes, automated AMOLED battery saver display wake-up, and off-route corridor deviation monitoring during active route navigation.]
-- **Tests**: $ with deterministic tie-breaking ($i_{\text{apex}} = i_{\text{start}} + \lfloor (K-1)/2 \rfloor$) and 5° hysteresis buffer, suppressing gentle road bends ($< 25^\circ$), clamping boundaries (10m from start/end, empty list for routes $< 20\text{m}$ or $< 3$ points), and consolidating $180^\circ$ hairpin switchbacks into a single `U_TURN` cue (ATT-3494).
-2. *Real-Time Navigation Engine (`TurnByTurnNavigationEngine.kt`)*:
-• When `RoutesRepository.activeNavigatedRouteId` is non-null, the engine SHALL project the athlete's current location onto the active route polyline, computing distance along the route ($D_{\text{current}}$) and cross-track orthogonal error ($D_{\text{cross}}$).
-• The engine SHALL identify the next upcoming turn cue ahead ($D_{\text{cue}} > D_{\text{current}}$) and calculate remaining countdown distance $D_{\text{remain}} = D_{\text{cue}} - D_{\text{current}}$.
-• State Lifecycle: `APPROACHING` when $D_{\text{remain}} \le \text{countdownThreshold}$ (default $150\text{ m}$); `TURN_NOW` when $D_{\text{remain}} \le 25\text{ m}$; `PASSED` when $D_{\text{current}} > D_{\text{cue}} + 20\text{ m}$, cleanly advancing to the next cue.
-3. *Visual Cockpit HUD Banner (`TurnPromptBanner.kt`)*:
-• Rendered as a prominent, glanceable overlay in `SensorGridScreen.kt` when a turn cue is approaching ($\le 150\text{ m}$) or when the athlete is off-route.
-• Displays turn direction arrow icon, countdown distance in meters (e.g., "150 m", "50 m", or "JETZT" / "NOW" when $\le 25\text{ m}$), and way/street name if available.
-• For off-route state, displays a high-visibility warning banner with "Off Route / Route verlassen" and distance back to the route corridor.
-4. *Automated AMOLED Battery Saver Display Wake-Up*:
-• Upon entering the `APPROACHING` threshold ($\le 150\text{m}$), the system SHALL invoke `BatterySaverController.onWakeupEvent()`, restoring 100% display brightness for the configured wake-up duration.
-• Upon entering `OFF_ROUTE`, the system SHALL also invoke `BatterySaverController.onWakeupEvent()`.
-5. *Auditory Chime Alerts (`NavigationAudioAlertManager.kt`)*:
-• When audio cues are enabled, the system SHALL emit distinct audio chimes via Android `ToneGenerator` (`AudioManager.STREAM_NOTIFICATION` or `STREAM_MUSIC`): approach prompt double tone alert ($\le 150\text{ m}$), immediate turn ascending confirmation chime ($\le 25\text{ m}$), off-route descending warning chime, and rejoining route confirmation tone.
-6. *Off-Route Corridor Monitoring & Recovery*:
-• If cross-track distance $D_{\text{cross}} > \text{corridorThreshold}$ (default $50\text{ m}$) for $\ge 3$ consecutive GPS fixes, the system transitions to `OFF_ROUTE`.
-• When returning to $D_{\text{cross}} \le 30\text{ m}$, the system transitions back to `ON_ROUTE`.
-7. *Tuning Preferences & 100% 9-Language Localization Parity*:
-• `TuningPreferencesDataStore` provides `turnPromptsEnabled: Boolean` (default true), `turnAudioAlertsEnabled: Boolean` (default true), `turnCueCountdownDistanceMeters: Int` (default 150), and `offRouteCorridorThresholdMeters: Int` (default 50).
-• All user-facing strings SHALL maintain 100% parity across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-028` (Section 1: *Turn Cue Source & Geometric Synthesis*), targeting `TurnCueDetector.kt`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1450`, sprint `2026-40.14`, commit `54c5c2d3` (target release `V4.9.39`, Epic `ATT-66` / `ATT-2564`), amended in `ATT-3494` (sprint `2026-42.3`, target release `V4.9.40`).
-3. *Root Reason for Existing Formulation*: Baseline single-chord 15-meter window was a minimal heuristic that missed sweeping curves (30–80m), emitted nuisance cues on winding roads, and anchored cues to early threshold vertices rather than the geometric apex.
-4. *Preservation of Core Invariants*: Stored course points continue to take absolute precedence; `TurnCue` DTO schema and monotonic distance ordering are strictly preserved; downstream navigation lifecycle and caller distance timing thresholds (150m for `APPROACHING`, 25m for `TURN_NOW`) remain unchanged; offline sovereignty and 100% full-suite test pass rate maintained.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active route with a turn cue ahead,
-• *When* the athlete enters the countdown threshold ($\le 150\text{m}$),
-• *Then* `TurnPromptBanner` SHALL appear showing the turn arrow and countdown distance, an approach chime SHALL sound, and `BatterySaverController.onWakeupEvent()` SHALL be invoked.
-• *Given* an approaching turn cue reaching $\le 25\text{m}$,
-• *Then* the banner SHALL display "JETZT" / "NOW" and emit an immediate turn confirmation chime.
-• *Given* an active navigation session where the athlete deviates $> 50\text{m}$ from the route for 3 fixes,
-• *Then* the system SHALL transition to `OFF_ROUTE`, display the off-route warning banner, sound a warning chime, and wake the display.
-
-**Invariants**: Offline calculation sovereignty, single-thread safety, and 100% full-suite test pass rate MUST NOT be broken.
-- **Implementation**: \frac{d\theta}{ds}
-- **Rationale**: The system SHALL provide visual countdown prompts, auditory alert chimes, automated AMOLED battery saver display wake-up, and off-route corridor deviation monitoring during active route navigation (ATT-1450, ATT-3494):
-1. *Turn Cue Source & Geometric Synthesis (`TurnCueDetector.kt`)*:
-• The system SHALL extract stored course points and waypoints with category `WaypointCategory.TURN_CUE` (`TURN_LEFT`, `TURN_RIGHT`, `TURN_STRAIGHT`) from `RoutesDatabaseManager.getWaypointsForRoute(routeId)` (`REQ-MAP-026`).
-• For routes lacking embedded turn points, `TurnCueDetector` SHALL synthesize directional turn cues (`SLIGHT_LEFT`, `LEFT`, `SHARP_LEFT`, `SLIGHT_RIGHT`, `RIGHT`, `SHARP_RIGHT`, `U_TURN`) by pre-smoothing polyline bearings using a continuous distance-weighted spatial circular vector mean over a 5-meter envelope ($\pm 2.5\text{m}$ along cumulative distance) without coordinate decimation ($(\bar{x}, \bar{y}) = (\sum \Delta s_k \cos \theta_k, \sum \Delta s_k \sin \theta_k)$, falling back to chord bearing when total length $\le 10^{-4}\text{m}$), evaluating curvature across multi-scale forward sliding windows ($W_{\text{short}} = 12\text{--}15\text{m}$, $W_{\text{long}} = 35\text{--}50\text{m}$) in single-pass linear $O(N)$ execution with zero heap object allocation during internal processing (pre-allocated primitive arrays, index loops), anchoring cues at the true curvature apex $\max
-
-### REQ-MAP-029: "Take Me Home" Return Navigation, Remaining Distance & Elevation-Aware ETA HUD [`TST-MAP-031`]
-- **Tests**: `HomeLocationResolver.kt`, `ReturnCorridorSnapper.kt`, `ElevationAwareEtaCalculator.kt`, `ReturnNavigationHud.kt`, `SensorGridScreen.kt`, `RouteSelectorSheet.kt`
-- **Implementation**: Provide one-tap "Take Me Home" return guidance, calculate remaining distance and elevation-aware ETA factoring in climbing ascents, and display the metrics in the Cockpit HUD.
-- **Rationale**: The system SHALL provide a one-tap "Take Me Home" return guidance mode, calculate remaining distance and elevation-aware ETA, and display the metrics in the Cockpit HUD (ATT-1953):
-1. *Home Base Resolution (`HomeLocationResolver.kt`)*:
-• The system SHALL resolve the athlete's primary Home destination by querying `KnownLocationsDatabaseManager`.
-• Priority 1: Any location whose name contains `"haus"`, `"home"`, or `"zuhause"` (case-insensitive substring match).
-• Priority 2: In the absence of an explicitly named location, the location with `ExtremaType.START` having the highest `hitCount` (most frequent departure/arrival location).
-• If resolved, returns `HomeDestination(id, name, latLng, altitude)`.
-2. *Return Corridor Snapping (`ReturnCorridorSnapper.kt`)*:
-• *Active Route Mode*: When `RoutesRepository.activeNavigatedRouteId` is non-null:
-- For outbound/forward travel, destination is the route's endpoint (or start if loop). Remaining path spans from current projection point to route end.
-- When "Return Home along route" is active, guidance follows the route polyline in reverse from current location back to route start ($D_{\text{remaining}} = D_{\text{current}}$, and climb $H_{\text{climb}}$ computed by summing positive elevations in reverse).
-• *Unrouted Saved Route Snapping*: When no route is actively navigated:
-- The system SHALL evaluate saved routes in `RoutesRepository.allRoutes` to identify candidate routes that terminate near Home ($\le 500\,\text{m}$) and where the athlete is within corridor proximity ($\le 100\,\text{m}$).
-• *Direct Geodesic Fallback*: If no matching route is available, the system projects a direct return vector to the Home destination.
-3. *Elevation-Aware Dynamic ETA Engine (`ElevationAwareEtaCalculator.kt`)*:
-• The system SHALL calculate remaining climb $H_{\text{climb}}$ by summing all positive vertical elevation gains along the remaining path segments: $H_{\text{climb}} = \sum_{k} \max(0.0, \text{altitude}_{k+1} - \text{altitude}_{k})$.
-• The system SHALL calculate predicted travel duration $T_{\text{remaining}}$ using the athletic climbing model: $T_{\text{remaining}} = \frac{D_{\text{remaining}}}{V_{\text{flat}}} + \frac{H_{\text{climb}}}{\text{VAM}_{\text{climb}}}$.
-• Where $V_{\text{flat}}$ is smoothed rolling speed when moving ($> 1.5\,\text{m/s}$), clamped to athletic limits; defaults to activity profile baseline ($20.0\,\text{km/h} \approx 5.56\,\text{m/s}$ for cycling; $10.0\,\text{km/h} \approx 2.78\,\text{m/s}$ for running; $5.0\,\text{km/h} \approx 1.39\,\text{m/s}$ for walking).
-• Where $\text{VAM}_{\text{climb}}$ is effective vertical ascent rate (default $500\,\text{m/h} \approx 0.1389\,\text{m/s}$ for cycling; $400\,\text{m/h} \approx 0.1111\,\text{m/s}$ for running/walking).
-• Clock ETA: $\text{ETA} = \text{System.currentTimeMillis()} + (T_{\text{remaining}} \times 1000)$.
-• Formatting: Exposes formatted clock arrival time (e.g. `"18:42"`) and remaining duration (e.g. `"~34 min"`).
-4. *Cockpit HUD Integration (`ReturnNavigationHud.kt` in `SensorGridScreen.kt`)*:
-• In `SensorGridScreen.kt`, when Return Navigation is active or an active route has remaining progress, render a high-visibility HUD banner displaying: destination name & icon ("🏠 Zu Hause" or route name), remaining distance in kilometers (e.g. `"12.4 km"`), remaining vertical gain in meters (e.g. `"+180 m"`), and elevation-adjusted dynamic ETA (e.g. `"18:42 (~34 min)"`).
-5. *1-Tap Entry Points*:
-• In `RouteActionChipRow` (`SensorGridScreen.kt`), display remaining distance and ETA directly in the chip row when navigation is active.
-• In `RouteSelectorSheet.kt`, provide a prominent "Take Me Home" ("Heimweg") card/button at the top to initiate return navigation immediately.
-6. *100% 9-Language Localization Parity*:
-• All user-facing strings SHALL maintain 100% parity across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement only (`REQ-MAP-029`). No existing requirements modified.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1953`, sprint `2026-40.16`, target release `V4.9.39`, Epic `ATT-66` (*[Epic] Improve Routes*).
-3. *Root Reason for Existing Formulation*: Athletes tracking workouts lacked real-time visibility into remaining distance, remaining climb, and dynamic elevation-aware arrival times, leaving them vulnerable to pacing miscalculations and exhaustion in hilly terrain.
-4. *Preservation of Core Invariants*: Existing route database schema v10, `RoutesRepository`, `TurnByTurnNavigationRepository`, `ClimbsDatabaseManager`, and 100% full-suite test pass rate MUST NOT be broken.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active tracking session with a loaded route or established home location,
-• *When* the user activates "Take Me Home" or rides along the return corridor,
-• *Then* `ReturnNavigationHud` SHALL display the destination name, remaining distance, remaining elevation gain, and predicted ETA.
-• *Given* an active "Take Me Home" navigation session,
-• *When* the remaining route segment contains significant uphill climbing ($H_{\text{climb}} > 0$),
-• *Then* the predicted ETA SHALL explicitly incorporate the climbing ascent time penalty ($H_{\text{climb}} / \text{VAM}$) rather than naive flat-line speed division.
-• *Given* an athlete navigating home,
-• *When* snapping to the return route,
-• *Then* guidance SHALL strictly follow the recorded route path or established return corridor rather than raw unverified motor routing.
-• *Given* an athlete navigating an active out-and-back route,
-• *When* initiating return home along the route,
-• *Then* remaining distance and remaining elevation gain SHALL be calculated in reverse from current location back to route start.
-
-**Invariants**: SQLite schemas for `Routes.db` and `StartLocation2Altitude.db` must not be altered, calculations must be 100% offline, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-030: [SUPERSEDED / REMOVED by ATT-2463 / REQ-MAP-035] Corridor-Based Route Grouping & Differentiating Thumbnail Zoom [`TST-MAP-032`]
-- **Tests**: `GeoUtils.kt`, `RouteTabbedScreen.kt`, `RouteItem.kt`, `RouteList.kt`
-- **Implementation**: Excision of corridor-based route grouping and differentiating thumbnail zoom; migration of geodesic calculation utilities to GeoUtils; restoration of flat route list and full-extent previews.
-- **Rationale**: **SUPERSEDED & REMOVED**: Corridor-based route grouping and differentiating thumbnail zoom capabilities were removed in ATT-2463 per human decision from the Sprint 2026-40.16 Joint Review. Route lists revert to standard flat list presentation, and route card thumbnails revert to standard full-extent route bounding box previews. Geodesic distance and initial bearing calculations required by Fork Navigation (`REQ-MAP-031`) were cleanly extracted into `GeoUtils.kt` (`REQ-MAP-035`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-030` (*Corridor-Based Route Grouping & Differentiating Thumbnail Zoom*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1954`, sprint `2026-40.16`, target release `V4.9.39`, Epic `ATT-66` (*[Epic] Improve Routes*).
-3. *Root Reason for Existing Formulation*: Routes list displayed all routes in flat unorganized order, and full-extent thumbnails compressed unique middle loops into tiny indistinct squiggles.
-4. *Preservation of Core Invariants*: Physical on-device review revealed that departure gateway chips added visual clutter and cropped middle-loop thumbnails lacked sufficient geographical orientation. Reverting to full-extent previews and a clean flat list restores optimal user scanning while preserving all surrounding route management and navigation invariants (`REQ-MAP-024`, `REQ-MAP-028`, `REQ-MAP-029`, `REQ-MAP-031`, `REQ-MAP-033`, `REQ-MAP-034`).
-
-### REQ-MAP-035: Standalone Geodesic Calculation Utilities & Flat Route List Presentation [`TST-MAP-037`]
-- **Tests**: `GeoUtils.kt`, `RouteTabbedScreen.kt`, `RouteItem.kt`, `RouteList.kt`, `ForkRouteMatcher.kt`, `RouteDivergenceDetector.kt`
-- **Implementation**: Provide standalone geodesic calculation utilities, maintain clean flat route list presentation without gateway direction chips, and render full-extent route bounding box thumbnails.
-- **Rationale**: The system SHALL provide pure standalone geodesic calculation utilities (`GeoUtils.kt`) for great-circle distance and initial azimuth bearing, maintain clean flat route list presentation in `RouteTabbedScreen` without gateway direction chips, and render full-extent route bounding box thumbnails in `RouteItem` (ATT-2463):
-1. *Standalone Geodesic Utilities (`GeoUtils.kt`)*:
-• The system SHALL provide `GeoUtils.haversineDistanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double` calculating geodesic great-circle distance using Earth radius $R = 6371000\text{ m}$.
-• The system SHALL provide `GeoUtils.calculateInitialBearing(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double` calculating forward azimuth bearing in degrees $[0.0, 360.0)$ clockwise from True North.
-• `ForkRouteMatcher.kt` and `RouteDivergenceDetector.kt` SHALL consume `GeoUtils` with 100% mathematical equivalence.
-2. *Flat Route List Presentation (`RouteTabbedScreen.kt`)*:
-• `RouteTabbedScreen.kt` SHALL present routes in each sport tab as a clean flat list without departure gateway direction filter chips (`GatewayFilterChipsRow`).
-3. *Full-Extent Route Thumbnails (`RouteItem.kt`)*:
-• `RouteItem.kt` SHALL supply `targetBounds = null` to `PathPreviewMap`, guaranteeing map preview thumbnails render the global route bounding box encompassing the entire polyline.
-4. *100% Clean Excision & Backward Compatibility*:
-• Obsolete classes `RouteCorridorClassifier.kt`, `RouteBoundingBoxCalculator.kt`, and `GatewayFilterChipsRow.kt` SHALL be completely eliminated.
-• Persisted DataStore settings from prior releases SHALL be ignored gracefully without deserialization or runtime errors.
-• Obsolete gateway direction and corridor preference strings SHALL be removed across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Target & Historical Trace*: Supersedes and removes `REQ-MAP-030` (*Corridor-Based Route Grouping & Differentiating Thumbnail Zoom*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-2463`, Sprint `2026-41.1`, following physical device findings on Pixel 10 in Sprint `2026-40.16` Joint Review.
-3. *Root Reason for Existing Formulation*: ATT-1954 attempted to group routes by initial departure vector and crop common corridors in map thumbnails. The resulting UX was deemed cluttered and disorienting.
-4. *Preservation of Core Invariants*: In-ride fork decision alerts (`REQ-MAP-031`), turn-by-turn guidance (`REQ-MAP-028`), return navigation (`REQ-MAP-029`), and 100% full-suite test pass rate MUST NOT be broken.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete viewing `RouteTabbedScreen`,
-• *When* observing the route list,
-• *Then* no compass gateway filter chips SHALL appear, and routes SHALL be displayed in a clean flat list.
-• *Given* route cards in `RouteList`,
-• *When* previewing route map thumbnails,
-• *Then* each thumbnail SHALL render the full global route bounding box.
-• *Given* `ForkRouteMatcher` and `RouteDivergenceDetector`,
-• *When* evaluating fork points and approach bearings,
-• *Then* `GeoUtils.haversineDistanceMeters` and `GeoUtils.calculateInitialBearing` SHALL produce deterministic, mathematically equivalent results.
-• *Given* all 9 supported locales,
-• *When* translation parity test runs,
-• *Then* zero dangling gateway string resources SHALL exist.
-
-**Invariants**: Pure geodesic mathematical functions with zero Android framework dependencies, offline local operation, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-031: In-Ride Fork-in-the-Road Route Selection & Decision Alerts [`TST-MAP-033`]
-- **Tests**: `ForkRouteMatcher.kt`, `RouteDivergenceDetector.kt`, `ForkNavigationRepository.kt`, `TurnByTurnNavigationRepository.kt`, `RoutesRepository.kt`, `ForkDecisionCard.kt`, `SensorGridScreen.kt`, `TuningPreferencesDataStore.kt`
-- **Implementation**: Detect upcoming route divergence points along shared departure corridors during active tracking, present directional decision cards in Cockpit HUD, and provide 1-tap and autonomous route binding with configurable auto-follow and departure auto-unselection.
-- **Rationale**: The system SHALL detect upcoming route divergence points along shared departure corridors during active tracking, present directional decision cards in the Cockpit HUD, provide 1-tap and autonomous route binding with configurable auto-follow, and automatically unselect an auto-bound route when the athlete departs from the route corridor (ATT-1955, ATT-3320, ATT-3326):
-1. *Dynamic Outbound Corridor Matching (`ForkRouteMatcher.kt`)*:
-• The system SHALL continuously evaluate the athlete's current workout trajectory against stored routes in `RoutesRepository.allRoutes` to track active candidates within spatial corridor tolerance ($\le 50\text{ m}$).
-• Candidate routes must share the athlete's current outbound path for $\ge 300\text{ m}$.
-2. *Divergence Vertex Detection & Alert Window (`RouteDivergenceDetector.kt`)*:
-• The system SHALL analyze candidate polylines ahead to locate the upcoming divergence vertex where paths separate by $> 40\text{ m}$.
-• The system SHALL calculate remaining distance along the corridor to the fork: $D_{\text{fork}}$.
-• When $0 < D_{\text{fork}} \le 300\text{ m}$ and at least 2 distinct route branches diverge, the system SHALL activate the fork decision alert state.
-3. *Cockpit Decision HUD Card (`ForkDecisionCard.kt` in `SensorGridScreen.kt`)*:
-• When the fork decision alert is active and no single route is locked, the Cockpit SHALL render a prominent decision card presenting each branching choice.
-• Each branch card SHALL display: relative directional arrow (Left, Straight, Right derived from branch bearing relative to corridor approach), route name, remaining/total distance, and remaining elevation gain.
-• The athlete can manually tap any branch option to immediately bind that route to `RoutesRepository.activeNavigatedRouteId` and dismiss the prompt.
-• The athlete can dismiss the card via a close/dismiss action.
-4. *Autonomous Route Binding, Provenance & Auto-Unselection on Departure (`ForkNavigationRepository.kt`, `RoutesRepository.kt`, `TurnByTurnNavigationRepository.kt`)*:
-• In `Advanced Settings -> Navigation`, the system SHALL provide a configurable toggle `autoFollowUniqueRouteEnabled` (`TuningPreferencesDefaults.DEFAULT_AUTO_FOLLOW_UNIQUE_ROUTE_ENABLED = true`, `TuningConfig`, `TuningPreferencesDataStore`) controlling fork autonomous route binding (ATT-3320).
-• If the athlete proceeds past the divergence point and travels $\ge 50\text{ m}$ along one of the branches (cross-track error $< 25\text{ m}$ on chosen branch while cross-track error on alternative branches $> 50\text{ m}$):
-- When `autoFollowUniqueRouteEnabled == true` (default): the system SHALL automatically bind the chosen route to `RoutesRepository.setActiveNavigatedRoute(chosenRoute.summary.id, isAutoSelected = true)`, dismiss the decision card, and initiate active turn prompts (`REQ-MAP-028`) and climb guidance (`REQ-MAP-027`).
-- When `autoFollowUniqueRouteEnabled == false`: the system SHALL suppress autonomous route locking, dismiss the fork decision card, and preserve all currently selected candidate routes active on the map without binding `activeNavigatedRouteId`.
-• `RoutesRepository` SHALL track route provenance via `setActiveNavigatedRoute(routeId: Long?, isAutoSelected: Boolean = false)` and expose `val isRouteAutoSelected: StateFlow<Boolean>`. Manual route selections (`selectRoute`, `selectRouteManually`) evaluate `isAutoSelected = false`, and clearing the route (`routeId == null`) resets `isRouteAutoSelected` to `false`.
-• In `TurnByTurnNavigationRepository.kt`, when `newState.isOffRoute` triggers:
-- If `routesRepository.isRouteAutoSelected.value == true`: the system SHALL automatically clear the active route (`routesRepository.setActiveNavigatedRoute(null)`), dismiss off-route banners, and re-enable candidate monitoring in `ForkNavigationRepository` among remaining selected routes.
-- If `routesRepository.isRouteAutoSelected.value == false`: the system SHALL retain the active route, continuing standard off-route prompts and return guidance.
-• If the athlete deviates $> 50\text{ m}$ from all candidate branches during a fork decision prompt, the fork decision card SHALL be dismissed without binding any route.
-5. *100% 9-Language Localization Parity*:
-• All decision card labels, directional cues, dismiss actions, and tuning preference strings SHALL maintain 100% parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new in `ATT-1955`; amended in `ATT-3320` (Clause 4, configurable auto-switch toggle in Advanced Navigation Settings); amended in `ATT-3326` (Clause 4, provenance tracking and auto-unselection of auto-bound routes upon leaving corridor).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1955`, sprint `2026-40.16` (commit `34c752d2` / `419e6ebe`); amended in Sprint `2026-42.1` (`ATT-3320`, `ATT-3326`).
-3. *Root Reason for Existing Formulation*: When autonomous route binding was introduced in ATT-1955, routes were considered locked indefinitely once bound, treating auto-bound and manually selected routes identically. In field testing, an athlete who diverged onto a branch at a fork but subsequently took a detour was subjected to persistent "Off Route" audio alerts and red HUD cards for a route they never manually chose. Auto-unselecting auto-bound routes when departing from the corridor restores hands-free, clutter-free cockpit navigation.
-4. *Preservation of Core Invariants*: Default enabled state (`true`) preserves hands-free auto-binding; manual selection on `ForkDecisionCard` and Route Sheet remains strictly preserved and immune to auto-unselection; pure geodesic math, offline operation, and 100% full-suite test pass rate MUST NOT be broken.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active workout tracking along a corridor shared by 2 or more stored routes,
-• *When* the athlete approaches within $300\text{ m}$ of the divergence point ($D_{\text{fork}} \le 300\text{ m}$),
-• *Then* the Cockpit SHALL display an ambient decision card presenting each branch's relative direction, route name, total distance, and elevation gain.
-• *Given* an active fork decision prompt displayed in the Cockpit and `autoFollowUniqueRouteEnabled == true`,
-• *When* the rider turns onto one of the diverging branches and travels $\ge 50\text{ m}$ along it,
-• *Then* the system SHALL automatically bind the chosen route via `routesRepository.setActiveNavigatedRoute(chosenRoute.summary.id, isAutoSelected = true)`, dismiss the decision card, and initiate active guidance.
-• *Given* an active route bound automatically (`isRouteAutoSelected == true`),
-• *When* the athlete leaves the route corridor and `isOffRoute` triggers,
-• *Then* the system SHALL automatically unselect the route (`routesRepository.setActiveNavigatedRoute(null)`), dismiss off-route alerts, and re-enable candidate monitoring.
-• *Given* an active route chosen manually by the athlete (`isRouteAutoSelected == false`),
-• *When* the athlete deviates off route and `isOffRoute` triggers,
-• *Then* the route SHALL remain active and off-route alerts SHALL continue.
-• *Given* an active fork decision card in the Cockpit,
-• *When* the athlete taps one of the branch options,
-• *Then* the selected route SHALL immediately be bound as manual (`isAutoSelected = false`).
-• *Given* an active fork prompt,
-• *When* the athlete taps dismiss or deviates from all candidate branches ($> 50\text{ m}$ from all routes),
-• *Then* the prompt SHALL be dismissed without binding a route.
-
-**Invariants**: Pure geodesic calculations without android framework dependencies for unit testability, 100% offline local database operation, and 100% full-suite test pass rate MUST NOT be broken.
-
-### REQ-MAP-032: Domain-Agnostic Scrubber Marker Synchronization & Telemetry Graph Auto-Centering [Guarantee synchronized directional map scrubber marker visibility and camera auto-centering across both TIME and DISTANCE domain charts.]
-- **Tests**: point.latLng.longitude != 0.0)` and the coordinate lies outside the 20% safe margin of the current viewport, the camera SHALL smoothly animate to center on `point.latLng`.
-4. *Detailed Layout Integration (`MapDetailLayout.kt`)*:
-• `MapDetailLayout` SHALL pass its resolved `activeScrubPoint` directly to `ATrainingTrackerMap`.
-• `TelemetryMetricGraph` SHALL support `onPointSelected: (PathPoint?) -> Unit = {}`, emitting the resolved nearest `PathPoint` during horizontal scrubbing and tap gestures.
-• `MapDetailLayout` SHALL update `activeScrubPoint` reactively from both `ElevationProfile` and `TelemetryMetricGraph`.
-5. *100% Backward Compatibility*:
-• Callers providing only `selectedDistance: Double?` (such as RouteOnMapScreen or SegmentOnMapScreen) SHALL continue to function with zero behavioral degradation.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement only (`REQ-MAP-032`) extending `REQ-MAP-006` and `REQ-UI-206` under Epic `ATT-111` (*Aftermath: Compact Post-Workout Visual Analytics & Graphs*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-2340`, sprint `2026-41.1`, target release `V4.9.39`.
-3. *Root Reason for Existing Formulation*: `ScrubMarkerLayer` and `ScrubberController` historically performed distance-only threshold lookup (`it.distance >= targetDist`), which failed when scrubbing time-domain charts or unpopulated distance streams.
-4. *Preservation of Core Invariants*: Existing distance-based callers and (0,0) trackless safety remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a workout with GPS track and speed telemetry displayed in `MapDetailLayout`,
-• *When* the athlete touches or scrubs across the Speed/Pace graph operating in the TIME domain,
-• *Then* the directional scrubber marker appears on the map at the exact GPS coordinate corresponding to the scrubbed point.
-• *Given* `ElevationProfile` operating in the DISTANCE domain,
-• *When* the athlete touches or scrubs across the elevation curve,
-• *Then* the map marker tracks along the route with identical precision and camera auto-centering.
-• *Given* a trackless workout where coordinates are `(0.0, 0.0)`,
-• *When* the athlete scrubs across HR or Power graphs,
-• *Then* the system updates the telemetry badge without rendering spurious markers at `(0.0, 0.0)` in the ocean.
-- **Rationale**: The system SHALL guarantee that touching or dragging across any workout chart (ElevationProfile or TelemetryMetricGraph for Speed, Pace, Heart Rate, Power) displays a synchronized directional scrubber marker at the exact GPS coordinate along the route and auto-centers the map view, irrespective of whether the chart operates in the TIME or DISTANCE domain (ATT-2340):
-1. *Direct PathPoint Propagation (`ATrainingTrackerMap.kt`)*:
-• `ATrainingTrackerMap` SHALL accept optional parameter `activeScrubPoint: PathPoint? = null`.
-• When provided, `ATrainingTrackerMap` SHALL forward `activeScrubPoint` down to both `ScrubMarkerLayer` and `ScrubberController`.
-• The legacy `selectedDistance: Double? = null` parameter SHALL be preserved with 100% backward compatibility.
-2. *Robust Scrubber Marker Placement (`ScrubMarkerLayer.kt`)*:
-• `ScrubMarkerLayer` SHALL accept optional parameter `activeScrubPoint: PathPoint? = null`.
-• The target marker point SHALL resolve via: `val point = activeScrubPoint ?: selectedDistance?.let { targetDist -> TelemetryMetricUtils.findNearestPoint(activePath, targetDist, isTimeDomain = false) ?: activePath.find { it.distance >= targetDist } }`.
-• Marker rendering SHALL be guarded: if `point == null` or `point.latLng` is `(0.0, 0.0)` (e.g. trackless workouts without GPS fixes), no marker SHALL be rendered on the map.
-• The directional orientation (`isWestbound`) SHALL be evaluated using the resolved point's position within `activePath`.
-3. *Domain-Aware Camera Centering (`ScrubberController.kt`)*:
-• `ScrubberController` SHALL accept optional parameter `activeScrubPoint: PathPoint? = null`.
-• When `point != null && (point.latLng.latitude != 0.0
-
-### REQ-MAP-033: High-Contrast Maki POI Waypoint Badges, Shelter Classification & Substring Disambiguation [Provide high-contrast circular badge markers with category-specific vibrant tinting, crisp white halo rings, outer contrast borders, and centered Maki glyphs across interactive maps and route thumbnails, introduce POI_SHELTER, and disambiguate Kreuzung false positives.]
-- **Tests**: (text.contains("kreuz") && !text.contains("kreuzung"))`.
-• Shelter keywords ("unterstand", "schutzhütte", "schutzhuette", "shelter", "refuge", "biwak", "bivouac") SHALL be classified as `POI_SHELTER`.
-• In `fromTcx`, `"shelter"` SHALL map to `POI_SHELTER`.
-3. *High-Contrast Circular Badge Marker Rendering (`MapUtils.kt`)*:
-• The system SHALL provide `createWaypointBadgeMarker(context: Context, type: WaypointType, sizeDp: Int = 32): BitmapDescriptor?`.
-• Geometry SHALL comprise: (a) Outer subtle dark contrast hairline / shadow ring (radius $R$, stroke 1 dp, `#33000000`); (b) Inner crisp white halo ring (radius $R - 0.5\text{ dp}$, stroke 2 dp, `#FFFFFFFF`); (c) Category-specific vibrant filled disc (radius $R - 2.5\text{ dp}$): Summit `#E65100`, Water `#0288D1`, Bench `#2E7D32`, Shelter `#00695C`, Food `#EF6C00`, Viewpoint `#6A1B9A`, Hazard `#D32F2F`, First Aid `#C62828`, Turn Cues `#1565C0`, Generic `#546E7A`; (d) Centered white vector glyph (~16–18 dp) drawn with `PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)`.
-4. *Interactive Map Layer Integration (`MapLayers.kt`)*:
-• `RouteWaypointsLayer` SHALL resolve icon descriptors via `createWaypointBadgeMarker(ctx, waypoint.type, 32)` above polylines ($Z \ge 50\text{f}$) and retain clickable InfoWindows displaying waypoint name, description, and altitude.
-5. *Route Thumbnail & Preview Map Integration (`PathPreviewMap.kt`)*:
-• In `PathPreviewMap.kt`, when `path is MapRoute && path.waypoints.isNotEmpty()`, the composable SHALL render `RouteWaypointsLayer(waypoints = path.waypoints, context = context)`.
-6. *100% 9-Language Localization Parity*:
-• String resource `waypoint_type_shelter` SHALL be defined across all 9 supported application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Target & Historical Trace*: Refines Clause 1 & Clause 5 of `REQ-MAP-026` (*Support Waypoints, POIs (Benches, Water, Summits) and TCX Course Points*).
-2. *Historical Origin & Commit Trace*: Sprint `2026-40.14`, Ticket `ATT-58`, commit `7dfd4649`.
-3. *Root Reason for Existing Formulation*: ATT-58 rendered bare vector drawables without background discs or contrast borders. Substring matching did not account for compound words such as "Kreuzung", and shelters lacked a dedicated category.
-4. *Preservation of Core Invariants*: SQLite schema v10 cascade deletion, TCX course point handling, turn cues, and 100% full-suite test pass rate remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a GPX waypoint with name "Kreuzung Waldweg",
-• *When* evaluated by `WaypointType.fromGpx`,
-• *Then* it SHALL NOT be classified as `POI_SUMMIT` and SHALL fall back to `GENERIC`.
-• *Given* a GPX waypoint with name "Gipfelkreuz auf dem Jusi",
-• *When* evaluated by `WaypointType.fromGpx`,
-• *Then* it SHALL be classified as `POI_SUMMIT`.
-• *Given* a GPX waypoint with name or description containing "Unterstand" or "Schutzhütte",
-• *When* evaluated by `WaypointType.fromGpx`,
-• *Then* it SHALL be classified as `POI_SHELTER`.
-• *Given* a route with waypoints rendered in `PathPreviewMap`,
-• *When* displayed in route cards or previews,
-• *Then* waypoint badges SHALL render along the route polyline.
-• *Given* `createWaypointBadgeMarker`,
-• *When* generating badges across all `WaypointType`s,
-• *Then* every marker SHALL render with outer dark stroke, white halo, category fill, and white centered icon.
-
-**Invariants**: Database schema v10 in `Routes.db`, Google Maps Lite Mode in list items, and 100% test pass rate MUST NOT be broken.
-- **Rationale**: The system SHALL provide high-contrast circular badge markers with category-specific vibrant tinting, crisp white halo rings, outer contrast borders, and centered Mapbox Maki glyphs across both interactive map views and route card thumbnails, introduce `WaypointType.POI_SHELTER`, disambiguate substring classification false positives, and ensure 100% 9-language localization parity (ATT-2461):
-1. *`WaypointType.POI_SHELTER` & Maki Vector Asset (`RouteWaypoint.kt`, `ic_poi_shelter.xml`)*:
-• `RouteWaypoint.kt` SHALL define `POI_SHELTER(WaypointCategory.LANDMARK, R.drawable.ic_poi_shelter, R.string.waypoint_type_shelter)`.
-• The system SHALL provide `ic_poi_shelter.xml` as a clean Android Vector Drawable (24x24dp viewport, white fill) modeled after Mapbox Maki CC0 shelter icon.
-• `TurnCue.fromWaypointType(type)` SHALL return `null` for `POI_SHELTER`.
-• SQLite persistence in `RoutesDatabaseManager.kt` via `type.name` string serialization SHALL retain full forward and backward compatibility without database migration.
-2. *GPX / TCX Heuristic Parsing & Disambiguation (`RouteWaypoint.kt`)*:
-• Substring "Kreuzung" (trail intersection / junction) SHALL NOT be classified as mountain summit (`POI_SUMMIT`). Mountain summit cross detection SHALL require: `val hasKreuz = text.contains("gipfelkreuz")
-
-### REQ-MAP-034: Designated Home-Base Selection for Return Navigation & Substring Disambiguation [`TST-MAP-036`]
-- **Tests**: `KnownLocationsDatabaseManager.java`, `KnownLocationsRepository.kt`, `KnownLocationsViewModel.kt`, `HomeLocationResolver.kt`, `KnownLocationsScreen.kt`, `EditKnownLocationDialog.kt`, `strings.xml` (all 9 locales)
-- **Implementation**: Provide explicit designation of a favorite location as home-base for return navigation, guarantee single-home transactional exclusivity, eliminate substring false positives, and display home visual badges in Known Locations UI.
-- **Rationale**: The system SHALL provide explicit designation of a favorite location (Lieblingsort / Known Location) as the athlete's home-base for return navigation ("Take Me Home"), guarantee single-home transactional exclusivity in `StartLocation2Altitude.db`, eliminate naive substring matching false positives, display prominent visual indicators in the locations list, and maintain 100% 9-language localization parity (ATT-2472):
-1. *Database Schema Upgrade v6 (`KnownLocationsDatabaseManager.java`, `KnownLocationsDbHelper`)*:
-• `KnownLocationsDbHelper.DB_VERSION` SHALL be upgraded to `6`.
-• Table `StartLocation2Altitude` SHALL include column `is_home integer default 0`.
-• Migration for `oldVersion < 6` SHALL execute: `ALTER TABLE StartLocation2Altitude ADD COLUMN is_home integer default 0;`.
-• `KnownLocationsDatabaseManager` SHALL provide `setHomeLocation(long id)` which atomically clears `is_home = 0` on all rows and sets `is_home = 1` for the specified `id` within an exclusive SQLite transaction block. If `id <= 0`, all locations are cleared.
-• `KnownLocationsDatabaseManager` SHALL provide `clearHomeLocation()`.
-• `KnownLocationsDatabaseManager` SHALL provide `getHomeLocation(): MyLocation?` querying `is_home = 1`.
-• `MyLocation` and `cursorToMyLocation` SHALL parse and retain `isHome: Boolean`.
-2. *Repository & Domain Integration (`KnownLocationsRepository.kt`, `KnownLocationItem`)*:
-• `KnownLocationItem` SHALL expose `val isHome: Boolean = false`.
-• `KnownLocationsRepository` SHALL provide `setHomeLocation(id: Long)` and `clearHomeLocation()`, dispatching to `KnownLocationsDB-Thread` and updating `locationsFlow`.
-3. *ViewModel & Presentation Layer Integration (`KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`, `EditKnownLocationDialog.kt`)*:
-• `KnownLocationsViewModel` SHALL expose `setHomeLocation(id: Long)` and `clearHomeLocation()`.
-• In `KnownLocationCard`, when `item.isHome == true`, the UI SHALL render a Home icon (`Icons.Default.Home`) next to the title and a dedicated Home Base Badge (`known_locations_home_badge`) in the badges row.
-• The long-press context menu of `KnownLocationCard` SHALL provide an item to set/clear home-base ("Als Heim-Basis festlegen" / "Heim-Basis aufheben").
-• `EditKnownLocationDialog` SHALL provide a toggle switch to set/remove the location as Home Base.
-4. *Home Location Resolution Engine (`HomeLocationResolver.kt`)*:
-• `resolveHomeLocation(knownLocationsManager: KnownLocationsDatabaseManager): HomeDestination?` SHALL evaluate destinations in strict priority:
-- Priority 1: The location with `isHome == true`.
-- Priority 2 (Graceful fallback): The location with the highest `hitCount` (where `hitCount > 0`).
-- Priority 3: The first available location if any exists.
-- Substring keywords ("haus", "home", "zuhause") matching indiscriminately SHALL be eliminated, preventing "Rathaus" or "Gasthaus" false positives.
-5. *100% 9-Language Localization Parity*:
-• String resources `known_locations_home_base`, `known_locations_home_badge`, `known_locations_set_home`, `known_locations_remove_home` SHALL be defined across all 9 supported application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Target & Historical Trace*: Refines and amends Clause 1 of `REQ-MAP-029` (*"Take Me Home" Return Navigation, Remaining Distance & Elevation-Aware ETA HUD*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1953`, Sprint `2026-40.16`, commit `0994f794`.
-3. *Root Reason for Existing Formulation*: In ATT-1953, the home resolver was created to support instant "Take Me Home" functionality without requiring a configuration UI upfront. Heuristic substring matching on "haus"/"home" was used as a rapid expedient.
-4. *Preservation of Core Invariants*: Full backward compatibility for existing `StartLocation2Altitude.db` files via standard `onUpgrade` (v5 -> v6); graceful fallback to highest `hitCount`; return navigation HUD, reverse route travel, and 100% test pass rate remain completely intact.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* multiple saved locations in `KnownLocationsDatabaseManager`,
-• *When* the user designates location A as Home Base,
-• *Then* location A has `is_home = 1` and all other locations have `is_home = 0`.
-• *Given* a designated home location A and a location B named "Rathausplatz" with higher hit count,
-• *When* `HomeLocationResolver.resolveHomeLocation` is invoked,
-• *Then* location A SHALL be returned as the home destination.
-• *Given* no location has been explicitly designated as Home Base,
-• *When* `HomeLocationResolver.resolveHomeLocation` is invoked,
-• *Then* it SHALL return the location with the highest `hitCount` (where `hitCount > 0`), without matching "Rathaus" or "Gasthaus" erroneously.
-• *Given* the Known Locations list,
-• *When* displaying the designated home location,
-• *Then* a Home icon beside the name and a dedicated Home Base Badge SHALL be visible.
-• *Given* `EditKnownLocationDialog` for a location,
-• *When* opened,
-• *Then* a toggle switch to designate or remove Home Base status SHALL be present and functional.
-
-**Invariants**: Single-home exclusivity, thread confinement on `KnownLocationsDB-Thread`, non-breaking database migration, and 100% test pass rate MUST NOT be broken.
-
-### REQ-MAP-036: Known Locations: Heim-Basis Redundant Badge Excision & Start-Count Home Resolution Alignment [`TST-MAP-038`]
-- **Tests**: `HomeLocationResolver.kt`, `KnownLocationsRepository.kt`, `KnownLocationsScreen.kt`
-- **Implementation**: Excise redundant Heim-Basis badge chip from KnownLocationCard, unify home location resolution across domain repositories and navigation engines, and default to location with most starts when no home-base set.
-- **Rationale**: The system SHALL excise the redundant "Heim-Basis" badge chip from `KnownLocationCard.kt`, unify home location resolution across domain repositories and navigation engines, and automatically display the Home icon on the effective home-base when no explicit designation exists (ATT-2629):
-1. *Unified Home Location Resolution Engine (`HomeLocationResolver.kt`)*:
-• `HomeLocationResolver` SHALL expose `fun resolveHomeLocationId(locations: List<MyLocation>): Long?`.
-• It SHALL evaluate candidate locations according to a strict 3-tier priority hierarchy:
-- Tier 1 (Explicit User Designation): If any location has `isHome == true`, return its `id`.
-- Tier 2 (Workout Start Frequency Fallback): If no explicit designation exists, return the `id` of the location with the maximum `hitCount` among locations where `hitCount > 0`. If multiple locations share the identical maximum `hitCount > 0`, the first one encountered SHALL be returned.
-- Tier 3 (First Location Fallback): If no location has `hitCount > 0`, return the `id` of the first location in the list.
-- If the list is empty, return `null`.
-• `HomeLocationResolver.resolveHomeLocation(knownLocationsManager: KnownLocationsDatabaseManager): HomeDestination?` SHALL delegate its candidate selection to `resolveHomeLocationId(rawLocations)`.
-2. *Repository & Domain Model State Alignment (`KnownLocationsRepository.kt`, `KnownLocationItem`)*:
-• In `KnownLocationsRepository.loadLocations()`, the system SHALL query `rawLocations = databaseManager.allLocations`.
-• It SHALL evaluate `effectiveHomeId = HomeLocationResolver.resolveHomeLocationId(rawLocations)`.
-• When mapping `rawLocations` to `KnownLocationItem`, `KnownLocationItem.isHome` SHALL evaluate to `(loc.id == effectiveHomeId)`.
-• This ensures `locationsFlow` emits items where exactly one location has `isHome == true` whenever saved locations exist, perfectly matching the return navigation destination.
-3. *Redundant Badge Excision in Presentation Layer (`KnownLocationsScreen.kt`)*:
-• In `KnownLocationsScreen.kt` (`KnownLocationCard`), the redundant `Surface` badge chip displaying `R.string.known_locations_home_badge` with test tag `location_home_badge_${item.id}` inside the metadata `FlowRow` SHALL be completely excised.
-• The primary title row Home icon (`Icons.Default.Home`) with test tag `location_home_icon_${item.id}`, tinted `MaterialTheme.colorScheme.primary`, and accessibility description `@string/known_locations_home_base` SHALL remain the single, elegant, and prominent indicator of home-base identity.
-4. *Explicit User Designation & Transactional Exclusivity Preservation*:
-• Setting a home location via `KnownLocationsViewModel.setHomeLocation(id)` or `EditKnownLocationDialog` SHALL atomically mark that location as `is_home = 1` in SQLite while clearing all other rows to `is_home = 0`.
-• Clearing the home location via `clearHomeLocation()` SHALL reset all rows in SQLite to `is_home = 0`. Upon the subsequent repository refresh, the location with the highest start count (`hitCount > 0`, or first) SHALL automatically resume acting as the effective home-base, updating the UI reactively.
-5. *100% 9-Language Localization & String Resource Integrity*:
-• String resource `known_locations_home_base` SHALL be preserved for the Home icon's accessibility description across all 9 supported application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-• String resource `known_locations_home_badge` MAY be retained to prevent breaking legacy references or translations, but MUST NOT be rendered in `KnownLocationCard`.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines Clause 3 of `REQ-MAP-034` (*Designated Home-Base Selection for Return Navigation & Substring Disambiguation*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-2472`, Sprint `2026-41.1`, commit `0994f794`.
-3. *Root Reason for Existing Formulation*: In ATT-2472, both the title icon and a dedicated metadata badge chip were introduced to ensure maximum visual discoverability when home-base designation was first launched. At the time, `KnownLocationsRepository` mapped `isHome = loc.isHome` directly from the raw database query, omitting the fallback logic in `HomeLocationResolver` and leaving the UI without an active indicator when no explicit home was designated.
-4. *Preservation of Core Invariants*: Single-home transactional exclusivity in SQLite (`StartLocation2Altitude.db`), explicit user designation strictly overriding start-count heuristics, context menu and edit dialog actions (`setHomeLocation`, `clearHomeLocation`), return navigation routing integrity, thread safety on `KnownLocationsDB-Thread`, and 100% full-suite clean-room unit test pass rate MUST NOT be broken.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a location item with `isHome == true`,
-• *When* `KnownLocationCard` renders,
-• *Then* the Home icon beside the title SHALL be displayed, and NO "Heim-Basis" badge chip SHALL be rendered in the metadata `FlowRow`.
-• *Given* saved locations where Location A has `isHome = true` (hitCount = 2) and Location B has `isHome = false` (hitCount = 50),
-• *When* `KnownLocationsRepository.loadLocations()` or `HomeLocationResolver.resolveHomeLocationId()` evaluates,
-• *Then* Location A SHALL be resolved as the home location (`effectiveHomeId == Location A.id`).
-• *Given* saved locations where all locations have `isHome = false`, Location A has `hitCount = 10`, and Location B has `hitCount = 25`,
-• *When* `KnownLocationsRepository.loadLocations()` executes,
-• *Then* Location B SHALL have `item.isHome == true` and Location A SHALL have `item.isHome == false`.
-• *Given* saved locations where all locations have `isHome = false` and all `hitCount == 0`,
-• *When* `KnownLocationsRepository.loadLocations()` executes,
-• *Then* the first location in the list SHALL have `item.isHome == true`.
-• *Given* an empty list of saved locations,
-• *When* `HomeLocationResolver.resolveHomeLocationId(emptyList())` is called,
-• *Then* it SHALL safely return `null` without throwing an exception.
-• *Given* Location B resolved as default home due to highest start count,
-• *When* the athlete explicitly designates Location A as home,
-• *Then* Location A becomes `isHome == true`.
-• *When* the athlete subsequently clears explicit home designation,
-• *Then* Location B automatically resumes `isHome == true`.
-
-**Invariants**: SQLite schema version 6 and column `is_home integer default 0` in `StartLocation2Altitude.db`, return navigation math, and 100% full-suite unit test pass rate MUST NOT be broken.
-
-### REQ-MAP-038: In-Ride Fork Route Detection Performance Optimization: Spatial Bounding-Box Rejection, Sport-Type Pre-Filtering, and Location Evaluation Throttling [`TST-MAP-040`]
-- **Tests**: `ForkRouteMatcher.kt`, `ForkNavigationRepository.kt`
-- **Implementation**: In-ride fork route detection performance optimization via bounding-box rejection, sport filtering, and GPS throttling.
-- **Rationale**: The system SHALL optimize in-ride fork-in-the-road route detection performance in `ForkRouteMatcher.kt` and `ForkNavigationRepository.kt` by eliminating brute-force polyline projections for geographically distant routes, filtering by workout sport profile, and throttling location candidate evaluation during quiescent tracking (ATT-2873, amending `REQ-MAP-031`):
-1. *Spatial Bounding-Box Pre-Filtering ($O(1)$ Spatial Rejection)*:
-• In `ForkRouteMatcher.findCandidateRoutes()`, the engine SHALL evaluate an initial spatial bounding-box check before executing `projectOntoPolyline()`.
-• `BOUNDING_BOX_CORRIDOR_MARGIN_METERS = 100.0`.
-• The route's latitude/longitude bounding box SHALL be determined from `route.summary.minLat/maxLat/minLng/maxLng` (or computed from `route.path` if null).
-• If `currentPos` lies outside `[minLat - deltaLat, maxLat + deltaLat]` or `[minLng - deltaLng, maxLng + deltaLng]`, the route SHALL be immediately discarded in $O(1)$, bypassing all polyline segment iterations and trigonometric calculations.
-2. *Sport-Type Pre-Filtering*:
-• `ForkRouteMatcher.findCandidateRoutes()` SHALL accept an optional `activeSportType: BSportType? = null` parameter.
-• If `activeSportType` is specified, candidate routes SHALL be pre-filtered using `RouteProximityRanker.matchesSport(route.summary.bSportType, activeSportType)`. Incompatible sport routes (e.g. running routes during a cycling workout) SHALL be discarded before geometric projection.
-3. *Location Evaluation Throttling during Quiescent Tracking*:
-• In `ForkNavigationRepository`, when no fork decision alert is active (`_forkDecisionState.value == null`), candidate route searches SHALL be throttled:
-- Minimum time interval: `QUIESCENT_THROTTLE_INTERVAL_MS = 3000L` (3 seconds).
-- Minimum displacement threshold: `QUIESCENT_THROTTLE_DISTANCE_METERS = 20.0` (20 meters).
-- If both elapsed time $< 3000\text{ms}$ and distance delta $< 20\text{m}$, candidate route search SHALL be skipped.
-• *Active Alert Responsiveness Preservation*: When a fork decision alert is active (`_forkDecisionState.value != null`), candidate evaluation SHALL execute on every location update (1 Hz) to ensure real-time remaining distance countdown and immediate autonomous route binding.
-4. *Preservation of System Invariants*:
-• Divergence alert accuracy ($D_{\text{fork}} \le 300\text{ m}$), auto-binding distance ($\ge 50\text{ m}$ past fork), corridor tolerance ($50.0\text{ m}$), and 100% test pass rate across the full test suite MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines and amends `REQ-MAP-031` (*In-Ride Fork-in-the-Road Route Selection & Decision Alerts*, Clauses 1 & 4).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1955` (Sprint 2026-40.16).
-3. *Root Reason for Existing Formulation*: Originally authored as an MVP focusing on core geometric calculations without spatial partitioning or rate limiting.
-4. *Preservation of Core Invariants*: Bounding-box margin ($\ge 100\text{m}$) strictly envelopes the corridor tolerance ($50.0\text{m}$), mathematically guaranteeing zero false negatives. Auto-binding latency and 100% unit test pass rate remain preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete tracking a workout at `currentPos`,
-• *When* evaluating routes whose bounding box is $> 100\text{m}$ away,
-• *Then* `ForkRouteMatcher.findCandidateRoutes()` SHALL reject those routes in $O(1)$ without computing segment projections.
-• *Given* an active cycling workout (`activeSportType = BSportType.BIKE`),
-• *When* candidate routes are evaluated,
-• *Then* running routes (`BSportType.RUN`) SHALL be discarded immediately.
-• *Given* tracking without an active fork prompt,
-• *When* location updates arrive within $< 3000\text{ms}$ and $< 20\text{m}$ displacement,
-• *Then* `ForkNavigationRepository` SHALL skip candidate route search.
-• *Given* an active fork decision alert ($D_{\text{fork}} \le 300\text{m}$),
-• *When* location updates arrive,
-• *Then* `ForkNavigationRepository` SHALL evaluate on every fix (1 Hz) without throttling.
-
-**Invariants**: Auto-binding latency, alert accuracy, corridor tolerance, and 100% unit test pass rate MUST NOT be broken.
-
-### REQ-MAP-039: Strict "Take Me Home" Return Navigation Activation Decoupling, Tab Navigation Hints Gating, and Non-Displacing Cockpit Overlay Integration [TST-MAP-041]
-- **Tests**: ReturnNavigationRepository.kt, SensorGridScreen.kt
-- **Implementation**: Strict Take Me Home activation decoupling, tab navigation hints gating, and non-displacing cockpit overlay placement.
-- **Rationale**: The system SHALL strictly decouple "Take Me Home" return navigation from ordinary route navigation in `ReturnNavigationRepository.kt`, conditionally gate `ReturnNavigationHud` behind `state.showNavigationHints` in `SensorGridScreen.kt`, host the HUD as a top-level non-displacing overlay anchored at `Alignment.TopCenter`, and enforce clean lifecycle state reset invariants (ATT-2938, amending `REQ-MAP-029` and `REQ-UI-282`):
-1. *Strict "Take Me Home" Activation Mode (`ReturnNavigationRepository.kt`)*:
-• `ReturnNavigationRepository.recalculateNavigationMetrics` SHALL evaluate `isActive = isTakeMeHomeMode`.
-• Following or selecting a regular navigation route (`currentActiveRoute != null`) without explicitly activating "Take Me Home" SHALL NOT activate return navigation metrics (`isActive = false`, `hasRemainingMetrics = false`).
-• When `isTakeMeHomeMode == false`, `recalculateNavigationMetrics` SHALL immediately emit `ReturnNavigationState(isActive = false)` and bypass corridor snapping.
-2. *Non-Hijacking Destination Resolution (`ReturnCorridorSnapper.kt` / `ReturnNavigationRepository.kt`)*:
-• `cachedHomeDestination` SHALL only be supplied to corridor snapping when `isTakeMeHomeMode == true`.
-• When following a regular route without "Take Me Home", the route summary title SHALL NOT be overridden with the Home destination name ("Zu Hause").
-3. *Lifecycle State Reset Invariants*:
-• When return navigation is stopped (`stopTakeMeHome()`), when the active route is deselected/cleared (`activeNavigatedRouteId == null`), or when a workout session terminates, `isTakeMeHomeMode` and `isReverseReturn` SHALL reset to `false`, and `_navigationState` SHALL transition to `ReturnNavigationState(isActive = false)`.
-4. *Per-Tab Navigation Hints Gating & Non-Displacing Top-Level Overlay (`SensorGridScreen.kt`)*:
-• `ReturnNavigationHud` SHALL be moved out of the in-flow base cockpit `Column`.
-• `ReturnNavigationHud` SHALL be hosted within a top-level non-displacing overlay anchored at `Alignment.TopCenter`, strictly gated by `if (state.showNavigationHints)`.
-• On tracking tabs where `state.showNavigationHints == false`, `ReturnNavigationHud` SHALL be completely excluded from the Compose composition tree, ensuring 0% touch interception and complete suppression of return banners.
-• The appearance, animation, or dismissal of `ReturnNavigationHud` SHALL NOT alter the vertical position or scroll coordinates of the underlying sensor grid tiles.
-5. *Preservation of System Invariants*:
-• Mid-ride "Take Me Home" entry in `RouteSelectorSheet.kt` (`REQ-UI-282`), reverse route return, elevation-aware dynamic ETA calculations, and 100% test pass rate across the full test suite MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-029` Clause 4 (*Cockpit HUD Integration*) and interfaces with `REQ-UI-282` Clause 2 (*Harmonized ReturnNavigationHud*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1953`, Sprint `2026-40.16` (commit `c8ac2c5e` / `0994f794`) and Ticket `ATT-2462`, Sprint `2026-41.1` (commit `6d0a5d24`).
-3. *Root Reason for Existing Formulation*: In ATT-1953, Clause 4 originally stated: "when Return Navigation is active or an active route has remaining progress, render a high-visibility HUD banner". The intent was to show remaining distance/climb for any loaded route. However, because round-trip routes end near home, this caused `snapActiveRoute` to label the destination as "Zu Hause" and display the Home icon, misleading athletes into thinking "Take Me Home" was unexpectedly active. Furthermore, in-flow layout placement in `SensorGridScreen` pushed cockpit tiles down, creating unwanted visual displacement.
-4. *Preservation of Core Invariants*: Explicit "Take Me Home" activation (`startTakeMeHome()`), reverse route return (`setReverseReturn()`), elevation-aware dynamic ETA calculations, and 100% test pass rate across the full test suite MUST be strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete navigating a regular route that terminates near home,
-• *When* viewing the tracking screen without having activated "Take Me Home",
-• *Then* `ReturnNavigationRepository.navigationState.value.isActive` SHALL be `false`,
-• *And* `ReturnNavigationHud` SHALL NOT be displayed.
-• *Given* an active workout tracking session with or without a route,
-• *When* the athlete activates "Take Me Home" (`isTakeMeHomeMode = true`),
-• *Then* `ReturnNavigationHud` SHALL display destination name, remaining distance, climb, and dynamic ETA.
-• *Given* active "Take Me Home" navigation,
-• *When* viewing a tracking tab with `showNavigationHints = false`,
-• *Then* `ReturnNavigationHud` SHALL be completely excluded from the composition tree.
-• *When* viewing a tracking tab with `showNavigationHints = true`,
-• *Then* `ReturnNavigationHud` SHALL be visible.
-• *Given* `SensorGridScreen`,
-• *When* `ReturnNavigationHud` appears, expands, or dismisses,
-• *Then* underlying sensor tiles SHALL remain 100% stationary without any layout shift.
-• *Given* an active "Take Me Home" navigation session,
-• *When* the athlete stops return navigation or deselects the active route,
-• *Then* `isTakeMeHomeMode` SHALL reset to `false`,
-• *And* `_navigationState` SHALL immediately transition to inactive default (`ReturnNavigationState(isActive = false)`).
-
-**Invariants**: Explicit "Take Me Home" activation, reverse route return, elevation-aware ETA calculations, and 100% test pass rate MUST NOT be broken.
-
-### REQ-MAP-040: High-Glanceability Route Polyline Scaling and Solid Line Rendering for Actively Navigated Route [`TST-MAP-042`]
-- **Tests**: `MapModels.kt`, `MapVisualization.kt`, `MapFragmentWithTrackViewModel.kt`, `RouteDetailSheet.kt`
-- **Implementation**: High-glanceability route polyline scaling (26f) and solid ribbon rendering for actively navigated route, preserving 10f dashed baseline for active background routes and propagating through MapFragmentWithTrackViewModel.
-- **Rationale**: The map visualization system SHALL render the actively navigated route (the single selected route followed by the athlete) with an increased polyline stroke width of `26f` and a clean, solid ribbon rendering (`pattern = null`), ensuring effortless glanceability under bright outdoor sunlight and at bicycle handlebar distance. Furthermore, all other active/background visible routes SHALL NOT be altered and SHALL retain their baseline width of `10f` and standard dashed pattern (`Dash(15f)`, `Gap(15f)`), while unselected routes maintain a width of `6f` (ATT-2940, amending `REQ-MAP-023` and `REQ-UI-306`):
-1. *Actively Navigated Route Scaling (`MapModels.kt`)*:
-• When `isActiveNavigation == true`, `MapVisualization.ROUTE_ACTIVE_NAVIGATION_WIDTH` and `MapStyle.routeActiveNavigationWidth` SHALL be `26f`.
-• In `MapRoute`, `pattern` SHALL evaluate to `null` when `isActiveNavigation == true`, causing `XRayPolyline` in `MapLayers.kt` to omit secondary dashed overlay lines and render a clean, solid high-contrast ribbon.
-2. *Active Non-Navigated Route Baseline Preservation (`MapModels.kt`)*:
-• When `isActiveNavigation == false && isSelected == true`, `MapVisualization.ROUTE_WIDTH` and `MapStyle.routeWidth` SHALL remain `10f`.
-• In `MapRoute`, `pattern` SHALL return `listOf(Dash(ROUTE_DASH_LENGTH), Gap(ROUTE_GAP_LENGTH))` when `isActiveNavigation == false`.
-3. *Unselected Background Route Width Preservation*:
-• When `isSelected == false && isActiveNavigation == false`, `MapVisualization.ROUTE_UNSELECTED_WIDTH` SHALL remain `6f`.
-• `pattern` SHALL return `listOf(Dash(ROUTE_DASH_LENGTH), Gap(ROUTE_GAP_LENGTH))`.
-4. *Directional Chevrons & Layering Invariants*:
-• Forward travel chevrons (`ActiveRouteDecorations`) SHALL remain active on top of the solid polyline.
-• Stacking order `ROUTE_BASE_Z_INDEX (20f) < ROUTE_ACTIVE_BASE_Z_INDEX (24f) < CLIMB_Z_INDEX (28f) < SEGMENT_Z_INDEX (30f) < USER_LOCATION_Z_INDEX (100f)` SHALL be strictly preserved.
-5. *ViewModel Data Flow & Inspection Screen Propagation*:
-• `MapFragmentWithTrackViewModel` SHALL observe `routesRepository.activeNavigatedRouteId` and pass `isActiveNavigation = (it.summary.id == activeNavigatedRouteId)` when mapping `allRoutes` into `uiState.routes`.
-• `RouteDetailSheet` and `RoutesScreen` SHALL pass `route = selectedRoute.toMapRoute(isActiveNavigation = true)` to `RouteOnMapScreen` to ensure prominent inspection of the focused route.
-6. *Preservation of System Invariants*:
-• Clean-room unit test suite pass rate MUST remain 100%.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-023` (*Prominent High-Contrast Rendering for Actively Navigated Routes*, ATT-1841) and `REQ-UI-306` (*Royal Blue Route Palette Transition*, ATT-2761).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1841` (commit `f8194a2b`) established `isActiveNavigation`, `ROUTE_ACTIVE_NAVIGATION_WIDTH = 16f`, and the dual-layer dashed overlay. Ticket `ATT-2761` (commit `e4871ad2`) shifted colors to Royal Blue while preserving the 16f width and dashed pattern. Ticket `ATT-2940` in Sprint 2026-41.6 initially over-applied 18f and null pattern to all active routes, which was rejected in review.
-3. *Root Reason for Existing Formulation*: The user specifically requested highlighting only the route the user wants to follow ("the selected one"), keeping active non-navigated routes untouched at their original 10f dashed baseline.
-4. *Preservation of Core Invariants*: Z-index stacking order remains preserved, directional chevrons remain rendered along active routes, and Strava Live Segment orange dashed styling and Climb Category colors remain completely intact.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active route navigation session with `isActiveNavigation = true`,
-• *When* the route polyline visual properties are queried from `MapRoute`,
-• *Then* the polyline width SHALL be exactly `26f` (`MapVisualization.ROUTE_ACTIVE_NAVIGATION_WIDTH`),
-• *And* the polyline pattern SHALL be `null` to eliminate dashed overlay clutter and render a clean, solid ribbon.
-• *Given* a route selected on the map (`isSelected = true`, `isActiveNavigation = false`),
-• *When* the route polyline visual properties are queried from `MapRoute`,
-• *Then* the polyline width SHALL be exactly `10f` (`MapVisualization.ROUTE_WIDTH`),
-• *And* the polyline pattern SHALL be non-null containing `Dash(15f)` and `Gap(15f)`.
-• *Given* an unselected route (`isSelected = false`, `isActiveNavigation = false`),
-• *When* the unselected route polyline visual properties are queried from `MapRoute`,
-• *Then* the polyline width SHALL remain `6f` (`MapVisualization.ROUTE_UNSELECTED_WIDTH`),
-• *And* the polyline pattern SHALL be non-null containing `Dash(15f)` and `Gap(15f)`.
-• *Given* `MapFragmentWithTrackViewModel.uiState`,
-• *When* an active navigated route ID is set in `routesRepository`,
-• *Then* the matching route in `uiState.routes` SHALL have `isActiveNavigation == true`.
-• *Given* `RouteDetailSheet` or `RoutesScreen`,
-• *When* rendering `RouteOnMapScreen`,
-• *Then* the route SHALL be composed with `isActiveNavigation == true`.
-
-**Invariants**: Z-index stacking order, directional chevrons, and 100% test pass rate MUST NOT be broken.
-
-### REQ-MAP-041: Restricting In-Ride Fork Route Candidate Matching to Active Selected Routes & Quiescent Short-Circuit [`TST-MAP-043`]
-- **Tests**: `ForkNavigationRepository.kt`, `ForkRouteMatcher.kt`
-- **Implementation**: Restrict in-ride fork route candidate matching to active selected routes with O(1) quiescent short-circuit.
-- **Rationale**: The system SHALL restrict in-ride fork-in-the-road route candidate matching in `ForkNavigationRepository.kt` and `ForkRouteMatcher.kt` to only evaluate routes that have been explicitly selected/activated by the athlete (`route.summary.isSelected == true`), and immediately short-circuit candidate matching in $O(1)$ when fewer than 2 active selected routes exist (ATT-2942, amending `REQ-MAP-031` and `REQ-MAP-038`):
-1. *Active Selected Route Candidate Filtering (`ForkNavigationRepository.kt`)*:
-• In `ForkNavigationRepository.onLocationChanged()`, candidate route matching SHALL only evaluate routes where `route.summary.isSelected == true`.
-• Unselected routes in the local database (`route.summary.isSelected == false`) SHALL be completely ignored, preventing spurious fork decision alerts from unrelated historical routes sharing the departure corridor.
-2. *O(1) Quiescent Short-Circuit for Insufficient Candidates*:
-• If fewer than 2 active/selected routes exist in `routesRepository.allRoutes` (`selectedRoutes.size < 2`), `ForkNavigationRepository` SHALL immediately short-circuit in $O(1)$ without evaluating candidate search throttling, spatial bounding-box checks, or polyline projections.
-• If a fork decision prompt is currently active (`_forkDecisionState.value != null`) when selected routes drop below 2 (e.g. route unselected mid-ride), the alert state SHALL immediately be cleared (`_forkDecisionState.value = null`).
-3. *Parameterized Selection Enforcement in `ForkRouteMatcher.kt`*:
-• `ForkRouteMatcher.findCandidateRoutes()` SHALL support parameter `requireSelected: Boolean = false`.
-• When `requireSelected == true`, routes with `!route.summary.isSelected` SHALL be discarded in $O(1)$ before segment projections.
-4. *Preservation of System Invariants*:
-• Quiescent tracking throttling (`QUIESCENT_THROTTLE_INTERVAL_MS = 3000L`, `QUIESCENT_THROTTLE_DISTANCE_METERS = 20.0`), unthrottled 1 Hz active alert responsiveness (`REQ-MAP-038`), autonomous route snapping ($\\ge 50\\text{ m}$ past divergence), 1-tap manual route binding, and 100% test pass rate across the full test suite MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-031` (*In-Ride Fork-in-the-Road Route Selection & Decision Alerts*, Clauses 1 & 4) and `REQ-MAP-038` (*In-Ride Fork Route Detection Performance Optimization*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1955` (Sprint 2026-40.16) and Ticket `ATT-2873` (Sprint 2026-41.5).
-3. *Root Reason for Existing Formulation*: In ATT-1955 and ATT-2873, `ForkNavigationRepository` scanned `allRoutes` under the assumption of small test libraries. In real-world usage, scanning hundreds of unselected routes triggered spurious fork alerts for old routes sharing initial road sections and consumed unnecessary CPU cycles.
-4. *Preservation of Core Invariants*: Bounding-box pre-filtering, sport filtering, auto-binding, and 100% full-suite unit test pass rate remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active workout tracking session with 0 or 1 route selected in the route database,
-• *When* the athlete travels along any road or trail,
-• *Then* `ForkNavigationRepository` SHALL short-circuit candidate matching in $O(1)$ and emit zero fork alerts.
-• *Given* an active workout tracking session where 2 routes (Route A and Route B) are selected, and an unselected Route C shares the departure corridor,
-• *When* the athlete approaches the divergence point,
-• *Then* `ForkNavigationRepository` and `ForkRouteMatcher` SHALL only evaluate Route A and Route B,
-• *And* Route C SHALL NOT appear in the fork decision branches.
-• *Given* an active fork decision prompt displayed in the Cockpit,
-• *When* the active/selected routes drop below 2,
-• *Then* the active fork alert state SHALL immediately be cleared and dismissed.
-
-**Invariants**: Quiescent GPS throttling, autonomous snapping, 1-tap binding, and 100% unit test pass rate MUST NOT be broken.
-
-### REQ-MAP-042: Calibratable Speed-Dependent Map Zoom Curve, Follow-Me Forward Lookahead Camera Padding & Pitch Tuning [`TST-MAP-044`]
-- **Tests**: `MapBehaviors.kt`, `ATrainingTrackerMap.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `AdvancedTuningDialog.kt`
-- **Implementation**: Calibrate speed-dependent map zoom curve, apply bottom lookahead padding, and add camera tuning parameters to Advanced Settings.
-- **Rationale**: The system SHALL calibrate the speed-dependent map zoom curve in Follow-Me tracking navigation (`MapZoomFocus.FOLLOW_ME`), apply bottom camera content padding to anchor the rider in the lower third for forward road lookahead, and integrate user-configurable camera tuning parameters into `TuningConfig` and `AdvancedTuningDialog` (ATT-2946, amending `REQ-MAP-004`):
-1. *Speed Unit Normalization & Linear Speed-Zoom Curve (`MapBehaviors.kt`)*:
-• In `followMeController`, sensor telemetry speed supplied in $\text{m/s}$ SHALL be converted to $\text{km/h}$ via $\text{speedKmh} = \text{speedMps} \times 3.6\text{f}$.
-• When `speedZoomEnabled` is true, the target camera zoom $Z_{\text{target}}$ SHALL scale linearly between base zoom $Z_{\text{base}}$ at $0\text{ km/h}$ and cruising zoom $Z_{\text{cruise}}$ at $20\text{ km/h}$: $\text{zoomSlope} = \frac{Z_{\text{base}} - Z_{\text{cruise}}}{20.0\text{f}}$, $Z_{\text{target}} = (Z_{\text{base}} - \text{zoomSlope} \times \text{speedKmh}).\text{coerceIn}(12.0\text{f}, 21.0\text{f})$.
-• When `speedZoomEnabled` is false, $Z_{\text{target}} = Z_{\text{base}}.\text{coerceIn}(12.0\text{f}, 21.0\text{f})$, locking the camera firmly at the selected base zoom regardless of velocity.
-2. *Forward Lookahead Bottom Content Padding (`ATrainingTrackerMap.kt`)*:
-• In `ATrainingTrackerMap.kt`, the root map canvas SHALL be hosted inside `BoxWithConstraints`.
-• When `zoomFocus == MapZoomFocus.FOLLOW_ME`, `GoogleMap` SHALL apply bottom content padding: $\text{paddingBottom} = \text{maxHeight} \times \frac{\text{mapFollowMeLookaheadPaddingPercent}}{100\text{f}}$, $\text{contentPadding} = \text{PaddingValues}(\text{bottom} = \text{paddingBottom})$, visually anchoring the rider in the lower third ($\approx 25\% - 35\%$ from bottom) and dedicating $\approx 65\% - 75\%$ of the viewport to the forward route corridor.
-• When `zoomFocus != MapZoomFocus.FOLLOW_ME` (e.g. `EXPLICIT_BOUNDS`, `FIT_ALL`, `MANUAL`), bottom padding SHALL resolve to `0.dp` (`PaddingValues(0.dp)`).
-3. *Calibratable 3D Camera Tilt Perspective*:
-• `followMeController` SHALL apply `tilt(mapFollowMeTiltAngle.coerceIn(0f, 70f))` to the `CameraPosition.builder()`.
-4. *DataStore & Advanced Tuning Integration (`TuningPreferencesDataStore.kt`, `TuningConfig.kt`)*:
-• `TuningConfig` SHALL expose 5 new immutable properties: `mapFollowMeInitialZoom: Float = 20.0f` (range: $15.0\text{f} .. 21.0\text{f}$, step $0.5\text{f}$); `mapFollowMeSpeedZoomEnabled: Boolean = true`; `mapFollowMeCruisingZoom: Float = 18.0f` (range: $14.0\text{f} .. 19.5\text{f}$, step $0.5\text{f}$); `mapFollowMeTiltAngle: Float = 70.0f` (range: $0.0\text{f} .. 70.0\text{f}$, step $5.0\text{f}$); `mapFollowMeLookaheadPaddingPercent: Float = 30.0f` (range: $10.0\text{f} .. 50.0\text{f}$, step $5.0\text{f}$).
-• All 5 preference keys registered in `ALL_KEYS` for atomic factory reset in `resetToDefaults()`.
-5. *UI Settings Integration (`NavigationSection.kt`, `AdvancedTuningDialog.kt`)*:
-• `NavigationSection.kt` SHALL render interactive controls for base zoom, speed-zoom toggle, cruising zoom, tilt angle, and forward lookahead padding.
-• `TuningResetDefaultsButton` in `AdvancedTuningDialog.kt` resets all 5 parameters to factory defaults.
-6. *9-Language Localization Parity*:
-• String resources for all labels, descriptions, and value formatters defined across all 9 supported locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) with zero missing entries.
-7. *Preservation of System Invariants*:
-• Low-pass filtered bearing stabilization (`REQ-MAP-003`), smooth camera animation via `cameraPositionState.animate(..., 400)`, manual user pan/zoom gestures and explicit route bounds framing (`REQ-MAP-022`), and 100% full clean-room unit test pass rate MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-004` (*Zoom depending on speed: Wider context at speed, detail when slow*, ATT-437).
-2. *Historical Origin & Commit Trace*: Initial follow-me camera prototype implementation in `followMeController`.
-3. *Root Reason for Existing Formulation*: `followMeController` originally consumed `speed` directly in $\text{m/s}$, resulting in a negligible $0.56$ zoom level drop at $20\text{ km/h}$, with hardcoded $70^\circ$ tilt and centered rider anchor without lookahead padding.
-4. *Preservation of Core Invariants*: Bearing smoothing, camera animation, manual zoom override, map snapshots, and Map DSL layer rendering remain 100% operational.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete riding with Follow-Me camera tracking active and default parameters ($Z_{\text{base}} = 20.0$, $Z_{\text{cruise}} = 18.0$ at $20\text{ km/h}$),
-• *When* the athlete is stationary ($0\text{ km/h}$),
-• *Then* the camera zoom is $20.0\text{f}$.
-• *When* the athlete accelerates to $20\text{ km/h}$ ($5.56\text{ m/s}$),
-• *Then* the camera zoom scales smoothly to $18.0\text{f}$.
-• *Given* an athlete sets `mapFollowMeSpeedZoomEnabled = false` and `mapFollowMeInitialZoom = 19.0f`,
-• *When* riding at varying speeds,
-• *Then* the camera zoom remains locked at $19.0\text{f}$.
-• *Given* `ATrainingTrackerMap` in `FOLLOW_ME` mode on a $400\text{dp}$ tall viewport with default $30\%$ padding,
-• *Then* bottom content padding is $120\text{dp}$, anchoring the rider in the lower third.
-• *Given* `ATrainingTrackerMap` in `FIT_ALL` or `EXPLICIT_BOUNDS` mode,
-• *Then* bottom content padding is $0\text{dp}$.
-• *Given* custom camera tuning in `AdvancedTuningDialog`,
-• *When* tapping `TuningResetDefaultsButton`,
-• *Then* all 5 camera parameters restore to defaults ($20.0\text{f}$, `true`, $18.0\text{f}$, $70.0\text{f}$, $30.0\text{f}$).
-
-**Invariants**: Bearing smoothing, camera animation, manual zoom override, and 100% test pass rate MUST NOT be broken.
-
-### REQ-NAV-043: In-Ride Fork Decision Alert Direction-Diversity Gating & False-Positive Suppression [`TST-NAV-045`]
-- **Tests**: `RouteDivergenceDetector.kt`
-- **Implementation**: Gating in-ride fork decision alerts behind relative direction diversity to suppress false-positive alerts when all routes share the same heading.
-- **Rationale**: The system SHALL gate in-ride fork decision alerts behind relative direction diversity across candidate routes to eliminate false positives at junctions where all candidate routes follow the same relative directional heading (ATT-2964, amending `REQ-NAV-028`):
-1. *Direction Diversity Gating (`RouteDivergenceDetector.kt`)*:
-• In `RouteDivergenceDetector.detectDivergence()`, after calculating `branchOptions` and classifying each branch's relative `ForkDirection` (`LEFT`, `STRAIGHT`, `RIGHT`), the system SHALL compute the distinct directional set: `val distinctDirections = branchOptions.map { it.direction }.distinct()`..
-• If `distinctDirections.size < 2`, `detectDivergence()` SHALL immediately return `null`, suppressing the in-ride fork alert..
-2. *Decision Point Activation*:
-• If `distinctDirections.size >= 2` (e.g. `STRAIGHT` and `RIGHT`, `LEFT` and `STRAIGHT`, or `LEFT` and `RIGHT`), `detectDivergence()` SHALL return the populated `ForkDecisionState` within the alert window (`ALERT_WINDOW_MIN_METERS < distanceToFork <= ALERT_WINDOW_MAX_METERS`)..
-3. *Preservation of System Invariants*:
-• Spatial separation thresholds (`DIVERGENCE_INITIATION_THRESHOLD_METERS = 15.0m`, `DIVERGENCE_SEPARATION_THRESHOLD_METERS = 40.0m`, `LOOKAHEAD_METERS = 600.0m`), angular relative classification ranges (`[-20, 20]` for `STRAIGHT`), active route candidate matching restriction (`REQ-MAP-041` / `ATT-2942`), and 100% clean-room test pass rate MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-NAV-028` (*In-Ride Fork Route Candidate Matching and Divergence Detection*, Sprint 2026-41.2, ATT-2481).
-2. *Historical Origin & Commit Trace*: Introduced in Sprint 2026-41.2 (`ATT-2481`).
-3. *Root Reason for Existing Formulation*: The original detector relied solely on physical separation exceeding 40m without evaluating whether candidate routes actually branched in diverging directions.
-4. *Preservation of Core Invariants*: Genuine multi-direction splits, spatial threshold checks, and corridor projection tolerances remain 100% functional.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* two or more candidate routes that physically diverge by > 40m ahead,
-• *When* all candidate routes evaluate to the exact same `ForkDirection` (e.g. all `STRAIGHT`),
-• *Then* `RouteDivergenceDetector.detectDivergence()` returns `null` and no fork decision prompt is shown.
-• *Given* candidate routes that diverge ahead into at least two distinct `ForkDirection`s (e.g. one `STRAIGHT` and one `RIGHT`),
-• *When* approaching within 300m of the divergence vertex,
-• *Then* `RouteDivergenceDetector.detectDivergence()` returns a valid `ForkDecisionState` and the fork decision card is presented in the HUD.
-
-**Invariants**: Lookahead distances, separation thresholds, angular direction classification math, and 100% test pass rate MUST NOT be broken.
-
-### REQ-MAP-044: Forward Lookahead Camera Top Content Padding Inversion & Settings Zoom Directional Guidance [`TST-MAP-046`]
-- **Tests**: `ATrainingTrackerMap.kt`, `NavigationSection.kt`, `strings.xml`
-- **Implementation**: Invert map camera lookahead padding to top padding and clarify zoom level direction on camera sliders in settings.
-- **Rationale**: The system SHALL correct the Google Maps camera content padding in `ATrainingTrackerMap.kt` to apply top content padding during follow-me navigation (`MapZoomFocus.FOLLOW_ME`), anchoring the athlete marker in the lower third of the display to maximize forward road visibility, and SHALL clarify the zoom level direction on camera sliders in Advanced Settings across all 9 supported application locales (ATT-3054, amending `REQ-MAP-042` and `REQ-MAP-004`):
-1. *Forward Lookahead Top Content Padding (`ATrainingTrackerMap.kt`)*:
-• In `ATrainingTrackerMap.kt`, the root map canvas SHALL be hosted inside `BoxWithConstraints`.
-• When `zoomFocus == MapZoomFocus.FOLLOW_ME`, `GoogleMap` SHALL apply top content padding: $\text{topPadding} = \text{maxHeight} \times \frac{\text{tuningConfig.mapFollowMeLookaheadPaddingPercent}}{100\text{f}}$, $\text{contentPadding} = \text{PaddingValues}(\text{top} = \text{topPadding})$, visually shifting the camera focal point downwards into the lower third ($\approx 25\% - 35\%$ from bottom) and dedicating $\approx 65\% - 75\%$ of the viewport to the forward route corridor.
-• When `zoomFocus != MapZoomFocus.FOLLOW_ME` (e.g. `EXPLICIT_BOUNDS`, `FIT_ALL`, `MANUAL`), top padding SHALL resolve to `0.dp` (`PaddingValues(0.dp)`).
-• Bottom content padding SHALL be `0.dp` across all modes.
-2. *Directional Clarity for Map Camera Zoom Settings (`NavigationSection.kt`, `strings.xml`)*:
-• The helper text for Follow-Me Base Zoom (`tuning_map_base_zoom_desc`) and Cruising Speed Zoom (`tuning_map_cruising_zoom_desc`) SHALL explicitly clarify that a higher numerical value corresponds to a closer zoom level.
-• The lookahead padding setting title (`tuning_map_lookahead_padding_title`) and helper text (`tuning_map_lookahead_padding_desc`) SHALL be updated to remove misleading "Bottom" references, standardizing on *Forward Lookahead Padding* across all 9 supported languages.
-3. *9-Language Localization Parity*:
-• All string tokens (`tuning_map_base_zoom_desc`, `tuning_map_cruising_zoom_desc`, `tuning_map_lookahead_padding_title`, `tuning_map_lookahead_padding_desc`) MUST exist and contain non-empty translations with 100% parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-4. *Preservation of System Invariants*:
-• Linear speed-dependent zoom scaling (`REQ-MAP-042`), low-pass filtered bearing stabilization (`REQ-MAP-003`), 3D tilt pitch angle, DataStore persistence and atomic reset (`resetToDefaults()`), explicit route bounds framing (`REQ-MAP-022`), and 100% full clean-room unit test pass rate MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-042` (*Calibratable Speed-Dependent Map Zoom Curve, Follow-Me Forward Lookahead Camera Padding & Pitch Tuning*, ATT-2946) and `REQ-MAP-004` (*Zoom depending on speed*, ATT-437).
-2. *Historical Origin & Commit Trace*: Introduced in commit `d8177e06` (`ATT-2946`).
-3. *Root Reason for Existing Formulation*: In ATT-2946, the author mistakenly applied `bottom = bottomPadding` under the assumption that bottom padding positions the rider at the bottom. In Google Maps camera geometry, bottom padding shifts the focal center upwards, pushing the rider to the top of the screen beneath telemetry HUD overlays.
-4. *Preservation of Core Invariants*: Velocity-dependent zoom scaling, camera animation duration, bearing smoothing, manual zoom override, and full-suite test pass rate remain preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `ATrainingTrackerMap` in `FOLLOW_ME` mode on an $800\text{dp}$ tall viewport with default $30\%$ padding,
-• *When* `contentPadding` is calculated,
-• *Then* top padding is $240\text{dp}$ and bottom padding is $0\text{dp}$, anchoring the rider in the lower third.
-• *Given* `ATrainingTrackerMap` in `FIT_ALL` or `EXPLICIT_BOUNDS` mode,
-• *When* `contentPadding` is evaluated,
-• *Then* top padding is $0\text{dp}$ and bottom padding is $0\text{dp}$.
-• *Given* an athlete viewing Map Camera settings in `NavigationSection`,
-• *When* inspecting the helper copy for Base Zoom and Cruising Zoom,
-• *Then* the copy explicitly informs the athlete that higher numerical values mean closer zoom.
-• *Given* the lookahead padding slider in `NavigationSection`,
-• *When* displayed on screen,
-• *Then* the title reads "Forward Lookahead Padding" without contradictory "Bottom" phrasing.
-• *Given* the 9 supported application locales,
-• *When* running localization and unit test suites,
-• *Then* 100% of string keys exist and 100% of unit tests pass with zero regressions.
-
-**Invariants**: Linear speed-dependent zoom scaling, bearing smoothing, tilt pitch, DataStore persistence, and 100% test pass rate MUST NOT be broken.
-
-### REQ-MAP-045: Automatic Active Workout Sport Type Synchronization on Route Selection (Bike / Run) [`TST-MAP-047`]
-- **Tests**: `RouteSelectorViewModel.kt`, `TrackingTabsScreen.kt`, `BANALServiceRepository.kt`
-- **Implementation**: Automatically set selected workout sport type to Bike or Run when selecting a typed route in RouteSelectorViewModel.
-- **Rationale**: The system SHALL automatically synchronize the active workout sport type in `BANALServiceRepository` and `BANALService` whenever an athlete selects a route tagged as Cycling / Bike or Running, eliminating manual sport switching friction when preparing or navigating workouts (ATT-3092, amending and complementing `REQ-UI-280` and `REQ-TRK-001`):
-1. *Automatic Sport Synchronization on Route Selection (`RouteSelectorViewModel.kt`)*:
-• In `RouteSelectorViewModel.selectRoute(routeId: Long)`, after invoking `routesRepository.setActiveNavigatedRoute(routeId)`, the system SHALL look up the selected route by `routeId` in `routesRepository.allRoutes.value`.
-• If `route.summary.bSportType == BSportType.BIKE`, `RouteSelectorViewModel` SHALL invoke `banalServiceRepository?.setUserSelectedSportType(BSportType.BIKE)`.
-• If `route.summary.bSportType == BSportType.RUN`, `RouteSelectorViewModel` SHALL invoke `banalServiceRepository?.setUserSelectedSportType(BSportType.RUN)`.
-• If `route.summary.bSportType == BSportType.UNKNOWN` or `BSportType.CONFLICT`, `RouteSelectorViewModel` SHALL NOT modify the active workout sport type, strictly preserving the athlete's current sport selection.
-2. *Auto-Detected Candidate Route Sport Synchronization*:
-• In `RouteSelectorViewModel.activateCandidate(routeId: Long)`, candidate route activation SHALL delegate to `selectRoute(routeId)`, guaranteeing identical automatic sport type synchronization when accepting an auto-detected candidate route.
-3. *Decoupled Route Clearing / Stop Preservation*:
-• Invoking `stopRoute()` or `clearRoute()` in `RouteSelectorViewModel` SHALL clear the active navigated route (`setActiveNavigatedRoute(null)`) but SHALL NOT alter or reset the active workout sport type.
-4. *Immediate State Flow Emission (`BANALServiceRepository.kt`)*:
-• In `BANALServiceRepository.setUserSelectedSportType(bSportType: BSportType)`, the repository SHALL immediately assign `_bSportType.value = bSportType` in addition to invoking `_serviceBinder.value?.setUserSelectedSportType(bSportType)`, guaranteeing instantaneous reactive UI update without 1-second background sync lag.
-5. *Tracking Screen Wiring (`TrackingTabsScreen.kt`)*:
-• In `TrackingTabsScreen.kt`, the `RouteSelectorViewModel` factory SHALL provide `banalServiceRepository = controlViewModel.banalServiceRepository`.
-6. *Preservation of System Invariants*:
-• Dynamic sensor scanning on sport changes (`startSearchWhenUserChangesSport`), proximity route ranking, radius filtering, and 100% full clean-room unit test pass rate MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends and complements `REQ-UI-280` (*Streamlined Route Selector: Removal of Sort Tabs and Pinned Heimweg Card in Favor of Proximity-Recency Ranking*, ATT-2459) and `REQ-TRK-001` / `REQ-UI-259` (*Sport Type Selection in Control Tracking*).
-2. *Historical Origin & Commit Trace*: Introduced in Sprint 2026-41.1 (`ATT-2459`, commit `3168d18b`). Route selection originally decoupled navigation polyline binding from the workout sport state machine.
-3. *Root Reason for Existing Formulation*: Originally, sport selection was manually controlled exclusively on the Control tracking tab. However, because routes contain definitive sport classification (`bSportType`), requiring manual sport switching after selecting a bike or run route created unnecessary friction and risk of wrong sport tracking.
-4. *Preservation of Core Invariants*: Routes with `UNKNOWN` or `CONFLICT` sport types must never override active sport; clearing routes must never reset sport; full-suite test pass rate remains strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the athlete is on the tracking screen with sport set to `UNKNOWN` or `RUN`,
-• *When* the athlete selects a route with `bSportType == BSportType.BIKE` from `RouteSelectorSheet` or auto-detection,
-• *Then* `banalServiceRepository.bSportType` automatically transitions to `BSportType.BIKE`,
-• *And* `BANALService.setUserSelectedSportType(BSportType.BIKE)` is called.
-• *Given* the athlete on the tracking screen with sport set to `BIKE`,
-• *When* the athlete selects a route with `bSportType == BSportType.RUN`,
-• *Then* `banalServiceRepository.bSportType` automatically transitions to `BSportType.RUN`.
-• *Given* an active workout tracking session with a selected sport,
-• *When* the athlete selects a route with `bSportType == BSportType.UNKNOWN` or `CONFLICT`,
-• *Then* the active workout sport type remains completely unchanged.
-• *Given* an active navigated route,
-• *When* the athlete stops or clears the route (`stopRoute()`),
-• *Then* the active workout sport type remains completely unchanged.
-
-**Invariants**: Dynamic sensor search, route ranking, candidate auto-detection, and 100% test pass rate MUST NOT be broken.
-
-### REQ-MAP-046: Unified Viewport Anchor Authority for Follow-Me Map Tracking & Analytical Forward Lookahead Calculation [`TST-MAP-048`]
-- **Tests**: `MapBehaviors.kt`, `ATrainingTrackerMap.kt`
-- **Implementation**: Unified viewport anchor authority and analytical lookahead camera targeting in followMeController, eliminating GoogleMap content padding conflicts and camera oscillation jitter.
-- **Rationale**: The system SHALL unify camera positioning, forward lookahead offset calculation, and viewport padding under a single spatial authority in `followMeController` (`MapBehaviors.kt`), eliminating competing Google Maps layout recentering loops and camera oscillation jitter during active workout tracking (ATT-3102, amending `REQ-MAP-044` and `REQ-MAP-042` under Rule 33):
-1. *Unified Viewport Anchor Authority (`MapBehaviors.kt`)*:
-• The map camera controller (`followMeController`) SHALL be the single spatial authority governing camera target, bearing smoothing, speed-dependent zoom, and 3D pitch tilt in `MapZoomFocus.FOLLOW_ME` mode.
-• In `followMeController`, forward lookahead SHALL be computed analytically by projecting the camera focal target coordinate ahead of the athlete along `filteredBearing` based on `tuningConfig.mapFollowMeLookaheadPaddingPercent`, viewport height, and map zoom level.
-• Target projection math: $\text{offsetFraction} = (\text{lookaheadPaddingPercent} / 100\text{f}) \times 0.5\text{f}$, $\text{metersPerDp} = (156543.03392 \times \cos(\text{latRad})) / 2^{\text{targetZoom}}$, $\text{offsetMeters} = \text{viewportHeightDp} \times \text{offsetFraction} \times \text{metersPerDp}$, $\mathbf{x}_{\text{target}} = \text{SphericalUtil.computeOffset}(\text{currentLocation}, \text{offsetMeters}, \text{filteredBearing})$.
-2. *Decoupling of GoogleMap Content Padding (`ATrainingTrackerMap.kt`)*:
-• In `ATrainingTrackerMap.kt`, during `MapZoomFocus.FOLLOW_ME` mode, `GoogleMap` SHALL receive `contentPadding = PaddingValues(0.dp)`, completely eliminating competing layout recentering loops between Google Maps native padding and `cameraPositionState.animate(...)`.
-• `BoxWithConstraints` SHALL pass `maxHeight.value` as `viewportHeightDp` and `tuningConfig.mapFollowMeLookaheadPaddingPercent` as `lookaheadPaddingPercent` to `followMeController`.
-3. *Smooth Camera Animation & Zero-Jitter Invariant*:
-• When a new GPS coordinate arrives, `followMeController` SHALL animate the camera to `CameraPosition.builder().target(target).bearing(filteredBearing).zoom(targetZoom).tilt(effectiveTilt).build()`.
-• The camera SHALL stably anchor the athlete marker at the lower third (~35% from bottom / ~65% from top) without oscillating or jumping to the physical screen center (50% Y).
-4. *Preservation of Non-Follow-Me Modes & System Invariants*:
-• In non-Follow-Me modes (`EXPLICIT_BOUNDS`, `TRACK_AND_MARKERS`, `LOCAL_SEGMENTS`, `FIT_PRIMARY`), `followMeController` SHALL remain inactive and `contentPadding` SHALL remain `0.dp`.
-• Speed zoom calibration ($0\text{ km/h} \to 20.0$, $20\text{ km/h} \to 18.0$), bearing smoothing ($\alpha = 0.15$), pitch angle ($0^\circ - 70^\circ$), DataStore preference persistence, and 100% full clean-room unit test pass rate MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-044` (*Forward Lookahead Camera Top Content Padding Inversion*, Sprint 2026-41.7, ATT-3054) and `REQ-MAP-042` (*Calibratable Speed-Dependent Map Zoom Curve, Follow-Me Forward Lookahead Camera Padding & Pitch Tuning*, Sprint 2026-41.6, ATT-2946).
-2. *Historical Origin & Commit Trace*: Introduced in Sprint 2026-41.6 (`ATT-2946`, commit `d8177e06`) and modified in Sprint 2026-41.7 (`ATT-3054`, commit `8cdc39f0`).
-3. *Root Reason for Existing Formulation*: ATT-3054 inverted bottom padding to top padding on `GoogleMap` to shift the camera center downward. However, `CameraPosition.builder().target(currentLocation)` in `followMeController` always centers the camera target at the unpadded physical screen center (50% Y), while Google Maps native padding shifts it downward (65% Y). This caused a continuous 1 Hz oscillation between center and lower third on every GPS update.
-4. *Preservation of Core Invariants*: Stable rider positioning in lower third, speed-dependent zoom curve, tilt pitch, DataStore tuning preferences, and 100% test pass rate remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active workout tracking session in `FOLLOW_ME` mode,
-• *When* GPS telemetry updates are received at 1 Hz,
-• *Then* `followMeController` animates the camera target to $\mathbf{x}_{\text{target}}$ ahead of the athlete along `filteredBearing`,
-• *And* the athlete marker remains stably positioned at the lower third without oscillating to the viewport center.
-• *Given* `GoogleMap` in `FOLLOW_ME` mode in `ATrainingTrackerMap.kt`,
-• *When* inspecting `contentPadding`,
-• *Then* `contentPadding` evaluates to `PaddingValues(0.dp)`.
-• *Given* `tuningConfig.mapFollowMeLookaheadPaddingPercent` configured in Settings,
-• *When* the athlete adjusts the slider,
-• *Then* `followMeController` dynamically scales the forward lookahead ground offset accordingly.
-• *Given* non-Follow-Me modes (`EXPLICIT_BOUNDS`, `TRACK_AND_MARKERS`),
-• *When* rendered,
-• *Then* `contentPadding` remains `0.dp` and `MapBoundsController` governs camera framing.
-
-**Invariants**: Single spatial authority (Rule 33), speed zoom curve, bearing smoothing, pitch angle, DataStore settings, and 100% clean-room test pass rate MUST NOT be broken.
-
-### REQ-MAP-047: Continuous Linear Polyline Projection & Progress Metric Interpolation for Live Climbs [`TST-MAP-049`]
-- **Tests**: `LiveClimbsRepository.kt`, `LiveClimbsRepositoryTest.kt`
-- **Implementation**: Project athlete position orthogonally onto polyline segments of active climb and continuously interpolate telemetry metrics and rider pin position.
-- **Rationale**: The system SHALL project the athlete's real-time GPS position orthogonally onto polyline segments of the active climb path and continuously interpolate distance, altitude, progress fraction, and instantaneous gradient to prevent UI stutter and eliminate false off-route cancellations between sparse trackpoints (ATT-3174, amending `REQ-MAP-027` and aligning with Design Guidelines §2.4):
-1. *Continuous Orthogonal Segment Projection (`LiveClimbsRepository.kt`)*:
-• For each consecutive polyline segment $[P_i, P_{i+1}]$ in `path` ($i = 0 \dots \text{path.size} - 2$):
-- Compute the segment vector $\vec{v} = (\Delta \text{lat}, \Delta \text{lng}) = (P_{i+1}.\text{lat} - P_i.\text{lat}, P_{i+1}.\text{lng} - P_i.\text{lng})$.
-- Compute segment squared Euclidean length $L^2 = \Delta \text{lat}^2 + \Delta \text{lng}^2$.
-- If $L^2 > 0.0$, compute the scalar projection parameter $t = \frac{(\text{location.lat} - P_i.\text{lat})\Delta \text{lat} + (\text{location.lng} - P_i.\text{lng})\Delta \text{lng}}{L^2}$ clamped to $[0.0, 1.0]$; otherwise $t = 0.0$.
-- Derive projected coordinate $P_{\text{proj}} = (\text{projLat}, \text{projLng}) = (P_i.\text{lat} + t \times \Delta \text{lat}, P_i.\text{lng} + t \times \Delta \text{lng})$.
-- Measure geodesic cross-track distance between athlete $(\text{location.lat}, \text{location.lng})$ and $P_{\text{proj}}$ using `Location.distanceBetween`.
-- Identify the optimal segment index $i$ and scalar $t$ that minimize cross-track distance across all segments.
-2. *Cross-Track Off-Route Protection*:
-• The off-route check SHALL evaluate the minimum cross-track distance to the projected polyline point against `CLIMB_OFF_ROUTE_THRESHOLD_METERS` (100.0m).
-• If $\min(\text{crossTrackDist}) > \text{CLIMB\_OFF\_ROUTE\_THRESHOLD\_METERS}$, `processLocation()` SHALL return `null` (off climb).
-• When riding along a straight road with sparse vertices (e.g. 180m apart), an athlete traveling on-segment SHALL NOT be falsely marked off-route.
-3. *Continuous Telemetry & Progress Interpolation*:
-• Using the optimal segment $[P_i, P_{i+1}]$ and scalar $t$, the system SHALL compute:
-- $\text{completedDist} = ((P_i.\text{distance} - \text{path.first().distance}) + t \times (P_{i+1}.\text{distance} - P_i.\text{distance})).\text{coerceAtLeast}(0.0)$
-- $\text{remainingDist} = (\text{climb.distanceMeters} - \text{completedDist}).\text{coerceAtLeast}(0.0)$
-- $\text{currentAlt} = P_i.\text{altitude} + t \times (P_{i+1}.\text{altitude} - P_i.\text{altitude})$
-- $\text{remainingGain} = (\text{summitAlt} - \text{currentAlt}).\text{coerceAtLeast}(0.0)$
-- $\text{progressFraction} = (\text{completedDist} / \text{climb.distanceMeters}).\text{coerceIn}(0.0, 1.0).\text{toFloat}()$
-- $\text{currentGradePercent} = \text{if } (P_{i+1}.\text{distance} - P_i.\text{distance} > 0.0) \frac{P_{i+1}.\text{altitude} - P_i.\text{altitude}}{P_{i+1}.\text{distance} - P_i.\text{distance}} \times 100.0 \text{ else } \text{climb.avgGradePercent}$
-4. *Single-Point Geometry Fallback*:
-• If `path.size < 2`, the system SHALL fall back to discrete vertex evaluation at $P_0$, using geodesic distance to $P_0$ for off-route check, $P_0.\text{altitude}$, and $\text{completedDist} = 0.0$.
-5. *Preservation of System Invariants*:
-• Summit gate detection (`CLIMB_SUMMIT_GATE_THRESHOLD_METERS = 35.0m`), start gate detection (`CLIMB_START_GATE_THRESHOLD_METERS = 30.0m`), approach detection (`CLIMB_APPROACH_THRESHOLD_METERS = 250.0m`), approach bearing tolerance ($\le 60^\circ$), and 100% full clean-room unit test pass rate MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-027` (*ClimbPro Real-Time Live Climb Cockpit Sheet with Dynamically Colored Gradient Profile & Elevation Pacing*, Sprint 2026-40.14, ATT-1281) and aligns with `docs/design_guidelines.md` §2.4.
-2. *Historical Origin & Commit Trace*: Sprint 2026-40.14 (`ATT-1281`). The initial engine implementation adopted nearest-neighbor discrete vertex lookup for simplicity and minimum CPU overhead. Refined in Sprint 2026-41.7 (`ATT-2947`, `REQ-UI-328`) and Sprint 2026-41.8 (`ATT-3103`, `REQ-UI-341`), focusing on UI layout, typography, and `@Preview` tooling.
-3. *Root Reason for Existing Formulation*: Nearest-neighbor discrete vertex snapping was implemented as a minimum viable progress tracking solution. Field testing on high-resolution displays (Google Pixel 10) demonstrated that on sparse tracks (50m–200m trackpoint spacing), telemetry metrics (remaining distance, elevation gain, current gradient) and the elevation profile rider indicator pin freeze and jump discontinuously, giving the impression of GPS lag or frozen UI. Furthermore, computing distance against discrete vertices rather than polyline segments left riders vulnerable to false 100m off-route cancellations between distant vertices.
-4. *Preservation of Core Invariants*: Summit gate threshold (35m), start gate threshold (30m), approach bearing tolerance ($\le 60^\circ$), off-route threshold (100m cross-track), and full clean-room unit test pass rate remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active live climb with sparse trackpoints 500m apart (vertex 0 at 0m, vertex 1 at 500m),
-• *When* the athlete is located at the 250m midpoint (50% progress),
-• *Then* `completedDist` evaluates to 250.0m (not 0.0m or 500.0m), `progressFraction` evaluates to 0.5f, and `currentAlt` is interpolated smoothly between base and summit.
-• *Given* an athlete traveling along a road segment between two vertices spaced 180m apart,
-• *When* the athlete is at the 90m midpoint 10m perpendicular to the segment (cross-track distance 10m, vertex distance 90.5m),
-• *Then* `processLocation()` evaluates cross-track distance as 10m and retains the climb as active (does not trigger false off-route cancellation).
-• *Given* an athlete who deviates > 100m perpendicular to all polyline segments of the climb,
-• *When* `processLocation()` is called,
-• *Then* `processLocation()` returns `null`, cleanly dismissing the off-route climb.
-• *Given* a single-point climb path (`path.size == 1`),
-• *When* `processLocation()` is evaluated,
-• *Then* the engine falls back safely to $P_0$ without throwing an `IndexOutOfBoundsException`.
-
-**Invariants**: Gate thresholds, approach bearing checks, and 100% clean-room test pass rate MUST NOT be broken.
-
-### REQ-MAP-048: Follow-Me Camera Target Forward Lookahead Projection Scaling, Tilt Foreshortening Compensation & Settings Scale Direction Transparency [`TST-MAP-050`]
-- **Tests**: `MapBehaviors.kt`, `strings.xml` (all 9 locales)
-- **Implementation**: Follow-Me camera target forward lookahead projection scaling, tilt foreshortening compensation and settings scale direction transparency.
-- **Rationale**: The system SHALL scale and project the forward lookahead camera target coordinate in `calculateFollowMeCameraTarget` (`MapBehaviors.kt`) such that adjusting the "Vorausschau-Kameraabstand" (*Forward Lookahead Padding*) slider produces a proportional, visually distinct shift of the athlete marker between screen center and lower viewport across all camera tilt angles, compensating for 3D perspective tilt foreshortening and providing explanatory scale direction in user settings (ATT-3171, amending `REQ-MAP-046` and aligning with Design Guidelines §3.1 & §6.1):
-1. *Analytical Forward Lookahead Projection Calibration (`MapBehaviors.kt`)*:
-• `calculateFollowMeCameraTarget` SHALL accept `tiltAngle: Float = 0f`.
-• The offset fraction calculation SHALL scale as: $\text{offsetFraction} = (\text{lookaheadPaddingPercent} / 100\text{f}) \times 0.6\text{f}$, mapping slider values from $10\% \dots 50\%$ to $6\% \dots 30\%$ of viewport height (anchoring the marker from $56\%$ Y just below center to $80\%$ Y in the lower cockpit, with the $30\%$ default anchoring at $68\%$ Y in the canonical lower third).
-2. *Perspective Tilt Foreshortening Compensation (`MapBehaviors.kt`)*:
-• The ground offset projection SHALL compensate for 3D perspective pitch tilt foreshortening: $\text{tiltFactor} = \cos(\text{Math.toRadians(tiltAngle.toDouble().coerceIn(0.0, 70.0))).toFloat().coerceAtLeast(0.34f)}$, $\text{offsetMeters} = (\text{viewportHeightDp} \times \text{offsetFraction} \times \text{metersPerDp}) / \text{tiltFactor}$.
-• At $\text{tiltAngle} = 70^\circ$, $\text{tiltFactor} \approx 0.342$, scaling ground offset by $\approx 2.92\times$ so that when Google Maps renders the 3D perspective camera, the on-screen displacement matches the intended fraction of viewport height.
-3. *Follow-Me Controller Delegation (`MapBehaviors.kt`)*:
-• `followMeController` SHALL pass `tiltAngle = effectiveTilt` into `calculateFollowMeCameraTarget`.
-4. *Settings Scale Direction Transparency (Design Guidelines §3.1)*:
-• In accordance with Design Guidelines §3.1, `tuning_map_lookahead_padding_desc` SHALL explicitly state physical scale direction across all 9 supported locales ("higher value = rider further down / more road ahead" / "höherer Wert = Fahrer weiter unten / mehr Vorausschau").
-5. *Preservation of System Invariants*:
-• Single spatial authority (Rule 33 / Design Guidelines §6.1) without competing Google Maps content padding MUST be strictly preserved.
-• Bearing low-pass filter smoothing ($\alpha = 0.15$), speed-dependent zoom curve, DataStore preference schema and defaults ($30\%$), and 100% full clean-room unit test pass rate MUST be strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-046` (*Unified Viewport Anchor Authority for Follow-Me Map Tracking*, Sprint 2026-41.8, ATT-3102).
-2. *Historical Origin & Commit Trace*: Introduced in Sprint 2026-41.8 (`ATT-3102`, commit `611d3781`).
-3. *Root Reason for Existing Formulation*: In ATT-3102, forward lookahead was decoupled from Google Maps content padding to eliminate 1 Hz camera jitter. To approximate the old 15% midpoint shift, the developer used `* 0.5f`. However, `tiltAngle` was omitted from `calculateFollowMeCameraTarget`, and under default 70° tilt (`DEFAULT_MAP_FOLLOW_ME_TILT_ANGLE = 70.0f`), perspective foreshortening ($\cos(70^\circ) \approx 0.342$) squashed the displacement to ~6.8% of the screen across the entire 10%–50% slider range, making adjustments imperceptible.
-4. *Preservation of Core Invariants*: Single spatial authority, smooth bearing filtering, speed-dependent zoom, and 100% clean-room test pass rate remain preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active workout tracking session in `FOLLOW_ME` mode with a 600dp viewport at zoom 18f,
-• *When* `lookaheadPaddingPercent` is increased from 10% to 30% and to 50%,
-• *Then* the calculated ground offset distance in meters SHALL scale strictly proportionally (5x from 10% to 50%, and 3x from 10% to 30%).
-• *Given* a fixed `lookaheadPaddingPercent = 30f` and viewport height of 600dp,
-• *When* `tiltAngle` is 70°,
-• *Then* the calculated ground offset distance in meters SHALL be scaled up by approximately $2.92\times$ relative to `tiltAngle = 0°`, compensating for 3D perspective foreshortening.
-• *Given* `calculateFollowMeCameraTarget` invoked with extreme tilt angles (e.g. 90° or negative angles),
-• *When* evaluating the tilt compensation factor,
-• *Then* `tiltAngle` SHALL be safely coerced to $[0^\circ, 70^\circ]$ and `tiltFactor` SHALL be clamped to $\ge 0.34\text{f}$.
-• *Given* `followMeController` executing during workout tracking,
-• *When* invoking `calculateFollowMeCameraTarget`,
-• *Then* `followMeController` SHALL pass `tiltAngle = effectiveTilt`.
-• *Given* all 9 supported application locales,
-• *When* inspecting `tuning_map_lookahead_padding_desc`,
-• *Then* each locale SHALL include the explicit scale direction indicator with zero missing entries.
-
-**Invariants**: Single spatial authority, speed zoom curve, bearing smoothing, pitch angle, DataStore settings, and 100% clean-room test pass rate MUST NOT be broken.
-
-### REQ-GEO-001: Unified Polyline Progress Tracking Engine with Directional Virtual Gates and Orthogonal Segment Projection [Extract unified PolylineProgressTracker engine in geo/ with directional virtual gates, orthogonal projection, and smooth finish blending, delegating from LiveSegmentsRepository and LiveClimbsRepository.]
-- **Tests**: \le \theta_{\text{tol}}$ (default $45^\circ$).
-• Off-track deviation SHALL trigger when minimum cross-track error $D_{\text{cross}} > D_{\text{offTrack}}$ (default $50\text{m}$ for segments, $100\text{m}$ for climbs), resetting state to `FAR_FAR_AWAY`.
-6. *Repository Delegation & Migration*:
-• `LiveSegmentsRepository.kt` SHALL delegate gate creation, gate crossing, and polyline projection to `PolylineProgressTracker`, replacing raw odometer subtraction ($D_{\text{current}} - D_{\text{start}}$) with orthogonal along-track distance.
-• `LiveClimbsRepository.kt` SHALL delegate start/summit gate detection and orthogonal projection to `PolylineProgressTracker`, replacing radial circles with directional virtual gates.
-7. *Preservation of Domain Models & Invariants*:
-• Segment-specific telemetry (PR comparison, time delta, elapsed time) and Climb-specific telemetry (remaining ascent, climb category, route sequencing) MUST remain intact.
-• Multi-track candidate concurrency in `LiveSegmentsRepository` and active route vs free-riding climb detection in `LiveClimbsRepository` MUST NOT be altered.
-• 100% clean-room unit regression test suite pass rate.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-LIV-001` (*Detect segments using "Gates" and cross-products*), `REQ-LIV-002` (*Real-time progress on starred Strava segments*), `REQ-LIV-004` (*Filter segments by bearing alignment*), `REQ-MAP-027` (*ClimbPro Real-Time Live Climb Cockpit Sheet*), and `REQ-MAP-047` (*Continuous Linear Polyline Projection for Live Climbs*).
-2. *Historical Origin & Commit Trace*: Sprint 2026-40.14 (`ATT-1281`), Sprint 2026-41.9 (`ATT-3174`), Sprint 2026-41.10 (`ATT-3266`).
-3. *Root Reason for Existing Formulation*: Climbs and Segments were delivered under separate feature epics with divergent math (odometer subtraction vs orthogonal projection, radial circles vs virtual gates).
-4. *Preservation of Core Invariants*: Starred segment PR pacing, ClimbPro elevation profile, rider marker progress fraction, and 100% clean-room test pass rate remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete approaching a virtual start or finish gate,
-• *When* crossing the gate line in the correct track heading direction,
-• *Then* `PolylineProgressTracker` detects the crossing via cross-product sign flip and transitions state cleanly.
-• *Given* an athlete riding on a parallel switchback near the gate,
-• *When* location updates are evaluated,
-• *Then* the gate is NOT triggered unless the perpendicular line is physically crossed in the designated direction.
-• *Given* an athlete traveling along a live segment or climb,
-• *When* GPS fixes arrive,
-• *Then* progress is projected orthogonally onto the polyline, providing accurate along-track distance and cross-track error independent of odometer drift.
-• *Given* an athlete approaching the finish or summit gate within finish threshold,
-• *When* remaining distance is computed,
-• *Then* $\lambda$-blending produces a smooth, continuous decrease reaching exactly $0.0\text{m}$ at the finish line.
-• *Given* an athlete on a segment or climb who turns away onto another road ($D_{\text{cross}} > D_{\text{offTrack}}$),
-• *When* tracking updates,
-• *Then* the tracker immediately disengages and reverts state to `FAR_FAR_AWAY`.
-• *Given* the automated test suite,
-• *When* `LiveClimbsRepositoryTest`, `LiveSegmentsRepositoryTest`, `PolylineProgressTrackerTest`, and full application regression tests execute,
-• *Then* 100% of tests pass with 0 failures.
-
-**Invariants**: Starred segment PR comparison, ClimbPro live profile, rider pin tracking, and 100% clean-room test pass rate MUST NOT be broken.
-- **Implementation**: \Delta\theta
-- **Rationale**: The system SHALL extract and maintain a unified, reusable `PolylineProgressTracker` engine in `com.atrainingtracker.trainingtracker.geo` and delegate polyline tracking from both `LiveSegmentsRepository` and `LiveClimbsRepository` (ATT-3266, amending `REQ-LIV-001`, `REQ-LIV-002`, `REQ-LIV-004`, `REQ-MAP-027`, and `REQ-MAP-047`):
-1. *Unified PolylineProgressTracker Engine Architecture*:
-• The system SHALL define `PolylineProgressTracker` in package `com.atrainingtracker.trainingtracker.geo` as a pure-Kotlin utility decoupled from Android framework dependencies and database persistence.
-• Core domain models SHALL include: `PolylineGate` (directional perpendicular virtual gate with endpoints $A, B$, reference forward point $N$, reference cross-product, and configurable gate distance threshold); `PolylineProjection` (projected point, optimal segment index, segment parameter $t \in [0, 1]$, along-track completed distance, cross-track error in meters, progress fraction $\in [0f, 1f]$, interpolated altitude, and instantaneous grade percentage); `PolylineTrackingState` (`FAR_FAR_AWAY`, `APPROACHING`, `ON_TRACK`, `FINISHED`).
-2. *Directional Virtual Gate Crossing via 2D Vector Cross-Products*:
-• For any polyline entry or exit, `PolylineProgressTracker` SHALL construct virtual gates perpendicular to the track entry vector ($[P_0, P_{\text{sample}}]$) and exit vector ($[P_{\text{last}-\text{sample}}, P_{\text{last}}]$).
-• Gate crossing SHALL be evaluated via 2D vector cross-product: $\text{cross}(A, B, C) = (B_{\text{lat}} - A_{\text{lat}})(C_{\text{lng}} - A_{\text{lng}}) - (B_{\text{lng}} - A_{\text{lng}})(C_{\text{lat}} - A_{\text{lat}})$.
-• A gate crossing event SHALL trigger if and only if: (a) Current location is within gate distance threshold ($D \le D_{\text{gate}}$); (b) Cross-product sign has flipped relative to the previous fix: $\text{sign}(\text{currCross}) \ne \text{sign}(\text{prevCross})$; (c) Cross-product sign matches the forward trajectory reference: $\text{sign}(\text{currCross}) == \text{sign}(\text{refCross})$ (for start gate) or $\text{sign}(\text{currCross}) \ne \text{sign}(\text{refCross})$ (for finish gate).
-• Radial entry without cross-product sign flip (e.g. parallel pass or hairpin approach) SHALL NOT trigger gate crossing.
-3. *Continuous Orthogonal Segment Projection & 3D Telemetry*:
-• For an athlete at coordinate $L$, the engine SHALL project $L$ orthogonally onto each consecutive polyline segment $[P_i, P_{i+1}]$ using scalar parameter: $u = \frac{(L_{\text{lat}} - P_{i.\text{lat}})\Delta\text{lat} + (L_{\text{lng}} - P_{i.\text{lng}})\Delta\text{lng}}{\Delta\text{lat}^2 + \Delta\text{lng}^2}, \quad t = \text{coerceIn}(u, 0.0, 1.0)$.
-• The engine SHALL select the segment index $i$ and scalar $t$ that minimize geodesic cross-track distance $D_{\text{cross}}$.
-• Along-track completed distance SHALL evaluate to: $D_{\text{completed}} = (P_i.\text{distance} - P_{\text{first}}.\text{distance}) + t \times (P_{i+1}.\text{distance} - P_i.\text{distance})$.
-• Altitude and grade SHALL interpolate continuously along the optimal segment: $\text{alt} = P_i.\text{altitude} + t \times (P_{i+1}.\text{altitude} - P_i.\text{altitude}), \quad \text{grade} = \frac{\Delta\text{altitude}}{\Delta\text{distance}} \times 100\%$.
-4. *Smooth Finish Remaining Distance Blending*:
-• When within finish proximity threshold ($D_{\text{end}} \le D_{\text{finishThreshold}}$), the engine SHALL blend along-track remaining distance with direct geodesic line distance to the finish gate using linear $\lambda$-interpolation: $\lambda = \min\left(1.0, \frac{D_{\text{end}}}{D_{\text{finishThreshold}}}\right), \quad D_{\text{rem}} = (D_{\text{total}} - D_{\text{completed}}) \times \lambda + (1.0 - \lambda) \times D_{\text{end}}$.
-• This guarantees remaining distance continuously and monotonically reaches exactly $0.0\text{m}$ at the finish line without discrete sampling jumps.
-5. *Approach Filtering, Heading Alignment & Off-Track Detection*:
-• Approaching state SHALL activate when athlete distance to start gate $D_{\text{start}} \le D_{\text{approach}}$ (default $250\text{m}$) AND bearing difference $
-
-### REQ-MAP-049: Follow-Me Camera Speed Zoom Smoothing, Zoom Hysteresis Deadband, and Configurable Speed/Bearing Filter Calibration [Follow-Me camera speed zoom smoothing, zoom hysteresis deadband, and configurable speed and bearing smoothing filter calibration in Advanced Settings.]
-- **Tests**: \ge 0.10f \implies \text{activeZoom} = \text{targetZoom}$, otherwise retaining `activeZoom` without animation.
-• `activeZoom` SHALL be passed to `calculateFollowMeCameraTarget` and `CameraPosition.builder().zoom(activeZoom)`.
-3. *Configurable Bearing Smoothing Alpha (`MapBehaviors.kt`)*:
-• `followMeController` SHALL accept parameter `bearingSmoothingAlpha: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA`.
-• The bearing difference update SHALL use $\alpha_{\text{bearing}}$ clamped to $[0.05f, 0.50f]$, replacing hardcoded `0.15f`.
-4. *Tuning Preferences Schema & Persistence (`TuningPreferencesDataStore.kt`)*:
-• Define `KEY_MAP_FOLLOW_ME_SPEED_SMOOTHING_ALPHA = floatPreferencesKey("tuning_map_follow_me_speed_smoothing_alpha")` (default `0.10f`, range `0.02f`..`0.50f`).
-• Define `KEY_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA = floatPreferencesKey("tuning_map_follow_me_bearing_smoothing_alpha")` (default `0.15f`, range `0.05f`..`0.50f`).
-• Integrate into `TuningConfig`, `ALL_KEYS`, `tuningConfigFlow` with `.coerceIn()`, and `resetToDefaults()`.
-5. *Advanced Settings UI Integration (`NavigationSection.kt` & `AdvancedTuningDialog.kt`)*:
-• In `NavigationSection.kt`, render `TuningSliderItem` for Speed Smoothing (gated on `mapFollowMeSpeedZoomEnabled`, range `0.02f..0.50f`, 24 steps) and Bearing Smoothing (range `0.05f..0.50f`, 9 steps).
-• Wire state and callbacks cleanly in `AdvancedTuningDialog.kt` and `ATrainingTrackerMap.kt`.
-6. *9-Language Localization Parity*:
-• String resources `tuning_map_speed_smoothing_title`, `tuning_map_speed_smoothing_desc`, `tuning_map_bearing_smoothing_title`, and `tuning_map_bearing_smoothing_desc` SHALL maintain 100% parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-7. *Preservation of System Invariants*:
-• Forward lookahead projection and tilt compensation (`REQ-MAP-048`) and speed zoom curve calculation (`REQ-MAP-042`) MUST remain intact.
-• 100% clean-room test pass rate across the full test suite.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Target & Historical Trace*: Amends `REQ-MAP-042` (*Speed-Dependent Map Zoom Calibration*, Sprint 2026-41.6, ATT-2946) and `REQ-MAP-048` (*Follow-Me Camera Target Forward Lookahead Projection Scaling*, Sprint 2026-41.9, ATT-3171). Commit `300470962` set hardcoded `alpha = 0.15f` for bearing.
-2. *Root Reason for Existing Formulation*: Instantaneous speed was directly used without low-pass filtering, causing continuous visual camera zoom pumping. Hardcoding bearing alpha was done for convenience during Compose migration.
-3. *Preservation of Core Invariants*: Default bearing alpha remains `0.15f`, default speed alpha is `0.10f`, forward lookahead padding and tilt angle logic are preserved, and 100% full-suite unit test pass rate remains intact.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* active workout tracking or TCX replay in `FOLLOW_ME` mode with speed zoom enabled,
-• *When* speed fluctuates with small noise ($\Delta \text{speed} < 1.0\text{ km/h}$),
-• *Then* `activeZoom` remains unchanged due to the $0.10f$ hysteresis deadband, preventing jittery micro-animations.
-• *Given* an athlete accelerating steadily from $10\text{ km/h}$ to $35\text{ km/h}$,
-• *When* location updates arrive,
-• *Then* `filteredSpeed` tracks the acceleration smoothly according to `speedSmoothingAlpha` and camera zoom scales progressively without abrupt steps.
-• *Given* the athlete opening Advanced Settings -> Navigation,
-• *When* adjusting the Speed Smoothing or Bearing Smoothing sliders,
-• *Then* the slider values update reactively and persist to `TuningPreferencesDataStore`.
-• *Given* the athlete tapping "Auf Werkseinstellungen zurücksetzen",
-• *When* preferences reset,
-• *Then* `mapFollowMeSpeedSmoothingAlpha` reverts to `0.10f` and `mapFollowMeBearingSmoothingAlpha` reverts to `0.15f`.
-
-**Invariants**: Forward lookahead projection, tilt compensation, speed curve formula, and 100% clean-room test pass rate MUST NOT be broken.
-- **Implementation**: \text{targetZoom} - \text{activeZoom}
-- **Rationale**: The system SHALL apply low-pass exponential smoothing to speed in Follow-Me tracking mode, enforce a zoom hysteresis deadband ($\Delta \text{zoom} \ge 0.10f$) to suppress micro-animations, and provide configurable filter sliders for speed and bearing smoothing in Advanced Settings (ATT-3227, amending `REQ-MAP-042` and `REQ-MAP-048`, and aligning with Design Guidelines §3.1 & §6.1):
-1. *Low-Pass Exponential Speed Smoothing (`MapBehaviors.kt`)*:
-• In `followMeController`, the system SHALL maintain smoothed speed state: `var filteredSpeed by remember { mutableFloatStateOf(speed) }`.
-• When `zoomFocus == MapZoomFocus.FOLLOW_ME` initializes, `filteredSpeed` SHALL snap to incoming `speed`.
-• On location updates, `filteredSpeed` SHALL update via: $\text{filteredSpeed} += \alpha_{\text{speed}} \times (\text{speed} - \text{filteredSpeed})$, clamping $\alpha_{\text{speed}}$ within $[0.02f, 0.50f]$.
-• `calculateFollowMeTargetZoom` SHALL consume `filteredSpeed` instead of raw instantaneous speed.
-2. *Zoom Hysteresis Deadband (`MapBehaviors.kt`)*:
-• In `followMeController`, the system SHALL maintain `var activeZoom by remember { mutableFloatStateOf(baseZoom) }`.
-• When `speedZoomEnabled == false`, `activeZoom` SHALL lock strictly to `baseZoom`.
-• When `speedZoomEnabled == true`: if $
-
-### REQ-MAP-050: Calibrated Piecewise Linear-to-Logarithmic Follow-Me High-Speed Zoom and Autonomous Camera Control [`TST-MAP-052`]
-- **Tests**: `MapBehaviors.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`, `ATrainingTrackerMap.kt`
-- **Implementation**: Calibrated piecewise linear-to-logarithmic Follow-Me high-speed zoom and autonomous camera control.
-- **Rationale**: The system SHALL calibrate Follow-Me camera zoom using a piecewise linear-to-logarithmic curve, raise minimum zoom to street-level resolution, and streamline Advanced Settings by removing manual camera tuning controls (ATT-3581, amending `REQ-MAP-042` and `REQ-MAP-049`):
-1. *Piecewise Linear-to-Logarithmic Zoom Curve (`calculateFollowMeTargetZoom` in `MapBehaviors.kt`)*:
-• For speeds $0.0 \le \text{speedKmh} \le 20.0\text{ km/h}$, target zoom SHALL interpolate linearly between `baseZoom` ($20.0f$ at $0\text{ km/h}$) and `cruisingZoom` ($18.0f$ at $20\text{ km/h}$): $\text{targetZoom} = \text{baseZoom} - \frac{\text{baseZoom} - \text{cruisingZoom}}{20.0} \times \text{speedKmh}$.
-• For speeds $\text{speedKmh} > 20.0\text{ km/h}$, target zoom SHALL scale logarithmically with $\log_2(\text{speedKmh} / 20.0)$: $\text{rawZoom} = \text{cruisingZoom} - \frac{\text{baseZoom} - \text{cruisingZoom}}{2.0} \times \frac{\ln(\text{speedKmh} / 20.0)}{\ln(2.0)}$, returning $\text{rawZoom.coerceIn(minZoom, maxZoom)}$.
-• When `speedZoomEnabled == false`, the camera SHALL lock firmly to $\text{baseZoom.coerceIn(minZoom, maxZoom)}$.
-• Default `minZoom` SHALL equal `16.0f` (`DEFAULT_MAP_FOLLOW_ME_MIN_ZOOM = 16.0f` in `TuningPreferencesDefaults`).
-2. *Autonomous Camera Parameter Wiring (`ATrainingTrackerMap.kt`)*:
-• `followMeController(...)` SHALL be invoked using canonical defaults from `TuningPreferencesDefaults` for all camera tuning parameters (`baseZoom = DEFAULT_MAP_FOLLOW_ME_INITIAL_ZOOM`, `speedZoomEnabled = DEFAULT_MAP_FOLLOW_ME_SPEED_ZOOM_ENABLED`, `cruisingZoom = DEFAULT_MAP_FOLLOW_ME_CRUISING_ZOOM`, `tiltAngle = DEFAULT_MAP_FOLLOW_ME_TILT_ANGLE`, `lookaheadPaddingPercent = DEFAULT_MAP_FOLLOW_ME_LOOKAHEAD_PADDING_PERCENT`, `speedSmoothingAlpha = DEFAULT_MAP_FOLLOW_ME_SPEED_SMOOTHING_ALPHA`, `bearingSmoothingAlpha = DEFAULT_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA`).
-• Legacy persisted DataStore tweaks SHALL NOT override calibrated physical camera behavior.
-3. *Streamlined Navigation Advanced Settings UI (`NavigationSection.kt`, `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`)*:
-• In `NavigationSection.kt`, the Follow-Me map camera sub-section divider, header (`tuning_map_camera_section_title`), and the 7 camera tuning items (`Initial Zoom`, `Speed-Dependent Zoom Enabled`, `Cruising Speed Zoom`, `Tilt Angle`, `Lookahead Bottom Padding`, `Speed Smoothing`, `Bearing Smoothing`) SHALL be removed.
-• Unused Follow-Me parameters in `AdvancedTuningScreen.kt` and `AdvancedTuningDialog.kt` SHALL be removed.
-• Remaining Navigation items (`routeSelectionRadiusKm`, `navigationCueDismissDurationSec`, `turnCueCountdownDistanceMeters`, `autoFollowUniqueRouteEnabled`) SHALL remain fully active and configurable.
-4. *Preservation of System Invariants*:
-• Low-speed linear progression ($\le 20\text{ km/h}$), exponential speed/bearing smoothing, hysteresis deadband ($0.10f$), forward lookahead projection, and 100% full clean-room unit test suite pass rate MUST NOT be broken.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-MAP-042` (*Speed-Dependent Map Zoom Calibration*, Sprint 2026-41.6, `ATT-2946`) and `REQ-MAP-049` (*Follow-Me Camera Speed Zoom Smoothing...*, Sprint 2026-42.0, `ATT-3227`). Formally tracked as `REQ-MAP-050`.
-2. *Historical Origin & Commit Trace*: `REQ-MAP-042` introduced linear speed-dependent zoom and camera sliders in Sprint 2026-41.6 (commit `3c59a421`). `REQ-MAP-048` added forward lookahead projection in Sprint 2026-41.9 (commit `d97e201b`). `REQ-MAP-049` added exponential smoothing in Sprint 2026-42.0 (commit `c891ba32`).
-3. *Root Reason for Existing Formulation*: Early Compose prototyping used linear interpolation and exposed developer sliders for quick experimentation. Because Google Maps ground resolution scales as $2^{-\text{zoom}}$, continuing linear slope above $20\text{ km/h}$ caused exponential viewport blowout.
-4. *Preservation of Core Invariants*: Low-speed behavior ($0\text{–}20\text{ km/h}$) remains identical. Smoothing filters, hysteresis deadband, forward projection, and 100% full clean-room unit test pass rate are preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* speeds between $0\text{ km/h}$ and $20\text{ km/h}$,
-• *When* `calculateFollowMeTargetZoom` is evaluated with default parameters,
-• *Then* zoom interpolates linearly from $20.0f$ ($0\text{ km/h}$) to $19.0f$ ($10\text{ km/h}$) and $18.0f$ ($20\text{ km/h}$).
-• *Given* descent speeds of $30\text{ km/h}$, $40\text{ km/h}$, $50\text{ km/h}$, $60\text{ km/h}$, and $90\text{ km/h}$,
-• *When* `calculateFollowMeTargetZoom` is evaluated,
-• *Then* it returns $17.42f \pm 0.01f$ at $30\text{ km/h}$, $17.00f \pm 0.01f$ at $40\text{ km/h}$, $16.68f \pm 0.01f$ at $50\text{ km/h}$, $16.42f \pm 0.01f$ at $60\text{ km/h}$, and clamps at $16.0f$ at $90\text{ km/h}$.
-• *Given* `speedZoomEnabled == false`,
-• *When* `calculateFollowMeTargetZoom` is evaluated at any speed,
-• *Then* it returns `baseZoom` ($20.0f$).
-• *Given* the athlete opening Advanced Settings -> Navigation,
-• *When* rendered,
-• *Then* the obsolete Follow-Me camera tuning sliders are omitted, while Route Selection Radius, Cue Dismiss Duration, Turn Cue Countdown Distance, and Auto-Follow Unique Route remain present.
-
-**Invariants**: Pure UI presentation and zoom curve calibration; GPS position tracking and 100% clean-room test pass rate MUST NOT be broken.
-
-### REQ-MAP-051: Referentially Stable Map Polyline Allocation, Static Layer Flow Decoupling, Keyed Layer Composition & Preview Downsampling [`TST-MAP-053`]
-- **Tests**: `TrackingViewModel.kt`, `MapModels.kt`, `MapLayers.kt`, `MapContentScope.kt`, `ATrainingTrackerMap.kt`, `CropWorkoutScreen.kt`, `RoutesDatabaseManager.kt`, `SegmentsRepository.kt`
-- **Implementation**: Referentially stable map polyline allocation, static layer flow decoupling, keyed layer composition & preview downsampling.
-- **Rationale**: The system SHALL prevent `OutOfMemoryError` in Google Maps SDK polyline tessellation (`Polyline.setPoints` / `lib6.phoenix`) by decoupling static map layers from 1-Hz telemetry flows, memoizing `latLngs` and `PatternItem` lists with referential identity (`===`), stabilizing `MapContentScopeImpl` with keyed layer composition, and downsampling workout crop preview polylines (ATT-3690):
-1. *Decoupled Static Map Layer Flows (`REQ-MAP-051.1`)*:
-• The system SHALL decouple static segment and route polyline layer streams from 1-Hz live GPS track and live telemetry updates so that static route and segment map models are only recomputed when underlying static segment paths, stored routes, or active navigation targets change — never on 1-Hz live track, speed, or bearing emissions.
-• Live athlete speed and bearing streams SHALL remain reactively subscribed in compliance with Rule 39.
-2. *Referential Memoization of Coordinate Lists and Stroke Patterns (`REQ-MAP-051.2`)*:
-• The system SHALL precompute and share immutable `List<LatLng>` coordinate lists across domain path entities and map presentation models so that coordinate list references remain referentially identical (`===`) across wrapper updates.
-• The system SHALL reuse immutable singleton `List<PatternItem>` stroke pattern definitions for dashed and dotted polylines instead of allocating new pattern lists on each property access or recomposition.
-3. *Stable Map Content Scope & Keyed Layer Rendering (`REQ-MAP-051.3`)*:
-• The map container SHALL preserve its content orchestration scope across content lambda updates without discarding and recreating internal state containers on 1-Hz live track emissions.
-• The map rendering loop SHALL key each rendered path layer by its stable path identifier (`id`) and avoid mutating state lists when path collections are unchanged.
-4. *Bounded Preview Downsampling in Workout Cropping (`REQ-MAP-051.4`)*:
-• The workout crop preview map SHALL pre-extract valid path coordinates once per loaded workout and downsample the active preview slice to at most 500 points (strictly preserving the exact start and end coordinates of the cropped range) before rendering.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-MAP-051`, complementing `REQ-UI-326` (*TrackingMapContainer Recomposition Barrier*, ATT-2944) and `REQ-MAP-046` (*Unified Viewport Anchor Authority*).
-2. *Historical Origin & Commit Trace*: Sprint 2026-41.6 (`ATT-2944`) and Sprint 2026-42.5 (`ATT-3274`).
-3. *Root Reason for Existing Formulation*: `MapRoute`, `MapSegment`, and `MapTrack` originally used `by lazy { path.map { it.latLng } }` assuming wrapper instances were long-lived, while `TrackingViewModel` reconstructed wrapper instances inside the 1-Hz `currentTrack` combine loop.
-4. *Preservation of Core Invariants*: All polyline visual styling, dash patterns, live segment activation, and 100% clean-room test suite pass rate are strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a `RouteWithPath`, `SegmentWithPath`, `MapRoute`, `MapSegment`, or `MapTrack` instance,
-• *When* `toMapRoute(...)` is invoked or `.pattern` is read multiple times,
-• *Then* the returned `latLngs` and `pattern` references are referentially identical (`===`) with zero transient list allocations.
-• *Given* `TrackingViewModel` observing 1-Hz `currentTrack` and `liveSegments` updates,
-• *When* static segment paths and routes are unchanged,
-• *Then* `mapState.mapRoutes` and `mapState.mapSegments` are not reallocated.
-• *Given* a workout with 10,000 GPS points in the workout crop screen,
-• *When* the preview path is evaluated for any slider range,
-• *Then* the returned preview path contains at most 500 points and preserves exact first and last points.
-
-**Invariants**: Zero visual change to map polylines; referential identity (`===`) of static `latLngs` and `pattern` lists; 100% clean-room test pass rate MUST NOT be broken.
-
-### REQ-MAP-052: Reactive Speed/Bearing Flow Subscription in TrackingViewModel & Continuous Follow-Me Smoothing Convergence [targetSpeed - filteredSpeed]
-- **Tests**: < 0.5f`), exponential speed smoothing (`filteredSpeed += sAlpha * (targetSpeed - filteredSpeed)`, snapping to `targetSpeed` when `
-- **Implementation**: diff
-- **Rationale**: The system SHALL subscribe reactively to `banalServiceRepository.currentSpeed` and `banalServiceRepository.currentBearing` in `TrackingViewModel.observeMapState()` (`liveTelemetryFlow`, Rule 39) and SHALL continuously step Follow-Me camera smoothing (`stepFollowMeSmoothing` in `MapBehaviors.kt`) until `filteredSpeed`, `filteredBearing`, and `activeZoom` converge to their target values even when speed, bearing, or location remain steady across subsequent 1-Hz ticks (ATT-3775, amending `REQ-MAP-049` and `REQ-MAP-050`, and complementing `REQ-MAP-051`):
-1. *Reactive Kinematics Subscription (`REQ-MAP-052.1` — Rule 39)*:
-• `TrackingViewModel.observeMapState()` SHALL combine `banalServiceRepository.currentTrack`, `banalServiceRepository.bSportType`, `banalServiceRepository.currentSpeed`, and `banalServiceRepository.currentBearing` inside `liveTelemetryFlow` (`LiveTelemetryTuple`).
-• Any emission on `currentSpeed` or `currentBearing` SHALL immediately emit a new `TrackingMapState` (`_mapState` and `_uiState`) in both `READY` (empty `currentTrack`) and `TRACKING` (non-empty `currentTrack`) modes without requiring a concurrent `currentTrack` emission, converting `null` speed/bearing safely to `0.0f`.
-2. *Continuous Follow-Me EMA Convergence (`REQ-MAP-052.2`)*:
-• `MapBehaviors.kt` SHALL define pure function `stepFollowMeSmoothing(currentFilteredSpeed: Float, currentFilteredBearing: Float, currentActiveZoom: Float, targetSpeed: Float, targetBearing: Float, baseZoom: Float, speedZoomEnabled: Boolean, cruisingZoom: Float, minZoom: Float, maxZoom: Float, speedSmoothingAlpha: Float, bearingSmoothingAlpha: Float): FollowMeSmoothingStep` returning `FollowMeSmoothingStep(filteredSpeed, filteredBearing, activeZoom, effectiveZoom, isConverged)`.
-• `stepFollowMeSmoothing` SHALL compute shortest-arc angular interpolation for bearing (`[-180f, 180f]`, snapping to `targetBearing` when `
-
-### REQ-MAP-053: Multi-File Route Selection, Batch Import, Sport Type Selection Prompt & External Multi-Share Processing [`TST-MAP-055, TST-MAP-056`]
-- **Tests**: `RoutesScreen.kt`, `RoutesViewModel.kt`, `GpxImportActivity.kt`, `GpxImportViewModel.kt`, `BatchImportSportTypeDialog.kt`, `AndroidManifest.xml`
-- **Implementation**: Support selecting and importing multiple GPX route files at once with responsive batch sport type selection bottom sheet (AppModalBottomSheet, FlowRow chip wrapping, multi-line centered segmented buttons, neutral Other preselection), sequential review mode, progress dialog, and external share support.
-- **Rationale**: `RoutesScreen.kt` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RoutesScreen.kt`), `RoutesViewModel.kt` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RoutesViewModel.kt`), `GpxImportActivity.kt` (`app/src/main/java/com/atrainingtracker/trainingtracker/activities/GpxImportActivity.kt`), `GpxImportViewModel.kt` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/GpxImportViewModel.kt`), and `BatchImportSportTypeDialog.kt` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/BatchImportSportTypeDialog.kt`) SHALL support multi-file document picking via `ActivityResultContracts.GetMultipleContents()`, prompt the athlete with `BatchImportSportTypeDialog` offering a choice between "Apply to all" (with sport type selection: `BIKE`, `RUN`, `UNKNOWN`) and "Configure individually" (sequential interactive editing via `EditRouteScreen`), preserve single-file interactive editing (`EditRouteScreen`) without intermediate prompts, execute fault-tolerant batch imports with non-dismissible modal progress dialog and localized summary notifications, AND SHALL support external multi-file share intents (`Intent.ACTION_SEND_MULTIPLE`) (ATT-4049, refined by ATT-4284, ATT-4372, and ATT-4430, complementing `REQ-MAP-025`, `REQ-MAP-026`, and `REQ-UI-159`):
-1. *Multi-File Picker Contract (`REQ-MAP-053.1`)*:
-• `RoutesScreen.kt` SHALL instantiate `rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents())` accepting `*/*`.
-• When `uris.isEmpty()`, the system SHALL perform no operation.
-2. *Single vs. Batch Route Import Flow Discrimination & Sport Type Prompt (`REQ-MAP-053.2`)*:
-• Single File (`uris.size == 1`): The system SHALL launch `GpxImportActivity` passing `intent.data = uris.first()`, presenting `EditRouteScreen` directly to allow inspecting and editing route attributes before saving.
-• Multiple Files (`uris.size > 1`): In `RoutesScreen.kt`, the system SHALL display `BatchImportSportTypeDialog` offering a choice between "Apply to all" (`BatchSportMode.ALL`) and "Configure individually" (`BatchSportMode.INDIVIDUAL`). If "Apply to all" is confirmed, the system SHALL execute `RoutesViewModel.importRoutesBatch(uris, sportType)`. If "Configure individually" is confirmed, the system SHALL launch `GpxImportActivity` with `ACTION_SEND_MULTIPLE`, passing `uris` and `EXTRA_INDIVIDUAL_MODE = true`.
-3. *Batch Import Execution & Target Sport Type in `RoutesViewModel` (`REQ-MAP-053.3`)*:
-• `RoutesViewModel` SHALL expose `batchImportProgress: StateFlow<BatchImportProgress?>` (`val current: Int, val total: Int`), `batchImportResult: StateFlow<BatchImportResult?>` (`val importedCount: Int, val failedCount: Int, val totalCount: Int`), and `fun clearBatchImportResult()`.
-• `RoutesViewModel` SHALL expose `fun importRoutesBatch(uris: List<Uri>, sportType: BSportType = BSportType.UNKNOWN)` on `Dispatchers.IO`.
-• For each URI $i \in [1, N]$, the engine SHALL emit `BatchImportProgress(current = i, total = N)`, parse via `gpxRouteImporter.importRouteFromGpx(uri)`, override `summary.bSportType = sportType` (when `sportType != BSportType.UNKNOWN`), insert valid routes via `routesRepository.insertRoute(summary, pathPoints, waypoints)` incrementing `importedCount`, and isolate failures incrementing `failedCount` without aborting remaining files.
-• Upon completion, `_batchImportProgress.value` SHALL reset to `null` and `_batchImportResult.value` SHALL emit the final tally.
-4. *Modal Progress Dialog & Summary Snackbar in `RoutesScreen` (`REQ-MAP-053.4`)*:
-• When `batchImportProgress != null`, `RoutesScreen` SHALL render a non-dismissible modal `Dialog` with `CircularProgressIndicator` and localized progress string `R.string.routes_import_progress` ("%1$d of %2$d").
-• When `batchImportResult != null`, `RoutesScreen` SHALL display a localized `Snackbar`: `R.string.routes_import_success` when `failedCount == 0`, `R.string.routes_import_partial` when `failedCount > 0 && importedCount > 0`, or `R.string.routes_import_all_failed` when `importedCount == 0`, and clear the result via `viewModel.clearBatchImportResult()`.
-5. *External Multi-File Share & Sequential Review in `GpxImportActivity` (`REQ-MAP-053.5`)*:
-• `AndroidManifest.xml` SHALL declare intent filters for `android.intent.action.SEND` and `android.intent.action.SEND_MULTIPLE`.
-• `GpxImportActivity` and `GpxImportViewModel` SHALL extract all stream URIs: single URI branches to `EditRouteScreen`; multiple URIs without `EXTRA_INDIVIDUAL_MODE` SHALL prompt with `BatchImportSportTypeDialog`.
-• When "Apply to all" is selected, `GpxImportViewModel.handleBatchUris(uris, sportType)` SHALL execute headless batch import applying `sportType`.
-• When `EXTRA_INDIVIDUAL_MODE == true` or "Configure individually" is selected, `GpxImportViewModel.startIndividualImport(uris)` SHALL coordinate sequential interactive editing, loading each route into `ImportState.EditingIndividual(summary, points, waypoints, current = i + 1, total = N)`. Saving inserts the route into `routesRepository` and advances to route $i + 1$; skipping advances to route $i + 1$ without inserting; upon exhaustion, transitions to `ImportState.BatchSuccess(importedCount, failedCount)` and displays completion Toast.
-6. *Batch Import Sport Type Dialog Component Architecture (`REQ-MAP-053.6`)*:
-• `BatchImportSportTypeDialog` (`ui/routes/BatchImportSportTypeDialog.kt`) SHALL render an `AppModalBottomSheet` (from `ui/components/core/AppModalBottomSheet.kt`) displaying sheet title (`R.string.batch_import_dialog_title_format`, "%1$d Routes"), top drag handle, and close button, matching the route modal presentation standard.
-• Mode selection SHALL use `SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth())` with two segments: "Apply to all" (`R.string.batch_import_mode_all`) and "Configure individually" (`R.string.batch_import_mode_individual`) per Design Guidelines Section 1.1.
-• Segmented button labels SHALL support multi-line centered wrapping (`maxLines = 2`, `textAlign = TextAlign.Center`, `overflow = TextOverflow.Ellipsis`, `style = MaterialTheme.typography.labelMedium`) to prevent mid-word clipping across all locales.
-• When "Apply to all" is selected: SHALL render `Text(stringResource(R.string.route_sport_type))` and a `FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth())` containing `FilterChip` items arranged in canonical horizontal order `listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN)` (Rule 57 / `EditRouteScreen.kt` parity: specific primary sports `Bike` and `Run` first, with catch-all `Other` on the far right) with corresponding icons and labels, ensuring pills wrap intact without single-character vertical text distortion (Rule 54).
-• Initial preselected sport state SHALL default to `BSportType.UNKNOWN` ("Other") to ensure neutrality for mixed or unspecified outdoor activities, remaining preselected on the far right without displacing primary sports (Rule 57).
-• When "Configure individually" is selected: SHALL render localized explanatory hint `R.string.batch_import_individual_hint`.
-• Actions slot: Cancel (`R.string.cancel`) and Confirm (`R.string.batch_import_action_import` in "Apply to all" mode / `R.string.batch_import_action_continue` in "Configure individually" mode).
-7. *9-Language Localization & Positional Specifier Parity (`REQ-MAP-053.7`)*:
-• String tokens `batch_import_dialog_title_format`, `batch_import_mode_all`, `batch_import_mode_individual`, `batch_import_individual_hint`, `batch_import_action_import`, `batch_import_action_continue`, `batch_import_individual_progress_format`, and `batch_import_skip_route`, together with existing tokens `routes_import_progress`, `routes_import_success`, `routes_import_partial`, `routes_import_all_failed`, `route_sport_type`, `sport_type_bike`, `sport_type_run`, and `sport_type_other`, SHALL exist across all 9 application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with matching indexed positional format specifiers (`%1$d`, `%2$d`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines `REQ-MAP-053` (*Multi-File Route Selection, Batch Import & External Multi-Share Processing*, specifically sub-clauses `REQ-MAP-053.2`, `REQ-MAP-053.3`, `REQ-MAP-053.5`, and `REQ-MAP-053.6`). Targets `RoutesScreen.kt`, `RoutesViewModel.kt`, `GpxImportActivity.kt`, `GpxImportViewModel.kt`, `BatchImportSportTypeDialog.kt`, `BatchImportSportTypeDialogTest.kt`, `docs/requirements.md`, and `docs/tests.md`.
-2. *Historical Origin & Commit Trace*: Sprint `2026-42.10` under ticket `ATT-4049` (commit `8c418181`: headless batch import); refined in Sprint `2026-43.1` under ticket `ATT-4284` (commit `49133ab1`: introduced `BatchImportSportTypeDialog` as an `AlertDialog` defaulting to `BIKE`). During Sprint `2026-43.1` Joint Review (`ATT-4290`, commit `7fafb143`), live on-device testing revealed clipped segmented buttons and vertical 'Andere' chip crushing in German (`att_batch_import_dialog.png`), establishing Rule 54 (`docs/design_guidelines.md` Sec 5.13). Polished in Sprint `2026-43.2` under `ATT-4372`. Refined in Sprint `2026-43.3` under `ATT-4430` to enforce Rule 57 (ordering sport type chips with Other on the far right: `Bike, Run, Other`, matching `EditRouteScreen.kt`).
-3. *Root Reason for Existing Formulation*: `ATT-4284` implemented `BatchImportSportTypeDialog` as an `AlertDialog` with a 2-segment button and 3 chips in a `Row` under the assumption that short English labels would fit horizontally. The author applied `maxLines = 1` citing Rule 38 without budgeting for verbose localized strings in narrow dialog containers. `BSportType.BIKE` was preselected assuming cycling was the primary use case, rather than preserving domain neutrality across mixed outdoor sports. In `ATT-4372`, when making `BSportType.UNKNOWN` the default preselection, the author placed it first in the chip list under the false assumption that default preselection must occupy the first visual slot, violating Rule 57 and creating visual inconsistency with `EditRouteScreen.kt`.
-4. *Preservation of Core Invariants*: Call site API contracts in `RoutesScreen` and `GpxImportActivity` remain 100% identical; binary mode toggle (`BatchSportMode.ALL` vs `BatchSportMode.INDIVIDUAL`) remains preserved; all three sport types (`BIKE`, `RUN`, `UNKNOWN`) remain selectable with canonical icons and localized names; non-blocking asynchronous batch import on `Dispatchers.IO` is preserved; single-file preview preservation (`uris.size == 1` $\to$ `EditRouteScreen`) is preserved; 9-language translation parity and 100% clean-room test pass rate under `./gradlew testDebugUnitTest` are strictly maintained.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete selecting exactly 1 GPX file in `RoutesScreen`,
-• *When* the picker returns,
-• *Then* `GpxImportActivity` opens `EditRouteScreen` directly without displaying `BatchImportSportTypeDialog`.
-• *Given* an athlete selecting multiple GPX files ($N > 1$) in `RoutesScreen`,
-• *When* the picker returns,
-• *Then* `BatchImportSportTypeDialog` is displayed in an `AppModalBottomSheet` showing "Import N Routes" with mode switcher defaulting to "Apply to all", sport chips ordered as Bike, Run, Other (`listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN)` with Other on the far right per Rule 57), and sport defaulting to `Other` (`BSportType.UNKNOWN`) preselected.
-• *Given* `BatchImportSportTypeDialog` rendered on any supported device in any of the 9 canonical locales (including German, Spanish, French, and Polish),
-• *When* displayed,
-• *Then* segmented button labels display without mid-word truncation using multi-line centered wrapping, and sport type filter chips render as intact pills in a `FlowRow` with zero single-character vertical text stacking.
-• *Given* `BatchImportSportTypeDialog` with "Apply to all" and `Other` (`BSportType.UNKNOWN`) selected,
-• *When* the athlete taps "Import",
-• *Then* `RoutesViewModel.importRoutesBatch(uris, sportType = BSportType.UNKNOWN)` executes, importing all routes with sport type `UNKNOWN`, showing modal progress and success Snackbar.
-• *Given* `BatchImportSportTypeDialog`,
-• *When* the athlete selects "Configure individually" and taps "Continue",
-• *Then* `GpxImportActivity` launches with `EXTRA_INDIVIDUAL_MODE = true`, opening each route sequentially in `EditRouteScreen` with route index progress, allowing custom editing and saving/skipping per route.
-• *Given* external apps sharing multiple GPX files via `ACTION_SEND_MULTIPLE`,
-• *When* `GpxImportActivity` opens,
-• *Then* `BatchImportSportTypeDialog` is displayed offering "Apply to all" or "Configure individually", executing the corresponding flow.
-
-**Invariants**: Single-file preview preservation, non-blocking asynchronous I/O, fault tolerance across corrupt files, 9-language translation parity, and 100% clean-room test pass rate.
-
-### REQ-MAP-054: TurnCueDetector Dead Code Cleanup, Unused Circular Smoothing Removal & Continuous Chord Window Boundary Interpolation Architecture [`TST-MAP-057`]
-- **Tests**: `TurnCueDetector.kt`, `RouteAutoDetector.kt`
-- **Implementation**: Excise dead smoothing code and buffers in TurnCueDetector and interpolate lookaround chords at exact distance window boundaries to eliminate sparse-vertex angle dilution.
-- **Rationale**: The system SHALL excise unused bearing smoothing buffers, dead trigonometric circular vector mean calculations, nested functions, and unused incoming bearing array allocations from `TurnCueDetector` (`TurnCueDetector.kt`), and SHALL interpolate lookaround chord endpoints continuously at exact distance envelope boundaries ($d_{\text{cur}} \pm W$, where $W_{\text{short}} = 10.0\text{ m}$ and $W_{\text{long}} = 40.0\text{ m}$) on sparse and variable-pitch polylines to prevent discrete vertex overshoot and angle dilution, while maintaining $O(N)$ execution with zero heap object allocation via primitive coordinate bearing computation, preserving public detector APIs, and maintaining 100% test pass rate across all existing turn detection test cases (ATT-4460, refining `REQ-MAP-028`):
-1. *Excise Unused Smoothing Buffers & Dead Code Allocations (`TurnCueDetector.kt`, `REQ-MAP-054.1`)*:
-• The system SHALL remove `val smoothedBearings = FloatArray(m - 1)` (former line 180).
-• The system SHALL remove Step 4 distance-weighted spatial circular vector mean loop (former lines 200–245).
-• The system SHALL remove nested helper `fun calcWindowBearing(fromIdx: Int, toIdx: Int): Float` (former lines 248–264).
-• The system SHALL remove `val inBearings = FloatArray(m)` and assignment `inBearings[i] = bInShort` (former lines 268, 299).
-• `TurnCueDetectorConfig` SHALL retain `smoothingRadiusMeters: Double = 2.5` with its default value to preserve full binary and source compatibility for external configuration callers.
-2. *Continuous Distance Chord Window Boundary Interpolation (`REQ-MAP-054.2`)*:
-• For both short window ($W_{\text{short}} = 10.0\text{ m}$) and long window ($W_{\text{long}} = 40.0\text{ m}$), chord endpoints SHALL be interpolated at exact distance envelope boundaries along the polyline segments spanning the window boundaries:
-- Inbound boundary target: $D_{\text{in}} = \max(0.0, d_{\text{cur}} - W)$ on segment $[prevIdx, prevIdx + 1]$. When $prevIdx + 1 < i$, start point coordinate $P(D_{\text{in}})$ is interpolated linearly along segment $[prevIdx, prevIdx + 1]$ at $t = (D_{\text{in}} - \text{distances}[prevIdx]) / (\text{distances}[prevIdx + 1] - \text{distances}[prevIdx])$, and chord bearing is evaluated from $P(D_{\text{in}})$ to vertex $i$. When $prevIdx + 1 == i$ or $d_{\text{cur}} - D_{\text{in}} \le 10^{-4}\text{ m}$, chord collapses to segment bearing `rawBearings[i - 1]`.
-- Outbound boundary target: $D_{\text{out}} = \min(\text{totalDistance}, d_{\text{cur}} + W)$ on segment $[nextIdx - 1, nextIdx]$. When $nextIdx > i + 1$, end point coordinate $P(D_{\text{out}})$ is interpolated linearly along segment $[nextIdx - 1, nextIdx]$ at $t = (D_{\text{out}} - \text{distances}[nextIdx - 1]) / (\text{distances}[nextIdx] - \text{distances}[nextIdx - 1])$, and chord bearing is evaluated from vertex $i$ to $P(D_{\text{out}})$. When $nextIdx == i + 1$ or $D_{\text{out}} - d_{\text{cur}} \le 10^{-4}\text{ m}$, chord collapses to segment bearing `rawBearings[i]`.
-3. *Zero Heap Object Allocation Invariant & Primitive Coordinate Bearing Overload (`RouteAutoDetector.kt`, `REQ-MAP-054.3`)*:
-• The Step 5 chord calculation loop MUST NOT allocate heap objects (`LatLng`, arrays, or lambdas).
-• `RouteAutoDetector` SHALL provide a primitive coordinate overload: `fun computeBearing(lat1Deg: Double, lon1Deg: Double, lat2Deg: Double, lon2Deg: Double): Float`, with `computeBearing(from: LatLng, to: LatLng)` delegating to it.
-4. *Preservation of Public API Contracts & Downstream Invariants (`REQ-MAP-054.4`)*:
-• Public API signatures of `TurnCueDetector.extractOrDetectCues`, `detectGeometricCues`, and `detectGeometricCuesFromLatLng` remain strictly unchanged.
-• Downstream navigation engine (`TurnByTurnNavigationEngine.kt`), UI prompt banners (`TurnPromptBanner.kt`), audio alerts (`NavigationAudioAlertManager.kt`), and turn angle classification thresholds (`classifyTurn`) remain strictly unchanged.
-• 100% clean-room test suite pass rate across all 18 existing test cases (`TST-MAP-045.1` - `TST-MAP-045.18`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines `REQ-MAP-028` (Section 1: *Turn Cue Source & Geometric Synthesis*). Targets `TurnCueDetector.kt`, `RouteAutoDetector.kt`, and `TurnCueDetectorTest.kt`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1450` (Sprint `2026-40.14`, commit `54c5c2d3`: initial geometric detection), refined in `ATT-3494` (Sprint `2026-42.3`, commit `7aabbd0c`: multi-scale sliding windows, apex localization, and circular smoothing specification).
-3. *Root Reason for Existing Formulation*: Circular vector mean smoothing was prototyped in `ATT-3494` to filter bearing jitter before calculating deflection, but multi-scale chords combined with perpendicular displacement jitter filtering provided superior apex localization and noise rejection. The smoothing code was left in place but disconnected. The discrete index loop advanced vertex pointers without continuous distance interpolation, causing massive chord window overshoot (up to 10x) on sparse polylines where a short corner segment is adjacent to long 80m–150m straightaways.
-4. *Preservation of Core Invariants*: Public APIs unchanged; `TurnCueDetectorConfig.smoothingRadiusMeters` preserved for binary/source compatibility; pure, stateless, thread-safe, re-entrant execution preserved; zero heap allocation during geometric processing preserved; and 100% pass rate across all 18 existing unit tests in `TurnCueDetectorTest.kt`.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a sparse polyline with a sharp 90-degree corner (e.g. 5m segment) followed by an 80m–150m straightaway,
-• *When* `detectGeometricCues` is evaluated,
-• *Then* the outbound chord is interpolated at exact boundary $d_{\text{cur}} + 10.0\text{ m}$ rather than jumping to the distant vertex, detecting the 90-degree turn accurately with `TurnDirection.RIGHT` / `LEFT`.
-• *Given* a route processed by `TurnCueDetector`,
-• *When* inspected,
-• *Then* zero CPU cycles are spent computing unused circular vector mean smoothed bearings, and neither `smoothedBearings` nor `inBearings` arrays are allocated.
-• *Given* a route with 5,000 points,
-• *When* processed by `TurnCueDetector`,
-• *Then* execution completes in $< 100\text{ ms}$ with zero heap allocation churn during internal window processing.
-• *Given* all existing 18 test cases in `TurnCueDetectorTest.kt`,
-• *When* executed,
-• *Then* 100% pass without regression.
-
-**Invariants**: Zero heap allocation during Step 5 loop, thread safety, pure stateless execution, public API backward compatibility, and 100% full-suite test pass rate.
-
-### REQ-GEO-002: Equirectangular Scaled Polyline Projection, Orthogonal Virtual Gates & Windowed Out-and-Back Route Progress Tracking [`TST-GEO-002`]
-- **Tests**: `PolylineProgressTracker.kt`
-- **Implementation**: Implement equirectangular coordinate scaling and windowed forward segment search in PolylineProgressTracker to eliminate projection skew and prevent out-and-back jumping.
-- **Rationale**: The system SHALL implement local equirectangular $\cos(\text{lat})$ coordinate scaling and windowed forward segment continuity search in `PolylineProgressTracker` to eliminate latitude projection distortion and prevent segment jumping on out-and-back and lollipop routes (ATT-4015, Implemented in: ATT-4015, Status: Verified, amending `REQ-GEO-001`):
-1. *Local Equirectangular Coordinate Scaling (`REQ-GEO-002.1`)*:
-• For any polyline segment between $P_1$ and $P_2$, `PolylineProgressTracker` SHALL compute mean latitude $\phi = \frac{P_1.\text{lat} + P_2.\text{lat}}{2}$ and longitude scaling factor $\cos\phi = \cos(\text{toRadians}(\phi))$.
-• Scaled segment delta vectors SHALL evaluate to: $dX = (P_2.\text{lng} - P_1.\text{lng}) \times \cos\phi, \quad dY = P_2.\text{lat} - P_1.\text{lat}$.
-• For location $L$, projection scalar $u$ SHALL evaluate to: $u = \frac{(L.\text{lng} - P_1.\text{lng})\cos\phi \cdot dX + (L.\text{lat} - P_1.\text{lat}) \cdot dY}{dX^2 + dY^2}, \quad t = \text{coerceIn}(u, 0.0, 1.0)$.
-• Gate endpoint vectors in `createGate` SHALL apply equirectangular scaling: $(\Delta\text{lat}_\perp, \Delta\text{lng}_\perp) = (dX, -dY / \cos\phi)$ scaled to gate length, guaranteeing true physical $90.0^\circ$ orthogonality at all latitudes.
-• Virtual gate crossing cross-products SHALL scale longitude deltas by $\cos\phi$ before computing z-component sign flips.
-2. *Windowed Forward Segment Search with Corridor Fallback (`REQ-GEO-002.2`)*:
-• `PolylineProgressTracker.projectLocation` SHALL support optional parameters: `lastSegmentIndex: Int? = null`, `searchWindowBackward: Int = 2`, `searchWindowForward: Int = 10`, `maxCorridorMeters: Double = 50.0`.
-• When `lastSegmentIndex != null`, the search SHALL evaluate candidate segments in $[(lastSegmentIndex - searchWindowBackward).\text{coerceAtLeast}(0), (lastSegmentIndex + searchWindowForward).\text{coerceAtMost}(N - 2)]$.
-• If the minimum cross-track error within the window satisfies $D_{\text{cross}} \le maxCorridorMeters$, the windowed candidate SHALL be selected, preserving directional continuity and preventing jumping across opposing legs on out-and-back or lollipop courses.
-• If $D_{\text{cross}} > maxCorridorMeters$ (genuine off-route deviation or route rejoin) or `lastSegmentIndex == null` (initial fix or stateless callers), the search SHALL fall back to global search across all segments $0 \dots N - 2$.
-3. *Preservation of Core Invariants (`REQ-GEO-002.3`)*:
-• Pure Kotlin JVM object without Android SDK or SQLite dependencies MUST be strictly preserved.
-• 100% backward compatibility for existing callers passing `lastSegmentIndex = null` (`LiveSegmentsRepository`, `LiveClimbsRepository`, `TrackingElevationProfileResolver`) MUST be preserved.
-• 3D altitude and grade interpolation, $\lambda$-blended finish convergence, and clean-room unit regression pass rate MUST remain strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-GEO-002` under Epic `ATT-2564` (*Navigation: Turn-by-Turn Guidance & Cockpit Prompts*), amending `REQ-GEO-001` (*Unified Polyline Progress Tracking Engine with Directional Virtual Gates and Orthogonal Segment Projection*). Targets `PolylineProgressTracker.kt`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-41.10 (`ATT-3266`, commits `e9e43fba`, `d480540c`). Discovered during route progress tracking on out-and-back courses at mid-latitudes, tracked in `ATT-4015`.
-3. *Root Reason for Existing Formulation*: `ATT-3266` unified divergent climb and segment tracking logic using Euclidean 2D vector math that implicitly assumed spherical isotropy ($1^\circ \text{lat} = 1^\circ \text{lng}$) and unwindowed linear search. At $50^\circ\text{ N}$, $1^\circ \text{lng}$ is ~36% shorter, skewing gates to $114.5^\circ$ and causing lateral GPS jitter to snap to opposing legs.
-4. *Preservation of Core Invariants*: Directional gate crossing via sign flips, 3D altitude/grade interpolation, smooth finish $\lambda$-blending, and pure JVM decoupling remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete at latitude $50^\circ\text{ N}$ moving along a diagonal polyline segment with lateral offset,
-• *When* `projectLocation` is invoked,
-• *Then* projection parameter $t$ evaluates using $\cos(\text{lat})$ equirectangular scaling, eliminating lateral projection distortion.
-• *Given* a virtual gate created for a diagonal track at $50^\circ\text{ N}$,
-• *When* `createGate` generates endpoints,
-• *Then* the gate line is physically perpendicular ($90.0^\circ \pm 0.5^\circ$) to the track direction.
-• *Given* an athlete on the outbound leg of an out-and-back route with `lastSegmentIndex` tracking outbound progress,
-• *When* GPS jitter places the location closer to the return leg within corridor tolerance ($D_{\text{cross}} \le 50\text{m}$),
-• *Then* `projectLocation` maintains forward continuity within $[i-2, i+10]$ and does NOT jump to the return leg.
-• *Given* an athlete who deviates off-route ($D_{\text{cross}} > 50\text{m}$) and rejoins at a different point,
-• *When* `projectLocation` evaluates the fix,
-• *Then* the tracker falls back to global search and locks onto the new segment cleanly.
-• *Given* existing callers passing `lastSegmentIndex = null`,
-• *When* invoking `projectLocation`,
-• *Then* the engine performs global search preserving 100% backward compatibility.
-
-**Invariants**: Pure Kotlin JVM execution, 3D altitude/grade interpolation, $\lambda$-finish blending, and 100% clean-room test pass rate MUST NOT be broken.
-
-### REQ-NAV-056: Stateful Polyline Progress Tracking Continuity, lastSegmentIndex Propagation & Reset Lifecycle Invariants across Production Callers [`TST-NAV-056`]
-- **Tests**: `TrackingElevationProfileResolver.kt`, `LiveSegmentsRepository.kt`, `LiveClimbsRepository.kt`
-- **Implementation**: Enforce stateful lastSegmentIndex propagation and lifecycle reset rules across TrackingElevationProfileResolver, LiveSegmentsRepository, and LiveClimbsRepository to eliminate out-and-back route jumping in production.
-- **Rationale**: The system SHALL propagate stateful polyline progress segment indices (`lastSegmentIndex: Int?`) into `PolylineProgressTracker.projectLocation` across all production tracking callers (`TrackingElevationProfileResolver`, `LiveSegmentsRepository`, and `LiveClimbsRepository`) to activate windowed forward continuity search and eliminate progress jumping across opposing legs on out-and-back and lollipop routes, AND SHALL enforce deterministic reset rules across navigation, segment, and climb lifecycle boundaries (ATT-4015, Implemented in: ATT-4015, Status: Verified, complementing `REQ-GEO-002` and `REQ-GEO-001`):
-1. *Tracking Cockpit Elevation Profile Resolver Stateful Propagation (`TrackingElevationProfileResolver.kt`, `REQ-NAV-056.1`)*:
-• `TrackingElevationProfileResolver.resolve` SHALL accept an optional `lastSegmentIndex: Int? = null` parameter.
-• When projecting `currentLocation` onto `activeNavigatedRoute.path`, `resolve` SHALL pass `lastSegmentIndex` to `PolylineProgressTracker.projectLocation(activeNavigatedRoute.path, loc, lastSegmentIndex = lastSegmentIndex)`.
-• `ResolvedElevationProfileData` SHALL expose the projected segment index: `val segmentIndex: Int? = null`.
-• The stateful caller (e.g. `SensorGridScreen` / `TrackingViewModel`) SHALL maintain `lastSegmentIndex` across consecutive location fixes while navigating the active route.
-• Reset Rule: `lastSegmentIndex` SHALL reset to `null` whenever `activeNavigatedRoute` changes, navigation stops/clears, or athlete deviates off-corridor ($D_{\text{cross}} > 50\text{m}$).
-2. *Strava Live Segments Stateful Propagation (`LiveSegmentsRepository.kt`, `LiveSegmentMath`, `REQ-NAV-056.2`)*:
-• `LiveSegmentMath` SHALL maintain stateful `lastSegmentIndex: Int? = null`.
-• During active segment tracking (`LiveSegmentStatus.ON_SEGMENT` and `LiveSegmentStatus.ON_SEGMENT_CLOSE_TO_FINISH`), `LiveSegmentsRepository` SHALL pass `liveSegment.math.lastSegmentIndex` into `PolylineProgressTracker.projectLocation(liveSegment.staticData.path, currentLocation, lastSegmentIndex = liveSegment.math.lastSegmentIndex)`.
-• Upon receiving a valid projection, `LiveSegmentsRepository` SHALL update `liveSegment.math.lastSegmentIndex = projection.segmentIndex`.
-• In the terminal `LiveSegmentStatus.FINISHED` check, `projectLocation` SHALL likewise pass `liveSegment.math.lastSegmentIndex`.
-• Reset Rule: `lastSegmentIndex` SHALL reset to `null` whenever a segment transitions to `FAR_FAR_AWAY`, when segments are reconciled (`reconcileSegments`), or upon segment finish/abandonment. It SHALL be initialized cleanly when transitioning from `APPROACHING` to `ON_SEGMENT`.
-3. *Live Climbs Telemetry Stateful Propagation (`LiveClimbsRepository.kt`, `LiveClimbData`, `REQ-NAV-056.3`)*:
-• `LiveClimbData` SHALL maintain `lastSegmentIndex: Int? = null`.
-• In `LiveClimbsRepository.updateClimbLiveProgress`, the system SHALL pass `current.lastSegmentIndex` into `PolylineProgressTracker.projectLocation(path, location, lastSegmentIndex = current.lastSegmentIndex)`.
-• The returned `LiveClimbData` copy SHALL persist the updated segment index: `current.copy(..., lastSegmentIndex = projection.segmentIndex)`.
-• Reset Rule: `lastSegmentIndex` SHALL reset to `null` when a climb completes (summit reached), on off-climb clear ($D_{\text{cross}} > 50\text{m}$), on climb tracking timeout, or when `activeNavigatedRouteId` changes during `refreshClimbs`.
-4. *Preservation of System Invariants (`REQ-NAV-056.4`)*:
-• Backward compatibility: Unseeded callers passing `lastSegmentIndex = null` SHALL retain global unwindowed search.
-• Pure JVM mathematical decoupling: Zero Android SDK or SQLite dependencies in `PolylineProgressTracker`.
-• Thread safety: Mutable state in `LiveSegmentsRepository` and `LiveClimbsRepository` SHALL remain synchronized and safe under concurrent GPS updates.
-• Clean-room full test suite pass rate under `./gradlew testDebugUnitTest` SHALL remain 100%.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-NAV-056` under Epic `ATT-2564` (*Navigation: Turn-by-Turn Guidance & Cockpit Prompts*), complementing `REQ-GEO-002` (*Equirectangular Scaled Polyline Projection, Orthogonal Virtual Gates & Windowed Out-and-Back Route Progress Tracking*) and `REQ-GEO-001`. Targets `TrackingElevationProfileResolver.kt`, `LiveSegmentsRepository.kt`, and `LiveClimbsRepository.kt`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-41.10 (`ATT-3266`) and Sprint 2026-43.6 (`ATT-4015`, commit `0da4472d`). Discovered during Final Review of `ATT-4015` where engine supported `lastSegmentIndex` windowing but all 3 production callers passed default `null` unwindowed.
-3. *Root Reason for Existing Formulation*: `ATT-3266` introduced unified polyline progress tracking, but left caller integrations stateless (`lastSegmentIndex = null`). Consequently, GPS jitter caused elevation markers, segment PR matching, and climb telemetry to jump across opposing legs on out-and-back courses.
-4. *Preservation of Core Invariants*: Seamless fallback to global search when unseeded (`null`) or off-corridor ($>50\text{m}$), thread-safe caller state encapsulation, 3D altitude/grade interpolation, and pure JVM unit test decoupling remain 100% preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active navigated out-and-back route where outbound and return legs overlap within 50m,
-• *When* `TrackingElevationProfileResolver.resolve` is called repeatedly with consecutive GPS fixes and propagating `lastSegmentIndex`,
-• *Then* `alongTrackDist` and `segmentIndex` advance monotonically along the outbound leg without jumping to the return leg.
-• *Given* an active navigated route being tracked with `lastSegmentIndex = 25`,
-• *When* the user switches to a different active navigated route or clears navigation,
-• *Then* `lastSegmentIndex` resets to `null`, preventing stale index contamination across different polylines.
-• *Given* an athlete riding an out-and-back Strava Live Segment,
-• *When* `LiveSegmentsRepository` processes location updates on the segment,
-• *Then* `liveSegment.math.lastSegmentIndex` is propagated into `projectLocation` and updated sequentially, maintaining forward segment continuity.
-• *Given* an active live segment tracking session that deviates $> 50\text{m}$ off-segment or finishes,
-• *When* status transitions to `FAR_FAR_AWAY` or `FINISHED`,
-• *Then* `liveSegment.math.lastSegmentIndex` is reset to `null`.
-• *Given* a rider tackling a switchback/out-and-back Live Climb,
-• *When* `LiveClimbsRepository.updateClimbLiveProgress` executes with previous `lastSegmentIndex`,
-• *Then* `current.lastSegmentIndex` is passed to `projectLocation` and updated in `LiveClimbData`, preventing climb summit jumps.
-• *Given* a completed or aborted climb,
-• *When* climb tracking resets or route refreshes,
-• *Then* `lastSegmentIndex` resets to `null`.
-
-**Invariants**: Backward compatibility for stateless callers (`null`), pure Kotlin JVM decoupling, thread safety, 100% clean-room test pass rate.
+- **Rationale**: Ensures athletes can toggle heatmap visibility cleanly on Period and Cluster detailed map views without stale overlay tiles persisting.
+- **Description**: Detailed heatmap screens (`PeriodMapScreen`, `WorkoutClusterHeatmapScreen`) SHALL allow runtime toggling of heatmap overlay visibility and remove rendered heatmap tile overlays immediately when disabled.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active Period or Cluster heatmap detail screen, *When* toggling the heatmap layer off, *Then* the heatmap tile overlay disappears immediately while base map and routes remain intact.
 
 ### REQ-MAP-056: Line-Density Polyline Heatmap Tile Provider & 256-Entry Sequential Blue Color LUT [Verified]
-- **Tests**: `PolylineHeatmapTileProvider.kt`, `MapUtils.kt`, `MapContentScope.kt`, `PolylineHeatmapTileProviderTest.kt`
-- **Implementation**: Replace Google Maps Gaussian point-cloud HeatmapTileProvider with custom Web Mercator line-density PolylineHeatmapTileProvider and 256-entry sequential blue color lookup table (LUT).
-- **Rationale**: The system SHALL replace Gaussian point-cloud heatmap tile rendering with a true line-density tile provider (`PolylineHeatmapTileProvider`) and 3-stop sequential blue color LUT across all map views (ATT-4480, refined by ATT-4769, ATT-4932, and ATT-4929, Parent Epic ATT-4474, refining `REQ-MAP-002` and `REQ-MAP-016`):
-1. *Web Mercator Line-Raster TileProvider (`PolylineHeatmapTileProvider.kt`, `REQ-MAP-056.1`)*:
-• `PolylineHeatmapTileProvider` SHALL implement `com.google.android.gms.maps.model.TileProvider`.
-• For each requested tile $(x, y, \text{zoom})$, candidate polylines SHALL be filtered in $O(1)$ time using bounding-box intersection against the tile's geographic coordinates $[lat_{\min}, lon_{\min}, lat_{\max}, lon_{\max}]$ with a stroke margin.
-• If no paths intersect the tile bounding box, `getTile` SHALL return `TileProvider.NO_TILE` immediately without allocating bitmaps.
-• Intersecting polylines SHALL be projected into Web Mercator tile pixel coordinates ($256 \times 256$) and rasterized using distance-to-segment line accumulation without vertex spacing or speed bias.
-2. *256-Entry Sequential Blue Color Lookup Table & Translucent Alpha Scaling (`REQ-MAP-056.2`)*:
-• Accumulated single-channel intensity values SHALL be mapped to 32-bit ARGB pixels using a precomputed 256-entry Color LUT interpolating the canonical 3-stop sequential blue palette from `MapUtils.kt` (`REQ-MAP-002` / `ATT-504`):
-  - Low density (0.0): Light Cyan `#00E5FF` (`R=0, G=229, B=255`, base alpha ~20% / `51`)
-  - Medium density (0.5): Pure Blue `#0000FF` (`R=0, G=0, B=255`, base alpha ~30% / `77`)
-  - High density (1.0): Deep Indigo `#311B92` (`R=49, G=27, B=146`, base alpha ~70% / `180`)
-• Index 0 SHALL remain fully transparent (`0x00000000`).
-• Alpha values for indices 1..255 SHALL interpolate between base alphas and scale proportionally by `opacity`.
-• The provider SHALL calibrate intensity scaling ($\Delta I$) based on dataset size and zoom level to ensure full dynamic range utilization across both small and large workout collections.
-3. *Thread Safety & Memory Headroom (`REQ-MAP-056.3`)*:
-• `getTile(x, y, zoom)` SHALL be completely thread-safe across concurrent tile fetch worker threads.
-• The provider SHALL eliminate synthetic point interpolation (`densifyPath`) and `WeightedLatLng` allocations.
-4. *Preservation of System Invariants (`REQ-MAP-056.4`)*:
-• Zero alterations to database schemas or workout telemetry recording.
-• Compatibility with standard Google Maps `TileOverlay` composable across Light, Dark, and AMOLED map themes.
-• Clean-room full test suite pass rate under `./gradlew testDebugUnitTest` SHALL remain 100%.
-5. *Per-Workout Coverage Mask & Unclamped Accumulation (`ATT-4932`, `REQ-MAP-056.5`)*:
-• For each candidate path, the provider SHALL rasterize all path segments into a per-workout coverage mask utilizing `max` (not sum) blending across segment capsule footprints, bounding each workout's contribution to at most 1.0 (with anti-aliased edge falloff) per covered pixel.
-• Per-workout coverage masks SHALL be accumulated into an integer count buffer without intermediate clamping (`minOf(255, ...)`), counting distinct workouts per pixel and eliminating vertex bead and standstill blob artifacts.
-• To bound tile rendering performance, the per-workout mask SHALL be allocated as a single reusable per-tile scratch buffer, and only the dirty bounding rectangle $[minX, minY, maxX, maxY]$ SHALL be cleared between paths ($O(\text{dirty pixels})$).
-• Accumulated counts SHALL be mapped through `ThermalColorLut` at tile completion.
-6. *Per-Period Maximum Corridor Frequency Normalization & Logarithmic Transfer Curve (`ATT-4929`, `REQ-MAP-056.6`)*:
-• The provider SHALL accept an optional `maxCorridorPassCount: Int? = null`.
-• When `maxCorridorPassCount` ($M > 1$) is supplied, pixel intensity for accumulated workout count $c \in [1, M]$ SHALL follow a non-linear concave logarithmic transfer curve:
-  $$I(c) = \text{round}\left(I_{\text{base}} + (255 - I_{\text{base}}) \cdot \frac{\ln(c)}{\ln(M)}\right)$$
-  with base cyan intensity $I_{\text{base}} = 85$ for single passes ($c=1$), ensuring intermediate frequencies ($1 < c < M$) remain strictly distinguishable and full Deep Indigo saturation ($I=255$) occurs strictly at $c \ge M$.
-• When $M \le 1$ or unprovided, single passes SHALL render at base cyan intensity ($I_{\text{base}} = 85$).
-• Global maximum corridor overlap $M$ SHALL be estimated once per period/region off the main thread via `estimateMaxCorridorPassCount(allPaths: List<List<LatLng>>): Int` using a coarse spatial grid in $O(N)$ time on `Dispatchers.Default`, ensuring identical normalization across all tiles and zoom levels for both `PeriodSummaryCard` and `InteractivePeriodMap` / `PeriodMapScreen`.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-056.2` (realigning with `REQ-MAP-002` *Training heatmaps (Cyan -> Indigo gradient)* and `REQ-MAP-016` *Heatmap DSL Support*) under Epic `ATT-4474`, targeting `ThermalColorLut.kt` and `PolylineHeatmapTileProvider.kt`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-40.16 (ATT-500, ATT-504) and Sprint 2026-43.9 (commit `06990c88`, ATT-4594 / ATT-4480).
-3. *Root Reason for Existing Formulation*: A 5-stop fiery thermal gradient (Electric Blue -> Magenta -> Fiery Orange -> Yellow -> White) was introduced in `ThermalColorLut.kt` during initial line-density rasterizer prototyping to maximize contrast. Sprint 2026-43.9 user feedback established that this fiery scheme visually clashes with underlying maps and brand styling.
-4. *Preservation of Core Invariants*: Reverting color stops to Light Cyan -> Pure Blue -> Deep Indigo restores brand harmony and subtle route readability without altering the underlying line-density accumulation raster engine, O(1) tile lookup, thread safety, or database integrity.
-5. *ATT-4932 Refinement (REQ-MAP-056.1 / REQ-MAP-056.5)*:
-• Original Requirement ID & Target: `REQ-MAP-056.1` (*Web Mercator Line-Raster TileProvider*) and `REQ-PER-024.4` (*Corridor Frequency & Intensity Scaling*).
-• Historical Origin & Commit Trace: Sprint 2026-44.0 (commit `548f3995`, `ATT-4480`) and Sprint 2026-44.1 (commit `2bea16b7`, `ATT-4833`).
-• Root Reason for Existing Formulation: Per-segment additive accumulation directly into `intensityBuffer` was implemented as a fast prototype, but overlapping segment end-caps at vertices and standstill jitter clusters caused bead/blob artifacts and premature saturation.
-• Preservation of Core Invariants: Web Mercator projection, $O(1)$ candidate culling, thread-safety, zero heap churn, and 100% clean-room test pass rate are strictly preserved.
-6. *ATT-4929 Refinement (REQ-MAP-056.6 / REQ-PER-024.4)*:
-• Original Requirement ID & Target: `REQ-PER-024.4` (*Corridor Frequency & Intensity Scaling*) and `REQ-MAP-056.2` (*256-Entry Sequential Blue Color Lookup Table*).
-• Historical Origin & Commit Trace: Sprint 2026-44.0 (commit `548f3995`, `ATT-4480`) and Sprint 2026-44.1 (commit `2bea16b7`, `ATT-4833`).
-• Root Reason for Existing Formulation: Static bracketed lookup on period workout count (`pathCount`) was adopted before per-pixel workout counting (`ATT-4932`) was established, causing premature saturation at 12 passes in large periods and failing to distinguish 13x vs. 150x corridors.
-• Preservation of Core Invariants: Coarse grid computation off-thread preserves 60 fps main-thread performance; logarithmic transfer curve guarantees strict monotonicity and base cyan visibility ($I_{\text{base}} = 85$) for single passes.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `ThermalColorLut` with default opacity,
-• *When* looking up color at index 0,
-• *Then* ARGB value is `0` (fully transparent).
-• *Given* `ThermalColorLut`,
-• *When* looking up low (index 10), mid (index 128), and high (index 255) intensity values,
-• *Then* green component decreases from low to high while blue and deep indigo dominate.
-• *Given* a workout polyline traversed at varying speeds (fast descent vs. slow climb),
-• *When* rendered by `PolylineHeatmapTileProvider`,
-• *Then* the rendered intensity along the path SHALL remain uniform regardless of GPS point density or instantaneous speed.
-• *Given* a single collinear polyline with $N \ge 5$ vertices,
-• *When* rendered by `PolylineHeatmapTileProvider`,
-• *Then* interior line pixels exhibit uniform intensity matching a 2-point segment with zero intensity peaks at vertices.
-• *Given* a workout polyline with clustered standstill jitter points,
-• *When* rendered into the tile buffer,
-• *Then* the maximum accumulated count in the cluster region is exactly 1 (no blob oversaturation).
-• *Given* two identical coincident workout paths,
-• *When* rendered by `PolylineHeatmapTileProvider`,
-• *Then* the accumulated count is exactly 2 everywhere along the path without clamping.
-• *Given* synthetic period paths with known overlap corridors of 1x, 13x, and 150x passes and $M = 150$,
-• *When* rendered by `PolylineHeatmapTileProvider`,
-• *Then* pixel intensities are strictly monotonic ($I(1) = 85 < I(13) \approx 172 < I(150) = 255$) and only the 150x corridor reaches full saturation.
-• *Given* a period with candidate paths across multiple tiles,
-• *When* `estimateMaxCorridorPassCount` executes on `Dispatchers.Default`,
-• *Then* maximum corridor overlap $M$ is estimated in $< 10\text{ ms}$ and applied uniformly across all tiles.
-• *Given* `PeriodMapVisuals` for a period,
-• *When* rendered in both `PeriodSummaryCard` and `InteractivePeriodMap`,
-• *Then* both views share identical `maxCorridorPassCount` and render identical corridor intensities.
-• *Given* a requested tile coordinate $(x, y, zoom)$ with no intersecting workout paths,
-• *When* `getTile` executes,
-• *Then* the provider SHALL return `TileProvider.NO_TILE` immediately without allocating bitmaps.
-• *Given* overlapping paths traversed 1 time, 5 times, and 20+ times,
-• *When* the heatmap tile is generated,
-• *Then* the Color LUT SHALL map each traversal level to the 3-stop sequential blue gradient (#00E5FF -> #0000FF -> #311B92) with calibrated translucent alpha.
-
-**Invariants**: Zero runtime allocations during lookup, thread-safe concurrent execution, zero SQLite alterations, zero main-thread jank, and 100% clean-room test pass rate.
-
-
+- **Tests**: `TST-MAP-058`
+- **System Requirement(s)**: Derived (SW-only) — Line-density polyline heatmap tile provider visualization.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PolylineHeatmapTileProvider.kt`, `ThermalColorLut.kt`, `MapUtils.kt`, `MapContentScope.kt`
+- **Rationale**: Replaces blurry scattered radial point clouds with crisp corridor-aligned polyline rasterization (`ATT-4769` / `ATT-504`).
+- **Description**:
+  1. *Zoom-Exact Line-Density Tile Rasterization (`REQ-MAP-056.1`)*: `PolylineHeatmapTileProvider` SHALL rasterize overlapping workout polylines into `256x256` ARGB tiles using spatial bounding-box tile culling and additive per-pixel traversal accumulation rather than blurred point heatmaps.
+  2. *256-Entry Sequential Blue LUT (`REQ-MAP-056.2`)*: `ThermalColorLut` SHALL map normalized pixel density (`1..255`) through a precomputed 256-entry RGBA lookup table interpolating from Light Cyan (`#00E5FF`) through Pure Blue (`#0000FF`) to Deep Indigo (`#311B92`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* multiple overlapping tracks crossing a tile bounding box, *When* `PolylineHeatmapTileProvider.getTile(x, y, zoom)` executes, *Then* intersecting segments rasterize crisply and encode repeat intensity via the 256-entry cyan-to-indigo LUT.
 
 ### REQ-MAP-057: Zoom-Adaptive Line-Density Heatmap Stroke Scaling, Warm Sequential Palette & Muted Base Map Styling [Verified]
-- **Tests**: `TST-MAP-059` | **Tickets**: `ATT-4933`
-- **Implementation**: `PolylineHeatmapTileProvider.kt`, `ThermalColorLut.kt`, `TTColor.kt`, `PeriodMapUtils.kt`, `PeriodSummaryCard.kt`, `InteractivePeriodMap.kt`, `PeriodMapScreen.kt`
-- **Rationale**: The system SHALL provide dynamic zoom-adaptive and container-scaled stroke width evaluation, a warm contrasting sequential "hot" palette, and muted base map styling across Periods heatmap views, eliminating corridor merging in dense street networks and visual camouflage against terrain hydrology while keeping Workout Clusters decoupled (ATT-4933, Parent Epic ATT-4474, refining `REQ-MAP-056` and `REQ-PER-024`):
-1. *Zoom- and Container-Adaptive Stroke Scaling (`REQ-MAP-057.1`)*:
-• In `PolylineHeatmapTileProvider`, line rasterization stroke width SHALL scale dynamically based on tile zoom level ($z$):
-  - At low zoom levels ($z \le 11$), stroke width SHALL scale down to $1.8\text{--}2.5\text{px}$ to prevent dense urban corridors from coalescing into solid unreadable blocks.
-  - At intermediate zoom levels ($12 \le z \le 14$), stroke width SHALL interpolate smoothly ($2.5\text{--}4.0\text{px}$).
-  - At high zoom levels ($z \ge 15$), stroke width SHALL expand to $4.5\text{--}6.0\text{px}$ to ensure high visibility of individual road corridors.
-• In card mini-map previews (`PeriodSummaryCard`), the provider SHALL apply a mini-map dampening factor ($\approx 0.65\times$ or clamped to $\le 2.2\text{px}$) to preserve street grid legibility within compact card bounds.
-2. *Warm Sequential "Hot" Color Palette (`ThermalColorLut.HOT`, `REQ-MAP-057.2`)*:
-• The system SHALL introduce a 4-stop warm sequential "hot" color palette (`ThermalColorLut.HOT`) constructed via semantic `TTColor` design tokens:
-  - Stop 0 (Low density / 0.0): Light Yellow (`#FFF176` / `HeatmapHotYellow`)
-  - Stop 1 (Moderate density / ~0.35): Vibrant Orange (`#FF9800` / `HeatmapHotOrange`)
-  - Stop 2 (High density / ~0.70): Warm Red (`#E53935` / `HeatmapHotRed`)
-  - Stop 3 (Maximum saturation / 1.0): Deep Dark Red (`#880E4F` / `HeatmapHotDarkRed`)
-• Index 0 SHALL remain fully transparent (`0x00000000`).
-• All color constants SHALL be registered in `TTColor.kt` under light and dark theme semantics, verified by `ThemeColorCentralizationAuditTest`.
-3. *Muted / Desaturated Base Map Style for Heatmap Views (`REQ-MAP-057.3`)*:
-• Periods map views rendering heatmaps (`PeriodSummaryCard`, `InteractivePeriodMap`, and `PeriodMapScreen`) SHALL support a muted/desaturated base map style JSON that suppresses bright terrain green and water blue contrast, allowing the warm heatmap overlay to dominate visual hierarchy.
-4. *Modular Decoupling & Parameterization (`REQ-MAP-057.4`)*:
-• `PolylineHeatmapTileProvider` and `MapContentScope` SHALL accept configurable `colorLut` and stroke scaler parameters, preserving default configuration and backwards compatibility for Workout Clusters (`ATT-4931`).
-5. *Preservation of System Invariants (`REQ-MAP-057.5`)*:
-• Single-workout mask accumulation (`ATT-4932`) and logarithmic corridor normalization (`ATT-4929`) SHALL remain fully active with zero regressions.
-• Tile generation SHALL remain strictly thread-safe on `Dispatchers.Default`.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-056.1` / `REQ-MAP-056.2` (*Line-Density Polyline Heatmap Tile Provider & 256-Entry Sequential Blue Color LUT*) and `REQ-PER-024.4` (*Corridor Frequency & Intensity Scaling*).
-2. *Historical Origin & Commit Trace*: Sprint 2026-40.16 (`ATT-504`), Sprint 2026-43.9 (commit `06990c88`, `ATT-4594` / `ATT-4480`), and Sprint Review 2026-44.1 of `ATT-4833`.
-3. *Root Reason for Existing Formulation*: Initial prototype adopted a static 5px stroke width and hardcoded 3-stop blue gradient (Cyan `#00E5FF` -> Blue `#0000FF` -> Indigo `#311B92`) for proof-of-concept tile rasterization without considering zoom scale or base map water/stream color collision.
-4. *Preservation of Core Invariants*: Zero main-thread tile rasterization (`Dispatchers.Default`), single-workout coverage mask accumulation (`ATT-4932`), logarithmic corridor normalization (`ATT-4929`), and decoupling/backward compatibility for Workout Clusters (`ATT-4931`) remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a high-workout period rendered in `PeriodSummaryCard` (mini-map) at zoom 11,
-• *When* the tile is generated,
-• *Then* stroke width is dampened to $\le 2.2\text{px}$, keeping urban street networks distinct without solid merging.
-• *Given* a detailed period map in `PeriodMapScreen` zoomed into zoom 16,
-• *When* the tile is generated,
-• *Then* stroke width expands to $\ge 4.5\text{px}$ for glanceable corridor emphasis.
-• *Given* accumulated corridor counts mapped through `ThermalColorLut.HOT`,
-• *When* rendered on a muted base map,
-• *Then* single-pass corridors appear in light yellow and high-frequency corridors progress to dark red, with zero camouflage against water bodies or terrain.
-• *Given* Workout Clusters map rendering (`ATT-4931`),
-• *When* no custom palette is configured,
-• *Then* default palette/stroke parameters are preserved without visual regression.
-
-**Invariants**: Zero database changes, thread safety on `Dispatchers.Default`, compliance with `TTColor` theme centralization, and 100% clean-room test pass rate.
-
-
+- **Tests**: `TST-MAP-059`
+- **System Requirement(s)**: Derived (SW-only) — Zoom-adaptive heatmap stroke scaling and warm color palette styling.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PolylineHeatmapTileProvider.kt`, `ThermalColorLut.kt`, `Color.kt`, `PeriodMapUtils.kt`, `PeriodSummaryCard.kt`, `InteractivePeriodMap.kt`, `PeriodMapScreen.kt`, `DarkMapStyle.kt`
+- **Rationale**: Prevents Period heatmap strokes from vanishing at regional overview zooms (`z <= 11`) and gives Periods a high-contrast warm thermal gradient over muted base cartography (`ATT-4933`).
+- **Description**:
+  1. *Zoom-Adaptive Heatmap Stroke Scaling (`REQ-MAP-057.1`)*: `PolylineHeatmapTileProvider` SHALL adapt stroke thickness dynamically with zoom level so regional overview corridors (`z <= 11`) stay clearly visible while street-level zoom (`z >= 15`) preserves crisp road separation.
+  2. *Warm Sequential "Hot" Palette for Periods (`REQ-MAP-057.2`)*: Period heatmaps (`PeriodSummaryCard`, `InteractivePeriodMap`, `PeriodMapScreen`) SHALL render using `ThermalColorLut` warm sequential stops (`#FFF176` Light Yellow -> `#FF9800` Vibrant Orange -> `#E53935` Warm Red -> `#880E4F` Deep Dark Red) over desaturated base styling (`PeriodMapUtils` / `DarkMapStyle` / `period_muted_*.xml`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a multi-day Period map rendered at overview vs. street zoom, *When* inspecting tiles, *Then* corridor width scales smoothly with zoom and renders in the warm yellow-to-deep-red thermal gradient over muted base cartography.
 
 ### REQ-MAP-058: Decouple Workout Clusters Heatmap from Periods Styling & Restore Pre-ATT-4833 Visual Appearance [Verified]
-- **Tests**: `TST-MAP-060` | **Tickets**: `ATT-4931`
+- **Tests**: `TST-MAP-060`
+- **System Requirement(s)**: Derived (SW-only) — Workout clusters heatmap visual styling decoupled from periods styling.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
 - **Implementation**: `ThermalColorLut.kt`, `PolylineHeatmapTileProvider.kt`, `MapContentScope.kt`, `WorkoutClusterHeatmapScreen.kt`
-- **Rationale**: The system SHALL decouple Workout Clusters heatmap styling from Periods shared components and restore the exact pre-ATT-4833 visual appearance (alpha stops 20% / 30% / 70%, opacity 0.8, classic linear step intensity) while keeping Periods heatmap configuration (ThermalColorLut.HOT, zoom-adaptive stroke scaling, and logarithmic corridor normalization) fully intact (ATT-4931, Parent Epic ATT-4474, refining REQ-MAP-056 and REQ-MAP-057):
-1. *Classic Sequential Blue Color Palette Preset (`ThermalColorLut.CLASSIC_BLUE`, `REQ-MAP-058.1`)*:
-• The system SHALL provide a dedicated `CLASSIC_BLUE` preset in `ThermalColorLut` with base alpha stops at 20% (51), 30% (77), and 70% (180), and global layer opacity 0.8:
-  - Low density (0.0): Light Cyan `#00E5FF` (base alpha 51, effective ~41)
-  - Medium density (0.5): Pure Blue `#0000FF` (base alpha 77, effective ~62)
-  - High density (1.0): Deep Indigo `#311B92` (base alpha 180, effective ~144)
-• Index 0 SHALL remain fully transparent (`0x00000000`).
-2. *Classic Pass-Intensity Strategy (`REQ-MAP-058.2`)*:
-• `PolylineHeatmapTileProvider` SHALL provide a classic step intensity calculation strategy (`calculateClassicStepIntensity`) saturating after 4..29 passes:
-  - $\le 5$ workouts: $0.25f$ (saturates in 4 passes)
-  - $\le 20$ workouts: $0.15f$ (saturates in 7 passes)
-  - $\le 60$ workouts: $0.08f$ (saturates in 13 passes)
-  - $\le 150$ workouts: $0.05f$ (saturates in 20 passes)
-  - $> 150$ workouts: $0.035f$ (saturates in 29 passes)
-3. *Opt-In Corridor Normalization (`MapContentScope.heatmap`, `REQ-MAP-058.3`)*:
-• `MapContentScope.heatmap` SHALL accept `normalizeCorridors: Boolean = false`. When false, automatic `estimateMaxCorridorPassCount` estimation SHALL NOT be executed, preserving linear step accumulation for cluster maps.
-4. *Explicit Workout Clusters Heatmap Configuration (`REQ-MAP-058.4`)*:
-• `WorkoutClusterHeatmapScreen.kt` SHALL explicitly configure its heatmap with `colorLut = ThermalColorLut.CLASSIC_BLUE`, classic step intensity, and `normalizeCorridors = false`, preventing unintentional inheritance of Periods styling.
-5. *Preservation of System Invariants (`REQ-MAP-058.5`)*:
-• Periods heatmap styling (`ThermalColorLut.HOT`, dynamic stroke scaling, logarithmic corridor normalization) SHALL remain 100% preserved with zero regressions.
-• All tile rendering SHALL remain off the UI thread on `Dispatchers.Default`.
+- **Rationale**: Keeps `WorkoutClusterHeatmapScreen` using the classic sequential blue gradient (`#00E5FF` -> `#0000FF` -> `#311B92`) and standard terrain/dark map styling even after Periods adopted warm muted cartography (`ATT-4833` / `ATT-4933`).
+- **Description**: `WorkoutClusterHeatmapScreen` and `ThermalColorLut` SHALL retain classic sequential blue cluster heatmap styling and unmuted Google/Offline Outdoor base cartography, decoupled from Period warm muted heatmap styling.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `WorkoutClusterHeatmapScreen` opened across repeated cluster rides, *When* comparing against `PeriodMapScreen`, *Then* Clusters render the classic blue LUT over standard terrain/dark base maps while Periods retain warm muted styling.
 
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-MAP-056.2` (*256-Entry Sequential Blue Color LUT*) and `REQ-MAP-057.4` (*Modular Decoupling & Parameterization*).
-2. *Historical Origin & Commit Trace*: Sprint 2026-40.16 (`ATT-504`), Sprint 2026-43.9 (commit `06990c88`, `ATT-4594` / `ATT-4480`), and Sprint Review 2026-44.1 of `ATT-4833` and `ATT-4929`.
-3. *Root Reason for Existing Formulation*: Shared components were mutated in-place during Periods improvements without providing decoupled presets, inadvertently altering the appearance of Workout Clusters.
-4. *Preservation of Core Invariants*: Full backward compatibility for Workout Clusters is restored while preserving all Periods 2.0 heatmap capabilities.
+---
 
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the Workout Clusters heatmap rendered in `WorkoutClusterHeatmapScreen`,
-• *When* heatmap tiles are generated,
-• *Then* `ThermalColorLut.CLASSIC_BLUE` with opacity 0.8 and classic step intensity is applied, restoring pre-ATT-4833 appearance.
-• *Given* `MapContentScope.heatmap` with `normalizeCorridors = false`,
-• *When* the heatmap tile provider is initialized,
-• *Then* corridor overlap count is not logarithmically normalized.
-• *Given* Periods heatmap screens (`PeriodSummaryCard`, `InteractivePeriodMap`, `PeriodMapScreen`),
-• *When* tiles are generated,
-• *Then* `ThermalColorLut.HOT` with zoom-adaptive stroke scaling and logarithmic corridor normalization continues to render without visual regression.
+## 3. Spatial Geometry, Workout Extrema, Hotspots & Photo Map Markers
+*Authoritative extrema placement, apex max-line displacement integrity, consolidated geodesic polyline progress/projection math, radar traffic hotspot icons, and toggleable geo-tagged workout photo markers.*
 
-**Invariants**: Zero database changes, thread safety on `Dispatchers.Default`, compliance with theme tokens, and 100% clean-room test pass rate.
+### REQ-MAP-019: Authoritative Sensor Extrema Spatial Positioning [Verified]
+- **Tests**: `TST-MAP-021`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout extrema spatial marker placement on detail map.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `TrackerService.java`, `LiveWorkoutSession.java`, `WorkoutSamplesDatabaseManager.java`, `ATrainingTrackerMap.kt`
+- **Rationale**: Prevents spatial drift when annotating workout peak speed, HR, power, altitude, or cadence markers on the detail map by preserving exact coordinates captured with each sensor extremum.
+- **Description**: `TrackerService`, `LiveWorkoutSession`, and `WorkoutSamplesDatabaseManager` SHALL record and resolve exact latitude/longitude coordinates alongside sensor extremum events so post-workout detail map pins sit accurately at the geographical site of each peak reading.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout recording max speed or max altitude at specific GPS coordinates, *When* displaying extrema pins on the detail map, *Then* each pin renders at the persisted sample coordinate rather than an interpolated midpoint.
+
+### REQ-MAP-020: Authoritative Workout Max Line Distance (Apex) Calculation & Self-Anchored Displacement Integrity [Verified]
+- **Tests**: `TST-MAP-022`
+- **System Requirement(s)**: Derived (SW-only) — Software workout max-line-distance apex geometry for route clustering.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `SpeedAndLocationDevice.java`, `LiveWorkoutSession.java`, `TrackerService.java`, `WorkoutSummariesDatabaseManager.java`, `WorkoutDataMapper.kt`
+- **Rationale**: Ensures out-and-back vs. loop distance fingerprinting (`Max Line Distance` / apex coordinate) measures straight-line geodesic displacement anchored strictly to that workout's own first valid location fix (`ATT-1672` / clustering stability).
+- **Description**: Live tracking and summary persistence (`SpeedAndLocationDevice`, `LiveWorkoutSession`, `WorkoutSummariesDatabaseManager`, `WorkoutDataMapper`) SHALL compute and store each workout's maximum straight-line displacement (`Max Line Distance`) and apex coordinates strictly relative to its own first valid GPS fix.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout starting at coordinate $P_0$ and reaching farthest point $P_{\text{apex}}$, *When* persisted to `WorkoutSummaries`, *Then* `Max Line Distance` equals geodesic distance $d(P_0, P_{\text{apex}})$ anchored to $P_0$.
+
+### REQ-GEO-001: Unified Polyline Progress Tracking Engine with Directional Virtual Gates and Orthogonal Segment Projection [Verified]
+- **Tests**: `TST-GEO-001`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `PolylineProgressTracker.kt`, `LiveSegmentsRepository.kt`, `LiveClimbsRepository.kt`, `GeoMath.kt`
+- **Rationale**: Replaces fragile per-vertex nearest-point snapping that jumps across overlapping out-and-back limbs or misses corners with continuous directional segment projection (`ATT-3405`).
+- **Description**:
+  1. *Unified `PolylineProgressTracker` Engine (`REQ-GEO-001.1`)*: `PolylineProgressTracker` SHALL project live athlete coordinates onto contiguous polyline segments sequentially using precomputed vertex-start offsets and cumulative arc-length distances (`LatLng` / `(lat, lng)` inputs).
+  2. *Directional Virtual Gates & Anti-Shortcutting (`REQ-GEO-001.2`)*: `PolylineProgressTracker` SHALL validate Start, End, and intermediate vertex transitions against directional tangent alignment ($\Delta\theta$ gating) so overlapping return limbs or perpendicular road crossings do not prematurely jump progress or falsely complete segments/climbs.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an athlete riding along an out-and-back segment or hairpin climb, *When* advancing through intermediate vertices, *Then* `PolylineProgressTracker` tracks forward cumulative arc-length monotonically without snapping onto the opposite-direction limb.
+
+### REQ-GEO-002: Equirectangular Scaled Polyline Projection, Orthogonal Virtual Gates & Windowed Out-and-Back Route Progress Tracking [Verified]
+- **Tests**: `TST-GEO-002`, `TST-NAV-056`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `PolylineProgressTracker.kt`, `GeoMath.kt`
+- **Rationale**: Fixes longitudinal compression distortion at mid-to-high latitudes ($\cos(\phi)$ scaling) and prevents hairpin or long-route GPS jumps from mis-snapping onto reversed segments (`ATT-4176` / `ATT-4356`).
+- **Description**:
+  1. *Equirectangular $\cos(\phi)$ Segment Projection (`REQ-GEO-002.1`)*: `PolylineProgressTracker` SHALL weight longitudinal deltas by $\cos(\phi)$ during orthogonal point-to-segment projection so lateral corridor distance and fraction $t \in [0, 1]$ remain geometrically accurate across all latitudes.
+  2. *Windowed Forward-Search & Orthogonal Gate Crossing (`REQ-GEO-002.2`)*: `PolylineProgressTracker` SHALL track continuous progress via bounded forward/backward segment search windows (`lastSegmentIndex`) and cross-track orthogonal half-plane virtual gates so out-and-back routes advance deterministically along the active outbound or return leg.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an out-and-back route or climb at high latitude ($\phi = 48^\circ\text{N}$ or $60^\circ\text{N}$), *When* projecting coordinates near the turnaround or along the return leg, *Then* progress distance matches true metric geodesic projection within corridor tolerances without snapping back to outbound vertices.
+
+### REQ-GEO-003: Consolidated GeoMath Polyline Projection, Elevation-Gain Hysteresis, Read-Only Cluster Scoring & Lightweight Rename Sync [Verified]
+- **Tests**: `TST-GEO-003`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `GeoMath.kt`, `PolylineProgressTracker.kt`, `ForkRouteMatcher.kt`, `RouteDivergenceDetector.kt`, `ForkNavigationRepository.kt`, `RouteSegmentMatcher.kt`, `ReturnCorridorSnapper.kt`, `TurnByTurnNavigationEngine.kt`, `RouteAutoDetector.kt`, `WaypointDistanceCalculator.kt`, `GpxRouteImporter.kt`, `TcxCourseParser.kt`, `ClimbDeduplicator.kt`, `WorkoutClusterEngine.kt`, `WorkoutClusterRepository.kt`, `RoutesDatabaseManager.kt`, `RoutesRepository.kt`
+- **Rationale**: Eliminates duplicated Haversine, equirectangular projection, and altitude-gain implementations across navigation/import/cluster packages (`ATT-8133`).
+- **Description**:
+  1. *Canonical `GeoMath` Projection & Equirectangular Corridor Fix (`REQ-GEO-003.1`)*: All route, navigation, climb, and import components SHALL delegate point-to-polyline projection, Haversine distance, and bearing calculations to canonical `GeoMath` utilities with accurate $\cos(\phi)$ lateral corridor checks (`RouteAutoDetector`).
+  2. *Standardized Elevation-Gain Hysteresis (`REQ-GEO-003.2`)*: `GeoMath.calculateElevationGain` SHALL compute total ascent uniformly across GPX/TCX route imports using deterministic noise hysteresis (`3.0 m` threshold) so route elevation stats stay consistent across parsers.
+  3. *Read-Only Cluster Scoring & Lightweight Rename Sync (`REQ-GEO-003.3`)*: `WorkoutClusterRepository` SHALL score route similarity strictly read-only without unnecessary write transactions (`getClusterScores`), with `RoutesDatabaseManager` and `RoutesRepository` updating route names and refreshing dependent caches directly on rename without reparsing polyline blobs (`ATT-8133`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* route auto-detection at $60^\circ\text{N}$ or a route rename in `RoutesRepository`, *When* projecting corridor distance or renaming the route, *Then* `GeoMath` applies $\cos(\phi)$ scaling and the route name updates immediately without database blob rewrites.
+- **Invariants**: `RoutesRepository` maintains reactive `StateFlow` updates; zero duplicated local Haversine formulas in navigation packages.
+
+### REQ-RAD-006: Aftermath Map Traffic Hotspot Markers [Verified]
+- **Tests**: `TST-RAD-006`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout aftermath map traffic hotspot visualization
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `WorkoutRepository.kt`, `RadarPassMarkerExtractor.kt`, `MapModels.kt`, `RadarPassMarkerMath.kt`, `MapLayers.kt`, `MapContentScope.kt`, `ATrainingTrackerMap.kt`, `Color.kt`, `ic_radar_map_car.xml`, `ic_radar_map_truck.xml`
+- **Rationale**: Shows athletes where approaching motor vehicles passed them during a ride on the post-workout map, color-coded by closing speed and lateral closeness (`ATT-8735`, refined `ATT-9812`).
+- **Description**:
+  1. *Workout Radar Pass Extraction (`REQ-RAD-006.1`)*: `RadarPassMarkerExtractor` and `WorkoutRepository` SHALL extract recorded radar vehicle-pass events alongside workout coordinates and classify each event by priority (`CLOSE_PASS` brown > `HIGH_SPEED` red > `MODERATE_SPEED` amber > `LOW_SPEED` green) and vehicle size (`car` vs. `truck`).
+  2. *Zoom-Scaled Viewport-Culled Road-Rotated Rendering (`REQ-RAD-006.2`)*: `MapLayers` and `RadarPassMarkerMath` SHALL cull radar markers outside the active map viewport, aggregate dense passes at low zooms, and render top-down car/truck vector icons rotated along local track bearing when zoomed in.
+  3. *Toggleable Overlay State (`REQ-RAD-006.3`)*: `ATrainingTrackerMap` and Workout Detail layer controls SHALL allow athletes to toggle the `Traffic Hotspots` radar marker overlay cleanly on or off on aftermath maps without altering the underlying recorded track (`ATT-8735`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a cycling workout with recorded Garmin Varia radar vehicle-pass events, *When* viewing the Workout Detail map with Traffic Hotspots enabled and zooming in, *Then* rotated color-coded car/truck markers render at the exact pass locations and aggregate cleanly when zoomed out.
+
+### REQ-MAP-079: Toggleable Framed Photo Thumbnail Markers & Co-Located Grouping on Full-Screen Workout Map (`ATT-9905`) [Verified]
+- **Tests**: `TST-MAP-079`
+- **System Requirement(s)**: Derived (SW-only) — Toggleable framed photo thumbnail markers on full-screen workout map UI.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `WorkoutMapLayerModels.kt`, `WorkoutPhotoMapLayer.kt`, `MapModels.kt`, `MapContentScope.kt`, `MapMemoryTrimHelper.kt`, `FullScreenWorkoutMapOverlay.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutPhotoPreviewBottomSheet.kt`, `WorkoutRepository.kt`, `Color.kt`
+- **Localization Parity**: All 9 locales (`values*/strings_workout_details.xml`)
+- **Rationale**: Lets athletes rediscover geo-tagged workout photos directly on the full-screen Workout Map without cluttering the compact inline Detail card (`ATT-9905`).
+- **Description**:
+  1. *Full-Screen Photo Marker Placement & Inline Cleanliness (`REQ-MAP-079.1`)*: When entering `FullScreenWorkoutMapOverlay` with `WorkoutMapSpatialLayer.PHOTOS` enabled (`DEFAULT_ENABLED`), `WorkoutPhotoMapLayer` SHALL resolve geo-tagged workout photo markers from EXIF GPS or interpolated workout timestamps (`resolveWorkoutPhotoLocations`) while excluding photo markers from the compact inline Workout Detail map (`filterInlineWorkoutMapMarkers`).
+  2. *Co-Located `35 m` Cluster Grouping (`REQ-MAP-079.2`)*: `WorkoutPhotoMapLayer` (`groupColocatedWorkoutPhotos`) SHALL group photos within `35 m` Haversine distance into a single cluster marker carrying a compact count badge (`2`, `3`, ...).
+  3. *Framed Thumbnail Icon Cache (`REQ-MAP-079.3`)*: `WorkoutPhotoMarkerIconCache` SHALL decode and downsample circular/rounded framed photo thumbnail bitmaps asynchronously off the UI thread within a bounded LRU (`<= 64` entries / `<= 4 MiB`) wired to `MapMemoryTrimHelper`.
+  4. *Interactive Lightbox Bottom Sheet Stepping (`REQ-MAP-079.4`)*: Tapping a single photo marker or co-located photo cluster SHALL open `WorkoutPhotoPreviewBottomSheet` supporting swipe/stepper navigation through all photos in that cluster.
+  5. *`PHOTOS` Layer Toggle & 9-Locale Parity (`REQ-MAP-079.5`)*: `WorkoutMapLayersSheet` (full-screen mode) SHALL allow toggling `WorkoutMapSpatialLayer.PHOTOS` cleanly with 9/9 localized labels in `strings_workout_details.xml`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout with 3 geo-tagged photos (2 taken 10 m apart at a summit, 1 elsewhere), *When* opening `FullScreenWorkoutMapOverlay`, *Then* the compact inline map remains free of photo pins, the full-screen map renders 1 grouped badge (`2`) + 1 solo framed thumbnail, and tapping the cluster opens `WorkoutPhotoPreviewBottomSheet` showing both summit photos.
+- **Invariants**: Bitmap decoding executes off the main thread (`Dispatchers.IO`); inline Workout Detail map displays zero photo markers.
+
+---
+
+## 4. Route Management, Import, Elevation Enrichment, Waypoints & Offline Coverage
+*Planned route overlays, high-contrast active navigation polyline styling, GPX/TCX route parsing, offline/online DEM enrichment, Maki POI waypoint badges, flat geodesic route listing, batch import, and pre-ride offline map coverage prompts.*
+
+### REQ-MAP-005: Strava Segments and Routes as map overlays [Implemented]
+- **Tests**: `TST-REG-002`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-DEX-003`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `MapScreenWithTrack.kt`, `MapFragmentWithTrackViewModel.kt`, `MapLayers.kt`, `MapContentScope.kt`, `RoutesRepository.kt`, `SegmentsRepository.kt`
+- **Rationale**: Gives athletes live situational awareness of upcoming planned routes and starred Strava segments directly on the tracking map canvas.
+- **Description**: `MapScreenWithTrack` and `MapFragmentWithTrackViewModel` SHALL expose toggleable route and Strava segment map overlays (`MapContentScope.routes`, `MapContentScope.segments`) rendered simultaneously above base tiles on tracking and detail maps.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* stored routes and Strava segments overlapping the current area, *When* route and segment overlays are enabled on the tracking map, *Then* both render cleanly on top of the base map with distinct colors and z-order.
+
+### REQ-MAP-023: Prominent High-Contrast Rendering for Actively Navigated Routes Preserving Multi-Layer X-Ray Segment Synergy [Verified]
+- **Tests**: `TST-MAP-025`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `MapModels.kt`, `MapLayers.kt`, `RoutesRepository.kt`, `Color.kt`
+- **Rationale**: Ensures the actively navigated route stands out unmistakably under outdoor glare while keeping overlapping Strava Live Segments (`SEGMENT_Z_INDEX`) and climbs (`CLIMB_Z_INDEX`) legible on top (`ATT-1841`).
+- **Description**: `MapModels` and `MapLayers` SHALL render the actively navigated route (`isActiveNavigation == true`) with elevated Royal Blue stroke contrast and z-order (`ROUTE_ACTIVE_BASE_Z_INDEX = 24f`) strictly beneath Climb (`28f`), Live Segment (`30f`), and User Location (`100f`) layers so nested climbing/segment overlays remain clearly visible.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active navigation route overlapping a Strava segment and a ClimbPro section, *When* composed on the live tracking map, *Then* route < climb < segment < user location z-order renders clearly without occluding the overlapping segment or climb highlights.
+
+### REQ-MAP-040: High-Glanceability Route Polyline Scaling and Solid Line Rendering for Actively Navigated Route [Verified]
+- **Tests**: `TST-MAP-042`
+- **System Requirement(s)**: Derived (SW-only) — Software map polyline stroke scaling and solid-line visual styling.
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapModels.kt`, `MapLayers.kt`, `MapFragmentWithTrackViewModel.kt`, `RouteDetailSheet.kt`, `RoutesScreen.kt`
+- **Rationale**: Makes only the actively followed route a thick `26f` solid ribbon with forward chevrons while keeping background selected (`10f` dashed) and unselected (`6f` dashed) routes subtle (`ATT-2940`, amending `REQ-MAP-023` & `REQ-UI-306`).
+- **Description**:
+  1. *Active Navigation Solid Ribbon (`REQ-MAP-040.1`)*: `MapRoute` and `MapVisualization` SHALL render the actively navigated route (`isActiveNavigation == true`) as a solid continuous ribbon (`pattern = null`, stroke width `26f`) topped by directional forward chevrons (`ActiveRouteDecorations`).
+  2. *Non-Navigated Selected & Unselected Route Styling (`REQ-MAP-040.2`)*: Selected non-navigated routes (`isSelected == true`, `isActiveNavigation == false`) SHALL retain `10f` width with dashed `Dash(15f)`/`Gap(15f)` strokes while unselected routes retain `6f` width with matching dashed styling, propagated by `MapFragmentWithTrackViewModel`, `RouteDetailSheet`, and `RoutesScreen`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* one actively navigated route, one additional selected route, and one unselected route, *When* querying `MapRoute` style properties, *Then* widths equal `26f` (solid), `10f` (dashed), and `6f` (dashed) respectively.
+
+### REQ-MAP-025: Automatic DEM Elevation Enrichment for Imported GPX Routes Lacking Altitude Data [Verified]
+- **Tests**: `TST-MAP-027`, `TST-MAP-070`
+- **System Requirement(s)**: `SYSREQ-DEX-008`, `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `GpxRouteImporter.kt`, `ElevationService.kt`, `GpxImportViewModel.kt`, `HgtDemReader.kt`
+- **Rationale**: Enables full elevation profiles, ClimbPro previews, and elevation-aware ETAs when athletes import flat 2D GPX files (`ATT-1757`).
+- **Description**: `GpxRouteImporter` and `ElevationService` SHALL detect imported routes missing valid altitude samples and automatically enrich elevation profiles (preferring local `.hgt` DEM tiles via `HgtDemReader` before falling back to SQLite cache or Open-Elevation lookup) prior to persisting routes and climbs.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a 2D GPX file with zero elevation tags, *When* imported via `GpxRouteImporter`, *Then* missing elevations are enriched from local/remote DEM sources and total ascent/climbs are computed deterministically.
+
+### REQ-MAP-026: Support Waypoints, POIs (Benches, Water, Summits) and TCX Course Points [Verified]
+- **Tests**: `TST-MAP-028`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `GpxRouteImporter.kt`, `TcxCourseParser.kt`, `RoutesDatabaseManager.kt`, `RouteWaypoint.kt`, `WaypointDistanceCalculator.kt`, `MapLayers.kt`, `ATrainingTrackerMap.kt`
+- **Rationale**: Preserves trail huts, water fountains, peaks, benches, and turn/course cues embedded in GPX `<wpt>` and TCX `<CoursePoint>` files (`ATT-1758`, refined `ATT-10223` for corrupt/non-finite distance safety).
+- **Description**:
+  1. *GPX & TCX Waypoint Extraction & Persistence (`REQ-MAP-026.1`)*: `GpxRouteImporter`, `TcxCourseParser`, and `RoutesDatabaseManager` SHALL parse `<wpt>` and `<CoursePoint>` waypoints into typed `RouteWaypoint` records persisted alongside imported routes.
+  2. *Categorized Map Waypoint Rendering (`REQ-MAP-026.2`)*: `RouteWaypointsLayer` and `ATrainingTrackerMap` SHALL display persisted route waypoints at their geodesic coordinates with category icons and interactive info titles.
+  3. *Finite Non-Negative Waypoint Distance Clamping (`REQ-MAP-026.3`)*: `WaypointDistanceCalculator` SHALL guard cumulative origin and total route distances against negative or non-finite values before clamping projected waypoint distances to valid non-negative bounds and sorting waypoints in ascending distance order.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a GPX or TCX route containing water, summit, bench, or course-point annotations, *When* imported and opened on a route or live tracking map, *Then* persisted `RouteWaypoint` markers render accurately at their coordinates.
+  - *Given* a route polyline whose `pathPoints.last().distance` is negative or `NaN`/`Infinity` (or `originDist` is non-finite), *When* `WaypointDistanceCalculator.projectWaypoints` runs, *Then* no `IllegalArgumentException` is thrown and every projected waypoint receives a finite non-negative `distanceFromStart`.
+
+### REQ-MAP-033: High-Contrast Maki POI Waypoint Badges, Shelter Classification & Substring Disambiguation [Verified]
+- **Tests**: `TST-MAP-035`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RouteWaypoint.kt`, `MapUtils.kt`, `MapLayers.kt`, `PathPreviewMap.kt`, `ic_poi_shelter.xml`
+- **Rationale**: Replaces low-contrast raw vector pins with color-coded circular Maki badges, adds Alpine/Bivouac shelter classification, and prevents false substring matches such as `"Wasserburg"` matching water (`ATT-2461`).
+- **Description**:
+  1. *`POI_SHELTER` Classification (`REQ-MAP-033.1`)*: `WaypointType` (`RouteWaypoint`) SHALL classify shelters, huts, and refuge symbols (`Hütte`, `Refugio`, `Shelter`, `Biwak`) under `WaypointType.POI_SHELTER` with a dedicated `ic_poi_shelter` icon.
+  2. *Word-Boundary Category Disambiguation (`REQ-MAP-033.2`)*: `WaypointType.fromWaypoint()` SHALL match category keywords using strict word-boundary detection rather than raw substrings so compound place names (`Wasserburg`, `Gipfelblick`) do not misclassify.
+  3. *Color-Coded Circular Maki Badges (`REQ-MAP-033.3`)*: `MapUtils.createWaypointBadgeMarker` SHALL render all 10 distinct waypoint categories inside high-contrast color-coded circular badges framed with a white halo and outer dark hairline so glyphs stay crisp over terrain and satellite layers.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* waypoints named `"Schutzhütte"` and `"Gasthaus Wasserburg"`, *When* classified by `WaypointType.fromWaypoint()`, *Then* `"Schutzhütte"` maps to `POI_SHELTER`, `"Gasthaus Wasserburg"` does not falsely match water, and each renders inside a crisp white-ringed Maki category badge.
+
+### REQ-MAP-037: Route Waypoint Marker Badge Diameter Optimization & Glanceability Proportional Scaling [Verified]
+- **Tests**: `TST-MAP-039`
+- **System Requirement(s)**: Derived (SW-only) — Route waypoint marker badge visual diameter styling.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapUtils.kt`, `MapLayers.kt`, `PathPreviewMap.kt`
+- **Rationale**: Shrinks POI badges from 32 dp to a crisp 22 dp default with proportional hairline scaling so dense clusters of trail POIs never occlude route polylines (`ATT-2628`).
+- **Description**:
+  1. *Compact `22 dp` Default Badge Sizing (`REQ-MAP-037.1`)*: `MapUtils` SHALL define `DEFAULT_WAYPOINT_MARKER_SIZE_DP = 22` as the default parameter for `createWaypointBadgeMarker` and `RouteWaypointsLayer` (`remember`-cached per `(type, context, markerSizeDp)`).
+  2. *Proportional Double-Ring Stroke & Glyph Scaling (`REQ-MAP-037.2`)*: `createWaypointBadgeBitmap` SHALL scale outer hairline contrast strokes (`>= 0.75f * density`), white inner halo rings (`>= 1.25f * density`), filled category disc radius, and centered `55%` white Maki glyph dimensions proportionally by `sizeDp / 32f`.
+  3. *Preservation of Category Colors & Preview Balance (`REQ-MAP-037.3`)*: Both interactive `ATrainingTrackerMap` and thumbnail `PathPreviewMap` surfaces SHALL inherit the compact 22 dp waypoint marker sizing while preserving all 10 category hex colors and 9-locale labels.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `createWaypointBadgeMarker` called with default arguments, *When* measuring generated bitmap dimensions and composition in `RouteWaypointsLayer`, *Then* width and height equal `22 dp * density` with proportional halos and zero route polyline occlusion.
+
+### REQ-MAP-035: Standalone Geodesic Calculation Utilities & Flat Route List Presentation [Verified]
+- **Tests**: `TST-MAP-037`
+- **System Requirement(s)**: Derived (SW-only) — Standalone geodesic utility extraction and flat route list UI presentation.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `GeoUtils.kt`, `GeoMath.kt`, `RouteTabbedScreen.kt`, `RouteItem.kt`, `RouteList.kt`, `ForkRouteMatcher.kt`, `RouteDivergenceDetector.kt`
+- **Rationale**: Retires heuristic corridor folder grouping (`REQ-MAP-030`) in favor of a clear flat route list ordered by selection and proximity while retaining shared standalone geodesic math utilities (`ATT-2463`).
+- **Description**:
+  1. *Standalone Geodesic Utilities (`REQ-MAP-035.1`)*: Pure geodesic helpers (`GeoUtils` / `GeoMath`) SHALL remain reusable without UI coupling across `ForkRouteMatcher`, `RouteDivergenceDetector`, and route tooling.
+  2. *Flat Chronological & Proximity Route List (`REQ-MAP-035.2`)*: `RouteTabbedScreen`, `RouteList`, and `RouteItem` SHALL render saved routes in a clean flat list without corridor folder grouping, using uniform full-track preview framing.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* multiple saved routes overlapping the same start town, *When* opening the Routes tab, *Then* every route displays directly in a flat ungrouped list with full-route preview framing.
+
+### REQ-MAP-053: Multi-File Route Selection, Batch Import, Sport Type Selection Prompt & External Multi-Share Processing [Verified]
+- **Tests**: `TST-MAP-055`, `TST-MAP-056`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RoutesScreen.kt`, `RoutesViewModel.kt`, `EditRouteScreen.kt`, `GpxImportActivity.kt`, `GpxImportViewModel.kt`, `BatchImportSportTypeDialog.kt`, `AndroidManifest.xml`
+- **Rationale**: Eliminates tedious one-by-one file picking when athletes load multi-stage bikepacking tours or route collections (`ATT-4189`).
+- **Description**:
+  1. *Multi-File Document Picker & Batch Queue (`REQ-MAP-053.1`)*: `RoutesScreen`, `RoutesViewModel`, and `GpxImportActivity` (`ACTION_SEND_MULTIPLE`) SHALL accept multiple selected or shared `.gpx`/`.tcx`/`.fit` route URIs simultaneously into a sequential batch import flow.
+  2. *Upfront Sport-Type Prompt & Sequential Review Option (`REQ-MAP-053.2`)*: When importing `2+` route files (`GpxImportViewModel`), `BatchImportSportTypeDialog` SHALL prompt the athlete upfront to either apply a chosen `BSportType` headlessly across all files or step through sequential per-route review (`EditRouteScreen` with skip support).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* selecting or sharing 3 GPX route files at once, *When* choosing a uniform batch sport type or stepping sequentially, *Then* all 3 routes parse cleanly with their intended sport type and persist to `RoutesRepository`.
+
+### REQ-MAP-055: Climb Detection Performance, Route/TCX Import Fidelity & Power Calibration [Verified]
+- **Tests**: `TST-MAP-070`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `ClimbDetector.kt`, `GpxRouteImporter.kt`, `TcxCourseParser.kt`, `TcxWorkoutParser.kt`, `TrackpointModels.kt`, `PowerPhysiologyCalculator.kt`, `WorkoutRepository.kt`, `ZoneDistributionCalculator.kt`
+- **Rationale**: Prevents OOM/quadratic stalls on long Alpine GPX/TCX imports, guarantees millisecond/time precision across TCX course and workout parsers, and aligns zone power calibration across aftermath analytics (`ATT-4356` / `ATT-8164`).
+- **Description**:
+  1. *Linear-Time Climb Detection Scaling (`REQ-MAP-055.1`)*: `ClimbDetector` SHALL analyze tracks up to marathon/gran-fondo lengths in linear $O(N)$ pass time without super-linear slowdown or heap spikes.
+  2. *TCX Route/Workout Import Fidelity & Physiology Alignment (`REQ-MAP-055.2`)*: `TcxCourseParser`, `TcxWorkoutParser`, and `GpxRouteImporter` SHALL preserve accurate timestamps, coordinates, altitudes, and trackpoints alongside calibrated `PowerPhysiologyCalculator` / `ZoneDistributionCalculator` metrics.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a 10,000+ trackpoint GPX/TCX file, *When* running `ClimbDetector` and route/workout import parsers, *Then* parsing completes in bounded linear time without dropping trackpoint timestamps or miscalibrating power metrics.
+
+### REQ-MAP-074: Pre-Ride Offline Map Coverage Check for Planned Routes & Missing-Region 1-Tap Download Prompt [Verified]
+- **Tests**: `TST-MAP-077`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineMapTileIndexReader.kt`, `OfflineMapCatalogPolygons.kt`, `OfflineMapCatalog.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapsViewModel.kt`, `OfflineRouteCoverageChecker.kt`, `OfflineRouteCoverageBanner.kt`, `OfflineMapTileProviderManager.kt`, `RouteOnMapScreen.kt`, `RouteSelectorSheet.kt`, `RouteList.kt`, `RouteItem.kt`, `TrackingTabsScreen.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`)
+- **Rationale**: Prevents athletes from discovering empty map tiles mid-ride by verifying real Mapsforge `z16` tile coverage along planned routes and offering a non-blocking 1-tap download banner (`ATT-8172`, refined through `ATT-10169`).
+- **Description**:
+  1. *Mapsforge Tile-Index & `z16` Way-Mask Coverage Evaluation (`REQ-MAP-074.1`)*: `OfflineMapTileIndexReader` and `OfflineRouteCoverageChecker` SHALL sample planned route geometry against installed Mapsforge sub-file tile indexes and 16-bit `z16` `wayTileBitmask` road/feature flags (applying `3x3` interior clearing tolerance) off the main thread to classify routes accurately as `FULLY_COVERED`, `PARTIALLY_COVERED`, or `UNCOVERED` even near irregular country borders (`ATT-10169`).
+  2. *Greedy Set-Cover Missing Catalog Matching (`REQ-MAP-074.2`)*: Using `OfflineMapCatalogPolygons` exclusively for uncovered sample coordinates, `OfflineRouteCoverageChecker` SHALL select the minimal set of catalog regions covering uncovered route portions via greedy set-cover without failing on border peninsulas (`ATT-10120` / `ATT-10169`).
+  3. *Non-Blocking Coverage Banner & Live Download State (`REQ-MAP-074.3`)*: Only when Offline OSM mode is active (`REQ-MAP-071`) and a viewed/selected route is not `FULLY_COVERED`, `RouteOnMapScreen`, `RouteSelectorSheet`, `RouteItem`, and `TrackingTabsScreen` SHALL display a dismissible 1-tap download prompt backed by live `WorkManager` / `OfflineMapDownloadQueue` state (`ENQUEUED` spinner, `RUNNING` linear progress + %, `FAILED` retry, auto-clear to ready upon `SUCCEEDED` reload, `ATT-9864`).
+  4. *Zero-Nagging Google Maps Isolation (`REQ-MAP-074.4`)*: When `MapBaseSource.GOOGLE_MAPS` is selected, pre-ride offline coverage prompts SHALL remain hidden across all route and tracking surfaces.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* Offline OSM is active and an athlete selects a cross-border route whose destination lacks a `.map` pack, *When* opening `RouteOnMapScreen` or `RouteSelectorSheet`, *Then* a non-blocking banner identifies the missing region, streams live percentage progress once tapped, and dismisses cleanly once `OfflineMapTileProviderManager` reloads.
+- **Invariants**: Thread-safe evaluation (`synchronized` cache, off-main-thread `Dispatchers.IO`); `OfflineMapCatalogPolygons` enforces zero interior overlap; `<= 1,500` LoC/file; 9-locale parity in `strings_offline_maps.xml`.
+
+---
+
+## 5. Live Navigation, Follow-Me Camera, Turn-by-Turn, Fork Selection & Return Home
+*Real-time Follow-Me speed/bearing camera smoothing and forward lookahead, live route proximity & auto sport sync, visual/auditory Turn-by-Turn cues, in-ride Fork divergence alerts, and decoupled "Take Me Home" return navigation.*
+
+### REQ-MAP-003: Low-pass filtered map camera bearing [Implemented]
+- **Tests**: `TST-REG-001`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ATrainingTrackerMap.kt`, `MapBehaviors.kt`
+- **Rationale**: Eliminates jarring compass-needle map rotation jitter caused by noisy low-speed GPS bearing fluctuations (`REQ-MAP-003`).
+- **Description**: `followMeController` and `stepFollowMeSmoothing` (`MapBehaviors`) SHALL filter raw GPS course bearing updates along the shortest angular arc in `[-180, 180]` via exponential low-pass smoothing before rotating the `FOLLOW_ME` map camera.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* sequential raw bearings crossing `350° -> 10°`, *When* processed by Follow-Me smoothing, *Then* bearing interpolates smoothly clockwise across `0°` (`+20°` shortest arc) without `340°` wrap-around spin.
+
+### REQ-MAP-004: Zoom depending on speed [Verified]
+- **Tests**: `TST-MAP-044`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ATrainingTrackerMap.kt`, `MapBehaviors.kt`
+- **Rationale**: Automatically widens map road visibility at high cycling descent speeds while zooming in for crisp trail junction detail at slow hiking or climbing speeds.
+- **Description**: `calculateFollowMeTargetZoom` (`MapBehaviors`) SHALL compute a continuous speed-dependent camera target zoom in `FOLLOW_ME` mode that zooms in smoothly at low speed and zooms out progressively as speed increases when speed zoom is enabled.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `FOLLOW_ME` tracking with speed zoom enabled, *When* athlete speed increases from `5 km/h` to `35 km/h`, *Then* target map zoom decreases monotonically within configured bounds.
+
+### REQ-MAP-042: Calibratable Speed-Dependent Map Zoom Curve, Follow-Me Forward Lookahead Camera Padding & Pitch Tuning [Verified]
+- **Tests**: `TST-MAP-044`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapBehaviors.kt`, `ATrainingTrackerMap.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `AdvancedTuningScreen.kt`
+- **Rationale**: Exposes Follow-Me base zoom, cruising zoom, speed-zoom toggle, forward lookahead ratio, and camera tilt/pitch calibration in Advanced Tuning while placing the rider visually in the lower third (`ATT-2946`).
+- **Description**:
+  1. *Speed Unit Normalization & Configurable Curve (`REQ-MAP-042.1`)*: `calculateFollowMeTargetZoom` SHALL convert telemetry speed from `m/s` to `km/h` (`* 3.6f`), interpolate linearly between configured `baseZoom` (`0 km/h`) and `cruisingZoom` (`20 km/h`) when `speedZoomEnabled == true`, and lock strictly to `baseZoom` clamped to `[minZoom, 21.0f]` when `speedZoomEnabled == false`.
+  2. *Follow-Me Lookahead Content Padding & Pitch Calibration (`REQ-MAP-042.2`)*: `ATrainingTrackerMap` SHALL apply configurable `FOLLOW_ME` pitch tilt and viewport lookahead padding via `TuningPreferencesDataStore` / `NavigationSection` (`AdvancedTuningScreen`) while reverting padding to `0.dp` outside `FOLLOW_ME` mode.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `speedZoomEnabled = false` or custom `baseZoom`/`cruisingZoom` sliders in Navigation Tuning, *When* tracking telemetry speed changes, *Then* `calculateFollowMeTargetZoom` honors the exact disabled lock or calibrated curve while maintaining lookahead framing.
+
+### REQ-MAP-044: Forward Lookahead Camera Top Content Padding Inversion & Settings Zoom Directional Guidance [Verified]
+- **Tests**: `TST-MAP-046`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ATrainingTrackerMap.kt`, `NavigationSection.kt`, `strings.xml`
+- **Rationale**: Fixes inverted lookahead content-padding behavior where bottom padding pushed the camera target upward instead of anchoring the rider in the lower viewport third, and clarifies Google Maps zoom direction labels (`ATT-3063`).
+- **Description**:
+  1. *Top Content Padding Placement for Lower-Third Rider Anchoring (`REQ-MAP-044.1`)*: `ATrainingTrackerMap` SHALL apply Follow-Me forward lookahead padding cleanly via top content/viewport displacement so Google Maps places the target rider marker in the lower viewport third and devotes the upper two-thirds to the forward course corridor.
+  2. *Unambiguous Settings Zoom Directional Labels (`REQ-MAP-044.2`)*: `NavigationSection` and localized strings SHALL clearly indicate that higher numeric zoom values represent closer/more zoomed-in views across all 9 locales.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `FOLLOW_ME` tracking with forward lookahead active, *When* observing the rendered position dot inside the map container, *Then* the dot sits in the lower viewport third facing upward along the road ahead.
+
+### REQ-MAP-046: Unified Viewport Anchor Authority for Follow-Me Map Tracking & Analytical Forward Lookahead Calculation [Verified]
+- **Tests**: `TST-MAP-048`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapBehaviors.kt`, `ATrainingTrackerMap.kt`
+- **Rationale**: Eliminates dual-offset conflicts between `GoogleMap` `contentPadding` and geographic camera target projection by computing a single analytical forward-projected target point (`ATT-3260`).
+- **Description**: `MapBehaviors` and `ATrainingTrackerMap` SHALL use a single analytical forward target projection authority (with `PaddingValues(0.dp)` viewport center) when positioning the Follow-Me camera ahead of the rider along the active filtered bearing, avoiding competing UI padding shifts.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a Follow-Me camera update at a known GPS point and filtered heading, *When* projecting the camera target coordinate, *Then* the rider marker lands consistently at the configured lower-third screen ratio with zero dual-padding conflict.
+
+### REQ-MAP-048: Follow-Me Camera Target Forward Lookahead Projection Scaling, Tilt Foreshortening Compensation & Settings Scale Direction Transparency [Verified]
+- **Tests**: `TST-MAP-050`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapBehaviors.kt`, `strings.xml`
+- **Rationale**: Compensates perspective foreshortening caused by tilted `FOLLOW_ME` map pitch so high tilt angles still position the rider cleanly at the intended lower-third screen position (`ATT-3395`).
+- **Description**:
+  1. *Tilt Foreshortening Compensation in Forward Lookahead (`REQ-MAP-048.1`)*: `MapBehaviors` SHALL account for Web Mercator pixel-to-meter scaling at current latitude/zoom and apply perspective tilt compensation when projecting the Follow-Me camera anchor forward along heading so the rider stays stably anchored near the lower third across `0°..60°` pitch angles.
+  2. *9-Locale Scale Direction Transparency (`REQ-MAP-048.2`)*: Navigation tuning descriptions SHALL state percentage/direction semantics consistently across all 9 locales.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* pitch tilt set to `45°` vs. `0°` at `25%` lookahead ratio, *When* computing the Follow-Me target offset, *Then* perspective compensation adjusts ground offset proportionally to keep visual screen anchor constant.
+
+### REQ-MAP-049: Follow-Me Camera Speed Zoom Smoothing, Zoom Hysteresis Deadband, and Configurable Speed/Bearing Filter Calibration [Verified]
+- **Tests**: `TST-MAP-051`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapBehaviors.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `ATrainingTrackerMap.kt`
+- **Rationale**: Eliminates single-tick GPS speed/heading zoom oscillations by smoothing both signals via EMA and suppressing sub-threshold zoom micro-steps with a hysteresis deadband (`ATT-3614`).
+- **Description**:
+  1. *Low-Pass Exponential Speed & Bearing Smoothing (`REQ-MAP-049.1`)*: `stepFollowMeSmoothing` (`MapBehaviors`) SHALL filter target speed (`alpha` clamped to configured bounds) alongside filtered bearing, snapping cleanly to target values once within convergence tolerances (`< 0.05 m/s` speed, `< 0.5°` bearing).
+  2. *Zoom Hysteresis Deadband (`REQ-MAP-049.2`)*: `stepFollowMeSmoothing` SHALL commit an updated camera zoom only when `|targetZoom - activeZoom| >= 0.10f` (or `>= 0.01f` upon final speed convergence) so steady-state GPS noise does not micro-zoom the map continuously.
+  3. *Configurable Smoothing Calibration (`REQ-MAP-049.3`)*: `TuningPreferencesDataStore` and `NavigationSection` SHALL persist and expose user-calibratable speed and bearing smoothing alphas for `FOLLOW_ME` tracking.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* minor speed fluctuations producing `targetZoom - activeZoom = 0.04f`, *When* `stepFollowMeSmoothing` steps, *Then* `activeZoom` holds steady inside the `0.10f` deadband and snaps accurately once speed converges.
+
+### REQ-MAP-050: Calibrated Piecewise Linear-to-Logarithmic Follow-Me High-Speed Zoom and Autonomous Camera Control [Verified]
+- **Tests**: `TST-MAP-052`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapBehaviors.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `AdvancedTuningScreen.kt`, `ATrainingTrackerMap.kt`
+- **Rationale**: Prevents excessive tunnel vision during fast road descents (`> 20 km/h`) while preserving linear urban sensitivity below `20 km/h` (`ATT-3634`).
+- **Description**: `calculateFollowMeTargetZoom` SHALL combine linear interpolation between `baseZoom` (`0 km/h`) and `cruisingZoom` (`20 km/h`) with a calibrated logarithmic decay curve above `20 km/h` down to `minZoom`, empowering smooth autonomous Follow-Me framing across hiking, gravel, and high-speed road descents.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* speeds of `0`, `20`, `40`, and `70 km/h` with speed zoom enabled, *When* evaluating `calculateFollowMeTargetZoom`, *Then* `0..20 km/h` transitions linearly and `> 20 km/h` follows the $C^0$-continuous logarithmic curve clamped above `minZoom`.
+
+### REQ-MAP-052: Reactive Speed/Bearing Flow Subscription in TrackingViewModel & Continuous Follow-Me Smoothing Convergence [Verified]
+- **Tests**: `TST-MAP-054`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `TrackingViewModel.kt`, `TrackingMapStateFlowBuilder.kt`, `MapBehaviors.kt`
+- **Rationale**: Ensures Follow-Me speed/bearing filter ticks continue converging even between raw sensor updates so zoomed-in camera motion settles smoothly without stalling (`ATT-4188`).
+- **Description**:
+  1. *Live Speed & Bearing Stream Wiring (`REQ-MAP-052.1`)*: `TrackingViewModel` and `TrackingMapStateFlowBuilder` SHALL subscribe reactively to live filtered speed and bearing streams and forward current telemetry to `MapBehaviors` (`followMeController`).
+  2. *Guaranteed Convergence Stepping (`REQ-MAP-052.2`)*: `stepFollowMeSmoothing` SHALL drive filtered speed (`< 0.05 m/s` delta) and filtered bearing (`< 0.5°` shortest-arc `diff`) through bounded convergence steps (`isConverged = speedConverged && bearingConverged`) so camera zoom and rotation never stall mid-transition.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a sudden turn or deceleration to rest during `FOLLOW_ME` navigation, *When* `stepFollowMeSmoothing` iterates across subsequent frames, *Then* `filteredSpeed`, `filteredBearing`, and `activeZoom` converge cleanly (`isConverged == true`).
+
+### REQ-MAP-024: Quick Route Selector from Cockpit with GPS Proximity Sorting and Automated Route Detection [Verified]
+- **Tests**: `TST-MAP-026`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RouteProximityRanker.kt`, `RouteAutoDetector.kt`, `RouteSelectorSheet.kt`, `SensorStatus.kt`, `SensorGridScreen.kt`, `TuningPreferencesDataStore.kt`, `AdvancedTuningScreen.kt`
+- **Rationale**: Lets athletes pick a route from the live cockpit sorted nearest-first without leaving tracking and optionally auto-selects an unambiguous nearby route (`ATT-1756`).
+- **Description**:
+  1. *Cockpit Route Selector Sorted by GPS Proximity (`REQ-MAP-024.1`)*: `RouteSelectorSheet` (opened from `SensorGridScreen` / cockpit toolbar) SHALL rank saved routes via `RouteProximityRanker` nearest to the athlete's current GPS position (`matchesSport` preference tie-breaking) and allow 1-tap activation or clearing.
+  2. *Configurable Automated Route Detection (`REQ-MAP-024.2`)*: When enabled in `TuningPreferencesDataStore`, `RouteAutoDetector` SHALL identify an unambiguous matching route near the rider's current corridor and bind it cleanly without overriding explicit user selections.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* multiple saved routes across different regions, *When* opening `RouteSelectorSheet` during live tracking with a valid GPS fix, *Then* nearby routes appear at the top ordered by geodesic distance and 1 tap sets the active navigated route.
+
+### REQ-MAP-045: Automatic Active Workout Sport Type Synchronization on Route Selection (Bike / Run) [Verified]
+- **Tests**: `TST-MAP-047`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `RouteSelectorViewModel.kt`, `TrackingTabsScreen.kt`, `BANALServiceRepository.kt`
+- **Rationale**: Keeps live workout sport profiles, sensor pages, and sport-specific Offline OSM themes aligned automatically whenever an athlete switches between Bike and Run routes mid-session (`ATT-3123`).
+- **Description**: Selecting an active route carrying a defined sport category (`BIKE` or `RUN`) inside `RouteSelectorViewModel` SHALL coordinate the active workout sport type update through `BANALServiceRepository` / `TrackingTabsScreen` so tracking tabs and route navigation share matching sport semantics.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active live tracking session, *When* selecting a saved Running route (`BSportType.RUN`), *Then* active workout sport context aligns cleanly with `RUN` without dropping active GPS tracking.
+
+### REQ-MAP-028: Visual & Auditory Turn-by-Turn Navigation Prompts, Battery Saver Wake-Up & Off-Route Alerts [Verified]
+- **Tests**: `TST-MAP-030`, `TST-MAP-045`, `TST-MAP-057`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-TRK-006`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `TurnCueDetector.kt`, `TurnCue.kt`, `TurnByTurnNavigationEngine.kt`, `PolylineProgressTracker.kt`, `TurnByTurnNavigationRepository.kt`, `TurnPromptBanner.kt`, `NavigationAudioAlertManager.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `SensorGridScreen.kt`
+- **Rationale**: Delivers safe, low-distraction visual banners, outdoor-audible chimes, off-route warnings, and optional screen wake-up prior to road junctions (`ATT-1759`, refined `ATT-4356`, `ATT-10223`).
+- **Description**:
+  1. *Course-Point & Geometric Turn Cue Extraction (`REQ-MAP-028.1`)*: `TurnCueDetector` and `TurnByTurnNavigationEngine` SHALL detect upcoming left/right/sharp/U-turn/roundabout cues from persisted course points and polyline heading curvature ($\frac{d\theta}{ds}$) along the active route.
+  2. *Cockpit Turn Banner & Audio/Voice Cues (`REQ-MAP-028.2`)*: `TurnByTurnNavigationRepository`, `TurnPromptBanner`, and `NavigationAudioAlertManager` SHALL surface configurable upcoming turn banners with remaining countdown distance, auditory beeps/spoken TTS prompts, and clear off-route divergence warnings.
+  3. *Optional Approach Screen Wake-Up (`REQ-MAP-028.3`)*: When enabled in Navigation Tuning, approaching a turn cue while the screen is dimmed/asleep SHALL trigger a bounded temporary screen wake-up so the rider reads the junction safely.
+  4. *Windowed Route Projection, Safe Clamping & Scaled Off-Route Hysteresis (`REQ-MAP-028.4`)*: `TurnByTurnNavigationEngine` SHALL maintain stateful windowed segment progress (`PolylineProgressTracker.projectLocation`) reset on route change or off-route rejoin, guard cumulative route distance clamping against negative or non-finite bounds, reset consecutive off-route fix counts on any in-corridor fix, and scale off-route recovery hysteresis proportionally (`0.6 × offRouteCorridorThresholdMeters`) so loops and out-and-back routes do not jump legs and isolated glitches do not trigger false alarms.
+  5. *Thread-Safe Navigation State, Fault-Isolated Collection & Cue-ID Transition Alerts (`REQ-MAP-028.5`)*: `TurnByTurnNavigationRepository` SHALL serialize navigation state and configuration updates safely across concurrent observation streams with uncaught-exception fault containment and trigger approach and turn-now audio alerts both on rising state edges and whenever the active upcoming cue identity transitions while already inside the countdown or execution zone.
+  6. *Outdoor-Audible Audio Stream & Thread-Safe Tone Lifecycle (`REQ-MAP-028.6`)*: `NavigationAudioAlertManager` SHALL route navigation chimes through the outdoor-audible media audio stream (`AudioManager.STREAM_MUSIC`, avoiding ringer/notification stream muting on Vibrate/Silent mode) and guard tone playback and hardware release under mutually exclusive lifecycle control so post-release or concurrent playback calls never fail.
+  7. *Neutral/Non-Finite Turn Classification & Antimeridian Chord Wrapping (`REQ-MAP-028.7`)*: `TurnCueDetector` SHALL classify `0°`, sub-threshold (`|delta| < thresholdSlightDeg`), and non-finite (`NaN`/`Infinity`) heading deltas as `TurnDirection.STRAIGHT` and wrap chord-window longitude interpolation across the `±180°` antimeridian so routes crossing the International Date Line produce accurate turn bearings.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active navigated out-and-back or loop route, *When* the athlete progresses along the outbound leg past overlapping return segments (including after a single isolated GPS outlier), *Then* `TurnByTurnNavigationEngine` stays locked onto the outbound window without jumping legs, resets `lastSegmentIndex` on route switch or off-route rejoin, and recovers off-route status strictly at `<= 0.6 × offRouteCorridorThresholdMeters` (`30 m` at default `50 m`, `60 m` at `100 m`, `12 m` at `20 m`).
+  - *Given* two consecutive turn cues spaced closer than `turnCueCountdownDistanceMeters` (or `<= 25 m` apart), *When* passing Cue 1 transitions `upcomingCue` directly to Cue 2 already inside the approach or turn-now zone, *Then* `TurnByTurnNavigationRepository` fires the approach and/or turn-now alert for Cue 2 without suppression and contains collector errors safely.
+  - *Given* default `NavigationAudioAlertManager` playback in Vibrate/Silent mode or concurrent `play*()`/`release()` calls, *When* chimes are triggered, *Then* `ToneGenerator` uses `AudioManager.STREAM_MUSIC`, concurrent release never crashes playback, and post-release calls are safe no-ops.
+  - *Given* `TurnCueDetector` evaluating `0f`, `NaN`, or `±Infinity` deltas or an antimeridian-crossing `±180°` route, *When* classifying turns or interpolating chord boundaries, *Then* neutral/non-finite deltas return `TurnDirection.STRAIGHT` and longitudes wrap cleanly in `[-180, 180]`.
+
+### REQ-MAP-054: TurnCueDetector Dead Code Cleanup, Unused Circular Smoothing Removal & Continuous Chord Window Boundary Interpolation Architecture [Verified]
+- **Tests**: `TST-MAP-057`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `TurnCueDetector.kt`, `RouteAutoDetector.kt`
+- **Rationale**: Eliminates hair-trigger phantom turns on noisy GPX polylines caused by discrete vertex jumps and removes unused circular smoothing dead code (`ATT-4356` / turn accuracy fix).
+- **Description**: `TurnCueDetector` SHALL evaluate heading angles using continuous arc-length chord window boundary interpolation (`entry`/`exit` lookback/lookahead chords interpolated at exact metric distances) rather than raw per-vertex bearings or deprecated smoothing dead code, suppressing noisy GPX micro-jitter turns.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a dense slightly jittery GPX straightaway vs. a genuine `90°` intersection across varying vertex spacing, *When* processed by `TurnCueDetector`, *Then* jitter produces zero false cues while the genuine intersection triggers one crisp turn cue.
+
+### REQ-MAP-031: In-Ride Fork-in-the-Road Route Selection & Decision Alerts [Verified]
+- **Tests**: `TST-MAP-033`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-TRK-006`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ForkRouteMatcher.kt`, `RouteDivergenceDetector.kt`, `ForkNavigationRepository.kt`, `TurnByTurnNavigationRepository.kt`, `RoutesRepository.kt`, `ForkDecisionCard.kt`, `SensorGridScreen.kt`, `TuningPreferencesDataStore.kt`
+- **Rationale**: Allows athletes starting along a shared departure corridor with multiple selected candidate routes to choose which branch to follow upon approaching a Y-junction, or auto-binds after passing the split (`ATT-1955`).
+- **Description**:
+  1. *Branch Divergence Detection & Decision Banner (`REQ-MAP-031.1`)*: `ForkRouteMatcher`, `RouteDivergenceDetector`, and `ForkNavigationRepository` SHALL detect approaching divergence points ($D_{\text{fork}} \le 300\text{ m}$) among candidate routes sharing the athlete's current corridor and surface branch choices in `ForkDecisionCard` (`SensorGridScreen`).
+  2. *1-Tap Selection & Autonomous Post-Split Binding (`REQ-MAP-031.2`)*: Tapping a branch in `ForkDecisionCard` or advancing `>= 50 m` uniquely past the split inside a branch corridor SHALL bind that branch as the active navigated route and clear the fork alert.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* two selected routes sharing the first 2 km before splitting left and right, *When* approaching within `300 m` of the split and riding `>= 50 m` down the left branch, *Then* `ForkDecisionCard` prompts cleanly and auto-binds the left route past the fork.
+
+### REQ-MAP-038: In-Ride Fork Route Detection Performance Optimization: Spatial Bounding-Box Rejection, Sport-Type Pre-Filtering, and Location Evaluation Throttling [Verified]
+- **Tests**: `TST-MAP-040`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `ForkRouteMatcher.kt`, `ForkNavigationRepository.kt`
+- **Rationale**: Eliminates $O(N \times M)$ trigonometric polyline projections on every 1 Hz fix for unrelated distant or wrong-sport routes (`ATT-2873`, amending `REQ-MAP-031`).
+- **Description**:
+  1. *$O(1)$ Bounding-Box & Sport Pre-Filtering (`REQ-MAP-038.1`)*: `ForkRouteMatcher.findCandidateRoutes` SHALL discard routes failing a `100.0 m`-margined spatial bounding-box check or optional `activeSportType` match before projecting onto route segments.
+  2. *Quiescent Throttling with Unthrottled Active Alert 1 Hz Evaluation (`REQ-MAP-038.2`)*: `ForkNavigationRepository` SHALL throttle candidate searches when no fork alert is active (`>= 3000 ms` and `>= 20.0 m` displacement) while preserving unthrottled 1 Hz evaluation whenever a fork decision prompt is active.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* distant routes outside the `100 m` bounding box or incompatible sport routes, *When* `ForkRouteMatcher` evaluates at `currentPos`, *Then* incompatible routes reject in $O(1)$ without polyline projections and quiescent checks honor the `3000 ms` / `20 m` throttle.
+
+### REQ-MAP-041: Restricting In-Ride Fork Route Candidate Matching to Active Selected Routes & Quiescent Short-Circuit [Verified]
+- **Tests**: `TST-MAP-043`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ForkNavigationRepository.kt`, `ForkRouteMatcher.kt`
+- **Rationale**: Stops unselected archived routes that happen to leave the rider's driveway from firing spurious fork prompts (`ATT-2942`, amending `REQ-MAP-031` & `REQ-MAP-038`).
+- **Description**: `ForkNavigationRepository` and `ForkRouteMatcher` (`requireSelected`) SHALL evaluate only explicitly selected routes (`route.summary.isSelected == true`) for fork detection, short-circuiting immediately in $O(1)$ and clearing any active fork prompt whenever fewer than 2 selected routes exist.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* 1 selected route plus 10 unselected library routes sharing the start road, *When* tracking past the driveway, *Then* `ForkNavigationRepository` short-circuits in $O(1)$ and emits zero fork prompts.
+
+### REQ-NAV-043: In-Ride Fork Decision Alert Direction-Diversity Gating & False-Positive Suppression [Verified]
+- **Tests**: `TST-NAV-045`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `RouteDivergenceDetector.kt`
+- **Rationale**: Suppresses false fork alerts caused by minor GPS parallel offsets, U-turns, or duplicate nearly-collinear route tracks diverging slightly before re-converging (`ATT-3061` / navigation polish).
+- **Description**: `RouteDivergenceDetector` SHALL gate in-ride fork decision alerts with minimum angular/directional divergence diversity between candidate branches so minor GPS wobble or nearly collinear route variants do not trigger nuisance fork prompts.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* two nearly identical parallel tracks differing by noise or `< threshold` heading split, *When* evaluated by `RouteDivergenceDetector`, *Then* no fork alert fires, while genuine angular branch forks trigger normally.
+
+### REQ-MAP-029: "Take Me Home" Return Navigation, Remaining Distance & Elevation-Aware ETA HUD [Verified]
+- **Tests**: `TST-MAP-031`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `HomeLocationResolver.kt`, `ReturnCorridorSnapper.kt`, `ElevationAwareEtaCalculator.kt`, `ReturnNavigationRepository.kt`, `ReturnNavigationState.kt`, `ReturnNavigationHud.kt`, `SensorGridScreen.kt`, `RouteSelectorSheet.kt`
+- **Rationale**: Gives fatigued athletes 1-tap return guidance to Home (or along a known/reverse route corridor) with realistic climbing-adjusted ETA (`ATT-1953`).
+- **Description**:
+  1. *Home Target & Corridor Snapping (`REQ-MAP-029.1`)*: `HomeLocationResolver`, `ReturnCorridorSnapper`, and `ReturnNavigationRepository` SHALL resolve destination Home coordinates, snap onto matching saved home-bound or reverse-route corridors (`setReverseReturn()`), and fall back to straight-line bearing/distance when off-corridor.
+  2. *Elevation-Aware Dynamic ETA & HUD Banner (`REQ-MAP-029.2`)*: `ElevationAwareEtaCalculator` and `ReturnNavigationHud` SHALL compute remaining distance, remaining ascent, and gradient-penalized dynamic ETA rendered cleanly in the cockpit HUD when `"Take Me Home"` is explicitly active (`RouteSelectorSheet`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active workout where the athlete invokes `"Take Me Home"`, *When* riding back toward Home, *Then* `ReturnNavigationHud` displays Home destination name, remaining distance, remaining climb, and elevation-aware ETA.
+
+### REQ-MAP-039: Strict "Take Me Home" Return Navigation Activation Decoupling, Tab Navigation Hints Gating, and Non-Displacing Cockpit Overlay Integration [Verified]
+- **Tests**: `TST-MAP-041`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ReturnNavigationRepository.kt`, `ReturnNavigationHud.kt`, `SensorGridScreen.kt`
+- **Rationale**: Prevents round-trip routes ending near home from accidentally hijacking the HUD as `"Zu Hause"` when Return Navigation was never invoked, and stops the HUD from shifting cockpit sensor tiles downward (`ATT-2938`, amending `REQ-MAP-029`).
+- **Description**:
+  1. *Explicit Activation & Lifecycle Reset (`REQ-MAP-039.1`)*: `ReturnNavigationRepository` SHALL activate return metrics and Home destination snapping (`isActive = isTakeMeHomeMode`) solely when `"Take Me Home"` is explicitly enabled, resetting `isTakeMeHomeMode` and `isReverseReturn` to `false` upon stop, route deselection, or workout termination.
+  2. *Non-Displacing Top-Level Overlay & Tab Hint Gating (`REQ-MAP-039.2`)*: `SensorGridScreen` SHALL render `ReturnNavigationHud` inside a top-level overlay anchored at `Alignment.TopCenter` strictly when `state.showNavigationHints == true` so toggling hints or dismissing the HUD produces zero vertical sensor-grid layout shift and zero composition overhead on non-hint tabs.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* navigating a round-trip route ending near Home without enabling `"Take Me Home"`, *When* viewing any tracking tab, *Then* `ReturnNavigationState.isActive` remains `false`; when enabled, the HUD renders only on `showNavigationHints` tabs without shifting underlying sensor tiles.
+
+### REQ-NAV-056: Stateful Polyline Progress Tracking Continuity, lastSegmentIndex Propagation & Reset Lifecycle Invariants across Production Callers [Verified]
+- **Tests**: `TST-NAV-056`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `TrackingElevationProfileResolver.kt`, `LiveSegmentsRepository.kt`, `LiveClimbsRepository.kt`, `PolylineProgressTracker.kt`
+- **Rationale**: Ensures out-and-back elevation profiles, Live Segments, and Live Climbs advance monotonically through `lastSegmentIndex` continuity and clear state cleanly on route switch or workout reset (`ATT-4356`).
+- **Description**: Production callers of `PolylineProgressTracker` (`TrackingElevationProfileResolver`, `LiveSegmentsRepository`, `LiveClimbsRepository`) SHALL propagate updated `lastSegmentIndex` state sequentially across location fixes and reset cached progress indices cleanly whenever active route/segment/climb identities change or sessions terminate.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an athlete navigating an out-and-back route followed by switching routes mid-session, *When* tracking location updates in `TrackingElevationProfileResolver`, `LiveSegmentsRepository`, or `LiveClimbsRepository`, *Then* `lastSegmentIndex` advances cleanly along outbound/return legs and resets to initial state on route switch.
+
+### REQ-MAP-086: Return & Fork Navigation Concurrency Safety, Live-Altitude Geodesic ETA, Per-Fork Dismissal Reset & Localized Bounds-Safe ETA Formatting [Verified]
+- **Tests**: `TST-MAP-086`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-TRK-006`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ReturnNavigationRepository.kt`, `ReturnCorridorSnapper.kt`, `ReturnNavigationState.kt`, `ForkNavigationRepository.kt`, `ElevationAwareEtaCalculator.kt`, `values*/strings_return_nav.xml`
+- **Rationale**: Eliminates Main-thread SQLite/snapping freezes, hardcoded `0.0 m` sea-level phantom climb ETAs, permanent fork dismissal latching, unwired sport/history production filters, half-wired singleton caching, and out-of-bounds/`NaN` ETA crashes identified in KW50 Code Review `ATT-10180` (`G-04`, ticket `ATT-10225`, hardening `REQ-MAP-029`, `REQ-MAP-031`, `REQ-MAP-038`, `REQ-MAP-039`, and `REQ-MAP-041`).
+- **Description**:
+  1. *Off-Main-Thread Return Navigation, Live Altitude & Concurrency Safety (`REQ-MAP-086.1`)*: `ReturnNavigationRepository` SHALL execute home-location database lookup and corridor snapping off the UI thread under thread-safe state coordination with uncaught-coroutine exception containment and pass the athlete's live finite altitude (defaulting to zero climb when altitude is unavailable) rather than hardcoded `0.0 m` sea level.
+  2. *Canonical Geodesic Distance, Bounds Guards, Localized Reverse Label & Reusable Metric Formatters (`REQ-MAP-086.2`)*: `ReturnCorridorSnapper` and `ReturnNavigationState` SHALL compute geodesic point distances through `AndroidGeoDistance`, clamp negative or non-finite route distances safely without throwing, format reverse-route start destinations via 9-language localized string resources, and reuse shared stateless metric formatter instances across reads.
+  3. *Per-Fork & Per-Session Dismissal Reset, Production Filter Wiring & Monotonic Clock (`REQ-MAP-086.3`)*: `ForkNavigationRepository` SHALL scope fork prompt dismissal strictly to the active fork and workout session (automatically resetting when leaving the fork, approaching a distinct fork, or starting/ending a session), protect mutable navigation state across threads with uncaught-coroutine exception containment, forward recent outbound track history and active sport type from live tracking updates, prevent half-wired singleton caching, and measure quiescent throttle intervals with a monotonic clock resilient to backward wall-clock jumps.
+  4. *Bounds-Safe, Finite-Guarded, Hysteresis-Filtered & Localized Elevation-Aware ETA (`REQ-MAP-086.4`)*: `ElevationAwareEtaCalculator` SHALL guard path index bounds and non-finite numeric inputs without throwing, compute remaining forward and reverse elevation gain using `GeoMath.calculateElevationGain` (`2.0 m` hysteresis), and format arrival clock times and approximate durations using thread-safe reusable formatters honoring the system 12h/24h clock preference and 9-language string resources.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an athlete at `800 m` riding downhill toward Home at `300 m` when activating `"Take Me Home"`, *When* `ReturnNavigationRepository` resolves Home and computes geodesic ETA, *Then* database lookup and snapping run off the UI thread, remaining climb is `0.0 m` (zero phantom climb), and concurrent stop/dismiss calls never resurrect stale active state.
+  - *Given* a dismissed fork prompt at Fork 1, *When* the athlete moves past Fork 1 toward Fork 2 or starts a new workout session, *Then* Fork 2 triggers normally, live updates apply sport and recent-history filtering, and monotonic throttling never wedges on backward clock steps.
+  - *Given* out-of-bounds path indices, `NaN`/`Infinity` ETA inputs, or `±1.0 m` altitude jitter, *When* `ElevationAwareEtaCalculator` and `ReturnCorridorSnapper` evaluate metrics, *Then* zero exceptions are thrown, micro-jitter yields `0.0 m` climb, and output strings respect 12h/24h clock preference and all 9 supported locales.
+
+---
+
+## 6. Live Segments, ClimbPro & Known Locations
+*Strava segment syncing concurrency safety, persistent `Climbs.db` ingestion/backfill/deduplication, movement-gated live ClimbPro telemetry, FIETS/Garmin categorization, and Known Locations Home-base selection & drill-down.*
+
+### REQ-MAP-061: Strava Segment Synchronization Exception Containment & Coroutine Safety [Verified]
+- **Tests**: `TST-MAP-063`
+- **System Requirement(s)**: `SYSREQ-DEX-003`, `SYSREQ-TRK-008`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `SegmentsRepository.kt`, `SegmentListViewModel.kt`
+- **Rationale**: Prevents transient Strava network/API exceptions during background or pull-to-refresh segment sync from propagating into uncaught coroutine crashes (`ATT-6165`).
+- **Description**: `SegmentsRepository` and `SegmentListViewModel` SHALL catch and contain all non-cancellation exceptions during Strava segment synchronization while rethrowing `CancellationException` cleanly so coroutine supervision and app stability remain intact.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a failing Strava API response during pull-to-refresh or background segment sync, *When* `SegmentsRepository` executes sync, *Then* errors are handled gracefully without crashing the process while cancellation propagates normally.
+
+### REQ-MAP-065: LiveSegmentsRepository Concurrency Safety & Immutability [Verified]
+- **Tests**: `TST-MAP-067`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `LiveSegmentsRepository.kt`
+- **Rationale**: Eliminates `ConcurrentModificationException` and torn list reads between background segment loading and 1 Hz GPS live matching (`ATT-6572`).
+- **Description**: `LiveSegmentsRepository` SHALL publish immutable snapshots for active/nearby segments and synchronize shared state access across background segment loading and live 1 Hz tracking updates without data races or `ConcurrentModificationException`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* concurrent Strava segment list reloads and 1 Hz location matching ticks, *When* stress-tested concurrently, *Then* zero `ConcurrentModificationException` or inconsistent segment states occur.
+
+### REQ-MAP-027: Persistent Climbs Database & Live ClimbPro Cockpit Sheet (Route & Free-Riding Support) [Verified]
+- **Tests**: `TST-MAP-029`, `TST-MAP-070`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ClimbDetector.kt`, `ClimbsDatabaseManager.kt`, `LiveClimbsRepository.kt`, `LiveClimbSheet.kt`, `SensorGridScreen.kt`
+- **Rationale**: Delivers live ascent tracking (`LiveClimbSheet`) both for planned route climbs and previously ridden hills encountered during free-riding (`ATT-1759` / ClimbPro).
+- **Description**:
+  1. *Persistent Climbs Catalog & Dual-Mode Detection (`REQ-MAP-027.1`)*: `ClimbDetector`, `ClimbsDatabaseManager`, and `LiveClimbsRepository` SHALL persist detected climbs across `Climbs.db` and support both pre-extracted route climbs and spatial free-riding climb matching (`RoutesRepository` / `WorkoutRepository`).
+  2. *Live ClimbPro Cockpit Sheet (`REQ-MAP-027.2`)*: When entering an active route or known free-ride climb, `LiveClimbSheet` (`SensorGridScreen`) SHALL display the color-coded elevation profile with live distance to summit, remaining ascent, current slope %, and gradient-colored completion progress.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an athlete riding onto an approaching route climb or stored historical climb, *When* entering climb approach/active bounds, *Then* `LiveClimbSheet` renders remaining distance, ascent remaining, and live position on the grade-colored profile.
+
+### REQ-MAP-047: Continuous Linear Polyline Projection & Progress Metric Interpolation for Live Climbs [Verified]
+- **Tests**: `TST-MAP-049`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `LiveClimbsRepository.kt`, `PolylineProgressTracker.kt`
+- **Rationale**: Smooths jagged jumps in distance-to-top and remaining-elevation gauges caused by sparse vertex snapping (`ATT-3260`).
+- **Description**: `LiveClimbsRepository` SHALL interpolate remaining distance, remaining elevation gain, and instantaneous progress fraction continuously along projected climb polyline segments rather than snapping coarsely to discrete climb vertices.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a climb with widely spaced polyline vertices, *When* the athlete moves steadily between two vertices, *Then* remaining distance and elevation gain decrease smoothly at sub-segment resolution.
+
+### REQ-MAP-064: Workout Climb Ingestion, Spatial Deduplication & Toggleable Map Climbs Layer [Verified]
+- **Tests**: `TST-MAP-066`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `WorkoutRepository.kt`, `GeneralMapLayer.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `MapContentScope.kt`, `LiveClimbsRepository.kt`
+- **Rationale**: Automatically enriches the athlete's personal Climb catalog as outdoor GPS workouts finish and exposes a toggleable Climbs overlay (`GeneralMapLayer.CLIMBS`) on maps (`ATT-6570`).
+- **Description**:
+  1. *Post-Workout Climb Ingestion (`REQ-MAP-064.1`)*: Upon workout ingestion (`WorkoutRepository`), detected outdoor GPS climbs SHALL be stored in `Climbs.db` using `50 m` start/end spatial deduplication against existing records (`ATT-6570`).
+  2. *Toggleable Map Climbs Layer (`REQ-MAP-064.2`)*: `MapFragmentWithTrackViewModel`, `MapScreenWithTrack`, and `MapContentScope` SHALL expose a toggleable `GeneralMapLayer.CLIMBS` layer rendering persisted climb paths with category colors (`CLIMB_Z_INDEX = 28f`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a newly finished outdoor mountain ride passing a known hill and a new climb, *When* ingestion completes and the `Climbs` layer is enabled, *Then* the duplicate hill is not duplicated (`50 m` tolerance) while the new climb persists and renders on the map.
+
+### REQ-MAP-066: Historical Workout Climb Backfill & Backup Self-Healing Parity [Verified]
+- **Tests**: `TST-MAP-068`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-DEX-005`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `WorkoutRepository.kt`, `ClimbsDatabaseManager.kt`, `DatabaseSchemaRegistry.kt`, `DatabaseConnectionManager.kt`, `MigrationEngine.kt`
+- **Rationale**: Ensures athletes with years of existing workouts receive a complete `Climbs.db` library automatically and restores climb parity cleanly after legacy backups lacking `Climbs.db` (`ATT-6691`).
+- **Description**:
+  1. *Idempotent Background Historical Backfill (`REQ-MAP-066.1`)*: `WorkoutRepository` SHALL run a one-time idempotent background backfill (`climbs_workout_backfill_v1`) scanning existing outdoor GPS workouts into `Climbs.db`.
+  2. *Backup Registry & Restore Self-Healing (`REQ-MAP-066.2`)*: `DatabaseSchemaRegistry`, `DatabaseConnectionManager`, and `MigrationEngine` SHALL include `Climbs.db` in full ZIP backups and reset `climbs_workout_backfill_v1` automatically whenever restoring an archive that lacked `Climbs.db`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an upgrade from pre-Climbs data or restoring a backup ZIP without `Climbs.db`, *When* startup initialization completes, *Then* `WorkoutRepository` detects the unset backfill flag and populates `Climbs.db` idempotently.
+
+### REQ-MAP-067: Reactive Stored Climbs Flow & ViewModel Repository Decoupling [Verified]
+- **Tests**: `TST-MAP-069`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `LiveClimbsRepository.kt`, `MapFragmentWithTrackViewModel.kt`, `ClimbsDatabaseManager.kt`
+- **Rationale**: Keeps ViewModels cleanly decoupled from direct `SQLiteDatabase` / `DatabaseManager` references while publishing newly ingested climbs immediately to active maps (`ATT-6692`).
+- **Description**: `LiveClimbsRepository` SHALL expose reactive stored climb streams observed by `MapFragmentWithTrackViewModel` without requiring ViewModels or UI layers to access `ClimbsDatabaseManager` directly.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a climb saved during workout ingestion or backfill, *When* observing `LiveClimbsRepository` in `MapFragmentWithTrackViewModel`, *Then* stored climbs update reactively without direct SQLite dependencies in the ViewModel.
+
+### REQ-CLM-008: Live Climb Detection Movement-Bearing Gating & Cache Reconciliation [Verified]
+- **Tests**: `TST-CLM-008`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `LiveClimbsRepository.kt`
+- **Rationale**: Stops free-riding Live Climb sheets from triggering prematurely when approaching a climb's start junction perpendicular to the ascent or descending it in reverse (`ATT-7131`).
+- **Description**: `LiveClimbsRepository` SHALL gate free-riding live climb activation on movement-bearing alignment relative to the climb's entry direction, track ongoing climbs accurately via `PolylineProgressTracker`, and reconcile cached climbs when `Climbs.db` changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* crossing the base of a stored climb on a perpendicular road or riding down it in reverse, *When* `LiveClimbsRepository` evaluates candidate climbs, *Then* alignment gating prevents false activation while ascending along the climb entry triggers normally.
+
+### REQ-CLM-009: Climb Detection Spike Guards, DEM Ground-Truth Cross-Validation & Corrupted Climbs Self-Healing [Verified]
+- **Tests**: `TST-CLM-009`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-DEX-008`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ClimbDetector.kt`, `WorkoutRepository.kt`, `WorkoutClimbIngestionCoordinator.kt`
+- **Rationale**: Prevents barometric pressure storms or GPS altitude spikes on flat roads from generating bogus "HC climbs" (`ATT-7133` / `ATT-7135`).
+- **Description**:
+  1. *Physical Step & Plausibility Spike Guards (`REQ-CLM-009.1`)*: `ClimbDetector` SHALL reject impossible single-step altitude jumps (`> 25 m`), excessive step grades (`> 45%`), and implausible average gradients (`> 25%` avg / `> 45%` max) including barometric calibration snap drops (`35 m` within `50 m`).
+  2. *DEM Cross-Validation & Corrupted Climb Pruning (`REQ-CLM-009.2`)*: `WorkoutClimbIngestionCoordinator` and `WorkoutRepository` SHALL cross-validate borderline/suspect workout climbs against DEM elevation (`reject if DEM gain < 15 m or DEM grade < 2.2%`) and run a one-time cleanup pass pruning corrupted historical spikes in `Climbs.db`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a flat ride contaminated by a 60 m barometric spike, *When* processed by `ClimbDetector` and DEM cross-validation, *Then* the spurious climb is rejected and zero bogus flat-road climbs remain in `Climbs.db`.
+
+### REQ-CLM-010: Configurable FIETS Index & Strava/Garmin Climb Categorization [Verified]
+- **Tests**: `TST-CLM-010`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `Climb.kt`, `ClimbDetector.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `RoutesRepository.kt`
+- **Rationale**: Lets athletes choose between classic cycling `FIETS` scoring and `Strava / Garmin` `(length_m * avgGrade_%)` climb grading, refreshing existing climbs automatically on preference toggle (`ATT-7134`).
+- **Description**: `Climb`, `ClimbDetector`, `TuningPreferencesDataStore`, and `NavigationSection` SHALL support switchable climb categorization formulas (`FIETS` vs. `Strava / Garmin`) persisted across sessions, automatically re-evaluating route and live climbs when the user switches formulas.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* switching the climb category formula from `FIETS` to `Strava / Garmin` in Navigation Tuning, *When* viewing route or map climb categories, *Then* climb categories recalculate cleanly under the selected formula (`RoutesRepository`).
+
+### REQ-CLM-011: Deduplicate Overlapping Climbs in Climbs.db & Map Layer [Verified]
+- **Tests**: `TST-CLM-011`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ClimbsDatabaseManager.kt`, `WorkoutRepository.kt`, `LiveClimbsRepository.kt`, `MapFragmentWithTrackViewModel.kt`, `ClimbDeduplicator.kt`
+- **Rationale**: Merges near-identical climb segments recorded on repeated ascents of the same mountain road instead of stacking redundant overlapping polylines (`ATT-7136`).
+- **Description**: `ClimbDeduplicator`, `ClimbsDatabaseManager`, `WorkoutRepository`, and `LiveClimbsRepository` SHALL deduplicate overlapping climbs both during ongoing ingestion and via a one-time historical cleanup pass so maps and lists render clean distinct ascents.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* 10 rides up the same local mountain pass producing near-overlapping climb polylines, *When* deduplication executes, *Then* `Climbs.db` and `MapFragmentWithTrackViewModel` display one representative ascent cleanly.
+
+### REQ-CLM-012: Climb Ingestion DEM FIETS Calibration, Memory-Bounded Cleanup & Live Climb State-Machine/Concurrency Hardening [Verified]
+- **Tests**: `TST-CLM-012`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-DEX-008`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `WorkoutClimbIngestionCoordinator.kt`, `ClimbsDatabaseManager.kt`, `ClimbDetector.kt`, `LiveClimbsRepository.kt`
+- **Rationale**: Remediates KW50 `segments & climbs` Critical findings `G-11` and `G-12` (`ATT-10184` / `ATT-10250`), preventing legacy Strava/Garmin category drift, stale pre-DEM climb titles, OOM polyline loading during historical cleanup, `NaN` progress leaks, direct `APPROACHING -> FINISHED` jumps, concurrent formula/route-index races, wall-clock finish-hold corruption, and swallowed JVM errors.
+- **Description**:
+  1. *DEM-Calibrated FIETS Categorization & Title Parity (`REQ-CLM-012.1`)*: When DEM ground-truth validation adjusts a workout climb's elevation gain and average gradient, `WorkoutClimbIngestionCoordinator` SHALL assign the climb category using the default FIETS index (`distanceMeters`, calibrated DEM gain, and DEM summit altitude) and regenerate `Climb.name` from the calibrated distance and average gradient matching `ClimbDetector` formatting.
+  2. *Memory-Bounded Corrupted-Climb Cleanup, Atomic Batch Deletion & Error Isolation (`REQ-CLM-012.2`)*: During historical corrupted-climb cleanup and deduplication, `WorkoutClimbIngestionCoordinator` and `ClimbsDatabaseManager` SHALL inspect workout climb metadata (`routeId == null`) and evaluate per-climb polylines one climb at a time without loading all full-resolution polylines simultaneously, delete all identified corrupted rows in a single atomic transaction, and leave the completion flag unset while rethrowing coroutine cancellation or fatal JVM errors if persistence fails.
+  3. *Finite Progress Bounds & Coordinate Validation (`REQ-CLM-012.3`)*: `LiveClimbsRepository` SHALL reject non-finite or Null-Island (`|lat| < 1e-5` and `|lng| < 1e-5`) tracking coordinates without mutating live climb state and return finite `[0.0, 1.0]` progress and non-negative remaining distance and elevation values whenever climb distance is zero, negative, or non-finite.
+  4. *Strict Approach-Before-Summit State Progression (`REQ-CLM-012.4`)*: While an active climb is in `APPROACHING` status, `LiveClimbsRepository` SHALL evaluate start-gate entry and approach abandonment before summit completion so approaching riders never transition directly from `APPROACHING` to `FINISHED` without first entering `ON_CLIMB`.
+  5. *Atomic Candidate-Route Snapshots, Serialized Formula Refresh & Hydration Preservation (`REQ-CLM-012.5`)*: `LiveClimbsRepository` SHALL publish candidate climbs paired atomically with their owning route identifier so route climb indices (`routeIndex` of `totalRouteClimbs`) never reflect a mismatched route during route transitions, serialize scoring-formula updates with database refreshes, and preserve concurrent formula category updates and full-resolution polyline hydration across live tracking updates.
+  6. *Monotonic Finish-Hold Timing & Exception Hygiene (`REQ-CLM-012.6`)*: `LiveClimbsRepository` SHALL measure the 5-second `FINISHED` display hold using a monotonic elapsed-time clock separate from climb-start timestamps so wall-clock jumps cannot prematurely clear or indefinitely freeze finished climb banners, while propagating coroutine cancellation and fatal JVM errors instead of catching `Throwable`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout climb adjusted by DEM ground truth, *When* `WorkoutClimbIngestionCoordinator.extractAndPersistClimbs` persists it, *Then* `category` equals `ClimbCategory.fromFietsIndex(distanceMeters, demGain, endDem)` and `name` reflects the calibrated DEM average grade.
+  - *Given* historical workout and route climbs in `Climbs.db` including corrupted spikes, *When* `cleanupCorruptedWorkoutClimbs` executes, *Then* all full polylines are never loaded at once, corrupted rows delete in one atomic transaction, and DB exceptions leave the migration flag unset.
+  - *Given* zero/non-finite climb distance, Null-Island coordinates, an approaching rider near a loop summit, concurrent route/formula/hydration updates, or wall-clock jumps during the `FINISHED` hold, *When* `LiveClimbsRepository` processes tracking ticks, *Then* progress stays finite in `[0.0, 1.0]`, Null-Island is ignored, `APPROACHING` never jumps to `FINISHED`, route indices/categories remain consistent, and the `FINISHED` hold clears deterministically after `5,000 ms` of monotonic elapsed time.
+
+### REQ-MAP-034: Designated Home-Base Selection for Return Navigation & Substring Disambiguation [Verified]
+- **Tests**: `TST-MAP-036`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `KnownLocationsDatabaseManager.java`, `KnownLocationsRepository.kt`, `KnownLocationsViewModel.kt`, `HomeLocationResolver.kt`, `KnownLocationsScreen.kt`, `EditKnownLocationDialog.kt`, `strings.xml`
+- **Rationale**: Lets athletes pin any saved Known Location explicitly as their Home base (`is_home`, schema v6) for Return Navigation instead of relying purely on name matching (`ATT-2462`).
+- **Description**: `KnownLocationsDatabaseManager` (v6 `is_home`), `KnownLocationsRepository`, `EditKnownLocationDialog`, `KnownLocationsScreen`, and `HomeLocationResolver` SHALL allow designating and clearing an explicit single Home known location (`is_home == 1`), resolving explicit Home first and falling back cleanly when unset.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* multiple saved Known Locations, *When* toggling `Home` on a location in `EditKnownLocationDialog`, *Then* SQLite schema v6 persists `is_home = 1` exclusively on that entry and `HomeLocationResolver` selects it as return destination.
+
+### REQ-MAP-036: Known Locations: Heim-Basis Redundant Badge Excision & Start-Count Home Resolution Alignment [Verified]
+- **Tests**: `TST-MAP-036`, `TST-MAP-038`
+- **System Requirement(s)**: Derived (SW-only) — Known Locations UI badge cleanup and start-count home resolution.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `HomeLocationResolver.kt`, `KnownLocationsRepository.kt`, `KnownLocationsScreen.kt`
+- **Rationale**: Removes the redundant `"Heim-Basis"` pill cluttering Known Location cards and resolves default implicit Home cleanly by highest workout start count (`ATT-2462` polish).
+- **Description**:
+  1. *Start-Count Fallback Alignment (`REQ-MAP-036.1`)*: When no explicit `is_home == 1` entry exists, `HomeLocationResolver` and `KnownLocationsRepository` SHALL resolve implicit Home as the location with highest recorded start count (`hitCount`), defaulting cleanly to the first non-empty entry (or `null` when empty) and resuming automatically if an explicit designation is cleared.
+  2. *Clean Home Pill Presentation (`REQ-MAP-036.2`)*: `KnownLocationsScreen` SHALL suppress redundant secondary `"Heim-Basis"` text badges in favor of crisp single Home badge presentation.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* saved locations A (`hitCount = 2`) and B (`hitCount = 15`) with no explicit Home flag, *When* `KnownLocationsRepository.loadLocations()` resolves defaults, *Then* Location B carries `isHome == true`, reverting automatically whenever an explicit Home flag on A is later cleared.
+
+### REQ-MAP-062: KnownLocationCard Sport Starts Breakdown Drill-Down Filter [Verified]
+- **Tests**: `TST-MAP-064`
+- **System Requirement(s)**: Derived (SW-only) — KnownLocationCard sport starts breakdown UI drill-down filter.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `KnownLocationsScreen.kt`, `WorkoutFilterCriteria.kt`, `ATrainingTrackerApp.kt`, `WorkoutSummariesTabbedScreen.kt`
+- **Rationale**: Lets athletes tap any sport breakdown chip on a Known Location card to jump directly into the filtered Workouts history list (`ATT-6321`).
+- **Description**: Tapping a Known Location card's sport-starts pill (`KnownLocationsScreen`) SHALL navigate via `ATrainingTrackerApp` into `WorkoutSummariesTabbedScreen` pre-filtered (`WorkoutFilterCriteria`) to workouts starting near that location and sport.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a Known Location showing `Bike: 12` and `Run: 4`, *When* tapping the `Bike` chip, *Then* the app navigates to Workouts filtered cleanly to Bike workouts started at that location.
+
+### REQ-MAP-063: Cross-Surface Centered Material Heart Marker Parity for Known Locations [Verified]
+- **Tests**: `TST-MAP-065`
+- **System Requirement(s)**: Derived (SW-only) — Cross-surface Material heart marker icon visual parity.
+- **Priority**: Low
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `EditKnownLocationDialog.kt`, `MapContentScope.kt`, `MapUtils.kt`, `KnownLocationsScreen.kt`
+- **Rationale**: Gives Known Location pins one unified iconic centered Material heart vector silhouette across card thumbnails, dialogs, and full maps (`ATT-6463`).
+- **Description**: `MapUtils.createCenteredHeartGlyphMarker` (`buildCanonicalMaterialHeartPath`) SHALL be shared uniformly across `KnownLocationsScreen`, `EditKnownLocationDialog`, and `MapContentScope` known-location layers with `(0.5f, 0.5f)` center anchoring.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a saved Known Location displayed on card thumbnail, `EditKnownLocationDialog`, and `ATrainingTrackerMap`, *When* comparing center pin geometry, *Then* all three render identical centered Material heart vector markers anchored at `(0.5f, 0.5f)`.
+
+---
+
+## 7. Retired & Superseded Requirements (Traceability Archive)
+*Historical requirement identifiers retained strictly for ASPICE traceability and historical changelog continuity; superseded behaviors MUST NOT be implemented.*
+
+### REQ-MAP-030: Corridor-Based Route Grouping & Differentiating Thumbnail Zoom [Superseded]
+- **Superseded By**: `REQ-MAP-035` (`ATT-2463`)
+- **Tests**: `TST-MAP-032`
+- **System Requirement(s)**: Derived (SW-only) — Superseded corridor-based route grouping heuristic.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: Superseded (`GeoUtils.kt`, `RouteTabbedScreen.kt`, `RouteItem.kt`, `RouteList.kt`)
+- **Rationale**: Superseded by `REQ-MAP-035` (`ATT-2463`) because grouping saved routes into corridor folders and zooming thumbnails tightly onto diverging segments confused athletes who preferred viewing full route thumbnails inside a flat ungrouped route list.
+- **Description**: **[Superseded by `REQ-MAP-035`]** Historically specified collapsible corridor route grouping (`RouteTabbedScreen`, `RouteList`) and cropped diverging-loop thumbnail zoom (`RouteItem`); replaced permanently by flat ungrouped full-route presentation while preserving standalone geodesic helpers under `REQ-MAP-035`.
+
+---
+
+## Change History
+
+| Version | Date | Author | Ticket | Summary of Changes |
+| :--- | :--- | :--- | :--- | :--- |
+| `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-REQ-MAPS` work-product control header and Change History. |
+| `1.0.2` | 2026-11-18 | AI Agent (`ATT-8201`) | `ATT-8201` | Linked refined `REQ-*` entries in-place to net-new `SYSREQ-TRK-007..013` and `SYSREQ-DEX-007..008`. |
+| `1.0.3` | 2026-11-18 | AI Agent (`ATT-8736`) | `ATT-8736` | Added `REQ-MAP-068` (`[Planned]` $\rightarrow$ `[Implemented]` in Stage 4: `PathPreviewMap.kt`, `WorkoutSummary.kt`). |
+| `1.0.4` | 2026-11-18 | AI Agent (`ATT-8736`) | `ATT-8736` | Promoted `REQ-MAP-068` to `[Verified]` in Stage 5 (`PathPreviewMapBoundsTest`, `WorkoutSummaryMapMemoizationTest`, emulator UI check). |
+| `1.0.5` | 2026-11-18 | AI Agent (`ATT-8080`) | `ATT-8080` | Refined and verified (`[Verified]`) `REQ-MAP-011` and `REQ-MAP-012` for `TrackType.ATT_FUSED`, alias-aware GPS/Fused lookup, `TrackType.NETWORK` removal, and peek bottom-sheet `Layers` wiring. |
+| `1.0.6` | 2026-11-19 | Lane A Flash (`ATT-8324`, `--as agent1`) | `ATT-8324` | Promoted `REQ-MAP-017` to `[Verified]` in Stage 5 following `TST-PERF-001` 520-workout memory & vertex-budget verification (`PeriodsRepositoryMemoryTest`, `PeriodVertexBudgetTest`). |
+| `1.0.7` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted 3 unblocked map/navigation requirements (`REQ-MAP-007`, `REQ-MAP-010`, `REQ-MAP-013`) to `[Verified]` (Gate 4 `3e20473b`, `Rule 7.5`). |
+| `1.0.8` | 2026-11-23 | Lane 1 Author (`ATT-8133`, `--as agent1`) | `ATT-8133` | Added `REQ-GEO-003` (`GeoMath` polyline projection & elevation-gain consolidation, `RouteAutoDetector` $\cos(\phi)$ fix, read-only `getClusterScores`, lightweight rename sync). |
+| `1.0.9` | 2026-11-24 | Lane 1 Author (`ATT-9029`, `--as agent1`) | `ATT-9029` | Added & verified (`[Verified]`) `REQ-MAP-069` for full-screen workout map mode with spatial overlays, base-map type toggles, DataStore persistence, 9-language localization, and live `emulator-5554` verification. |
+| `1.0.10` | 2026-11-24 | Lane 1 Author (`ATT-9029`, `--as agent1`) | `ATT-9029` | Refined `REQ-MAP-069.3` after Stage 6 BOUNCE 1/5: theme-aware unset base-map default (`NORMAL` in Dark/AMOLED per `REQ-MAP-021`, `TERRAIN` in Light), inherited host `MaterialTheme`, reactive cold-start climbs/locations hydration, and non-`BEST` fallback technical track toggleability. |
+| `1.0.11` | 2026-11-24 | Lane 2 Author (`ATT-9030`, `--as agent1`) | `ATT-9030` | Added & verified (`[Verified]`) `REQ-MAP-070` for collapsible metric scrubber graph, dynamic metric selector, live floating scrub readout pill, bidirectional Workout Details scrub sync, 9-language localization, and live `emulator-5554` verification. |
+| `1.0.13` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Added `REQ-MAP-071` (`[Planned]`) specifying Mapsforge `0.25.0` on-device vector `TileProvider`, orthogonal `MapBaseSource`, `ATrainingTrackerMap` `MapType.NONE` + `TileOverlay(zIndex = -100f)` integration, OSM attribution, and `PathPreviewMap` Lite-Mode invariance. |
+| `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Promoted `REQ-MAP-071` to `[Verified]` following `71/71` targeted Tier 1 unit/Compose/ProGuard/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map`, `NoOpMapsforgeTileCache`, HiDPI scale normalization, `Alignment.BottomEnd` watermark clearance). |
+| `1.0.15` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added `REQ-MAP-072` (`[Planned]`) specifying Offline Maps Manager (`OfflineMapHeaderParser`, `OfflineMapCatalog`, `OfflineMapRepository`, `OfflineMapDownloadWorker`, `OfflineMapsScreen`, scoped `maps/` storage, SAF import, and Map Settings / Map Layers entry points). |
+| `1.0.16` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Promoted `REQ-MAP-072` to `[Verified]` following `70/70` targeted unit/Robolectric/Compose/contract/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map` binary header parsing, scoped `maps/` storage, zero Drawer entry). |
+| `1.0.17` | 2026-11-25 | Lane 2 Author (`ATT-8173`, `--as agent1`) | `ATT-8173` | Added & verified (`[Verified]`) `REQ-MAP-073` specifying bundled Cycling/Topo & AMOLED Dark Mapsforge v5 XML render themes, XXE-safe SAF custom XML import, reactive Light/Dark hot-swap, and 2-tap orthogonal in-map base-layer switcher across all map surfaces (`75/75 PASS` + 4 live `emulator-5554` Light/Dark/Theme screenshots). |
+| `1.0.18` | 2026-11-25 | Lane 2 Author (`ATT-8172`, `--as agent1`) | `ATT-8172` | Added & verified (`[Verified]`) `REQ-MAP-074` specifying pure-JVM O(N) pre-ride route offline map coverage evaluation, greedy set-cover missing-region catalog matching, zero-nagging gating, and non-blocking 1-tap download banners/chips across route & pre-ride surfaces (`78/78 PASS` + 3 live `emulator-5554` Light/Dark screenshots). |
+| `1.0.19` | 2026-11-25 | Lane 3 Author (`ATT-9716`, `--as agent1`) | `ATT-9716` | Refined & verified (`[Verified]`) `REQ-MAP-069` (and aligned `REQ-MAP-073.3`): streamlined full-screen workout map `WorkoutMapLayersSheet` to optional technical track sources only (`GPS`, `Google Fused`, `ATT Fused`), always showing the recorded primary track and Workout Details spatial overlays/base-map (`TERRAIN` light / dark-styled `NORMAL`), hiding the Layers button cleanly when no optional technical tracks exist (`46/46 PASS` + 3 live `emulator-5554` Light/Dark screenshots inspected via `read_file`). |
+| `1.0.20` | 2026-11-26 | Lane 3 Author (`ATT-9773`, `--as agent1`) | `ATT-9773` | Refined & verified (`[Verified]`) `REQ-MAP-072.2` (`OfflineMapDownloadQueue`, `OfflineMapDownloadWorker`, `OfflineMapsViewModel`, `OfflineMapsScreen`, 9-locale `offline_maps_status_waiting_in_queue`): serialized regional downloads strictly 1-at-a-time in a persistent FIFO queue with isolated per-region cancellation, immediate OkHttp `Call` abort, and `Queued…` vs `Downloading…` UI state (`98/98 PASS` + live `emulator-5554` Light `en` & Dark `de` screenshots inspected via `read_file`). |
+| `1.0.21` | 2026-11-27 | Lane 3 Author (`ATT-9773`, `--as agent1`) | `ATT-9773` | Healed Stage 6 Bounce 1/5 in `REQ-MAP-072.2`: cancelled `WorkManager` unique work before active OkHttp abort with `Cancelled` classification, preserved `active` queue slot across `isStopped` constraint-loss/preemption stops, healed stale missing `active.workId` past 10 s grace window, and passed post-reconciliation snapshot to `OfflineMapsViewModel` (`101/101 PASS` + clean active-cancel `emulator-5554` verification). |
+| `1.0.22` | 2026-11-27 | Lane 3 Author (`ATT-9772`, `--as agent1`) | `ATT-9772` | Refined & verified (`[Verified]`) `REQ-MAP-073` (`REQ-MAP-073.2`..`REQ-MAP-073.4`): removed manual `Auto`/`Cycling`/`AMOLED` style picker from both in-map Base Layer Switcher and `OfflineMapsScreen`, restricted `OfflineMapRenderTheme` to `AUTO`/`CUSTOM` with safe legacy enum upgrade migration and automatic Light/Dark + tracking-tab `CockpitThemeMode.ALWAYS_DARK` following, preserved optional SAF custom XML binary toggle in `OfflineMapsScreen`, cleaned unused strings across 9 locales (`115/115 PASS` + 5 live `emulator-5554` Light `en` & Dark `de` screenshots inspected via `read_file`). |
+| `1.0.23` | 2026-11-28 | Lane 1 Author (`ATT-9822`, `--as agent1`) | `ATT-9822` | Refined & verified (`[Verified]`) `REQ-MAP-071.2` for capability-gated `512x512 px` HiDPI Mapsforge tile rendering (`density >= 2.0f && !isLowRamDevice && memoryClass >= 256 && totalMem >= 4 GiB`, clean `256x256` fallback), normalized `userScaleFactor`, `64 KiB` HiDPI PNG buffer tuning, and dynamic `memoryClass`-bounded `ByteBoundedTileLruCache` (`4–16 MiB` standard / `<= 8 MiB` low-RAM / `24–32 MiB` HiDPI `512x512`; `107/107 PASS` across 12 targeted suites + live `emulator-5554` smoke). |
+| `1.0.23-b` | 2026-11-27 | Lane 2 Author (`ATT-9771`, `--as agent1`) | `ATT-9771` | Refined & verified (`[Verified]`) `REQ-MAP-072` (`REQ-MAP-072.2`, `REQ-MAP-072.4`): added dynamic cached HTTPS directory browsing (`OfflineMapDirectoryBrowser`) for full worldwide Mapsforge v5 coverage (incl. China, all of France/Italy/Spain/UK/Canada/Brazil/Russia/50 US states) with 24 h JSON disk cache and static fallback, collapsible localized alphabetical country grouping (`OfflineMapCountryGroup`), authentic GPS-first -> device `Locale` fallback prioritization (`MapInitialLocationResolver.resolveAuthenticLocationOrNull`), and 9-locale parity (`108/108 PASS` + live `emulator-5554` `en` Light & `de` Dark screenshots inspected via `read_file`). |
+| `1.0.24` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Added `[Planned]` sub-requirement `REQ-MAP-072.5` specifying resumable HTTP `Range` (`206`/`200`/`416`) `.part` + `.part.meta` persistence across transient interruptions, bounded exponential `Result.retry()` preserving `OfflineMapDownloadQueue` active slots, explicit cancel/terminal cleanup, and `FOREGROUND_SERVICE_TYPE_DATA_SYNC` foreground `WorkManager` execution. |
+| `1.0.25` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Promoted `REQ-MAP-072.5` to `[Verified]` (`OfflineMapPartialDownloadStore`, `OfflineMapDownloadWorker`, `OfflineMapDownloadQueue`, `AndroidManifest.xml`, 9-locale notification strings) following 10 targeted unit/Robolectric/manifest/localization/contract suites PASS and live Android 15 `emulator-5554` `dataSync` FGS download of `monaco.map` (`354,495` bytes, `notificationType: 1`, zero leftovers/errors). |
+| `1.0.27` | 2026-11-28 | Lane 1 Author (`ATT-9806`, `--as agent1`) | `ATT-9806` | Refined & verified (`[Verified]`) `REQ-MAP-072.4` (`OfflineMapsViewModel`, `OfflineMapsScreen`, `OfflineMapsCatalogComponents`, 9-locale `strings_offline_maps.xml`): explicit collapse override (`collapsedCountryKeys` / `isCountryGroupExpanded`) so prioritized user region (`Deutschland`) and active-download/search groups collapse reliably on 1 tap, cohesive M3 expanded accordion hierarchy (`secondaryContainer` header, circular `primary` `ExpandLess` badge, `0.dp`-seam `surfaceContainerLow` child group with `3.dp` `primary` rail, zero nested cards), and truthful pre-expand unloaded subfolder subtitles (`Regionen · Tippen zum Laden` instead of misleading `"1+"`), verified via `133/133` targeted unit tests + 6 live `emulator-5554` `de` Light & `en` Dark screenshots inspected via `read_file`. |
+| `1.0.29` | 2026-11-28 | Lane 1 Author (`ATT-9849`, `--as agent1`) | `ATT-9849` | Removed contradictory `Derived (SW-only) — Refining` prefix on `REQ-MAP-069` and `REQ-MAP-070` so both cleanly declare `SYSREQ-TRK-004` without double-counting in `TST-PRO-103.2`. |
+| `1.0.30` | 2026-12-02 | Lane 2 Author (`ATT-9853`, `--as agent1`) | `ATT-9853` | Added and verified `REQ-MAP-071.6` (`[Verified]`) extending Offline OSM base-map parity via shared `OfflineBaseMapHelper` with target coverage fallback to `EditKnownLocationDialog`, `ManualClusterScreen`, and `LapEditBottomSheet` (`959/959` targeted unit/Compose tests PASS, `:app:detekt` PASS, and 4 live `emulator-5554` Light/Dark/fallback screenshots inspected via `read_file`). |
+| `1.0.31` | 2026-12-02 | Lane 2 Author (`ATT-9851`, `--as agent1`) | `ATT-9851` | Added `REQ-MAP-078` (`[Planned]`) and refined `REQ-MAP-071.5` (Chesterton's Fence) specifying zero-OpenGL Offline OSM tile-stitched previews (`OfflineOsmPreviewProjection`, `OfflineOsmPreviewTileCache`, `OfflineOsmPreviewCanvas`) in `PathPreviewMap` with reusable `ATT-9852` viewport/overlay API, coverage fallback, Light/Dark theme hot-swap, and `MapMemoryTrimHelper` eviction. |
+| `1.0.32` | 2026-12-02 | Lane 2 Author (`ATT-9851`, `--as agent1`) | `ATT-9851` | Promoted `REQ-MAP-078` to `[Verified]` following `109/109` targeted Tier-1 unit/Robolectric Compose/contract tests PASS, `:app:detekt` `0` findings, and 4 authentic visual screenshots inspected via `read_file` (`Rule 8.5`). |
+| `1.0.33` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Refined & verified (`[Verified]`) `REQ-MAP-072.4`: promoted `OfflineMapsScreen` to `R.id.drawer_offline_maps` in collapsible Settings drawer directly below `R.id.drawer_display_settings`, wired `OFFLINE_MAPS_PATTERN`, retired redundant `NavigationSection` link & unused strings across 9 locales (`165/165 PASS` + 5 live `emulator-5554` screenshots, `CRASH_COUNT=0`). |
+| `1.0.34` | 2026-12-03 | Lane 1 Author (`ATT-9852`, `--as agent1`) | `ATT-9852` | Extended & verified (`[Verified]`) `REQ-MAP-078` (`REQ-MAP-078.4`, `REQ-MAP-078.6`, `REQ-MAP-078.7`): transparent `ARGB_8888` `overlayTileProvider`, `underlayContent`, `CenteredHeart` marker, compact `OfflineOsmAttributionBadge`, and `PeriodSummaryCard` / `KnownLocationsScreen` Offline OSM preview wiring (`80/80 PASS`, `CRASH_COUNT=0`). |
+| `1.0.35` | 2026-12-03 | Lane 2 Author (`ATT-9863`, `--as agent1`) | `ATT-9863` | Refined & verified (`[Verified]`) `REQ-MAP-074` (`REQ-MAP-074.1`, `REQ-MAP-074.2`): Mapsforge v3–v5 `OfflineMapTileIndexReader`, off-main-thread `rememberOfflineRouteCoverage`, and two-pass polygon-first `OfflineMapCatalogPolygons` matching (`60/60 PASS`, `CRASH_COUNT=0`). |
+| `1.0.36` | 2026-12-03 | Lane 2 Author (`ATT-9864`, `--as agent1`) | `ATT-9864` | Refined & verified (`[Verified]`) `REQ-MAP-074` (`REQ-MAP-074.3`, `REQ-MAP-074.4`): shared live `WorkManager` + `OfflineMapDownloadQueue` observation (`ENQUEUED` / `RUNNING` / `FAILED` / `CANCELLED` / `SUCCEEDED`) across route & pre-ride surfaces (`198/198 PASS`, `CRASH_COUNT=0`). |
+| `1.0.37` | 2026-12-03 | Lane 2 Author (`ATT-9865`, `--as agent1`) | `ATT-9865` | Refined & verified (`[Verified]`) `REQ-MAP-073` (`REQ-MAP-073.1`..`REQ-MAP-073.4`): 6 built-in Light/AMOLED render presets, hardened `.zip` extraction, and `OfflineMapsScreen` dropdown selector (`202/202 PASS`, `CRASH_COUNT=0`). |
+| `1.0.38` | 2026-12-03 | Lane 1 Author (`ATT-9905`, `--as agent1`) | `ATT-9905` | Added & verified (`[Verified]`) `REQ-MAP-079` (`REQ-MAP-079.1`..`REQ-MAP-079.5`): toggleable `WorkoutMapSpatialLayer.PHOTOS`, `35 m` co-located clustering, bounded LRU framed thumbnail cache, `WorkoutPhotoPreviewBottomSheet`, and 9-locale parity (`56/56 PASS`, `CRASH_COUNT=0`). |
+| `1.0.39` | 2026-12-04 | Lane 1 Author (`ATT-10033`, `--as agent1`) | `ATT-10033` | Added & verified (`[Verified]`) `REQ-MAP-073.5` and refined `REQ-MAP-078.6`: bundled `period_muted_light.xml` / `period_muted_dark.xml` and isolated muted provider/cache namespaces for Period & Heatmap views (`142/142 PASS`, `CRASH_COUNT=0`). |
+| `1.0.40` | 2026-12-04 | Lane 2 Author (`ATT-10040`, `--as agent1`) | `ATT-10040` | Refined & verified (`[Verified]`) `REQ-MAP-074` (`REQ-MAP-074.1`, `REQ-MAP-074.2`): border-tile coverage guards and topology-consistent Central European polygons (`51/51 PASS`, `verify_requirement_governance.py` exit `0`). |
+| `1.0.41` | 2026-12-04 | Lane 2 Author (`ATT-10048`, `--as agent1`) | `ATT-10048` | Refined & verified (`[Verified]`) `REQ-MAP-072` & `REQ-MAP-073` per PO Decision: removed manual local `.map` & theme import buttons, `CUSTOM` enum option (safe migration to `CYCLING_GRAVEL`), dead SAF import paths, and 17 unused strings across 9 locales. |
+| `1.0.42` | 2026-12-04 | Lane 2 Author (`ATT-10046`, `--as agent1`) | `ATT-10046` | Added `[Planned]` `REQ-MAP-080` (`REQ-MAP-080.1`..`REQ-MAP-080.5`) for local SRTM `.hgt` DEM reader, flat `DemFolderFS` storage, offline-first DEM integration, and UI section. |
+| `1.0.43` | 2026-12-04 | Lane 2 Author (`ATT-10046`, `--as agent1`) | `ATT-10046` | Promoted `REQ-MAP-080` (`REQ-MAP-080.1`..`REQ-MAP-080.5`) to `[Verified]` (`454/454 PASS` across 53 targeted suites, `:app:detekt` `0` findings, `CRASH_COUNT=0`). |
+| `1.0.44` | 2026-12-05 | Lane 1 Author (`ATT-10045`, `--as agent1`) | `ATT-10045` | Refined & verified (`[Verified]`) `REQ-MAP-072` & `REQ-MAP-073.1`: contour-enabled Freizeitkarte `.map.zip` catalog upgrades, hardened streaming extractor, dual contour labels, and CC-BY-3.0/Sonny attribution (`143/143 PASS`, `CRASH_COUNT=0`). |
+| `1.0.45` | 2026-12-05 | Lane 1 Author (`ATT-10047`, `--as agent1`) | `ATT-10047` | Added `[Planned]` `REQ-MAP-081` (`REQ-MAP-081.1`..`REQ-MAP-081.5`) for Offline OSM 3D Hillshading via Mapsforge `HillsRenderConfig`. |
+| `1.0.46` | 2026-12-05 | Lane 1 Author (`ATT-10047`, `--as agent1`) | `ATT-10047` | Promoted `REQ-MAP-081` to `[Verified]` (`89/89 PASS` across 9 targeted suites, `:app:detekt` `0` findings, `CRASH_COUNT=0`). |
+| `1.0.47` | 2026-12-05 | Lane 2 Author (`ATT-10043`, `--as agent1`) | `ATT-10043` | Refined & verified (`[Verified]`) `REQ-MAP-073.3`: `OfflineMapLayerSwitcher` vertical spacing, selected-row highlight, and accurate hiking theme subtitle strings (`40/40 PASS`, `CRASH_COUNT=0`). |
+| `1.0.48` | 2026-12-05 | Lane 2 Author (`ATT-10053`, `--as agent1`) | `ATT-10053` | Added `[Planned]` `REQ-MAP-082` (`REQ-MAP-082.1`..`REQ-MAP-082.6`) for 3-tier sport-specific Offline OSM render theme hierarchy, live auto-detection, cache isolation, and session override. |
+| `1.0.49` | 2026-12-05 | Lane 2 Author (`ATT-10053`, `--as agent1`) | `ATT-10053` | Promoted `REQ-MAP-082` to `[Verified]` (`106/106 PASS` across 14 targeted suites, `SportType.db` v5 upgrade verified, `CRASH_COUNT=0`). |
+| `1.0.51` | 2026-12-05 | Lane 1 Author (`ATT-10047`, `--as agent1`) | `ATT-10047` | Addressed PO feedback and promoted `REQ-MAP-081` (`REQ-MAP-081.1`..`REQ-MAP-081.6`) to `[Verified]` with automatic Skadi SRTM1 `.hgt.gz` fetching (`107/107 PASS`, `CRASH_COUNT=0`). |
+| `1.0.52` | 2026-12-05 | Lane 1 Author (`ATT-10120`, `--as agent1`) | `ATT-10120` | Refined & verified (`[Verified]`) `REQ-MAP-074.2`: `BORDER_SN_CZ` polygon alignment around southern Vogtland (`223/223 PASS`, zero interior overlap). |
+| `1.0.53` | 2026-12-05 | Lane 3 Author (`ATT-10121`, `--as agent1`) | `ATT-10121` | Refined & verified (`[Verified]`) `REQ-MAP-073.1`: translucent `#AARRGGBB` contour hairlines, `scale="none"`, and zoom-gated contour `<pathText>` labels across 4 themes. |
+| `1.0.54` | 2026-12-06 | Lane 3 Author (`ATT-10122`, `--as agent1`) | `ATT-10122` | Refined & verified (`[Verified]`) `REQ-MAP-073.1`: Freizeitkarte TagTransform trail coverage and exclusive-negation `v="-|..."` rules across all 6 outdoor themes. |
+| `1.0.55` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-MAP-072.5` and `REQ-MAP-081.6` for Google Play FGS minimization: removed `FOREGROUND_SERVICE_DATA_SYNC` and `setForeground()`. |
+| `1.0.56` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales (Finding `C-07`). |
+| `1.0.57` | 2026-12-07 | Lane 2 Author (`ATT-10169`, `--as agent1`) | `ATT-10169` | Updated & verified (`[Verified]`) `REQ-MAP-074.1`..`REQ-MAP-074.2`: `z16` `wayTileBitmask` coverage verification & `3x3` interior tolerance in `OfflineMapTileIndexReader` (`233/233 PASS`). |
+| `1.0.58` | 2026-12-07 | Lane 2 Author (`ATT-10166`, `--as agent1`) | `ATT-10166` | Refined & verified (`[Verified]`) `REQ-MAP-080` & `REQ-MAP-081`: coupled `.hgt` DEM download/GC to installed `.map` regions and relocated 3D Hillshading switch into `StorageAndControlsCard` (`266/266 PASS`). |
+| `1.0.59` | 2026-12-08 | Lane 2 Author (`ATT-10170`, `--as agent1`) | `ATT-10170` | Refined & verified (`[Verified]`) `REQ-MAP-073.1`: eliminated contour double-draw via `k="contour_ext" v="~"` and added `curve="cubic"` contour smoothing across all 6 outdoor themes (`238/238 PASS`). |
+| `1.0.60` | 2026-12-11 | Lane 3 Author (`ATT-10429`, `--as agent1`) | `ATT-10429` | Added `[Planned]` `REQ-MAP-083` (`REQ-MAP-083.1`..`REQ-MAP-083.5`) for Offline OSM preview tile muting, cased polylines, compact Start/End dots, apex pin omission, and compact attribution. |
+| `1.0.61` | 2026-12-11 | Lane 3 Author (`ATT-10429`, `--as agent1`) | `ATT-10429` | Promoted `REQ-MAP-083` to `[Verified]` (`92/92 PASS`, `:app:detekt` `0` violations, `CRASH_COUNT=0`). |
+| `1.0.62` | 2026-12-12 | Lane 3 Author (`ATT-10054`, `--as agent1`) | `ATT-10054` | Added `[Planned]` `REQ-MAP-084` (`REQ-MAP-084.1`..`REQ-MAP-084.5`) for Sport Map Styles configuration UI in `EditSportTypeDialog` & `OfflineMapsScreen`. |
+| `1.0.63` | 2026-12-12 | Lane 3 Author (`ATT-10054`, `--as agent1`) | `ATT-10054` | Promoted `REQ-MAP-084` to `[Verified]` (`127/127 PASS`, `lint_safe_enum.py` PASS, `CRASH_COUNT=0`). |
+| `1.0.64` | 2026-12-12 | Lane 3 Author (`ATT-10055`, `--as agent1`) | `ATT-10055` | Added `[Planned]` `REQ-MAP-085` (`REQ-MAP-085.1`..`REQ-MAP-085.4`) for preview card sport render theme resolution & bounded multi-theme `RenderThemeFuture` LRU. |
+| `1.0.65` | 2026-12-12 | Lane 3 Author (`ATT-10055`, `--as agent1`) | `ATT-10055` | Promoted `REQ-MAP-085` to `[Verified]` (`66/66 PASS`, `CRASH_COUNT=0`). |
+| `1.0.66` | 2026-12-12 | Lane 3 Author (`ATT-10457`, `--as agent1`) | `ATT-10457` | Refined & verified (`[Verified]`) `REQ-MAP-083` (`REQ-MAP-083.1`, `REQ-MAP-083.2`): `muteBaseTiles = true` on `KnownLocationsScreen` thumbnails while preserving `PeriodSummaryCard` isolation (`56/56 PASS`). |
+| `1.0.67` | 2026-12-16 | Lane 3 Author (`ATT-10445`, `--as agent1`) | `ATT-10445` | Restructured shard into feature-structured Q1–Q5 format: organized all 91 requirements into 6 capability sections plus terminal `## 7. Retired & Superseded Requirements` (`REQ-MAP-030` `[Superseded]` by `REQ-MAP-035`), backfilled all 59 legacy missing `- **Description**:` blocks, fixed 6 legacy parser-split entries (`REQ-MAP-028`, `032`, `033`, `049`, `052`, `REQ-GEO-001`), decomposed all multi-`SHALL` descriptions into atomic single-`SHALL` clauses, purged Q3/Q4 leakage from normative descriptions, aligned stale production paths, and preserved 100% of `REQ-*` IDs, `Tests`, and `System Requirement(s)` traceability. |
+| `1.0.68` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Refined `REQ-MAP-028` (added `[Planned]` atomic clauses `REQ-MAP-028.4`–`.7` for windowed polyline projection, safe distance clamping, scaled `0.6 × threshold` off-route hysteresis, thread-safe repository state/exception handling, cue-ID transition alerts, `STREAM_MUSIC` audio routing & synchronized `ToneGenerator` lifecycle, and `TurnCueDetector` `0f`/`NaN` + antimeridian fixes) and `REQ-MAP-026` (added `[Planned]` `REQ-MAP-026.3` for `WaypointDistanceCalculator` safe distance clamping). |
+| `1.0.69` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Promoted `REQ-MAP-028` (`.4`–`.7`) and `REQ-MAP-026` (`.3`) to `[Verified]` following Stage 4 implementation and Stage 5 Tier-1 + `auto_gate.py` (`tier-a`) verification across `TurnByTurnNavigationEngineTest`, `TurnAlertTriggersTest`, `NavigationAudioAlertManagerTest`, `TurnCueDetectorTest`, `WaypointDistanceCalculatorTest`, `GeoMathTest`, `ArchitectureConformanceContractTest`, and `SystemArchitectureDesignContractTest`. |
+| `1.0.70` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Added `[Planned]` `REQ-MAP-086` (`REQ-MAP-086.1`–`REQ-MAP-086.4`) hardening `ReturnNavigationRepository`, `ReturnCorridorSnapper`, `ReturnNavigationState`, `ForkNavigationRepository`, and `ElevationAwareEtaCalculator` (KW50 `ATT-10180` Finding `G-04`). |
+| `1.0.71` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Promoted `REQ-MAP-086` (`REQ-MAP-086.1`–`REQ-MAP-086.4`) to `[Verified]` following `86/86` Tier-1 targeted unit/contract/localization test PASS and automated gate verification. |
+| `1.0.72` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Added `[Planned]` `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) hardening offline map preferences hydration, chunked HTTP-200 size validation, non-destructive replacement/install/ZIP/queue safety, per-hop redirect host allowlisting, cancellation/error propagation, and Mapsforge FD/muted-dark/polar/theme-cache resilience (`ATT-10183` `G-01`–`G-06`). |
+| `1.0.73` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Promoted `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) to `[Verified]` following `160/160` Tier-1 targeted unit/contract test PASS across 12 suites and `auto_gate.py` (`tier-a`) verification. |
+| `1.0.74` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Added `[Planned]` `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) hardening `WorkoutClimbIngestionCoordinator`, `ClimbsDatabaseManager`, `ClimbDetector`, and `LiveClimbsRepository` against KW50 `ATT-10184` Critical findings `G-11`–`G-12`. |
+| `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) to `[Verified]` following `90/90` Tier-1 targeted unit/contract test PASS across 9 suites and `auto_gate.py` (`tier-a`) verification. |
+| `1.0.76` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Amended `REQ-MAP-073` (`[Planned]`, added `REQ-MAP-073.6` with 4-field Chesterton's Fence audit, `SYSREQ-TRK-009`) for Android `libcore`-compatible `setXIncludeAware` guarding in `OfflineMapThemeManager.validateThemeXml()` (`N/A - 0 string changes`). |
+| `1.0.77` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Promoted `REQ-MAP-073` (`REQ-MAP-073.6`) to `[Verified]` after guarding `isXIncludeAware = false` in `OfflineMapThemeManager.kt` (`321/340` LoC), `32/32` targeted JVM unit tests PASS across `5` suites, `2/2` real Android ART `libcore` tests PASS (`XmlParserLibcoreCompatAndroidTest` validating all 8 bundled themes on `emulator-5554`, `0` crash logcat), `:app:compileOpensourceDebugKotlin` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10990/`. |

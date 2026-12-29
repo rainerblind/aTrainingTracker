@@ -16,13 +16,13 @@
 package com.atrainingtracker.trainingtracker.ui.clusters
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocationOn
@@ -37,13 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
@@ -53,22 +55,81 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
-import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_HEATMAP_ROUTE_WIDTH_DP
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_PRIMARY_ROUTE_WIDTH_DP
+import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
+import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.GoogleMapOptions
-import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
-import com.google.android.gms.maps.model.RoundCap
 import com.google.maps.android.PolyUtil
-import com.google.maps.android.compose.*
 import androidx.compose.material.icons.filled.EmojiEvents
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
+
+/** Standard landscape map preview width in dp (`REQ-UI-493.3`, `ATT-8748`). */
+internal const val THUMBNAIL_WIDTH_DP = 175
+
+/** Standard landscape map preview height in dp (`REQ-UI-493.3`, `ATT-8748`). */
+internal const val THUMBNAIL_HEIGHT_DP = 120
+
+/** Camera bounds padding in pixels for landscape card previews (`16..20 px`, `REQ-UI-493.3`). */
+internal const val THUMBNAIL_BOUNDS_PADDING_PX = 18
+
+internal const val CLUSTER_THUMBNAIL_TEST_TAG = "cluster_map_preview_thumbnail"
+internal const val WORKOUT_THUMBNAIL_TEST_TAG = "unclustered_workout_map_preview_thumbnail"
+internal const val CLUSTER_METADATA_TEST_TAG = "cluster_metadata_block"
+internal const val WORKOUT_METADATA_TEST_TAG = "unclustered_workout_metadata_block"
+
+private const val THUMBNAIL_SPACER_DP = 12
+private const val MIN_METADATA_WIDTH_DP = 160
+private const val MIN_THUMBNAIL_WIDTH_DP = 110
+private const val CARD_HORIZONTAL_OVERHEAD_DP = 52
+private const val THUMBNAIL_CORNER_RADIUS_DP = 12
+internal const val HEATMAP_POLYLINE_ALPHA = 0.38f
+private const val AUTHORITATIVE_ROUTE_Z_INDEX = 10f
+private const val DARK_LUMINANCE_THRESHOLD = 0.5f
+private const val MAX_VALID_LAT = 90.0
+
+/**
+ * Resolves the landscape map preview width in dp so metadata retains at least 160 dp on narrow
+ * viewports (e.g., 360 dp) without placing `BoxWithConstraints` inside `IntrinsicSize.Min`.
+ */
+internal fun resolveClusterThumbnailWidthDp(screenWidthDp: Int): Int {
+    val maxThumbnailForMetadata = screenWidthDp - CARD_HORIZONTAL_OVERHEAD_DP - MIN_METADATA_WIDTH_DP
+    return maxThumbnailForMetadata.coerceIn(MIN_THUMBNAIL_WIDTH_DP, THUMBNAIL_WIDTH_DP)
+}
+
+private fun resolveMapBounds(
+    minLat: Double?,
+    maxLat: Double?,
+    minLng: Double?,
+    maxLng: Double?,
+    start: LatLng?,
+    end: LatLng?,
+    apex: LatLng?
+): LatLngBounds? {
+    return if (minLat != null && maxLat != null && minLng != null && maxLng != null && minLat < MAX_VALID_LAT) {
+        LatLngBounds(LatLng(minLat, minLng), LatLng(maxLat, maxLng))
+    } else if (start != null && end != null && apex != null) {
+        LatLngBounds.Builder().include(start).include(end).include(apex).build()
+    } else {
+        null
+    }
+}
+
+private fun decodePolylineSafely(encoded: String): List<LatLng> {
+    if (encoded.isBlank()) return emptyList()
+    return try {
+        PolyUtil.decode(encoded)
+    } catch (_: IllegalArgumentException) {
+        emptyList()
+    } catch (_: IndexOutOfBoundsException) {
+        emptyList()
+    }
+}
 
 /**
  * Standard identity row for a Workout Cluster (Icon + Name).
@@ -121,7 +182,10 @@ fun WorkoutClusterMetadataBlock(
     val statsMap by viewModel.clusterStats.collectAsState()
     val stats = statsMap[cluster.id]
     val startLocationName = remember(cluster.startLat, cluster.startLng) {
-        viewModel.getStartLocationName(cluster.startLat, cluster.startLng)
+        viewModel.getLocationName(cluster.startLat, cluster.startLng)
+    }
+    val endLocationName = remember(cluster.endLat, cluster.endLng) {
+        viewModel.getLocationName(cluster.endLat, cluster.endLng)
     }
 
     Column(modifier = modifier) {
@@ -159,8 +223,21 @@ fun WorkoutClusterMetadataBlock(
             }
         }
 
-        // 1b. Recognized Start Location Badge (REQ-UI-186, ATT-1402)
-        if (startLocationName != null) {
+        // 1b. Recognized Location Badge (REQ-UI-186, REQ-UI-493.2, ATT-5846)
+        val locationBadgeText = when {
+            startLocationName != null && endLocationName != null -> {
+                if (startLocationName == endLocationName) {
+                    stringResource(R.string.workout_start_and_destination, startLocationName)
+                } else {
+                    "$startLocationName → $endLocationName"
+                }
+            }
+            startLocationName != null -> stringResource(R.string.cluster_start_location, startLocationName)
+            endLocationName != null -> stringResource(R.string.workout_destination_location, endLocationName)
+            else -> null
+        }
+
+        if (locationBadgeText != null) {
             Spacer(modifier = Modifier.height(2.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -173,7 +250,7 @@ fun WorkoutClusterMetadataBlock(
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = stringResource(R.string.cluster_start_location, startLocationName),
+                    text = locationBadgeText,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
@@ -193,12 +270,14 @@ fun WorkoutClusterMetadataBlock(
         )
 
 
-        // 3. Resulting Equipment
+        // 3. Resulting Equipment (REQ-UI-493.3)
         if (linkedEquipment.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.cluster_equipment_mapping_format, linkedEquipment.joinToString(", ")),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -208,9 +287,10 @@ fun WorkoutClusterMetadataBlock(
             Spacer(modifier = Modifier.height(4.dp))
         }
 
-        // 4. Hit Count
+        // 4. Hit Count (Self-healing display, REQ-UI-493.1)
+        val effectiveHitCount = maxOf(cluster.hitCount, stats?.workoutCount ?: 0)
         Text(
-            text = pluralStringResource(R.plurals.cluster_recordings, cluster.hitCount, cluster.hitCount),
+            text = pluralStringResource(R.plurals.cluster_recordings, effectiveHitCount, effectiveHitCount),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
@@ -230,10 +310,14 @@ fun ClusterItem(
     viewModel: WorkoutClustersViewModel,
     onClick: () -> Unit,
     onDeleteRequest: (WorkoutCluster) -> Unit,
-    onHitCountClick: (WorkoutCluster) -> Unit
+    onHitCountClick: (WorkoutCluster) -> Unit,
+    onMergeRequest: ((WorkoutCluster) -> Unit)? = null
 ) {
     var showContextMenu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val thumbnailWidthDp = resolveClusterThumbnailWidthDp(screenWidthDp)
 
     Box {
         MappableListItem(
@@ -263,159 +347,105 @@ fun ClusterItem(
                         WorkoutClusterMetadataBlock(
                             cluster = cluster,
                             viewModel = viewModel,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag(CLUSTER_METADATA_TEST_TAG),
                             includeSpacer = true,
                             onHitCountClick = { onHitCountClick(cluster) }
                         )
 
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(THUMBNAIL_SPACER_DP.dp))
 
-                        // RIGHT SIDE: SMALL SQUARE MAP
-                        Surface(
-                            modifier = Modifier.size(100.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        // RIGHT SIDE: LANDSCAPE MAP THUMBNAIL (REQ-UI-493.3, ATT-8748)
+                        val start = LatLng(cluster.startLat, cluster.startLng)
+                        val end = LatLng(cluster.endLat, cluster.endLng)
+                        val apex = LatLng(cluster.maxDispLat, cluster.maxDispLng)
+                        val bounds = remember(
+                            cluster.minLat,
+                            cluster.maxLat,
+                            cluster.minLng,
+                            cluster.maxLng,
+                            start,
+                            end,
+                            apex
                         ) {
-                            val context = LocalContext.current
-                            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                            val mapProperties = remember(isDark, context) {
-                                DarkMapStyle.resolveMapProperties(isDark, context)
-                            }
-                            Box(modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
-                                val start = LatLng(cluster.startLat, cluster.startLng)
-                                val end = LatLng(cluster.endLat, cluster.endLng)
-                                val apex = LatLng(cluster.maxDispLat, cluster.maxDispLng)
-
-                                val bounds = remember(cluster.minLat, cluster.maxLat, cluster.minLng, cluster.maxLng, start, end, apex) {
-                                    if (cluster.minLat != null && cluster.maxLat != null && cluster.minLng != null && cluster.maxLng != null && cluster.minLat < 90.0) {
-                                        LatLngBounds(LatLng(cluster.minLat, cluster.minLng), LatLng(cluster.maxLat, cluster.maxLng))
-                                    } else {
-                                        LatLngBounds.Builder()
-                                            .include(start)
-                                            .include(end)
-                                            .include(apex)
-                                            .build()
-                                    }
-                                }
-
-                                val cameraPositionState = rememberCameraPositionState()
-                                var isMapLoaded by remember { mutableStateOf(false) }
-
-                                LaunchedEffect(bounds, isMapLoaded) {
-                                    if (isMapLoaded) {
-                                        cameraPositionState.move(CameraUpdateFactory.newLatLngBounds(bounds, 40))
-                                    }
-                                }
-
-                                GoogleMap(
-                                    modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
-                                    cameraPositionState = cameraPositionState,
-                                    googleMapOptionsFactory = {
-                                        GoogleMapOptions().liteMode(true)
-                                    },
-                                    properties = mapProperties,
-                                    onMapLoaded = { isMapLoaded = true },
-                                    uiSettings = MapUiSettings(
-                                        zoomControlsEnabled = false,
-                                        scrollGesturesEnabled = false,
-                                        zoomGesturesEnabled = false,
-                                        tiltGesturesEnabled = false,
-                                        rotationGesturesEnabled = false,
-                                        myLocationButtonEnabled = false
-                                    ),
-                                    onMapClick = { onClick() }
-                                ) {
-                                    // --- RENDER PREVIEW PATHS (SCRUM-224) ---
-                                    val pathColor = MaterialTheme.colorScheme.primary
-                                    val isHeatmap = cluster.previewPaths.size > 1
-
-                                    cluster.previewPaths.forEach { polyline ->
-                                        val points = remember(polyline) { 
-                                            try { PolyUtil.decode(polyline) } catch (e: Exception) { emptyList() }
-                                        }
-                                        if (points.isNotEmpty()) {
-                                            Polyline(
-                                                points = points,
-                                                color = if (isHeatmap) pathColor.copy(alpha = 0.2f) else pathColor,
-                                                width = if (isHeatmap) 6f else 4f,
-                                                startCap = RoundCap(),
-                                                endCap = RoundCap(),
-                                                jointType = JointType.ROUND
-                                            )
-                                        }
-                                    }
-
-                                    // --- RENDER AUTHORITATIVE ROUTE (ATT-255) ---
-                                    cluster.routePolyline?.let { polyline ->
-                                        val points = remember(polyline) { 
-                                            try { PolyUtil.decode(polyline) } catch (e: Exception) { emptyList() }
-                                        }
-                                        if (points.isNotEmpty()) {
-                                            Polyline(
-                                                points = points,
-                                                color = TTColor.RouteSelected, // Green
-                                                width = 6f,
-                                                startCap = RoundCap(),
-                                                endCap = RoundCap(),
-                                                jointType = JointType.ROUND,
-                                                zIndex = 10f // Ensure it's on top
-                                            )
-                                        }
-                                    }
-
-                                    Marker(
-                                        state = remember(start) { MarkerState(position = start) },
-                                        icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) }
-                                    )
-                                    Marker(
-                                        state = remember(end) { MarkerState(position = end) },
-                                        icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) }
-                                    )
-                                    Marker(
-                                        state = remember(apex) { MarkerState(position = apex) },
-                                        icon = remember { createSensorMarker(context, R.drawable.ic_distance, TTColor.ApexPoint) }
-                                    )
-                                }
-
-                                DarkMapAntiFlashOverlay(
-                                    isMapLoaded = isMapLoaded,
-                                    isDark = isDark
-                                )
-                                
-                                // Transparent overlay to ensure reliable click handling in a scrollable list
-                                Box(modifier = Modifier.fillMaxSize().combinedClickable(
-                                    onClick = onClick,
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        showContextMenu = true
-                                    }
-                                ))
-                            }
+                            resolveMapBounds(
+                                minLat = cluster.minLat,
+                                maxLat = cluster.maxLat,
+                                minLng = cluster.minLng,
+                                maxLng = cluster.maxLng,
+                                start = start,
+                                end = end,
+                                apex = apex
+                            )
                         }
+                        ClusterMapPreviewThumbnail(
+                            widthDp = thumbnailWidthDp,
+                            bounds = bounds,
+                            previewPolylines = cluster.previewPaths,
+                            authoritativePolyline = cluster.routePolyline,
+                            start = start,
+                            end = end,
+                            apex = apex,
+                            testTag = CLUSTER_THUMBNAIL_TEST_TAG,
+                            onClick = onClick,
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showContextMenu = true
+                            },
+                            sportTypeId = cluster.probableSportId,
+                            bSportType = cluster.bSportType
+                        )
                     }
                 }
             }
         }
 
         // Context Menu for deletion (Pinned to Top-Start to cover the header area)
-        Box(
+        ClusterItemContextMenu(
+            expanded = showContextMenu,
+            onDismiss = { showContextMenu = false },
+            onMergeRequest = onMergeRequest?.let { merge -> { merge(cluster) } },
+            onDeleteRequest = { onDeleteRequest(cluster) },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 12.dp, top = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun ClusterItemContextMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onMergeRequest: (() -> Unit)?,
+    onDeleteRequest: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss
         ) {
-            DropdownMenu(
-                expanded = showContextMenu,
-                onDismissRequest = { showContextMenu = false }
-            ) {
+            if (onMergeRequest != null) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.delete)) },
+                    text = { Text(stringResource(R.string.cluster_menu_merge)) },
                     onClick = {
-                        showContextMenu = false
-                        onDeleteRequest(cluster)
+                        onDismiss()
+                        onMergeRequest()
                     },
-                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) }
+                    leadingIcon = { Icon(Icons.Default.CallMerge, contentDescription = null) }
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.delete)) },
+                onClick = {
+                    onDismiss()
+                    onDeleteRequest()
+                },
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) }
+            )
         }
     }
 }
@@ -426,6 +456,9 @@ fun UnclusteredWorkoutItem(
     viewModel: WorkoutClustersViewModel,
     onClick: () -> Unit
 ) {
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val thumbnailWidthDp = resolveClusterThumbnailWidthDp(screenWidthDp)
+
     Box {
         MappableListItem(
             onClick = onClick
@@ -467,7 +500,12 @@ fun UnclusteredWorkoutItem(
                     ) {
                         // LEFT SIDE: Metadata & Metrics
                         val distanceFormatter = remember { DistanceFormatter() }
-                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag(WORKOUT_METADATA_TEST_TAG)
+                        ) {
                             MetricItem(
                                 iconRes = R.drawable.ic_distance,
                                 value = distanceFormatter.format_with_units(workout.totalDistance),
@@ -485,7 +523,9 @@ fun UnclusteredWorkoutItem(
                                 Text(
                                     text = stringResource(R.string.cluster_equipment_mapping_format, workout.equipmentName),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
@@ -496,105 +536,144 @@ fun UnclusteredWorkoutItem(
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(THUMBNAIL_SPACER_DP.dp))
 
-                        // RIGHT SIDE: SMALL SQUARE MAP
-                        Surface(
-                            modifier = Modifier.size(100.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        // RIGHT SIDE: LANDSCAPE MAP THUMBNAIL (REQ-UI-493.3, ATT-8748)
+                        val start = workout.startLatLng
+                        val end = workout.endLatLng
+                        val apex = workout.maxDisplacementLatLng
+                        val bounds = remember(
+                            workout.minLat,
+                            workout.maxLat,
+                            workout.minLng,
+                            workout.maxLng,
+                            start,
+                            end,
+                            apex
                         ) {
-                            val context = LocalContext.current
-                            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                            val mapProperties = remember(isDark, context) {
-                                DarkMapStyle.resolveMapProperties(isDark, context)
-                            }
-                            Box(modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
-                                val start = workout.startLatLng
-                                val end = workout.endLatLng
-                                val apex = workout.maxDisplacementLatLng
-
-                                val bounds = remember(workout.minLat, workout.maxLat, workout.minLng, workout.maxLng, start, end, apex) {
-                                    if (workout.minLat != null && workout.maxLat != null && workout.minLng != null && workout.maxLng != null && workout.minLat < 90.0) {
-                                        LatLngBounds(LatLng(workout.minLat, workout.minLng), LatLng(workout.maxLat, workout.maxLng))
-                                    } else if (start != null && end != null && apex != null) {
-                                        LatLngBounds.Builder().include(start).include(end).include(apex).build()
-                                    } else null
-                                }
-
-                                val cameraPositionState = rememberCameraPositionState()
-                                var isMapLoaded by remember { mutableStateOf(false) }
-
-                                LaunchedEffect(bounds, isMapLoaded) {
-                                    if (isMapLoaded && bounds != null) {
-                                        cameraPositionState.move(CameraUpdateFactory.newLatLngBounds(bounds, 40))
-                                    }
-                                }
-
-                                GoogleMap(
-                                    modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
-                                    cameraPositionState = cameraPositionState,
-                                    googleMapOptionsFactory = {
-                                        GoogleMapOptions().liteMode(true)
-                                    },
-                                    properties = mapProperties,
-                                    onMapLoaded = { isMapLoaded = true },
-                                    uiSettings = MapUiSettings(
-                                        zoomControlsEnabled = false,
-                                        scrollGesturesEnabled = false,
-                                        zoomGesturesEnabled = false,
-                                        tiltGesturesEnabled = false,
-                                        rotationGesturesEnabled = false,
-                                        myLocationButtonEnabled = false
-                                    ),
-                                    onMapClick = { onClick() }
-                                ) {
-                                    if (workout.mapPolyline.isNotEmpty()) {
-                                        val points = remember(workout.mapPolyline) { PolyUtil.decode(workout.mapPolyline) }
-                                        if (points.isNotEmpty()) {
-                                            Polyline(
-                                                points = points,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                width = 4f,
-                                                startCap = RoundCap(),
-                                                endCap = RoundCap(),
-                                                jointType = JointType.ROUND
-                                            )
-                                        }
-                                    }
-
-                                    if (start != null) {
-                                        Marker(
-                                            state = remember(start) { MarkerState(position = start) },
-                                            icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) }
-                                        )
-                                    }
-                                    if (end != null) {
-                                        Marker(
-                                            state = remember(end) { MarkerState(position = end) },
-                                            icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) }
-                                        )
-                                    }
-                                    if (apex != null) {
-                                        Marker(
-                                            state = remember(apex) { MarkerState(position = apex) },
-                                            icon = remember { createSensorMarker(context, R.drawable.ic_distance, TTColor.ApexPoint) }
-                                        )
-                                    }
-                                }
-
-                                DarkMapAntiFlashOverlay(
-                                    isMapLoaded = isMapLoaded,
-                                    isDark = isDark
-                                )
-                                
-                                Box(modifier = Modifier.fillMaxSize().clickable { onClick() })
-                            }
+                            resolveMapBounds(
+                                minLat = workout.minLat,
+                                maxLat = workout.maxLat,
+                                minLng = workout.minLng,
+                                maxLng = workout.maxLng,
+                                start = start,
+                                end = end,
+                                apex = apex
+                            )
                         }
+                        val previewPolylines = remember(workout.mapPolyline) {
+                            if (workout.mapPolyline.isNotEmpty()) listOf(workout.mapPolyline) else emptyList()
+                        }
+                        ClusterMapPreviewThumbnail(
+                            widthDp = thumbnailWidthDp,
+                            bounds = bounds,
+                            previewPolylines = previewPolylines,
+                            authoritativePolyline = null,
+                            start = start,
+                            end = end,
+                            apex = apex,
+                            testTag = WORKOUT_THUMBNAIL_TEST_TAG,
+                            onClick = onClick,
+                            onLongClick = null,
+                            sportTypeId = workout.sportId,
+                            bSportType = workout.bSportType
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Decodes cluster heatmap preview polylines and an optional authoritative route polyline into
+ * styled [PreviewPolyline] overlays for [PathPreviewMap] (`REQ-UI-2789.3`, `REQ-UI-493.3`).
+ */
+internal fun buildClusterThumbnailPolylines(
+    previewPolylines: List<String>,
+    authoritativePolyline: String?,
+    pathColor: Color,
+    authoritativeColor: Color = TTColor.RouteSelected
+): List<PreviewPolyline> = buildList {
+    val isHeatmap = previewPolylines.size > 1
+    previewPolylines.forEach { encoded ->
+        val points = decodePolylineSafely(encoded)
+        if (points.isNotEmpty()) {
+            add(
+                PreviewPolyline(
+                    points = points,
+                    color = if (isHeatmap) pathColor.copy(alpha = HEATMAP_POLYLINE_ALPHA) else pathColor,
+                    roundCaps = true,
+                    widthDp = if (isHeatmap) PREVIEW_HEATMAP_ROUTE_WIDTH_DP else PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                    cased = !isHeatmap
+                )
+            )
+        }
+    }
+    authoritativePolyline?.let { encoded ->
+        val points = decodePolylineSafely(encoded)
+        if (points.isNotEmpty()) {
+            add(
+                PreviewPolyline(
+                    points = points,
+                    color = authoritativeColor,
+                    roundCaps = true,
+                    zIndex = AUTHORITATIVE_ROUTE_Z_INDEX,
+                    widthDp = PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                    cased = true
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClusterMapPreviewThumbnail(
+    widthDp: Int,
+    bounds: LatLngBounds?,
+    previewPolylines: List<String>,
+    authoritativePolyline: String?,
+    start: LatLng?,
+    end: LatLng?,
+    apex: LatLng?,
+    testTag: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    sportTypeId: Long? = null,
+    bSportType: BSportType? = null
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE_THRESHOLD
+    val pathColor = MaterialTheme.colorScheme.primary
+    val authoritativeColor = if (isDark) TTColor.DarkMapTrackCyan else TTColor.RouteSelected
+    val additionalPaths = remember(previewPolylines, authoritativePolyline, pathColor, authoritativeColor) {
+        buildClusterThumbnailPolylines(
+            previewPolylines = previewPolylines,
+            authoritativePolyline = authoritativePolyline,
+            pathColor = pathColor,
+            authoritativeColor = authoritativeColor
+        )
+    }
+
+    Surface(
+        modifier = Modifier
+            .size(width = widthDp.dp, height = THUMBNAIL_HEIGHT_DP.dp)
+            .testTag(testTag),
+        shape = RoundedCornerShape(THUMBNAIL_CORNER_RADIUS_DP.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        PathPreviewMap(
+            modifier = Modifier.fillMaxSize(),
+            start = start,
+            end = end,
+            apex = apex,
+            targetBounds = bounds,
+            onMapClick = onClick,
+            additionalPaths = additionalPaths,
+            boundsPaddingPx = THUMBNAIL_BOUNDS_PADDING_PX,
+            onMapLongClick = onLongClick,
+            sportTypeId = sportTypeId,
+            bSportType = bSportType
+        )
     }
 }
 
@@ -635,12 +714,14 @@ fun WorkoutClusterSelectionItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.cluster_score_brackets_format, score),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (!score.isNaN()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.cluster_score_brackets_format, score),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             
             // 2. Sport Row
@@ -672,7 +753,9 @@ fun WorkoutClusterSelectionDialog(
     onSelect: (WorkoutCluster) -> Unit,
     onDismiss: () -> Unit,
     sportNameResolver: (Long) -> String,
-    bSportTypeResolver: (Long) -> BSportType
+    bSportTypeResolver: (Long) -> BSportType,
+    onCreateNew: (() -> Unit)? = null,
+    onUnassign: (() -> Unit)? = null
 ) {
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -687,6 +770,77 @@ fun WorkoutClusterSelectionDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
+            // ATT-7754: Optional action to remove workout from its cluster ("leave unclustered")
+            if (onUnassign != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onUnassign()
+                            onDismiss()
+                        },
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = stringResource(R.string.cluster_naming__leave_unclustered),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            // ATT-5674: Optional escape hatch to create a new favorite route from selection dialog
+            if (onCreateNew != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onCreateNew()
+                            onDismiss()
+                        },
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = stringResource(R.string.cluster_naming__create_new),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             Text(
                 text = stringResource(R.string.cluster_suggestions_title),
                 style = MaterialTheme.typography.labelSmall,
@@ -960,5 +1114,98 @@ fun EditWorkoutClusterDialog(
             Spacer(Modifier.height(8.dp))
         }
     }
+}
+
+@Composable
+private fun ClusterItemPreviewShell(darkTheme: Boolean) {
+    ATrainingTrackerTheme(darkTheme = darkTheme) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            MappableListItem(onClick = {}) {
+                Column(modifier = Modifier.fillMaxWidth().padding(THUMBNAIL_CORNER_RADIUS_DP.dp)) {
+                    ClusterPreviewHeaderRow()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ClusterPreviewBodyRow()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClusterPreviewHeaderRow() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(THUMBNAIL_SPACER_DP.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = BSportType.BIKE.iconResId),
+            contentDescription = null,
+            modifier = Modifier.size(32.dp),
+            tint = Color.Unspecified
+        )
+        Text(
+            text = "Isar Loop #12",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ClusterPreviewBodyRow() {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            MetricItem(
+                iconRes = R.drawable.ic_distance,
+                value = "42.5 km",
+                isPrimary = false,
+                valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
+            )
+            Text(
+                text = "Road Bike",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "12 Recordings",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(modifier = Modifier.width(THUMBNAIL_SPACER_DP.dp))
+        ClusterMapPreviewThumbnail(
+            widthDp = THUMBNAIL_WIDTH_DP,
+            bounds = null,
+            previewPolylines = emptyList(),
+            authoritativePolyline = "sample",
+            start = null,
+            end = null,
+            apex = null,
+            testTag = CLUSTER_THUMBNAIL_TEST_TAG,
+            onClick = {},
+            onLongClick = null
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 411)
+@Composable
+private fun ClusterItemLightPreview() {
+    ClusterItemPreviewShell(darkTheme = false)
+}
+
+@Preview(showBackground = true, widthDp = 411)
+@Composable
+private fun ClusterItemDarkPreview() {
+    ClusterItemPreviewShell(darkTheme = true)
 }
 

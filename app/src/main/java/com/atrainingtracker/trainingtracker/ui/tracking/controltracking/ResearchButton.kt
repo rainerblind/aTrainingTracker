@@ -28,10 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 
 /**
  * Action button anchored on the tracking control screen to trigger re-scanning of sensors (REQ-UI-286).
@@ -60,13 +60,21 @@ fun ResearchButton(
             contentDescription = stringResource(id = R.string.research),
             modifier = Modifier.size(48.dp),
             // Use primary color for the active state to make it stand out
-            tint = if (isEnabled) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.4f)
+            tint = if (isEnabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
+            }
         )
         Spacer(Modifier.height(4.dp))
         Text(
             text = stringResource(id = R.string.research),
             style = MaterialTheme.typography.labelMedium,
-            color = if (isEnabled) MaterialTheme.colorScheme.onSurface else Color.Gray
+            color = if (isEnabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
+            }
         )
     }
 }

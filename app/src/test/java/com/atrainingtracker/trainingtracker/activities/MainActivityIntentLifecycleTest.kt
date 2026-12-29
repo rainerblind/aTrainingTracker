@@ -28,6 +28,10 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.ACTION_SHOW_HEALTH_CONNECT_PERMISSIONS_RATIONALE
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.ACTION_VIEW_HEALTH_CONNECT_PERMISSION_USAGE
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.CATEGORY_HEALTH_CONNECT_PERMISSIONS
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -289,5 +293,83 @@ class MainActivityIntentLifecycleTest {
         } finally {
             field.set(null, null)
         }
+    }
+
+    // --- TST-SET-100.4: Health Connect Rationale Cold/Warm Intent Routing & State Preservation ---
+
+    @Tst("TST-SET-100.4")
+    @Test
+    fun testColdStart_healthConnectShowPermissionsRationale_opensSheetAndConsumesAction_tstSet100_4() {
+        val intent = Intent(ACTION_SHOW_HEALTH_CONNECT_PERMISSIONS_RATIONALE)
+        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java, intent).get()
+
+        activity.handleIntent(intent)
+
+        assertTrue(
+            "showHealthConnectRationaleSheet must be true for ACTION_SHOW_PERMISSIONS_RATIONALE",
+            activity.showHealthConnectRationaleSheet
+        )
+        assertEquals(null, intent.action)
+    }
+
+    @Tst("TST-SET-100.4")
+    @Test
+    fun testOnNewIntent_healthConnectViewPermissionUsage_opensSheetAndConsumesCategory_tstSet100_4() {
+        val initialIntent = Intent(Intent.ACTION_MAIN)
+        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java, initialIntent).get()
+        activity.handleIntent(initialIntent)
+        assertFalse("Normal ACTION_MAIN must not open rationale sheet", activity.showHealthConnectRationaleSheet)
+
+        val warmIntent = Intent(ACTION_VIEW_HEALTH_CONNECT_PERMISSION_USAGE).apply {
+            addCategory(CATEGORY_HEALTH_CONNECT_PERMISSIONS)
+        }
+        activity.onNewIntent(warmIntent)
+
+        assertTrue(
+            "Warm onNewIntent VIEW_PERMISSION_USAGE + HEALTH_PERMISSIONS must open rationale sheet",
+            activity.showHealthConnectRationaleSheet
+        )
+        assertEquals(null, warmIntent.action)
+        assertFalse(
+            "HEALTH_PERMISSIONS category must be cleared on consumption",
+            warmIntent.hasCategory(CATEGORY_HEALTH_CONNECT_PERMISSIONS)
+        )
+    }
+
+    @Tst("TST-SET-100.4")
+    @Test
+    fun testHandleIntent_viewPermissionUsageWithoutHealthCategory_doesNotOpenSheet_tstSet100_4() {
+        val nonHealthIntent = Intent(ACTION_VIEW_HEALTH_CONNECT_PERMISSION_USAGE)
+        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java, nonHealthIntent).get()
+
+        activity.handleIntent(nonHealthIntent)
+
+        assertFalse(
+            "VIEW_PERMISSION_USAGE without HEALTH_PERMISSIONS category must be ignored",
+            activity.showHealthConnectRationaleSheet
+        )
+    }
+
+    @Tst("TST-SET-100.4")
+    @Test
+    fun testSaveInstanceState_preservesHealthConnectRationaleSheetVisibility_tstSet100_4() {
+        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+        activity.showHealthConnectRationaleSheet = true
+
+        val outState = Bundle()
+        activity.saveUiInstanceState(outState)
+
+        assertTrue(
+            "saveUiInstanceState must persist STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET",
+            outState.getBoolean("STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET", false)
+        )
+
+        val recreated = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+        assertFalse(recreated.showHealthConnectRationaleSheet)
+        recreated.restoreSavedInstanceState(outState)
+        assertTrue(
+            "restoreSavedInstanceState must restore showHealthConnectRationaleSheet across rotation",
+            recreated.showHealthConnectRationaleSheet
+        )
     }
 }

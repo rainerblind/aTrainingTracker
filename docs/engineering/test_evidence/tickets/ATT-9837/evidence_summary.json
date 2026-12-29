@@ -1,0 +1,92 @@
+{
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "149 Android unit tests passed (16 targeted/contract JUnit XMLs on HEAD 2c5ba0d9).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 149,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 149 tests passed across 16 ATT-9837 targeted/contract suites (0 fail, 0 err, 0 skip); :app:pmdMain clean.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Skipped (--skip-detekt).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (32 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18028 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "2c5ba0d98a462227b235e0f9271be8b701f8d4cc",
+  "detekt_summary": {
+    "details": "Skipped (--skip-detekt).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [],
+    "passed": true,
+    "skipped": true
+  },
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrDatabaseManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceFinalizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceStateMachineCharacterisationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinatorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-29T23:56:44.773466+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9837_banner_trim_de_360dp.png",
+    "screenshots/ATT-9837_banner_trim_pl_360dp.png",
+    "screenshots/ATT-9837_banner_trim_themes.png",
+    "screenshots/ATT-9837_emulator_after_trim.png",
+    "screenshots/ATT-9837_emulator_stop_trim_live.png"
+  ],
+  "ticket_key": "ATT-9837",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

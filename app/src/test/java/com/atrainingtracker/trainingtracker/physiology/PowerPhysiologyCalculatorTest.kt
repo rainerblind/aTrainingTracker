@@ -1,5 +1,6 @@
 package com.atrainingtracker.trainingtracker.physiology
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -18,6 +19,7 @@ import kotlin.math.exp
  * - Skiba 1-Hz $W'_{\text{bal}}$ depletion ($P > CP$), zero floor, and exponential reconstitution ($P \le CP$)
  * - Series evaluation and empty-tank warning ($< 10\%$).
  */
+// Linked test specs: TST-UI-363, TST-UI-459, TST-WKO-039, TST-WKO-039.1, TST-WKO-039.2
 class PowerPhysiologyCalculatorTest {
 
     @Test
@@ -185,7 +187,7 @@ class PowerPhysiologyCalculatorTest {
 
     @Test
     fun computePowerTrainingMetrics_steadyAndVariablePower_matchesCogganFormulas() {
-        // TST-MIG-036 (REQ-MIG-039.1): 1 hour (3600s) steady at 250W, FTP = 250W, weight = 75.0kg
+        // TST-MIG-049 (REQ-MIG-039.1): 1 hour (3600s) steady at 250W, FTP = 250W, weight = 75.0kg
         val steady1Hour = List(3600) { 250.0 }
         val steadyResult = PowerPhysiologyCalculator.computePowerTrainingMetrics(
             powerSamplesWatts = steady1Hour,
@@ -248,7 +250,7 @@ class PowerPhysiologyCalculatorTest {
 
     @Test
     fun importAndHistoricalThresholdResolution_sourceContractsArePresent() {
-        // TST-MIG-036 (REQ-MIG-039.2, REQ-MIG-039.3, REQ-MIG-039.4)
+        // TST-MIG-049 (REQ-MIG-039.2, REQ-MIG-039.3, REQ-MIG-039.4)
         val projectRoot = java.io.File(System.getProperty("user.dir") ?: ".")
         val baseDir = if (java.io.File(projectRoot, "app/src/main").exists()) {
             java.io.File(projectRoot, "app/src/main/java/com/atrainingtracker")
@@ -338,11 +340,82 @@ class PowerPhysiologyCalculatorTest {
             ),
             1e-4
         )
+
+        // Tier 4: TSS-normalized Session-RPE fallback when no power and no HR data exists (REQ-WKO-039 / TST-WKO-039)
+        val tier4Sample = WorkoutTrainingLoadSample(
+            timestampMs = 1_760_000_000_000L,
+            activeTimeSeconds = 3600,
+            powerTss = null,
+            normalizedPowerWatts = null,
+            avgPowerWatts = null,
+            avgHrBpm = null,
+            rpe = 7
+        )
+        // 1h @ RPE 7 -> 80.0 TSS (TSS-normalized per REQ-WKO-039.2)
+        assertEquals(
+            80.0,
+            PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier4Sample),
+            1e-4
+        )
     }
 
     @Test
+    @Tst("TST-WKO-039")
+    fun calculateRpeTss_mapsAllTenBorgCr10LevelsScalesLinearlyAndGuardsInvalidInputs_tstWko039_2() {
+        val expectedTssPerHour = mapOf(
+            1 to 20.0,
+            2 to 30.0,
+            3 to 40.0,
+            4 to 50.0,
+            5 to 60.0,
+            6 to 70.0,
+            7 to 80.0,
+            8 to 100.0,
+            9 to 120.0,
+            10 to 140.0
+        )
+        for ((rpe, tssPerHour) in expectedTssPerHour) {
+            assertEquals("1h @ RPE $rpe", tssPerHour, PowerPhysiologyCalculator.calculateRpeTss(rpe, 3600.0), 1e-4)
+            assertEquals("30m @ RPE $rpe", tssPerHour * 0.5, PowerPhysiologyCalculator.calculateRpeTss(rpe, 1800.0), 1e-4)
+        }
+
+        // Tier-4 resolution for 1h @ RPE 8 equals 100.0 TSS (calibrated to 1h @ FTP / LTHR)
+        val rpe8Sample = WorkoutTrainingLoadSample(
+            timestampMs = 1_760_000_000_000L,
+            activeTimeSeconds = 3600,
+            rpe = 8
+        )
+        assertEquals(100.0, PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(rpe8Sample), 1e-4)
+
+        // Out-of-range RPE or non-positive / non-finite durations return 0.0
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateRpeTss(0, 3600.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateRpeTss(-2, 3600.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateRpeTss(11, 3600.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateRpeTss(8, 0.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateRpeTss(8, -60.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateRpeTss(8, Double.NaN), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateRpeTss(8, Double.POSITIVE_INFINITY), 1e-4)
+
+        // Strict REQ-WKO-038 invariant: Foster calculateSessionRpe remains untouched (7 * 60 = 420.0)
+        assertEquals(420.0, PowerPhysiologyCalculator.calculateSessionRpe(7, 3600.0), 1e-4)
+    }
+
+    @Test
+    fun calculateSessionRpe_computesFosterScoreCorrectly() {
+        // RPE 7 for 60 min (3600s) -> 7 * 60 = 420.0
+        assertEquals(420.0, PowerPhysiologyCalculator.calculateSessionRpe(7, 3600.0), 1e-4)
+
+        // Invalid durations or out-of-range RPE scores return 0.0
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(7, 0.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(7, -60.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(0, 3600.0), 1e-4)
+        assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(11, 3600.0), 1e-4)
+    }
+
+    @Test
+    @Tst("TST-WKO-039")
     fun computePerformanceManagementChart_computesCtlAtlTsbAcwrRampRateAndZones() {
-        // TST-UI-364 (REQ-UI-401.1)
+        // TST-UI-364 (REQ-UI-401.1) & TST-WKO-039.1 (REQ-WKO-039.1)
         val dayMs = 86_400_000L
         val startDay = 20_000L
         val startMs = startDay * dayMs
@@ -364,19 +437,30 @@ class PowerPhysiologyCalculatorTest {
 
         assertEquals(21, pmc.dailyPoints.size)
 
-        // Day 0: TSB_0 = 0.0, CTL_0 = 100/42, ATL_0 = 100/7
+        // Day 0: TSB_0 = 0.0, CTL_0 = 100/42 = 2.38, ATL_0 = 100/7 = 14.29, C28_0 = 100/28 = 3.57 (< MIN_CHRONIC_LOAD_FOR_ACWR = 20.0)
+        // -> active ACWR gated to null, rawAcwr populated (ATL / C28 = 4.0) for dashed Aufbauphase plotting
         val day0 = pmc.dailyPoints[0]
         assertEquals(0.0, day0.tsb, 1e-6)
         assertEquals(100.0 / 42.0, day0.ctl, 1e-6)
         assertEquals(100.0 / 7.0, day0.atl, 1e-6)
-        assertEquals(6.0, day0.acwr!!, 1e-4)
-        assertEquals(AcwrZone.DANGER_ZONE, day0.acwrZone)
+        assertEquals(100.0 / 28.0, day0.chronicLoad28d, 1e-6)
+        assertEquals(day0.atl / day0.chronicLoad28d, day0.rawAcwr!!, 1e-6)
+        assertNull("ACWR must be gated to null while chronicLoad28d < 20.0", day0.acwr)
+        assertNull("ACWR zone must be null while chronicLoad28d < 20.0", day0.acwrZone)
 
-        // Day 7: CTL has ramped > 8 CTL/wk -> aggressive ramp warning
+        // Day 7: C28 >= 20.0 -> ACWR active (ATL / C28) and ramp > 8 CTL/wk -> aggressive ramp warning
         val day7 = pmc.dailyPoints[7]
+        assertTrue(
+            "Expected day 7 chronicLoad28d >= 20.0, got ${day7.chronicLoad28d}",
+            day7.chronicLoad28d >= PowerPhysiologyCalculator.MIN_CHRONIC_LOAD_FOR_ACWR
+        )
+        assertEquals(day7.atl / day7.chronicLoad28d, day7.acwr!!, 1e-4)
+        assertEquals(day7.acwr, day7.rawAcwr!!, 1e-6)
+        assertEquals(AcwrZone.DANGER_ZONE, day7.acwrZone)
         assertTrue(day7.rampRate7d > 8.0)
         assertTrue(day7.isAggressiveRampUp)
         assertEquals(TsbReadinessZone.HIGH_FATIGUE_RISK, day7.tsbZone)
+        assertEquals(pmc.dailyPoints.last().chronicLoad28d, pmc.currentChronicLoad28d, 1e-6)
 
         // Verify zone classification helpers across all boundaries
         assertEquals(TsbReadinessZone.FRESH_RACE_READY, PowerPhysiologyCalculator.classifyTsbZone(12.0))
@@ -385,9 +469,90 @@ class PowerPhysiologyCalculatorTest {
         assertEquals(TsbReadinessZone.HIGH_FATIGUE_RISK, PowerPhysiologyCalculator.classifyTsbZone(-35.0))
 
         assertEquals(AcwrZone.UNDER_TRAINING, PowerPhysiologyCalculator.classifyAcwrZone(0.65))
+        assertEquals(AcwrZone.UNDER_TRAINING, PowerPhysiologyCalculator.classifyAcwrZone(0.799))
+        assertEquals(AcwrZone.SWEET_SPOT, PowerPhysiologyCalculator.classifyAcwrZone(0.80))
         assertEquals(AcwrZone.SWEET_SPOT, PowerPhysiologyCalculator.classifyAcwrZone(1.05))
-        assertEquals(AcwrZone.HIGH_LOAD_CAUTION, PowerPhysiologyCalculator.classifyAcwrZone(1.40))
-        assertEquals(AcwrZone.DANGER_ZONE, PowerPhysiologyCalculator.classifyAcwrZone(1.65))
+        assertEquals(AcwrZone.SWEET_SPOT, PowerPhysiologyCalculator.classifyAcwrZone(1.30))
+        assertEquals(AcwrZone.HIGH_LOAD_CAUTION, PowerPhysiologyCalculator.classifyAcwrZone(1.301))
+        assertEquals(AcwrZone.HIGH_LOAD_CAUTION, PowerPhysiologyCalculator.classifyAcwrZone(1.50))
+        assertEquals(AcwrZone.DANGER_ZONE, PowerPhysiologyCalculator.classifyAcwrZone(1.501))
+    }
+
+    @Test
+    @Tst("TST-WKO-039")
+    fun computePerformanceManagementChart_gatesAcwrStrictlyAtMinChronicLoad20AndExposesRawAcwr_tstWko039_1() {
+        val dayMs = 86_400_000L
+        val baseMs = 20_000L * dayMs + 3600_000L
+
+        // 1. Exact rawAcwr floor boundary: C28 = 0.50 (<= 0.5) -> rawAcwr == null, acwr == null
+        val tinyPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = listOf(
+                WorkoutTrainingLoadSample(
+                    timestampMs = baseMs,
+                    activeTimeSeconds = 1800,
+                    powerTss = 0.50 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
+                )
+            ),
+            nowMs = baseMs
+        )
+        assertEquals(0.50, tinyPmc.currentChronicLoad28d, 1e-6)
+        assertNull("rawAcwr must be null when chronicLoad28d <= 0.5", tinyPmc.dailyPoints.last().rawAcwr)
+        assertNull("currentAcwr must be null when chronicLoad28d <= 0.5", tinyPmc.currentAcwr)
+
+        // 2. Just above rawAcwr floor: C28 = 0.51 (> 0.5, < 20.0) -> rawAcwr populated, active acwr null
+        val aboveRawFloorPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = listOf(
+                WorkoutTrainingLoadSample(
+                    timestampMs = baseMs,
+                    activeTimeSeconds = 1800,
+                    powerTss = 0.51 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
+                )
+            ),
+            nowMs = baseMs
+        )
+        assertEquals(0.51, aboveRawFloorPmc.currentChronicLoad28d, 1e-4)
+        assertEquals(
+            aboveRawFloorPmc.currentAtl / aboveRawFloorPmc.currentChronicLoad28d,
+            aboveRawFloorPmc.dailyPoints.last().rawAcwr!!,
+            1e-4
+        )
+        assertNull("currentAcwr must be null while chronicLoad28d < 20.0", aboveRawFloorPmc.currentAcwr)
+        assertNull("currentAcwrZone must be null while chronicLoad28d < 20.0", aboveRawFloorPmc.currentAcwrZone)
+
+        // 3. Exact below-threshold boundary: C28 = 19.99 (< 20.0) -> rawAcwr populated, active acwr == null
+        val belowSample = WorkoutTrainingLoadSample(
+            timestampMs = baseMs,
+            activeTimeSeconds = 3600,
+            powerTss = 19.99 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
+        )
+        val belowPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = listOf(belowSample),
+            nowMs = baseMs
+        )
+        assertEquals(19.99, belowPmc.currentChronicLoad28d, 1e-4)
+        assertEquals(belowPmc.currentAtl / belowPmc.currentChronicLoad28d, belowPmc.dailyPoints.last().rawAcwr!!, 1e-4)
+        assertNull("currentAcwr must be null at C28=19.99", belowPmc.currentAcwr)
+        assertNull("currentAcwrZone must be null at C28=19.99", belowPmc.currentAcwrZone)
+        assertNull("daily acwr must be null at C28=19.99", belowPmc.dailyPoints.last().acwr)
+
+        // 4. Exact threshold boundary: C28 = 20.0 (>= 20.0) -> acwr == atl / chronicLoad28d and zone classified
+        val atThresholdSample = WorkoutTrainingLoadSample(
+            timestampMs = baseMs,
+            activeTimeSeconds = 3600,
+            powerTss = 20.0 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
+        )
+        val atThresholdPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = listOf(atThresholdSample),
+            nowMs = baseMs
+        )
+        assertEquals(20.0, atThresholdPmc.currentChronicLoad28d, 1e-4)
+        assertEquals(
+            atThresholdPmc.currentAtl / atThresholdPmc.currentChronicLoad28d,
+            atThresholdPmc.currentAcwr!!,
+            1e-4
+        )
+        assertEquals(atThresholdPmc.currentAcwr, atThresholdPmc.dailyPoints.last().rawAcwr!!, 1e-6)
+        assertEquals(AcwrZone.DANGER_ZONE, atThresholdPmc.currentAcwrZone)
     }
 
     @Test
@@ -448,7 +613,7 @@ class PowerPhysiologyCalculatorTest {
     }
 
     /**
-     * TST-MAP-055.4: Verifies that calculateNormalizedPower dynamically adapts its rolling window size
+     * TST-MAP-070.4: Verifies that calculateNormalizedPower dynamically adapts its rolling window size
      * based on sampleIntervalSec, while preserving bit-parity for the default 1.0s interval.
      */
     @Test
@@ -482,6 +647,328 @@ class PowerPhysiologyCalculatorTest {
         // Work kJ = (sum of watts * 2.0s) / 1000.0
         val expectedKj = baseStream.sum() * 2.0 / 1000.0
         assertEquals(expectedKj, metrics.workKj!!, 1e-4)
+    }
+
+    @Test
+    fun computeWPrimeBalanceSeries_leadingNullsAndMidGapRecharge_exactNumericParity_TST_PRO_137_3() {
+        val cp = 250.0
+        val wPrimeKj = 20.0
+        val samples = listOf(null, Double.NaN, 350.0, 350.0, null, -5.0, 200.0)
+        val result = PowerPhysiologyCalculator.computeWPrimeBalanceSeries(samples, cp, wPrimeKj, 1.0)
+
+        assertNull(result.seriesKj[0])
+        assertNull(result.seriesKj[1])
+        // Step 2: 20000 - (350 - 250)*1 = 19900 J = 19.9 kJ
+        assertEquals(19.9f, result.seriesKj[2]!!, 1e-5f)
+        // Step 3: 19900 - 100 = 19800 J = 19.8 kJ
+        assertEquals(19.8f, result.seriesKj[3]!!, 1e-5f)
+        // Step 4 & 5 (null / negative after start): recharge at 0 W
+        var expectedJ = 19800.0
+        expectedJ = PowerPhysiologyCalculator.stepWPrimeBalanceJoules(expectedJ, 0.0, cp, 20_000.0, 1.0)
+        assertEquals((expectedJ / 1000.0).toFloat(), result.seriesKj[4]!!, 1e-5f)
+        expectedJ = PowerPhysiologyCalculator.stepWPrimeBalanceJoules(expectedJ, 0.0, cp, 20_000.0, 1.0)
+        assertEquals((expectedJ / 1000.0).toFloat(), result.seriesKj[5]!!, 1e-5f)
+        expectedJ = PowerPhysiologyCalculator.stepWPrimeBalanceJoules(expectedJ, 200.0, cp, 20_000.0, 1.0)
+        assertEquals((expectedJ / 1000.0).toFloat(), result.seriesKj[6]!!, 1e-5f)
+        assertEquals(expectedJ / 1000.0, result.endWPrimeBalKj!!, 1e-9)
+    }
+
+    @Test
+    fun computeAerobicEfficiencyAndDecoupling_powerVsSpeedAsymmetricPredicatesAndAggregators_TST_PRO_137_3() {
+        val hr = listOf(140.0, 140.0, 150.0, 150.0)
+        // Power allows 0.0 samples in paired set while speed strictly requires s > 0.0
+        val powerWithZero = listOf(0.0, 200.0, 200.0, 200.0)
+        val powerRes = PowerPhysiologyCalculator.computeAerobicEfficiencyAndDecoupling(
+            powerSamplesWatts = powerWithZero,
+            speedSamplesMps = emptyList(),
+            hrSamplesBpm = hr,
+            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        assertTrue(powerRes.isPowerBased)
+        val expectedNp = PowerPhysiologyCalculator.calculateNormalizedPower(powerWithZero)!!
+        assertEquals(expectedNp / 145.0, powerRes.efficiencyFactor!!, 1e-9)
+
+        // Speed branch on RUN ignores 0.0 m/s samples and uses mean aggregator
+        val speedWithZero = listOf(0.0, 3.0, 3.0, 3.0, 3.0)
+        val hrRun = listOf(130.0, 140.0, 140.0, 150.0, 150.0)
+        val runRes = PowerPhysiologyCalculator.computeAerobicEfficiencyAndDecoupling(
+            powerSamplesWatts = listOf(null, null, null, null, null),
+            speedSamplesMps = speedWithZero,
+            hrSamplesBpm = hrRun,
+            bSportType = com.atrainingtracker.banalservice.BSportType.RUN
+        )
+        assertFalse(runRes.isPowerBased)
+        assertEquals((3.0 * 60.0) / 145.0, runRes.efficiencyFactor!!, 1e-9)
+        assertEquals((3.0 * 60.0) / 140.0, runRes.efFirstHalf!!, 1e-9)
+        assertEquals((3.0 * 60.0) / 150.0, runRes.efSecondHalf!!, 1e-9)
+    }
+
+    @Test
+    fun calculateHrTss_usesConfiguredSportLthrAndPreservesBitForBit85PctHrrFallback_TST_SET_135_3() {
+        // 1 hour at configured LTHR = 172 bpm (HRrest = 50, HRmax = 190) -> exact hrTSS = 100.0
+        val hrTssAtConfiguredLthr = PowerPhysiologyCalculator.calculateHrTss(
+            activeTimeSeconds = 3600.0,
+            avgHrBpm = 172.0,
+            hrRestBpm = 50.0,
+            hrMaxBpm = 190.0,
+            lthrBpm = 172.0
+        )
+        assertNotNull(hrTssAtConfiguredLthr)
+        assertEquals(100.0, hrTssAtConfiguredLthr!!, 1e-9)
+
+        // When LTHR is unset (null), result MUST match legacy 85% HRR bit-for-bit
+        val hrTssDefaultArg = PowerPhysiologyCalculator.calculateHrTss(3600.0, 158.0, 50.0, 190.0)!!
+        val hrTssNullLthr = PowerPhysiologyCalculator.calculateHrTss(3600.0, 158.0, 50.0, 190.0, lthrBpm = null)!!
+        val expectedLegacy = run {
+            val hrr = (158.0 - 50.0) / (190.0 - 50.0)
+            val num = 60.0 * hrr * kotlin.math.exp(1.92 * hrr)
+            val den = 60.0 * 0.85 * kotlin.math.exp(1.92 * 0.85)
+            100.0 * (num / den)
+        }
+        assertEquals(java.lang.Double.doubleToRawLongBits(expectedLegacy), java.lang.Double.doubleToRawLongBits(hrTssDefaultArg))
+        assertEquals(java.lang.Double.doubleToRawLongBits(expectedLegacy), java.lang.Double.doubleToRawLongBits(hrTssNullLthr))
+
+        // Historical sport-specific PMC resolution: 2026-10-15 run uses LTHR_RUN = 172 & HR_MAX_RUN = 190
+        val oct15Ms = java.time.LocalDate.of(2026, 10, 15)
+            .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val runSample = WorkoutTrainingLoadSample(
+            timestampMs = oct15Ms,
+            activeTimeSeconds = 3600,
+            avgHrBpm = 172.0,
+            bSportType = com.atrainingtracker.banalservice.BSportType.RUN
+        )
+        val pmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = listOf(runSample),
+            nowMs = oct15Ms,
+            zoneId = java.time.ZoneOffset.UTC,
+            thresholdResolver = { sport, _ ->
+                if (sport == com.atrainingtracker.banalservice.BSportType.RUN) {
+                    WorkoutThresholds(hrRestBpm = 50.0, hrMaxBpm = 190.0, lthrBpm = 172.0)
+                } else null
+            }
+        )
+        assertEquals(100.0, pmc.dailyPoints.last().dailyTss, 1e-6)
+    }
+
+    @Test
+    fun computeMmpPeakPowers_enforcesFullWindowCompletenessSpikeRejectionAndNoGapStitching_TST_DAT_052_1() {
+        // 1. Shorter than 5s -> empty
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(listOf(500.0, 500.0, 500.0, 500.0)).isEmpty())
+
+        // 2. All-zero coasting -> empty
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(List(1200) { 0.0 }).isEmpty())
+
+        // 3. 10-min (600s) ride starting with 1s 1000W sprint + 599s @ 250W -> 5s/1m/5m present, 20m omitted, early sprint never locks long windows
+        val ride10m = listOf(1000.0) + List(599) { 250.0 }
+        val peaks10m = PowerPhysiologyCalculator.computeMmpPeakPowers(ride10m)
+        assertEquals(3, peaks10m.size)
+        assertEquals(400.0, peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+        assertEquals((1000.0 + 59 * 250.0) / 60.0, peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M]!!, 1e-6)
+        assertEquals((1000.0 + 299 * 250.0) / 300.0, peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M]!!, 1e-6)
+        assertNull(peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_20M])
+
+        // 4. 25-min (1500s) ride with embedded 1m 400W effort + 5s 800W sprint -> all 4 monotonic
+        val ride25m = List(100) { 200.0 } + List(5) { 800.0 } + List(55) { 400.0 } + List(1340) { 250.0 }
+        val peaks25m = PowerPhysiologyCalculator.computeMmpPeakPowers(ride25m)
+        assertEquals(4, peaks25m.size)
+        val p5s = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!
+        val p1m = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M]!!
+        val p5m = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M]!!
+        val p20m = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_20M]!!
+        assertEquals(800.0, p5s, 1e-6)
+        assertTrue("Monotonic MMP ordering violated: $p5s >= $p1m >= $p5m >= $p20m", p5s >= p1m && p1m >= p5m && p5m >= p20m)
+
+        // 5. No gap-stitching across null / negative / NaN / >2500W glitches (slots preserved as 0W in-place)
+        val separatedSprints = listOf(800.0, 800.0, 800.0, null, 15126.0, -50.0, Double.NaN, 800.0, 800.0, 800.0)
+        val separatedPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(separatedSprints)
+        assertEquals(480.0, separatedPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+
+        // 6. Boundary: 2500.0 W accepted, 2500.1 W rejected
+        val atBound = PowerPhysiologyCalculator.computeMmpPeakPowers(List(5) { 2500.0 })
+        assertEquals(2500.0, atBound[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(List(5) { 2500.1 }).isEmpty())
+    }
+
+    @Test
+    fun computeMmpPeakPowers_handlesSmartRecordingAutoPauseAndCorruptTimestamps_TST_DAT_052_1() {
+        // 1. Variable-interval Garmin Smart Recording (alternating 3s and 7s steps over 1300s @ 300W -> all 4 benchmarks exact)
+        val smartTs = mutableListOf<Long?>()
+        val smartPwr = mutableListOf<Double?>()
+        var t = 1_700_000_000L
+        var stepIdx = 0
+        while (t <= 1_700_001_300L) {
+            smartTs.add(t)
+            smartPwr.add(300.0)
+            t += if (stepIdx % 2 == 0) 3L else 7L
+            stepIdx++
+        }
+        val smartPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(smartPwr, timestampsSec = smartTs)
+        assertEquals(4, smartPeaks.size)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M]!!, 1e-6)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M]!!, 1e-6)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_20M]!!, 1e-6)
+
+        // 2. Auto-pause gap (dt > 15s) splits segments: two 3s 900W sprints 10 min apart MUST NOT stitch into a 5s PR
+        val pausedTs = listOf<Long?>(100L, 101L, 102L, 700L, 701L, 702L)
+        val pausedPwr = listOf<Double?>(900.0, 900.0, 900.0, 900.0, 900.0, 900.0)
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(pausedPwr, timestampsSec = pausedTs).isEmpty())
+
+        // 3. Corrupt backward + 20-year timestamp jump runs in O(N) without OOM and preserves valid 5s segment
+        val corruptTs = listOf<Long?>(1000L, 1001L, 500L, 700_000_000L, 700_000_001L, 700_000_002L, 700_000_003L, 700_000_004L)
+        val corruptPwr = listOf<Double?>(200.0, 200.0, 200.0, 400.0, 400.0, 400.0, 400.0, 400.0)
+        val corruptPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(corruptPwr, timestampsSec = corruptTs)
+        assertEquals(1, corruptPeaks.size)
+        assertEquals(400.0, corruptPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+    }
+
+    @Test
+    fun durationDependentPrCeilings_enforceExactPhysiologicalBounds_TST_DAT_053_1() {
+        assertEquals(2500.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(5), 1e-6)
+        assertEquals(1200.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(60), 1e-6)
+        assertEquals(700.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(300), 1e-6)
+        assertEquals(600.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(1200), 1e-6)
+
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(5, 2500.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(5, 2500.1))
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(60, 1200.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, 1200.1))
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(300, 700.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(300, 700.1))
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(1200, 600.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(1200, 600.1))
+
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, 0.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, -25.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, Double.NaN))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, Double.POSITIVE_INFINITY))
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-WKO-047.1")
+    fun resolveWorkoutTrainingLoadDetails_coversAll4TiersSecondaryHrAndExactPmcParity_TST_WKO_047_1() {
+        // Tier 1: Stored Power TSS + valid HR telemetry -> POWER primary + positive secondaryHrLoad
+        val tier1WithHr = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 7080,
+            powerTss = 112.4,
+            normalizedPowerWatts = 220.0,
+            avgHrBpm = 142.2,
+            rpe = 7,
+            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        val res1 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = tier1WithHr,
+            ftpWatts = 260.0,
+            hrRestBpm = 52.0,
+            hrMaxBpm = 186.0,
+            lthrBpm = 166.0
+        )
+        assertNotNull(res1)
+        assertEquals(TrainingLoadSource.POWER, res1!!.primarySource)
+        assertEquals(112.4, res1.primaryLoad, 1e-6)
+        val expectedHrTss = PowerPhysiologyCalculator.calculateHrTss(7080.0, 142.2, 52.0, 186.0, 166.0)!!
+        assertNotNull(res1.secondaryHrLoad)
+        assertEquals(expectedHrTss, res1.secondaryHrLoad!!, 1e-6)
+        assertEquals(
+            res1.primaryLoad,
+            PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier1WithHr, 260.0, 52.0, 186.0, 166.0),
+            1e-9
+        )
+
+        // Tier 1 without HR -> POWER primary, secondaryHrLoad == null
+        val tier1NoHr = tier1WithHr.copy(avgHrBpm = null)
+        val res1NoHr = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(tier1NoHr, ftpWatts = 260.0)
+        assertNotNull(res1NoHr)
+        assertEquals(TrainingLoadSource.POWER, res1NoHr!!.primarySource)
+        assertNull(res1NoHr.secondaryHrLoad)
+
+        // Tier 2: Derived Power TSS from NP + FTP + valid HR -> POWER primary + secondaryHrLoad
+        val tier2 = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 3600,
+            powerTss = null,
+            normalizedPowerWatts = 250.0,
+            avgHrBpm = 155.0,
+            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        val res2 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = tier2,
+            ftpWatts = 250.0,
+            hrRestBpm = 55.0,
+            hrMaxBpm = 185.0
+        )
+        assertNotNull(res2)
+        assertEquals(TrainingLoadSource.POWER, res2!!.primarySource)
+        assertEquals(100.0, res2.primaryLoad, 1e-4)
+        assertNotNull(res2.secondaryHrLoad)
+        assertTrue(res2.secondaryHrLoad!! > 0.0)
+        assertEquals(
+            res2.primaryLoad,
+            PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier2, 250.0, 55.0, 185.0),
+            1e-9
+        )
+
+        // Tier 3 (AC1): Non-power bike ride (1h 58m = 7080s, avg HR 142.2 bpm) -> HR primary, secondaryHrLoad == null
+        val tier3NonPowerBike = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 7080,
+            powerTss = null,
+            normalizedPowerWatts = null,
+            avgPowerWatts = null,
+            avgHrBpm = 142.2,
+            rpe = 6,
+            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        val res3 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = tier3NonPowerBike,
+            ftpWatts = 260.0,
+            hrRestBpm = 52.0,
+            hrMaxBpm = 186.0,
+            lthrBpm = 166.0
+        )
+        assertNotNull(res3)
+        assertEquals(TrainingLoadSource.HR, res3!!.primarySource)
+        assertEquals(expectedHrTss, res3.primaryLoad, 1e-6)
+        assertNull(res3.secondaryHrLoad)
+        assertEquals(
+            res3.primaryLoad,
+            PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier3NonPowerBike, 260.0, 52.0, 186.0, 166.0),
+            1e-9
+        )
+
+        // Tier 4 (AC3): RPE-only fallback (no Power, no HR, RPE=5, 1h -> 60.0)
+        val tier4Rpe = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 3600,
+            rpe = 5,
+            bSportType = com.atrainingtracker.banalservice.BSportType.UNKNOWN
+        )
+        val res4 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(tier4Rpe)
+        assertNotNull(res4)
+        assertEquals(TrainingLoadSource.RPE, res4!!.primarySource)
+        assertEquals(60.0, res4.primaryLoad, 1e-6)
+        assertNull(res4.secondaryHrLoad)
+        assertEquals(60.0, PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier4Rpe), 1e-9)
+
+        // Zero-load omission (AC4): no Power, no HR, no RPE -> null (scalar 0.0)
+        val emptySample = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 3600
+        )
+        assertNull(PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(emptySample))
+        assertEquals(0.0, PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(emptySample), 1e-9)
+
+        // Edge: Power present, HR <= HRrest (yields 0.0 hrTSS) -> secondaryHrLoad omitted (null)
+        val hrAtRest = tier1WithHr.copy(avgHrBpm = 50.0)
+        val resHrAtRest = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = hrAtRest,
+            hrRestBpm = 52.0,
+            hrMaxBpm = 186.0
+        )
+        assertNotNull(resHrAtRest)
+        assertEquals(TrainingLoadSource.POWER, resHrAtRest!!.primarySource)
+        assertNull("Non-positive hrTSS must not populate secondaryHrLoad", resHrAtRest.secondaryHrLoad)
     }
 }
 

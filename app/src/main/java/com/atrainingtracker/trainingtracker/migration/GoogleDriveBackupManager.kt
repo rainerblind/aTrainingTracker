@@ -23,6 +23,7 @@ import android.util.Log
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -118,6 +119,8 @@ object GoogleDriveBackupManager {
                 Log.e(TAG, "Failed to upload backup to Google Drive")
                 false
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             TrainingApplication.setGoogleDriveLastSyncStatus("FAILED")
             Log.e(TAG, "Error uploading backup to Google Drive", e)
@@ -141,9 +144,9 @@ object GoogleDriveBackupManager {
 
         try {
             val client = clientProvider(context)
-            val folderId = client.ensureFolderHierarchy(BACKUP_FOLDER_HIERARCHY)
+            val folderId = client.resolveFolderHierarchy(BACKUP_FOLDER_HIERARCHY)
             if (folderId == null) {
-                Log.e(TAG, "Failed to resolve Google Drive folder hierarchy for backups")
+                Log.e(TAG, "Google Drive backup folder hierarchy not found")
                 return@withContext false
             }
 
@@ -155,6 +158,8 @@ object GoogleDriveBackupManager {
                 Log.e(TAG, "Failed to download backup from Google Drive")
                 false
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error downloading backup from Google Drive", e)
             false

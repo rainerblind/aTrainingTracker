@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="footpod_auto_calibrate_title">Auto-Kalibrierung</string>
+    <string name="footpod_auto_calibrate_summary">Kalibrierungsfaktor automatisch per Outdoor-GNSS und Nachbearbeitung verfeinern.</string>
+    <string name="footpod_reset_factor_action">Reset 1,000</string>
+    <string name="footpod_scope_shoe_format">Aktiver Schuh-Faktor: %1$s</string>
+    <string name="footpod_scope_sensor_fallback">Sensor-Standardfaktor (kein Laufschuh verknüpft)</string>
+    <string name="footpod_scope_multi_shoe_fallback">Sensor-Standardfaktor (mehrere Laufschuhe verknüpft)</string>
+    <string name="footpod_history_title">Foot-Pod-Kalibrierungsverlauf</string>
+    <string name="footpod_history_empty">Noch kein Kalibrierungsverlauf vorhanden. Absolviere einen Outdoor-Lauf mit GNSS zur automatischen Kalibrierung.</string>
+    <string name="footpod_current_factor_format">Aktuell: %1$s (%2$s)</string>
+    <string name="footpod_baseline_reference_label">Referenz 1,000</string>
+    <string name="footpod_source_online_gnss">Online-GNSS</string>
+    <string name="footpod_source_post_workout_erts">Nachbearbeitung</string>
+    <string name="footpod_source_manual_override">Manuell</string>
+    <string name="footpod_source_manual_reset">Zurückgesetzt</string>
+</resources>

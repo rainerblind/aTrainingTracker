@@ -52,15 +52,15 @@ class StravaUploaderRaceWorkoutTypeTest {
         private val onRequestCaptured: (Map<String, String>) -> Unit
     ) : StravaUploader(context) {
 
-        override fun getStravaActivity(stravaActivityId: String): JSONObject? {
-            return JSONObject().apply {
+        override fun getStravaActivityResult(stravaActivityId: String): StravaApiResult<JSONObject> {
+            return StravaApiResult.Success(JSONObject().apply {
                 put("id", stravaActivityId)
                 put("type", "Ride")
                 put("sport_type", "Ride")
-            }
+            })
         }
 
-        override fun updateStravaActivity(stravaActivityId: String, requestBody: RequestBody): JSONObject? {
+        override fun updateStravaActivityResult(stravaActivityId: String, requestBody: RequestBody): StravaApiResult<JSONObject> {
             if (requestBody is FormBody) {
                 val map = mutableMapOf<String, String>()
                 for (i in 0 until requestBody.size) {
@@ -68,11 +68,11 @@ class StravaUploaderRaceWorkoutTypeTest {
                 }
                 onRequestCaptured(map)
             }
-            return JSONObject().apply {
+            return StravaApiResult.Success(JSONObject().apply {
                 put("id", stravaActivityId)
                 put("type", "Ride")
                 put("sport_type", "Ride")
-            }
+            })
         }
     }
 

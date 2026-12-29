@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "54d889ede9857f0695f2724072c1ab59c13cf2cf",
+  "files": {
+    "evidence_summary.json": "bc9c44b7d2acc811e1fbd445df686c8ccd6bf4dfb990452bf6df8c8809599804",
+    "junit_summary.json": "ea4d58b6116ce5e7278d968bccaa0259c6f9e12caae2979985d0e65fd1ed83d1",
+    "screenshots/ATT-10681_cockpit_light_en.png": "7a76bcd53609c07b26cda6268cc58e7a9bbd5cf5685b3e27d41a385b0f749e5e"
+  },
+  "generated_by": {
+    "script_sha256": "c43e798f97110b74d13c17620bd35a20e348328aa08da3328963d4dc58d7134c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "67dd172d727933f4277c5b92970898a6eacfb1d4",
+  "integrated_source_tree_sha": "27b0fe79c5ff1381155a78899e218341032142ca920bff95aac83be6e8fae0ef",
+  "integrated_sprint": "sprint/2026-12-19_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "54d889ede9857f0695f2724072c1ab59c13cf2cf",
+  "run_started_utc": "2026-12-19T13:23:57.937314+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10740"
+}

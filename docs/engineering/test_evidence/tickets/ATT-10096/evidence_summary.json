@@ -1,0 +1,110 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "details": "875 Android unit tests passed (130 JUnit XML, 2 batch(es), 44 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 875,
+    "reused_xml_count": 44
+  },
+  "checks": [
+    {
+      "details": "Android: 875 Android unit tests passed (130 JUnit XML, 2 batch(es), 44 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 15 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (8 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19485 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "ae80108c8a4ece3891e025d0f18fabc121955534",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 15 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckPreviews.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvExtensionCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvHeaderComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvProgressBar.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvUiState.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/Color.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAdaptiveExtensionUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAdaptiveExtensionViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAutoSaveAndWellnessDecouplingTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAutoStartAndProgressTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAutoStartAndProgressUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModelHelpers.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModelTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 130,
+    "suites": 130,
+    "tests": 875,
+    "time_seconds": 405.549
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-05T17:49:11.183723+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_robolectric_stabilizing_pinned_de.png",
+    "screenshots/02_robolectric_measuring_and_extending_de.png",
+    "screenshots/03_emulator_en_top.png",
+    "screenshots/05_emulator_de_top.png"
+  ],
+  "ticket_key": "ATT-10096",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

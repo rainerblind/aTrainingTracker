@@ -21,11 +21,14 @@ package com.atrainingtracker.banalservice.ui.devices.devicelist
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator
 import com.atrainingtracker.util.safeEnumValueOf
 import com.atrainingtracker.util.safeEnumValueOfOrNull
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import org.json.JSONArray
 import org.json.JSONObject
+
+private const val NORMAL_BATTERY_MIN_PERCENTAGE = 21
 
 /**
  * Filter mode for peripheral and smartphone sensor battery levels.
@@ -94,8 +97,9 @@ data class DeviceFilterCriteria(
                 if (device.batteryPercentage !in 0..20) return false
             }
             BatteryFilter.NORMAL -> {
-                // Normal requires battery > 20
-                if (device.batteryPercentage <= 20) return false
+                // Normal requires valid battery in 21..100 (rejects unknown < 0 and invalid > 100)
+                val maxPct = BleBatteryLevelValidator.MAX_BATTERY_PERCENTAGE
+                if (device.batteryPercentage !in NORMAL_BATTERY_MIN_PERCENTAGE..maxPct) return false
             }
         }
 
@@ -135,7 +139,7 @@ data class DeviceFilterCriteria(
                 if (json.has("deviceTypes")) {
                     val array = json.getJSONArray("deviceTypes")
                     for (i in 0 until array.length()) {
-                        safeEnumValueOfOrNull<DeviceType>(array.getString(i))?.let {
+                        DeviceType.fromPersistedNameOrNull(array.getString(i))?.let {
                             types.add(it)
                         }
                     }

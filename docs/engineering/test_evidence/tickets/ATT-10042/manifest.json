@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "0ef4a76709034d95b16f0af87dc117110c742e65",
+  "files": {
+    "evidence_summary.json": "2359dd9dfb8ff7ec7a6bf7609a494a3b574ab17b87fc55517b6c5785525fcbdb",
+    "junit_summary.json": "11285377f947608721a26515769dfba0c6784f109d4fbaa3ed6c1e02003da0fb",
+    "screenshots/ATT-10042_de_amoled_360dp_1_3x_rhr_active.png": "d95779b3c3878cf732ffdd048ab8d5368fa977701e62397af48711bc2012184d",
+    "screenshots/ATT-10042_de_dark_360dp_1_3x_rhr_active.png": "5e8a4b97d202e66e996ba64effb7402ac7383f311f8dd1fa3a05cdc33829845f",
+    "screenshots/ATT-10042_de_light_360dp_1_3x_rhr_active.png": "994e0c4b59be258fc663ba127c58fc7e38d8aa5cffb30a4ee0ccf02238895f3a",
+    "screenshots/ATT-10042_de_light_360dp_1_3x_rhr_off.png": "ec4506caf68df2f07bceba32b17d410ce9edc4a0710489e49bb1182c1922751f",
+    "screenshots/ATT-10042_emu_live_rhr_off.png": "26c4013769d3c05e4e0db61d92685ee2a6e0d30b4f9ed998eca4753fc94dedb1",
+    "screenshots/ATT-10042_emu_live_rhr_on.png": "f25a34cbe2af5aaec45d04124128678f5978ef7b5e4ca79d233fa0310bd31e57",
+    "screenshots/ATT-10042_emu_live_rhr_persisted.png": "d97d38282efcc9ce78cea53900b134eb922aeddf763d257e256b9059c0e14573",
+    "screenshots/ATT-10042_en_light_360dp_1_3x_rhr_active.png": "8c7aefe791b4ca7b81793518a7f18a8cb44e6c067b20a2fac7506466bf2feead",
+    "screenshots/ATT-10042_pl_light_360dp_1_3x_rhr_active.png": "bf833e0fd7ce817c6e3459b78b62e0f3fdf6ca052ff60bcefdf0a9c8ef2cf707"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T06:11:49.521912+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10042"
+}

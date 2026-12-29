@@ -1,0 +1,16 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "42e08bcdf0df5f20204bbde46eac96e764196140",
+  "files": {
+    "evidence_summary.json": "87c7308e3b79b4a0b358a5643d652fa88c9e69d3e457cea5b967df18102d93b5",
+    "legacy_junit_summary.json": "b7890ea729d0d148b7ab83d8076ddbbf84e37584d786de7261cc931833cba0be",
+    "screenshots/att9771_offline_maps_catalog_de_dark.png": "64c98fef83b047a1ced54d78fa29ebe6d9bc03d75ecee1bc82451793f2d04d0f",
+    "screenshots/att9771_offline_maps_catalog_en_light.png": "3626e871d380aa7bacbfd9fd07995f95a4534514a9f7210a70de7d98f2883461",
+    "screenshots/att9771_offline_maps_country_expanded_de_dark.png": "d440827f8f5c2e02f2ddefd7b8ae1bec7233806d4ef40d03ffe2769bc8f2048b",
+    "screenshots/att9771_offline_maps_country_expanded_en_light.png": "86d458e28e5bc3a2740877196d48b686b88d4fcb3469279465810b49d5432905",
+    "screenshots/att9771_offline_maps_header_and_user_region_en_light.png": "7f59953cbcfae93ba1f2ce8b87cfe925510bbdf07cf49e362ea050a9cef89fa1"
+  },
+  "run_started_utc": "2026-11-27T06:37:03.723536+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9771"
+}

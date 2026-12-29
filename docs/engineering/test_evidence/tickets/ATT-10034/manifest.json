@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e2b1f4b0c787a96447fd35cc8d2ca01ab35daf7e",
+  "files": {
+    "evidence_summary.json": "1cd4480563df087ac07e5e04b175198e01c9eb13efd7ba58c788231fb6b49763",
+    "junit_summary.json": "2eef3755e3a82a11908ded7959e143c632e00d72bd63ed0b24458a1d6f4dd658",
+    "screenshots/edit_equipment_strava_frame0_bike_chart.png": "dbd3941b2008d753db9b01a5bdd5be0af7dc008bf0132ef99a22bd634eaa6d69"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T01:35:24.567812+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10034"
+}

@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "8e9049449b804fef317b7ea17a63e11dda694fe3",
+  "files": {
+    "evidence_summary.json": "c5aaaac89dfb1cd5d10c3f3133106becfaa721f489f2c476fbe3274e3a17c3a7",
+    "junit_summary.json": "d3ca462adb920487c6e80fcb6176b66f17393729012691c4d7a9d1c111811d44",
+    "screenshots/ATT-10431_fitness_hub_de_dark.png": "78eefd7e02b52d486ba65c7b088d3f1f0619f42558d19f9059d90f3bacc22b0f",
+    "screenshots/ATT-10431_fitness_hub_de_light.png": "290ac00e82e7a0cc861f6193cd298a6c84dadb8261648763e6ac2b76cc5764c5",
+    "screenshots/ATT-10431_fitness_hub_pmc_de_dark.png": "9e3ac5bb404a4fd199b26f586f7a1ed08a5641c23a22d22b3b429532a0286c2e",
+    "screenshots/ATT-10431_fitness_hub_pmc_de_light.png": "a5b73aaa4371bd0538dbde0e7d2aa6c68de65b31607e1cc3c7ddefbbee233ffe"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-11T01:45:32.809476+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10431"
+}

@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "209b37f17226bca0019a711b00a59e7136c4a10f",
+  "files": {
+    "evidence_summary.json": "0a2066cd10140026c57c89bff7562c9f05e47e0bc53d4a6b0a6f2f0cd27d2a67",
+    "legacy_junit_summary.json": "565be324afeef7e78579f7634526d14e816e99909c26bb1d62d2ea951e4fefd4",
+    "screenshots/ATT-9718_emulator_smoke.png": "38f8c1fa82d54c95eb276ff8b3a417fd765d774d16cffb9916fe7a70fef61169",
+    "screenshots/ATT-9718_radar_status_badge_preview.png": "0e24ee657867dfa37c282932576cdc67d61f7f66d97f5a1caf4f1d2b5f124e2f"
+  },
+  "run_started_utc": "2026-11-25T22:44:06.357557+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9718"
+}

@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "96f69c04d2d8e5839471b0aca5ed93aad49de5f2",
+  "files": {
+    "evidence_summary.json": "dedd6b5186ca258ba81b413a7c7a146c9e850d1ef6144d81e844652f62daa023",
+    "legacy_junit_summary.json": "cc33ba9cef97bc6a9ca7798cdb45f2e0d07f10df9b16635097475772c85a8673",
+    "screenshots/att8442_after_ant_polar_h10_de.png": "e299a56bd422855d5ce6756a3f58de57b27440dcaaad98715cf315f37bf72c5e",
+    "screenshots/att8442_after_ble_polar_h10_de.png": "901595ae34c6769e0b1816724d2400f7d226323606fc7722f9eb2692ada14a6f",
+    "screenshots/att8442_before_polar_h10_overlap.png": "90b7b23f862c03fbff1c0d93ae437ade1d391aba4bf6ff7fb54048ebc8a56d9a"
+  },
+  "run_started_utc": "2026-11-25T03:51:32.958782+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8442"
+}

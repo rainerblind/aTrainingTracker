@@ -23,6 +23,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
+import com.atrainingtracker.database.BaseDatabaseManager;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.location.Location;
 import android.provider.BaseColumns;
@@ -53,7 +54,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Architectural Role: Spatial knowledge base for sensor calibration.
  * Threading: Methods should generally be called from background contexts to avoid UI block.
  */
-public class KnownLocationsDatabaseManager {
+public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLocationsDatabaseManager.KnownLocationsDbHelper> {
     public static final int DEFAULT_RADIUS = 200;
     private static final String TAG = KnownLocationsDatabaseManager.class.getName();
     private static final boolean DEBUG = BANALService.getDebug(false);
@@ -67,13 +68,11 @@ public class KnownLocationsDatabaseManager {
     }
 
     private final Context mContext;
-    private final KnownLocationsDbHelper cDbHelper;
-    private SQLiteDatabase mDatabase = null;
 
     // Private constructor
     private KnownLocationsDatabaseManager(@NonNull Context context) {
+        super(new KnownLocationsDbHelper(context.getApplicationContext()));
         mContext = context.getApplicationContext();
-        cDbHelper = new KnownLocationsDbHelper(mContext);
     }
 
     @NonNull
@@ -86,27 +85,6 @@ public class KnownLocationsDatabaseManager {
             }
         }
         return cInstance;
-    }
-
-    /**
-     * Returns a writable database instance and ensures it remains open.
-     * Re-opens if closed (e.g., by a backup process) to prevent IllegalStateException (ATT-289).
-     */
-    public SQLiteDatabase getDatabase() {
-        if (mDatabase != null && mDatabase.isOpen()) {
-            return mDatabase;
-        }
-        synchronized (this) {
-            if (mDatabase != null && mDatabase.isOpen()) {
-                return mDatabase;
-            }
-            // If the database was closed, ensure the helper clears its reference
-            if (mDatabase != null) {
-                cDbHelper.close();
-            }
-            mDatabase = cDbHelper.getWritableDatabase();
-            return mDatabase;
-        }
     }
     // --- End of Singleton Pattern ---
 
@@ -136,8 +114,21 @@ public class KnownLocationsDatabaseManager {
 
     @Nullable
     public MyLocation addNewLocation(String name, double altitude, int radius, double latitude, double longitude, @NonNull ExtremaType type, boolean isLocked, @NonNull ElevationSource source) {
+        int initialHitCount = (source == ElevationSource.MANUAL_USER) ? 0 : 1;
+        return addNewLocation(name, altitude, radius, latitude, longitude, type, isLocked, source, initialHitCount);
+    }
+
+    /**
+     * Inserts a new known location row with an explicit initial [HIT_COUNT] (`REQ-DAT-016.6`, `ATT-10487`).
+     */
+    @Nullable
+    public MyLocation addNewLocation(String name, double altitude, int radius, double latitude, double longitude,
+                                     @NonNull ExtremaType type, boolean isLocked, @NonNull ElevationSource source,
+                                     int initialHitCount) {
+        int sanitizedHitCount = Math.max(0, initialHitCount);
         if (DEBUG)
-            Log.d(TAG, "addNewLocation: " + name + " " + altitude + " m" + ", radius=" + radius + ", type=" + type + ", locked=" + isLocked + ", source=" + source);
+            Log.d(TAG, "addNewLocation: " + name + " " + altitude + " m" + ", radius=" + radius + ", type=" + type
+                    + ", locked=" + isLocked + ", source=" + source + ", hitCount=" + sanitizedHitCount);
 
         MyLocation myLocation = null;
 
@@ -149,13 +140,13 @@ public class KnownLocationsDatabaseManager {
         values.put(KnownLocationsDbHelper.LONGITUDE, longitude);
         values.put(KnownLocationsDbHelper.LATITUDE, latitude);
         values.put(KnownLocationsDbHelper.EXTREMA_TYPE, type.name());
-        values.put(KnownLocationsDbHelper.HIT_COUNT, 1);
+        values.put(KnownLocationsDbHelper.HIT_COUNT, sanitizedHitCount);
         values.put(KnownLocationsDbHelper.IS_LOCKED, isLocked ? 1 : 0);
         values.put(KnownLocationsDbHelper.SOURCE, source.name());
 
         try {
             long id = getDatabase().insert(KnownLocationsDbHelper.TABLE, null, values);
-            myLocation = new MyLocation(id, latitude, longitude, name, altitude, radius, 1, isLocked, source);
+            myLocation = new MyLocation(id, latitude, longitude, name, altitude, radius, sanitizedHitCount, isLocked, source);
         } catch (SQLException e) {
             Log.e(TAG, "Error while writing" + e);
         }
@@ -246,6 +237,48 @@ public class KnownLocationsDatabaseManager {
         getDatabase().delete(KnownLocationsDbHelper.TABLE,
                 KnownLocationsDbHelper.C_ID + "=?",
                 new String[]{id + ""});
+    }
+
+    /**
+     * ATT-5889 / REQ-SET-095.5: Atomically merges source location into target location.
+     * Updates target's coordinates, radius, altitude, lock status, and home base status,
+     * and deletes the source location within a single SQLite transaction.
+     *
+     * @param targetId Primary key of target location.
+     * @param sourceId Primary key of source location to be deleted.
+     * @param newLat Updated latitude for target.
+     * @param newLng Updated longitude for target.
+     * @param newRadius Updated radius for target.
+     * @param newAltitude Consolidated reference altitude.
+     * @param newIsLocked Consolidated altitude lock flag.
+     * @param newSource Consolidated elevation provenance.
+     * @param newIsHome Consolidated home base status.
+     */
+    public void mergeLocations(long targetId, long sourceId, double newLat, double newLng,
+                               int newRadius, double newAltitude, boolean newIsLocked,
+                               @NonNull ElevationSource newSource, boolean newIsHome) {
+        if (targetId == sourceId || targetId <= 0 || sourceId <= 0) {
+            return;
+        }
+        SQLiteDatabase db = getDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues values = new ContentValues();
+            values.put(KnownLocationsDbHelper.LATITUDE, newLat);
+            values.put(KnownLocationsDbHelper.LONGITUDE, newLng);
+            values.put(KnownLocationsDbHelper.RADIUS, newRadius);
+            values.put(KnownLocationsDbHelper.ALTITUDE, newAltitude);
+            values.put(KnownLocationsDbHelper.IS_LOCKED, newIsLocked ? 1 : 0);
+            values.put(KnownLocationsDbHelper.SOURCE, newSource.name());
+            values.put(KnownLocationsDbHelper.IS_HOME, newIsHome ? 1 : 0);
+
+            updateId(targetId, values);
+            deleteId(sourceId);
+
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public void updateLocation(long id, @NonNull LatLng latLng) {
@@ -364,9 +397,38 @@ public class KnownLocationsDatabaseManager {
      * Increments the hit count without altering the reference altitude, preserving
      * authoritative DEM elevations, user-locked values, and established baselines.
      */
-    public void learnLocation(@Nullable LatLng pos, @Nullable Double altitude, @NonNull ExtremaType type) {
-        if (pos == null || altitude == null || altitude.isNaN()) return;
+    private boolean tryIncrementExistingNamedLocation(@NonNull LatLng pos) {
+        synchronized (this) {
+            MyLocation existing = getMyLocation(pos);
+            if (existing == null || com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)) {
+                return false;
+            }
+            SQLiteDatabase db = getDatabase();
+            db.beginTransaction();
+            try {
+                ContentValues values = new ContentValues();
+                values.put(KnownLocationsDbHelper.HIT_COUNT, existing.hitCount + 1);
+                updateId(existing.id, values);
+                if (DEBUG) Log.d(TAG, "Incremented hitCount for '" + existing.name + "' to " + (existing.hitCount + 1));
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+            return true;
+        }
+    }
 
+    public void learnLocation(@Nullable LatLng pos, @Nullable Double altitude, @NonNull ExtremaType type) {
+        if (pos == null || altitude == null || !Double.isFinite(altitude)
+                || !Double.isFinite(pos.latitude) || !Double.isFinite(pos.longitude)) return;
+
+        // Phase 1: Single-read fast path under monitor for existing named locations (REQ-STB-048.2).
+        if (tryIncrementExistingNamedLocation(pos)) return;
+
+        // Phase 2: Resolve human-readable name strictly outside synchronized(this) and outside SQLite transactions.
+        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
+
+        // Phase 3: Re-check under monitor + fast write transaction to defeat TOCTOU without blocking I/O.
         synchronized (this) {
             SQLiteDatabase db = getDatabase();
             db.beginTransaction();
@@ -375,18 +437,14 @@ public class KnownLocationsDatabaseManager {
                 if (existing != null) {
                     ContentValues values = new ContentValues();
                     values.put(KnownLocationsDbHelper.HIT_COUNT, existing.hitCount + 1);
-                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)) {
-                        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                        if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
-                            values.put(KnownLocationsDbHelper.NAME, resolvedName);
-                        }
+                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)
+                            && !com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
+                        values.put(KnownLocationsDbHelper.NAME, resolvedName);
                     }
                     updateId(existing.id, values);
                     if (DEBUG) Log.d(TAG, "Incremented hitCount for '" + existing.name + "' to " + (existing.hitCount + 1) + " (isLocked=" + existing.isLocked + ")");
                 } else {
-                    // New discovery: resolve human-readable location name
-                    String name = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                    addNewLocation(name, (double) Math.round(altitude), DEFAULT_RADIUS, pos.latitude, pos.longitude, type, false, ElevationSource.AUTO_LEARNED);
+                    addNewLocation(resolvedName, (double) Math.round(altitude), DEFAULT_RADIUS, pos.latitude, pos.longitude, type, false, ElevationSource.AUTO_LEARNED);
                     if (DEBUG) Log.d(TAG, "Discovered new location at " + pos + " with altitude " + altitude + "m");
                 }
                 db.setTransactionSuccessful();
@@ -406,8 +464,16 @@ public class KnownLocationsDatabaseManager {
     }
 
     public void recordWorkoutStart(@Nullable LatLng pos, @Nullable Double altitude) {
-        if (pos == null) return;
+        if (pos == null || !Double.isFinite(pos.latitude) || !Double.isFinite(pos.longitude)) return;
 
+        // Phase 1: Single-read fast path under monitor for existing named locations (REQ-STB-048.2).
+        if (tryIncrementExistingNamedLocation(pos)) return;
+
+        // Phase 2: Resolve human-readable name strictly outside synchronized(this) and outside SQLite transactions.
+        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
+
+        // Phase 3: Re-check under monitor + fast write transaction; dispatch async healing strictly outside lock/tx.
+        boolean shouldHealAsync = false;
         synchronized (this) {
             SQLiteDatabase db = getDatabase();
             db.beginTransaction();
@@ -416,41 +482,59 @@ public class KnownLocationsDatabaseManager {
                 if (existing != null) {
                     ContentValues values = new ContentValues();
                     values.put(KnownLocationsDbHelper.HIT_COUNT, existing.hitCount + 1);
-                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)) {
-                        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                        if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
-                            values.put(KnownLocationsDbHelper.NAME, resolvedName);
-                        }
+                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)
+                            && !com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
+                        values.put(KnownLocationsDbHelper.NAME, resolvedName);
                     }
                     updateId(existing.id, values);
                     if (DEBUG) Log.d(TAG, "Recorded workout start for '" + existing.name + "': hitCount incremented to " + (existing.hitCount + 1));
                 } else {
-                    String name = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                    double altToStore = (altitude != null && !altitude.isNaN()) ? Math.round(altitude) : 0.0;
-                    ElevationSource source = (altitude != null && !altitude.isNaN()) ? ElevationSource.AUTO_LEARNED : ElevationSource.LEGACY_RAW;
-                    MyLocation created = addNewLocation(name, altToStore, DEFAULT_RADIUS, pos.latitude, pos.longitude, ExtremaType.START, false, source);
+                    boolean hasValidAlt = altitude != null && Double.isFinite(altitude);
+                    double altToStore = hasValidAlt ? Math.round(altitude) : 0.0;
+                    ElevationSource source = hasValidAlt ? ElevationSource.AUTO_LEARNED : ElevationSource.LEGACY_RAW;
+                    MyLocation created = addNewLocation(resolvedName, altToStore, DEFAULT_RADIUS, pos.latitude, pos.longitude, ExtremaType.START, false, source);
                     if (created != null && source == ElevationSource.LEGACY_RAW) {
-                        healLegacyLocationsAsync();
+                        shouldHealAsync = true;
                     }
-                    if (DEBUG) Log.d(TAG, "Recorded workout start at new location: " + name + " (hitCount = 1)");
+                    if (DEBUG) Log.d(TAG, "Recorded workout start at new location: " + resolvedName + " (hitCount = 1)");
                 }
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
             }
         }
+        if (shouldHealAsync) {
+            healLegacyLocationsAsync();
+        }
     }
 
     /**
      * ATT-1734 / REQ-DAT-016: Reconciles hitCount for all known locations against authoritative
-     * workout start locations extracted from WorkoutSummaries.TABLE_EXTREMA_VALUES.
-     * Counts starts within each location's radius (d <= r) and updates my_locations.hitCount in SQLite.
+     * workout start locations extracted from WorkoutSummaries.TABLE_EXTREMA_VALUES without pruning
+     * 0-start rows (fail-safe when route start locations are not supplied).
      *
      * @param startLocations List of all recorded workout starting coordinates.
      * @return Number of locations whose hitCount was updated/reconciled.
      */
     public int reconcileHitCountsWithWorkoutSummaries(@Nullable List<LatLng> startLocations) {
+        return reconcileHitCountsWithWorkoutSummaries(startLocations, null);
+    }
+
+    /**
+     * ATT-1734 / ATT-10487 / REQ-DAT-016: Reconciles hitCount for all known locations against
+     * authoritative workout start locations and, when [routeStartLocations] is non-null, prunes
+     * non-manual, unlocked, non-home 0-start orphans that do not anchor any stored Route
+     * (`d <= loc.radius`, preserving `REQ-UI-186`).
+     *
+     * @param startLocations List of all recorded workout starting coordinates; if null, no-op.
+     * @param routeStartLocations List of all stored Route starting coordinates; if null, 0 rows are pruned.
+     * @return Number of locations updated or pruned.
+     */
+    public int reconcileHitCountsWithWorkoutSummaries(
+            @Nullable List<LatLng> startLocations,
+            @Nullable List<LatLng> routeStartLocations) {
         if (startLocations == null) return 0;
+        final boolean canPruneOrphans = (routeStartLocations != null);
         int reconciledCount = 0;
 
         synchronized (this) {
@@ -460,27 +544,20 @@ public class KnownLocationsDatabaseManager {
                 List<MyLocation> locations = getAllLocations();
                 for (MyLocation loc : locations) {
                     if (loc == null || loc.latLng == null) continue;
-                    double latDelta = loc.radius / 111139.0;
-                    double cosLat = Math.cos(Math.toRadians(loc.latLng.latitude));
-                    double lngDelta = loc.radius / (111139.0 * Math.max(0.01, Math.abs(cosLat)));
-                    double minLat = loc.latLng.latitude - latDelta;
-                    double maxLat = loc.latLng.latitude + latDelta;
-                    double minLng = loc.latLng.longitude - lngDelta;
-                    double maxLng = loc.latLng.longitude + lngDelta;
-
-                    int count = 0;
-                    for (LatLng startPos : startLocations) {
-                        if (startPos == null) continue;
-                        if (startPos.latitude < minLat || startPos.latitude > maxLat ||
-                                startPos.longitude < minLng || startPos.longitude > maxLng) {
-                            continue;
+                    int count = countPointsWithinRadius(loc, startLocations, false);
+                    boolean shouldPrune = canPruneOrphans
+                            && count == 0
+                            && !loc.isHome
+                            && loc.source != ElevationSource.MANUAL_USER
+                            && !loc.isLocked
+                            && countPointsWithinRadius(loc, routeStartLocations, true) == 0;
+                    if (shouldPrune) {
+                        deleteId(loc.id);
+                        reconciledCount++;
+                        if (DEBUG) {
+                            Log.i(TAG, "Pruned orphan 0-start location '" + loc.name + "' (id=" + loc.id + ", source=" + loc.source + ")");
                         }
-                        float dist = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.Companion.distanceBetween(loc.latLng, startPos);
-                        if (dist <= loc.radius) {
-                            count++;
-                        }
-                    }
-                    if (loc.hitCount != count) {
+                    } else if (loc.hitCount != count) {
                         ContentValues values = new ContentValues();
                         values.put(KnownLocationsDbHelper.HIT_COUNT, count);
                         updateId(loc.id, values);
@@ -496,6 +573,34 @@ public class KnownLocationsDatabaseManager {
             }
         }
         return reconciledCount;
+    }
+
+    private int countPointsWithinRadius(@NonNull MyLocation loc, @NonNull List<LatLng> points, boolean stopOnFirstMatch) {
+        if (points.isEmpty()) return 0;
+        double latDelta = loc.radius / 111139.0;
+        double cosLat = Math.cos(Math.toRadians(loc.latLng.latitude));
+        double lngDelta = loc.radius / (111139.0 * Math.max(0.01, Math.abs(cosLat)));
+        double minLat = loc.latLng.latitude - latDelta;
+        double maxLat = loc.latLng.latitude + latDelta;
+        double minLng = loc.latLng.longitude - lngDelta;
+        double maxLng = loc.latLng.longitude + lngDelta;
+
+        int count = 0;
+        for (LatLng pos : points) {
+            if (pos == null) continue;
+            if (pos.latitude < minLat || pos.latitude > maxLat ||
+                    pos.longitude < minLng || pos.longitude > maxLng) {
+                continue;
+            }
+            float dist = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.Companion.distanceBetween(loc.latLng, pos);
+            if (dist <= loc.radius) {
+                count++;
+                if (stopOnFirstMatch) {
+                    return 1;
+                }
+            }
+        }
+        return count;
     }
 
     /**
@@ -529,7 +634,8 @@ public class KnownLocationsDatabaseManager {
                     db.setTransactionSuccessful();
                     return getMyLocation(existing.id);
                 } else {
-                    MyLocation created = addNewLocation(name, altitude, DEFAULT_RADIUS, latLng.latitude, latLng.longitude, type, isLocked, source);
+                    int initialHitCount = (source == ElevationSource.MANUAL_USER) ? 0 : 1;
+                    MyLocation created = addNewLocation(name, altitude, DEFAULT_RADIUS, latLng.latitude, latLng.longitude, type, isLocked, source, initialHitCount);
                     db.setTransactionSuccessful();
                     return created;
                 }
@@ -591,24 +697,51 @@ public class KnownLocationsDatabaseManager {
             ElevationResult result = elevationService.fetchBatchElevations(coordinates);
             if (result instanceof ElevationResult.BatchSuccess batchSuccess) {
                 List<Double> elevations = batchSuccess.getElevations();
-                synchronized (this) {
-                    for (int j = 0; j < chunk.size() && j < elevations.size(); j++) {
-                        Double elevation = elevations.get(j);
-                        if (elevation != null) {
-                            MyLocation loc = chunk.get(j);
-                            ContentValues values = new ContentValues();
-                            values.put(KnownLocationsDbHelper.ALTITUDE, elevation);
-                            values.put(KnownLocationsDbHelper.SOURCE, ElevationSource.INTERNET_DEM.name());
-                            if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(loc.name)) {
-                                String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, loc.latLng.latitude, loc.latLng.longitude);
-                                if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
-                                    values.put(KnownLocationsDbHelper.NAME, resolvedName);
-                                }
+                int count = Math.min(chunk.size(), elevations.size());
+                // Resolve placeholder names strictly outside synchronized(this) and SQLite transactions (REQ-STB-048.2).
+                String[] resolvedNames = new String[count];
+                for (int j = 0; j < count; j++) {
+                    if (elevations.get(j) != null) {
+                        MyLocation loc = chunk.get(j);
+                        if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(loc.name)) {
+                            String candidate = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(
+                                    mContext, loc.latLng.latitude, loc.latLng.longitude);
+                            if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(candidate)) {
+                                resolvedNames[j] = candidate;
                             }
-                            updateId(loc.id, values);
-                            totalHealed++;
                         }
                     }
+                }
+                synchronized (this) {
+                    SQLiteDatabase db = getDatabase();
+                    db.beginTransaction();
+                    int chunkHealed = 0;
+                    try {
+                        for (int j = 0; j < count; j++) {
+                            Double elevation = elevations.get(j);
+                            if (elevation != null) {
+                                MyLocation loc = chunk.get(j);
+                                // REQ-STB-048.2: Re-read under monitor + tx to defeat TOCTOU against concurrent lock/rename/delete.
+                                MyLocation current = getMyLocation(loc.id);
+                                if (current == null || current.isLocked) {
+                                    continue;
+                                }
+                                ContentValues values = new ContentValues();
+                                values.put(KnownLocationsDbHelper.ALTITUDE, elevation);
+                                values.put(KnownLocationsDbHelper.SOURCE, ElevationSource.INTERNET_DEM.name());
+                                if (resolvedNames[j] != null
+                                        && com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(current.name)) {
+                                    values.put(KnownLocationsDbHelper.NAME, resolvedNames[j]);
+                                }
+                                updateId(loc.id, values);
+                                chunkHealed++;
+                            }
+                        }
+                        db.setTransactionSuccessful();
+                    } finally {
+                        db.endTransaction();
+                    }
+                    totalHealed += chunkHealed;
                 }
             } else {
                 Log.w(TAG, "Failed to batch heal legacy location chunk: " + result);

@@ -22,6 +22,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import com.atrainingtracker.trainingtracker.ui.navigation.createDrawerGroups
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -29,6 +30,7 @@ import java.io.File
 /**
  * Contract & 9-Language Localization Parity tests for `ATT-3704` (`REQ-UI-391.1`, `REQ-UI-391.5`, `TST-UI-354.3`).
  */
+// Linked test specs: TST-UI-359, TST-UI-368
 class AthleteProfileContractAndLocalizationTest {
 
     private fun resolveModuleRoot(): File {
@@ -48,8 +50,8 @@ class AthleteProfileContractAndLocalizationTest {
         val groups = createDrawerGroups(R.string.tab_start)
         val trainingGroup = groups.first { it.titleRes == R.string.drawer__training }
         assertTrue(
-            "drawer__training group must contain drawer_athlete_profile as its 4th item (REQ-UI-405.1)",
-            trainingGroup.items.lastOrNull()?.let {
+            "drawer__training group must contain drawer_athlete_profile as its 4th item above drawer_races_epics (REQ-UI-513.1, ATT-9774)",
+            trainingGroup.items.getOrNull(3)?.let {
                 it.id == R.id.drawer_athlete_profile &&
                     it.iconRes == R.drawable.ic_athlete_profile &&
                     it.titleRes == R.string.drawer_athlete_profile
@@ -84,6 +86,12 @@ class AthleteProfileContractAndLocalizationTest {
         )
         val requiredKeys = listOf(
             "drawer_athlete_profile",
+            "drawer_fitness_physiology",
+            "fitness_tab_pmc",
+            "fitness_tab_hrv",
+            "fitness_tab_body",
+            "fitness_tab_cardio_power",
+            "pmc_disabled_guidance",
             "athlete_profile_title",
             "athlete_profile_tab_profile",
             "athlete_profile_add_entry",
@@ -142,6 +150,7 @@ class AthleteProfileContractAndLocalizationTest {
             "athlete_profile_pmc_acwr_sweet_spot",
             "athlete_profile_pmc_acwr_caution",
             "athlete_profile_pmc_acwr_danger",
+            "athlete_profile_pmc_acwr_building_base",
             "athlete_profile_pmc_empty",
             "workout_power_metrics_np_format",
             "workout_power_metrics_if_format",
@@ -246,27 +255,47 @@ class AthleteProfileContractAndLocalizationTest {
             source.contains(".statusBarsPadding()")
         )
         assertTrue(
-            "AthleteProfileContent must host PrimaryScrollableTabRow and HorizontalPager for Profile & Zones tabs",
+            "AthleteProfileContent must host PrimaryScrollableTabRow and HorizontalPager for Fitness & Physiology hub tabs (REQ-UI-513.4)",
             source.contains("PrimaryScrollableTabRow(") && source.contains("HorizontalPager(")
         )
         assertTrue(
-            "AthleteProfileContent must include all 4 tab titles (Profile, HR Run, HR Bike, Power Bike)",
-            source.contains("R.string.athlete_profile_tab_profile") &&
-                source.contains("R.string.tab_hr_run") &&
-                source.contains("R.string.tab_hr_bike") &&
-                source.contains("R.string.tab_pwr_bike")
+            "AthleteProfileContent must include all 5 analytical hub tab titles (Body, PMC, HRV, MMP, Cardio-Power) (REQ-UI-513.4, REQ-SET-138.2)",
+            source.contains("R.string.fitness_tab_pmc") &&
+                source.contains("R.string.fitness_tab_hrv") &&
+                source.contains("R.string.fitness_tab_body") &&
+                source.contains("R.string.fitness_tab_mmp") &&
+                source.contains("R.string.fitness_tab_cardio_power")
         )
         assertTrue(
-            "AthleteProfileContent must embed ZoneProfileTabContent for HR_RUN, HR_BIKE, and PWR_BIKE",
-            source.contains("ZoneProfileTabContent(") &&
-                source.contains("ZoneType.HR_RUN") &&
-                source.contains("ZoneType.HR_BIKE") &&
-                source.contains("ZoneType.PWR_BIKE")
+            "AthleteProfileContent must embed HrvReadinessTrendCard and Morning HRV measurement CTA (REQ-UI-513.4)",
+            source.contains("HrvReadinessTrendCard(") &&
+                source.contains("R.string.hrv_measure_morning_cta") &&
+                source.contains("R.string.hrv_empty_onboarding_title")
         )
+        val zonesFile = File(
+            resolveModuleRoot(),
+            "src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsScreen.kt"
+        )
+        assertTrue("ZonesSettingsActivity.kt must exist", zonesFile.exists())
+        val zonesSource = zonesFile.readText()
         assertTrue(
-            "AthleteProfileScreen.kt must render PerformanceManagementChartCard and PerformanceManagementChartCanvas (REQ-UI-401.3)",
-            source.contains("fun PerformanceManagementChartCard(") &&
-                source.contains("fun PerformanceManagementChartCanvas(")
+            "ZoneSettingsScreen must embed ZoneProfileTabContent for HR_RUN, HR_BIKE, and PWR_BIKE (REQ-UI-513.5)",
+            zonesSource.contains("ZoneProfileTabContent(") &&
+                zonesSource.contains("ZoneType.HR_RUN") &&
+                zonesSource.contains("ZoneType.HR_BIKE") &&
+                zonesSource.contains("ZoneType.PWR_BIKE")
+        )
+        val pmcCardFile = File(
+            resolveModuleRoot(),
+            "src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/PerformanceManagementChartCard.kt"
+        )
+        assertTrue("PerformanceManagementChartCard.kt must exist (REQ-UI-2791.6)", pmcCardFile.exists())
+        val pmcCardSource = pmcCardFile.readText()
+        assertTrue(
+            "AthleteProfileScreen.kt must invoke PerformanceManagementChartCard and PerformanceManagementChartCard.kt must define it alongside PerformanceManagementChartCanvas (REQ-UI-401.3, REQ-UI-2791.6)",
+            source.contains("PerformanceManagementChartCard(") &&
+                pmcCardSource.contains("fun PerformanceManagementChartCard(") &&
+                pmcCardSource.contains("fun PerformanceManagementChartCanvas(")
         )
 
         val detailsFile = File(
@@ -290,6 +319,263 @@ class AthleteProfileContractAndLocalizationTest {
                 !detailsSource.contains("R.string.workout_power_value_work_format") &&
                 !detailsSource.contains("R.string.workout_power_metrics_wkg_format")
         )
+    }
+
+    @Test
+    fun `AthleteProfileScreen adheres to REQ-UI-495 layout, localization, and PMC height contracts (TST-UI-495)`() {
+        val screenFile = File(
+            resolveModuleRoot(),
+            "src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileScreen.kt"
+        )
+        assertTrue("AthleteProfileScreen.kt must exist", screenFile.exists())
+        val source = screenFile.readText()
+
+        // TST-UI-495.1: Proportional pill weighting & 3.dp padding
+        assertTrue(
+            "Filter pills must use proportional length weighting to prevent truncation",
+            source.contains("Modifier.weight(label.length.coerceIn(3, 9).toFloat())")
+        )
+        assertTrue(
+            "CompactSelectorPill must bound horizontal padding to 3.dp",
+            source.contains("modifier = Modifier.padding(horizontal = 3.dp, vertical = 6.dp)")
+        )
+
+        val pmcCardFile = File(
+            resolveModuleRoot(),
+            "src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/PerformanceManagementChartCard.kt"
+        )
+        assertTrue("PerformanceManagementChartCard.kt must exist", pmcCardFile.exists())
+        val pmcSource = pmcCardFile.readText()
+
+        // TST-UI-495.2: Locale.getDefault() / currentLocale formatting without hardcoded Locale.US
+        assertFalse(
+            "AthleteProfileScreen and PerformanceManagementChartCard must not hardcode Locale.US for decimal number display",
+            source.contains("Locale.US") || pmcSource.contains("Locale.US")
+        )
+        assertTrue(
+            "AthleteProfileScreen must use Locale.getDefault() for value formatting",
+            source.contains("Locale.getDefault()")
+        )
+
+        // TST-UI-495.3: Uniform PMC stat badge heights via IntrinsicSize.Min and .fillMaxHeight()
+        assertTrue(
+            "PMC stat badge rows must apply Modifier.height(IntrinsicSize.Min)",
+            pmcSource.contains("height(IntrinsicSize.Min)")
+        )
+        assertTrue(
+            "PmcStatBadge root Surface must apply fillMaxHeight()",
+            pmcSource.contains("modifier.fillMaxHeight()")
+        )
+
+        // TST-UI-495.4: Dedicated PMC time-range selector
+        assertTrue(
+            "PerformanceManagementChartCard must render dedicated time-range selector",
+            pmcSource.contains("selectedPmcTimeRange: MetricsTimeRange") &&
+                pmcSource.contains("onSelectPmcTimeRange: (MetricsTimeRange) -> Unit")
+        )
+        val defaultUiState = AthleteProfileUiState()
+        assertEquals(
+            "AthleteProfileUiState must default selectedPmcTimeRange to THREE_MONTHS",
+            MetricsTimeRange.THREE_MONTHS,
+            defaultUiState.selectedPmcTimeRange
+        )
+        assertEquals(
+            "AthletePmcTabUiState must default selectedPmcTimeRange to THREE_MONTHS",
+            MetricsTimeRange.THREE_MONTHS,
+            AthletePmcTabUiState().selectedPmcTimeRange
+        )
+        assertEquals(
+            "Body & Thresholds selectedTimeRange default must remain ALL",
+            MetricsTimeRange.ALL,
+            defaultUiState.selectedTimeRange
+        )
+        assertEquals(
+            "Cardio-Power selectedCardioTimeRange default must remain ALL",
+            MetricsTimeRange.ALL,
+            defaultUiState.selectedCardioTimeRange
+        )
+    }
+
+    @Test
+    fun `all 9 locales contain Morning HRV and empty state strings in strings_hrv (REQ-UI-513_6)`() {
+        val locales = listOf(
+            "values",
+            "values-de",
+            "values-es",
+            "values-fr",
+            "values-it",
+            "values-ja",
+            "values-nl",
+            "values-pl",
+            "values-pt"
+        )
+        val requiredHrvKeys = listOf(
+            "hrv_measure_morning_cta",
+            "hrv_empty_onboarding_title",
+            "hrv_empty_onboarding_desc",
+            "hrv_delete_entry_title",
+            "hrv_delete_entry_confirm",
+            "hrv_history_title",
+            "fitness_tab_wellness",
+            "wellness_log_morning_cta",
+            "wellness_trend_title",
+            "wellness_range_7d",
+            "wellness_range_14d",
+            "wellness_range_28d"
+        )
+
+        val root = resolveModuleRoot()
+        for (locale in locales) {
+            val file = File(root, "src/main/res/$locale/strings_hrv.xml")
+            assertTrue("Missing strings_hrv.xml for $locale", file.exists())
+            val content = file.readText()
+            for (key in requiredHrvKeys) {
+                assertTrue(
+                    "Missing string key '$key' in $locale/strings_hrv.xml",
+                    content.contains("""name="$key"""")
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `resolveFitnessHubTabs resolves exact tab ordering and conditional presence for all permutations (REQ-UI-513_4, REQ-SET-138_2, REQ-HRV-056_1, TST-UI-513_3a)`() {
+        // Permutations without MMP benchmarks (default hasMmpBenchmarks = false)
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_pmc,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_cardio_power
+            ),
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_cardio_power
+            ),
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_pmc,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body
+            ),
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body
+            ),
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false)
+        )
+
+        // Permutations with MMP benchmarks (hasMmpBenchmarks = true -> MMP directly after Body & Thresholds)
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_pmc,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
+                R.string.fitness_tab_cardio_power
+            ),
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
+                R.string.fitness_tab_cardio_power
+            ),
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_pmc,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp
+            ),
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp
+            ),
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
+        )
+    }
+
+    @Test
+    fun `AthleteProfileScreen adheres to REQ-UI-513_4 and REQ-SET-138_2 hub tab ordering, pure helper binding, and dynamic clamping (TST-UI-513_3b)`() {
+        val screenFile = File(
+            resolveModuleRoot(),
+            "src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileScreen.kt"
+        )
+        assertTrue("AthleteProfileScreen.kt must exist", screenFile.exists())
+        val source = screenFile.readText()
+
+        // Tab resolution delegated to resolveFitnessHubTabs pure helper with all 3 conditional state keys
+        assertTrue(
+            "AthleteProfileContent must remember tabTitleResIds using resolveFitnessHubTabs keyed on enablePmcModel, enableCardioPowerDynamics, and hasMmpBenchmarks",
+            source.contains("uiState.enablePmcModel") &&
+                source.contains("uiState.enableCardioPowerDynamics") &&
+                source.contains("uiState.hasMmpBenchmarks") &&
+                source.contains("resolveFitnessHubTabs(")
+        )
+
+        // Pager state must preserve active tab identity and clamp dynamically on tab contraction
+        assertTrue(
+            "AthleteProfileContent must safely preserve/clamp pagerState.currentPage on tabTitleResIds change",
+            source.contains("LaunchedEffect(tabTitleResIds)") &&
+                source.contains("pagerState.currentPage > tabTitleResIds.lastIndex") &&
+                source.contains("pagerState.scrollToPage(tabTitleResIds.lastIndex)")
+        )
+
+        // Selected tab index in PrimaryScrollableTabRow must be coerced to avoid IndexOutOfBoundsException during dynamic contraction
+        assertTrue(
+            "PrimaryScrollableTabRow must clamp selectedTabIndex to valid tab bounds",
+            source.contains("selectedTabIndex = pagerState.currentPage.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0))")
+        )
+
+        // Add action button shown when viewing bodyTabIndex
+        assertTrue(
+            "Add action button must be conditioned on pagerState.currentPage == bodyTabIndex",
+            source.contains("if (pagerState.currentPage == bodyTabIndex)")
+        )
+
+        // Dead pmc_disabled_guidance fallback card removed from HorizontalPager
+        assertFalse(
+            "AthleteProfileContent must not render dead pmc_disabled_guidance placeholder inside PMC page",
+            source.contains("stringResource(R.string.pmc_disabled_guidance)")
+        )
+
+        // 9-locale parity for fitness_tab_mmp in strings_athlete_thresholds.xml
+        val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-ja", "values-nl", "values-pl", "values-pt")
+        val root = resolveModuleRoot()
+        for (locale in locales) {
+            val file = File(root, "src/main/res/$locale/strings_athlete_thresholds.xml")
+            assertTrue("Missing strings_athlete_thresholds.xml for $locale", file.exists())
+            assertTrue(
+                "Missing string key 'fitness_tab_mmp' in $locale/strings_athlete_thresholds.xml",
+                file.readText().contains("""name="fitness_tab_mmp"""")
+            )
+        }
     }
 }
 

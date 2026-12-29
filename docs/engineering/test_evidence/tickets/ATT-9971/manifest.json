@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "515fe0e6d952f40373a08b29bd02ae17737106e8",
+  "files": {
+    "evidence_summary.json": "48674785a06ece248a8d28eca68129909cbc574af132e32214d0e2b2ce1f2f5f",
+    "junit_summary.json": "26ce43565943afa941d016032856f5c06f92ecb11a8dc0351b96d0d2b72b83b2",
+    "screenshots/ATT-9971_emu_morning_check.png": "909ca3b4e0749f5859305c701edab83a8541821780f893b8ae1470d7d64e059f",
+    "screenshots/ATT-9971_emu_settings.png": "adffac5fed6a0ccfc52229cd483b6dc19b71d96f76355f422b44195de301d2ac",
+    "screenshots/ATT-9971_emu_time_picker.png": "0186ab69ab811988a66a29f5708f7ccc6a146156d223821f90d5ef5a2b0bf947",
+    "screenshots/ATT-9971_sleep_summary_light_dark.png": "11a7c37b0ef8200fb3271aa3b7163aad807f1e0e1de987cf9b2b0d0fe2099dbe",
+    "screenshots/ATT-9971_stress_de_360dp.png": "dcad012066ad3f7660e23d5fbf9374454ad1159168b246f15948b480c0b32213",
+    "screenshots/ATT-9971_stress_pl_360dp.png": "174702309edde268d48ccdd9c9351979e6d89c768fe6d9bfb2fec058ecf197c4"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T05:46:00.305688+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9971"
+}

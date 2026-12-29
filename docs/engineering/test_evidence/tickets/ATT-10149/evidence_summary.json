@@ -1,0 +1,137 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 60,
+    "batches_executed": 3,
+    "batches_total": 3,
+    "details": "1141 Android unit tests passed (142 JUnit XML, 3 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1141,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-a' matches Jira ATT-10149 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 1141 Android unit tests passed (142 JUnit XML, 3 batch(es)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 22 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 62 <ID> entries (limit=62, base=62, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (22 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11302 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "39e92714b2fa057847750fe78b83ca043cc8f904",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 22 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/SensorFieldState.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/EditSensorFieldDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/EditSensorFieldViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/SensorGridScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingTabGridContent.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsViewModel.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/filters/ProxySensorAndFilterManagerIdKeyTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/UiTrackingSafetyContractTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingPermissionTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingViewModelQuotaTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingTabGridContentLifecycleTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingViewModelHrvTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingViewModelLifecycleAndConcurrencyTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingViewModelMmpTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsViewModelLocationTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsViewModelTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "489c822b8f7e65cacfe67bb5f1a254befbaa438b79b498e2ce8201a73e6af324",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 142,
+    "suites": 142,
+    "tests": 1141,
+    "time_seconds": 1139.603
+  },
+  "junit_xml_files": [],
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-07T08:50:40.822606+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10149_control_tracking.png",
+    "screenshots/ATT-10149_tracking_cockpit.png",
+    "screenshots/ATT-10149_edit_sensor_dialog.png"
+  ],
+  "ticket_key": "ATT-10149",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

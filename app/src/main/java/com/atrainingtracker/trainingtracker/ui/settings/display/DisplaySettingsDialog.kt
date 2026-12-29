@@ -77,6 +77,7 @@ fun DisplaySettingsDialog(
             ) {
                 DisplayOptionToggle(
                     label = stringResource(R.string.forcePortrait),
+                    subtitle = stringResource(R.string.forcePortraitSummary),
                     isChecked = currentOptions.contains("forcePortrait"),
                     onCheckedChange = { checked ->
                         currentOptions = if (checked) currentOptions + "forcePortrait" else currentOptions - "forcePortrait"
@@ -84,6 +85,7 @@ fun DisplaySettingsDialog(
                 )
                 DisplayOptionToggle(
                     label = stringResource(R.string.prefsKeepScreenOnTitle),
+                    subtitle = stringResource(R.string.prefsKeepScreenOnSummary),
                     isChecked = currentOptions.contains("keepScreenOn"),
                     onCheckedChange = { checked ->
                         currentOptions = if (checked) currentOptions + "keepScreenOn" else currentOptions - "keepScreenOn"
@@ -91,9 +93,18 @@ fun DisplaySettingsDialog(
                 )
                 DisplayOptionToggle(
                     label = stringResource(R.string.prefsNoUnlockingTitle),
+                    subtitle = stringResource(R.string.prefsNoUnlockingSummary),
                     isChecked = currentOptions.contains("noUnlocking"),
                     onCheckedChange = { checked ->
                         currentOptions = if (checked) currentOptions + "noUnlocking" else currentOptions - "noUnlocking"
+                    }
+                )
+                DisplayOptionToggle(
+                    label = stringResource(R.string.prefs_volume_keys_switch_cockpit_tabs_title),
+                    subtitle = stringResource(R.string.prefs_volume_keys_switch_cockpit_tabs_summary),
+                    isChecked = currentOptions.contains("volumeKeysSwitchCockpitTabs"),
+                    onCheckedChange = { checked ->
+                        currentOptions = if (checked) currentOptions + "volumeKeysSwitchCockpitTabs" else currentOptions - "volumeKeysSwitchCockpitTabs"
                     }
                 )
             }
@@ -252,14 +263,29 @@ fun DisplaySettingsDialog(
 private fun DisplayOptionToggle(
     label: String, 
     isChecked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .padding(end = 16.dp)
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         Switch(
             checked = isChecked,
             onCheckedChange = onCheckedChange,

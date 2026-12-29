@@ -19,8 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.settings.tuning
 
 import android.content.Context
-import com.atrainingtracker.banalservice.BANALService
-import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -38,14 +37,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.EditWorkoutFieldPreferences
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
+import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
+import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSectionType
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldVariant
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontFamily
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontWeight
@@ -59,12 +69,16 @@ enum class TuningSection {
     NAVIGATION,
     COCKPIT_TYPOGRAPHY,
     BATTERY_SAVER,
-    SENSORS_GPS,
     SENSOR_SEARCH,
+    SENSORS_GPS,
+    CYCLING_RADAR,
     WORKOUT_MASKS_CARDS,
     PHYSIOLOGY_MODELS,
+    MORNING_CHECK,
     ROUTE_CLUSTERING,
-    AFTERMATH_ANALYSIS
+    AFTERMATH_ANALYSIS,
+    SWIMMING,
+    RUNNING_DYNAMICS
 }
 
 /**
@@ -75,26 +89,18 @@ object TuningSubtitleFormatter {
 
     fun formatCockpitSubtitle(
         family: CockpitFontFamily, weight: CockpitFontWeight, variant: SensorFieldVariant, context: Context
-    ): String {
-        val familyName = context.getString(family.getDisplayNameRes())
-        val weightName = context.getString(weight.getDisplayNameRes())
-        val variantName = context.getString(variant.titleResId)
-        return "$familyName, $weightName · $variantName"
-    }
+    ): String = "${context.getString(family.getDisplayNameRes())}, ${context.getString(weight.getDisplayNameRes())} · ${context.getString(variant.titleResId)}"
 
     @Deprecated("Use formatCockpitSubtitle(family, weight, variant, context)")
-    fun formatCockpitSubtitle(family: CockpitFontFamily, weight: CockpitFontWeight, context: Context): String {
-        val familyName = context.getString(family.getDisplayNameRes())
-        val weightName = context.getString(weight.getDisplayNameRes())
-        return "$familyName, $weightName"
-    }
+    fun formatCockpitSubtitle(family: CockpitFontFamily, weight: CockpitFontWeight, context: Context): String =
+        "${context.getString(family.getDisplayNameRes())}, ${context.getString(weight.getDisplayNameRes())}"
 
-    fun formatBatterySaverSubtitle(fullDim: Float, mediumDim: Float, flatSlope: Float, steepSlope: Float): String {
-        val fullPercent = (fullDim * 100).roundToInt()
-        val mediumPercent = (mediumDim * 100).roundToInt()
-        val flatStr = String.format(Locale.getDefault(), "%.1f%%", flatSlope)
-        val steepStr = String.format(Locale.getDefault(), "%.1f%%", steepSlope)
-        return "$fullPercent% / $mediumPercent%, Flat: $flatStr, Steep: $steepStr"
+    fun formatBatterySaverSubtitle(
+        fullDim: Float, mediumDim: Float, flatSlope: Float, steepSlope: Float, context: Context? = null
+    ): String {
+        val flatLabel = context?.getString(R.string.tuning_battery_saver_flat_short) ?: "Flat"
+        val steepLabel = context?.getString(R.string.tuning_battery_saver_steep_short) ?: "Steep"
+        return "${(fullDim * 100).roundToInt()}% / ${(mediumDim * 100).roundToInt()}%, $flatLabel: ${String.format(Locale.getDefault(), "%.1f%%", flatSlope)}, $steepLabel: ${String.format(Locale.getDefault(), "%.1f%%", steepSlope)}"
     }
 
     fun formatNavigationSubtitle(
@@ -102,108 +108,116 @@ object TuningSubtitleFormatter {
         dismissSec: Int = TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC,
         context: Context? = null
     ): String {
-        val effectiveDismiss = if (dismissSec in TuningPreferencesDefaults.NAVIGATION_CUE_DISMISS_OPTIONS) {
-            dismissSec
-        } else {
-            TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC
-        }
-        val dismissStr = "${effectiveDismiss}s"
-        val radiusStr = DistanceFormatter().format_with_units((radiusKm * 1000f).toDouble())
-        return "$dismissStr, $radiusStr"
+        val effectiveDismiss = if (dismissSec in TuningPreferencesDefaults.NAVIGATION_CUE_DISMISS_OPTIONS) dismissSec else TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC
+        return "${effectiveDismiss}s, ${DistanceFormatter().format_with_units((radiusKm * 1000f).toDouble())}"
     }
 
-    fun formatSensorsGpsSubtitle(gpsAccuracy: Float, altitudeWindowSec: Int, slopeMinSpeed: Float): String {
-        val gpsMeters = gpsAccuracy.roundToInt()
-        val speedStr = String.format(Locale.getDefault(), "%.1f m/s", slopeMinSpeed)
-        return "GPS: ${gpsMeters}m, Alt: ${altitudeWindowSec}s, Speed: $speedStr"
+    fun formatSensorsGpsSubtitle(
+        gpsAccuracy: Float, altitudeWindowSec: Int, slopeMinSpeed: Float, context: Context? = null
+    ): String {
+        val altLabel = context?.getString(R.string.tuning_sensors_alt_short) ?: "Alt"
+        val speedLabel = context?.getString(R.string.tuning_sensors_speed_short) ?: "Speed"
+        return "GPS: ${gpsAccuracy.roundToInt()}m, $altLabel: ${altitudeWindowSec}s, $speedLabel: ${String.format(Locale.getDefault(), "%.1f m/s", slopeMinSpeed)}"
     }
 
     fun formatSensorSearchSubtitle(
         numberOfSearchTries: Int, startSearchWhenAppStarts: Boolean, startSearchWhenResumeFromPaused: Boolean,
         startSearchWhenUserChangesSport: Boolean, startSearchWhenTrackingStarts: Boolean, context: Context
     ): String {
-        val anyAutoSearch = startSearchWhenAppStarts || startSearchWhenResumeFromPaused ||
-                startSearchWhenUserChangesSport || startSearchWhenTrackingStarts
-        val autoSearchStatus = if (anyAutoSearch) {
-            context.getString(R.string.tuning_sensor_search_active)
-        } else {
-            context.getString(R.string.tuning_sensor_search_disabled)
-        }
+        val anyAutoSearch = startSearchWhenAppStarts || startSearchWhenResumeFromPaused || startSearchWhenUserChangesSport || startSearchWhenTrackingStarts
+        val autoSearchStatus = context.getString(if (anyAutoSearch) R.string.tuning_sensor_search_active else R.string.tuning_sensor_search_disabled)
         return context.getString(R.string.tuning_sensor_search_subtitle, numberOfSearchTries, autoSearchStatus)
     }
 
     fun formatPhysiologyModelsSubtitle(
-        enableCogganPowerMetrics: Boolean,
-        enablePmcModel: Boolean,
-        enableAerobicEfficiencyModel: Boolean,
-        enableCriticalPowerModel: Boolean,
-        context: Context
+        enableCogganPowerMetrics: Boolean, enablePmcModel: Boolean, enableAerobicEfficiencyModel: Boolean,
+        enableCriticalPowerModel: Boolean, enableCardioPowerDynamics: Boolean = false, context: Context
     ): String {
         val activeModels = buildList {
             if (enableCogganPowerMetrics) add(context.getString(R.string.tuning_physiology_coggan_short))
             if (enablePmcModel) add(context.getString(R.string.tuning_physiology_pmc_short))
             if (enableAerobicEfficiencyModel) add(context.getString(R.string.tuning_physiology_ef_short))
             if (enableCriticalPowerModel) add(context.getString(R.string.tuning_physiology_cp_short))
+            if (enableCardioPowerDynamics) add(context.getString(R.string.cardio_power_domain_label))
         }
-        return if (activeModels.isEmpty()) {
-            context.getString(R.string.tuning_physiology_none_enabled)
-        } else {
-            activeModels.joinToString(", ")
+        return activeModels.ifEmpty { listOf(context.getString(R.string.tuning_physiology_none_enabled)) }.joinToString(", ")
+    }
+
+    fun formatPhysiologyModelsSubtitle(
+        enableCogganPowerMetrics: Boolean, enablePmcModel: Boolean, enableAerobicEfficiencyModel: Boolean,
+        enableCriticalPowerModel: Boolean, context: Context
+    ): String = formatPhysiologyModelsSubtitle(enableCogganPowerMetrics, enablePmcModel, enableAerobicEfficiencyModel, enableCriticalPowerModel, false, context)
+
+    /**
+     * Formats live Morning Checks & Wellness summary subtitle (REQ-SET-113.2, ATT-8117).
+     */
+    fun formatMorningCheckSubtitle(
+        enableMorningSleepAndWellness: Boolean,
+        showMorningCheckOnStartScreen: Boolean,
+        morningCheckCutoffHour: Int,
+        context: Context
+    ): String {
+        val activeItems = buildList {
+            if (enableMorningSleepAndWellness) add(context.getString(R.string.tuning_morning_sleep_wellness_short))
+            if (showMorningCheckOnStartScreen) add(context.getString(R.string.tuning_morning_check_start_short, morningCheckCutoffHour))
         }
+        return activeItems.ifEmpty { listOf(context.getString(R.string.tuning_morning_check_none_enabled)) }.joinToString(", ")
     }
 
     fun formatAftermathSubtitle(
         elevationDomain: ProfileXAxisDomain, telemetryDomain: ProfileXAxisDomain, context: Context,
         smoothingSigma: Float = TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS
     ): String {
-        val elevStr = if (elevationDomain == ProfileXAxisDomain.DISTANCE) {
-            context.getString(R.string.tuning_profile_x_axis_distance)
-        } else {
-            context.getString(R.string.tuning_profile_x_axis_time)
-        }
-        val telemStr = if (telemetryDomain == ProfileXAxisDomain.DISTANCE) {
-            context.getString(R.string.tuning_profile_x_axis_distance)
-        } else {
-            context.getString(R.string.tuning_profile_x_axis_time)
-        }
-        val elevPrefix = context.getString(R.string.tuning_profile_x_axis_title)
-        val telemPrefix = context.getString(R.string.tuning_telemetry_x_axis_title)
-        return "$elevPrefix: $elevStr | $telemPrefix: $telemStr | \u03c3: ${smoothingSigma.roundToInt()}m"
+        val elevStr = context.getString(if (elevationDomain == ProfileXAxisDomain.DISTANCE) R.string.tuning_profile_x_axis_distance else R.string.tuning_profile_x_axis_time)
+        val telemStr = context.getString(if (telemetryDomain == ProfileXAxisDomain.DISTANCE) R.string.tuning_profile_x_axis_distance else R.string.tuning_profile_x_axis_time)
+        return "${context.getString(R.string.tuning_profile_x_axis_title)}: $elevStr | ${context.getString(R.string.tuning_telemetry_x_axis_title)}: $telemStr | \u03c3: ${smoothingSigma.roundToInt()}m"
     }
 
     @Deprecated("Use formatAftermathSubtitle(elevationDomain, telemetryDomain, context)")
     fun formatAftermathSubtitle(domain: ProfileXAxisDomain, context: Context): String {
-        val domainName = if (domain == ProfileXAxisDomain.DISTANCE) {
-            context.getString(R.string.tuning_profile_x_axis_distance)
-        } else {
-            context.getString(R.string.tuning_profile_x_axis_time)
-        }
-        val prefix = context.getString(R.string.tuning_profile_x_axis_title)
-        return "$prefix: $domainName"
+        val domainName = context.getString(if (domain == ProfileXAxisDomain.DISTANCE) R.string.tuning_profile_x_axis_distance else R.string.tuning_profile_x_axis_time)
+        return "${context.getString(R.string.tuning_profile_x_axis_title)}: $domainName"
     }
 
     fun formatWorkoutMatrixSubtitle(
         cardPrefs: WorkoutCardSectionPreferences, detailPrefs: WorkoutDetailPreferences, context: Context
     ): String {
-        val listCount = listOf(
-            cardPrefs.showDescription, cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava,
-            cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts, cardPrefs.showZoneAnalysis
-        ).count { it }
-
-        val detailCount = listOf(
-            detailPrefs.showDescription, detailPrefs.showExtrema, detailPrefs.showLaps, detailPrefs.showStrava,
-            detailPrefs.showMap, detailPrefs.showElevationProfile, detailPrefs.showTelemetryCharts, detailPrefs.showZoneAnalysis
-        ).count { it }
-
+        val listCount = listOf(cardPrefs.showDescription, cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava, cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts, cardPrefs.showZoneAnalysis, cardPrefs.showRpeAndFeel).count { it }
+        val detailCount = listOf(detailPrefs.showDescription, detailPrefs.showExtrema, detailPrefs.showLaps, detailPrefs.showStrava, detailPrefs.showMap, detailPrefs.showElevationProfile, detailPrefs.showTelemetryCharts, detailPrefs.showZoneAnalysis).count { it }
         return context.getString(R.string.tuning_summary_matrix_format, listCount, detailCount)
     }
 
-    fun formatWorkoutMasksSubtitle(cardPrefs: WorkoutCardSectionPreferences, context: Context): String {
-        val activeCards = listOf(
-            cardPrefs.showDescription, cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava,
-            cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts, cardPrefs.showZoneAnalysis
+    /**
+     * Formats the Workout Cards & Details accordion subtitle using authoritative [detailTabs] (`REQ-UI-2787.4`).
+     */
+    fun formatWorkoutMatrixSubtitle(
+        cardPrefs: WorkoutCardSectionPreferences,
+        detailTabs: List<WorkoutDetailTabConfig>,
+        context: Context
+    ): String {
+        val listCount = listOf(
+            cardPrefs.showRpeAndFeel, cardPrefs.showDetails, cardPrefs.showDescription,
+            cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava,
+            cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts,
+            cardPrefs.showZoneAnalysis, cardPrefs.showGradeDistribution, cardPrefs.showHrv,
+            cardPrefs.showExportStatus, cardPrefs.showPhotos
         ).count { it }
+        val listTotal = WorkoutSectionType.entries.size
+        val tabCount = detailTabs.size
+        val detailSectionCount = WorkoutDetailTabConfig.countDistinctSections(detailTabs)
+        val detailTotal = WorkoutDetailSectionType.entries.size
+        return context.getString(
+            R.string.tuning_summary_matrix_tabs_format,
+            listCount,
+            listTotal,
+            tabCount,
+            detailSectionCount,
+            detailTotal
+        )
+    }
 
+    fun formatWorkoutMasksSubtitle(cardPrefs: WorkoutCardSectionPreferences, context: Context): String {
+        val activeCards = listOf(cardPrefs.showDescription, cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava, cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts, cardPrefs.showZoneAnalysis, cardPrefs.showRpeAndFeel).count { it }
         return context.getString(R.string.tuning_summary_masks_cards_format, activeCards)
     }
 
@@ -217,24 +231,112 @@ object TuningSubtitleFormatter {
         useSportTypeForClustering: Boolean, useAltitudePosForClustering: Boolean, isImperial: Boolean, context: Context
     ): String {
         val locale = Locale.getDefault()
-        val distUnit = if (isImperial) {
-            context.getString(R.string.units_distance_imperial)
+        fun formatTolerance(meters: Float): String = if (isImperial) {
+            String.format(locale, "%.3f%s", meters * (1.0 / BANALService.METER_PER_MILE).toFloat(), context.getString(R.string.units_distance_imperial))
+        } else if (meters <= 1000f) {
+            "${meters.roundToInt()} ${context.getString(R.string.units_distance_basic)}"
         } else {
-            context.getString(R.string.units_distance_metric)
+            String.format(locale, "%.3f%s", meters * 0.001f, context.getString(R.string.units_distance_metric))
         }
-        val multiplier = if (isImperial) (1.0 / BANALService.METER_PER_MILE).toFloat() else 0.001f
-        val decPlaces = 3
-
-        val endStr = String.format(locale, "%.${decPlaces}f%s", endpointTolerance * multiplier, distUnit)
-        val apexStr = String.format(locale, "%.${decPlaces}f%s", apexTolerance * multiplier, distUnit)
+        val endStr = formatTolerance(endpointTolerance)
+        val apexStr = formatTolerance(apexTolerance)
         val distPctStr = "${(distanceTolerance * 100).roundToInt()}%"
-
         return if (useAltitudePosForClustering) {
-            val altStr = String.format(locale, "%.${decPlaces}f%s", altitudePositionTolerance * multiplier, distUnit)
-            "End: $endStr · Apex: $apexStr · Dist: $distPctStr · Alt: $altStr"
+            "${context.getString(R.string.tuning_cluster_end_short)}: $endStr · ${context.getString(R.string.tuning_cluster_apex_short)}: $apexStr · ${context.getString(R.string.tuning_cluster_dist_short)}: $distPctStr · ${context.getString(R.string.tuning_cluster_alt_short)}: ${formatTolerance(altitudePositionTolerance)}"
         } else {
-            "End: $endStr · Apex: $apexStr · Dist: $distPctStr"
+            "${context.getString(R.string.tuning_cluster_end_short)}: $endStr · ${context.getString(R.string.tuning_cluster_apex_short)}: $apexStr · ${context.getString(R.string.tuning_cluster_dist_short)}: $distPctStr"
         }
+    }
+
+    fun appendKnownLocationsMinStartsSubtitle(base: String, minStarts: Int, context: Context): String =
+        "$base · ${context.getString(R.string.filter_min_starts_chip_format, minStarts)}"
+
+    /**
+     * Formats active Radar overlay mode, alert mode, and tail light mode subtitle (REQ-UI-512, ATT-6702, ATT-9815).
+     */
+    fun formatCyclingRadarSubtitle(
+        edgeSide: RadarEdgeSide,
+        alertMode: RadarAudioAlertMode,
+        lightMode: RadarLightMode,
+        context: Context,
+        overlayMode: RadarOverlayMode = if (edgeSide == RadarEdgeSide.FULL_SCREEN) {
+            RadarOverlayMode.SMART_OVERLAY
+        } else {
+            RadarOverlayMode.COMPACT_STRIP
+        }
+    ): String {
+        val modeStr = when (overlayMode) {
+            RadarOverlayMode.SMART_OVERLAY -> context.getString(R.string.radar_overlay_mode_fullscreen)
+            RadarOverlayMode.COMPACT_STRIP -> {
+                val edgeStr = when (edgeSide) {
+                    RadarEdgeSide.LEFT -> context.getString(R.string.radar_overlay_edge_left)
+                    RadarEdgeSide.RIGHT, RadarEdgeSide.FULL_SCREEN -> context.getString(R.string.radar_overlay_edge_right)
+                }
+                "${context.getString(R.string.radar_overlay_mode_compact_strip)} ($edgeStr)"
+            }
+        }
+        val alertStr = when (alertMode) {
+            RadarAudioAlertMode.ALL_ALERTS -> context.getString(R.string.radar_alert_mode_all)
+            RadarAudioAlertMode.APPROACH_AND_FAST -> context.getString(R.string.radar_alert_mode_approach_fast)
+            RadarAudioAlertMode.FAST_ONLY -> context.getString(R.string.radar_alert_mode_fast_only)
+            RadarAudioAlertMode.MUTED -> context.getString(R.string.radar_alert_mode_muted)
+        }
+        return "$modeStr · $alertStr · ${context.getString(lightMode.titleResId)}"
+    }
+
+    fun formatCyclingRadarSubtitle(config: TuningConfig, context: Context): String =
+        formatCyclingRadarSubtitle(
+            edgeSide = config.radarEdgeSide,
+            alertMode = config.radarAudioAlertMode,
+            lightMode = config.radarLightDefaultMode,
+            context = context,
+            overlayMode = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) {
+                RadarOverlayMode.SMART_OVERLAY
+            } else {
+                config.radarOverlayMode
+            }
+        )
+
+    /**
+     * Formats Swimming & Pool activation and default pool length subtitle (REQ-SET-107.3).
+     */
+    fun formatSwimmingSubtitle(
+        isSwimActivated: Boolean,
+        poolLengthMeters: Float,
+        poolLengthUnit: com.atrainingtracker.trainingtracker.settings.PoolLengthUnit,
+        context: Context
+    ): String {
+        val poolStr = if (poolLengthUnit == com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS) {
+            context.getString(R.string.tuning_swim_pool_preset_25yd)
+        } else {
+            "${poolLengthMeters.roundToInt()} m"
+        }
+        return if (isSwimActivated) {
+            context.getString(R.string.tuning_swim_subtitle_active, poolStr)
+        } else {
+            context.getString(R.string.tuning_swim_subtitle_inactive, poolStr)
+        }
+    }
+
+    /**
+     * Formats active Running Dynamics display toggles summary subtitle (`REQ-SET-152.2`, `ATT-10486`).
+     */
+    fun formatRunningDynamicsSubtitle(
+        showStepLength: Boolean,
+        showVerticalOscillation: Boolean,
+        showGroundContactTime: Boolean,
+        showVerticalRatio: Boolean,
+        showGroundContactBalance: Boolean,
+        context: Context
+    ): String {
+        val activeMetrics = buildList {
+            if (showStepLength) add(context.getString(R.string.step_length_short))
+            if (showVerticalOscillation) add(context.getString(R.string.vertical_oscillation_short))
+            if (showGroundContactTime) add(context.getString(R.string.ground_contact_time_short))
+            if (showVerticalRatio) add(context.getString(R.string.vertical_ratio_short))
+            if (showGroundContactBalance) add(context.getString(R.string.ground_contact_balance_short))
+        }
+        return activeMetrics.ifEmpty { listOf(context.getString(R.string.tuning_rd_none_enabled)) }.joinToString(", ")
     }
 }
 
@@ -265,7 +367,6 @@ fun TuningAccordionSection(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Header Row (Clickable)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -274,7 +375,6 @@ fun TuningAccordionSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Category Leading Icon
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
@@ -282,7 +382,6 @@ fun TuningAccordionSection(
                     modifier = Modifier.size(24.dp)
                 )
 
-                // Title & Subtitle Column
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -300,7 +399,6 @@ fun TuningAccordionSection(
                     )
                 }
 
-                // Trailing Animated Chevron
                 Icon(
                     imageVector = Icons.Default.ExpandMore,
                     contentDescription = null,
@@ -311,7 +409,6 @@ fun TuningAccordionSection(
                 )
             }
 
-            // Animated Collapsible Content
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(),
@@ -329,4 +426,23 @@ fun TuningAccordionSection(
             }
         }
     }
+}
+
+/**
+ * Thematic group subheader separating accordion blocks in Expert Settings (ATT-5670 / REQ-UI-463).
+ */
+@Composable
+fun TuningGroupSubheader(
+    @StringRes titleRes: Int,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = stringResource(titleRes),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+    )
 }

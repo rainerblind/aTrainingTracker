@@ -1,0 +1,168 @@
+{
+  "commit_sha": "8add571d4317f690c6ae824780c12724d6630ecf",
+  "generated_by": {
+    "script_sha256": "380986d19430b0918f5cc83667581d9bd394c376ab0533945be5822870709c63",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T06:52:14.893469+00:00",
+  "schema_version": "1.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "passed": 15,
+      "skipped": 0,
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "tests": 15,
+      "time_seconds": 46.181647
+    }
+  ],
+  "testcases": [
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.001713,
+      "message": "",
+      "name": "test_architecture_document_authentic_component_nomenclature",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_architecture_document_authentic_component_nomenclature"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.000702,
+      "message": "",
+      "name": "test_architecture_document_fulfills_aspice_swe2",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_architecture_document_fulfills_aspice_swe2"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.001382,
+      "message": "",
+      "name": "test_architecture_document_software_integration_strategy",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_architecture_document_software_integration_strategy"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 41.140107,
+      "message": "",
+      "name": "test_architecture_document_software_interface_grounding",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_architecture_document_software_interface_grounding"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.000745,
+      "message": "",
+      "name": "test_architecture_document_software_interface_specifications",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_architecture_document_software_interface_specifications"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 4.3643,
+      "message": "",
+      "name": "test_architecture_documents_all_allocated_and_specified_components_exist_in_codebase",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_architecture_documents_all_allocated_and_specified_components_exist_in_codebase"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.000762,
+      "message": "",
+      "name": "test_autonomous_retro_write_allowlist_protected_rules_and_skills_contract",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_autonomous_retro_write_allowlist_protected_rules_and_skills_contract"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.000434,
+      "message": "",
+      "name": "test_governance_rules_and_skills_contain_swe_and_image_contracts",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_governance_rules_and_skills_contain_swe_and_image_contracts"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.11243,
+      "message": "",
+      "name": "test_living_doc_shards_all_headings_standardized",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_living_doc_shards_all_headings_standardized"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.18408,
+      "message": "",
+      "name": "test_master_table_parity_matches_domain_shards",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_master_table_parity_matches_domain_shards"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.001795,
+      "message": "",
+      "name": "test_protocol_integrity_positional_format_hardening_and_parity_test_tst_str_017",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_protocol_integrity_positional_format_hardening_and_parity_test_tst_str_017"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.000737,
+      "message": "",
+      "name": "test_software_integration_verification_int_swe_01_to_04_test_classes_and_governance",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_software_integration_verification_int_swe_01_to_04_test_classes_and_governance"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.000584,
+      "message": "",
+      "name": "test_software_integration_verification_int_swe_05_to_08_test_classes_and_strategy_parity",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_software_integration_verification_int_swe_05_to_08_test_classes_and_strategy_parity"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.001058,
+      "message": "",
+      "name": "test_subtask_automation_contract_jira_util_and_req_link_tst_str_012",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_subtask_automation_contract_jira_util_and_req_link_tst_str_012"
+    },
+    {
+      "classname": "test_aspice_swe_audit.TestAspiceSweAudit",
+      "duration_s": 0.365166,
+      "message": "",
+      "name": "test_work_product_headers_and_governance_reconciliation_contract",
+      "source_file": "tools/test_aspice_swe_audit.py",
+      "status": "PASS",
+      "test_id": "tools/test_aspice_swe_audit.py::TestAspiceSweAudit.test_work_product_headers_and_governance_reconciliation_contract"
+    }
+  ],
+  "ticket_key": "ATT-10075",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 15,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 15,
+    "time_seconds": 46.175995
+  }
+}

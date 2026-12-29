@@ -21,11 +21,13 @@ package com.atrainingtracker.banalservice.ui.devices.devicedata
 import android.app.Application
 import android.database.Cursor
 import android.util.Log
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -73,6 +75,9 @@ class DeviceDataRepositoryBatteryTest {
         mockkConstructor(EquipmentDbHelper::class)
         every { anyConstructed<EquipmentDbHelper>().getLinkedEquipmentFromDeviceId(any()) } returns emptyList()
         every { anyConstructed<EquipmentDbHelper>().getEquipment(any()) } returns emptyList()
+        every { anyConstructed<EquipmentDbHelper>().getAllEquipmentIdByName() } returns emptyMap()
+        every { anyConstructed<EquipmentDbHelper>().getAllLinkedEquipmentByDeviceId() } returns emptyMap()
+        every { anyConstructed<EquipmentDbHelper>().getAllDeviceWheelPositionsByEquipmentId() } returns emptyMap()
 
         mockkConstructor(RawDeviceDataProvider::class)
     }
@@ -109,6 +114,7 @@ class DeviceDataRepositoryBatteryTest {
             linkedSportTypes = emptyList()
         )
         every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor) } returns mockRawData
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } returns mockRawData
 
         val repository = DeviceDataRepository(mockApplication, testDispatcher)
         DeviceDataRepository.resetForTesting(repository)
@@ -125,5 +131,60 @@ class DeviceDataRepositoryBatteryTest {
         val updatedDevices = repository.allDevices.value
         assertEquals(1, updatedDevices.size)
         assertEquals(15, updatedDevices[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_10, updatedDevices[0].batteryStatusIconRes)
+    }
+
+    @Test
+    @Tst("TST-CON-086.6")
+    fun notifyBatteryUpdated_syncsIconResForValidUpdatesAndIgnoresOutOfRange_tstCon086_6() = runTest(testDispatcher) {
+        val mockCursor = mockk<Cursor>(relaxed = true)
+        every { mockCursor.moveToFirst() } returns true
+        every { mockCursor.moveToNext() } returns false
+        every { mockCursor.isAfterLast } returns false andThen true
+        every { mockDevicesDb.getCursorForAllDevices() } returns mockCursor
+
+        val mockRawData = DeviceRawData(
+            id = 42L,
+            protocol = Protocol.BLUETOOTH_LE,
+            deviceType = DeviceType.BIKE_POWER,
+            lastSeen = "Now",
+            batteryPercentage = -1,
+            manufacturer = "Sensitivus",
+            deviceName = "ZW73-59847",
+            isPaired = true,
+            calibrationValue = null,
+            linkedEquipment = emptyList(),
+            availableEquipment = emptyList(),
+            powerFeaturesFlags = null,
+            linkedSportTypes = emptyList()
+        )
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor) } returns mockRawData
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } returns mockRawData
+
+        val repository = DeviceDataRepository(mockApplication, testDispatcher)
+        DeviceDataRepository.resetForTesting(repository)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(-1, repository.allDevices.value[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_unknown, repository.allDevices.value[0].batteryStatusIconRes)
+
+        // Out-of-range updates (-1, 101, 255) are ignored
+        DeviceDataRepository.notifyBatteryUpdated(42L, 255)
+        DeviceDataRepository.notifyBatteryUpdated(42L, -1)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(-1, repository.allDevices.value[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_unknown, repository.allDevices.value[0].batteryStatusIconRes)
+
+        // Genuine 0% updates both percentage and icon to stat_sys_battery_10 (never unknown)
+        DeviceDataRepository.notifyBatteryUpdated(42L, 0)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, repository.allDevices.value[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_10, repository.allDevices.value[0].batteryStatusIconRes)
+
+        // Valid 86% updates both percentage and icon to stat_sys_battery_80
+        DeviceDataRepository.notifyBatteryUpdated(42L, 86)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(86, repository.allDevices.value[0].batteryPercentage)
+        assertEquals(R.drawable.stat_sys_battery_80, repository.allDevices.value[0].batteryStatusIconRes)
     }
 }

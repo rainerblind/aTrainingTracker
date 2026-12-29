@@ -22,8 +22,6 @@ import android.content.res.Configuration
 import android.graphics.Paint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,16 +29,20 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -67,13 +69,16 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.LinearHistogramBin
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.TelemetryHistogramCalculator
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbGradeColor
 import com.atrainingtracker.trainingtracker.ui.theme.*
-import com.atrainingtracker.trainingtracker.ui.utils.NumericalEncodingUtils
+import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.LatLng
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.pow
 
@@ -119,6 +124,21 @@ data class ElevationBounds(
  * @param minSpanMeters Aesthetic minimum vertical span in meters centered around route midpoint.
  * @return [ElevationBounds] containing sanitized min, max, and range.
  */
+private fun sanitizeAltitudeOverride(
+    override: Double?,
+    streamBound: Double,
+    tolerance: Double,
+    isMax: Boolean
+): Double {
+    if (override == null) return streamBound
+    val outOfBounds = if (isMax) {
+        override > streamBound + tolerance || override < streamBound
+    } else {
+        override < streamBound - tolerance || override > streamBound
+    }
+    return if (outOfBounds) streamBound else override
+}
+
 fun calculateElevationBounds(
     pathPoints: List<PathPoint>,
     minAltitudeOverride: Double? = null,
@@ -126,55 +146,43 @@ fun calculateElevationBounds(
     outlierToleranceMeters: Double = 15.0,
     minSpanMeters: Double = 20.0
 ): ElevationBounds {
-    val nonNullPoints = pathPoints.filter { it.altitude != null && !it.altitude.isNaN() }
+    val safeTolerance = if (outlierToleranceMeters.isFinite() && outlierToleranceMeters >= 0.0) {
+        outlierToleranceMeters
+    } else {
+        15.0
+    }
+    val safeMinSpan = if (minSpanMeters.isFinite() && minSpanMeters > 0.0) minSpanMeters else 20.0
+    val finiteMinOverride = minAltitudeOverride?.takeIf { it.isFinite() }
+    val finiteMaxOverride = maxAltitudeOverride?.takeIf { it.isFinite() }
+    val nonNullPoints = pathPoints.filter { it.altitude != null && it.altitude.isFinite() }
     if (nonNullPoints.isEmpty()) {
-        val fallbackMin = minAltitudeOverride ?: 0.0
-        val fallbackMax = maxAltitudeOverride ?: (fallbackMin + minSpanMeters)
+        val fallbackMin = finiteMinOverride ?: 0.0
+        val rawFallbackMax = finiteMaxOverride ?: (fallbackMin + safeMinSpan)
+        val fallbackMax = if (rawFallbackMax >= fallbackMin) rawFallbackMax else fallbackMin + safeMinSpan
         val range = (fallbackMax - fallbackMin).coerceAtLeast(1.0)
         return ElevationBounds(fallbackMin, fallbackMax, range)
     }
 
-    // REQ-CON-017: Filter extreme non-physical altitude outliers (e.g. 7300m calibration staircase)
+    // REQ-CON-017 / ATT-5312: Filter extreme non-physical altitude outliers and isolated 0.0m dropouts on inland terrain
     val validPoints = if (nonNullPoints.size >= 5) {
         val sortedAlts = nonNullPoints.map { it.altitude!! }.sorted()
         val medianAlt = sortedAlts[sortedAlts.size / 2]
+        var filtered = nonNullPoints
         if (medianAlt < 1500.0 && nonNullPoints.any { it.altitude!! > 3000.0 }) {
-            nonNullPoints.filter { it.altitude!! in -500.0..3000.0 }.ifEmpty { nonNullPoints }
-        } else {
-            nonNullPoints
+            filtered = filtered.filter { it.altitude!! in -500.0..3000.0 }.ifEmpty { filtered }
         }
+        if (medianAlt > 50.0 && filtered.any { Math.abs(it.altitude!!) < 1e-4 }) {
+            filtered = filtered.filter { Math.abs(it.altitude!!) >= 1e-4 }.ifEmpty { filtered }
+        }
+        filtered
     } else {
         nonNullPoints
     }
 
     val streamMin = validPoints.minOf { it.altitude!! }
     val streamMax = validPoints.maxOf { it.altitude!! }
-
-    // Sanitize min override:
-    // If override is an outlier (< streamMin - 15) OR higher than stream points (> streamMin),
-    // clamp to streamMin to guarantee that rendered points never drop below the chart baseline.
-    val sanitizedMin = if (minAltitudeOverride != null) {
-        if (minAltitudeOverride < streamMin - outlierToleranceMeters || minAltitudeOverride > streamMin) {
-            streamMin
-        } else {
-            minAltitudeOverride
-        }
-    } else {
-        streamMin
-    }
-
-    // Sanitize max override:
-    // If override is an outlier (> streamMax + 15) OR lower than stream points (< streamMax),
-    // clamp to streamMax to guarantee that rendered points never clip above the chart ceiling.
-    val sanitizedMax = if (maxAltitudeOverride != null) {
-        if (maxAltitudeOverride > streamMax + outlierToleranceMeters || maxAltitudeOverride < streamMax) {
-            streamMax
-        } else {
-            maxAltitudeOverride
-        }
-    } else {
-        streamMax
-    }
+    val sanitizedMin = sanitizeAltitudeOverride(finiteMinOverride, streamMin, safeTolerance, isMax = false)
+    val sanitizedMax = sanitizeAltitudeOverride(finiteMaxOverride, streamMax, safeTolerance, isMax = true)
 
     // Ensure valid order and envelope containment
     val effectiveMinRaw = minOf(sanitizedMin, streamMin)
@@ -182,12 +190,12 @@ fun calculateElevationBounds(
     val currentSpan = effectiveMaxRaw - effectiveMinRaw
 
     // Enforce aesthetic minimum vertical span centered on the route
-    return if (currentSpan < minSpanMeters) {
+    return if (!currentSpan.isFinite() || currentSpan < safeMinSpan) {
         val mid = (effectiveMinRaw + effectiveMaxRaw) / 2.0
-        val expandedMin = minOf(mid - (minSpanMeters / 2.0), streamMin)
-        val expandedMax = maxOf(mid + (minSpanMeters / 2.0), streamMax)
+        val expandedMin = minOf(mid - (safeMinSpan / 2.0), streamMin)
+        val expandedMax = maxOf(mid + (safeMinSpan / 2.0), streamMax)
         val span = expandedMax - expandedMin
-        ElevationBounds(expandedMin, expandedMax, span.coerceAtLeast(1.0))
+        ElevationBounds(expandedMin, expandedMax, if (span.isFinite()) span.coerceAtLeast(1.0) else safeMinSpan)
     } else {
         ElevationBounds(effectiveMinRaw, effectiveMaxRaw, currentSpan.coerceAtLeast(1.0))
     }
@@ -201,7 +209,8 @@ fun calculateElevationProfileHeight(range: Double): androidx.compose.ui.unit.Dp 
     val minH = 70f
     val maxH = 200f
     val threshold = 1000.0
-    val normalizedRange = (range.coerceIn(0.0, threshold) / threshold).toFloat()
+    val safeRange = if (range.isFinite()) range.coerceIn(0.0, threshold) else 0.0
+    val normalizedRange = (safeRange / threshold).toFloat()
     val curvedRange = normalizedRange.toDouble().pow(0.6).toFloat()
     val height = minH + curvedRange * (maxH - minH)
     return height.toInt().dp
@@ -230,15 +239,7 @@ fun getElevationGradeColor(gradePercent: Double): Color {
     }
 }
 
-private data class ElevationSegment(
-    val dist1: Double,
-    val timeSec1: Long,
-    val altNorm1: Float,
-    val dist2: Double,
-    val timeSec2: Long,
-    val altNorm2: Float,
-    val color: Color
-)
+
 
 @Composable
 fun ElevationProfile(
@@ -264,6 +265,12 @@ fun ElevationProfile(
     segmentColorProvider: ((Double) -> Color)? = null,
     fixedHeight: androidx.compose.ui.unit.Dp? = null,
     showEmptyState: Boolean = false,
+    alignWithTelemetryCharts: Boolean = false,
+    overlaySeries: List<TelemetrySourceSeries> = emptyList(),
+    enabledOverlayIds: Set<String> = emptySet(),
+    onToggleOverlay: ((String) -> Unit)? = null,
+    clearSelectionOnDragEnd: Boolean = true,
+    headerTitle: String? = null,
     modifier: Modifier = Modifier
 ) {
     val decodedData = remember(encodedAltitudes, encodedDistances) {
@@ -296,6 +303,12 @@ fun ElevationProfile(
         segmentColorProvider = segmentColorProvider,
         fixedHeight = fixedHeight,
         showEmptyState = showEmptyState,
+        alignWithTelemetryCharts = alignWithTelemetryCharts,
+        overlaySeries = overlaySeries,
+        enabledOverlayIds = enabledOverlayIds,
+        onToggleOverlay = onToggleOverlay,
+        clearSelectionOnDragEnd = clearSelectionOnDragEnd,
+        headerTitle = headerTitle,
         modifier = modifier
     )
 }
@@ -325,7 +338,13 @@ fun ElevationProfile(
     climbGradientShading: Boolean = false,
     segmentColorProvider: ((Double) -> Color)? = null,
     fixedHeight: androidx.compose.ui.unit.Dp? = null,
-    showEmptyState: Boolean = false
+    showEmptyState: Boolean = false,
+    alignWithTelemetryCharts: Boolean = false,
+    overlaySeries: List<TelemetrySourceSeries> = emptyList(),
+    enabledOverlayIds: Set<String> = emptySet(),
+    onToggleOverlay: ((String) -> Unit)? = null,
+    clearSelectionOnDragEnd: Boolean = true,
+    headerTitle: String? = null
 ) {
     if (pathPoints.size < 2 && showEmptyState) {
         ElevationProfileEmptyState(
@@ -336,24 +355,62 @@ fun ElevationProfile(
         return
     }
     if (pathPoints.size < 2) return
+    val isPreSanitizeTimeDomain = remember(xAxisDomain, pathPoints) {
+        val isTrulyTrackless = ProfileDomainMath.isTracklessWorkout(pathPoints) &&
+            pathPoints.none { it.distance > 0.0 }
+        isTrulyTrackless || (
+            xAxisDomain == ProfileXAxisDomain.TIME &&
+                ProfileDomainMath.isEffectiveTimeDomain(xAxisDomain, pathPoints)
+            )
+    }
+    val sanitizedPathPoints = remember(pathPoints, isPreSanitizeTimeDomain) {
+        if (isPreSanitizeTimeDomain) {
+            ElevationProfilePathSanitizer.sanitizeMonotonicTimePathPoints(pathPoints)
+        } else {
+            ElevationProfilePathSanitizer.sanitizeMonotonicPathPoints(pathPoints)
+        }
+    }
+    if (sanitizedPathPoints.size < 2) {
+        if (showEmptyState) {
+            ElevationProfileEmptyState(
+                fixedHeight = fixedHeight,
+                fillMaxContainerHeight = fillParentHeight,
+                modifier = modifier
+            )
+        }
+        return
+    }
 
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val unit = TrainingApplication.getUnit()
-    val tuningDataStore = remember(context) { TuningPreferencesDataStore(context) }
+    val tuningDataStore = remember(context) { TuningPreferencesDataStore.getInstance(context) }
     val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(initial = TuningConfig())
     val effectiveSigma = smoothingSigma ?: tuningConfig.elevationSmoothingSigmaMeters.toDouble()
     var showLegend by remember { mutableStateOf(false) }
+    var localEnabledOverlayIds by rememberSaveable(overlaySeries.map { it.columnName }) {
+        mutableStateOf(enabledOverlayIds)
+    }
+    val effectiveEnabledOverlayIds = if (onToggleOverlay != null) enabledOverlayIds else localEnabledOverlayIds
+    val handleToggleOverlay: (String) -> Unit = onToggleOverlay ?: { col ->
+        localEnabledOverlayIds = if (col in localEnabledOverlayIds) localEnabledOverlayIds - col else localEnabledOverlayIds + col
+    }
+    val hasMultiSourceOverlays = overlaySeries.size >= 2
+    val localSingleSourceNames = LocalSingleSourceNames.current
+    val effectiveSingleSourceName = remember(localSingleSourceNames, overlaySeries) {
+        resolveSingleSourceNameForMetric(TelemetryMetricType.ALTITUDE, localSingleSourceNames, overlaySeries)
+    }
+    val activeOverlaySeries = remember(overlaySeries, effectiveEnabledOverlayIds, hasMultiSourceOverlays) {
+        if (hasMultiSourceOverlays) overlaySeries.filter { it.columnName in effectiveEnabledOverlayIds } else emptyList()
+    }
 
-    val pathStartDist = pathPoints.firstOrNull()?.distance ?: 0.0
-    var internalZoomScale by remember(pathPoints) { mutableFloatStateOf(1.0f) }
-    var internalStartDist by remember(pathPoints) { mutableDoubleStateOf(pathStartDist) }
+    val pathStartDist = sanitizedPathPoints.firstOrNull()?.distance ?: 0.0
+    var internalZoomScale by remember(sanitizedPathPoints) { mutableFloatStateOf(1.0f) }
+    var internalStartDist by remember(sanitizedPathPoints) { mutableDoubleStateOf(pathStartDist) }
     val currentZoomScale = if (onZoomChanged != null) zoomScale else internalZoomScale
     val currentStartDist = if (onZoomChanged != null) (if (startDist != 0.0 || pathStartDist == 0.0) startDist else pathStartDist) else internalStartDist
 
     val currentOnZoomChangedState by rememberUpdatedState(onZoomChanged)
-    val currentStartDistState by rememberUpdatedState(currentStartDist)
-    val currentZoomScaleState by rememberUpdatedState(currentZoomScale)
     val updateZoom: (Float, Double) -> Unit = { newZoom, newStart ->
         val onZoom = currentOnZoomChangedState
         if (onZoom != null) {
@@ -363,20 +420,16 @@ fun ElevationProfile(
             internalStartDist = newStart
         }
     }
-    val currentUpdateZoomState by rememberUpdatedState(updateZoom)
-    val currentOnDistanceSelectedState by rememberUpdatedState(onDistanceSelected)
-    val currentOnPointSelectedState by rememberUpdatedState(onPointSelected)
-    val currentPathPointsState by rememberUpdatedState(pathPoints)
+    val currentDistanceState = rememberUpdatedState(currentDistance)
+    val curveCacheBuildListener = LocalTelemetryCurveCacheBuildListener.current
 
-    var lastTapTime by remember { mutableLongStateOf(0L) }
-
-    val cachedData = remember(pathPoints, unit, minAltitudeOverride, maxAltitudeOverride, effectiveSigma, climbGradientShading, segmentColorProvider) {
+    val cachedData = remember(sanitizedPathPoints, isPreSanitizeTimeDomain, unit, minAltitudeOverride, maxAltitudeOverride, effectiveSigma, climbGradientShading, segmentColorProvider, activeOverlaySeries) {
         val maxPoints = 500
-        val pathPointsDownsampled = if (pathPoints.size > maxPoints) {
-            val step = pathPoints.size / maxPoints
-            pathPoints.filterIndexed { index, _ -> index % step == 0 || index == pathPoints.size - 1 }
+        val pathPointsDownsampled = if (sanitizedPathPoints.size > maxPoints) {
+            val step = sanitizedPathPoints.size / maxPoints
+            sanitizedPathPoints.filterIndexed { index, _ -> index % step == 0 || index == sanitizedPathPoints.size - 1 }
         } else {
-            pathPoints
+            sanitizedPathPoints
         }
 
         val baseStartDist = pathPointsDownsampled.first().distance
@@ -385,10 +438,11 @@ fun ElevationProfile(
 
         val smoothedAltitudes = ElevationSmoothingMath.smoothAltitudes(pathPointsDownsampled, sigma = effectiveSigma)
 
-        val bounds = calculateElevationBounds(
+        val bounds = calculateElevationBoundsWithOverlays(
             pathPoints = pathPointsDownsampled,
             minAltitudeOverride = minAltitudeOverride,
-            maxAltitudeOverride = maxAltitudeOverride
+            maxAltitudeOverride = maxAltitudeOverride,
+            activeOverlaySeries = activeOverlaySeries
         )
         val min = bounds.min
         val max = bounds.max
@@ -421,6 +475,8 @@ fun ElevationProfile(
         for (i in 0 until pathPointsDownsampled.size - 1) {
             val p1 = pathPointsDownsampled[i]
             val p2 = pathPointsDownsampled[i + 1]
+            if (!isPreSanitizeTimeDomain && p2.distance < p1.distance) continue
+            if (isPreSanitizeTimeDomain && p2.timeSec < p1.timeSec) continue
             val sAlt1 = smoothedAltitudes[i]
             val sAlt2 = smoothedAltitudes[i + 1]
             val a1 = ((sAlt1 - min) / range).toFloat()
@@ -439,8 +495,9 @@ fun ElevationProfile(
         CachedProfileData(segments, min, max, totalDist, totalTimeSec, range, distStep, altStep, adaptiveHeight)
     }
 
-    val isTimeDomain = ProfileDomainMath.isEffectiveTimeDomain(xAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
-    val totalSpan = ProfileDomainMath.calculateTotalSpan(xAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
+    val effectiveXAxisDomain = if (isPreSanitizeTimeDomain) ProfileXAxisDomain.TIME else xAxisDomain
+    val isTimeDomain = ProfileDomainMath.isEffectiveTimeDomain(effectiveXAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
+    val totalSpan = ProfileDomainMath.calculateTotalSpan(effectiveXAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
     val visibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(totalSpan, currentZoomScale)
 
     val altitudeFormatter = remember(unit) { AltitudeFormatter() }
@@ -462,20 +519,21 @@ fun ElevationProfile(
         }
     }
 
-    val topPadding = if (showZoomControls) 44.dp else 16.dp
+    val topPadding = if (showZoomControls) {
+        if (showScrubbingBadge) 24.dp else 8.dp
+    } else {
+        16.dp
+    }
     val bottomPadding = if (fixedHeight != null) 18.dp else 24.dp
-    val totalCanvasHeight = fixedHeight ?: if (showZoomControls) cachedData.adaptiveHeight + 28.dp else cachedData.adaptiveHeight
 
     val density = LocalDensity.current
+    val cachedClimbs = remember(climbs) { precomputeClimbDrawData(climbs) }
+    val climbBadgePaints = remember(density, colorScheme) { buildClimbBadgePaintCache(density) }
+    val markerDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f)) }
     val badgeTextSizeDp: Dp = with(density) { 10.sp.toDp() }
     val requiredClimbTopClearance: Dp = ElevationProfileZoomMath.calculateRequiredClimbTopClearance(
         badgeTextSizeDp = badgeTextSizeDp.value
     ).dp
-    val climbBadgeTopPadding: Dp = if (!isTimeDomain && climbs.isNotEmpty()) {
-        (requiredClimbTopClearance - topPadding).coerceAtLeast(0.dp)
-    } else {
-        0.dp
-    }
     val effectiveTopPadding: Dp = ElevationProfileZoomMath.calculateEffectiveTopPadding(
         fixedHeightDp = fixedHeight?.value,
         baseTopPaddingDp = topPadding.value,
@@ -484,11 +542,142 @@ fun ElevationProfile(
         isTimeDomain = isTimeDomain,
         hasClimbs = climbs.isNotEmpty()
     ).dp
+    // Preserve exact net curve plotting height (adaptiveHeight - 40dp) while removing dead top gap
+    // above the plot when the inline header hosts Layers + (i) and no summit climb badges require 24dp headroom.
+    val totalCanvasHeight = fixedHeight ?: (cachedData.adaptiveHeight - 16.dp + effectiveTopPadding)
+
+    val altitudeHistogram = remember(sanitizedPathPoints, cachedData.minAlt, cachedData.maxAlt, alignWithTelemetryCharts) {
+        if (!alignWithTelemetryCharts || sanitizedPathPoints.isEmpty() || cachedData.maxAlt <= cachedData.minAlt) {
+            emptyList()
+        } else {
+            val altColor = TTColor.Zone1
+            val altValues = sanitizedPathPoints.map { it.altitude }
+            val timestamps = sanitizedPathPoints.map { it.timeSec }
+            TelemetryHistogramCalculator.computeLinearMarginalHistogram(
+                values = altValues,
+                timestamps = timestamps,
+                dataMin = cachedData.minAlt,
+                dataMax = cachedData.maxAlt,
+                numBins = 20,
+                color = altColor
+            )
+        }
+    }
 
     val configuration = LocalConfiguration.current
+    val currentLocale = configuration.locales[0]
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    val climbCategoryLabels = remember {
+        ClimbCategory.entries.associateWith { cat ->
+            getClimbCategoryColors(cat).third
+        }
+    }.mapValues { (_, stringRes) -> stringResource(stringRes) }
+
+    val renderElevationTrailingActions: @Composable RowScope.() -> Unit = {
+        if (hasMultiSourceOverlays) {
+            MultiSensorOverlayLayersButton(
+                metricType = TelemetryMetricType.ALTITUDE,
+                overlaySeries = overlaySeries,
+                enabledOverlayIds = effectiveEnabledOverlayIds,
+                activeOverlaySeries = activeOverlaySeries,
+                onToggleOverlay = handleToggleOverlay,
+                unit = unit
+            )
+        }
+        if (showZoomControls) {
+            IconButton(
+                onClick = { showLegend = !showLegend },
+                modifier = Modifier
+                    .size(CHART_HEADER_ACTION_BUTTON_SIZE)
+                    .testTag("elevation_profile_legend_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = stringResource(R.string.legend),
+                    modifier = Modifier.size(CHART_HEADER_ACTION_ICON_SIZE),
+                    tint = if (showLegend) colorScheme.primary else colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (headerTitle != null) {
+            ChartHeaderRow(
+                title = headerTitle,
+                isLandscape = isLandscape,
+                hasTrailingActions = hasMultiSourceOverlays || showZoomControls,
+                rowTestTag = "elevation_profile_header_row",
+                titleTestTag = "elevation_profile_header_title",
+                maxTitleLines = 1,
+                singleSourceAttribution = effectiveSingleSourceName?.let { source ->
+                    {
+                        SingleSourceAttributionPill(
+                            metricType = TelemetryMetricType.ALTITUDE,
+                            sourceName = source,
+                            dotColor = colorScheme.primary
+                        )
+                    }
+                },
+                trailingActions = renderElevationTrailingActions
+            )
+            if (hasMultiSourceOverlays && activeOverlaySeries.isNotEmpty()) {
+                MultiSensorMeanLegendRow(
+                    metricType = TelemetryMetricType.ALTITUDE,
+                    overlaySeries = overlaySeries,
+                    activeOverlaySeries = activeOverlaySeries,
+                    unit = unit,
+                    paceCeilingMinKm = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+                    isDarkSurface = false,
+                    avoidZoneColors = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = if (isLandscape) 4.dp else 16.dp, bottom = 2.dp)
+                )
+            }
+        } else if (hasMultiSourceOverlays || showZoomControls) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = if (isLandscape) 4.dp else 8.dp)
+                    .testTag("elevation_profile_header_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (hasMultiSourceOverlays && activeOverlaySeries.isNotEmpty()) {
+                    MultiSensorMeanLegendRow(
+                        metricType = TelemetryMetricType.ALTITUDE,
+                        overlaySeries = overlaySeries,
+                        activeOverlaySeries = activeOverlaySeries,
+                        unit = unit,
+                        paceCeilingMinKm = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+                        isDarkSurface = false,
+                        avoidZoneColors = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else if (effectiveSingleSourceName != null) {
+                    Box(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        SingleSourceAttributionPill(
+                            metricType = TelemetryMetricType.ALTITUDE,
+                            sourceName = effectiveSingleSourceName,
+                            dotColor = colorScheme.primary
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                    content = renderElevationTrailingActions
+                )
+            }
+        }
+        Box(
+            modifier = (if (fillParentHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
+                .testTag("elevation_profile_canvas_container")
+        ) {
         val baseCanvasModifier = if (fillParentHeight) {
             Modifier
                 .fillMaxWidth()
@@ -500,456 +689,340 @@ fun ElevationProfile(
                 .height(totalCanvasHeight)
         }
 
-        val canvasModifier = if (showZoomControls) {
-            baseCanvasModifier.pointerInput(totalSpan, isTimeDomain, isPanMode) {
-                val startPaddingPx = 50.dp.toPx()
-                val endPaddingPx = if (isLandscape && showZoomControls) 0.dp.toPx() else 25.dp.toPx()
-                val chartWidthPx = (size.width - startPaddingPx - endPaddingPx).coerceAtLeast(1f)
-                val touchSlop = viewConfiguration.touchSlop
+        val endCanvasPadding = if (isLandscape && showZoomControls) 0.dp else (if (alignWithTelemetryCharts) 52.dp else 25.dp)
+        val canvasModifier = baseCanvasModifier.telemetryChartGestures(
+            enabled = showZoomControls,
+            totalSpan = totalSpan,
+            isTimeDomain = isTimeDomain,
+            isTrackless = false,
+            isPanMode = isPanMode,
+            startPadding = 50.dp,
+            endPadding = endCanvasPadding,
+            zoomScale = currentZoomScale,
+            startDist = currentStartDist,
+            pathPoints = sanitizedPathPoints,
+            indexSemantics = ChartScrubIndexSemantics.FLOOR,
+            onZoomChanged = updateZoom,
+            onDistanceSelected = onDistanceSelected,
+            onPointSelected = onPointSelected,
+            clearSelectionOnDragEnd = clearSelectionOnDragEnd
+        )
 
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var prevCentroid = down.position
-                    var prevSpan = 0f
-                    var isTransforming = false
-                    var isDragging = false
-                    var isVerticalScrolling = false
-                    var localStartDist = currentStartDistState
-                    var localZoom = currentZoomScaleState
+        val elevationDrawCacheBuilder: CacheDrawScope.() -> DrawResult = remember(
+            sanitizedPathPoints,
+            cachedData,
+            isTimeDomain,
+            currentStartDist,
+            visibleSpan,
+            currentZoomScale,
+            unit,
+            currentLocale,
+            showZoomControls,
+            effectiveTopPadding,
+            cachedClimbs,
+            climbBadgePaints,
+            climbCategoryLabels,
+            activeOverlaySeries,
+            overlaySeries,
+            colorScheme,
+            textPaint,
+            highlightPaint,
+            altitudeFormatter,
+            distanceFormatter,
+            markerDashEffect,
+            curveCacheBuildListener
+        ) {
+            {
+                val width = size.width
+                val height = size.height
+                val cachedCurve = buildCachedElevationCurveGeometry(
+                    segments = cachedData.segments,
+                    isTimeDomain = isTimeDomain,
+                    currentStartDist = currentStartDist,
+                    visibleSpan = visibleSpan,
+                    minAlt = cachedData.minAlt,
+                    altRange = cachedData.altRange,
+                    width = width,
+                    height = height,
+                    densityPxPerDp = density.density,
+                    activeOverlaySeries = activeOverlaySeries,
+                    allOverlaySeries = overlaySeries
+                )
+                curveCacheBuildListener?.invoke()
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pressed = event.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) break
+                onDrawBehind {
+                    drawIntoCanvas { canvas ->
+                        val minAltLabel = altitudeFormatter.format_with_units(cachedData.minAlt)
+                        val maxAltLabel = altitudeFormatter.format_with_units(cachedData.maxAlt)
+                        val minAltWidth = highlightPaint.measureText(minAltLabel)
+                        val maxAltWidth = highlightPaint.measureText(maxAltLabel)
+                        canvas.nativeCanvas.drawText(minAltLabel, -minAltWidth - 10f, height, highlightPaint)
+                        canvas.nativeCanvas.drawText(maxAltLabel, -maxAltWidth - 10f, highlightPaint.textSize, highlightPaint)
 
-                        if (pressed.size >= 2 && totalSpan > 10.0) {
-                            isTransforming = true
-                            val p1 = pressed[0].position
-                            val p2 = pressed[1].position
-                            val centroid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
-                            val span = (p1 - p2).getDistance()
+                        val endLabel = if (isTimeDomain) {
+                            ElevationProfileZoomMath.formatTimeTick((currentStartDist + visibleSpan).toLong())
+                        } else {
+                            distanceFormatter.format_with_units(currentStartDist + visibleSpan)
+                        }
+                        val endLabelWidth = highlightPaint.measureText(endLabel)
+                        canvas.nativeCanvas.drawText(endLabel, width - endLabelWidth, height + 45f, highlightPaint)
 
-                            if (prevSpan > 0f && span > 0f) {
-                                val zoomFactor = span / prevSpan
-                                val panDeltaX = centroid.x - prevCentroid.x
-                                val adjustedCentroidX = (centroid.x - startPaddingPx).coerceIn(0f, chartWidthPx)
-
-                                val (newZoom, newStart) = ElevationProfileZoomMath.applyZoomAtCentroid(
-                                    totalDist = totalSpan,
-                                    currentZoom = localZoom,
-                                    targetZoom = localZoom * zoomFactor,
-                                    centroidX = adjustedCentroidX,
-                                    canvasWidth = chartWidthPx,
-                                    currentStartDist = localStartDist
-                                )
-                                val panStart = ElevationProfileZoomMath.applyPan(
-                                    currentStartDist = newStart,
-                                    visibleDist = ElevationProfileZoomMath.calculateVisibleDistance(totalSpan, newZoom),
-                                    panDeltaX = panDeltaX,
-                                    canvasWidth = chartWidthPx,
-                                    totalDist = totalSpan
-                                )
-                                localZoom = newZoom
-                                localStartDist = panStart
-                                currentUpdateZoomState(newZoom, panStart)
+                        val minSpacingPx = 24.dp.toPx()
+                        val boundaryClearancePx = 10.dp.toPx()
+                        val isZoomedOrSliced = currentZoomScale > 1.01f || currentStartDist > 1.0
+                        val startLabelWidth = if (isZoomedOrSliced) {
+                            val startLabel = if (isTimeDomain) {
+                                ElevationProfileZoomMath.formatTimeTick(currentStartDist.toLong())
+                            } else {
+                                distanceFormatter.format_with_units(currentStartDist)
                             }
-                            prevSpan = span
-                            prevCentroid = centroid
-                            pressed.forEach { it.consume() }
-                        } else if (pressed.size == 1 && !isTransforming) {
-                            val pointer = pressed[0]
-                            val diffX = pointer.position.x - down.position.x
-                            val diffY = pointer.position.y - down.position.y
+                            canvas.nativeCanvas.drawText(startLabel, 0f, height + 45f, highlightPaint)
+                            highlightPaint.measureText(startLabel)
+                        } else {
+                            0f
+                        }
 
-                            if (!isDragging && !isVerticalScrolling) {
-                                if (ChartGestureDisambiguator.isDominantVertical(diffX, diffY, touchSlop)) {
-                                    isVerticalScrolling = true
-                                } else if (ChartGestureDisambiguator.isDominantHorizontal(diffX, diffY, touchSlop)) {
-                                    isDragging = true
-                                    prevCentroid = pointer.position
-                                }
-                            }
-
-                            if (isDragging) {
-                                val dragDeltaX = pointer.position.x - prevCentroid.x
-                                pointer.consume()
-                                val activeZoom = currentZoomScaleState
-                                val activeVisibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(totalSpan, activeZoom)
-                                if (isPanMode && totalSpan > 10.0) {
-                                    val panStart = ElevationProfileZoomMath.applyPan(
-                                        currentStartDist = localStartDist,
-                                        visibleDist = activeVisibleSpan,
-                                        panDeltaX = dragDeltaX,
-                                        canvasWidth = chartWidthPx,
-                                        totalDist = totalSpan
-                                    )
-                                    localStartDist = panStart
-                                    currentUpdateZoomState(activeZoom, panStart)
+                        val startClearanceThreshold = if (isZoomedOrSliced) startLabelWidth + boundaryClearancePx else boundaryClearancePx
+                        val endClearanceThreshold = width - endLabelWidth - boundaryClearancePx
+                        val initialLastDrawnRightX = if (isZoomedOrSliced) startLabelWidth else -1f
+                        val xAxisStep = if (isTimeDomain) {
+                            ElevationProfileZoomMath.calculateAdaptiveTimeStep(visibleSpan).toDouble()
+                        } else {
+                            val sampleTickWidth = textPaint.measureText("88")
+                            ElevationProfileZoomMath.resolveReadableDistanceStep(
+                                visibleDist = visibleSpan,
+                                unit = unit,
+                                plotWidthPx = width,
+                                minTickPitchPx = minSpacingPx + sampleTickWidth
+                            )
+                        }
+                        drawXAxisTicks(
+                            startValue = currentStartDist,
+                            visibleSpan = visibleSpan,
+                            step = xAxisStep,
+                            plotStartX = 0f,
+                            plotWidth = width,
+                            paint = textPaint,
+                            labelY = height + 45f,
+                            initialLastDrawnRightX = initialLastDrawnRightX,
+                            formatLabel = { value ->
+                                if (isTimeDomain) {
+                                    ElevationProfileZoomMath.formatTimeTick(value.toLong())
                                 } else {
-                                    val adjustedX = (pointer.position.x - startPaddingPx).coerceIn(0f, chartWidthPx)
-                                    val selectedValue = ElevationProfileZoomMath.canvasXToDistance(
-                                        canvasX = adjustedX,
-                                        startDist = currentStartDistState,
-                                        visibleDist = activeVisibleSpan,
-                                        canvasWidth = chartWidthPx,
-                                        totalDist = totalSpan
-                                    )
-                                    val activePoints = currentPathPointsState
-                                    val activeIndex = if (isTimeDomain) {
-                                        activePoints.indexOfLast { it.timeSec.toDouble() <= selectedValue }.coerceAtLeast(0)
-                                    } else {
-                                        activePoints.indexOfLast { it.distance <= selectedValue }.coerceAtLeast(0)
-                                    }
-                                    val activePoint = activePoints.getOrNull(activeIndex) ?: activePoints.firstOrNull()
-                                    currentOnDistanceSelectedState(activePoint?.distance ?: selectedValue)
-                                    currentOnPointSelectedState?.invoke(activePoint)
+                                    formatElevationDistanceTickLabel(value, visibleSpan, unit, currentLocale)
                                 }
-                                prevCentroid = pointer.position
-                            } else if (isVerticalScrolling) {
-                                // Yield unconsumed to parent vertical scroll container without breaking loop prematurely
+                            },
+                            shouldRenderLabel = { labelLeft, labelRight, lastDrawnRightX ->
+                                ElevationProfileZoomMath.shouldRenderTickLabel(
+                                    labelLeft = labelLeft,
+                                    labelRight = labelRight,
+                                    lastDrawnRightX = lastDrawnRightX,
+                                    startClearanceThreshold = startClearanceThreshold,
+                                    endClearanceThreshold = endClearanceThreshold,
+                                    minSpacing = minSpacingPx
+                                )
+                            },
+                            onLabelRendered = { x, label, labelLeft, labelY ->
+                                canvas.nativeCanvas.drawLine(x, height, x, height - 10f, textPaint)
+                                canvas.nativeCanvas.drawText(label, labelLeft, labelY, textPaint)
+                            }
+                        )
+
+                        var lastY = -1000f
+                        val gridAltitudes = computeElevationGridAltitudes(
+                            cachedData.minAlt,
+                            cachedData.maxAlt,
+                            cachedData.altStep
+                        )
+                        for (currentA in gridAltitudes) {
+                            val y = height - ((currentA - cachedData.minAlt) / cachedData.altRange).toFloat() * height
+                            if (ElevationProfileZoomMath.shouldRenderYTickLabel(
+                                    y = y,
+                                    canvasHeight = height,
+                                    maxLabelBaselineY = highlightPaint.textSize,
+                                    lastY = lastY,
+                                    textSize = textPaint.textSize
+                                )
+                            ) {
+                                canvas.nativeCanvas.drawLine(-10f, y, 0f, y, textPaint)
+                                drawLine(colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Ghost), Offset(0f, y), Offset(width, y), 1.dp.toPx())
+                                val altText = altitudeFormatter.format(currentA)
+                                val altWidth = textPaint.measureText(altText)
+                                canvas.nativeCanvas.drawText(altText, -altWidth - 10f, y + 10f, textPaint)
+                                lastY = y
+                            }
+                        }
+
+                        // Render Summit Category Badges using hoisted Paint cache & precomputed summits (REQ-UI-274, REQ-UI-2793)
+                        if (!isTimeDomain && cachedClimbs.isNotEmpty()) {
+                            val pillPaddingH = 6.dp.toPx()
+                            val pillPaddingV = 2.dp.toPx()
+                            val pillCornerRadius = 4.dp.toPx()
+                            val stemOffsetPx = 8.dp.toPx()
+                            val effectiveTopPaddingPx = effectiveTopPadding.toPx()
+                            val safetyMarginPx = 2.dp.toPx()
+                            for (i in cachedClimbs.indices) {
+                                val climbData = cachedClimbs[i]
+                                val summitDist = climbData.summitDistance ?: continue
+                                if (summitDist in currentStartDist..(currentStartDist + visibleSpan)) {
+                                    val summitAlt = climbData.summitAltitude ?: cachedData.minAlt
+                                    val summitX = ElevationProfileZoomMath.distanceToCanvasX(summitDist, currentStartDist, visibleSpan, width)
+                                    val summitY = height - (((summitAlt - cachedData.minAlt) / cachedData.altRange).toFloat() * height)
+
+                                    val paints = climbBadgePaints[climbData.category] ?: continue
+                                    val badgePaint = paints.badgePaint
+                                    val bgPaint = paints.bgPaint
+                                    val stemPaint = paints.stemPaint
+                                    val badgeText = climbCategoryLabels[climbData.category] ?: ""
+
+                                    val textWidth = badgePaint.measureText(badgeText)
+                                    val pillHeight = badgePaint.textSize + pillPaddingV * 2
+                                    val pillWidth = textWidth + pillPaddingH * 2
+                                    val unconstrainedPillBottom = summitY - stemOffsetPx
+                                    val unconstrainedPillTop = unconstrainedPillBottom - pillHeight
+                                    val pillTop = ElevationProfileZoomMath.calculateClampedPillTop(
+                                        unconstrainedPillTop = unconstrainedPillTop,
+                                        effectiveTopPaddingPx = effectiveTopPaddingPx,
+                                        safetyMarginPx = safetyMarginPx
+                                    )
+                                    val pillBottom = pillTop + pillHeight
+                                    val pillLeft = ElevationProfileZoomMath.calculateClampedPillLeft(
+                                        summitXPx = summitX,
+                                        pillWidthPx = pillWidth,
+                                        canvasWidthPx = width,
+                                        safetyMarginPx = safetyMarginPx
+                                    )
+                                    val pillRight = pillLeft + pillWidth
+
+                                    canvas.nativeCanvas.drawLine(summitX, summitY, summitX, pillBottom, stemPaint)
+                                    canvas.nativeCanvas.drawRoundRect(
+                                        pillLeft,
+                                        pillTop,
+                                        pillRight,
+                                        pillBottom,
+                                        pillCornerRadius,
+                                        pillCornerRadius,
+                                        bgPaint
+                                    )
+                                    val textY = pillBottom - pillPaddingV - badgePaint.descent()
+                                    canvas.nativeCanvas.drawText(badgeText, (pillLeft + pillRight) / 2f, textY, badgePaint)
+                                }
                             }
                         }
                     }
 
-                    // On gesture completion
-                    if (!isTransforming) {
-                        if (isDragging) {
-                            if (!isPanMode) {
-                                currentOnDistanceSelectedState(null)
-                                currentOnPointSelectedState?.invoke(null)
-                            }
-                        } else if (!isVerticalScrolling) {
-                            // Tap detection
-                            val currentTime = System.currentTimeMillis()
-                            if (currentTime - lastTapTime < 350L && totalSpan > 10.0) {
-                                // Double tap reset
-                                currentUpdateZoomState(1.0f, 0.0)
-                                lastTapTime = 0L
-                                currentOnDistanceSelectedState(null)
-                                currentOnPointSelectedState?.invoke(null)
-                            } else if (!isPanMode) {
-                                // Single tap inspection
-                                lastTapTime = currentTime
-                                val activeVisibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(totalSpan, currentZoomScaleState)
-                                val adjustedX = (down.position.x - startPaddingPx).coerceIn(0f, chartWidthPx)
-                                val selectedValue = ElevationProfileZoomMath.canvasXToDistance(
-                                    canvasX = adjustedX,
-                                    startDist = currentStartDistState,
-                                    visibleDist = activeVisibleSpan,
-                                    canvasWidth = chartWidthPx,
-                                    totalDist = totalSpan
-                                )
-                                val activePoints = currentPathPointsState
-                                val activeIndex = if (isTimeDomain) {
-                                    activePoints.indexOfLast { it.timeSec.toDouble() <= selectedValue }.coerceAtLeast(0)
-                                } else {
-                                    activePoints.indexOfLast { it.distance <= selectedValue }.coerceAtLeast(0)
+                    clipRect(left = 0f, top = 0f, right = width, bottom = height) {
+                        for (run in cachedCurve.runs) {
+                            drawPath(run.fillPath, run.color.copy(alpha = TTAlpha.Disabled))
+                        }
+                        for (run in cachedCurve.runs) {
+                            drawPath(run.strokePath, run.color, style = cachedCurve.stroke)
+                        }
+
+                        // Render horizontal climb span indicators along the X-axis baseline (REQ-UI-299, REQ-UI-307)
+                        if (!isTimeDomain && cachedClimbs.isNotEmpty()) {
+                            val baselineY = height - 2.dp.toPx()
+                            val climbStrokePx = 4.dp.toPx()
+                            for (i in cachedClimbs.indices) {
+                                val climbData = cachedClimbs[i]
+                                val cStart = climbData.startDistance ?: continue
+                                val cEnd = climbData.endDistance ?: continue
+                                if (cEnd < currentStartDist || cStart > currentStartDist + visibleSpan) continue
+
+                                val rawX1 = ElevationProfileZoomMath.distanceToCanvasX(cStart, currentStartDist, visibleSpan, width)
+                                val rawX2 = ElevationProfileZoomMath.distanceToCanvasX(cEnd, currentStartDist, visibleSpan, width)
+                                val x1 = rawX1.coerceIn(0f, width)
+                                val x2 = rawX2.coerceIn(0f, width)
+
+                                if (x2 > x1) {
+                                    drawLine(
+                                        color = climbData.bgColor,
+                                        start = Offset(x1, baselineY),
+                                        end = Offset(x2, baselineY),
+                                        strokeWidth = climbStrokePx,
+                                        cap = StrokeCap.Round
+                                    )
                                 }
-                                val activePoint = activePoints.getOrNull(activeIndex) ?: activePoints.firstOrNull()
-                                currentOnDistanceSelectedState(activePoint?.distance ?: selectedValue)
-                                currentOnPointSelectedState?.invoke(activePoint)
+                            }
+                        }
+                        for (overlayCurve in cachedCurve.overlayCurves) {
+                            drawPath(
+                                path = overlayCurve.path,
+                                color = overlayCurve.color,
+                                style = overlayCurve.stroke
+                            )
+                        }
+                    }
+
+                    currentDistanceState.value?.let { dist ->
+                        val activeIndex = TelemetryChartSearch.findFloorIndex(sanitizedPathPoints, dist, isTimeDomain = false).coerceAtLeast(0)
+                        val activePoint = sanitizedPathPoints.getOrNull(activeIndex) ?: sanitizedPathPoints.firstOrNull()
+                        val pLeft = sanitizedPathPoints[activeIndex]
+                        val pRight = sanitizedPathPoints.getOrNull(activeIndex + 1)
+                        val interAlt = if (pRight != null && pRight.distance > pLeft.distance && pLeft.altitude != null && pRight.altitude != null) {
+                            pLeft.altitude + ((dist - pLeft.distance) / (pRight.distance - pLeft.distance)) * (pRight.altitude - pLeft.altitude)
+                        } else {
+                            pLeft.altitude ?: pRight?.altitude
+                        }
+
+                        val markerVal = if (isTimeDomain) (activePoint?.timeSec?.toDouble() ?: 0.0) else dist
+                        if (markerVal in currentStartDist..(currentStartDist + visibleSpan)) {
+                            val markerAlt = interAlt ?: cachedData.minAlt
+                            val markerX = ElevationProfileZoomMath.distanceToCanvasX(markerVal, currentStartDist, visibleSpan, width)
+                            val markerY = height - (((markerAlt - cachedData.minAlt) / cachedData.altRange).toFloat() * height)
+
+                            drawLine(
+                                color = colorScheme.primary,
+                                start = Offset(markerX, 0f),
+                                end = Offset(markerX, height),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = markerDashEffect
+                            )
+                            if (!showZoomControls) {
+                                drawIntoCanvas { canvas ->
+                                    val altStr = if (interAlt != null) altitudeFormatter.format_with_units(interAlt) else "--"
+                                    val combinedLabel = "${distanceFormatter.format_with_units(dist)} | $altStr"
+                                    val lWidth = highlightPaint.measureText(combinedLabel)
+                                    canvas.nativeCanvas.drawText(
+                                        combinedLabel,
+                                        (markerX - lWidth / 2f).coerceIn(0f, (width - lWidth).coerceAtLeast(0f)),
+                                        -4.dp.toPx(),
+                                        highlightPaint
+                                    )
+                                }
+                            }
+                            drawCircle(colorScheme.onSurface, 5.dp.toPx(), Offset(markerX, markerY))
+                            drawCircle(colorScheme.primary, 3.dp.toPx(), Offset(markerX, markerY))
+                            if (activeOverlaySeries.isNotEmpty()) {
+                                drawElevationOverlayScrubDots(
+                                    activeOverlaySeries = activeOverlaySeries,
+                                    allOverlaySeries = overlaySeries,
+                                    targetValue = markerVal,
+                                    isTimeDomain = isTimeDomain,
+                                    markerX = markerX,
+                                    minAlt = cachedData.minAlt,
+                                    altRange = cachedData.altRange,
+                                    height = height
+                                )
                             }
                         }
                     }
                 }
             }
-        } else {
-            baseCanvasModifier
         }
 
         val profileCanvas: @Composable () -> Unit = {
-            Canvas(
+            Spacer(
                 modifier = canvasModifier
                     .padding(
                         bottom = bottomPadding,
                         start = 50.dp,
-                        end = if (isLandscape && showZoomControls) 0.dp else 25.dp,
+                        end = endCanvasPadding,
                         top = effectiveTopPadding
                     )
-            ) {
-            val width = size.width
-            val height = size.height
-
-            drawIntoCanvas { canvas ->
-                val minAltLabel = altitudeFormatter.format_with_units(cachedData.minAlt)
-                val maxAltLabel = altitudeFormatter.format_with_units(cachedData.maxAlt)
-                val minAltWidth = highlightPaint.measureText(minAltLabel)
-                val maxAltWidth = highlightPaint.measureText(maxAltLabel)
-                canvas.nativeCanvas.drawText(minAltLabel, -minAltWidth - 10f, height, highlightPaint)
-                canvas.nativeCanvas.drawText(maxAltLabel, -maxAltWidth - 10f, highlightPaint.textSize, highlightPaint)
-
-                val endLabel = if (isTimeDomain) {
-                    ElevationProfileZoomMath.formatTimeTick((currentStartDist + visibleSpan).toLong())
-                } else {
-                    distanceFormatter.format_with_units(currentStartDist + visibleSpan)
-                }
-                val endLabelWidth = highlightPaint.measureText(endLabel)
-                canvas.nativeCanvas.drawText(endLabel, width - endLabelWidth, height + 45f, highlightPaint)
-
-                val minSpacingPx = 24.dp.toPx()
-                val isZoomedOrSliced = currentZoomScale > 1.01f || currentStartDist > 1.0
-                val startLabelWidth = if (isZoomedOrSliced) {
-                    val startLabel = if (isTimeDomain) {
-                        ElevationProfileZoomMath.formatTimeTick(currentStartDist.toLong())
-                    } else {
-                        distanceFormatter.format_with_units(currentStartDist)
-                    }
-                    canvas.nativeCanvas.drawText(startLabel, 0f, height + 45f, highlightPaint)
-                    highlightPaint.measureText(startLabel)
-                } else {
-                    0f
-                }
-
-                val startClearanceThreshold = if (isZoomedOrSliced) startLabelWidth + minSpacingPx else minSpacingPx
-                val endClearanceThreshold = width - endLabelWidth - minSpacingPx
-                var lastDrawnRightX = if (currentZoomScale > 1.01f) startLabelWidth else if (isZoomedOrSliced) startLabelWidth else -1f
-
-                if (isTimeDomain) {
-                    val adaptiveTimeStep = ElevationProfileZoomMath.calculateAdaptiveTimeStep(visibleSpan).toDouble()
-                    var currentT = (ceil(currentStartDist / adaptiveTimeStep) * adaptiveTimeStep)
-                    if (currentT <= currentStartDist) {
-                        currentT += adaptiveTimeStep
-                    }
-                    while (currentT < currentStartDist + visibleSpan) {
-                        val x = ElevationProfileZoomMath.distanceToCanvasX(currentT, currentStartDist, visibleSpan, width)
-                        val label = ElevationProfileZoomMath.formatTimeTick(currentT.toLong())
-                        val lWidth = textPaint.measureText(label)
-                        val labelLeft = x - (lWidth / 2f)
-                        val labelRight = x + (lWidth / 2f)
-                        if (ElevationProfileZoomMath.shouldRenderTickLabel(
-                                labelLeft = labelLeft,
-                                labelRight = labelRight,
-                                lastDrawnRightX = lastDrawnRightX,
-                                startClearanceThreshold = startClearanceThreshold,
-                                endClearanceThreshold = endClearanceThreshold,
-                                minSpacing = minSpacingPx
-                            )
-                        ) {
-                            canvas.nativeCanvas.drawLine(x, height, x, height - 10f, textPaint)
-                            canvas.nativeCanvas.drawText(label, labelLeft, height + 45f, textPaint)
-                            lastDrawnRightX = labelRight
-                        }
-                        currentT += adaptiveTimeStep
-                    }
-                } else {
-                    val adaptiveDistStep = ElevationProfileZoomMath.calculateAdaptiveDistanceStep(visibleSpan, unit).toDouble()
-                    var currentD = (ceil(currentStartDist / adaptiveDistStep) * adaptiveDistStep)
-                    if (currentD <= currentStartDist) {
-                        currentD += adaptiveDistStep
-                    }
-                    while (currentD < currentStartDist + visibleSpan) {
-                        val x = ElevationProfileZoomMath.distanceToCanvasX(currentD, currentStartDist, visibleSpan, width)
-                        val label = if (unit == MyUnits.METRIC) {
-                            if (visibleSpan < 1500) "${currentD.toInt()}m"
-                            else if (currentD % 1000.0 != 0.0) String.format(Locale.getDefault(), "%.1f", currentD / 1000.0)
-                            else "${(currentD / 1000.0).toInt()}"
-                        } else {
-                            val miles = currentD / BANALService.METER_PER_MILE
-                            if (miles % 1.0 != 0.0) String.format(Locale.getDefault(), "%.1f", miles)
-                            else "${miles.toInt()}"
-                        }
-                        val lWidth = textPaint.measureText(label)
-                        val labelLeft = x - (lWidth / 2f)
-                        val labelRight = x + (lWidth / 2f)
-                        if (ElevationProfileZoomMath.shouldRenderTickLabel(
-                                labelLeft = labelLeft,
-                                labelRight = labelRight,
-                                lastDrawnRightX = lastDrawnRightX,
-                                startClearanceThreshold = startClearanceThreshold,
-                                endClearanceThreshold = endClearanceThreshold,
-                                minSpacing = minSpacingPx
-                            )
-                        ) {
-                            canvas.nativeCanvas.drawLine(x, height, x, height - 10f, textPaint)
-                            canvas.nativeCanvas.drawText(label, labelLeft, height + 45f, textPaint)
-                            lastDrawnRightX = labelRight
-                        }
-                        currentD += adaptiveDistStep
-                    }
-                }
-
-                var currentA = (ceil(cachedData.minAlt / cachedData.altStep) * cachedData.altStep).toFloat()
-                var lastY = -1000f
-                while (currentA < cachedData.maxAlt) {
-                    val y = height - ((currentA - cachedData.minAlt) / cachedData.altRange).toFloat() * height
-                    if ((height - y) > (textPaint.textSize * 1.2f) && Math.abs(y - textPaint.textSize) > (textPaint.textSize * 1.2f) && Math.abs(y - lastY) > (textPaint.textSize * 1.2f)) {
-                        canvas.nativeCanvas.drawLine(-10f, y, 0f, y, textPaint)
-                        drawLine(colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Ghost), Offset(0f, y), Offset(width, y), 1.dp.toPx())
-                        canvas.nativeCanvas.drawText(altitudeFormatter.format(currentA.toDouble()), -110f, y + 10f, textPaint)
-                        lastY = y
-                    }
-                    currentA += cachedData.altStep
-                }
-
-                // Render Summit Category Badges (REQ-UI-274)
-                if (!isTimeDomain && climbs.isNotEmpty()) {
-                    climbs.forEach { climb ->
-                        val summitPt = climb.pathPoints.maxByOrNull { it.altitude ?: Double.NEGATIVE_INFINITY } ?: climb.pathPoints.lastOrNull()
-                        if (summitPt != null && summitPt.distance in currentStartDist..(currentStartDist + visibleSpan)) {
-                            val summitAlt = summitPt.altitude ?: cachedData.minAlt
-                            val summitX = ElevationProfileZoomMath.distanceToCanvasX(summitPt.distance, currentStartDist, visibleSpan, width)
-                            val summitY = height - (((summitAlt - cachedData.minAlt) / cachedData.altRange).toFloat() * height)
-
-                            val (bgColor, textColor, labelRes) = getClimbCategoryColors(climb.category)
-                            val badgeText = context.getString(labelRes)
-
-                            val badgePaint = Paint().apply {
-                                color = textColor.toArgb()
-                                textSize = 10.sp.toPx()
-                                isAntiAlias = true
-                                isFakeBoldText = true
-                                textAlign = Paint.Align.CENTER
-                            }
-                            val bgPaint = Paint().apply {
-                                color = bgColor.toArgb()
-                                isAntiAlias = true
-                                style = Paint.Style.FILL
-                            }
-
-                            val textWidth = badgePaint.measureText(badgeText)
-                            val pillPaddingH = 6.dp.toPx()
-                            val pillPaddingV = 2.dp.toPx()
-                            val pillHeight = badgePaint.textSize + pillPaddingV * 2
-                            val pillWidth = textWidth + pillPaddingH * 2
-                            val minAllowedPillTop = -(effectiveTopPadding.toPx()) + 2.dp.toPx()
-                            val unconstrainedPillBottom = summitY - 8.dp.toPx()
-                            val unconstrainedPillTop = unconstrainedPillBottom - pillHeight
-                            val pillTop = ElevationProfileZoomMath.calculateClampedPillTop(
-                                unconstrainedPillTop = unconstrainedPillTop,
-                                effectiveTopPaddingPx = effectiveTopPadding.toPx(),
-                                safetyMarginPx = 2.dp.toPx()
-                            )
-                            val pillBottom = pillTop + pillHeight
-                            val pillLeft = ElevationProfileZoomMath.calculateClampedPillLeft(
-                                summitXPx = summitX,
-                                pillWidthPx = pillWidth,
-                                canvasWidthPx = width,
-                                safetyMarginPx = 2.dp.toPx()
-                            )
-                            val pillRight = pillLeft + pillWidth
-
-                            // Pin stem to the summit
-                            val stemPaint = Paint().apply {
-                                color = bgColor.toArgb()
-                                strokeWidth = 1.5.dp.toPx()
-                                isAntiAlias = true
-                            }
-                            canvas.nativeCanvas.drawLine(summitX, summitY, summitX, pillBottom, stemPaint)
-
-                            // Category pill background
-                            canvas.nativeCanvas.drawRoundRect(
-                                pillLeft,
-                                pillTop,
-                                pillRight,
-                                pillBottom,
-                                4.dp.toPx(),
-                                4.dp.toPx(),
-                                bgPaint
-                            )
-
-                            // Category text
-                            val textY = pillBottom - pillPaddingV - badgePaint.descent()
-                            canvas.nativeCanvas.drawText(badgeText, (pillLeft + pillRight) / 2f, textY, badgePaint)
-                        }
-                    }
-                }
-            }
-
-            clipRect(left = 0f, top = 0f, right = width, bottom = height) {
-                cachedData.segments.forEach { seg ->
-                    val v1 = if (isTimeDomain) seg.timeSec1.toDouble() else seg.dist1
-                    val v2 = if (isTimeDomain) seg.timeSec2.toDouble() else seg.dist2
-                    if (v2 < currentStartDist) return@forEach
-                    if (v1 > currentStartDist + visibleSpan) return@forEach
-
-                    val x1 = ElevationProfileZoomMath.distanceToCanvasX(v1, currentStartDist, visibleSpan, width)
-                    val y1 = height - (seg.altNorm1 * height)
-                    val x2 = ElevationProfileZoomMath.distanceToCanvasX(v2, currentStartDist, visibleSpan, width)
-                    val y2 = height - (seg.altNorm2 * height)
-                    drawPath(
-                        Path().apply {
-                            moveTo(x1, y1)
-                            lineTo(x2, y2)
-                            lineTo(x2, height)
-                            lineTo(x1, height)
-                            close()
-                        },
-                        seg.color.copy(alpha = TTAlpha.Disabled)
-                    )
-                    drawLine(seg.color, Offset(x1, y1), Offset(x2, y2), 2.dp.toPx())
-                }
-
-                // Render horizontal climb span indicators along the X-axis baseline (REQ-UI-299, REQ-UI-307)
-                if (!isTimeDomain && climbs.isNotEmpty()) {
-                    val baselineY = height - 2.dp.toPx()
-                    climbs.forEach { climb ->
-                        val cPoints = climb.pathPoints
-                        val startDist = cPoints.firstOrNull()?.distance ?: return@forEach
-                        val endDist = cPoints.lastOrNull()?.distance ?: return@forEach
-                        if (endDist < currentStartDist || startDist > currentStartDist + visibleSpan) return@forEach
-
-                        val rawX1 = ElevationProfileZoomMath.distanceToCanvasX(startDist, currentStartDist, visibleSpan, width)
-                        val rawX2 = ElevationProfileZoomMath.distanceToCanvasX(endDist, currentStartDist, visibleSpan, width)
-                        val x1 = rawX1.coerceIn(0f, width)
-                        val x2 = rawX2.coerceIn(0f, width)
-
-                        if (x2 > x1) {
-                            val (bgColor, _, _) = getClimbCategoryColors(climb.category)
-                            drawLine(
-                                color = bgColor,
-                                start = Offset(x1, baselineY),
-                                end = Offset(x2, baselineY),
-                                strokeWidth = 4.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
-                        }
-                    }
-                }
-            }
-
-            currentDistance?.let { dist ->
-                val activeIndex = pathPoints.indexOfLast { it.distance <= dist }.coerceAtLeast(0)
-                val activePoint = pathPoints.getOrNull(activeIndex) ?: pathPoints.firstOrNull()
-                val pLeft = pathPoints[activeIndex]
-                val pRight = pathPoints.getOrNull(activeIndex + 1)
-                val interAlt = if (pRight != null && pRight.distance > pLeft.distance && pLeft.altitude != null && pRight.altitude != null) {
-                    pLeft.altitude + ((dist - pLeft.distance) / (pRight.distance - pLeft.distance)) * (pRight.altitude - pLeft.altitude)
-                } else {
-                    pLeft.altitude ?: pRight?.altitude
-                }
-
-                val markerVal = if (isTimeDomain) (activePoint?.timeSec?.toDouble() ?: 0.0) else dist
-                if (markerVal in currentStartDist..(currentStartDist + visibleSpan)) {
-                    val markerAlt = interAlt ?: cachedData.minAlt
-                    val markerX = ElevationProfileZoomMath.distanceToCanvasX(markerVal, currentStartDist, visibleSpan, width)
-                    val markerY = height - (((markerAlt - cachedData.minAlt) / cachedData.altRange).toFloat() * height)
-
-                    drawLine(
-                        color = colorScheme.primary,
-                        start = Offset(markerX, 0f),
-                        end = Offset(markerX, height),
-                        strokeWidth = 1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
-                    )
-                    if (!showZoomControls) {
-                        drawIntoCanvas { canvas ->
-                            val altStr = if (interAlt != null) altitudeFormatter.format_with_units(interAlt) else "--"
-                            val combinedLabel = "${distanceFormatter.format_with_units(dist)} | $altStr"
-                            val lWidth = highlightPaint.measureText(combinedLabel)
-                            canvas.nativeCanvas.drawText(
-                                combinedLabel,
-                                (markerX - lWidth / 2f).coerceIn(0f, (width - lWidth).coerceAtLeast(0f)),
-                                -4.dp.toPx(),
-                                highlightPaint
-                            )
-                        }
-                    }
-                    drawCircle(colorScheme.onSurface, 5.dp.toPx(), Offset(markerX, markerY))
-                    drawCircle(colorScheme.primary, 3.dp.toPx(), Offset(markerX, markerY))
-                }
-            }
+                    .drawWithCache(elevationDrawCacheBuilder)
+            )
         }
-    }
 
     if (isLandscape && showZoomControls) {
         Row(
@@ -960,25 +1033,78 @@ fun ElevationProfile(
             Box(modifier = Modifier.weight(0.72f)) {
                 profileCanvas()
             }
-            Spacer(modifier = Modifier.weight(0.28f))
+            if (alignWithTelemetryCharts && altitudeHistogram.isNotEmpty()) {
+                AlignedMarginalLinearDistribution(
+                    bins = altitudeHistogram,
+                    dataMin = cachedData.minAlt,
+                    dataMax = cachedData.maxAlt,
+                    metricType = null,
+                    topPadding = effectiveTopPadding,
+                    bottomPadding = bottomPadding,
+                    modifier = Modifier.weight(0.28f).height(totalCanvasHeight)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(0.28f))
+            }
         }
     } else {
         profileCanvas()
+        if (!isLandscape && alignWithTelemetryCharts && altitudeHistogram.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(52.dp)
+                    .height(totalCanvasHeight)
+                    .padding(top = effectiveTopPadding, bottom = bottomPadding)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val stripStartPx = 3.dp.toPx()
+                    val stripWidthPx = (size.width - 8.dp.toPx()).coerceAtLeast(10.dp.toPx())
+                    val chartHeightPx = size.height
+                    val valRange = (cachedData.maxAlt - cachedData.minAlt).coerceAtLeast(1.0)
+                    fun valueToY(alt: Double): Float {
+                        val ratio = ((alt - cachedData.minAlt) / valRange).coerceIn(0.0, 1.0)
+                        return ((1.0 - ratio) * chartHeightPx).toFloat()
+                    }
+                    drawMarginalHistogramBars(
+                        bins = altitudeHistogram,
+                        dataMin = cachedData.minAlt,
+                        dataMax = cachedData.maxAlt,
+                        stripStartPx = stripStartPx,
+                        stripWidthPx = stripWidthPx,
+                        valueToY = ::valueToY,
+                        rangeMinOf = { it.rangeMin },
+                        rangeMaxOf = { it.rangeMax },
+                        durationSecOf = { it.durationSec },
+                        percentageOf = { it.percentage },
+                        colorOf = { it.color }
+                    )
+                }
+            }
+        }
     }
 
         // Multi-metric telemetry floating badge in detailed view (REQ-UI-201 / ATT-1391)
         if (showZoomControls && showScrubbingBadge && currentDistance != null) {
-            val activeIndex = pathPoints.indexOfLast { it.distance <= currentDistance }.coerceAtLeast(0)
-            val activePoint = pathPoints.getOrNull(activeIndex) ?: pathPoints.firstOrNull()
+            val activeIndex = TelemetryChartSearch.findFloorIndex(sanitizedPathPoints, currentDistance, isTimeDomain = false).coerceAtLeast(0)
+            val activePoint = sanitizedPathPoints.getOrNull(activeIndex) ?: sanitizedPathPoints.firstOrNull()
             if (activePoint != null) {
-                val pLeft = pathPoints[activeIndex]
-                val pRight = pathPoints.getOrNull(activeIndex + 1)
+                val pLeft = sanitizedPathPoints[activeIndex]
+                val pRight = sanitizedPathPoints.getOrNull(activeIndex + 1)
                 val interAlt = if (pRight != null && pRight.distance > pLeft.distance && pLeft.altitude != null && pRight.altitude != null) {
                     pLeft.altitude + ((currentDistance - pLeft.distance) / (pRight.distance - pLeft.distance)) * (pRight.altitude - pLeft.altitude)
                 } else {
                     pLeft.altitude ?: pRight?.altitude
                 }
 
+                val overlayReadout = formatElevationOverlayScrubSummary(
+                    activeOverlaySeries = activeOverlaySeries,
+                    targetValue = if (isTimeDomain) activePoint.timeSec.toDouble() else currentDistance,
+                    isTimeDomain = isTimeDomain,
+                    unit = unit,
+                    altitudeFormatter = altitudeFormatter,
+                    locale = currentLocale
+                )
                 ScrubbingTelemetryBadge(
                     point = activePoint,
                     bSportType = bSportType,
@@ -989,22 +1115,15 @@ fun ElevationProfile(
                         .align(Alignment.TopCenter)
                         .padding(top = 4.dp),
                     hrZoneThresholds = hrZoneThresholds,
-                    powerZoneThresholds = powerZoneThresholds
+                    powerZoneThresholds = powerZoneThresholds,
+                    overlayReadoutText = overlayReadout
                 )
             }
         }
 
-        if (showZoomControls) {
-            IconButton(
-                onClick = { showLegend = !showLegend },
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp).size(24.dp)
-            ) {
-                Icon(Icons.Default.Info, contentDescription = stringResource(R.string.legend), modifier = Modifier.size(16.dp), tint = colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium))
-            }
-
-            if (showLegend) {
-                GradeLegend(modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 4.dp))
-            }
+        if (showZoomControls && showLegend) {
+            GradeLegend(modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = if (isLandscape) 4.dp else 8.dp))
+        }
         }
     }
 }
@@ -1023,9 +1142,11 @@ fun ScrubbingTelemetryBadge(
     xAxisDomain: ProfileXAxisDomain,
     modifier: Modifier = Modifier,
     hrZoneThresholds: HeartRateZoneThresholds? = null,
-    powerZoneThresholds: PowerZoneThresholds? = null
+    powerZoneThresholds: PowerZoneThresholds? = null,
+    overlayReadoutText: String? = null
 ) {
     val context = LocalContext.current
+    val currentLocale = LocalConfiguration.current.locales[0]
     val effectiveHrThresholds = remember(hrZoneThresholds, bSportType, context) {
         hrZoneThresholds ?: TelemetryZoneMath.loadHeartRateThresholds(context, bSportType)
     }
@@ -1046,7 +1167,9 @@ fun ScrubbingTelemetryBadge(
         shadowElevation = 3.dp,
         tonalElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        modifier = modifier.padding(horizontal = 4.dp)
+        modifier = modifier
+            .padding(horizontal = 4.dp)
+            .testTag("scrubbing_telemetry_badge")
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1082,7 +1205,7 @@ fun ScrubbingTelemetryBadge(
                 val slopeVal = point.slope
                 val slopeStr = if (slopeVal != null) {
                     val sign = if (slopeVal > 0) "+" else ""
-                    " ($sign${String.format(Locale.getDefault(), "%.1f", slopeVal)}%)"
+                    " ($sign${String.format(currentLocale, "%.1f", slopeVal)}%)"
                 } else ""
                 Text(
                     text = "$altStr$slopeStr",
@@ -1171,54 +1294,16 @@ fun ScrubbingTelemetryBadge(
                     }
                 }
             }
+            if (!overlayReadoutText.isNullOrEmpty()) {
+                Text(
+                    text = overlayReadoutText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun GradeLegend(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.widthIn(max = 300.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        shape = RoundedCornerShape(8.dp),
-        shadowElevation = 4.dp
-    ) {
-        FlowRow(
-            modifier = Modifier.padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            GradeLegendItem(TTColor.Zone1, stringResource(R.string.grade_legend_under_2))
-            GradeLegendItem(TTColor.Zone2, stringResource(R.string.grade_legend_2_to_5))
-            GradeLegendItem(TTColor.Zone3, stringResource(R.string.grade_legend_5_to_10))
-            GradeLegendItem(TTColor.Zone4, stringResource(R.string.grade_legend_10_to_15))
-            GradeLegendItem(TTColor.Zone5, stringResource(R.string.grade_legend_15_to_20))
-            GradeLegendItem(TTColor.Zone6, stringResource(R.string.grade_legend_20_to_25))
-            GradeLegendItem(TTColor.Zone7, stringResource(R.string.grade_legend_over_25))
-        }
-    }
-}
-
-@Composable
-private fun GradeLegendItem(
-    color: Color,
-    label: String,
-    hasOutline: Boolean = color == TTColor.Zone6 || color == TTColor.Zone7
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Surface(
-            modifier = Modifier.size(12.dp),
-            color = color,
-            shape = RoundedCornerShape(2.dp),
-            border = if (hasOutline) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
-        ) {}
-        Text(
-            text = label, 
-            style = MaterialTheme.typography.labelSmall, 
-            color = MaterialTheme.colorScheme.onSurface,
-            softWrap = false
-        )
     }
 }
 

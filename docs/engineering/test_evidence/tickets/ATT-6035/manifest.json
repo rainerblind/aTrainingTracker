@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1528289259bb70684504adfa5bfe96871d551a66",
+  "files": {
+    "evidence_summary.json": "e46b66806035f80ef46ba8db44c9e38017c2fbdad60a4448d1e9c189af1c969e",
+    "legacy_junit_summary.json": "c7646fab9da4c5b6dc3e9cc21045b5e421821f081931e3ace51c4597cd6dd69d",
+    "screenshots/ATT-6035_emulator_smoke.png": "c944e5bd0077003fa958d68591239a01b94bca94d0f7bdcae18cca73b8cad1b5"
+  },
+  "run_started_utc": "2026-11-22T06:54:47.293245+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-6035"
+}

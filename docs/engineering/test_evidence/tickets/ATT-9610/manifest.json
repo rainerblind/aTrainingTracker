@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "082c314a8d33127009d1bcfec52451c6c05ae8d0",
+  "files": {
+    "evidence_summary.json": "f17135f5d1328087652adb10014d8fc9ff8ede4b9a45b39f752e8942c3ff949e",
+    "legacy_junit_summary.json": "32c2f4c099cab730e239e89883299debc8037237982495d706ffbfb9d7ee6eb7",
+    "screenshots/ATT-9610_sensor_source_dialog.png": "5d09f15a2790cf8763298a7cf5f494bf8ed470643ec4cbc17a5c15c233d62c7a"
+  },
+  "run_started_utc": "2026-11-23T17:50:03.549754+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9610"
+}

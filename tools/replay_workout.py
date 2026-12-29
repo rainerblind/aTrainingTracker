@@ -31,7 +31,7 @@ import subprocess
 import threading
 import queue
 from dataclasses import dataclass
-from typing import List, Tuple, Optional, Callable
+from typing import List, Tuple, Optional, Callable, Any
 import xml.etree.ElementTree as ET
 
 # --- Non-blocking terminal input for CLI ---
@@ -59,13 +59,73 @@ try:
     from PyQt6.QtWidgets import (
         QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
         QGridLayout, QPushButton, QLabel, QSlider, QComboBox, QFileDialog,
-        QFrame
+        QFrame, QPlainTextEdit
     )
     from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QObject
     from PyQt6.QtGui import QFont, QPalette, QColor
     HAS_PYQT6 = True
 except ImportError:
     HAS_PYQT6 = False
+
+# --- Simulator module imports (tools/ble_hr_simulator.py & tools/ble_radar_simulator.py) ---
+try:
+    from tools.ble_hr_simulator import RrSynthesizer
+    from tools.ble_radar_simulator import (
+        RadarKinematicsEngine, RadarPayloadBuilder, RadarLightMode,
+        RadarTargetState, ThreatLevel, VehicleSizeCategory, LaneState,
+        compute_advertising_pdu_size,
+        RADAR_CONTROL_SERVICE_UUID, RADAR_CONTROL_WRITE_UUID, RADAR_CONTROL_NOTIFY_UUID,
+        REARVUE_MODE_OFF, REARVUE_MODE_SOLID, REARVUE_MODE_PELOTON,
+        REARVUE_MODE_DAY_FLASH, REARVUE_MODE_NIGHT_FLASH,
+        REARVUE_TO_LEGACY_MAP, LEGACY_TO_REARVUE_MAP,
+        REARVUE_PERSISTENT_TO_LEGACY_MAP, LEGACY_TO_REARVUE_SLOT_MAP,
+        MODEL_NUMBER_CHARACTERISTIC_UUID,
+    )
+except ImportError:
+    try:
+        from ble_hr_simulator import RrSynthesizer
+        from ble_radar_simulator import (
+            RadarKinematicsEngine, RadarPayloadBuilder, RadarLightMode,
+            RadarTargetState, ThreatLevel, VehicleSizeCategory, LaneState,
+            compute_advertising_pdu_size,
+            RADAR_CONTROL_SERVICE_UUID, RADAR_CONTROL_WRITE_UUID, RADAR_CONTROL_NOTIFY_UUID,
+            REARVUE_MODE_OFF, REARVUE_MODE_SOLID, REARVUE_MODE_PELOTON,
+            REARVUE_MODE_DAY_FLASH, REARVUE_MODE_NIGHT_FLASH,
+            REARVUE_TO_LEGACY_MAP, LEGACY_TO_REARVUE_MAP,
+            REARVUE_PERSISTENT_TO_LEGACY_MAP, LEGACY_TO_REARVUE_SLOT_MAP,
+            MODEL_NUMBER_CHARACTERISTIC_UUID,
+        )
+    except ImportError:
+        RrSynthesizer = None
+        RadarKinematicsEngine = None
+        RadarPayloadBuilder = None
+        RadarLightMode = None
+        RadarTargetState = None
+        ThreatLevel = None
+        VehicleSizeCategory = None
+        LaneState = None
+        compute_advertising_pdu_size = None
+        RADAR_CONTROL_SERVICE_UUID = '6a4e2f00-667b-11e3-949a-0800200c9a66'
+        RADAR_CONTROL_WRITE_UUID = '6a4e2f11-667b-11e3-949a-0800200c9a66'
+        RADAR_CONTROL_NOTIFY_UUID = '6a4e2f14-667b-11e3-949a-0800200c9a66'
+        REARVUE_MODE_OFF = 0x1F
+        REARVUE_MODE_SOLID = 0x11
+        REARVUE_MODE_PELOTON = 0x12
+        REARVUE_MODE_DAY_FLASH = 0x13
+        REARVUE_MODE_NIGHT_FLASH = 0x14
+        REARVUE_TO_LEGACY_MAP = {
+            0x1F: 0x00, 0x11: 0x01, 0x12: 0x05, 0x13: 0x07, 0x14: 0x06,
+        }
+        LEGACY_TO_REARVUE_MAP = {
+            0x00: 0x1F, 0x01: 0x11, 0x05: 0x12, 0x07: 0x13, 0x06: 0x14,
+        }
+        REARVUE_PERSISTENT_TO_LEGACY_MAP = {
+            0x01: 0x01, 0x02: 0x05, 0x03: 0x06, 0x04: 0x07, 0x05: 0x00,
+        }
+        LEGACY_TO_REARVUE_SLOT_MAP = {
+            0x01: 0x00, 0x05: 0x01, 0x06: 0x02, 0x07: 0x03, 0x00: 0x04,
+        }
+        MODEL_NUMBER_CHARACTERISTIC_UUID = '00002a24-0000-1000-8000-00805f9b34fb'
 
 
 EARTH_RADIUS_METERS = 6371000.0
@@ -423,11 +483,60 @@ def build_power_payload(watts: int, cadence: int, cumulative_revs: int = 0, even
     crank_time_bytes = list((event_time_1024 % 65536).to_bytes(2, byteorder='little'))
     return flags_bytes + power_bytes + crank_rev_bytes + crank_time_bytes
 
-def build_hr_payload(bpm: int) -> List[int]:
-    """Generates 2-byte BLE Heart Rate Measurement payload (UUID 0x2A37)."""
-    flags = 0x00  # UINT8 format
+def compute_auto_hrv_params(bpm: float) -> Tuple[float, float]:
+    """
+    Computes intensity-coupled DFA alpha-1 and rMSSD (ms) based on replayed TCX HR (REQ-SIM-003.1).
+    - Alpha-1 curve:
+        bpm <= 120: alpha-1 = 1.05
+        120 < bpm <= 145: linearly interpolated from 1.05 to 0.75 (aerobic HRVT1 threshold at 145)
+        145 < bpm <= 165: linearly interpolated from 0.75 to 0.50 (anaerobic HRVT2 threshold at 165)
+        bpm > 165: alpha-1 = 0.50
+    - rMSSD curve:
+        bpm <= 120: rmssd = 60.0 ms
+        120 < bpm < 170: linearly interpolated from 60.0 ms down to 10.0 ms
+        bpm >= 170: rmssd = 10.0 ms
+    Returns (target_alpha1, target_rmssd_ms).
+    """
+    bpm_val = float(bpm)
+    if bpm_val <= 120.0:
+        a1 = 1.05
+    elif bpm_val <= 145.0:
+        frac = (bpm_val - 120.0) / 25.0
+        a1 = 1.05 - frac * 0.30
+    elif bpm_val <= 165.0:
+        frac = (bpm_val - 145.0) / 20.0
+        a1 = 0.75 - frac * 0.25
+    else:
+        a1 = 0.50
+
+    if bpm_val <= 120.0:
+        rmssd = 60.0
+    elif bpm_val >= 170.0:
+        rmssd = 10.0
+    else:
+        frac = (bpm_val - 120.0) / 50.0
+        rmssd = 60.0 - frac * 50.0
+
+    return round(a1, 3), round(rmssd, 1)
+
+
+def build_hr_payload(bpm: int, rr_raw_list: Optional[List[int]] = None, enable_rr: bool = True) -> List[int]:
+    """
+    Constructs BLE 0x2A37 Heart Rate Measurement payload bytes (REQ-SIM-003.1).
+    When enable_rr is True and rr_raw_list is non-empty, sets Bit 4 (0x10) and appends
+    little-endian uint16 values (1/1024s units). When enable_rr is False or list is empty,
+    emits flags=0x00 and 8-bit BPM only.
+    """
     bpm_clamped = max(0, min(255, int(bpm)))
-    return [flags, bpm_clamped]
+    if not enable_rr or not rr_raw_list:
+        return [0x00, bpm_clamped]
+
+    payload = [0x10, bpm_clamped]
+    for raw in rr_raw_list:
+        raw_clamped = max(0, min(65535, int(raw)))
+        payload.append(raw_clamped & 0xFF)
+        payload.append((raw_clamped >> 8) & 0xFF)
+    return payload
 
 def build_battery_payload(level: int) -> List[int]:
     """Generates 1-byte BLE Battery Level payload (UUID 0x2A19), clamped to 0-100."""
@@ -461,7 +570,112 @@ BATTERY_SERVICE_UUID = '0000180f-0000-1000-8000-00805f9b34fb'
 BATTERY_LEVEL_CHARACTERISTIC_UUID = '00002a19-0000-1000-8000-00805f9b34fb'
 
 DEVICE_INFO_SERVICE_UUID = '0000180a-0000-1000-8000-00805f9b34fb'
+MODEL_NUMBER_UUID = MODEL_NUMBER_CHARACTERISTIC_UUID
 MANUFACTURER_NAME_UUID = '00002a29-0000-1000-8000-00805f9b34fb'
+
+# Garmin Varia Primary Radar Service & Characteristics (REQ-SIM-003.3)
+RADAR_SERVICE_UUID = '6a4e3200-667b-11e3-949a-0800200c9a66'
+RADAR_LIGHT_CONTROL_UUID = '6a4e3202-667b-11e3-949a-0800200c9a66'
+RADAR_V1_CHARACTERISTIC_UUID = '6a4e3203-667b-11e3-949a-0800200c9a66'
+RADAR_V2_CHARACTERISTIC_UUID = '6a4e3204-667b-11e3-949a-0800200c9a66'
+
+# Radar hardware profiles and tail-light display helpers (ATT-9795 / REQ-SIM-003.3)
+RADAR_PROFILE_ORDER = ("rtl515", "rtl516", "rearvue820", "rvr315")
+
+RADAR_PROFILES = {
+    "rtl515": {
+        "model_number": "RTL515",
+        "display_name": "RTL515",
+        "is_stvzo": False,
+        "has_light_control": True,
+        "has_rearvue_control": False,
+        "supports_v2": False,
+        "allowed_light_modes": (0x00, 0x05, 0x01, 0x06, 0x07),
+        "allowed_traffic_presets": ("c", "f", "l", "0"),
+    },
+    "rtl516": {
+        "model_number": "RTL516",
+        "display_name": "RTL516 (StVZO)",
+        "is_stvzo": True,
+        "has_light_control": True,
+        "has_rearvue_control": False,
+        "supports_v2": False,
+        "allowed_light_modes": (0x00, 0x01),
+        "allowed_traffic_presets": ("c", "f", "l", "0"),
+    },
+    "rearvue820": {
+        "model_number": "RearVue 820",
+        "display_name": "RearVue 820",
+        "is_stvzo": False,
+        "has_light_control": True,
+        "has_rearvue_control": True,
+        "supports_v2": True,
+        "allowed_light_modes": (0x00, 0x05, 0x01, 0x06, 0x07),
+        "allowed_traffic_presets": ("c", "f", "t", "p", "l", "0"),
+    },
+    "rvr315": {
+        "model_number": "RVR315",
+        "display_name": "RVR315 (Radar-Only)",
+        "is_stvzo": False,
+        "has_light_control": False,
+        "has_rearvue_control": False,
+        "supports_v2": False,
+        "allowed_light_modes": (),
+        "allowed_traffic_presets": ("c", "f", "l", "0"),
+    },
+}
+
+LIGHT_MODE_DISPLAY_COLORS = {
+    0x00: "#90A4AE",  # OFF: dim grey
+    0x05: "#EF5350",  # PELOTON: soft red
+    0x01: "#E53935",  # SOLID: high-visibility glowing red
+    0x06: "#FF8F00",  # NIGHT_FLASH: animated deep amber pulse/blink
+    0x07: "#FFB300",  # DAY_FLASH: animated bright amber rapid blink
+}
+
+LIGHT_MODE_FLASH_MODES = {0x06, 0x07}
+
+
+def normalize_radar_profile(profile: Optional[str]) -> str:
+    """Normalizes a CLI or UI radar profile identifier to a canonical RADAR_PROFILES key."""
+    if profile is None:
+        return "rtl515"
+    cleaned = str(profile).strip().lower().replace(" ", "").replace("-", "").replace("_", "")
+    aliases = {
+        "rtl515": "rtl515",
+        "rtl516": "rtl516",
+        "rearvue820": "rearvue820",
+        "rvr315": "rvr315",
+    }
+    if cleaned not in aliases:
+        raise ValueError(f"Unsupported radar profile '{profile}'. Expected one of: {', '.join(RADAR_PROFILE_ORDER)}")
+    return aliases[cleaned]
+
+
+def format_light_mode_display(mode_byte: int) -> str:
+    """Formats a RadarLightMode byte as a human-readable label (e.g. 'DAY FLASH')."""
+    if RadarLightMode:
+        raw_name = RadarLightMode.name_of(int(mode_byte))
+    else:
+        raw_name = {
+            0x00: "OFF",
+            0x01: "SOLID",
+            0x05: "PELOTON",
+            0x06: "NIGHT_FLASH",
+            0x07: "DAY_FLASH",
+        }.get(int(mode_byte), f"UNKNOWN(0x{int(mode_byte):02X})")
+    return raw_name.replace("_", " ")
+
+
+def format_light_mode_with_hex(mode_byte: int) -> str:
+    """Formats a RadarLightMode byte with its hex code (e.g. 'DAY FLASH (0x07)')."""
+    return f"{format_light_mode_display(mode_byte)} (0x{int(mode_byte):02X})"
+
+
+def format_light_event_line(timestamp_str: str, source: str, mode_byte: int, was_clamped: bool = False) -> str:
+    """Formats a timestamped light-mode transition event line for GUI log and headless stdout."""
+    clamp_tag = " [StVZO clamped]" if was_clamped else ""
+    return f"[{timestamp_str}] {source} -> {format_light_mode_with_hex(mode_byte)}{clamp_tag}"
 
 
 @dataclass
@@ -513,34 +727,13 @@ class HostPreFlightDiagnostics:
             ]
 
     @staticmethod
-    def check_adb(device_serial: Optional[str] = None) -> Tuple[bool, str, List[str], Optional[str]]:
+    def check_adb(device_serial: Optional[str] = None, agent_mode: Optional[bool] = None) -> Tuple[bool, str, List[str], Optional[str]]:
         try:
-            res = subprocess.run(["adb", "devices"], capture_output=True, text=True, check=True)
-            lines = res.stdout.strip().splitlines()
-            online_devices = []
-            unauthorized = []
-            for line in lines[1:]:
-                parts = line.split()
-                if len(parts) >= 2:
-                    if parts[1] == "device":
-                        online_devices.append(parts[0])
-                    elif parts[1] == "unauthorized":
-                        unauthorized.append(parts[0])
-
-            if unauthorized and not online_devices:
-                return False, f"Device {unauthorized[0]} is UNAUTHORIZED", [
-                    "Unlock your phone screen and accept 'Allow USB debugging' prompt",
-                    "Check USB debugging authorization in Developer Options"
-                ], None
-
-            if not online_devices:
-                return False, "No connected Android device found via ADB", [
-                    "Connect your Android test device (e.g. Pixel 10) via USB",
-                    "Enable USB Debugging in Developer Options",
-                    "Verify with: adb devices"
-                ], None
-
-            target = device_serial if (device_serial and device_serial in online_devices) else online_devices[0]
+            try:
+                from agent_emulator import resolve_target_device
+            except ImportError:
+                from tools.agent_emulator import resolve_target_device
+            target = resolve_target_device(device_serial=device_serial, agent_mode=agent_mode)
 
             # Verify mock location appops permission
             appops_res = subprocess.run(
@@ -558,12 +751,12 @@ class HostPreFlightDiagnostics:
         except FileNotFoundError:
             return False, "ADB binary not found in PATH", ["Install Android platform-tools: sudo apt install adb"], None
         except Exception as e:
-            return False, f"ADB query failed: {e}", ["Ensure adb server is running: adb start-server"], None
+            return False, f"ADB target resolution error: {e}", ["Verify ADB connection: adb devices -l"], None
 
     @classmethod
-    def run_all(cls, bus=None, target_device: Optional[str] = None) -> PreFlightReport:
+    def run_all(cls, bus=None, target_device: Optional[str] = None, agent_mode: Optional[bool] = None) -> PreFlightReport:
         bt_ok, bt_msg, bt_adv = cls.check_bluetooth(bus)
-        adb_ok, adb_msg, adb_adv, dev = cls.check_adb(target_device)
+        adb_ok, adb_msg, adb_adv, dev = cls.check_adb(target_device, agent_mode=agent_mode)
         return PreFlightReport(
             bt_ok=bt_ok, bt_message=bt_msg, bt_advice=bt_adv,
             adb_ok=adb_ok, adb_message=adb_msg, adb_advice=adb_adv,
@@ -646,7 +839,9 @@ if HAS_DBUS:
             self.uuid = uuid
             self.primary = primary
             self.characteristics = []
-            dbus.service.Object.__init__(self, bus, self.path)
+            self._locations = []
+            if bus is not None:
+                dbus.service.Object.__init__(self, bus, self.path)
 
         def get_properties(self):
             return {
@@ -677,13 +872,16 @@ if HAS_DBUS:
 
     class DBusCharacteristic(dbus.service.Object):
         def __init__(self, bus, index, uuid, flags, service):
-            self.path = service.path + '/char' + str(index)
+            self.path = service.path + '/char' + str(index) if service is not None else f'/org/bluez/att/replay/mock/char{index}'
             self.bus = bus
             self.uuid = uuid
             self.service = service
             self.flags = flags
             self.descriptors = []
-            dbus.service.Object.__init__(self, bus, self.path)
+            self._locations = []
+            self.last_notified_value = None
+            if bus is not None:
+                dbus.service.Object.__init__(self, bus, self.path)
 
         def get_properties(self):
             return {
@@ -731,7 +929,8 @@ if HAS_DBUS:
 
         @dbus.service.signal(DBUS_PROP_IFACE, signature='sa{sv}as')
         def PropertiesChanged(self, interface, changed, invalidated):
-            pass
+            if changed and 'Value' in changed:
+                self.last_notified_value = [int(b) for b in changed['Value']]
 
     class CyclingPowerMeasurementCharacteristic(DBusCharacteristic):
         def __init__(self, bus, index, service):
@@ -782,28 +981,299 @@ if HAS_DBUS:
             return dbus.Array([dbus.Byte(b) for b in self.value], signature='y')
 
     class HeartRateMeasurementCharacteristic(DBusCharacteristic):
-        def __init__(self, bus, index, service):
+        def __init__(self, bus, index, service, enable_rr: bool = True, hrv_regime: str = 'auto', synthesizer=None):
             super().__init__(bus, index, HEART_RATE_MEASUREMENT_UUID, ['notify'], service)
             self.notifying = False
             self.bpm = 0
+            self.enable_rr = bool(enable_rr)
+            self.hrv_mode = hrv_regime if hrv_regime in ('auto', 'aerobic', 'threshold', 'anaerobic') else 'auto'
+            self.synthesizer = synthesizer if synthesizer is not None else (RrSynthesizer(bpm=135, rmssd=35.0, regime='aerobic') if RrSynthesizer else None)
+            self.current_a1 = 1.05
+            self.current_rmssd = 35.0
+
+        def set_hrv_mode(self, mode: str):
+            if mode in ('auto', 'aerobic', 'threshold', 'anaerobic'):
+                self.hrv_mode = mode
+                if self.synthesizer and mode != 'auto' and hasattr(RrSynthesizer, 'REGIMES') and mode in RrSynthesizer.REGIMES:
+                    self.synthesizer.set_regime(mode)
+                    self.current_a1 = RrSynthesizer.REGIMES[mode]['target_a1']
+                    self.current_rmssd = self.synthesizer.rmssd
+
+        def inject_artifact(self, kind: str):
+            if self.synthesizer:
+                self.synthesizer.inject_artifact(kind)
 
         def update_values(self, bpm: int):
             self.bpm = bpm
+            rr_raw = []
+            if self.enable_rr and self.synthesizer:
+                self.synthesizer.set_bpm(self.bpm)
+                if self.hrv_mode == 'auto':
+                    a1, rmssd = compute_auto_hrv_params(self.bpm)
+                    self.current_a1 = a1
+                    self.current_rmssd = rmssd
+                    self.synthesizer.set_rmssd(rmssd)
+                    phi = max(-0.5, min(0.9, (a1 - 0.5) * 1.5 - 0.2))
+                    self.synthesizer.phi = phi
+                elif hasattr(RrSynthesizer, 'REGIMES') and self.hrv_mode in RrSynthesizer.REGIMES:
+                    self.current_a1 = RrSynthesizer.REGIMES[self.hrv_mode]['target_a1']
+                    self.current_rmssd = self.synthesizer.rmssd
+
+                if self.synthesizer.gap_ticks_remaining > 0:
+                    self.synthesizer.tick_1hz(1000.0)
+                    return
+                rr_raw = self.synthesizer.tick_1hz(1000.0)
+
             if self.notifying:
-                payload = build_hr_payload(self.bpm)
+                payload = build_hr_payload(self.bpm, rr_raw, enable_rr=self.enable_rr)
                 val = dbus.Array([dbus.Byte(b) for b in payload], signature='y')
                 self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
 
         @dbus.service.method(GATT_CHRC_IFACE)
         def StartNotify(self):
             self.notifying = True
-            payload = build_hr_payload(self.bpm)
+            rr_raw = []
+            if self.enable_rr and self.synthesizer:
+                rr_raw = self.synthesizer.tick_1hz(1000.0)
+            payload = build_hr_payload(self.bpm, rr_raw, enable_rr=self.enable_rr)
             val = dbus.Array([dbus.Byte(b) for b in payload], signature='y')
             self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
 
         @dbus.service.method(GATT_CHRC_IFACE)
         def StopNotify(self):
             self.notifying = False
+
+    def _invoke_light_callback(callback, mode_byte: int, source: str, was_clamped: bool):
+        if not callback:
+            return
+        try:
+            callback(int(mode_byte), str(source), bool(was_clamped))
+        except TypeError:
+            callback(int(mode_byte))
+
+    class RadarLightControlCharacteristic(DBusCharacteristic):
+        # UUID 6a4e3202: Bidirectional Tail Light Control (REQ-SIM-003.3)
+        def __init__(self, bus, index, service, kinematics_engine: Optional[Any] = None,
+                     on_mode_changed: Optional[Callable[..., None]] = None):
+            super().__init__(bus, index, RADAR_LIGHT_CONTROL_UUID,
+                             ['read', 'write', 'write-without-response', 'notify'], service)
+            self.engine = kinematics_engine
+            self.on_mode_changed = on_mode_changed
+            self.notifying = False
+            self.peer_notify_char = None
+
+        def set_peer_notify_char(self, char):
+            self.peer_notify_char = char
+
+        def notify_light_mode(self, mode_byte: int):
+            if self.notifying:
+                val = dbus.Array([dbus.Byte(int(mode_byte))], signature='y')
+                self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
+
+        @dbus.service.method(GATT_CHRC_IFACE, in_signature='a{sv}', out_signature='ay')
+        def ReadValue(self, options):
+            mode = self.engine.light_mode if self.engine else 0x01
+            return dbus.Array([dbus.Byte(mode)], signature='y')
+
+        @dbus.service.method(GATT_CHRC_IFACE, in_signature='aya{sv}')
+        def WriteValue(self, value, options):
+            if not value or len(value) < 1:
+                raise DBusInvalidArgsException("Empty light control write payload")
+            requested_mode = int(value[0])
+            if self.engine:
+                success = self.engine.set_light_mode(requested_mode)
+                if not success:
+                    raise DBusInvalidArgsException(f"Invalid light mode byte: 0x{requested_mode:02X}")
+                actual_mode = self.engine.light_mode
+                was_clamped = bool(self.engine.is_stvzo and requested_mode != actual_mode)
+                self.notify_light_mode(actual_mode)
+                if self.peer_notify_char:
+                    self.peer_notify_char.notify_light_mode(actual_mode)
+                _invoke_light_callback(self.on_mode_changed, actual_mode, "Phone", was_clamped)
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StartNotify(self):
+            self.notifying = True
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StopNotify(self):
+            self.notifying = False
+
+    class RadarControlWriteCharacteristic(DBusCharacteristic):
+        # UUID 6a4e2f11: Garmin RearVue 820 Tail Light Command Characteristic (REQ-SIM-003.3)
+        def __init__(self, bus, index, service, kinematics_engine: Optional[Any] = None,
+                     notify_char=None, legacy_char=None,
+                     on_mode_changed: Optional[Callable[..., None]] = None):
+            super().__init__(bus, index, RADAR_CONTROL_WRITE_UUID, ['write', 'indicate'], service)
+            self.engine = kinematics_engine
+            self.notify_char = notify_char
+            self.legacy_char = legacy_char
+            self.on_mode_changed = on_mode_changed
+            self.notifying = False
+
+        def set_peers(self, notify_char, legacy_char):
+            self.notify_char = notify_char
+            self.legacy_char = legacy_char
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StartNotify(self):
+            self.notifying = True
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StopNotify(self):
+            self.notifying = False
+
+        @dbus.service.method(GATT_CHRC_IFACE, in_signature='aya{sv}')
+        def WriteValue(self, value, options):
+            if not self.notifying:
+                raise DBusInvalidArgsException("6a4e2f11 control indications (CCCD 0x2902) must be enabled before writing")
+            if not value:
+                raise DBusInvalidArgsException("Empty RearVue control payload")
+            b0 = int(value[0])
+            if b0 == 0x07:
+                if len(value) < 3 or int(value[1]) != 0x01:
+                    raise DBusInvalidArgsException(f"Invalid RearVue 0x07 payload: len={len(value)}")
+                legacy_mode = REARVUE_PERSISTENT_TO_LEGACY_MAP.get(int(value[2]))
+                if legacy_mode is None:
+                    raise DBusInvalidArgsException(f"Unknown RearVue 0x07 mode code: 0x{int(value[2]):02X}")
+                if not self.engine or not self.engine.set_light_mode(legacy_mode):
+                    raise DBusInvalidArgsException(f"Engine rejected light mode: 0x{legacy_mode:02X}")
+                actual_mode = self.engine.light_mode
+                was_clamped = bool(self.engine.is_stvzo and legacy_mode != actual_mode)
+                val = dbus.Array([dbus.Byte(b) for b in (0x20, 0x07, 0x01)], signature='y')
+                self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
+                if self.notify_char:
+                    self.notify_char.notify_light_mode(actual_mode)
+                if self.legacy_char:
+                    self.legacy_char.notify_light_mode(actual_mode)
+                _invoke_light_callback(self.on_mode_changed, actual_mode, "Phone", was_clamped)
+                return
+            if len(value) < 4:
+                raise DBusInvalidArgsException(f"Payload too short for RearVue control: len={len(value)}")
+            b1, b2, b3 = int(value[1]), int(value[2]), int(value[3])
+            if b0 != 0x06 or b1 != 0x09 or b2 != 0x01:
+                raise DBusInvalidArgsException(f"Invalid RearVue control header: {b0:02X} {b1:02X} {b2:02X}")
+            legacy_mode = REARVUE_TO_LEGACY_MAP.get(b3)
+            if legacy_mode is None:
+                raise DBusInvalidArgsException(f"Unknown RearVue light mode byte: 0x{b3:02X}")
+            if not self.engine:
+                raise DBusInvalidArgsException("Radar engine unavailable")
+            if not self.engine.set_light_mode(legacy_mode):
+                raise DBusInvalidArgsException(f"Engine rejected light mode: 0x{legacy_mode:02X}")
+            actual_mode = self.engine.light_mode
+            was_clamped = bool(self.engine.is_stvzo and legacy_mode != actual_mode)
+            rearvue_mode = LEGACY_TO_REARVUE_MAP.get(actual_mode, REARVUE_MODE_OFF)
+            slot = LEGACY_TO_REARVUE_SLOT_MAP.get(actual_mode, 0x04)
+            indication_payload = [0x01, slot, 0xFF, rearvue_mode]
+            val = dbus.Array([dbus.Byte(b) for b in indication_payload], signature='y')
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
+            if self.notify_char:
+                self.notify_char.notify_light_mode(actual_mode)
+            if self.legacy_char:
+                self.legacy_char.notify_light_mode(actual_mode)
+            _invoke_light_callback(self.on_mode_changed, actual_mode, "Phone", was_clamped)
+
+    class RadarControlNotifyCharacteristic(DBusCharacteristic):
+        # UUID 6a4e2f14: Garmin RearVue 820 Tail Light State Notification Characteristic (REQ-SIM-003.3)
+        def __init__(self, bus, index, service, kinematics_engine: Optional[Any] = None):
+            super().__init__(bus, index, RADAR_CONTROL_NOTIFY_UUID, ['notify'], service)
+            self.engine = kinematics_engine
+            self.notifying = False
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StartNotify(self):
+            self.notifying = True
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StopNotify(self):
+            self.notifying = False
+
+        def notify_light_mode(self, legacy_mode: int):
+            if self.notifying:
+                rearvue_mode = LEGACY_TO_REARVUE_MAP.get(int(legacy_mode), REARVUE_MODE_OFF)
+                slot = LEGACY_TO_REARVUE_SLOT_MAP.get(int(legacy_mode), 0x04)
+                payload = [0x01, slot, 0xFF, rearvue_mode]
+                val = dbus.Array([dbus.Byte(b) for b in payload], signature='y')
+                self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
+
+    class RadarControlService(DBusService):
+        # Garmin RearVue 820 Control Service (UUID 6a4e2f00-667b-11e3-949a-0800200c9a66)
+        def __init__(self, bus, index, kinematics_engine: Optional[Any] = None,
+                     on_mode_changed: Optional[Callable[..., None]] = None):
+            super().__init__(bus, index, RADAR_CONTROL_SERVICE_UUID, True)
+            self.engine = kinematics_engine
+            self.notify_char = RadarControlNotifyCharacteristic(bus, 0, self, kinematics_engine)
+            self.write_char = RadarControlWriteCharacteristic(
+                bus, 1, self, kinematics_engine,
+                notify_char=self.notify_char,
+                on_mode_changed=on_mode_changed
+            )
+            self.add_characteristic(self.notify_char)
+            self.add_characteristic(self.write_char)
+
+    class RadarV2Characteristic(DBusCharacteristic):
+        # UUID 6a4e3204: High-Resolution 2D Target Stream (REQ-SIM-003.3)
+        def __init__(self, bus, index, service):
+            super().__init__(bus, index, RADAR_V2_CHARACTERISTIC_UUID, ['notify'], service)
+            self.notifying = False
+
+        def send_threats(self, targets):
+            if not self.notifying or not RadarPayloadBuilder:
+                return
+            payload = RadarPayloadBuilder.build_v2_payload(targets)
+            val = dbus.Array([dbus.Byte(b) for b in payload], signature='y')
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StartNotify(self):
+            self.notifying = True
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StopNotify(self):
+            self.notifying = False
+
+    class RadarV1Characteristic(DBusCharacteristic):
+        # UUID 6a4e3203: Legacy V1 Threat Stream (REQ-SIM-003.3)
+        def __init__(self, bus, index, service):
+            super().__init__(bus, index, RADAR_V1_CHARACTERISTIC_UUID, ['notify'], service)
+            self.notifying = False
+
+        def send_threats(self, targets):
+            if not self.notifying or not RadarPayloadBuilder:
+                return
+            payload = RadarPayloadBuilder.build_v1_payload(targets)
+            val = dbus.Array([dbus.Byte(b) for b in payload], signature='y')
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StartNotify(self):
+            self.notifying = True
+
+        @dbus.service.method(GATT_CHRC_IFACE)
+        def StopNotify(self):
+            self.notifying = False
+
+    class RadarService(DBusService):
+        # Primary Radar Service (UUID 6a4e3200-667b-11e3-949a-0800200c9a66)
+        def __init__(self, bus, index, kinematics_engine: Optional[Any] = None,
+                     on_mode_changed: Optional[Callable[..., None]] = None,
+                     include_light_control: bool = True,
+                     include_v2: bool = True):
+            super().__init__(bus, index, RADAR_SERVICE_UUID, True)
+            self.engine = kinematics_engine
+            self.v2_char = None
+            char_index = 0
+            if include_v2:
+                self.v2_char = RadarV2Characteristic(bus, char_index, self)
+                self.add_characteristic(self.v2_char)
+                char_index += 1
+            self.v1_char = RadarV1Characteristic(bus, char_index, self)
+            self.add_characteristic(self.v1_char)
+            char_index += 1
+            self.light_char = None
+            if include_light_control:
+                self.light_char = RadarLightControlCharacteristic(bus, char_index, self, kinematics_engine, on_mode_changed)
+                self.add_characteristic(self.light_char)
 
     class BodySensorLocationCharacteristic(DBusCharacteristic):
         def __init__(self, bus, index, service):
@@ -822,6 +1292,19 @@ if HAS_DBUS:
         @dbus.service.method(GATT_CHRC_IFACE, in_signature='a{sv}', out_signature='ay')
         def ReadValue(self, options):
             return dbus.Array([dbus.Byte(b) for b in self.value], signature='y')
+
+    class ModelNumberCharacteristic(DBusCharacteristic):
+        # UUID 0x2A24: Model Number String (REQ-SIM-003.3)
+        def __init__(self, bus, index, service, model_number: str = "RTL515"):
+            super().__init__(bus, index, MODEL_NUMBER_UUID, ['read'], service)
+            self.model_number = str(model_number)
+
+        def set_model_number(self, model_number: str):
+            self.model_number = str(model_number)
+
+        @dbus.service.method(GATT_CHRC_IFACE, in_signature='a{sv}', out_signature='ay')
+        def ReadValue(self, options):
+            return dbus.Array([dbus.Byte(b) for b in self.model_number.encode('utf-8')], signature='y')
 
     class BatteryLevelCharacteristic(DBusCharacteristic):
         def __init__(self, bus, index, service, initial_battery: int = 100):
@@ -858,16 +1341,19 @@ if HAS_DBUS:
             self.add_characteristic(SensorLocationCharacteristic(bus, 2, self))
 
     class HeartRateService(DBusService):
-        def __init__(self, bus, index):
+        def __init__(self, bus, index, enable_rr: bool = True, hrv_regime: str = 'auto', synthesizer=None):
             super().__init__(bus, index, HEART_RATE_SERVICE_UUID, True)
-            self.meas_char = HeartRateMeasurementCharacteristic(bus, 0, self)
+            self.meas_char = HeartRateMeasurementCharacteristic(bus, 0, self, enable_rr=enable_rr, hrv_regime=hrv_regime, synthesizer=synthesizer)
             self.add_characteristic(self.meas_char)
             self.add_characteristic(BodySensorLocationCharacteristic(bus, 1, self))
 
     class DeviceInfoService(DBusService):
-        def __init__(self, bus, index):
+        def __init__(self, bus, index, model_number: str = "RTL515"):
             super().__init__(bus, index, DEVICE_INFO_SERVICE_UUID, True)
-            self.add_characteristic(ManufacturerNameCharacteristic(bus, 0, self))
+            self.manufacturer_char = ManufacturerNameCharacteristic(bus, 0, self)
+            self.model_char = ModelNumberCharacteristic(bus, 1, self, model_number=model_number)
+            self.add_characteristic(self.manufacturer_char)
+            self.add_characteristic(self.model_char)
 
     class BatteryService(DBusService):
         def __init__(self, bus, index, initial_battery: int = 100):
@@ -877,13 +1363,22 @@ if HAS_DBUS:
 
 
 class BleReplayServer:
-    """Manages combined BlueZ GATT Peripheral and dual advertising for Cycling Power and Heart Rate."""
+    """Manages combined BlueZ GATT Peripheral and dual/triple advertising for Cycling Power, Heart Rate & HRV, and Garmin Varia Radar."""
 
-    def __init__(self, enabled: bool = True, hr_battery: int = 100, power_battery: int = 100):
+    def __init__(self, enabled: bool = True, hr_battery: int = 100, power_battery: int = 100,
+                 enable_rr: bool = True, enable_radar: bool = True, hrv_regime: str = 'auto',
+                 radar_profile: str = 'rtl515', timestamp_provider: Optional[Callable[[], str]] = None):
         self.enabled = enabled and HAS_DBUS
         self.is_advertising = False
         self.is_hr_killed = False
         self.is_power_killed = False
+        self.is_radar_killed = False
+        self.enable_rr = bool(enable_rr)
+        self.enable_radar = bool(enable_radar)
+        self.hrv_regime = hrv_regime
+        self.radar_profile = normalize_radar_profile(radar_profile)
+        profile_cfg = RADAR_PROFILES[self.radar_profile]
+        self.radar_model_number = profile_cfg["model_number"]
         self.hr_battery = max(0, min(100, int(hr_battery)))
         self.power_battery = max(0, min(100, int(power_battery)))
         self.current_watts = 0
@@ -892,22 +1387,163 @@ class BleReplayServer:
         self.cumulative_crank_revs = 0
         self.last_crank_event_time = 0
 
+        self.radar_engine = RadarKinematicsEngine(
+            tick_rate_hz=5.0, is_stvzo=profile_cfg["is_stvzo"]
+        ) if RadarKinematicsEngine else None
+        self.rr_synthesizer = RrSynthesizer(bpm=135, rmssd=35.0, regime=self.hrv_regime if self.hrv_regime != 'auto' else 'aerobic') if RrSynthesizer else None
+        self.current_hrv_a1 = 1.05
+        self.current_hrv_rmssd = 35.0
+        self.hrv_mode = self.hrv_regime
+        self.on_light_mode_changed: Optional[Callable[..., None]] = None
+        self.timestamp_provider = timestamp_provider
+        self.light_transition_history: List[dict] = []
+
         self.bus = None
         self.adapter = None
         self.app = None
         self.cp_service = None
         self.hr_service = None
+        self.device_info_service = None
+        self.radar_service = None
+        self.radar_control_service = None
         self.cp_battery_service = None
         self.hr_battery_service = None
         self.ad_pwr = None
         self.ad_hrm = None
+        self.ad_radar = None
         self.ad_manager = None
         self.service_manager = None
         self.loop = None
         self.loop_thread = None
+        self._radar_running = False
+        self._radar_timer_thread = None
+
+        if HAS_DBUS:
+            self._build_radar_and_info_services(bus=None)
+
+    def _build_radar_and_info_services(self, bus):
+        """Builds DeviceInfoService, RadarService, and optional RearVue RadarControlService for active profile."""
+        profile_cfg = RADAR_PROFILES[self.radar_profile]
+        self.radar_model_number = profile_cfg["model_number"]
+        self.device_info_service = DeviceInfoService(bus, 2, model_number=self.radar_model_number)
+        self.radar_service = None
+        self.radar_control_service = None
+
+        if self.enable_radar and self.radar_engine:
+            self.radar_service = RadarService(
+                bus, 5, self.radar_engine,
+                on_mode_changed=self._handle_light_mode_changed,
+                include_light_control=profile_cfg["has_light_control"],
+                include_v2=profile_cfg["supports_v2"],
+            )
+            if profile_cfg["has_rearvue_control"]:
+                self.radar_control_service = RadarControlService(
+                    bus, 6, self.radar_engine,
+                    on_mode_changed=self._handle_light_mode_changed
+                )
+                if self.radar_service.light_char:
+                    self.radar_service.light_char.set_peer_notify_char(self.radar_control_service.notify_char)
+                self.radar_control_service.write_char.set_peers(
+                    self.radar_control_service.notify_char,
+                    self.radar_service.light_char
+                )
+
+    def _detach_dbus_service(self, service):
+        """Detaches a DBusService and its characteristics from the system bus before profile rebuild."""
+        if not service:
+            return
+        for chrc in service.get_characteristics():
+            try:
+                chrc.remove_from_connection()
+            except Exception:
+                pass
+        try:
+            service.remove_from_connection()
+        except Exception:
+            pass
+
+    def set_radar_profile(self, profile: str) -> str:
+        """Switches active radar hardware profile (rtl515, rtl516, rearvue820, rvr315)."""
+        normalized = normalize_radar_profile(profile)
+        self.radar_profile = normalized
+        profile_cfg = RADAR_PROFILES[normalized]
+        self.radar_model_number = profile_cfg["model_number"]
+
+        was_clamped = False
+        if self.radar_engine:
+            self.radar_engine.is_stvzo = bool(profile_cfg["is_stvzo"])
+            if self.radar_engine.is_stvzo and self.radar_engine.light_mode in (0x05, 0x06, 0x07):
+                self.radar_engine.set_light_mode(0x01)
+                was_clamped = True
+
+        if self.enabled and self.bus and self.app and self.service_manager:
+            try:
+                self.service_manager.UnregisterApplication(self.app.get_path())
+            except Exception:
+                pass
+            for old_svc in (self.device_info_service, self.radar_service, self.radar_control_service):
+                if old_svc in self.app.services:
+                    self.app.services.remove(old_svc)
+                self._detach_dbus_service(old_svc)
+            self._build_radar_and_info_services(self.bus)
+            self.app.add_service(self.device_info_service)
+            if self.radar_service:
+                self.app.add_service(self.radar_service)
+            if self.radar_control_service:
+                self.app.add_service(self.radar_control_service)
+            try:
+                self.service_manager.RegisterApplication(
+                    self.app.get_path(), {},
+                    reply_handler=lambda: None,
+                    error_handler=lambda e: print(f"[!] Warning: BlueZ GATT re-register error: {e}")
+                )
+            except Exception as e:
+                print(f"[!] Warning: Failed to re-register GATT application on profile switch: {e}")
+        elif HAS_DBUS:
+            self._build_radar_and_info_services(None)
+
+        if was_clamped and self.radar_engine:
+            self._push_light_notifications(self.radar_engine.light_mode)
+            self._handle_light_mode_changed(self.radar_engine.light_mode, source="Sim", was_clamped=True)
+        return normalized
+
+    def _push_light_notifications(self, mode_byte: int):
+        """Pushes GATT notifications to subscribed 6a4e3202 and/or 6a4e2f14 clients."""
+        if self.is_radar_killed:
+            return
+        if self.radar_service and self.radar_service.light_char:
+            self.radar_service.light_char.notify_light_mode(mode_byte)
+        if self.radar_control_service and self.radar_control_service.notify_char:
+            self.radar_control_service.notify_char.notify_light_mode(mode_byte)
+
+    def set_simulator_light_mode(self, mode_byte: int) -> bool:
+        """Updates tail-light mode from the simulator UI/CLI and pushes GATT notifications to the phone."""
+        profile_cfg = RADAR_PROFILES[self.radar_profile]
+        if not self.enable_radar or not self.radar_engine or not profile_cfg["has_light_control"]:
+            return False
+        requested_mode = int(mode_byte)
+        if not self.radar_engine.set_light_mode(requested_mode):
+            return False
+        actual_mode = self.radar_engine.light_mode
+        was_clamped = bool(self.radar_engine.is_stvzo and requested_mode != actual_mode)
+        self._push_light_notifications(actual_mode)
+        self._handle_light_mode_changed(actual_mode, source="Sim", was_clamped=was_clamped)
+        return True
+
+    def _start_radar_ticker(self):
+        """Starts background 5 Hz ticker for radar kinematics progression (REQ-SIM-003.4)."""
+        if self.enable_radar and self.radar_engine and not self._radar_running:
+            self._radar_running = True
+            def radar_worker():
+                while self._radar_running:
+                    time.sleep(0.2)
+                    self.tick_radar(0.2)
+            self._radar_timer_thread = threading.Thread(target=radar_worker, daemon=True)
+            self._radar_timer_thread.start()
 
     def start(self):
-        """Starts advertising BLE services over BlueZ D-Bus."""
+        """Starts advertising BLE services over BlueZ D-Bus and launches 5 Hz radar ticker."""
+        self._start_radar_ticker()
         if not self.enabled:
             return
         try:
@@ -936,18 +1572,26 @@ class BleReplayServer:
             # Create GATT application
             self.app = DBusApplication(self.bus)
             self.cp_service = CyclingPowerService(self.bus, 0)
-            self.hr_service = HeartRateService(self.bus, 1)
+            self.hr_service = HeartRateService(self.bus, 1, enable_rr=self.enable_rr, hrv_regime=self.hrv_regime, synthesizer=self.rr_synthesizer)
             self.app.add_service(self.cp_service)
             self.app.add_service(self.hr_service)
-            self.app.add_service(DeviceInfoService(self.bus, 2))
+            self._build_radar_and_info_services(self.bus)
+            self.app.add_service(self.device_info_service)
             self.cp_battery_service = BatteryService(self.bus, 3, initial_battery=self.power_battery)
             self.hr_battery_service = BatteryService(self.bus, 4, initial_battery=self.hr_battery)
             self.app.add_service(self.cp_battery_service)
             self.app.add_service(self.hr_battery_service)
 
-            # Create Advertisements: ATT-Pwr (1818, 180f) and ATT-HRM (180d, 180f)
+            if self.radar_service:
+                self.app.add_service(self.radar_service)
+            if self.radar_control_service:
+                self.app.add_service(self.radar_control_service)
+
+            # Create Advertisements: ATT-Pwr (1818, 180f), ATT-HRM (180d, 180f) and VariaSim
             self.ad_pwr = DBusAdvertisement(self.bus, 0, 'peripheral', ['1818', '180f'], 'ATT-Pwr')
             self.ad_hrm = DBusAdvertisement(self.bus, 1, 'peripheral', ['180d', '180f'], 'ATT-HRM')
+            if self.enable_radar:
+                self.ad_radar = DBusAdvertisement(self.bus, 2, 'peripheral', [RADAR_SERVICE_UUID], 'VariaSim')
 
             # Register Application
             self.service_manager.RegisterApplication(
@@ -967,6 +1611,12 @@ class BleReplayServer:
                 reply_handler=lambda: None,
                 error_handler=lambda e: print(f"[!] Warning: BlueZ RegisterAdvertisement (ATT-HRM) error: {e}")
             )
+            if self.ad_radar:
+                self.ad_manager.RegisterAdvertisement(
+                    self.ad_radar.get_path(), {},
+                    reply_handler=lambda: None,
+                    error_handler=lambda e: print(f"[!] Warning: BlueZ RegisterAdvertisement (VariaSim) error: {e}")
+                )
 
             self.is_advertising = True
 
@@ -985,11 +1635,113 @@ class BleReplayServer:
 
             self.loop_thread = threading.Thread(target=glib_worker, daemon=True)
             self.loop_thread.start()
-            print("[*] BLE GATT server active: Advertising 'ATT-Pwr' (0x1818, 0x180F) and 'ATT-HRM' (0x180D, 0x180F).")
+            radar_msg = f", 'VariaSim' (Radar 0x3200, {self.radar_model_number})" if self.enable_radar else ""
+            print(f"[*] BLE GATT server active: Advertising 'ATT-Pwr' (0x1818, 0x180F), 'ATT-HRM' (0x180D, 0x180F){radar_msg}.")
 
         except Exception as e:
             print(f"[!] Warning: BlueZ DBus error ({e}). Continuing in mock BLE mode.")
             self.is_advertising = False
+
+    def _handle_light_mode_changed(self, mode: int, source: str = "Phone", was_clamped: bool = False):
+        ts = self.timestamp_provider() if self.timestamp_provider else time.strftime("%H:%M:%S")
+        formatted = format_light_event_line(ts, source, mode, was_clamped=was_clamped)
+        self.light_transition_history.append({
+            "timestamp": ts,
+            "source": str(source),
+            "mode_byte": int(mode),
+            "mode_name": format_light_mode_display(mode),
+            "was_clamped": bool(was_clamped),
+            "formatted": formatted,
+        })
+        if self.on_light_mode_changed:
+            try:
+                self.on_light_mode_changed(int(mode), str(source), bool(was_clamped))
+            except TypeError:
+                try:
+                    self.on_light_mode_changed(int(mode))
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+    def spawn_radar_preset(self, preset_key: str) -> bool:
+        """Spawns a radar traffic preset if supported by the active hardware profile."""
+        if not self.enable_radar or not self.radar_engine:
+            return False
+        key = str(preset_key).strip().lower()
+        profile_cfg = RADAR_PROFILES[self.radar_profile]
+        if key not in profile_cfg["allowed_traffic_presets"]:
+            return False
+        self.radar_engine.spawn_preset(key)
+        return True
+
+    def tick_radar(self, dt: float = 0.2):
+        if not self.enable_radar or not self.radar_engine:
+            return
+        self.radar_engine.tick(dt)
+        if not self.is_radar_killed and not self.radar_engine.is_starving() and self.radar_service:
+            targets = self.radar_engine.targets
+            if self.radar_service.v2_char:
+                self.radar_service.v2_char.send_threats(targets)
+            self.radar_service.v1_char.send_threats(targets)
+
+    def kill_radar(self):
+        """Kills Garmin Varia Radar simulation: unregisters advertisement and silences notifications."""
+        self.is_radar_killed = True
+        if self.ad_manager and self.ad_radar:
+            try:
+                self.ad_manager.UnregisterAdvertisement(self.ad_radar.get_path())
+            except Exception:
+                pass
+        self._disconnect_clients()
+
+    def revive_radar(self):
+        """Revives Garmin Varia Radar simulation: re-registers advertisement and resumes notifications."""
+        self.is_radar_killed = False
+        if self.ad_manager and self.ad_radar and self.is_advertising:
+            try:
+                self.ad_manager.RegisterAdvertisement(
+                    self.ad_radar.get_path(), {},
+                    reply_handler=lambda: None,
+                    error_handler=lambda e: None
+                )
+            except Exception:
+                pass
+
+    def toggle_radar(self) -> bool:
+        if self.is_radar_killed:
+            self.revive_radar()
+        else:
+            self.kill_radar()
+        return self.is_radar_killed
+
+    def set_hrv_mode(self, mode: str):
+        """Sets HRV synthesis regime in both live BlueZ and mock modes (REQ-SIM-003.2)."""
+        if mode in ('auto', 'aerobic', 'threshold', 'anaerobic'):
+            self.hrv_regime = mode
+            self.hrv_mode = mode
+            if self.rr_synthesizer and mode != 'auto' and hasattr(RrSynthesizer, 'REGIMES') and mode in RrSynthesizer.REGIMES:
+                self.rr_synthesizer.set_regime(mode)
+                self.current_hrv_a1 = RrSynthesizer.REGIMES[mode]['target_a1']
+                self.current_hrv_rmssd = self.rr_synthesizer.rmssd
+            elif mode == 'auto':
+                target_bpm = self.current_hr if self.current_hr > 0 else 135
+                a1, rmssd = compute_auto_hrv_params(target_bpm)
+                self.current_hrv_a1 = a1
+                self.current_hrv_rmssd = rmssd
+                if self.rr_synthesizer:
+                    self.rr_synthesizer.set_rmssd(rmssd)
+                    phi = max(-0.5, min(0.9, (a1 - 0.5) * 1.5 - 0.2))
+                    self.rr_synthesizer.phi = phi
+            if self.hr_service and self.hr_service.meas_char:
+                self.hr_service.meas_char.set_hrv_mode(mode)
+
+    def inject_hrv_artifact(self, kind: str):
+        """Injects HRV artifact or RF gap across simulator and GATT char (REQ-SIM-003.2)."""
+        if self.rr_synthesizer:
+            self.rr_synthesizer.inject_artifact(kind)
+        if self.hr_service and self.hr_service.meas_char:
+            self.hr_service.meas_char.inject_artifact(kind)
 
     def _disconnect_clients(self):
         """Attempts to disconnect connected BlueZ client devices to simulate hard signal drop."""
@@ -1088,6 +1840,19 @@ class BleReplayServer:
         self.current_cadence = cadence
         self.current_hr = hr_bpm
 
+        if self.enable_rr and self.rr_synthesizer:
+            self.rr_synthesizer.set_bpm(self.current_hr)
+            if self.hrv_mode == 'auto':
+                a1, rmssd = compute_auto_hrv_params(self.current_hr)
+                self.current_hrv_a1 = a1
+                self.current_hrv_rmssd = rmssd
+                self.rr_synthesizer.set_rmssd(rmssd)
+                phi = max(-0.5, min(0.9, (a1 - 0.5) * 1.5 - 0.2))
+                self.rr_synthesizer.phi = phi
+            elif hasattr(RrSynthesizer, 'REGIMES') and self.hrv_mode in RrSynthesizer.REGIMES:
+                self.current_hrv_a1 = RrSynthesizer.REGIMES[self.hrv_mode]['target_a1']
+                self.current_hrv_rmssd = self.rr_synthesizer.rmssd
+
         if cadence > 0:
             revs_per_sec = cadence / 60.0
             self.cumulative_crank_revs = (self.cumulative_crank_revs + int(round(revs_per_sec))) % 65536
@@ -1105,6 +1870,7 @@ class BleReplayServer:
 
     def stop(self):
         """Unregisters advertisements and releases BlueZ GATT resources."""
+        self._radar_running = False
         if self.ad_manager:
             if self.ad_pwr:
                 try:
@@ -1114,6 +1880,11 @@ class BleReplayServer:
             if self.ad_hrm:
                 try:
                     self.ad_manager.UnregisterAdvertisement(self.ad_hrm.get_path())
+                except Exception:
+                    pass
+            if self.ad_radar:
+                try:
+                    self.ad_manager.UnregisterAdvertisement(self.ad_radar.get_path())
                 except Exception:
                     pass
         if self.loop:
@@ -1133,9 +1904,12 @@ class AdbGpsInjector:
 
     DEFAULT_PROVIDERS = ("gps", "network", "fused")
 
-    def __init__(self, enabled: bool = True, device_serial: Optional[str] = None):
+    def __init__(self, enabled: bool = True, device_serial: Optional[str] = None, agent_mode: Optional[bool] = None, speed_injection: bool = True):
         self.enabled = enabled
+        self.agent_mode = agent_mode
         self.device_serial = device_serial
+        self.speed_injection = speed_injection
+        self._supports_speed_flag: Optional[bool] = None
         self.is_registered = False
         self.is_killed = False
         self._is_playing = False
@@ -1246,18 +2020,17 @@ class AdbGpsInjector:
             self.kill()
         return self.is_killed
 
-    def detect_device(self) -> Optional[str]:
+    def detect_device(self, explicit_serial: Optional[str] = None) -> Optional[str]:
         if not self.enabled:
             return None
         try:
-            res = subprocess.run(["adb", "devices"], capture_output=True, text=True, check=True)
-            lines = res.stdout.strip().splitlines()
-            for line in lines[1:]:
-                parts = line.split()
-                if len(parts) >= 2 and parts[1] == "device":
-                    return parts[0]
-            return None
-        except Exception:
+            try:
+                from agent_emulator import resolve_target_device
+            except ImportError:
+                from tools.agent_emulator import resolve_target_device
+            return resolve_target_device(device_serial=explicit_serial, agent_mode=self.agent_mode)
+        except Exception as e:
+            print(f"[!] Target device resolution note: {e}")
             return None
 
     def setup(self):
@@ -1296,13 +2069,26 @@ class AdbGpsInjector:
                 if not self.is_registered or self.is_killed:
                     self._queue.task_done()
                     continue
-                if len(item) == 3:
+                speed_to_inject: Optional[float] = None
+                if len(item) == 4:
+                    lat, lon, time_ms, spd = item
+                    if self.speed_injection and (self._supports_speed_flag is not False):
+                        speed_to_inject = spd
+                elif len(item) == 3:
                     lat, lon, time_ms = item
                 else:
                     lat, lon = item
                     time_ms = int(time.time() * 1000)
-                cmds = [self.build_inject_cmd(p, lat, lon, time_ms, accuracy=2.5) for p in self.DEFAULT_PROVIDERS]
-                self._run_adb(["shell", " && ".join(cmds)], check=False)
+                cmds = [self.build_inject_cmd(p, lat, lon, time_ms, accuracy=2.5, speed_mps=speed_to_inject) for p in self.DEFAULT_PROVIDERS]
+                res = self._run_adb(["shell", " && ".join(cmds)], check=False)
+                if res is not None and res.returncode != 0 and speed_to_inject is not None:
+                    err_output = (res.stderr or "") + (res.stdout or "")
+                    if "Unknown option: --speed" in err_output:
+                        if self._supports_speed_flag is not False:
+                            print("[!] Notice: Target device does not support --speed in set-test-provider-location. Falling back to standard location injection.")
+                            self._supports_speed_flag = False
+                        retry_cmds = [self.build_inject_cmd(p, lat, lon, time_ms, accuracy=2.5, speed_mps=None) for p in self.DEFAULT_PROVIDERS]
+                        self._run_adb(["shell", " && ".join(retry_cmds)], check=False)
             self._queue.task_done()
 
     def _run_adb(self, cmd_args: List[str], check: bool = False):
@@ -1312,9 +2098,12 @@ class AdbGpsInjector:
         return subprocess.run(cmd, capture_output=True, text=True, check=check)
 
     @classmethod
-    def build_inject_cmd(cls, provider: str, lat: float, lon: float, time_ms: int, accuracy: float = 2.5) -> str:
+    def build_inject_cmd(cls, provider: str, lat: float, lon: float, time_ms: int, accuracy: float = 2.5, speed_mps: Optional[float] = None) -> str:
         """Constructs Android 14+ compatible location injection shell command string."""
-        return f"cmd location providers set-test-provider-location {provider} --location {lat:.6f},{lon:.6f} --accuracy {accuracy:.1f} --time {time_ms}"
+        cmd = f"cmd location providers set-test-provider-location {provider} --location {lat:.6f},{lon:.6f} --accuracy {accuracy:.1f} --time {time_ms}"
+        if speed_mps is not None and speed_mps >= 0.0:
+            cmd += f" --speed {speed_mps:.2f}"
+        return cmd
 
     def inject_location(self, lat: float, lon: float, ele: float = 0.0, speed_mps: float = 0.0, bearing_deg: float = 0.0, time_sec: Optional[float] = None):
         if not self.enabled or not self.is_registered or self.is_killed:
@@ -1327,7 +2116,7 @@ class AdbGpsInjector:
         try:
             if time_sec is not None:
                 timestamp_ms = self.base_epoch_ms + int(round(time_sec * 1000.0))
-                self._queue.put_nowait((lat, lon, timestamp_ms))
+                self._queue.put_nowait((lat, lon, timestamp_ms, speed_mps))
             else:
                 self._queue.put_nowait((lat, lon))
         except queue.Full:
@@ -1354,7 +2143,8 @@ class ScheduledTriggerManager:
     def __init__(self, ble: BleReplayServer, gps: AdbGpsInjector,
                  kill_hr_at: Optional[float] = None, revive_hr_at: Optional[float] = None,
                  kill_power_at: Optional[float] = None, revive_power_at: Optional[float] = None,
-                 kill_gps_at: Optional[float] = None, revive_gps_at: Optional[float] = None):
+                 kill_gps_at: Optional[float] = None, revive_gps_at: Optional[float] = None,
+                 kill_radar_at: Optional[float] = None, revive_radar_at: Optional[float] = None):
         self.ble = ble
         self.gps = gps
         self.kill_hr_at = kill_hr_at
@@ -1363,6 +2153,8 @@ class ScheduledTriggerManager:
         self.revive_power_at = revive_power_at
         self.kill_gps_at = kill_gps_at
         self.revive_gps_at = revive_gps_at
+        self.kill_radar_at = kill_radar_at
+        self.revive_radar_at = revive_radar_at
 
         self._hr_killed_triggered = False
         self._hr_revived_triggered = False
@@ -1370,6 +2162,8 @@ class ScheduledTriggerManager:
         self._power_revived_triggered = False
         self._gps_killed_triggered = False
         self._gps_revived_triggered = False
+        self._radar_killed_triggered = False
+        self._radar_revived_triggered = False
 
     def evaluate(self, time_sec: float):
         if self.kill_hr_at is not None and not self._hr_killed_triggered and time_sec >= self.kill_hr_at:
@@ -1401,6 +2195,16 @@ class ScheduledTriggerManager:
             self.gps.revive()
             self._gps_revived_triggered = True
             print(f"[*] Scheduled event: GPS revived at {format_duration(time_sec)}")
+
+        if self.kill_radar_at is not None and not self._radar_killed_triggered and time_sec >= self.kill_radar_at:
+            self.ble.kill_radar()
+            self._radar_killed_triggered = True
+            print(f"[*] Scheduled event: Radar killed at {format_duration(time_sec)}")
+
+        if self.revive_radar_at is not None and not self._radar_revived_triggered and time_sec >= self.revive_radar_at:
+            self.ble.revive_radar()
+            self._radar_revived_triggered = True
+            print(f"[*] Scheduled event: Radar revived at {format_duration(time_sec)}")
 
 
 # ==============================================================================
@@ -1511,6 +2315,8 @@ if HAS_PYQT6:
     class ReplayGuiWindow(QMainWindow):
         """Modern Obsidian Dark Desktop GUI for TCX Replay & Telemetry Monitoring."""
 
+        sig_light_mode_changed = pyqtSignal(int, str, bool)
+
         def __init__(self, file_path: str, engine: ReplayEngine, ble: BleReplayServer, gps: AdbGpsInjector, trigger_mgr: Optional[ScheduledTriggerManager] = None):
             super().__init__()
             self.file_path = file_path
@@ -1519,14 +2325,19 @@ if HAS_PYQT6:
             self.gps = gps
             self.engine.gps = self.gps
             self.trigger_mgr = trigger_mgr
+            self.light_log_entries: List[str] = []
+            self._flash_on = True
+            self._flash_step = 0
 
             self.setWindowTitle("aTrainingTracker - TCX Workout Replay & Telemetry Simulator")
-            self.resize(880, 750)
+            self.resize(900, 980)
             self.setup_ui()
             self.apply_theme()
 
-            # Wire engine update callback
+            # Wire engine & thread-safe BLE light callbacks
             self.engine.on_update = self.on_engine_update
+            self.sig_light_mode_changed.connect(self._on_light_mode_signal)
+            self.ble.on_light_mode_changed = self._emit_light_mode_signal
 
             # Playback ticker timer (runs at 10 Hz)
             self.timer = QTimer(self)
@@ -1534,8 +2345,50 @@ if HAS_PYQT6:
             self.timer.start(100)
             self.tick_counter = 0
 
+            # Light blink/pulse animation timer (200 ms)
+            self._light_anim_timer = QTimer(self)
+            self._light_anim_timer.timeout.connect(self._on_light_anim_tick)
+            self._light_anim_timer.start(200)
+
             # Initial display refresh
             self.on_engine_update(self.engine.current_point)
+
+        def closeEvent(self, event):
+            try:
+                self.timer.stop()
+                self._light_anim_timer.stop()
+            except Exception:
+                pass
+            super().closeEvent(event)
+
+        def _emit_light_mode_signal(self, mode_byte: int, source: str = "Phone", was_clamped: bool = False):
+            try:
+                self.sig_light_mode_changed.emit(int(mode_byte), str(source), bool(was_clamped))
+            except RuntimeError:
+                pass
+
+        def _on_light_mode_signal(self, mode_byte: int, source: str, was_clamped: bool):
+            if self.ble.light_transition_history:
+                entry = self.ble.light_transition_history[-1]["formatted"]
+            else:
+                entry = format_light_event_line(time.strftime("%H:%M:%S"), source, mode_byte, was_clamped=was_clamped)
+            self.light_log_entries.append(entry)
+            self.txt_light_log.appendPlainText(entry)
+            self._flash_on = True
+            self._update_radar_ui()
+
+        def _on_light_anim_tick(self):
+            self._flash_step += 1
+            if self.ble.radar_engine:
+                mode = self.ble.radar_engine.light_mode
+                if mode == 0x07:  # DAY_FLASH: rapid 200ms blink
+                    self._flash_on = not self._flash_on
+                elif mode == 0x06:  # NIGHT_FLASH: 600ms pulse
+                    if self._flash_step % 3 == 0:
+                        self._flash_on = not self._flash_on
+                else:
+                    self._flash_on = True
+            self._apply_tail_light_indicator_style()
 
         def setup_ui(self):
             central = QWidget(self)
@@ -1752,6 +2605,258 @@ if HAS_PYQT6:
             battery_box.addLayout(battery_cols)
             main_layout.addWidget(battery_frame)
 
+            # --- 5a. HRV & Beat-to-Beat RR Synthesis (0x2A37 Bit 4) (ATT-6677 / REQ-SIM-003.1) ---
+            hrv_frame = QFrame()
+            hrv_frame.setStyleSheet("""
+                QFrame {
+                    background-color: #1A1A1A;
+                    border: 1px solid #2D2D2D;
+                    border-radius: 10px;
+                }
+            """)
+            hrv_box = QVBoxLayout(hrv_frame)
+            hrv_box.setSpacing(8)
+            hrv_box.setContentsMargins(14, 10, 14, 10)
+
+            hrv_hdr_layout = QHBoxLayout()
+            lbl_hrv_header = QLabel("HRV BEAT-TO-BEAT RR SYNTHESIS (0x2A37 Bit 4)")
+            lbl_hrv_header.setFont(QFont("Inter", 9, QFont.Weight.Bold))
+            lbl_hrv_header.setStyleSheet("color: #888888; border: none; background: transparent;")
+            hrv_hdr_layout.addWidget(lbl_hrv_header)
+            hrv_hdr_layout.addStretch()
+
+            lbl_reg_title = QLabel("Regime:")
+            lbl_reg_title.setStyleSheet("color: #AAAAAA; font-size: 10px; border: none; background: transparent;")
+            self.combo_hrv_regime = QComboBox()
+            self.combo_hrv_regime.setFixedHeight(26)
+            self.combo_hrv_regime.addItems(["Auto-HRV", "Aerobic (a1=1.00)", "Threshold (a1=0.70)", "Anaerobic (a1=0.45)"])
+            self.combo_hrv_regime.currentIndexChanged.connect(self.on_hrv_regime_changed)
+            hrv_hdr_layout.addWidget(lbl_reg_title)
+            hrv_hdr_layout.addWidget(self.combo_hrv_regime)
+            hrv_box.addLayout(hrv_hdr_layout)
+
+            hrv_row = QHBoxLayout()
+            hrv_row.setSpacing(14)
+
+            self.lbl_hrv_rmssd_val = QLabel("35.0 ms")
+            self.lbl_hrv_rmssd_val.setFont(QFont("Monospace", 11, QFont.Weight.Bold))
+            self.lbl_hrv_rmssd_val.setStyleSheet("color: #03DAC6; border: none; background: transparent;")
+
+            self.lbl_hrv_a1_val = QLabel("1.05")
+            self.lbl_hrv_a1_val.setFont(QFont("Monospace", 11, QFont.Weight.Bold))
+            self.lbl_hrv_a1_val.setStyleSheet("color: #BB86FC; border: none; background: transparent;")
+
+            lbl_rmssd_title = QLabel("rMSSD:")
+            lbl_rmssd_title.setStyleSheet("color: #888888; border: none; background: transparent;")
+            lbl_a1_title = QLabel("Target α1:")
+            lbl_a1_title.setStyleSheet("color: #888888; border: none; background: transparent;")
+
+            hrv_row.addWidget(lbl_rmssd_title)
+            hrv_row.addWidget(self.lbl_hrv_rmssd_val)
+            hrv_row.addSpacing(10)
+            hrv_row.addWidget(lbl_a1_title)
+            hrv_row.addWidget(self.lbl_hrv_a1_val)
+            hrv_row.addStretch()
+
+            lbl_art_title = QLabel("Artifacts:")
+            lbl_art_title.setStyleSheet("color: #888888; border: none; background: transparent;")
+            hrv_row.addWidget(lbl_art_title)
+
+            self.btn_art_ectopic = QPushButton("Ectopic")
+            self.btn_art_ectopic.setFixedHeight(24)
+            self.btn_art_ectopic.clicked.connect(lambda: self.ble.inject_hrv_artifact('ectopic'))
+
+            self.btn_art_missed = QPushButton("Missed")
+            self.btn_art_missed.setFixedHeight(24)
+            self.btn_art_missed.clicked.connect(lambda: self.ble.inject_hrv_artifact('missed'))
+
+            self.btn_art_extra = QPushButton("Extra")
+            self.btn_art_extra.setFixedHeight(24)
+            self.btn_art_extra.clicked.connect(lambda: self.ble.inject_hrv_artifact('extra'))
+
+            self.btn_art_gap = QPushButton("RF Gap")
+            self.btn_art_gap.setFixedHeight(24)
+            self.btn_art_gap.clicked.connect(lambda: self.ble.inject_hrv_artifact('gap'))
+
+            hrv_row.addWidget(self.btn_art_ectopic)
+            hrv_row.addWidget(self.btn_art_missed)
+            hrv_row.addWidget(self.btn_art_extra)
+            hrv_row.addWidget(self.btn_art_gap)
+            hrv_box.addLayout(hrv_row)
+            main_layout.addWidget(hrv_frame)
+
+            # --- 5b. Garmin Varia BLE Radar & Tail Light (0x3200 / 0x2F00) (ATT-6677 / ATT-9795 / REQ-SIM-003.3) ---
+            radar_frame = QFrame()
+            radar_frame.setStyleSheet("""
+                QFrame {
+                    background-color: #1A1A1A;
+                    border: 1px solid #2D2D2D;
+                    border-radius: 10px;
+                }
+            """)
+            radar_box = QVBoxLayout(radar_frame)
+            radar_box.setSpacing(8)
+            radar_box.setContentsMargins(14, 10, 14, 10)
+
+            radar_hdr_layout = QHBoxLayout()
+            lbl_radar_header = QLabel("GARMIN VARIA BLE RADAR & TAIL LIGHT (0x3200 / 0x2F00)")
+            lbl_radar_header.setFont(QFont("Inter", 9, QFont.Weight.Bold))
+            lbl_radar_header.setStyleSheet("color: #888888; border: none; background: transparent;")
+            radar_hdr_layout.addWidget(lbl_radar_header)
+            radar_hdr_layout.addStretch()
+
+            lbl_profile_title = QLabel("Profile:")
+            lbl_profile_title.setStyleSheet("color: #AAAAAA; font-size: 10px; border: none; background: transparent;")
+            self.combo_radar_profile = QComboBox()
+            self.combo_radar_profile.setFixedHeight(26)
+            self.combo_radar_profile.addItems([
+                "RTL515",
+                "RTL516 (StVZO)",
+                "RearVue 820",
+                "RVR315 (Radar-Only)",
+            ])
+            self.combo_radar_profile.setCurrentIndex(RADAR_PROFILE_ORDER.index(self.ble.radar_profile))
+            self.combo_radar_profile.currentIndexChanged.connect(self.on_radar_profile_changed)
+
+            self.lbl_stvzo_badge = QLabel("StVZO")
+            self.lbl_stvzo_badge.setFont(QFont("Inter", 8, QFont.Weight.Bold))
+            self.lbl_stvzo_badge.setStyleSheet(
+                "background-color: #FF8F00; color: #000000; border-radius: 4px; padding: 2px 6px; border: none;"
+            )
+            self.lbl_stvzo_badge.setVisible(RADAR_PROFILES[self.ble.radar_profile]["is_stvzo"])
+
+            self.lbl_radar_light_badge = QLabel("● Light: SOLID (0x01)")
+            self.lbl_radar_light_badge.setFont(QFont("Inter", 9, QFont.Weight.Bold))
+            self.lbl_radar_light_badge.setStyleSheet("color: #FFA726; border: none; background: transparent;")
+
+            radar_hdr_layout.addWidget(lbl_profile_title)
+            radar_hdr_layout.addWidget(self.combo_radar_profile)
+            radar_hdr_layout.addWidget(self.lbl_stvzo_badge)
+            radar_hdr_layout.addSpacing(8)
+            radar_hdr_layout.addWidget(self.lbl_radar_light_badge)
+            radar_box.addLayout(radar_hdr_layout)
+
+            # Visual Tail-Light Indicator + Bidirectional Mode Controls
+            light_ctrl_row = QHBoxLayout()
+            light_ctrl_row.setSpacing(10)
+
+            self.lbl_tail_light_orb = QLabel("")
+            self.lbl_tail_light_orb.setFixedSize(26, 26)
+            self.lbl_tail_light_orb.setStyleSheet(
+                "background-color: #E53935; border: 2px solid #FFFFFF; border-radius: 13px;"
+            )
+
+            self.lbl_tail_light_mode = QLabel("SOLID (0x01)")
+            self.lbl_tail_light_mode.setFont(QFont("Monospace", 11, QFont.Weight.Bold))
+            self.lbl_tail_light_mode.setStyleSheet("color: #E53935; border: none; background: transparent;")
+
+            light_ctrl_row.addWidget(self.lbl_tail_light_orb)
+            light_ctrl_row.addWidget(self.lbl_tail_light_mode)
+            light_ctrl_row.addStretch()
+
+            self.btn_light_off = QPushButton("Off")
+            self.btn_light_off.setFixedHeight(24)
+            self.btn_light_off.clicked.connect(lambda: self.on_sim_light_mode_clicked(0x00))
+
+            self.btn_light_peloton = QPushButton("Peloton")
+            self.btn_light_peloton.setFixedHeight(24)
+            self.btn_light_peloton.clicked.connect(lambda: self.on_sim_light_mode_clicked(0x05))
+
+            self.btn_light_solid = QPushButton("Solid")
+            self.btn_light_solid.setFixedHeight(24)
+            self.btn_light_solid.clicked.connect(lambda: self.on_sim_light_mode_clicked(0x01))
+
+            self.btn_light_night_flash = QPushButton("Night Flash")
+            self.btn_light_night_flash.setFixedHeight(24)
+            self.btn_light_night_flash.clicked.connect(lambda: self.on_sim_light_mode_clicked(0x06))
+
+            self.btn_light_day_flash = QPushButton("Day Flash")
+            self.btn_light_day_flash.setFixedHeight(24)
+            self.btn_light_day_flash.clicked.connect(lambda: self.on_sim_light_mode_clicked(0x07))
+
+            self._light_mode_buttons = [
+                (0x00, self.btn_light_off),
+                (0x05, self.btn_light_peloton),
+                (0x01, self.btn_light_solid),
+                (0x06, self.btn_light_night_flash),
+                (0x07, self.btn_light_day_flash),
+            ]
+
+            for _, btn in self._light_mode_buttons:
+                light_ctrl_row.addWidget(btn)
+            radar_box.addLayout(light_ctrl_row)
+
+            radar_row = QHBoxLayout()
+            radar_row.setSpacing(10)
+
+            self.lbl_radar_status = QLabel("ALL CLEAR (0 targets)")
+            self.lbl_radar_status.setFont(QFont("Inter", 10, QFont.Weight.Bold))
+            self.lbl_radar_status.setStyleSheet("color: #03DAC6; border: none; background: transparent;")
+
+            self.lbl_radar_dist = QLabel("-- m")
+            self.lbl_radar_dist.setFont(QFont("Monospace", 11, QFont.Weight.Bold))
+            self.lbl_radar_dist.setStyleSheet("color: #FFA726; border: none; background: transparent;")
+
+            radar_row.addWidget(self.lbl_radar_status)
+            radar_row.addWidget(self.lbl_radar_dist)
+            radar_row.addStretch()
+
+            self.btn_radar_car = QPushButton("+ Car")
+            self.btn_radar_car.setFixedHeight(24)
+            self.btn_radar_car.clicked.connect(lambda: self.ble.spawn_radar_preset('c'))
+
+            self.btn_radar_fast = QPushButton("+ Fast")
+            self.btn_radar_fast.setFixedHeight(24)
+            self.btn_radar_fast.clicked.connect(lambda: self.ble.spawn_radar_preset('f'))
+
+            self.btn_radar_truck = QPushButton("+ Truck")
+            self.btn_radar_truck.setFixedHeight(24)
+            self.btn_radar_truck.clicked.connect(lambda: self.ble.spawn_radar_preset('t'))
+
+            self.btn_radar_close = QPushButton("+ Close (<1.5m)")
+            self.btn_radar_close.setFixedHeight(24)
+            self.btn_radar_close.clicked.connect(lambda: self.ble.spawn_radar_preset('p'))
+
+            self.btn_radar_loop = QPushButton("Auto Loop")
+            self.btn_radar_loop.setFixedHeight(24)
+            self.btn_radar_loop.clicked.connect(self.on_toggle_radar_loop)
+
+            self.btn_radar_clear = QPushButton("Clear")
+            self.btn_radar_clear.setFixedHeight(24)
+            self.btn_radar_clear.clicked.connect(lambda: self.ble.spawn_radar_preset('0'))
+
+            self._traffic_preset_buttons = [
+                ("c", self.btn_radar_car, "Spawn a standard car target (V1/V2)"),
+                ("f", self.btn_radar_fast, "Spawn a fast-approaching car target (V1/V2)"),
+                ("t", self.btn_radar_truck, "Spawn a Truck/Bus target (requires RearVue 820 V2 6a4e3204)"),
+                ("p", self.btn_radar_close, "Spawn a Close Pass (<1.5 m) 2D lateral target (requires RearVue 820 V2 6a4e3204)"),
+                ("l", self.btn_radar_loop, "Toggle randomized country-road traffic loop"),
+                ("0", self.btn_radar_clear, "Clear all active radar targets"),
+            ]
+
+            for _, btn, _ in self._traffic_preset_buttons:
+                radar_row.addWidget(btn)
+            radar_box.addLayout(radar_row)
+
+            # Scrollable timestamped light transition log
+            self.txt_light_log = QPlainTextEdit()
+            self.txt_light_log.setReadOnly(True)
+            self.txt_light_log.setMaximumBlockCount(100)
+            self.txt_light_log.setFixedHeight(72)
+            self.txt_light_log.setFont(QFont("Monospace", 9))
+            self.txt_light_log.setPlaceholderText("Tail-light transitions (Phone <-> Sim) will appear here...")
+            self.txt_light_log.setStyleSheet("""
+                QPlainTextEdit {
+                    background-color: #121212;
+                    color: #CFD8DC;
+                    border: 1px solid #2D2D2D;
+                    border-radius: 6px;
+                    padding: 4px;
+                }
+            """)
+            radar_box.addWidget(self.txt_light_log)
+            main_layout.addWidget(radar_frame)
+
             # --- 6. Device Connectivity & Dropout Simulation (ATT-3179 / REQ-TOOL-004) ---
             conn_frame = QFrame()
             conn_frame.setStyleSheet("""
@@ -1812,6 +2917,20 @@ if HAS_PYQT6:
             box_gps.addWidget(self.lbl_status_gps_badge)
             box_gps.addWidget(self.btn_toggle_gps)
             conn_row.addLayout(box_gps)
+
+            conn_row.addSpacing(10)
+
+            # Radar Kill/Revive (ATT-6677)
+            box_radar = QHBoxLayout()
+            self.lbl_status_radar_badge = QLabel("● Radar Active")
+            self.lbl_status_radar_badge.setFont(QFont("Inter", 10, QFont.Weight.Bold))
+            self.lbl_status_radar_badge.setStyleSheet("color: #FFA726; border: none; background: transparent;")
+            self.btn_toggle_radar = QPushButton("Kill Radar")
+            self.btn_toggle_radar.setFixedHeight(28)
+            self.btn_toggle_radar.clicked.connect(self.on_toggle_radar_clicked)
+            box_radar.addWidget(self.lbl_status_radar_badge)
+            box_radar.addWidget(self.btn_toggle_radar)
+            conn_row.addLayout(box_radar)
 
             conn_box.addLayout(conn_row)
             main_layout.addWidget(conn_frame)
@@ -1886,12 +3005,22 @@ if HAS_PYQT6:
                     background-color: #383838;
                     border-color: #555555;
                 }
+                QPushButton:disabled {
+                    background-color: #1C1C1C;
+                    color: #666666;
+                    border: 1px solid #2A2A2A;
+                }
                 QComboBox {
                     background-color: #2A2A2A;
                     color: #FFFFFF;
                     border: 1px solid #444444;
                     border-radius: 6px;
                     padding: 4px 10px;
+                }
+                QComboBox:disabled {
+                    background-color: #1C1C1C;
+                    color: #666666;
+                    border: 1px solid #2A2A2A;
                 }
                 QSlider::groove:horizontal {
                     height: 6px;
@@ -1951,6 +3080,8 @@ if HAS_PYQT6:
 
         def on_timer_tick(self):
             self.tick_counter += 1
+            if self.tick_counter % 2 == 0:
+                self._update_radar_ui()
             # Step engine at 1 Hz intervals (or scaled by multiplier)
             if self.engine.status == "PLAYING" and self.tick_counter % 10 == 0:
                 self.engine.step()
@@ -1983,6 +3114,9 @@ if HAS_PYQT6:
             self.ble.update_telemetry(pt.watts, pt.cadence, pt.hr)
             self.gps.inject_location(pt.lat, pt.lon, pt.ele, pt.speed_mps, pt.bearing, time_sec=pt.time_sec)
 
+            self._update_hrv_ui()
+            self._update_radar_ui()
+
         def _update_battery_label_color(self, label: QLabel, level: int):
             if level <= 5:
                 color = "#CF6679"  # Critical red
@@ -2007,6 +3141,144 @@ if HAS_PYQT6:
 
         def set_pwr_battery_preset(self, val: int):
             self.slider_pwr_battery.setValue(val)
+
+        def on_hrv_regime_changed(self, idx: int):
+            modes = ['auto', 'aerobic', 'threshold', 'anaerobic']
+            if 0 <= idx < len(modes):
+                self.ble.set_hrv_mode(modes[idx])
+                self._update_hrv_ui()
+
+        def on_toggle_radar_loop(self):
+            if self.ble.radar_engine and self.ble.spawn_radar_preset('l'):
+                active = getattr(self.ble.radar_engine, 'country_loop_active', False)
+                self.btn_radar_loop.setStyleSheet("background-color: #03DAC6; color: #000;" if active else "")
+
+        def _update_hrv_ui(self):
+            self.lbl_hrv_rmssd_val.setText(f"{self.ble.current_hrv_rmssd:.1f} ms")
+            self.lbl_hrv_a1_val.setText(f"{self.ble.current_hrv_a1:.2f}")
+
+        def on_radar_profile_changed(self, idx: int):
+            if 0 <= idx < len(RADAR_PROFILE_ORDER):
+                self.ble.set_radar_profile(RADAR_PROFILE_ORDER[idx])
+                self._update_radar_ui()
+
+        def on_sim_light_mode_clicked(self, mode_byte: int):
+            self.ble.set_simulator_light_mode(mode_byte)
+
+        def _apply_radar_profile_capabilities(self):
+            """Applies capability-based enable/disable gating across radar profile UI controls."""
+            profile_cfg = RADAR_PROFILES[self.ble.radar_profile]
+            radar_active = bool(self.ble.enable_radar and self.ble.radar_engine)
+            self.combo_radar_profile.setEnabled(radar_active)
+            self.lbl_stvzo_badge.setVisible(radar_active and bool(profile_cfg["is_stvzo"]))
+
+            for preset_key, btn, base_tip in self._traffic_preset_buttons:
+                allowed = radar_active and (preset_key in profile_cfg["allowed_traffic_presets"])
+                btn.setEnabled(allowed)
+                if not radar_active:
+                    btn.setToolTip("Disabled: Radar simulation is turned off (--no-radar)")
+                elif not allowed:
+                    btn.setToolTip(f"{base_tip} — disabled on {profile_cfg['display_name']} (V1-only)")
+                else:
+                    btn.setToolTip(base_tip)
+
+            for mode_byte, btn in self._light_mode_buttons:
+                allowed = radar_active and (mode_byte in profile_cfg["allowed_light_modes"])
+                btn.setEnabled(allowed)
+                if not radar_active:
+                    btn.setToolTip("Disabled: Radar simulation is turned off (--no-radar)")
+                elif not profile_cfg["has_light_control"]:
+                    btn.setToolTip(f"Disabled on {profile_cfg['display_name']} (Radar-only hardware has no tail light)")
+                elif not allowed:
+                    btn.setToolTip(f"Disabled on {profile_cfg['display_name']} (StVZO permits Off and Solid only)")
+                else:
+                    btn.setToolTip(f"Set tail light to {format_light_mode_display(mode_byte)}")
+
+        def _apply_tail_light_indicator_style(self):
+            profile_cfg = RADAR_PROFILES[self.ble.radar_profile]
+            if not self.ble.enable_radar or not self.ble.radar_engine:
+                self.lbl_tail_light_orb.setStyleSheet(
+                    "background-color: #37474F; border: 2px solid #546E7A; border-radius: 13px;"
+                )
+                self.lbl_tail_light_mode.setText("RADAR DISABLED")
+                self.lbl_tail_light_mode.setStyleSheet("color: #90A4AE; border: none; background: transparent;")
+                return
+            if not profile_cfg["has_light_control"]:
+                self.lbl_tail_light_orb.setStyleSheet(
+                    "background-color: #37474F; border: 2px solid #546E7A; border-radius: 13px;"
+                )
+                self.lbl_tail_light_mode.setText("RADAR ONLY (No Light)")
+                self.lbl_tail_light_mode.setStyleSheet("color: #90A4AE; border: none; background: transparent;")
+                return
+
+            mode = self.ble.radar_engine.light_mode
+            base_color = LIGHT_MODE_DISPLAY_COLORS.get(mode, "#FFA726")
+            if mode in LIGHT_MODE_FLASH_MODES and not self._flash_on:
+                orb_color = "#3A2A10"
+                border_color = base_color
+            else:
+                orb_color = base_color
+                border_color = "#FFFFFF" if mode != 0x00 else "#607D8B"
+
+            self.lbl_tail_light_orb.setStyleSheet(
+                f"background-color: {orb_color}; border: 2px solid {border_color}; border-radius: 13px;"
+            )
+            self.lbl_tail_light_mode.setText(format_light_mode_with_hex(mode))
+            self.lbl_tail_light_mode.setStyleSheet(f"color: {base_color}; border: none; background: transparent;")
+
+        def _update_radar_ui(self):
+            profile_cfg = RADAR_PROFILES[self.ble.radar_profile]
+            self._apply_radar_profile_capabilities()
+
+            if not self.ble.enable_radar or not self.ble.radar_engine:
+                self.lbl_radar_status.setText("RADAR DISABLED")
+                self.lbl_radar_status.setStyleSheet("color: #888888; font-size: 11px;")
+                self.lbl_radar_dist.setText("-- m")
+                self.lbl_radar_light_badge.setText("● Light: DISABLED")
+                self.btn_radar_loop.setStyleSheet("")
+                for _, btn in self._light_mode_buttons:
+                    btn.setStyleSheet("")
+                self._apply_tail_light_indicator_style()
+                return
+
+            eng = self.ble.radar_engine
+            active = [t for t in eng.targets if t.range_m > 0]
+            if not active:
+                self.lbl_radar_status.setText("ALL CLEAR (0 targets)")
+                self.lbl_radar_status.setStyleSheet("color: #03DAC6; font-size: 11px;")
+                self.lbl_radar_dist.setText("-- m")
+            else:
+                closest = min(t.range_m for t in active)
+                is_close_pass = bool(
+                    profile_cfg["supports_v2"]
+                    and any(abs(t.lateral_m) < 1.5 and t.range_m < 15.0 for t in active)
+                )
+                color = "#CF6679" if is_close_pass or closest < 20.0 else "#FFA726"
+                txt = f"{len(active)} VEHICLE{'S' if len(active) > 1 else ''} APPROACHING"
+                if is_close_pass:
+                    txt += " [CLOSE PASS!]"
+                self.lbl_radar_status.setText(txt)
+                self.lbl_radar_status.setStyleSheet(f"color: {color}; font-size: 11px; font-weight: bold;")
+                self.lbl_radar_dist.setText(f"{closest:.1f} m")
+
+            if not profile_cfg["has_light_control"]:
+                self.lbl_radar_light_badge.setText("● Light: N/A (RVR315)")
+                for _, btn in self._light_mode_buttons:
+                    btn.setStyleSheet("")
+            else:
+                mode_name = RadarLightMode.name_of(eng.light_mode) if RadarLightMode else f"0x{eng.light_mode:02X}"
+                self.lbl_radar_light_badge.setText(f"● Light: {mode_name} (0x{eng.light_mode:02X})")
+                for mode_byte, btn in self._light_mode_buttons:
+                    allowed = mode_byte in profile_cfg["allowed_light_modes"]
+                    if allowed and eng.light_mode == mode_byte:
+                        btn_color = LIGHT_MODE_DISPLAY_COLORS.get(mode_byte, "#FFA726")
+                        btn.setStyleSheet(
+                            f"background-color: {btn_color}; color: #000000; border: 1px solid #FFFFFF; font-weight: bold;"
+                        )
+                    else:
+                        btn.setStyleSheet("")
+
+            self._apply_tail_light_indicator_style()
 
         def _update_connectivity_ui(self):
             if self.ble.is_hr_killed:
@@ -2042,6 +3314,17 @@ if HAS_PYQT6:
                 self.btn_toggle_gps.setText("Kill GPS")
                 self.btn_toggle_gps.setStyleSheet("background-color: #2A2A2A; color: #FFFFFF;")
 
+            if self.ble.is_radar_killed:
+                self.lbl_status_radar_badge.setText("■ Radar Killed")
+                self.lbl_status_radar_badge.setStyleSheet("color: #CF6679; border: none; background: transparent;")
+                self.btn_toggle_radar.setText("Revive Radar")
+                self.btn_toggle_radar.setStyleSheet("background-color: #CF6679; color: #000000; font-weight: bold;")
+            else:
+                self.lbl_status_radar_badge.setText("● Radar Active")
+                self.lbl_status_radar_badge.setStyleSheet("color: #FFA726; border: none; background: transparent;")
+                self.btn_toggle_radar.setText("Kill Radar")
+                self.btn_toggle_radar.setStyleSheet("background-color: #2A2A2A; color: #FFFFFF;")
+
         def on_toggle_hr_clicked(self):
             self.ble.toggle_hr()
             self._update_connectivity_ui()
@@ -2052,6 +3335,10 @@ if HAS_PYQT6:
 
         def on_toggle_gps_clicked(self):
             self.gps.toggle()
+            self._update_connectivity_ui()
+
+        def on_toggle_radar_clicked(self):
+            self.ble.toggle_radar()
             self._update_connectivity_ui()
 
 
@@ -2091,17 +3378,36 @@ class TerminalKeyReader:
         return None
 
 
+def emit_headless_light_event(mode_byte: int, source: str = "Phone", was_clamped: bool = False,
+                              timestamp_str: Optional[str] = None, stream=None) -> str:
+    """Formats and writes a timestamped light-mode change event line to stdout (or provided stream)."""
+    ts = timestamp_str if timestamp_str is not None else time.strftime("%H:%M:%S")
+    line = format_light_event_line(ts, source, mode_byte, was_clamped=was_clamped)
+    out = stream if stream is not None else sys.stdout
+    out.write(f"\n[LIGHT] {line}\n")
+    out.flush()
+    return line
+
+
 def run_headless_cli(engine: ReplayEngine, ble: BleReplayServer, gps: AdbGpsInjector, trigger_mgr: Optional[ScheduledTriggerManager] = None):
     """Runs interactive terminal dashboard for headless execution."""
     key_reader = TerminalKeyReader()
     atexit.register(key_reader.restore)
 
+    profile_cfg = RADAR_PROFILES[ble.radar_profile]
     print("\n" + "=" * 70)
     print("  aTrainingTracker - Headless TCX Workout Replay Simulator")
     print("=" * 70)
     print(f"Points: {len(engine.points)} | Duration: {format_duration(engine.total_duration_sec)} | Distance: {engine.total_distance_m / 1000.0:.2f} km")
-    print(f"BLE Sensors: ATT-HRM Battery: {ble.hr_battery}% | ATT-Pwr Battery: {ble.power_battery}%")
-    print("Hotkeys: [Space] Play/Pause | [s] Stop | [1,2,5,0] Speed | [h] Toggle HR | [p] Toggle Power | [g] Toggle GPS | [q] Quit\n")
+    print(f"BLE Sensors: ATT-HRM Battery: {ble.hr_battery}% | ATT-Pwr Battery: {ble.power_battery}% | Radar: {profile_cfg['display_name']}")
+    print("Hotkeys: [Space] Play/Pause | [s] Stop | [1,2,5,0] Speed | [h] Toggle HR | [p] Toggle Power | [g] Toggle GPS | [r] Toggle Radar")
+    print("         [a] HRV Regime | [e,m,x,j] HRV Artifacts | [c,f,t,k,l,0,w] Radar Presets | [v] Cycle Light Mode | [q] Quit\n")
+
+    def on_light_changed(mode_byte: int, source: str = "Phone", was_clamped: bool = False):
+        ts = ble.light_transition_history[-1]["timestamp"] if ble.light_transition_history else None
+        emit_headless_light_event(mode_byte, source=source, was_clamped=was_clamped, timestamp_str=ts)
+
+    ble.on_light_mode_changed = on_light_changed
 
     def on_update(pt: TcxPoint):
         if trigger_mgr:
@@ -2144,6 +3450,43 @@ def run_headless_cli(engine: ReplayEngine, ble: BleReplayServer, gps: AdbGpsInje
                 elif k in ('g', 'G'):
                     st = gps.toggle()
                     print(f"\n[*] Hotkey: GPS {'KILLED' if st else 'REVIVED'}")
+                elif k in ('r', 'R'):
+                    st = ble.toggle_radar()
+                    print(f"\n[*] Hotkey: Radar {'KILLED' if st else 'REVIVED'}")
+                elif k in ('a', 'A'):
+                    regimes = ['auto', 'aerobic', 'threshold', 'anaerobic']
+                    cur_idx = regimes.index(ble.hrv_regime) if ble.hrv_regime in regimes else 0
+                    next_reg = regimes[(cur_idx + 1) % len(regimes)]
+                    ble.set_hrv_mode(next_reg)
+                    print(f"\n[*] Hotkey: HRV Mode -> {next_reg}")
+                elif k == 'e':
+                    ble.inject_hrv_artifact('ectopic')
+                    print("\n[*] Hotkey: Injected Ectopic PVC Pair")
+                elif k == 'm':
+                    ble.inject_hrv_artifact('missed')
+                    print("\n[*] Hotkey: Injected Missed Beat")
+                elif k == 'x':
+                    ble.inject_hrv_artifact('extra')
+                    print("\n[*] Hotkey: Injected Extra Beat")
+                elif k in ('j', 'J'):
+                    ble.inject_hrv_artifact('gap')
+                    print("\n[*] Hotkey: Injected RF Gap (3s)")
+                elif k in ('v', 'V') and ble.radar_engine:
+                    allowed_modes = list(RADAR_PROFILES[ble.radar_profile]["allowed_light_modes"])
+                    if not allowed_modes:
+                        print(f"\n[!] Tail light unsupported on {RADAR_PROFILES[ble.radar_profile]['display_name']}")
+                    else:
+                        cur_mode = ble.radar_engine.light_mode
+                        idx = allowed_modes.index(cur_mode) if cur_mode in allowed_modes else -1
+                        next_mode = allowed_modes[(idx + 1) % len(allowed_modes)]
+                        ble.set_simulator_light_mode(next_mode)
+                elif k in ('c', 'f', 't', 'k', 'l', '0', 'w') and ble.radar_engine:
+                    if k == 'w':
+                        ble.radar_engine.trigger_watchdog_starvation(4.5)
+                    else:
+                        preset_key = 'p' if k == 'k' else k
+                        if not ble.spawn_radar_preset(preset_key):
+                            print(f"\n[!] Radar preset '{preset_key}' disabled on {RADAR_PROFILES[ble.radar_profile]['display_name']} (requires RearVue 820 V2)")
                 elif k in ('q', 'Q', '\x03'):
                     break
 
@@ -2151,15 +3494,29 @@ def run_headless_cli(engine: ReplayEngine, ble: BleReplayServer, gps: AdbGpsInje
                 engine.step()
 
             pt = engine.current_point
-            bar_len = 20
+            bar_len = 16
             filled = int(round(engine.progress_ratio * bar_len))
             bar = "[" + "#" * filled + "-" * (bar_len - filled) + "]"
             hr_s = "OFF" if ble.is_hr_killed else "ON"
             pwr_s = "OFF" if ble.is_power_killed else "ON"
             gps_s = "OFF" if gps.is_killed else "ON"
+
+            hrv_str = ""
+            if ble.enable_rr:
+                hrv_str = f" | HRV:{ble.hrv_mode} (a1={ble.current_hrv_a1:.2f})"
+
+            radar_str = ""
+            if ble.enable_radar and ble.radar_engine:
+                eng = ble.radar_engine
+                active = [t for t in eng.targets if t.range_m > 0]
+                closest = f"{min(t.range_m for t in active):.0f}m" if active else "--"
+                light_n = RadarLightMode.name_of(eng.light_mode) if RadarLightMode else str(eng.light_mode)
+                r_s = "OFF" if ble.is_radar_killed else "ON"
+                radar_str = f" | Rdr:{len(active)}tgt({closest},{light_n},{r_s})"
+
             sys.stdout.write(
                 f"\r{bar} {format_duration(pt.time_sec)} | "
-                f"Pwr:{pt.watts:3d}W ({pwr_s}) | Cad:{pt.cadence:2d} | HR:{pt.hr:3d} ({hr_s}) | "
+                f"Pwr:{pt.watts:3d}W ({pwr_s}) | Cad:{pt.cadence:2d} | HR:{pt.hr:3d} ({hr_s}){hrv_str}{radar_str} | "
                 f"GPS:{gps_s} | {engine.status} ({engine.speed_multiplier:.0f}x)   "
             )
             sys.stdout.flush()
@@ -2182,7 +3539,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-ble", action="store_true", help="Disable BlueZ BLE GATT peripheral advertising")
     parser.add_argument("--no-gps", action="store_true", help="Disable ADB mock GPS coordinate injection")
     parser.add_argument("--cleanup", action="store_true", help="Remove any lingering ADB mock location test providers (gps, network, fused) and exit")
-    parser.add_argument("--device", help="Target ADB device serial number")
+    parser.add_argument("--device", "--serial", dest="device", help="Target ADB device serial number")
+    parser.add_argument("--agent", action="store_true", help="Enforce autonomous agent mode (strictly prohibits targeting physical phone)")
     parser.add_argument("--speed", type=float, default=1.0, help="Initial playback speed multiplier")
     parser.add_argument("--hr-battery", type=int, default=100, help="Initial Heart Rate sensor battery percentage (0-100, default 100)")
     parser.add_argument("--power-battery", type=int, default=100, help="Initial Cycling Power sensor battery percentage (0-100, default 100)")
@@ -2192,6 +3550,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--revive-power-at", type=float, help="Automatically revive Cycling Power sensor at given workout elapsed seconds")
     parser.add_argument("--kill-gps-at", type=float, help="Automatically kill GPS location injection at given workout elapsed seconds")
     parser.add_argument("--revive-gps-at", type=float, help="Automatically revive GPS location injection at given workout elapsed seconds")
+    parser.add_argument("--kill-radar-at", type=float, help="Automatically kill Garmin Varia Radar simulation at given workout elapsed seconds")
+    parser.add_argument("--revive-radar-at", type=float, help="Automatically revive Garmin Varia Radar simulation at given workout elapsed seconds")
+    parser.add_argument("--speed-injection", action=argparse.BooleanOptionalAction, default=True, help="Inject recorded/computed speed into ADB mock location providers (default True, falls back automatically on stock AOSP)")
+    parser.add_argument("--no-rr", action="store_true", help="Disable Beat-to-Beat RR-Interval packing in BLE HR stream (emits legacy flags=0x00)")
+    parser.add_argument("--no-radar", action="store_true", help="Disable Garmin Varia BLE Radar peripheral simulation")
+    parser.add_argument("--radar", action="store_true", default=True, help="Enable Garmin Varia BLE Radar peripheral simulation (default True)")
+    parser.add_argument("--radar-profile", choices=list(RADAR_PROFILE_ORDER), default="rtl515", help="Garmin Varia hardware profile (default rtl515)")
+    parser.add_argument("--hrv-regime", choices=["auto", "aerobic", "threshold", "anaerobic"], default="auto", help="Initial HRV synthesis regime (default auto)")
     return parser
 
 
@@ -2230,7 +3596,7 @@ def main():
 
     # Rule 30 Host Pre-Flight Self-Diagnostics
     print("[*] Running Rule 30 Host Pre-Flight Diagnostics...")
-    report = HostPreFlightDiagnostics.run_all(target_device=args.device)
+    report = HostPreFlightDiagnostics.run_all(target_device=args.device, agent_mode=args.agent)
     if report.bt_ok:
         print(f"  [OK] Bluetooth: {report.bt_message}")
     else:
@@ -2248,17 +3614,26 @@ def main():
     target_device = args.device or report.device_serial
 
     # Initialize subsystems
-    ble_server = BleReplayServer(enabled=not args.no_ble, hr_battery=args.hr_battery, power_battery=args.power_battery)
+    ble_server = BleReplayServer(
+        enabled=not args.no_ble,
+        hr_battery=args.hr_battery,
+        power_battery=args.power_battery,
+        enable_rr=not args.no_rr,
+        enable_radar=not args.no_radar,
+        hrv_regime=args.hrv_regime,
+        radar_profile=args.radar_profile,
+    )
     ble_server.start()
 
-    gps_injector = AdbGpsInjector(enabled=not args.no_gps, device_serial=target_device)
+    gps_injector = AdbGpsInjector(enabled=not args.no_gps, device_serial=target_device, agent_mode=args.agent, speed_injection=args.speed_injection)
     gps_injector.setup()
 
     trigger_mgr = ScheduledTriggerManager(
         ble=ble_server, gps=gps_injector,
         kill_hr_at=args.kill_hr_at, revive_hr_at=args.revive_hr_at,
         kill_power_at=args.kill_power_at, revive_power_at=args.revive_power_at,
-        kill_gps_at=args.kill_gps_at, revive_gps_at=args.revive_gps_at
+        kill_gps_at=args.kill_gps_at, revive_gps_at=args.revive_gps_at,
+        kill_radar_at=args.kill_radar_at, revive_radar_at=args.revive_radar_at
     )
 
     # Clean exit teardown registration

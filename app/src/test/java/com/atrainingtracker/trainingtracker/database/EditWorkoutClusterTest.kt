@@ -21,9 +21,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapshot
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
 import org.junit.After
@@ -36,12 +40,14 @@ import java.time.LocalDateTime
  * Unit tests verifying explicit workout cluster management (unassign, create new, assign)
  * in accordance with REQ-SET-059 and TST-SET-050 (ATT-318, ATT-666).
  */
+// Linked test specs: TST-SET-043, TST-SET-028, TST-REV-018, TST-REV-018.2
 class EditWorkoutClusterTest {
 
     private lateinit var mockContext: Context
     private lateinit var mockSummariesDb: SQLiteDatabase
     private lateinit var mockSummariesManager: WorkoutSummariesDatabaseManager
     private lateinit var mockClusterDb: WorkoutClusterDatabaseManager
+    private lateinit var mockClusterRepo: WorkoutClusterRepository
     private lateinit var mockSportDb: SportTypeDatabaseManager
     private lateinit var clusterEngine: WorkoutClusterEngine
 
@@ -83,16 +89,28 @@ class EditWorkoutClusterTest {
         every { mockSummariesManager.getWorkoutCountForCluster(any()) } returns -1
         every { mockSummariesManager.workoutCountsForAllClusters } returns emptyMap()
 
-        WorkoutClusterDatabaseManager.resetForTesting(mockClusterDb)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
+        SportTypesRepository.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
+        WorkoutClusterDatabaseManager.resetForTesting(mockClusterDb)
+        mockClusterRepo = spyk(WorkoutClusterRepository.getInstance(mockContext))
+        every { mockClusterRepo.refreshClustersAsync() } just Runs
+        WorkoutClusterRepository.resetForTesting(mockClusterRepo)
 
         clusterEngine = WorkoutClusterEngine.getInstance(mockContext)
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
+        SportTypesRepository.resetForTesting(null)
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(null)
+        WorkoutClusterRepository.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
         unmockkAll()
     }
@@ -139,6 +157,9 @@ class EditWorkoutClusterTest {
                 arrayOf(workoutId.toString())
             )
         }
+
+        // Verify repository async refresh triggered (ATT-7754 / TST-SET-104.3)
+        verify { mockClusterRepo.refreshClustersAsync() }
     }
 
     @Test
@@ -279,7 +300,7 @@ class EditWorkoutClusterTest {
         every { mockSummariesManager.getString(workoutId, WorkoutSummaries.FILE_BASE_NAME) } returns "track_101"
         every { mockSummariesDb.update(any(), any(), any(), any()) } returns 1
 
-        val resultId = clusterEngine.createNewClusterFromWorkout(mockContext, dummyWorkout, "My Lake Route")
+        val resultId = clusterEngine.createNewClusterFromWorkout(mockContext, dummyWorkout.toClusterWorkoutSnapshot(), "My Lake Route")
 
         assertEquals(newGeneratedClusterId, resultId)
         val insertedSlot = slot<WorkoutCluster>()
@@ -324,13 +345,13 @@ class EditWorkoutClusterTest {
 
         assertEquals(1, scores.size)
         val candidate = scores.first().first
-        // Verify candidate hit count is healed to 1
+        // Verify candidate hit count is projected to authoritative 1 in-memory
         assertEquals(1, candidate.hitCount)
 
-        // Verify cluster database is updated with healed hit count
-        verify {
-            mockClusterDb.updateCluster(match { it.id == staleClusterId && it.hitCount == 1 })
-        }
+        // Verify getClusterScores is strictly read-only and performs zero SQLite writes (REQ-GEO-003, ATT-8133)
+        verify(exactly = 0) { mockClusterDb.updateCluster(any()) }
+        verify(exactly = 0) { mockClusterDb.insertCluster(any()) }
+        verify(exactly = 0) { mockClusterDb.deleteCluster(any()) }
     }
 
     @Test
@@ -444,7 +465,7 @@ class EditWorkoutClusterTest {
         every { mockSummariesManager.getString(workoutId, WorkoutSummaries.FILE_BASE_NAME) } returns "track_102"
         every { mockSummariesDb.update(any(), any(), any(), any()) } returns 1
 
-        val resultId = clusterEngine.createNewClusterFromWorkout(mockContext, dummyWorkout, "Forest Loop")
+        val resultId = clusterEngine.createNewClusterFromWorkout(mockContext, dummyWorkout.toClusterWorkoutSnapshot(), "Forest Loop")
         assertEquals(newClusterId, resultId)
 
         // Verifies that forceIdentity = true updated WORKOUT_NAME to the cluster's formatted name ("Forest Loop" for 1st hit)
@@ -524,7 +545,7 @@ class EditWorkoutClusterTest {
 
         val resultId = clusterEngine.createNewClusterFromWorkout(
             context = mockContext,
-            workout = dummyWorkout,
+            workout = dummyWorkout.toClusterWorkoutSnapshot(),
             customName = "Forest Loop",
             customWorkoutName = "My Custom Typed Name"
         )
@@ -535,5 +556,358 @@ class EditWorkoutClusterTest {
             anyConstructed<ContentValues>().put(WorkoutSummaries.WORKOUT_NAME, "My Custom Typed Name")
             anyConstructed<ContentValues>().put(WorkoutSummaries.CLUSTER_ID, newClusterId)
         }
+    }
+
+    /**
+     * TST-REV-008.1 & TST-REV-008.2: moveWorkoutToCluster Centroid and Sport Preservation Verification.
+     * Verifies that moveWorkoutToCluster recomputes and preserves weighted centroids on both
+     * source and target clusters without overwriting them with stale snapshots, and that
+     * getMostFrequentSportIdForCluster runs after assignClusterToWorkout updates the database.
+     */
+    @Test
+    fun testMoveWorkoutToCluster_preservesUpdatedCentroidsAndSynchronizesSport() {
+        val workoutId = 99L
+        val currentClusterId = 10L
+        val newClusterId = 20L
+
+        val workoutStart = LatLng(12.0, 12.0)
+        val workoutEnd = LatLng(12.1, 12.1)
+        val workoutApex = LatLng(12.2, 12.2)
+        val workoutDistance = 6000.0
+
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) } returns workoutStart
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) } returns workoutEnd
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns workoutApex
+        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m) } returns workoutDistance
+
+        val oldCluster = WorkoutCluster(
+            id = currentClusterId,
+            name = "Old Cluster",
+            probableSportId = 1L,
+            startLat = 11.0,
+            startLng = 11.0,
+            endLat = 11.1,
+            endLng = 11.1,
+            maxDispLat = 11.2,
+            maxDispLng = 11.2,
+            refDistance = 5500.0,
+            hitCount = 2,
+            bSportType = BSportType.RUN
+        )
+
+        val newCluster = WorkoutCluster(
+            id = newClusterId,
+            name = "New Cluster",
+            probableSportId = 1L,
+            startLat = 10.0,
+            startLng = 10.0,
+            endLat = 10.1,
+            endLng = 10.1,
+            maxDispLat = 10.2,
+            maxDispLng = 10.2,
+            refDistance = 5000.0,
+            hitCount = 1,
+            bSportType = BSportType.RUN
+        )
+
+        val clustersDbState = mutableMapOf<Long, WorkoutCluster>()
+        clustersDbState[currentClusterId] = oldCluster
+        clustersDbState[newClusterId] = newCluster
+
+        every { mockClusterDb.getClusterById(any()) } answers {
+            clustersDbState[firstArg<Long>()]
+        }
+        every { mockClusterDb.updateCluster(any()) } answers {
+            val cluster = firstArg<WorkoutCluster>()
+            clustersDbState[cluster.id] = cluster
+        }
+
+        every { mockSummariesManager.getLong(workoutId, WorkoutSummaries.CLUSTER_ID) } returns currentClusterId
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.MAP_POLYLINE) } returns null
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.WORKOUT_NAME) } returns "Track 99"
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.FILE_BASE_NAME) } returns "Track 99"
+        every { mockSummariesDb.update(any(), any(), any(), any()) } returns 1
+
+        // When queried after moving, newCluster majority sport is BIKE (sportId = 2L)
+        every { mockSummariesManager.getMostFrequentSportIdForCluster(newClusterId) } returns 2L
+        every { mockSummariesManager.getMostFrequentSportIdForCluster(currentClusterId) } returns 1L
+        every { mockSportDb.getBSportType(2L) } returns BSportType.BIKE
+        every { mockSportDb.getBSportType(1L) } returns BSportType.RUN
+
+        // Provide surviving member row (id = 98L) in currentClusterId for authoritative recomputation
+        val survivingId = 98L
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.START)
+        } returns LatLng(10.0, 10.0)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.END)
+        } returns LatLng(10.1, 10.1)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        } returns LatLng(10.2, 10.2)
+        val portSpy = spyk(SummariesManagerClusterWorkoutDataPort(mockContext))
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(currentClusterId, any()) } answers {
+            secondArg<(ClusterWorkoutCandidateDto) -> Unit>()
+                .invoke(ClusterWorkoutCandidateDto(survivingId, "Surviving", "surv_98", 1L, 5000.0))
+        }
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(newClusterId, any()) } answers {}
+        ClusterWorkoutDataPortRegistry.setTestOverride(portSpy)
+        try {
+            clusterEngine.moveWorkoutToCluster(mockContext, workoutId, currentClusterId, newClusterId)
+        } finally {
+            ClusterWorkoutDataPortRegistry.setTestOverride(null)
+        }
+
+        // Verify final state of both clusters
+        val finalOld = clustersDbState[currentClusterId]!!
+        val finalNew = clustersDbState[newClusterId]!!
+
+        // Old cluster: (11.0 * 2 - 12.0) / 1 = 10.0
+        assertEquals(10.0, finalOld.startLat, 0.0001)
+        assertEquals(10.0, finalOld.startLng, 0.0001)
+        assertEquals(10.1, finalOld.endLat, 0.0001)
+        assertEquals(10.1, finalOld.endLng, 0.0001)
+        assertEquals(10.2, finalOld.maxDispLat, 0.0001)
+        assertEquals(10.2, finalOld.maxDispLng, 0.0001)
+        assertEquals(5000.0, finalOld.refDistance, 0.0001)
+        assertEquals(1, finalOld.hitCount)
+        assertEquals(1L, finalOld.probableSportId)
+        assertEquals(BSportType.RUN, finalOld.bSportType)
+
+        // New cluster: (10.0 * 1 + 12.0) / 2 = 11.0
+        assertEquals(11.0, finalNew.startLat, 0.0001)
+        assertEquals(11.0, finalNew.startLng, 0.0001)
+        assertEquals(11.1, finalNew.endLat, 0.0001)
+        assertEquals(11.1, finalNew.endLng, 0.0001)
+        assertEquals(11.2, finalNew.maxDispLat, 0.0001)
+        assertEquals(11.2, finalNew.maxDispLng, 0.0001)
+        assertEquals(5500.0, finalNew.refDistance, 0.0001)
+        assertEquals(2, finalNew.hitCount)
+        assertEquals(2L, finalNew.probableSportId)
+        assertEquals(BSportType.BIKE, finalNew.bSportType)
+    }
+
+    /**
+     * TST-REV-018.2: moveWorkoutToCluster updates altitude extrema on both clusters,
+     * expands target bounds from getWorkoutBounds, and recalculates source bounds via recalculateClusterAnchors.
+     */
+    private fun stubWorkoutBoundsRow(
+        workoutId: Long,
+        minLat: Double?,
+        minLng: Double?,
+        maxLat: Double?,
+        maxLng: Double?
+    ) {
+        val cursor = mockk<android.database.Cursor>(relaxed = true)
+        val hasRow = minLat != null || minLng != null || maxLat != null || maxLng != null
+        every { cursor.moveToFirst() } returns hasRow
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT) } returns 0
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LNG) } returns 1
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LAT) } returns 2
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LNG) } returns 3
+        every { cursor.isNull(0) } returns (minLat == null)
+        every { cursor.isNull(1) } returns (minLng == null)
+        every { cursor.isNull(2) } returns (maxLat == null)
+        every { cursor.isNull(3) } returns (maxLng == null)
+        if (minLat != null) every { cursor.getDouble(0) } returns minLat
+        if (minLng != null) every { cursor.getDouble(1) } returns minLng
+        if (maxLat != null) every { cursor.getDouble(2) } returns maxLat
+        if (maxLng != null) every { cursor.getDouble(3) } returns maxLng
+        every {
+            mockSummariesDb.query(
+                WorkoutSummaries.TABLE,
+                match { it.size == 4 && it[0] == WorkoutSummaries.BOUND_MIN_LAT },
+                any(),
+                match { it.size == 1 && it[0] == workoutId.toString() },
+                null,
+                null,
+                null,
+                "1"
+            )
+        } returns cursor
+    }
+
+    @Test
+    fun testMoveWorkoutToCluster_updatesAltitudeExtremaAndRecalculatesBounds() {
+        val workoutId = 109L
+        val oldClusterId = 30L
+        val newClusterId = 40L
+
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) } returns LatLng(12.0, 12.0)
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) } returns LatLng(12.1, 12.1)
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns LatLng(12.2, 12.2)
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN) } returns LatLng(12.04, 12.04)
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX) } returns LatLng(12.18, 12.18)
+        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m) } returns 6000.0
+        stubWorkoutBoundsRow(workoutId, 9.8, 9.8, 12.5, 12.6)
+
+        val oldCluster = WorkoutCluster(
+            id = oldClusterId,
+            name = "Old Cluster",
+            probableSportId = 1L,
+            startLat = 11.0,
+            startLng = 11.0,
+            endLat = 11.1,
+            endLng = 11.1,
+            maxDispLat = 11.2,
+            maxDispLng = 11.2,
+            refDistance = 5500.0,
+            hitCount = 2,
+            bSportType = BSportType.RUN,
+            minLat = 9.5,
+            minLng = 9.5,
+            maxLat = 12.5,
+            maxLng = 12.6,
+            minAltLat = 11.02,
+            minAltLng = 11.02,
+            maxAltLat = 11.14,
+            maxAltLng = 11.14
+        )
+        val newCluster = WorkoutCluster(
+            id = newClusterId,
+            name = "New Cluster",
+            probableSportId = 1L,
+            startLat = 10.0,
+            startLng = 10.0,
+            endLat = 10.1,
+            endLng = 10.1,
+            maxDispLat = 10.2,
+            maxDispLng = 10.2,
+            refDistance = 5000.0,
+            hitCount = 1,
+            bSportType = BSportType.RUN,
+            minLat = 9.9,
+            minLng = 9.9,
+            maxLat = 10.3,
+            maxLng = 10.3,
+            minAltLat = 10.00,
+            minAltLng = 10.00,
+            maxAltLat = 10.10,
+            maxAltLng = 10.10
+        )
+
+        val clustersDbState = mutableMapOf(oldClusterId to oldCluster, newClusterId to newCluster)
+        every { mockClusterDb.getClusterById(any()) } answers { clustersDbState[firstArg()] }
+        every { mockClusterDb.updateCluster(any()) } answers {
+            val c = firstArg<WorkoutCluster>()
+            clustersDbState[c.id] = c
+        }
+        every { mockSummariesManager.getLong(workoutId, WorkoutSummaries.CLUSTER_ID) } returns oldClusterId
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.MAP_POLYLINE) } returns null
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.WORKOUT_NAME) } returns "Track 109"
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.FILE_BASE_NAME) } returns "Track 109"
+        every { mockSummariesDb.update(any(), any(), any(), any()) } returns 1
+        every { mockSummariesManager.getMostFrequentSportIdForCluster(any()) } returns 1L
+        every { mockSportDb.getBSportType(1L) } returns BSportType.RUN
+
+        val survivingId = 108L
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.START)
+        } returns LatLng(10.0, 10.0)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.END)
+        } returns LatLng(10.1, 10.1)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        } returns LatLng(10.2, 10.2)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.ALTITUDE, ExtremaType.MIN)
+        } returns LatLng(10.00, 10.00)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.ALTITUDE, ExtremaType.MAX)
+        } returns LatLng(10.10, 10.10)
+        stubWorkoutBoundsRow(survivingId, 10.0, 10.1, 10.4, 10.5)
+
+        val portSpy = spyk(SummariesManagerClusterWorkoutDataPort(mockContext))
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(oldClusterId, any()) } answers {
+            secondArg<(ClusterWorkoutCandidateDto) -> Unit>()
+                .invoke(ClusterWorkoutCandidateDto(survivingId, "Surviving", "surv_108", 1L, 5000.0))
+        }
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(newClusterId, any()) } answers {}
+        ClusterWorkoutDataPortRegistry.setTestOverride(portSpy)
+        try {
+            clusterEngine.moveWorkoutToCluster(mockContext, workoutId, oldClusterId, newClusterId)
+        } finally {
+            ClusterWorkoutDataPortRegistry.setTestOverride(null)
+        }
+
+        val finalOld = clustersDbState[oldClusterId]!!
+        val finalNew = clustersDbState[newClusterId]!!
+
+        // Old cluster: altitude extrema reversed ((11.02*2 - 12.04)/1 = 10.00; (11.14*2 - 12.18)/1 = 10.10)
+        assertEquals(10.00, finalOld.minAltLat!!, 0.0001)
+        assertEquals(10.00, finalOld.minAltLng!!, 0.0001)
+        assertEquals(10.10, finalOld.maxAltLat!!, 0.0001)
+        assertEquals(10.10, finalOld.maxAltLng!!, 0.0001)
+        // Old cluster: spatial bounds shrunk via recalculateClusterAnchors to surviving workout's bounds
+        assertEquals(10.0, finalOld.minLat!!, 0.0001)
+        assertEquals(10.1, finalOld.minLng!!, 0.0001)
+        assertEquals(10.4, finalOld.maxLat!!, 0.0001)
+        assertEquals(10.5, finalOld.maxLng!!, 0.0001)
+
+        // New cluster: altitude extrema updated ((10.00*1 + 12.04)/2 = 11.02; (10.10*1 + 12.18)/2 = 11.14)
+        assertEquals(11.02, finalNew.minAltLat!!, 0.0001)
+        assertEquals(11.02, finalNew.minAltLng!!, 0.0001)
+        assertEquals(11.14, finalNew.maxAltLat!!, 0.0001)
+        assertEquals(11.14, finalNew.maxAltLng!!, 0.0001)
+        // New cluster: bounds expanded from getWorkoutBounds
+        assertEquals(9.8, finalNew.minLat!!, 0.0001)
+        assertEquals(9.8, finalNew.minLng!!, 0.0001)
+        assertEquals(12.5, finalNew.maxLat!!, 0.0001)
+        assertEquals(12.6, finalNew.maxLng!!, 0.0001)
+    }
+
+    @Test
+    fun testSummariesManagerClusterWorkoutDataPort_getWorkoutRouteBounds_returnsTypedDto() {
+        assertEquals(WorkoutSummaries.BOUND_MIN_LAT, ClusterWorkoutDataPort.BOUND_MIN_LAT)
+        assertEquals(WorkoutSummaries.BOUND_MIN_LNG, ClusterWorkoutDataPort.BOUND_MIN_LNG)
+        assertEquals(WorkoutSummaries.BOUND_MAX_LAT, ClusterWorkoutDataPort.BOUND_MAX_LAT)
+        assertEquals(WorkoutSummaries.BOUND_MAX_LNG, ClusterWorkoutDataPort.BOUND_MAX_LNG)
+
+        val port = SummariesManagerClusterWorkoutDataPort(mockContext)
+        stubWorkoutBoundsRow(42L, 47.1, 11.2, 47.3, 11.4)
+
+        val populated = port.getWorkoutRouteBounds(42L)
+        assertEquals(WorkoutBoundsDto(47.1, 11.2, 47.3, 11.4), populated)
+        assertTrue(populated.hasPoints)
+
+        // Verify interface default method adapter converts getWorkoutBounds() map using BOUND_* keys
+        val delegatePort = object : ClusterWorkoutDataPort by port {
+            override fun getWorkoutRouteBounds(workoutId: Long): WorkoutBoundsDto =
+                super<ClusterWorkoutDataPort>.getWorkoutRouteBounds(workoutId)
+        }
+        assertEquals(WorkoutBoundsDto(47.1, 11.2, 47.3, 11.4), delegatePort.getWorkoutRouteBounds(42L))
+
+        stubWorkoutBoundsRow(43L, null, null, null, null)
+        val empty = port.getWorkoutRouteBounds(43L)
+        assertEquals(WorkoutBoundsDto(null, null, null, null), empty)
+        assertFalse(empty.hasPoints)
+    }
+
+    @Test
+    fun testCreateNewClusterFromWorkout_propagatesTypedBounds() {
+        val workoutId = 205L
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) } returns LatLng(48.1, 11.5)
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) } returns LatLng(48.2, 11.6)
+        every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns LatLng(48.15, 11.55)
+        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m) } returns 8500.0
+        every { mockSummariesManager.getLong(workoutId, WorkoutSummaries.SPORT_ID) } returns 1L
+        stubWorkoutBoundsRow(workoutId, 48.05, 11.45, 48.25, 11.65)
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.WORKOUT_NAME) } returns "Morning Loop"
+        every { mockSummariesManager.getString(workoutId, WorkoutSummaries.FILE_BASE_NAME) } returns "loop_205"
+        every { mockSummariesManager.getLong(workoutId, WorkoutSummaries.CLUSTER_ID) } returns -1L
+        every { mockSportDb.getBSportType(1L) } returns BSportType.RUN
+        every { mockClusterDb.isNameTaken(any(), any()) } returns false
+
+        val insertedSlot = slot<WorkoutCluster>()
+        every { mockClusterDb.insertCluster(capture(insertedSlot)) } returns 77L
+
+        val createdId = clusterEngine.createNewClusterFromWorkout(mockContext, workoutId, customName = "Typed Bounds Loop")
+
+        assertEquals(77L, createdId)
+        assertEquals(48.05, insertedSlot.captured.minLat!!, 0.0001)
+        assertEquals(11.45, insertedSlot.captured.minLng!!, 0.0001)
+        assertEquals(48.25, insertedSlot.captured.maxLat!!, 0.0001)
+        assertEquals(11.65, insertedSlot.captured.maxLng!!, 0.0001)
     }
 }

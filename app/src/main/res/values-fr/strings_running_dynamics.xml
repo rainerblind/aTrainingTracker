@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Dynamique de course</string>
+    <string name="tuning_rd_none_enabled">Aucune activée</string>
+    <string name="tuning_rd_section_hint">Affichage uniquement — les capteurs continuent d\'enregistrer la dynamique de course et les exports FIT restent complets.</string>
+    <string name="tuning_rd_info_cd">Informations sur %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Distance parcourue à chaque foulée (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">Amplitude du rebond vertical du buste à chaque pas (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Durée pendant laquelle votre pied reste au sol à chaque foulée (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Oscillation verticale divisée par la longueur de foulée — plus bas signifie meilleure efficacité (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Symétrie gauche / droite du temps de contact au sol (% G / D).</string>
+
+    <string name="tuning_rd_info_section_measurement">Comment c\'est mesuré</string>
+    <string name="tuning_rd_info_section_ranges">Valeurs typiques</string>
+    <string name="tuning_rd_info_section_trends">Conseils d\'entraînement et de foulée</string>
+    <string name="tuning_rd_info_section_display_only_title">Affichage uniquement — aucune perte de données</string>
+    <string name="tuning_rd_info_section_display_only_body">Désactiver cette métrique la masque seulement dans les résumés, graphiques et le sélecteur du Cockpit. L\'enregistrement des capteurs et les exports FIT continuent normalement — la réactiver affiche aussitôt l\'historique.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Mesurée d\'un appui à l\'autre par une ceinture ou un pod ANT+ de dynamique de course, un capteur de pied BLE calibré ou un smartphone porté à la taille.</string>
+    <string name="tuning_rd_info_step_length_ranges">Généralement 0,80 à 1,50 m (2,6–4,9 ft) selon la taille, l\'allure et le terrain. Une allure plus rapide allonge naturellement la foulée.</string>
+    <string name="tuning_rd_info_step_length_trends">La vitesse égale la cadence multipliée par la longueur de foulée. Privilégiez une poussée efficace vers l\'arrière plutôt qu\'une attaque trop loin devant, source de freinage.</string>
+
+    <string name="tuning_rd_info_vo_measurement">Mesure le rebond vertical du buste à chaque foulée via l\'accéléromètre d\'une ceinture pectorale (ex. Garmin HRM-Pro, Polar H10), d\'un pod ou d\'un téléphone à la taille.</string>
+    <string name="tuning_rd_info_vo_ranges">Généralement 6,0 à 13,0 cm (2,4–5,1 in). Les coureurs de fond expérimentés se situent souvent entre 6,5 et 9,5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Une oscillation plus faible gaspille généralement moins d\'énergie vers le haut. Une hausse en fin de sortie longue signale souvent une fatigue posturale.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Mesure en millisecondes la durée d\'appui de chaque pied au sol par foulée via une ceinture de dynamique de course, un pod ou un accéléromètre pectoral 200 Hz.</string>
+    <string name="tuning_rd_info_gct_ranges">Généralement 190 à 300 ms. Les coureurs rapides et efficaces descendent souvent sous 240 ms, tandis qu\'un footing souple se situe vers 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Un temps de contact plus court reflète souvent une meilleure réactivité et une cadence plus vive. Une dérive à la hausse à allure stable traduit une fatigue neuromusculaire.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Calculé en divisant l\'oscillation verticale par la longueur de foulée en pourcentage. Fourni directement par la ceinture ou dérivé des deux mesures.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Généralement 6,0 % à 10,5 %. Sous 7,5 %, l\'économie de course est excellente ; au-dessus de 9,5 %, le rebond vertical est élevé par rapport à la foulée.</string>
+    <string name="tuning_rd_info_vr_trends">Plus la valeur est basse, plus l\'énergie propulse vers l\'avant. Comparez vos tendances à allure comparable plutôt qu\'entre footing et fractionné.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Mesure la symétrie gauche-droite du temps de contact par foulée grâce à l\'accéléromètre 3D d\'une ceinture pectorale (Garmin HRM-Pro, Polar H10) ou d\'un pod de taille.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">Un équilibre symétrique est proche de 50,0 % G / 50,0 % D (souvent 49,5 %–50,5 %). Un écart de 0,5 % à 1,0 % est normal sur route bombée ou en côte.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Une asymétrie durable supérieure à 1–2 %, surtout si elle s\'accentue avec la fatigue, peut révéler un déséquilibre musculaire ou une compensation de blessure.</string>
+</resources>

@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "85d645c8ac25e05542304d8b4d1aff953004e7e5",
+  "files": {
+    "evidence_summary.json": "ff36f5a2469c09fe58d220a1998202a57930977317c9c2c8f6fa8dd7eb3ef2c7",
+    "legacy_junit_summary.json": "0153e708573a00a71037fdc091ceb6bc4303f52e8fd227c91a53608519443dd6",
+    "screenshots/att8173_cockpit_layers_zero_maps_light.png": "7e8c55a052e1b390b55e92e8350b1ff3070fc3d3612d242b978c95be875f78ba",
+    "screenshots/att8173_offline_amoled_dark.png": "7c660c648a6c41798f0bacaa75599bbf1f5e563e26bec21de9a5c31079653df5",
+    "screenshots/att8173_offline_cycling_topo_light.png": "5c5ac7c501b6ec6544750ba999e50b8faafd4cf8ce8b675d08f23f7cf107f90b",
+    "screenshots/att8173_offline_maps_theme_light.png": "117321d3d60e9d63fc02a8ce69fd2898e65734e322a4e148c1d32aef22c870a6"
+  },
+  "run_started_utc": "2026-11-25T16:37:46.360278+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8173"
+}

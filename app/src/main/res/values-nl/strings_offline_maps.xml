@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_map_osm_attribution">© OpenStreetMap-bijdragers</string>
+    <string name="offline_map_source_google">Google Maps</string>
+    <string name="offline_map_source_osm">Offline OSM</string>
+
+    <string name="offline_maps_title">Offline kaarten</string>
+    <string name="offline_maps_menu_shortcut">Offline kaarten…</string>
+
+    <string name="offline_maps_storage_section_title">Opslag en basiskaart</string>
+    <string name="offline_maps_storage_summary_format">%1$s gebruikt · %2$s vrij</string>
+    <string name="offline_maps_storage_used_only_format">%1$s gebruikt</string>
+    <string name="offline_maps_base_source_label">Actieve basiskaart</string>
+    <string name="offline_maps_wifi_only_title">Alleen via wifi downloaden</string>
+    <string name="offline_maps_wifi_only_summary">Wacht op een onbeperkte wifiverbinding</string>
+
+    <string name="offline_maps_installed_section_title">Geïnstalleerde kaarten</string>
+    <string name="offline_maps_installed_empty">Nog geen offline kaarten geïnstalleerd. Download hieronder een regio uit de catalogus.</string>
+    <string name="offline_maps_installed_meta_format">%1$s · Bijgewerkt %2$s</string>
+    <string name="offline_maps_installed_badge">Geïnstalleerd</string>
+    <string name="offline_maps_action_download">Downloaden</string>
+    <string name="offline_maps_action_update">Bijwerken</string>
+    <string name="offline_maps_action_cancel">Annuleren</string>
+    <string name="offline_maps_action_retry">Opnieuw</string>
+    <string name="offline_maps_action_delete">Verwijderen</string>
+
+    <string name="offline_maps_recommended_section_title">Aanbevolen voor jouw regio</string>
+    <string name="offline_maps_recommended_by_locale_hint">Op basis van apparaattaal en regio</string>
+    <string name="offline_maps_your_region_badge">Jouw regio</string>
+    <string name="offline_maps_catalog_section_title">Regionale catalogus</string>
+    <string name="offline_maps_catalog_attribution">Kaartgegevens © OpenStreetMap-bijdragers (ODbL) · Hoogtelijnen: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Hoogtelijnen</string>
+    <string name="offline_maps_catalog_refresh_cd">Catalogus vernieuwen</string>
+    <string name="offline_maps_search_placeholder">Zoek land of regio</string>
+    <string name="offline_maps_search_clear">Zoekopdracht wissen</string>
+    <string name="offline_maps_catalog_empty">Geen regio\'s gevonden voor dit filter.</string>
+    <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_single_region">1 regio</string>
+    <string name="offline_maps_country_regions_count">%1$d regio\'s</string>
+    <string name="offline_maps_country_subregions_tap_to_load">Subregio\'s · Tik om te laden</string>
+    <string name="offline_maps_country_tap_to_load">Tik om regio\'s te laden</string>
+    <string name="offline_maps_country_loading">Regio\'s laden…</string>
+    <string name="offline_maps_country_offline_empty">Offline: kan regio\'s nu niet laden.</string>
+    <string name="offline_maps_full_country_label">Volledig land</string>
+    <string name="offline_maps_country_expand_cd">%1$s uitklappen</string>
+    <string name="offline_maps_country_collapse_cd">%1$s inklappen</string>
+
+    <string name="offline_maps_continent_all">Alle</string>
+    <string name="offline_maps_continent_europe">Europa</string>
+    <string name="offline_maps_continent_north_america">Noord-Amerika</string>
+    <string name="offline_maps_continent_south_america">Zuid-Amerika</string>
+    <string name="offline_maps_continent_asia">Azië</string>
+    <string name="offline_maps_continent_africa">Afrika</string>
+    <string name="offline_maps_continent_oceania">Oceanië</string>
+
+    <string name="offline_maps_status_queued">Wachten op netwerk…</string>
+    <string name="offline_maps_status_waiting_in_queue">In wachtrij…</string>
+    <string name="offline_maps_status_downloading_format">Downloaden… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">Downloaden…</string>
+    <string name="offline_maps_status_failed">Download mislukt</string>
+    <string name="offline_maps_status_failed_space">Onvoldoende vrije opslag</string>
+
+    <string name="offline_maps_delete_dialog_title">Offline kaart verwijderen?</string>
+    <string name="offline_maps_delete_dialog_message">%1$s (%2$s) verwijderen van apparaatopslag?</string>
+
+    <string name="offline_maps_feedback_delete_success">%1$s verwijderd</string>
+    <string name="offline_maps_feedback_delete_failed">Kan kaartbestand niet verwijderen.</string>
+    <string name="offline_maps_feedback_download_started">Download gestart: %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">Achtergronddownload niet beschikbaar.</string>
+
+    <string name="offline_map_theme_header">Offline kaartstijl</string>
+    <string name="offline_map_theme_cycling_gravel">Fietsen &amp; Gravel</string>
+    <string name="offline_map_theme_cycling_gravel_subtitle">Fietspaden, gravelpaden &amp; topo</string>
+    <string name="offline_map_theme_hiking_trail">Wandelen &amp; Trail</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Voetpaden, SAC-paden, toppen &amp; hutten</string>
+    <string name="offline_map_theme_minimal_course">Minimaal / Routefocus</string>
+    <string name="offline_map_theme_minimal_course_subtitle">Rustige kaart voor routes &amp; aanwijzingen</string>
+    <string name="offline_map_theme_standard_street">Standaard straten</string>
+    <string name="offline_map_theme_standard_street_subtitle">Mapsforge-standaardstijl</string>
+    <string name="offline_map_theme_mapsforge_biker">Mapsforge Biker</string>
+    <string name="offline_map_theme_mapsforge_biker_subtitle">Officiële Mapsforge-fietssymbolen</string>
+    <string name="offline_map_theme_road_touring">Weg / Toeren</string>
+    <string name="offline_map_theme_road_touring_subtitle">Goed zichtbare verharde toerwegen</string>
+    <string name="offline_map_theme_auto_summary">Volgt automatisch de lichte en donkere modus</string>
+    <string name="offline_map_no_maps_prompt">Nog geen offline kaarten geïnstalleerd. Download een regio voor Offline OSM.</string>
+    <string name="offline_map_no_maps_cta">Offline kaarten downloaden</string>
+
+    <string name="offline_route_coverage_partial_title">Offlinekaart onvolledig (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Offlinekaart ontbreekt voor route</string>
+    <string name="offline_route_coverage_missing_regions_format">Ontbreekt: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Download een regionale kaart uit de catalogus voordat je offline rijdt.</string>
+    <string name="offline_route_coverage_download_region_cta">%1$s downloaden</string>
+    <string name="offline_route_coverage_download_regions_cta">%1$d regio\'s downloaden</string>
+    <string name="offline_route_coverage_download_queued">Download in wachtrij</string>
+    <string name="offline_route_coverage_downloading_region_percent">%1$s wordt gedownload (%2$d%%)…</string>
+    <string name="offline_route_coverage_downloading_region_indeterminate">%1$s wordt gedownload…</string>
+    <string name="offline_route_coverage_retry_download_cta">Opnieuw downloaden</string>
+    <string name="offline_route_coverage_manage_cta">Beheren</string>
+    <string name="offline_route_coverage_dismiss">Dekkingsmelding sluiten</string>
+    <string name="offline_route_coverage_ready_badge">Offline gereed</string>
+    <string name="offline_route_coverage_chip_missing_region">Ontbreekt: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d regio\'s ontbreken</string>
+    <string name="offline_route_coverage_chip_incomplete">Offlinekaart onvolledig</string>
+    <string name="offline_route_coverage_chip_downloading_percent">Downloaden: %1$s (%2$d%%)</string>
+    <string name="offline_route_coverage_chip_downloading_indeterminate">Downloaden: %1$s</string>
+
+    <string name="offline_maps_notification_channel_name">Downloads van offlinekaarten</string>
+    <string name="offline_maps_notification_downloading_title">Offlinekaart downloaden</string>
+    <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_maps_storage_breakdown_format">Kaarten: %1$s · Hoogtedata: %2$s</string>
+    <string name="offline_map_hillshading_title">3D-reliëf</string>
+    <string name="offline_map_hillshading_summary_active">Actief op offline OSM-kaarten</string>
+    <string name="offline_map_hillshading_summary_disabled">Uitgeschakeld voor offline OSM-kaarten</string>
+    <string name="offline_map_hillshading_summary_no_dem">Hoogtedata wordt automatisch met offline kaarten gedownload</string>
+    <string name="offline_map_hillshading_no_dem_short">Hoogtedata ontbreekt</string>
+    <string name="offline_dem_downloading_progress_format">Hoogtedata downloaden… %1$d / %2$d</string>
+    <string name="offline_dem_status_failed">Downloaden van hoogtedata mislukt</string>
+    <string name="offline_dem_feedback_download_started_single">Download gestart voor 1 hoogtetegel.</string>
+    <string name="offline_dem_feedback_download_started_plural">Download gestart voor %1$d hoogtetegels.</string>
+    <string name="offline_dem_feedback_download_complete_single">1 hoogtetegel gedownload.</string>
+    <string name="offline_dem_feedback_download_complete_plural">%1$d hoogtetegels gedownload.</string>
+    <string name="offline_dem_feedback_already_complete">Hoogtedata is al volledig.</string>
+    <string name="offline_dem_notification_downloading_title">Hoogtedata downloaden</string>
+    <string name="offline_dem_attribution">Hoogtedata: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
+    <string name="offline_map_session_style_hint">Alleen voor deze sessie</string>
+    <string name="offline_map_sport_styles_title">Sport-kaartstijlen</string>
+    <string name="offline_map_global_fallback_label">Algemene standaard</string>
+    <string name="offline_map_inherit_from_sport_format">Overnemen van %1$s (%2$s)</string>
+    <string name="offline_map_inherit_global_format">Algemeen overnemen (%1$s)</string>
+    <string name="offline_map_style_badge_inherited">Geërfd</string>
+    <string name="offline_map_style_badge_override">Aangepast</string>
+</resources>

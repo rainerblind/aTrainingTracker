@@ -20,11 +20,18 @@ package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
 import android.util.Log
+import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -34,10 +41,13 @@ import org.junit.Test
 /**
  * Unit tests verifying active navigation state tracking in RoutesRepository (REQ-MAP-023 / TST-MAP-025 / ATT-1841).
  */
+// Linked test specs: TST-MAP-033
 class RoutesRepositoryActiveNavigationTest {
 
     private lateinit var mockContext: Context
     private lateinit var mockRoutesDb: RoutesDatabaseManager
+    private lateinit var mockClimbsDb: ClimbsDatabaseManager
+    private lateinit var mockKnownLocationsRepo: KnownLocationsRepository
     private lateinit var repository: RoutesRepository
 
     @Before
@@ -47,6 +57,7 @@ class RoutesRepositoryActiveNavigationTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
@@ -55,8 +66,17 @@ class RoutesRepositoryActiveNavigationTest {
 
         mockRoutesDb = mockk(relaxed = true)
         every { mockRoutesDb.getAllRoutes() } returns emptyList()
+        every { mockRoutesDb.deleteRoute(any()) } returns 1
+        mockClimbsDb = mockk(relaxed = true)
+        coEvery { mockClimbsDb.deleteClimbsForRoute(any()) } returns 1
+        mockKnownLocationsRepo = mockk(relaxed = true)
+        coEvery { mockKnownLocationsRepo.reconcileHitCounts() } returns 0
+        KnownLocationsRepository.resetForTesting(mockKnownLocationsRepo)
+        TuningPreferencesDataStore.setInstanceForTesting(mockk(relaxed = true))
 
-        repository = RoutesRepository(mockContext, mockRoutesDb)
+        repository = RoutesRepository(mockContext, mockRoutesDb, mockClimbsDb, Dispatchers.Unconfined) {
+            mockKnownLocationsRepo
+        }
     }
 
     @Test
@@ -100,9 +120,29 @@ class RoutesRepositoryActiveNavigationTest {
         assertEquals(false, repository.isRouteAutoSelected.value)
     }
 
+    @Test
+    @Tst("TST-STB-044.3")
+    fun testDeleteRoute_clearsActiveNavigatedRouteAndDeletesClimbs_preservingOtherActiveRoute() = runBlocking {
+        repository.setActiveNavigatedRoute(42L, isAutoSelected = true)
+        repository.deleteRoute(99L)
+        assertEquals(42L, repository.activeNavigatedRouteId.value)
+        assertEquals(true, repository.isRouteAutoSelected.value)
+        coVerify(exactly = 1) { mockClimbsDb.deleteClimbsForRoute(99L) }
+
+        // Even if climb deletion throws, active navigation still clears cleanly
+        coEvery { mockClimbsDb.deleteClimbsForRoute(42L) } throws IllegalStateException("climbs db error")
+        repository.deleteRoute(42L)
+        assertNull(repository.activeNavigatedRouteId.value)
+        assertEquals(false, repository.isRouteAutoSelected.value)
+        coVerify(exactly = 1) { mockClimbsDb.deleteClimbsForRoute(42L) }
+        coVerify(exactly = 2) { mockKnownLocationsRepo.reconcileHitCounts() }
+    }
+
     @After
     fun tearDown() {
+        KnownLocationsRepository.resetForTesting(null)
         repository.cancelScope()
+        TuningPreferencesDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 }

@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "065cef1239d73d38a8043cccec4766fa3869996a",
+  "files": {
+    "evidence_summary.json": "7e547dc5bbd3993681b0342b62efafb7037fa3bf0b72144b7dc47efac1363a54",
+    "junit_summary.json": "3f36a2d905c0597dd941531ddaf02fdf813c338e88caad4f6f5ed14ecb5ebda6",
+    "screenshots/ATT-10841_emulator_supporter.png": "1896693cce42748095c3f266a4641d7df376cfdea3bbde8e4a87f6a31ef7b716",
+    "screenshots/ATT-10841_robo_de_dark_pre_cutoff_pioneer_360dp.png": "5f4a3e509edec04fa0434c789250225ede3fff5c649f01e9145561028ae012ae",
+    "screenshots/ATT-10841_robo_de_light_pre_cutoff_pioneer_360dp.png": "1ae2f9ce1ed52677a88dc3441c646ade8247fe3ba24ac7ca1720b678141a1aa0",
+    "screenshots/ATT-10841_robo_en_dark_pre_cutoff_pioneer_360dp.png": "aeef842ad0e43b41a8306d6b5cb8ffb9a88c354b2e75ff1cc44886cae40d3313",
+    "screenshots/ATT-10841_robo_en_light_pre_cutoff_pioneer_360dp.png": "1b44041dc4dfc6a5b72c25b936a232a0097314a4723ec68e71a5efd19f0a4f42"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "a25ec9d8cc93deaf5a17ee91a7b87db07ddecb42",
+  "integrated_source_tree_sha": "c894db44988c44154ecd81ea14acb5603d882a19cba87573742bbdb2f1267e6c",
+  "integrated_sprint": "sprint/2026-12-24_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "065cef1239d73d38a8043cccec4766fa3869996a",
+  "run_started_utc": "2026-12-24T05:07:57.302154+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10841"
+}

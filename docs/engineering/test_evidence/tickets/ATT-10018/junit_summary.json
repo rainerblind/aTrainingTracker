@@ -1,0 +1,62 @@
+{
+  "commit_sha": "512034f2ce68085721075b812744990ec47e0f48",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T06:29:15.745870+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.navigation.SecondaryTabbedHeadersContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.navigation.SecondaryTabbedHeadersContractTest.xml",
+      "source_xml_sha256": "e48a0816096081bdc65f877ac49c949ef4ca6c7942418b66583c93e6530c4052",
+      "tests": 8,
+      "time": 0.062
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCardsScreenshotTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCardsScreenshotTest.xml",
+      "source_xml_sha256": "67ab406cddb0b5f2f5d7aeb6b89b91a5825f1864fb41207412bb7a2635ceaa49",
+      "tests": 2,
+      "time": 13.32
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest.xml",
+      "source_xml_sha256": "fbe4c43763d5f2f9085e4dbfe4837b948e97b1501993e51fd9b63a9cc0a0bd9a",
+      "tests": 9,
+      "time": 0.303
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenLayoutUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenLayoutUiTest.xml",
+      "source_xml_sha256": "a270be28c8f5b2610159f574d3cc1d355ca719b85b804a9e8ae5bfc0d36c9658",
+      "tests": 9,
+      "time": 4.112
+    }
+  ],
+  "ticket_key": "ATT-10018",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 4,
+    "suites": 4,
+    "tests": 28,
+    "time_seconds": 17.797
+  }
+}

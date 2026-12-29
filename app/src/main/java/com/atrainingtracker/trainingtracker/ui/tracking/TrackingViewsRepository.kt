@@ -20,9 +20,13 @@ package com.atrainingtracker.trainingtracker.ui.tracking
 
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.ActivityType
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.filters.FilterData
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -47,6 +51,7 @@ enum class ElevationProfileScope(val dbValue: Int) {
     }
 }
 
+@Immutable
 data class TrackingViewInfo(
     val tabViewId: Long,
     val name: String,
@@ -58,12 +63,15 @@ data class TrackingViewInfo(
     val showNavigationHints: Boolean = true,
     val elevationProfileScope: ElevationProfileScope = ElevationProfileScope.FULL_ROUTE,
     val elevationProfileLookahead: Int = 2000,
-    val showBikeBell: Boolean = false
+    val showBikeBell: Boolean = false,
+    val showMmpCurve: Boolean = false,
+    val showRadarLight: Boolean = false
 )
 
 /**
  * Data class representing a horizontal section divider configuration for Cockpit rows (REQ-UI-411).
  */
+@Immutable
 data class SectionDividerInfo(
     val id: Long = 0,
     val viewId: Long,
@@ -88,7 +96,18 @@ data class SensorFieldConfig(
     val sourceDeviceName: String? = null,
     val showValue: Boolean = true,
     val showBar: Boolean = false,
-    val colWeight: Float = 1.0f
+    val showGraph: Boolean = false,
+    val graphHorizonSeconds: Int = 300,
+    val colWeight: Float = 1.0f,
+    val graphColor: String = "GLOBAL_DEFAULT"
+)
+
+/**
+ * Domain DTO encapsulating paired device identifier and name lists (REQ-ARC-009.1).
+ */
+data class DeviceIdAndNameLists(
+    val deviceIds: List<Long>?,
+    val names: List<String>?
 )
 
 enum class ScreenMode {
@@ -106,7 +125,7 @@ enum class ScreenMode {
  */
 class TrackingViewsRepository private constructor(private val context: Context) {
 
-
+    private val appContext: Context = context.applicationContext ?: context
     private val viewsDbManager = TrackingViewsDatabaseManager.getInstance(context)
     // Add a member for the DevicesDatabaseManager
     private val devicesDbManager = DevicesDatabaseManager.getInstance(context)
@@ -143,49 +162,15 @@ class TrackingViewsRepository private constructor(private val context: Context) 
     private fun fetchTrackingViewInfo(tabViewId: Long): TrackingViewInfo? {
         val cursor = viewsDbManager.database.query(
             TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
-            arrayOf(
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL
-            ),
+            VIEW_PROJECTION,
             "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID}=?",
             arrayOf(tabViewId.toString()),
             null, null, null
         )
-
-        cursor.use {
-            if (it.moveToFirst()) {
-                val id = it.getLong(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID))
-                val name = it.getString(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME))
-                val showMap = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP)) == 1
-                val showLapButton = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON)) == 1
-                val showLiveSegments = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS)) == 1
-                val showElevationProfile = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE)) == 1
-                val liveClimbsIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS)
-                val showLiveClimbs = if (liveClimbsIndex != -1) it.getInt(liveClimbsIndex) == 1 else true
-                val navHintsIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS)
-                val showNavigationHints = if (navHintsIndex != -1) it.getInt(navHintsIndex) == 1 else true
-                val scopeIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE)
-                val elevationProfileScope = if (scopeIndex != -1) ElevationProfileScope.fromDbValue(it.getInt(scopeIndex)) else ElevationProfileScope.FULL_ROUTE
-                val lookaheadIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD)
-                val elevationProfileLookahead = if (lookaheadIndex != -1) it.getInt(lookaheadIndex).coerceAtLeast(500) else 2000
-                val bellIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL)
-                val showBikeBell = if (bellIndex != -1) it.getInt(bellIndex) == 1 else false
-                return TrackingViewInfo(id, name, showMap, showLapButton, showLiveSegments, showElevationProfile, showLiveClimbs, showNavigationHints, elevationProfileScope, elevationProfileLookahead, showBikeBell)
-            }
+        return cursor.use {
+            if (it.moveToFirst()) it.toTrackingViewInfo(appContext) else null
         }
-        return null
     }
-
-
 
     /**
      * A flow that emits the list of tracking views whenever the config changes.
@@ -202,51 +187,17 @@ class TrackingViewsRepository private constructor(private val context: Context) 
     private fun getTrackingViews(activityType: ActivityType): List<TrackingViewInfo> {
         val dbManager = TrackingViewsDatabaseManager.getInstance(context)
         val viewList = mutableListOf<TrackingViewInfo>()
-
         val cursor = dbManager.database.query(
             TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
-            arrayOf(
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD,
-                TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL
-            ),
+            VIEW_PROJECTION,
             "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE}=?",
             arrayOf(activityType.name),
-            null,
-            null,
+            null, null,
             "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR} ASC"
         )
-
         cursor.use {
-            if (it.moveToFirst()) {
-                do {
-                    val id = it.getLong(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID))
-                    val name = it.getString(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME))
-                    val showMap = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP)) == 1
-                    val showLapButton = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON)) == 1
-                    val showLiveSegments = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS)) == 1
-                    val showElevationProfile = it.getInt(it.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE)) == 1
-                    val liveClimbsIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS)
-                    val showLiveClimbs = if (liveClimbsIndex != -1) it.getInt(liveClimbsIndex) == 1 else true
-                    val navHintsIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS)
-                    val showNavigationHints = if (navHintsIndex != -1) it.getInt(navHintsIndex) == 1 else true
-                    val scopeIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE)
-                    val elevationProfileScope = if (scopeIndex != -1) ElevationProfileScope.fromDbValue(it.getInt(scopeIndex)) else ElevationProfileScope.FULL_ROUTE
-                    val lookaheadIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD)
-                    val elevationProfileLookahead = if (lookaheadIndex != -1) it.getInt(lookaheadIndex).coerceAtLeast(500) else 2000
-                    val bellIndex = it.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL)
-                    val showBikeBell = if (bellIndex != -1) it.getInt(bellIndex) == 1 else false
-
-                    viewList.add(TrackingViewInfo(id, name, showMap, showLapButton, showLiveSegments, showElevationProfile, showLiveClimbs, showNavigationHints, elevationProfileScope, elevationProfileLookahead, showBikeBell))
-                } while (it.moveToNext())
+            while (it.moveToNext()) {
+                viewList.add(it.toTrackingViewInfo(appContext))
             }
         }
         return viewList
@@ -297,6 +248,9 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                 val showValueIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_VALUE)
                 val showBarIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BAR)
                 val colWeightIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_WEIGHT)
+                val showGraphIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_GRAPH)
+                val graphHorizonIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_HORIZON_S)
+                val graphColorIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_COLOR)
 
                 do {
                     val viewSize = safeEnumValueOf(c.getString(viewSizeIndex), ViewSize.NORMAL)
@@ -323,6 +277,13 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                     } else {
                         1.0f
                     }
+                    val showGraph = if (showGraphIndex != -1 && !c.isNull(showGraphIndex)) c.getInt(showGraphIndex) == 1 else false
+                    val graphHorizonSeconds = if (graphHorizonIndex != -1 && !c.isNull(graphHorizonIndex)) c.getInt(graphHorizonIndex) else 300
+                    val graphColor = if (graphColorIndex != -1 && !c.isNull(graphColorIndex)) {
+                        c.getString(graphColorIndex) ?: "GLOBAL_DEFAULT"
+                    } else {
+                        "GLOBAL_DEFAULT"
+                    }
 
                     fieldList.add(
                         SensorFieldConfig(
@@ -337,7 +298,10 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                             sourceDeviceName = deviceName,
                             showValue = showValue,
                             showBar = showBar,
-                            colWeight = colWeight
+                            showGraph = showGraph,
+                            graphHorizonSeconds = graphHorizonSeconds,
+                            colWeight = colWeight,
+                            graphColor = graphColor
                         )
                     )
                 } while (c.moveToNext())
@@ -376,6 +340,9 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                     val showValueIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_VALUE)
                     val showBarIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BAR)
                     val colWeightIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_WEIGHT)
+                    val showGraphIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_GRAPH)
+                    val graphHorizonIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_HORIZON_S)
+                    val graphColorIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_COLOR)
                     val showValue = if (showValueIndex != -1 && !c.isNull(showValueIndex)) c.getInt(showValueIndex) == 1 else true
                     val showBar = if (showBarIndex != -1 && !c.isNull(showBarIndex)) {
                         c.getInt(showBarIndex) == 1
@@ -387,6 +354,13 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                         if (w > 0f) w else 1.0f
                     } else {
                         1.0f
+                    }
+                    val showGraph = if (showGraphIndex != -1 && !c.isNull(showGraphIndex)) c.getInt(showGraphIndex) == 1 else false
+                    val graphHorizonSeconds = if (graphHorizonIndex != -1 && !c.isNull(graphHorizonIndex)) c.getInt(graphHorizonIndex) else 300
+                    val graphColor = if (graphColorIndex != -1 && !c.isNull(graphColorIndex)) {
+                        c.getString(graphColorIndex) ?: "GLOBAL_DEFAULT"
+                    } else {
+                        "GLOBAL_DEFAULT"
                     }
 
                     return@withContext SensorFieldConfig(
@@ -401,7 +375,10 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                         sourceDeviceName = deviceName,
                         showValue = showValue,
                         showBar = showBar,
-                        colWeight = colWeight
+                        showGraph = showGraph,
+                        graphHorizonSeconds = graphHorizonSeconds,
+                        colWeight = colWeight,
+                        graphColor = graphColor
                     )
                 } else {
                     return@withContext null // Return null if not found
@@ -410,9 +387,10 @@ class TrackingViewsRepository private constructor(private val context: Context) 
         }
     }
 
-    suspend fun getDeviceLists(sensorType: SensorType): DevicesDatabaseManager.DeviceIdAndNameLists? {
+    suspend fun getDeviceLists(sensorType: SensorType): DeviceIdAndNameLists? {
         return withContext(Dispatchers.IO) {
-            devicesDbManager.getDeviceIdAndNameLists(sensorType)
+            val raw = devicesDbManager.getDeviceIdAndNameLists(sensorType) ?: return@withContext null
+            DeviceIdAndNameLists(raw.deviceIds, raw.names)
         }
     }
 
@@ -424,6 +402,20 @@ class TrackingViewsRepository private constructor(private val context: Context) 
     }
 
     // -- Configuring Sensor Fields
+    /**
+     * Executes a view-configuration database mutation on [Dispatchers.IO] and then increments
+     * [configUpdateTrigger] on [Dispatchers.Main] to notify UI collectors ({@code REQ-DAT-047.3}).
+     */
+    private suspend fun <T> mutateViewConfig(block: () -> T): T {
+        val result = withContext(Dispatchers.IO) {
+            block()
+        }
+        withContext(Dispatchers.Main) {
+            configUpdateTrigger.value++
+        }
+        return result
+    }
+
     /**
      * Updates the configuration of a specific sensor field in the database.
      */
@@ -437,28 +429,25 @@ class TrackingViewsRepository private constructor(private val context: Context) 
         newFilterConstant: Double,
         showValue: Boolean = true,
         showBar: Boolean = false,
-        colWeight: Float = 1.0f
-    ) {
-        withContext(Dispatchers.IO) {
-
-            // write the new config to the database
-            viewsDbManager.updateSensorView(
-                sensorFieldId,
-                newSensorType,
-                newViewSize,
-                newSourceDeviceId,
-                newFilterType,
-                newFilterConstant,
-                showValue,
-                showBar,
-                colWeight
-            )
-        }
-
-        // notify collectors that the data has changed by incrementing the value
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+        colWeight: Float = 1.0f,
+        showGraph: Boolean = false,
+        graphHorizonSeconds: Int = 300,
+        graphColor: String = "GLOBAL_DEFAULT"
+    ) = mutateViewConfig {
+        viewsDbManager.updateSensorView(
+            sensorFieldId,
+            newSensorType,
+            newViewSize,
+            newSourceDeviceId,
+            newFilterType,
+            newFilterConstant,
+            showValue,
+            showBar,
+            colWeight,
+            showGraph,
+            graphHorizonSeconds,
+            graphColor
+        )
     }
 
     suspend fun insertSensorFieldConfig(
@@ -473,11 +462,13 @@ class TrackingViewsRepository private constructor(private val context: Context) 
         newFilterConstant: Double,
         showValue: Boolean = true,
         showBar: Boolean = false,
-        colWeight: Float = 1.0f
+        colWeight: Float = 1.0f,
+        showGraph: Boolean = false,
+        graphHorizonSeconds: Int = 300,
+        graphColor: String = "GLOBAL_DEFAULT"
     ) {
         Log.i("TrackingRepository", "insertSensorFieldConfig: $tabViewId, $rowNr, $colNr")
-
-        withContext(Dispatchers.IO) {
+        mutateViewConfig {
             viewsDbManager.insertSensorFieldAt(
                 tabViewId,
                 rowNr,
@@ -489,211 +480,96 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                 newFilterConstant,
                 showValue,
                 showBar,
-                colWeight
+                colWeight,
+                showGraph,
+                graphHorizonSeconds,
+                graphColor
             )
         }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
     }
 
-    suspend fun updateColWeight(sensorFieldId: Long, colWeight: Float) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateColWeight(sensorFieldId, colWeight)
-        }
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateColWeight(sensorFieldId: Long, colWeight: Float) = mutateViewConfig {
+        viewsDbManager.updateColWeight(sensorFieldId, colWeight)
     }
 
-    suspend fun updateRowSplit(tabViewId: Long, rowNr: Int, leftWeight: Float, rightWeight: Float) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateRowSplit(tabViewId, rowNr, leftWeight, rightWeight)
-        }
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateRowSplit(tabViewId: Long, rowNr: Int, leftWeight: Float, rightWeight: Float) = mutateViewConfig {
+        viewsDbManager.updateRowSplit(tabViewId, rowNr, leftWeight, rightWeight)
     }
 
-    suspend fun deleteSensorField(sensorFieldId: Long) {
-        // delete from DB
-        withContext(Dispatchers.IO) {
-            viewsDbManager.deleteSensorField(sensorFieldId)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun deleteSensorField(sensorFieldId: Long) = mutateViewConfig {
+        viewsDbManager.deleteSensorField(sensorFieldId)
     }
 
-    suspend fun swapSensorFields(fieldIdA: Long, fieldIdB: Long) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.swapSensorFields(fieldIdA, fieldIdB)
-        }
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun swapSensorFields(fieldIdA: Long, fieldIdB: Long) = mutateViewConfig {
+        viewsDbManager.swapSensorFields(fieldIdA, fieldIdB)
     }
 
-    suspend fun moveSensorField(sensorFieldId: Long, targetRow: Int, targetCol: Int) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.moveSensorField(sensorFieldId, targetRow, targetCol)
-        }
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun moveSensorField(sensorFieldId: Long, targetRow: Int, targetCol: Int) = mutateViewConfig {
+        viewsDbManager.moveSensorField(sensorFieldId, targetRow, targetCol)
     }
 
 
     /*******************************************************************
      * Configure Tabs
     **/
-    suspend fun updateTabName(tabViewId: Long, name: String) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateNameOfTabView(tabViewId, name)
-        }
-
-       // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateTabName(tabViewId: Long, name: String) = mutateViewConfig {
+        viewsDbManager.updateNameOfTabView(tabViewId, name)
     }
 
-    suspend fun updateShowMap(tabViewId: Long, showMap: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateShowMap(tabViewId, showMap)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowMap(tabViewId: Long, showMap: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowMap(tabViewId, showMap)
     }
 
-    suspend fun updateShowLapButton(tabViewId: Long, showLapButton: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateShowLapButton(tabViewId, showLapButton)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowLapButton(tabViewId: Long, showLapButton: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowLapButton(tabViewId, showLapButton)
     }
 
-    suspend fun updateShowLiveSegments(tabViewId: Long, showLiveSegments: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateShowLiveSegments(tabViewId, showLiveSegments)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowLiveSegments(tabViewId: Long, showLiveSegments: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowLiveSegments(tabViewId, showLiveSegments)
     }
 
-    suspend fun updateShowElevationProfile(tabViewId: Long, showElevationProfile: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateShowElevationProfile(tabViewId, showElevationProfile)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowElevationProfile(tabViewId: Long, showElevationProfile: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowElevationProfile(tabViewId, showElevationProfile)
     }
 
-    suspend fun updateShowLiveClimbs(tabViewId: Long, showLiveClimbs: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateShowLiveClimbs(tabViewId, showLiveClimbs)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowLiveClimbs(tabViewId: Long, showLiveClimbs: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowLiveClimbs(tabViewId, showLiveClimbs)
     }
 
-    suspend fun updateShowNavigationHints(tabViewId: Long, showNavigationHints: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateShowNavigationHints(tabViewId, showNavigationHints)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowNavigationHints(tabViewId: Long, showNavigationHints: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowNavigationHints(tabViewId, showNavigationHints)
     }
 
-    suspend fun updateShowBikeBell(tabViewId: Long, showBikeBell: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateShowBikeBell(tabViewId, showBikeBell)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowBikeBell(tabViewId: Long, showBikeBell: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowBikeBell(tabViewId, showBikeBell)
     }
 
-    suspend fun updateElevationProfileScope(tabViewId: Long, scope: ElevationProfileScope) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateElevationProfileScope(tabViewId, scope.dbValue)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowMmpCurve(tabViewId: Long, showMmpCurve: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowMmpCurve(tabViewId, showMmpCurve)
     }
 
-    suspend fun updateElevationProfileLookahead(tabViewId: Long, lookaheadMeters: Int) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.updateElevationProfileLookahead(tabViewId, lookaheadMeters)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateShowRadarLight(tabViewId: Long, showRadarLight: Boolean) = mutateViewConfig {
+        viewsDbManager.updateShowRadarLight(tabViewId, showRadarLight)
     }
 
-
-    suspend fun addEmptyTabView(tabViewId: Long, addAfter: Boolean) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.addEmptyTabView(tabViewId, addAfter)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateElevationProfileScope(tabViewId: Long, scope: ElevationProfileScope) = mutateViewConfig {
+        viewsDbManager.updateElevationProfileScope(tabViewId, scope.dbValue)
     }
 
-    suspend fun deleteTab(tabViewId: Long) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.deleteTabView(tabViewId)
-        }
-
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun updateElevationProfileLookahead(tabViewId: Long, lookaheadMeters: Int) = mutateViewConfig {
+        viewsDbManager.updateElevationProfileLookahead(tabViewId, lookaheadMeters)
     }
 
-    suspend fun moveTabView(tabViewId: Long, moveLeft: Boolean): Int {
-        val newIndex = withContext(Dispatchers.IO) {
-            viewsDbManager.moveTabView(tabViewId, moveLeft)
-        }
+    suspend fun addEmptyTabView(tabViewId: Long, addAfter: Boolean) = mutateViewConfig {
+        viewsDbManager.addEmptyTabView(tabViewId, addAfter)
+    }
 
-        // trigger recreation of UI
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
-        return newIndex
+    suspend fun deleteTab(tabViewId: Long) = mutateViewConfig {
+        viewsDbManager.deleteTabView(tabViewId)
+    }
+
+    suspend fun moveTabView(tabViewId: Long, moveLeft: Boolean): Int = mutateViewConfig {
+        viewsDbManager.moveTabView(tabViewId, moveLeft)
     }
 
     /**
@@ -702,16 +578,8 @@ class TrackingViewsRepository private constructor(private val context: Context) 
      *
      * @return List of newly created view IDs.
      */
-    suspend fun copyTabView(sourceViewId: Long, targetTypes: List<ActivityType>): List<Long> {
-        val newIds = withContext(Dispatchers.IO) {
-            viewsDbManager.copyTabViewToActivityTypes(sourceViewId, targetTypes)
-        }
-
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
-
-        return newIds
+    suspend fun copyTabView(sourceViewId: Long, targetTypes: List<ActivityType>): List<Long> = mutateViewConfig {
+        viewsDbManager.copyTabViewToActivityTypes(sourceViewId, targetTypes)
     }
 
     // --- Section Dividers (REQ-UI-411) ---
@@ -734,21 +602,36 @@ class TrackingViewsRepository private constructor(private val context: Context) 
         }
     }
 
-    suspend fun setSectionDivider(viewId: Long, rowNr: Int, title: String?) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.setSectionDivider(viewId, rowNr, title)
-        }
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
-        }
+    suspend fun setSectionDivider(viewId: Long, rowNr: Int, title: String?) = mutateViewConfig {
+        viewsDbManager.setSectionDivider(viewId, rowNr, title)
     }
 
-    suspend fun deleteSectionDivider(viewId: Long, rowNr: Int) {
-        withContext(Dispatchers.IO) {
-            viewsDbManager.deleteSectionDivider(viewId, rowNr)
-        }
-        withContext(Dispatchers.Main) {
-            configUpdateTrigger.value++
+    suspend fun deleteSectionDivider(viewId: Long, rowNr: Int) = mutateViewConfig {
+        viewsDbManager.deleteSectionDivider(viewId, rowNr)
+    }
+
+    /**
+     * Retrieves all filter configurations for views (REQ-UI-507.5, REQ-ARC-009.1),
+     * automatically including all 8 instantaneous MMP sensor filters whenever any view has
+     * `showMmpCurve == true` (REQ-TRK-058.7, ATT-9719).
+     */
+    fun getAllFilterData(): List<FilterData> {
+        val baseFilters = viewsDbManager.getAllFilterData(devicesDbManager)
+        return MmpSensorFilterHelper.appendMmpFiltersIfNeeded(baseFilters, hasAnyViewWithMmpCurve())
+    }
+
+    private fun hasAnyViewWithMmpCurve(): Boolean {
+        return try {
+            val cursor = viewsDbManager.database.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE}=1",
+                null, null, null, null, "1"
+            )
+            cursor.use { it.moveToFirst() }
+        } catch (e: Exception) {
+            Log.w(TAG, "hasAnyViewWithMmpCurve failed: ${e.message}")
+            false
         }
     }
 
@@ -756,15 +639,91 @@ class TrackingViewsRepository private constructor(private val context: Context) 
 
 
     companion object {
+        private const val TAG = "TrackingViewsRepo"
+
+        private val VIEW_PROJECTION = arrayOf(
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_RADAR_LIGHT
+        )
+
+        private fun Cursor.toTrackingViewInfo(context: Context): TrackingViewInfo {
+            val id = getLong(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID))
+            val rawName = getString(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME)) ?: ""
+            val name = TrackingTabTitleResolver.resolveTitle(context, rawName)
+            val showMap = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP)) == 1
+            val showLap = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON)) == 1
+            val showLiveSeg = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS)) == 1
+            val showElev = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE)) == 1
+            val liveClimbsIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS)
+            val showLiveClimbs = if (liveClimbsIdx != -1) getInt(liveClimbsIdx) == 1 else true
+            val navHintsIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS)
+            val showNavHints = if (navHintsIdx != -1) getInt(navHintsIdx) == 1 else true
+            val scopeIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE)
+            val elevScope = if (scopeIdx != -1) {
+                ElevationProfileScope.fromDbValue(getInt(scopeIdx))
+            } else {
+                ElevationProfileScope.FULL_ROUTE
+            }
+            val lookaheadIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD)
+            val elevLookahead = if (lookaheadIdx != -1) getInt(lookaheadIdx).coerceAtLeast(500) else 2000
+            val bellIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL)
+            val showBell = if (bellIdx != -1) getInt(bellIdx) == 1 else false
+            val mmpIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE)
+            val showMmp = if (mmpIdx != -1) getInt(mmpIdx) == 1 else false
+            val radarLightIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_RADAR_LIGHT)
+            val showRadarLight = if (radarLightIdx != -1) getInt(radarLightIdx) == 1 else false
+            return TrackingViewInfo(
+                tabViewId = id,
+                name = name,
+                showMap = showMap,
+                showLapButton = showLap,
+                showLiveSegments = showLiveSeg,
+                showElevationProfile = showElev,
+                showLiveClimbs = showLiveClimbs,
+                showNavigationHints = showNavHints,
+                elevationProfileScope = elevScope,
+                elevationProfileLookahead = elevLookahead,
+                showBikeBell = showBell,
+                showMmpCurve = showMmp,
+                showRadarLight = showRadarLight
+            )
+        }
+
+        @JvmStatic
+        fun isBarSupported(sensorType: SensorType?, sportType: BSportType?): Boolean =
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(sensorType, sportType)
+
+        @JvmStatic
+        fun isGraphSupported(sensorType: SensorType?, sportType: BSportType? = null): Boolean =
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(sensorType)
+
         @Volatile
         private var INSTANCE: TrackingViewsRepository? = null
 
+        @JvmStatic
         fun getInstance(context: Context): TrackingViewsRepository {
             return INSTANCE ?: synchronized(this) {
                 val instance = TrackingViewsRepository(context)
                 INSTANCE = instance
                 instance
             }
+        }
+
+        @JvmStatic
+        @androidx.annotation.VisibleForTesting
+        fun resetForTesting(newInstance: TrackingViewsRepository? = null) {
+            INSTANCE = newInstance
         }
     }
 }

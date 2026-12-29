@@ -1,0 +1,18 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7acd25a968e74154b9f581af1dff350bc2835378",
+  "files": {
+    "evidence_summary.json": "ba04bae27716c020a28dbd4d845bea4f0654502c62168dfc413fd3c8375ad045",
+    "junit_summary.json": "48783040ef63af3db061c4a00b95f0eb05bf74fab1ec90542c45f22011d00d70",
+    "python_junit_summary.json": "dcd8f33a2e7a843581a3967690f41ec5c0e369fbb48174e0ead3bc72553fa432",
+    "screenshots/ATT-10470_morning_hrv_check.png": "9b2e980d59a901857b1e8e029020dd28e06b528fda7a2a6792fed9a51bb72d49"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-13T07:49:25.129980+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10470"
+}

@@ -1,0 +1,140 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "cache_reused_xml_count": 0,
+    "details": "22 Android unit tests passed (3 JUnit XML, 1 batch(es), 3 stale re-run).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 22,
+    "reused_xml_count": 0,
+    "stale_reasons": {
+      "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.localization.TranslationParityTest": "predates HEAD commit timestamp"
+    },
+    "stale_xml_rejected_count": 3
+  },
+  "checks": [
+    {
+      "details": "Android: 22 Android unit tests passed (3 JUnit XML, 1 batch(es), 3 stale re-run). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt skipped (0 modified .kt files).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Tier C fast lane: zero stage deliverables required.",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (0 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (12557 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "2 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "e863fecd3e5413e1f31b94dc32593d40c6f2a15f",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt skipped (0 modified .kt files).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [],
+    "passed": true,
+    "skipped": true
+  },
+  "direct_android_tests_count": 3,
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "49d4456d46e5ae80d93ec5fe85db3ad22827b4ff",
+  "integrated_source_tree_sha": "fedf0087cc4a2da31fa90b52d6574efa98f22702fc0ed4103382a8a22189f99c",
+  "integrated_sprint": "sprint/2026-12-15_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 3,
+    "suites": 3,
+    "tests": 22,
+    "time_seconds": 3.663
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "e863fecd3e5413e1f31b94dc32593d40c6f2a15f",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-c",
+  "run_started_utc": "2026-12-15T11:57:32.570960+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10498_pl_expert_settings.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10498",
+  "tier0_count": 3,
+  "tier1_count": 0,
+  "tier2_selected_count": 0,
+  "transitive_only_candidates_count": 0,
+  "transitive_suites_capped": false,
+  "ui_touching": false,
+  "verdict": "PASS"
+}

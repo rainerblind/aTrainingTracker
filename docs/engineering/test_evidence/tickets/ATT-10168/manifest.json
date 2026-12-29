@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "fb0b606f3d9bb5bd5db8d9b9ccea291a8bc98ab1",
+  "files": {
+    "evidence_summary.json": "ce7185d4bed1e7a9d9d761094b19187e9676ce54c21b9993f716502635ef915b",
+    "junit_summary.json": "33953164ece6ca20cfb94a0250dbc316604877ea7943ed64c076b38b241be627",
+    "python_junit_summary.json": "f43a195f9b1ddb927d0e73de9b4b575319ef3833d88c1e1aeebe09ba2379f366",
+    "screenshots/ATT-10168_share_sheet_attached_de.png": "7868072391baef66c63645eab407559dcb130381f1533d117a006abb996e546e",
+    "screenshots/ATT-10168_share_sheet_attached_en.png": "73eeb26336c1df698fa7f83741d8d51adafa2543f844c787dc18fe79a4a7af86",
+    "screenshots/ATT-10168_share_sheet_modes_en.png": "ea7a972d69d394ef158f4245dc67269755b850984999e79c714aa0124fe07bde",
+    "screenshots/ATT-10168_system_photo_picker_en.png": "e462463494841478e09090b2e84faad548a228b098a71cf52c8eeae1003e8c38",
+    "screenshots/ATT-10168_workout_detail_photo_strip_en.png": "e2a2d98855c911bab16147936fc5c526a3aac31fee54cc0a86dfbb6b3de38dc5"
+  },
+  "generated_by": {
+    "script_sha256": "489c822b8f7e65cacfe67bb5f1a254befbaa438b79b498e2ce8201a73e6af324",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-07T08:30:05.036025+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10168"
+}

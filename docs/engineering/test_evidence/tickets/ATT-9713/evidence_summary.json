@@ -1,0 +1,54 @@
+{
+  "android_test_summary": {
+    "details": "Bundled 4 authentic JUnit XML reports from targeted incremental Gradle run (36/36 PASS: WorkoutDetailTabsConfigFocusUiTest=3/3, WorkoutDetailTabsTest=21/21, WorkoutDetailSectionOrderUiTest=5/5, WorkoutDetailTabbedContentTest=7/7; 0 failures; auto_gate full fan-out skipped to avoid Gradle 9.6 TestWorker deadlock).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 36
+  },
+  "checks": [
+    {
+      "details": "Android: 36/36 PASS (WorkoutDetailTabsConfigFocusUiTest=3/3, WorkoutDetailTabsTest=21/21, WorkoutDetailSectionOrderUiTest=5/5, WorkoutDetailTabbedContentTest=7/7). | Python: N/A.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Tier C fast lane: zero stage deliverables required.",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13868 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "2f5a1b995957fd9238f9195cd46122981b948dee",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigFocusUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionOrderUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabbedContentTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-c",
+  "run_started_utc": "2026-11-26T01:25:35.893658+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9713_configure_tabs_focused.png"
+  ],
+  "ticket_key": "ATT-9713",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

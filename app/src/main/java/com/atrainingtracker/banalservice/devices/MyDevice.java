@@ -31,6 +31,7 @@ import com.atrainingtracker.util.LifecycleUtils;
 
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleBatteryLevelValidator;
 import com.atrainingtracker.banalservice.sensor.MyAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
@@ -54,6 +55,7 @@ public abstract class MyDevice {
 
     protected final DevicesDatabaseManager mDevicesDatabaseManager;
     private volatile String mCachedDeviceName = null;
+    private volatile String mCachedManufacturerName = null;
     protected long mDeviceId = -1;  // the id of the device within the database
     protected volatile int mBatteryPercentage = -1;
 
@@ -73,6 +75,17 @@ public abstract class MyDevice {
     protected void onAccumulatorsReset() {
     }
 
+    /**
+     * Initializes the device, registers the accumulator-reset receiver, and invokes {@link #addSensors()}.
+     *
+     * <p><b>Construction-Order Invariant (ARC-07)</b>: Because {@link #addSensors()} executes during
+     * {@code super(...)} before subclass field initializers run, subclasses MUST NOT declare explicit
+     * {@code = null} (or non-default) field initializers on sensor fields assigned inside
+     * {@link #addSensors()} (use uninitialized Java fields or Kotlin {@code lateinit var}), and
+     * {@link #addSensors()} MUST NOT depend on subclass constructor parameters or initialized fields.
+     * Subclasses that create sensors dynamically after construction (e.g. {@code AttFusedDevice})
+     * should leave {@link #addSensors()} empty and add/register sensors in their own {@code init} block.
+     */
     public MyDevice(Context context, MySensorManager mySensorManager, DeviceType deviceType) {
         mContext = context;
         mMySensorManager = mySensorManager;
@@ -89,6 +102,7 @@ public abstract class MyDevice {
     }
 
     protected void setBatteryPercentage(int percentage) {
+        if (!BleBatteryLevelValidator.isValidBatteryPercentage(percentage)) return;
         mBatteryPercentage = percentage;
         mDevicesDatabaseManager.setBatteryPercentage(mDeviceId, percentage);
     }
@@ -99,6 +113,10 @@ public abstract class MyDevice {
 
     public long getDeviceId() {
         return mDeviceId;
+    }
+
+    public MySensorManager getMySensorManager() {
+        return mMySensorManager;
     }
 
     // Note,  this will only work properly, when the device is in the database...
@@ -120,11 +138,20 @@ public abstract class MyDevice {
 
     @Nullable
     public String getManufacturerName() {
-        return mDevicesDatabaseManager.getManufacturerName(mDeviceId);
+        String cached = mCachedManufacturerName;
+        if (cached != null) {
+            return cached;
+        }
+        String manufacturer = mDevicesDatabaseManager.getManufacturerName(mDeviceId);
+        if (manufacturer != null) {
+            mCachedManufacturerName = manufacturer;
+        }
+        return manufacturer;
     }
 
     protected void setManufacturerName(String name) {
         if (DEBUG) Log.i(TAG, "woho, we have a manufacturer: " + name);
+        mCachedManufacturerName = name;
         mDevicesDatabaseManager.setManufacturerName(mDeviceId, name);
     }
 
@@ -140,7 +167,16 @@ public abstract class MyDevice {
             Log.d(TAG, "addSensor(" + mySensor.getSensorType().name() + ")");
         }
 
-        mSensorMap.put(mySensor.getSensorType(), mySensor);
+        MySensor previousSensor = mSensorMap.put(mySensor.getSensorType(), mySensor);
+        if (previousSensor != null && previousSensor != mySensor) {
+            if (DEBUG) {
+                Log.d(TAG, "addSensor: replacing previous sensor instance for type " + mySensor.getSensorType().name());
+            }
+            previousSensor.deactivateSensor();
+            if (mMySensorManager != null) {
+                mMySensorManager.unregisterSensor(previousSensor);
+            }
+        }
     }
 
     protected synchronized void removeSensor(SensorType sensorType) {
@@ -217,7 +253,13 @@ public abstract class MyDevice {
     }
 
     public String getMainSensorStringValue() {
-        return getMainSensor().getStringValue();
+        MySensor mainSensor = getMainSensor();
+        if (mainSensor == null) {
+            SensorType fallbackType = getDeviceType().getMainSensorType();
+            String formatted = (fallbackType != null) ? fallbackType.getMyFormatter().format(null) : null;
+            return (formatted != null) ? formatted : "--";
+        }
+        return mainSensor.getStringValue();
     }
 
     protected MySensor getMainSensor() {
@@ -227,6 +269,14 @@ public abstract class MyDevice {
     @NonNull
     public SimpleSensorData getMainSensorData() {
         MySensor mainSensor = getMainSensor();
+        if (mainSensor == null) {
+            SensorType fallbackType = getDeviceType().getMainSensorType();
+            if (fallbackType == null) {
+                fallbackType = SensorType.ALTITUDE;
+            }
+            String formatted = fallbackType.getMyFormatter().format(null);
+            return new SimpleSensorData((formatted != null) ? formatted : "--", fallbackType);
+        }
 
         return new SimpleSensorData(mainSensor.getStringValue(), mainSensor.getSensorType());
     }

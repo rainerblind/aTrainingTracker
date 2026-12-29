@@ -29,13 +29,15 @@ import org.junit.Test
  * Unit tests verifying [WorkoutCardSectionPreferences] data contract, default states,
  * and immutability invariants under REQ-UI-210 and TST-UI-164.
  */
+// Linked test specs: TST-UI-351
 class WorkoutCardSectionPreferencesTest {
 
     @Test
     fun defaultPreferences_haveExpectedValues() {
         val prefs = WorkoutCardSectionPreferences()
 
-        // High-density standard card defaults (REQ-UI-285)
+        // High-density standard card defaults (REQ-UI-285 / REQ-UI-499)
+        assertTrue("Workout details should be enabled by default", prefs.showDetails)
         assertTrue("Description should be enabled by default", prefs.showDescription)
         assertTrue("Extrema should be enabled by default", prefs.showExtrema)
         assertFalse("Laps should be disabled by default for list cards", prefs.showLaps)
@@ -45,7 +47,9 @@ class WorkoutCardSectionPreferencesTest {
         assertFalse("Elevation profile should be disabled by default for list cards", prefs.showElevationProfile)
         assertFalse("Telemetry charts should be disabled by default", prefs.showTelemetryCharts)
         assertTrue("Zone analysis should be enabled by default", prefs.showZoneAnalysis)
+        assertFalse("Grade distribution should be disabled by default for list cards", prefs.showGradeDistribution)
         assertTrue("Export status should be enabled by default", prefs.showExportStatus)
+        assertFalse("RPE and Feel should be disabled by default (REQ-WKO-035)", prefs.showRpeAndFeel)
     }
 
     @Test
@@ -71,6 +75,7 @@ class WorkoutCardSectionPreferencesTest {
     @Test
     fun customAllDisabledConfiguration_maintainsFidelity() {
         val allDisabled = WorkoutCardSectionPreferences(
+            showDetails = false,
             showDescription = false,
             showExtrema = false,
             showLaps = false,
@@ -81,6 +86,7 @@ class WorkoutCardSectionPreferencesTest {
             showZoneAnalysis = false
         )
 
+        assertFalse(allDisabled.showDetails)
         assertFalse(allDisabled.showDescription)
         assertFalse(allDisabled.showExtrema)
         assertFalse(allDisabled.showLaps)

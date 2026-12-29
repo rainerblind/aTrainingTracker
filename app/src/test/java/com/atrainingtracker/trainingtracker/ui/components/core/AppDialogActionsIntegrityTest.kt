@@ -42,6 +42,9 @@ class AppDialogActionsIntegrityTest {
 
         val cancelOnly = methods.find { it.name.startsWith("CancelOnly") && Modifier.isPublic(it.modifiers) }
         assertNotNull("AppDialogActions.CancelOnly must exist and be public", cancelOnly)
+
+        val destructiveConfirm = methods.find { it.name.startsWith("DestructiveConfirmButton") && Modifier.isPublic(it.modifiers) }
+        assertNotNull("AppDialogActions.DestructiveConfirmButton must exist and be public (REQ-UI-2807.1)", destructiveConfirm)
     }
 
     @Test

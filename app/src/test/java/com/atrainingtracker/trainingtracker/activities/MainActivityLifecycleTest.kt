@@ -21,13 +21,16 @@ package com.atrainingtracker.trainingtracker.activities
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.google.android.gms.common.GooglePlayServicesUtil
 import com.google.android.gms.maps.MapsInitializer
 import io.mockk.every
@@ -42,6 +45,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -65,16 +69,21 @@ class MainActivityLifecycleTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var context: Context
-    private lateinit var dbManagerMock: WorkoutSummariesDatabaseManager
+    private lateinit var workoutRepoMock: WorkoutRepository
+    private lateinit var clusterRepoMock: WorkoutClusterRepository
+    private lateinit var deviceDataRepoMock: DeviceDataRepository
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         MainActivityWithNavigation.defaultIoDispatcher = testDispatcher
         context = ApplicationProvider.getApplicationContext()
-        mockkStatic(WorkoutSummariesDatabaseManager::class)
-        dbManagerMock = mockk(relaxed = true)
-        every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns dbManagerMock
+        workoutRepoMock = mockk(relaxed = true)
+        WorkoutRepository.resetForTesting(workoutRepoMock)
+        clusterRepoMock = mockk(relaxed = true)
+        WorkoutClusterRepository.resetForTesting(clusterRepoMock)
+        deviceDataRepoMock = mockk(relaxed = true)
+        DeviceDataRepository.resetForTesting(deviceDataRepoMock)
 
         mockkStatic(MapsInitializer::class)
         every { MapsInitializer.initialize(any(), any(), any()) } returns 0
@@ -96,15 +105,21 @@ class MainActivityLifecycleTest {
 
         MainActivityWithNavigation.sInRideAlertedSensorIds.clear()
         MainActivityWithNavigation.sInRideCriticalAlertedSensorIds.clear()
+        MainActivityWithNavigation.sHasPerformedColdLaunchBatteryCheck.set(false)
         TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
         TrainingApplication.setResumeFromCrash(false)
     }
 
     @After
     fun tearDown() {
+        DeviceDataRepository.resetForTesting(null)
+        WorkoutClusterRepository.resetForTesting(null)
+        WorkoutRepository.resetForTesting(null)
+        TrackingViewsRepository.resetForTesting(null)
         unmockkAll()
         MainActivityWithNavigation.sInRideAlertedSensorIds.clear()
         MainActivityWithNavigation.sInRideCriticalAlertedSensorIds.clear()
+        MainActivityWithNavigation.sHasPerformedColdLaunchBatteryCheck.set(false)
         MainActivityWithNavigation.defaultIoDispatcher = Dispatchers.IO
         Dispatchers.resetMain()
         TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
@@ -252,13 +267,13 @@ class MainActivityLifecycleTest {
 
     @Test
     fun testCheckUnfinishedWorkout_dispatchesToIoDispatcher() {
-        every { dbManagerMock.hasUnfinishedWorkout() } returns true
+        every { workoutRepoMock.hasUnfinishedWorkout() } returns true
 
         val controller = createActivity()
         val activity = controller.get()
         activity.checkUnfinishedWorkout()
 
-        verify(atLeast = 1) { dbManagerMock.hasUnfinishedWorkout() }
+        verify(atLeast = 1) { workoutRepoMock.hasUnfinishedWorkout() }
         controller.destroy()
     }
 
@@ -267,17 +282,17 @@ class MainActivityLifecycleTest {
         val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
         activity.chooseStart()
 
-        verify { dbManagerMock.discardOrFinishUnfinishedWorkout() }
+        verify { workoutRepoMock.discardOrFinishUnfinishedWorkout() }
         assertFalse(TrainingApplication.isResumeFromCrash())
     }
 
     @Test
     fun testChooseResume_dispatchesCheckToIoDispatcher() {
-        every { dbManagerMock.hasUnfinishedWorkout() } returns true
+        every { workoutRepoMock.hasUnfinishedWorkout() } returns true
         val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
         activity.chooseResume()
 
-        verify { dbManagerMock.hasUnfinishedWorkout() }
+        verify { workoutRepoMock.hasUnfinishedWorkout() }
         assertTrue(TrainingApplication.isResumeFromCrash())
     }
 
@@ -294,17 +309,40 @@ class MainActivityLifecycleTest {
 
     @Test
     fun testOnServiceConnected_dispatchesFiltersQueryToIoDispatcher() {
-        mockkStatic(TrackingViewsDatabaseManager::class)
-        val trackingViewsDbMock = mockk<TrackingViewsDatabaseManager>(relaxed = true)
-        every { TrackingViewsDatabaseManager.getInstance(any()) } returns trackingViewsDbMock
-        every { trackingViewsDbMock.getAllFilterData(any()) } returns emptyList()
+        val trackingViewsRepoMock = mockk<TrackingViewsRepository>(relaxed = true)
+        TrackingViewsRepository.resetForTesting(trackingViewsRepoMock)
+        every { trackingViewsRepoMock.getAllFilterData() } returns emptyList()
 
-        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
-        val mockServiceComm = mockk<BANALService.BANALServiceComm>(relaxed = true)
+        try {
+            val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+            val mockServiceComm = mockk<BANALService.BANALServiceComm>(relaxed = true)
+            activity.mIsBanalServiceBoundByActivity = true
 
-        activity.mBanalConnection.onServiceConnected(null, mockServiceComm)
+            activity.mBanalConnection.onServiceConnected(null, mockServiceComm)
 
-        verify { trackingViewsDbMock.getAllFilterData(any()) }
+            verify { trackingViewsRepoMock.getAllFilterData() }
+        } finally {
+            TrackingViewsRepository.resetForTesting(null)
+        }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.3")
+    fun testOnServiceConnected_whenNotBoundByActivity_immediatelyUnbindsAndSkipsFilters() {
+        val trackingViewsRepoMock = mockk<TrackingViewsRepository>(relaxed = true)
+        TrackingViewsRepository.resetForTesting(trackingViewsRepoMock)
+        try {
+            val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+            val mockServiceComm = mockk<BANALService.BANALServiceComm>(relaxed = true)
+            activity.mIsBanalServiceBoundByActivity = false
+
+            activity.mBanalConnection.onServiceConnected(null, mockServiceComm)
+
+            assertNull("Late onServiceConnected must not retain binder when unbound", activity.getBanalServiceComm())
+            verify(exactly = 0) { trackingViewsRepoMock.getAllFilterData() }
+        } finally {
+            TrackingViewsRepository.resetForTesting(null)
+        }
     }
 
     // --- TST-STB-019.5: Dialog Window Leak Prevention ---
@@ -325,5 +363,332 @@ class MainActivityLifecycleTest {
             "mPlayServicesErrorDialog must be cleared after onDestroy",
             activity.mPlayServicesErrorDialog
         )
+    }
+
+    // --- TST-UI-114.8: Navigation Graph Readiness & Early Queuing (ATT-7526) ---
+
+    @Test
+    fun testIsNavGraphReady_returnsFalseForNullOrThrowingController() {
+        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+
+        // Null controller -> false
+        assertFalse(activity.isNavGraphReady(null))
+
+        // Controller whose getGraph throws IllegalStateException -> false
+        val throwingController = mockk<androidx.navigation.NavHostController>()
+        every { throwingController.graph } throws IllegalStateException(
+            "You must call setGraph() before calling getGraph()"
+        )
+        assertFalse(activity.isNavGraphReady(throwingController))
+
+        // Controller with valid graph -> true
+        val readyController = mockk<androidx.navigation.NavHostController>()
+        val mockGraph = mockk<androidx.navigation.NavGraph>()
+        every { readyController.graph } returns mockGraph
+        assertTrue(activity.isNavGraphReady(readyController))
+    }
+
+    @Test
+    fun testNavigateToDrawerItem_whenNavGraphNotReady_queuesPendingItemSafely() {
+        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+
+        // When navController is null, queue pending item
+        activity.navController = null
+        val handled = activity.navigateToDrawerItem(com.atrainingtracker.R.id.drawer_workouts)
+        assertTrue(handled)
+
+        val pendingField = MainActivityWithNavigation::class.java.getDeclaredField("mPendingDrawerItemId")
+        pendingField.isAccessible = true
+        org.junit.Assert.assertEquals(com.atrainingtracker.R.id.drawer_workouts, pendingField.get(activity))
+
+        // When navController is non-null but graph throws, keep pending item without IllegalStateException
+        val throwingController = mockk<androidx.navigation.NavHostController>()
+        every { throwingController.graph } throws IllegalStateException(
+            "You must call setGraph() before calling getGraph()"
+        )
+        activity.navController = throwingController
+
+        val handled2 = activity.navigateToDrawerItem(com.atrainingtracker.R.id.drawer_routes)
+        assertTrue(handled2)
+        org.junit.Assert.assertEquals(com.atrainingtracker.R.id.drawer_routes, pendingField.get(activity))
+    }
+
+    @Test
+    fun testOnNavControllerReady_withPendingItemAndReadyGraph_dispatchesAndClearsPending() {
+        val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+
+        val pendingField = MainActivityWithNavigation::class.java.getDeclaredField("mPendingDrawerItemId")
+        pendingField.isAccessible = true
+        pendingField.set(activity, com.atrainingtracker.R.id.drawer_workouts)
+
+        val readyController = mockk<androidx.navigation.NavHostController>(relaxed = true)
+        val navigatorProvider = androidx.navigation.NavigatorProvider()
+        val graphNavigator = androidx.navigation.NavGraphNavigator(navigatorProvider)
+        val realGraph = androidx.navigation.NavGraph(graphNavigator)
+        val destination = androidx.navigation.NavDestination("test").apply { id = 123 }
+        realGraph.addDestination(destination)
+        realGraph.setStartDestination(123)
+        every { readyController.graph } returns realGraph
+
+        activity.onNavControllerReady(readyController)
+
+        // Pending ID must be cleared
+        assertNull(pendingField.get(activity))
+        // Controller navigate must have been invoked for workouts
+        verify {
+            readyController.navigate(
+                eq(com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS),
+                any<androidx.navigation.NavOptionsBuilder.() -> Unit>()
+            )
+        }
+    }
+
+    @Test
+    fun testOnCreate_triggersHistoricalPowerPeakBackfillOffMainThread_TST_DAT_052_4() {
+        val controller = createActivity()
+        verify(atLeast = 1) { workoutRepoMock.triggerHistoricalPowerPeakBackfillIfPending() }
+        controller.destroy()
+    }
+
+    // --- TST-STB-033.3: Isolated Async Startup GMS Check ---
+
+    @Test
+    fun testOnCreate_offloadsGmsCheckToIsolatedIoDispatcherAndSkipsDialogOnSuccess_TST_STB_033_3() {
+        val controlledIo = kotlinx.coroutines.test.StandardTestDispatcher()
+        MainActivityWithNavigation.defaultIoDispatcher = controlledIo
+        every { workoutRepoMock.triggerHistoricalPowerPeakBackfillIfPending() } throws RuntimeException("DB busy")
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns
+            com.google.android.gms.common.ConnectionResult.SUCCESS
+
+        val controller = createActivity()
+        // Zero synchronous main-thread GMS calls during onCreate()
+        verify(exactly = 0) { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) }
+
+        // Advancing IO dispatcher executes isolated GMS check even if repository backfill coroutine failed
+        controlledIo.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) }
+        verify(exactly = 0) { GooglePlayServicesUtil.getErrorDialog(any(), any(), any()) }
+        controller.destroy()
+    }
+
+    @Test
+    fun testOnCreate_showsGmsErrorDialogOnMainWhenUnavailableAndActive_TST_STB_033_3() {
+        val mockDialog = mockk<Dialog>(relaxed = true)
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns
+            com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED
+        every {
+            GooglePlayServicesUtil.getErrorDialog(
+                com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED,
+                any(),
+                any()
+            )
+        } returns mockDialog
+
+        val controller = createActivity()
+        verify(exactly = 1) {
+            GooglePlayServicesUtil.getErrorDialog(
+                com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED,
+                any(),
+                any()
+            )
+        }
+        verify(exactly = 1) { mockDialog.show() }
+        controller.destroy()
+    }
+
+    @Test
+    fun testOnCreate_skipsGmsErrorDialogWhenActivityDestroyedBeforeIoCompletes_TST_STB_033_3() {
+        val controlledIo = kotlinx.coroutines.test.StandardTestDispatcher()
+        MainActivityWithNavigation.defaultIoDispatcher = controlledIo
+        val mockDialog = mockk<Dialog>(relaxed = true)
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns
+            com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED
+        every { GooglePlayServicesUtil.getErrorDialog(any(), any(), any()) } returns mockDialog
+
+        val controller = createActivity()
+        controller.destroy()
+        controlledIo.scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { GooglePlayServicesUtil.getErrorDialog(any(), any(), any()) }
+        verify(exactly = 0) { mockDialog.show() }
+    }
+
+    // --- TST-STB-054: Immediate Background Teardown, Repeated Resume Hygiene & Rotation Continuity ---
+
+    private fun readRepoBindCount(repo: com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository): Int =
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository::class.java
+            .getDeclaredField("bindReferenceCount").apply { isAccessible = true }.getInt(repo)
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.1", "TST-STB-054.3")
+    fun testRepeatedResumePauseStop_neverLeaksRefCount_noDelayedRunnableOnPause_andImmediateOnStopTeardown() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+
+        // Translucent permission dialog (onPause only) must neither queue 5-min runnable nor drop binding
+        repeat(5) {
+            controller.pause()
+            assertFalse(
+                "onPause must not schedule legacy 5-min disconnect runnable",
+                activity.mHandler.hasCallbacks(activity.mDisconnectFromBANALServiceRunnable)
+            )
+            assertTrue("Binding must survive translucent dialog onPause", readRepoBindCount(repo) >= 1)
+            controller.resume()
+        }
+        assertEquals("5 repeated resumes must not accumulate ref-count leaks (count=5 regression)", 1, readRepoBindCount(repo))
+
+        // Backgrounding (onStop) when idle must tear down immediately
+        controller.pause().stop()
+        assertEquals("Idle onStop must immediately reset bindReferenceCount to 0", 0, readRepoBindCount(repo))
+        assertFalse("Activity mBanalConnection flag must clear on onStop", activity.mIsBanalServiceBoundByActivity)
+        assertNull("Activity binder must be null after onStop", activity.getBanalServiceComm())
+
+        controller.destroy()
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.3", "TST-STB-054.4")
+    fun testOnStopWhileTracking_unbindsActivityConnectionUnconditionally_whileKeepingRepoBound() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+
+        assertTrue(activity.mIsBanalServiceBoundByActivity)
+        assertEquals(1, readRepoBindCount(repo))
+
+        controller.pause().stop()
+        assertFalse("onStop must unconditionally unbind Activity mBanalConnection even while tracking", activity.mIsBanalServiceBoundByActivity)
+        assertNull(activity.getBanalServiceComm())
+        assertEquals("Repository binding must stay alive while tracking", 1, readRepoBindCount(repo))
+
+        controller.destroy()
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.4")
+    fun testRouteTransitionsAndConfigChange_tearsDownOnWorkouts_rebindsOnCockpit_andPreservesAcrossRotation() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+        assertEquals(1, readRepoBindCount(repo))
+
+        // Post-workout navigation to WORKOUTS tears down immediately when idle
+        activity.currentNavRoute = com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS_PATTERN
+        assertEquals("Idle WORKOUTS route must unbind immediately", 0, readRepoBindCount(repo))
+
+        // Navigating to MAP (no Activity-scoped ViewModel binding) rebinds immediately
+        activity.currentNavRoute = com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.MAP_PATTERN
+        assertEquals("Foreground MAP route must rebind immediately", 1, readRepoBindCount(repo))
+
+        // Screen rotation on MAP must unbind Activity connection while preserving repo foreground lease
+        val field = Activity::class.java.getDeclaredField("mChangingConfigurations").apply { isAccessible = true }
+        field.setBoolean(activity, true)
+        controller.pause().stop().destroy()
+        assertFalse(activity.mIsBanalServiceBoundByActivity)
+        assertNull(activity.getBanalServiceComm())
+        assertEquals("Rotation on MAP must preserve repository foreground binding", 1, readRepoBindCount(repo))
+
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.3")
+    fun testForegroundTrackingStopOrAbort_whileAlreadyOnWorkoutsRoute_unbindsActivityAndRepoImmediately() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+
+        // Already on non-sensor WORKOUTS route while tracking -> both Activity and repo stay bound
+        activity.currentNavRoute = com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS_PATTERN
+        assertTrue("mBanalConnection must remain bound while tracking on WORKOUTS", activity.mIsBanalServiceBoundByActivity)
+        assertEquals(1, readRepoBindCount(repo))
+
+        // Tracking stops/aborts via TRACKING_STATE_CHANGED (e.g. notification ACTION_STOP or onTrackingAborted)
+        // without changing currentNavRoute -> LiveData observer must immediately unbind mBanalConnection & repo
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        repo.trackingModeReceiver.onReceive(activity, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertFalse(
+            "Tracking stop/abort while resumed on WORKOUTS must immediately unbind mBanalConnection",
+            activity.mIsBanalServiceBoundByActivity
+        )
+        assertNull(activity.getBanalServiceComm())
+        assertEquals("Tracking stop/abort while on WORKOUTS must reset bindReferenceCount to 0", 0, readRepoBindCount(repo))
+
+        // Also verify mTrackingStoppedReceiver invokes syncForegroundBanalBinding() cleanly
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        repo.trackingModeReceiver.onReceive(activity, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("Re-entering TRACKING on WORKOUTS must rebind Activity connection", activity.mIsBanalServiceBoundByActivity)
+
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        activity.mTrackingStoppedReceiver.onReceive(activity, Intent(com.atrainingtracker.trainingtracker.tracker.TrackerService.TRACKING_FINISHED_INTENT))
+        assertFalse("mTrackingStoppedReceiver must unbind mBanalConnection on idle WORKOUTS", activity.mIsBanalServiceBoundByActivity)
+        assertEquals(0, readRepoBindCount(repo))
+
+        controller.destroy()
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-055.1")
+    fun testExternalStartActivityAndLifecycleHooks_armAndPreserveChainedSuppression() {
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val mockPm = mockk<android.content.pm.PackageManager>(relaxed = true)
+        val mockContext = mockk<android.content.Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns activity.packageName
+        val manager = com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            isTrackingProvider = { false },
+            hasExternalActivityOnTaskStack = { false }
+        )
+        com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.setInstanceForTesting(manager)
+        try {
+            // Internal intent targeting own package is NOT classified as external
+            val internalIntent = Intent(activity, MainActivityWithNavigation::class.java)
+            assertFalse(isExternalActivityIntent(internalIntent, activity.packageName))
+
+            // External Settings intent IS classified as external and arms suppression
+            val settingsIntent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.fromParts("package", activity.packageName, null)
+            }
+            assertTrue(isExternalActivityIntent(settingsIntent, activity.packageName))
+
+            activity.startActivity(settingsIntent)
+            assertTrue("External startActivity must arm suppression", manager.isExternalNavigationSuppressed())
+
+            // Pause transitions ARMED_IN_FOREGROUND -> PENDING_STOP (still suppressed)
+            controller.pause()
+            assertTrue("Suppression must remain active across onPause", manager.isExternalNavigationSuppressed())
+
+            // Simulate chained ActivityResult firing BEFORE onResume() -> arms ARMED_IN_FOREGROUND
+            com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.notifyExternalNavigationLaunched()
+            controller.resume()
+            assertTrue(
+                "Chained ActivityResult suppression armed prior to onResume must survive onResume()",
+                manager.isExternalNavigationSuppressed()
+            )
+
+            // Non-chained pause -> resume clears PENDING_STOP -> IDLE
+            controller.pause()
+            controller.resume()
+            assertFalse("Non-chained return to onResume must clear suppression", manager.isExternalNavigationSuppressed())
+        } finally {
+            com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.setInstanceForTesting(null)
+            controller.destroy()
+        }
     }
 }

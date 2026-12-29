@@ -115,9 +115,21 @@ class MapRouteActiveNavigationTest {
     fun testXRayPolylineHierarchy_preservesSegmentInterleavingInvariants() {
         val passiveRoute = createRoute(isSelected = true, isActiveNavigation = false)
         val activeRoute = createRoute(isSelected = true, isActiveNavigation = true)
+        val segmentBaseZIndex = MapVisualization.SEGMENT_BASE_Z_INDEX
+        val climbBaseZIndex = MapVisualization.CLIMB_BASE_Z_INDEX
         val climbZIndex = MapVisualization.CLIMB_Z_INDEX
         val segmentZIndex = MapVisualization.SEGMENT_Z_INDEX
         val userLocationZIndex = MapVisualization.USER_LOCATION_Z_INDEX
+
+        // Layer 0: Segment base (4f) < Climb base (4.5f) < Passive route base (20f)
+        assertTrue(
+            "Segment base must be below Climb base so climbs remain visible in segment gaps on bare maps",
+            segmentBaseZIndex < climbBaseZIndex
+        )
+        assertTrue(
+            "Climb base must be below passive route base so routes occlude climb base on overlap",
+            climbBaseZIndex < passiveRoute.zIndex
+        )
 
         // Layer 1: Passive base (20f) < Passive overlay (22f) < Active base (24f) < Active overlay (26f)
         assertTrue(

@@ -1,0 +1,1666 @@
+{
+  "target": "sprint_2026-12-07_03_Nacht",
+  "type": "sprint",
+  "commit": "6b077b388dd82f9d9fecddcd12343910f773c25d",
+  "commit_metadata": {
+    "in_git_worktree": true,
+    "commit": "6b077b388dd82f9d9fecddcd12343910f773c25d",
+    "head_commit": "6b077b388dd82f9d9fecddcd12343910f773c25d",
+    "branch": "sprint/2026-12-07_03_Nacht",
+    "is_detached": false,
+    "reachable_branches": [
+      "feature/ATT-10141",
+      "sprint/2026-12-07_03_Nacht"
+    ],
+    "is_reachable_on_branch": true,
+    "clean_tree": true,
+    "dirty_paths_count": 0,
+    "non_baseline_dirty_tree": false
+  },
+  "timestamp": "2026-12-08T04:11:01.242273+00:00",
+  "correlation_mode": "method_level",
+  "unit_tests": {
+    "total": 627,
+    "passed": 625,
+    "failures": 2,
+    "errors": 0,
+    "skipped": 0,
+    "time": 495.6499999999991
+  },
+  "coverage": {
+    "measured": false,
+    "status": "Not Measured",
+    "reason": "Kover skipped for regular Schicht (executed in weekly Code Review / ASPICE Audit and releases)",
+    "global": {
+      "line_percent": null,
+      "branch_percent": null
+    },
+    "critical_packages": {}
+  },
+  "tst_results": {
+    "TST-BLD-003": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testBuildGradle_omitsFirebaseAnalyticsAndRetainsCrashlytics_tstBld003_4",
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testManifest_omitsBroadMediaAndUnusedFgsPermissions_tstUi455_3"
+      ],
+      "failing_cases": []
+    },
+    "TST-DAT-044": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.database.RoutesDatabaseManagerTTLTest#testOnUpgradeFromVersion4_callsOnCreateAndReturnsWithoutRedundantAlterTable_TST_DAT_044_4"
+      ],
+      "failing_cases": []
+    },
+    "TST-GEO-003": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest#testUpdateRouteSummary_runsClusterSyncOnIoDispatcherAndReloadsWhenMissing_TST_GEO_003"
+      ],
+      "failing_cases": []
+    },
+    "TST-LOC-003": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.TranslationParityTest#testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1"
+      ],
+      "failing_cases": []
+    },
+    "TST-LOC-004": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest#offlineMapBaseSourceAndThemeDropdown_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-074": {
+      "status": "PASS",
+      "passing_cases_count": 6,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest#allThreeSecondaryMapScreens_remainStableWhenOfflineOsmIsActive",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest#isOfflineBaseTargetCovered_evaluatesPointBoundsSamplingNullIslandAndSupportFallback",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest#mapsforgeProvider_supportsCoordinatesAndLifecycleCleanup",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest#providerManager_tracksInstalledBoundsAndHotSwapsLightDarkThemes",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest#rememberOfflineBaseMapState_reactsToSourceCoverageAndDarkHotSwapInCompose",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest#resolveOfflineBaseMapProperties_respectsCoverageAndPreservesMyLocation"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-075": {
+      "status": "PASS",
+      "passing_cases_count": 8,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest#downloadWorker_nonFgsProgressNotificationAndFinallyCancelSafety_tstMap075_5",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapZipExtractorTest#downloadWorker_extractsFreizeitkarteZipAndInstallsAtomicallyWithZeroTempLeftovers",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapZipExtractorTest#downloadWorker_rejectsCorruptZipNoMapEntryInvalidHeaderAndInsufficientSpace",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapZipExtractorTest#downloadWorker_resumesInterruptedFreizeitkarteZipViaHttp206AndExtractsCleanly",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapZipExtractorTest#zipExtractor_distinguishesCancelVsTransientStopAndPreservesInPlaceLegacyUpgrade",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapZipExtractorTest#zipExtractor_enforcesZipBombSizeAndEntryCountCeilingsWithoutDraining",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapZipExtractorTest#zipExtractor_rejectsZipSlipTraversalEntriesAndLeavesZeroTempFiles",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#offlineMapsScreen_displaysControlsInstalledMapsDeleteDialogAndActions"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-076": {
+      "status": "PASS",
+      "passing_cases_count": 18,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest#offlineMapBaseSourceAndThemeDropdown_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest#offlineMapBaseSourceSection_togglesBaseSourceOrthogonallyWithoutManualThemePicker",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest#offlineMapsScreen_exposesAllSixBuiltInPresetsInDropdownAndOmitsManualImportControls",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest#dualProviderSlots_isolateHotSwapsAndCoordinateReloadCloseHandlesAndTrimMemory",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest#periodMutedThemeResolution_isDisjointFromRegularPresetsAndKeepsOutdoorThemesUnchanged",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest#periodMutedThemes_parseCleanlyViaRenderThemeHandlerAndEnforceMutedCartography",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest#tileKeyAndPreviewCache_strictlyIsolateMutedAndStandardEntriesAtIdenticalCoordinates",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest#offlineMapPreferences_upgradesLegacyManualRenderThemeTokensToCyclingGravelSafely",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#allSixBuiltInPresets_parseCleanlyInLightAndDarkViaMapsforgeRenderThemeHandler",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#contourBearingThemes_toneDownContourStrokesAndGateSparseElevationLabels",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#expectedThemeKey_handlesAllBuiltInPresets",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#mapsforgeRenderTheme_matchesFreizeitkarteAndOsmTrailsWithBoundedStrokeWidthAtHighZoom",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#renderThemeResolution_followsAutoLightDarkAndTrackingTabOverrideAndMigratesLegacyPrefs",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#syncRenderTheme_invalidatesTileCacheOnPresetAndLightDarkSwitchAndNoOpsWhenUnchanged",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#trailAndTrackThemes_coverFreizeitkarteAndOsmTagsWithCrispNonBloatingDashes",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#offlineMapsScreen_germanStressLocaleShowsPresetDropdownAndAutoLightDarkSummary",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#offlineMapsScreen_styleDropdownRendersDividersSelectedStateAndHonestHikingSubtitleInGerman",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#offlineMapsScreen_themeDropdownHasZeroMidWordWrapAndNoManualImportControlsAcrossStressLocales"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-077": {
+      "status": "PASS",
+      "passing_cases_count": 12,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest#bleedOverForestAndPowerlineTile_isRejectedWhileInteriorClearing0xffdfAndCrossBlockClearingAreAccepted",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest#clippedCornerTile0x8000_coversTopLeftSubTileAndRejectsBottomRightAndForestNeighbors",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest#denseTruncatedBlockOver64Kb_upgradesToFullSubTileCoverage",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest#mapsforgeV4ContourMapFile_parsesAndMarksRoadBearingContourTilesCoveredWhileContourOnlyAndEmptyStayUncovered",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest#navigableWayTagClassifier_recognizesNavigablePrefixesAndRejectsNonNavigableTags",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest#navigableWayTypesPoiOnlyAndInteriorClearing_areCoveredWhileBareBleedOverIsRejected",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest#wayTileBitmask_decodesAll16SubTileCellsAccurately",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest#att10120_southernVogtlandCzechBorderLandmarks_whenUncoveredRecommendCzechRepublic",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest#att10169_erz44AschbergKraslice_clippedZ16WayBitmasksAndForestBleedOver_reportsPartiallyCovered",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest#att10169_erz48Erz22FichtelbergErz50WithInstalledSachsenZ16RoadMasks_returnFullyCoveredWithoutPolygonVeto",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest#att10169_headerlessCorruptMapExcludedAndMemoKeyTracksFileName",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest#att10169_rheinfeldenCrossBorderSameZ14Block_clippedZ16MaskRecommendsSwitzerland"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-078": {
+      "status": "PASS",
+      "passing_cases_count": 23,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest#supportsTile_checksEngineWithoutRasterizationAndGuardsInvalidOrClosedState",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest#concurrentPeriodAndRegularCards_routeToIsolatedMutedVsStandardProvidersAndSyncDarkMode",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#captureVisualGalleryPng_lightDarkAndUncoveredFallbackForRule85Inspection",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#decodedPreviewTileCache_decodesRgb565AndEvictsOnReloadAndMemoryTrim",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#offlineMapTileProviderManager_reloadEvictsAndFencesPreviewCacheAfterProviderReloadCompletes",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#offlineOsmPreviewCanvas_darkModeToggleIsolatesCacheAndInvokesOverlayContentForAtt9852",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#offlineOsmPreviewCanvas_dispatchesLongClickEvenWhenOnMapClickIsNull",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#offlineOsmPreviewCanvas_unmountMidFetchCancelsInFlightTileWorkCleanly",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#pathPreviewMap_asyncLightToDarkHotSwapHoldsDarkCanvasWithZeroStaleLightTileFetches",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#pathPreviewMap_coveredOfflineOsmRendersCanvasEvenWhenPlayServicesUnavailableAndHandlesGestures",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#pathPreviewMap_uncoveredBorderMissGoogleAndInspectionFallBackCleanly",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjectionAndCacheTest#byteBoundedDecodedTileLru_enforcesBudgetIsDarkIsolationProviderIsolationAndRevisionFencing",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjectionAndCacheTest#computeViewportForBounds_fitsTrackWithPaddingAndGaplessTiles",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjectionAndCacheTest#computeViewportForBounds_handlesSinglePointZeroSizeAndAntimeridian",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjectionAndCacheTest#computeViewport_capsTileCountAt16AndSupportsCenterZoomRadiusForAtt9852",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjectionAndCacheTest#latLngToWorldPixel_clampsPolarLatitudesAndMapsKnownPointsAccurately",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjectionAndCacheTest#previewTileCache_computesLowRamVsStandardBudgetsAndIsSafeAtSdkZero",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest#geofenceRadiusPixelProjection_scalesAccuratelyAcrossLatitudesZoomsAndRadii",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest#knownLocationsScreen_coveredCard_rendersOfflineOsmGeofenceHeartCompactAttributionAndDarkSync",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest#knownLocationsScreen_uncoveredGoogleAndBorderMiss_fallBackCleanlyWithoutOsmAttribution",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest#periodSummaryCard_dayPolylineMode_rendersOfflineOsmWithoutPlayServicesAndDispatchesClick",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest#periodSummaryCard_uncoveredGoogleAndBorderMiss_fallBackWithoutOsmAttribution",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest#periodSummaryCard_weekHeatmapMode_rendersMapsforgeBaseTilesBeneathHeatmapEvenOnBaseCacheHit"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-080": {
+      "status": "PASS",
+      "passing_cases_count": 18,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest#readElevationFromFile_handlesPartialVoidRenormalizationAndAllVoidNullAndCorruptSize",
+        "com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest#readElevationFromFile_srtm1AndNegativeElevationsAndSouthernHemisphere",
+        "com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest#readElevationFromFile_srtm3BilinearInterpolationMatchesExactAnalyticalMath",
+        "com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest#readElevationsBatchFromDirectory_groupsAcrossTilesAndLeavesUncoveredNull",
+        "com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest#tileNameFor_resolvesAllFourQuadrantsFloorSemanticsAndBoundaries",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#atomicOverwrite_srtm3ToSrtm1UpgradeUpdatesVolatileIndexAndRevisionFlow",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#canonicalizeHgtFileName_andZipEntry_validateRangesAndRejectTraversal",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#deleteTileAndDeleteAll_clearsLowercaseAndCaseVariantDuplicatesOnCaseSensitiveStorage",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#deleteTileAndDeleteAll_enforceContainmentAndInvalidateIndex",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#importHgtStream_abortsOversizedStreamAndEnforcesFreeSpaceMargin",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#importZipStream_abortsZipBombWithoutDrainingAndEnforcesScannedEntryCap",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#importZipStream_extractsValidTilesIgnoresMetadataAndBlocksZipSlipAndCorruptSizes",
+        "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest#pruneUnneededTiles_retainsCoveredAndSharedTilesEvenBeyondBatchCapAndBumpsRevision",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#midDownloadMapDeletion_dropsDeletedRegionTilesAndPreventsOrphanResurrection",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#repositoryDeleteInstalledMap_reconcilesActiveDemBatchAndCancelsBeforePurgeOnLastMap",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest#repository_deleteMapGarbageCollectsOrphanHgtTilesWhilePreservingSharedBorderAndClearingAllOnLastMap",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#offlineMapsScreen_omitsManualDemPlumbingAccountsForDemStorageAndPreservesSrtm1Attribution",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#relocatedHillshadingAndInlineStatus_renderZeroOverflowAcrossStressLocales"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-081": {
+      "status": "PASS",
+      "passing_cases_count": 25,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#autoSync_enqueuesMissingDemOnRefreshEvenWithHillshadingOffAndStopsLoopAfterFailure",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#batchCore_decompressesGzipAtomicallySkipsInstalledToleratesOcean404AndEnforcesGuards",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#batchCore_midBatchCancellationPreservesDownloadedTilesCleansTmpAndTriggersCacheInvalidation",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#batchCore_midStreamIoExceptionReturnsRetriableInterruptedWhileCorruptGzipFailsAsInvalid",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#demDownloadWorker_nonFgsProgressNotificationAndFinallyCancel_tstMap081_6",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#initRace_refreshBeforeInitialDemSnapshotDoesNotRestartFailedOrCancelledWork",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#mapDownloadSuccess_enqueuesDemAutomaticallyEvenWhenHillshadingIsDisabled",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#midDownloadMapDeletion_dropsDeletedRegionTilesAndPreventsOrphanResurrection",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#parseWorkInfos_mapsRunningProgressAndTerminalStatesAccurately",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#parseWorkInfos_tieBreaksEqualPriorityStatesByLatestTimestampTag",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#repositoryDeleteInstalledMap_reconcilesActiveDemBatchAndCancelsBeforePurgeOnLastMap",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#tilePlanner_constructsAndStrictlyValidatesTrustedSkadiHttpsUrls",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#tilePlanner_derivesExact1x1TileGridsAcrossHemispheresBoundariesAndCap",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#viewModel_suppressesPhantomHistoricalSnackbarOnInitialSnapshotAndEmitsOnLiveCompletion",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest#workerDoWork_installsTilesPersistsOcean404AndInvalidatesTileProviderAndPreviewCache",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineHillshadingTest#hillshadingConfigFactory_gatesQualityByRamGuardsEmptyAndCreatesDestroyableHillsRenderConfig",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineHillshadingTest#hillshadingPreference_defaultsTruePersistsAcrossRestartAndStaysOrthogonal",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineHillshadingTest#tileProviderManager_invalidatesTileAndPreviewCachesOnToggleAndDemRevisionWhileIsolatingMutedSlot",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest#offlineMapBaseSourceSection_showsAndTogglesHillshadingOnlyWhenOfflineOsmAndMapsInstalled",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest#offlineMapHillshadingSwitcherRow_rendersZeroOverflowAcrossStressLocales",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest#repository_deleteMapGarbageCollectsOrphanHgtTilesWhilePreservingSharedBorderAndClearingAllOnLastMap",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest#bundledThemes_declareCalibratedHillshadingBeforeContoursAndKeepPeriodMutedClutterFree",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#relocatedHillshadingAndInlineStatus_renderZeroOverflowAcrossStressLocales",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#storageControlsCard_rendersCompactInlineDemProgressAndRetryOnlyWhenActiveOrFailed",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest#storageControlsCard_rendersRelocatedHillshadingToggleWithDynamicSubtitlesAndDispatchesCallback"
+      ],
+      "failing_cases": []
+    },
+    "TST-MAP-082": {
+      "status": "PASS",
+      "passing_cases_count": 10,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest#getTile_readsStyleKeyAtomicallyWithActiveEngineUnderStateLock",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest#packTileKey_isolatesThemeOrdinalDarkHillshadingAndMutedBitsWithoutCollision",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSessionStyleSwitcherUiTest#sessionStylePicker_expandsInlineShowsSixPresetsAndNeverMutatesPersistedSettings",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSessionStyleSwitcherUiTest#sessionStylePicker_hiddenWhenCallbackOmittedOrZeroMapsInstalledOrGoogleSelected",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSessionStyleSwitcherUiTest#sessionStylePicker_stressLocalesGermanAndPolishFitCleanlyWithoutOverflow",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSportThemeResolutionTest#providerManager_syncRenderThemeTriggersReloadOnThemeChangeIsNoOpWhenUnchangedAndIsolatesMutedSlot",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSportThemeResolutionTest#rememberOfflineBaseMapState_holdsIsThemeReadyFalseWhilePendingColdResolution",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSportThemeResolutionTest#resolveRenderTheme_matchesAllSevenDefaultSportsAnd3TierHierarchy",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSportThemeResolutionTest#safeValueOfOrNull_handlesValidTokensInheritBlankAndRetiredCustom",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSportThemeResolutionTest#tier2Preferences_smartDefaultsAndInheritSentinelSurviveColdRestart"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-001": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr001_ekfTimingAndDeltaTDeterminism_measuredWithin2Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-002": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr002_stationaryPinningDrift_measuredBelowHalfMeterPerMinute"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-003": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr003_periodicTickLatency_measuredBelow50Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-005": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr005_dedicatedHeapFootprint_measuredBelow40Mb"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-007": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr007_sensorDispatchLatency_measuredBelow25Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-008": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr008_sensorFailoverWatchdog_measuredWithin3500Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-009": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr009_wakeLockBounding_measuredZeroLeaksOnStop"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-010": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-011": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr011_telemetryStorageGrowthRate_measuredBelow360KbPerHour"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-013": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr013_mapPolylineUpdateLatency_measuredBelow30Ms"
+      ],
+      "failing_cases": []
+    },
+    "TST-NFR-014": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest#testNfr014_cockpitTelemetryThrottling_measuredMaxOneHzOverFiveSeconds"
+      ],
+      "failing_cases": []
+    },
+    "TST-PER-017": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.TranslationParityTest#testPeriodEmptyStateStrings_presentAcrossAllLocales_TST_PER_017"
+      ],
+      "failing_cases": []
+    },
+    "TST-PER-040": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.TranslationParityTest#testMorningHrvInstructionsDesc_noBladderPhrasingAcrossAllLocales_TST_PER_040_6"
+      ],
+      "failing_cases": []
+    },
+    "TST-PER-048": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest#testSyncClusterNameChange_updatesRouteWithoutCallingClusterEngine_TST_PER_048_2",
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest#testUpdateRouteSummary_propagatesToClusterRepositoryWithoutRecursion_TST_PER_048_2"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRI-007": {
+      "status": "PASS",
+      "passing_cases_count": 3,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest#privacyMd_disclosesAllManifestHealthConnectPermissionsAndLimitedUse_tstPri007_1",
+        "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest#privacyMd_disclosesV5ServicesAndBillingWithoutStaleFreeOnlyClaim_tstPri007_1",
+        "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest#urlPrivacy_pointsToMasterAcrossAllNineLocalesWithZeroDevelopReferences_tstPri007_2"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-142": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest#testTrackerArchitectureDecoupling_breaksAftermathCycleAndExcisesDeadTrackerMembers"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-143": {
+      "status": "PASS",
+      "passing_cases_count": 3,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testBuildGradle_betaVersionNameOverrideContract",
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testWeeklyBetaGovernanceDocsAndPlayConsoleSetupContract",
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testWeeklyBetaWorkflow_optionALocalStagingAndRetiredCiWorkflowContract"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-149": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testDetektBaseline_existsAndIsPopulated",
+        "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest#testLintBaseline_issueCountWithinBound"
+      ],
+      "failing_cases": []
+    },
+    "TST-PRO-152": {
+      "status": "PASS",
+      "passing_cases_count": 4,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest#testSystemArchitecture_definesStateModelDesignRationaleAndResolvesContradictions",
+        "com.atrainingtracker.trainingtracker.build.SystemContextContractTest#testSystemContext_diagramMatchesMinimizedFgsAndCrashlyticsOnly",
+        "com.atrainingtracker.trainingtracker.build.SystemDataExchangeRequirementsContractTest#testSysreqDataExchange_statementsAreBlackBoxAndTraceToStakeholders",
+        "com.atrainingtracker.trainingtracker.build.SystemLiveTrackingRequirementsContractTest#testSysreqLiveTracking_statementsAreBlackBoxAndTraceToStakeholders"
+      ],
+      "failing_cases": []
+    },
+    "TST-STB-037": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.integration.TrackerServiceIntegrationTest#testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite"
+      ],
+      "failing_cases": []
+    },
+    "TST-STB-038": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutThreadingAndCacheTest#testDbAndClusterScoring_executeStrictlyOffMainThread_andPreserveEquipmentUnderDelayedSnapshots",
+        "com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutThreadingAndCacheTest#testFetchClusterSuggestions_collectLatestCancelsSupersededAndRefreshesEquipmentOnMutation"
+      ],
+      "failing_cases": []
+    },
+    "TST-STB-044": {
+      "status": "PASS",
+      "passing_cases_count": 14,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManagerTest#deleteClimbsForRoute_deletesByRouteIdAndReturnsCount",
+        "com.atrainingtracker.trainingtracker.database.RoutesDatabaseManagerMapperTest#testMapCursorToPathPoint_nullAltitudeReturnsNull_andZeroPreservesZero",
+        "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest#testClimbsDatabaseManager_deleteClimbsForRoute_realSqliteDeletesOnlyTargetRoute",
+        "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest#testKnownLocationsDatabaseManager_selfMergeIsNoOpInRealSqlite",
+        "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest#testRoutesDatabaseManager_insertAndReadPath_preservesNullAndZeroAltitudesInRealSqlite",
+        "com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositoryTest#testHealLegacyNames_runsOffDbDispatcher_andUsesLatestDbFieldsWithoutClobberingEdits",
+        "com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositoryTest#testMergeLocations_guardsInvalidIdsAndDbFailures_andPropagatesCancellation",
+        "com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositoryTest#testOwnedExecutor_closesOnCancelAndReset_whileInjectedDispatcherStaysOpen_andMockkResetSafe",
+        "com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositoryTest#testRefreshDem_runsNetworkOffDbDispatcher_andHandlesConcurrentRenameAndDeletion",
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositoryActiveNavigationTest#testDeleteRoute_clearsActiveNavigatedRouteAndDeletesClimbs_preservingOtherActiveRoute",
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest#testInsertRouteAndStravaSync_minusOneGuard_injectedClimbsDb_safeStreamParsing_andNullPolylineAltitude",
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest#testOffMainThreadInitAndPrune_injectedIoDispatcher_serializedRefreshHoistedDataStore_andCancellation",
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest#testSyncRoutesFromStrava_exact100Boundary_midPaginationError_safetyCap_and401Retry",
+        "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest#testSyncRoutesFromStrava_paginates150Routes_reusesSingleToken_andPrunesAll150Safely"
+      ],
+      "failing_cases": []
+    },
+    "TST-UI-028": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.UiDesignSystemTerminologyTest#elevationTerminology_distinguishesRelativeAscentFromAbsoluteAltitude_TST_UI_028"
+      ],
+      "failing_cases": []
+    },
+    "TST-UI-075": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.localization.UiDesignSystemTerminologyTest#navigationDrawerSettingsTitles_useConciseEnAndDeTerminology_TST_UI_075"
+      ],
+      "failing_cases": []
+    },
+    "TST-UI-279": {
+      "status": "PASS",
+      "passing_cases_count": 4,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.map.ClimbPolylineContractTest#testClimbsHighlightCreation_forAllStandardCategories",
+        "com.atrainingtracker.trainingtracker.ui.routes.RouteClimbSegmentLayeringContractTest#testClimbHighlightData_zIndexAndMapContentScopeContract",
+        "com.atrainingtracker.trainingtracker.ui.routes.RouteClimbSegmentLayeringContractTest#testClimbTwoLayerXRaySandwich_antiDoubleDarkeningAndTripleOverlapVisibility",
+        "com.atrainingtracker.trainingtracker.ui.routes.RouteClimbSegmentLayeringContractTest#testMapLayers_twoLayerXRaySandwichAndAntiDoubleDarkeningContract"
+      ],
+      "failing_cases": []
+    },
+    "TST-UI-455": {
+      "status": "PASS",
+      "passing_cases_count": 1,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest#testManifest_omitsBroadMediaAndUnusedFgsPermissions_tstUi455_3"
+      ],
+      "failing_cases": []
+    },
+    "TST-WKO-041": {
+      "status": "PASS",
+      "passing_cases_count": 2,
+      "failing_cases_count": 0,
+      "skipped_cases_count": 0,
+      "passing_methods": [
+        "com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutPostTrimRefreshUiTest#editWorkoutScreen_liveAdoptsPostTrimNameAndSportAndCapturesBeforeAfterPng_TST_WKO_041_6",
+        "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest#workoutPathPreviewMap_offlineOsmReFramesInPlaceOnAsyncPostTrimShrinkAndCapturesBeforeAfterPng_TST_WKO_041_7"
+      ],
+      "failing_cases": []
+    }
+  },
+  "passed_methods": {
+    "com.atrainingtracker.banalservice.devices.AltitudeFromPositionDeviceTest": [
+      "duplicateCoordinates_suppressesRedundantQueries",
+      "inFlightDemQuery_suppressesDuplicateAsyncRequests",
+      "initialization_registersAltitudeSensorAndMetadata",
+      "knownLocationsDecoupling_zeroInteractionWithKnownLocationsDb",
+      "locationCacheHit_corruptZeroSeedDoesNotEmitZeroAndUpgradesOnDemFetch",
+      "locationCacheHit_neighborSeedUpgradesNeighborCellOnDemResolution",
+      "locationCacheHit_resolvesElevationFromCacheWithoutNetwork",
+      "locationCacheHit_seededNonDemAltitudeEmitsImmediatelyAndRefinesViaDemQuery",
+      "locationCacheMiss_queriesElevationServiceAndCachesResult",
+      "triggerBackgroundSeedingAsync_seedsRoutesAndSegments"
+    ],
+    "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest": [
+      "testRetrospectiveAdrs_classesResolveViaReflectionAndIndexedInArchitectureDoc",
+      "testRetrospectiveAdrs_structureAlternativesAndHonestSignOff"
+    ],
+    "com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest": [
+      "testAllDefaultAndroidViewModels_exposePublicSingleArgConstructor",
+      "testWorkoutClustersViewModel_exposesPublicSingleArgConstructorAndOverloads"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest": [
+      "testArchitectureDoc_100PercentPrefixFamilyAllocationAndCoreComponents",
+      "testArchitectureDoc_definesResourceAndTimingBudgets",
+      "testBaseline_containsExpectedCount",
+      "testDatabaseLayer_noUpwardUiOrComposeImports",
+      "testDomainLayer_pureJvmIsolation",
+      "testManifestAndCode_activityServiceAndFragmentParity",
+      "testMonolithLocBaseline_containsExpectedCeilingCount",
+      "testMonolithLocRatchet_noNewOrGrowingGodClasses",
+      "testRatchetingTripwire_commentStrippingPreventsFalsePositive",
+      "testRatchetingTripwire_detectsForbiddenDatabaseUpwardImport",
+      "testRatchetingTripwire_detectsForbiddenDomainImport",
+      "testRatchetingTripwire_detectsUnallowlistedUiDatabaseCall",
+      "testTrackerArchitectureDecoupling_breaksAftermathCycleAndExcisesDeadTrackerMembers",
+      "testUiLayer_noUnallowlistedDatabaseManagerReferences"
+    ],
+    "com.atrainingtracker.trainingtracker.build.DeadCodeEliminationContractTest": [
+      "testAntStartupCheckContractTestInvariantAudit",
+      "testComposePreviewsVisibilityAudit",
+      "testDeadLegacyClassesAreEliminated",
+      "testLegacyFragmentsAndObsoleteLayoutsAreEliminated_TST_UI_108",
+      "testMainActivityWithNavigationDeadMethodsAndLockScreenApi",
+      "testTrainingApplicationDeadMethodsAndVolatileState"
+    ],
+    "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest": [
+      "testDetailedDesignDocs_codeParityAcrossStatesSymbolsAndTests",
+      "testDetailedDesignDocs_structuralAndMermaidCompleteness",
+      "testSwe2CrossReferenceAndStage3GovernanceRule"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ExceptionHandlingHygieneTest": [
+      "testForkNavigationRepository_nullLastSearchPos_executesGracefully",
+      "testProductionSources_containZeroCatchThrowable",
+      "testProductionSources_containZeroEmptyCatchBlocks",
+      "testProductionSources_containZeroPrintStackTrace",
+      "testStravaUploader_parseTimeToEpochSeconds_malformedInputs_returnsNullGracefully",
+      "testStravaUploader_parseTimeToEpochSeconds_validFormats_returnCorrectEpochSeconds",
+      "testStravaUploader_sleepStrategy_whenInterrupted_restoresThreadInterruptFlag",
+      "testWorkoutClusterDatabaseManager_deserializePreviewPaths_validAndMalformedJson"
+    ],
+    "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest": [
+      "testArchitectureDoc_wakeLockSymbolAnchorsExistInTrackerServiceViaReflection",
+      "testInterfacesDoc_allDocumentedSignaturesMatchCompiledBytecodeViaReflection",
+      "testSignatureDriftChecker_catchesArityAndNullabilityDrift"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest": [
+      "testBuildGradle_betaVersionNameOverrideContract",
+      "testBuildGradle_omitsFirebaseAnalyticsAndRetainsCrashlytics_tstBld003_4",
+      "testBuildGradle_schichtStampingAndCacheStableDebugSuffix",
+      "testConfigPebbleViewsActivity_notExported",
+      "testGpxImportActivity_intentFiltersHardened",
+      "testGradleProperties_agp9OptOutFlagsDocumented",
+      "testManifest_backgroundLocationRationaleCommentDocumented",
+      "testManifest_modifyAudioSettingsPermissionDeclared",
+      "testManifest_omitsBroadMediaAndUnusedFgsPermissions_tstUi455_3",
+      "testManifest_permissionAndMemoryInvariantsPreserved"
+    ],
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest": [
+      "testNfr001_ekfTimingAndDeltaTDeterminism_measuredWithin2Ms",
+      "testNfr002_stationaryPinningDrift_measuredBelowHalfMeterPerMinute",
+      "testNfr003_periodicTickLatency_measuredBelow50Ms",
+      "testNfr005_dedicatedHeapFootprint_measuredBelow40Mb",
+      "testNfr007_sensorDispatchLatency_measuredBelow25Ms",
+      "testNfr008_sensorFailoverWatchdog_measuredWithin3500Ms",
+      "testNfr009_wakeLockBounding_measuredZeroLeaksOnStop",
+      "testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms",
+      "testNfr011_telemetryStorageGrowthRate_measuredBelow360KbPerHour",
+      "testNfr013_mapPolylineUpdateLatency_measuredBelow30Ms",
+      "testNfr014_cockpitTelemetryThrottling_measuredMaxOneHzOverFiveSeconds"
+    ],
+    "com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest": [
+      "testArchitectureSection49_traceabilityToNfrsAndPro113",
+      "testGroupA_measurableNfrsHaveRealBenchmarkImplementationsInMeasuredNfrBenchmarkTest",
+      "testGroupB_manualHardwareNfrsEnforceOnDeviceManualHonestyAndProtocolTemplate"
+    ],
+    "com.atrainingtracker.trainingtracker.build.PlayStoreListingContractTest": [
+      "allFullDescriptionsDoNotExceedGooglePlayCharacterLimit",
+      "allShortDescriptionsDoNotExceedGooglePlayCharacterLimit",
+      "allSupportedLanguageFilesExist",
+      "allTitlesDoNotExceedGooglePlayCharacterLimit",
+      "fullDescriptionsContainMandatoryV5Features",
+      "htmlFormattingTagsAreBalanced",
+      "storeListingsDoNotContainUnimplementedBacklogFeatures",
+      "storeScreenshotsAreUniqueAndValid"
+    ],
+    "com.atrainingtracker.trainingtracker.build.PrivacyPolicyAndUrlContractTest": [
+      "privacyMd_disclosesAllManifestHealthConnectPermissionsAndLimitedUse_tstPri007_1",
+      "privacyMd_disclosesV5ServicesAndBillingWithoutStaleFreeOnlyClaim_tstPri007_1",
+      "urlPrivacy_pointsToMasterAcrossAllNineLocalesWithZeroDevelopReferences_tstPri007_2"
+    ],
+    "com.atrainingtracker.trainingtracker.build.PromoVideoAssetsContractTest": [
+      "testGeneratePromoVideoScript_existsAndSupportsEncoders",
+      "testPromoVideoAssets_existAndMeetResolutionStandards",
+      "testPromoVideoStoryboard_existsAndValidatesScenes"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ReadmePlayStoreBadgeContractTest": [
+      "testGooglePlayBadgeAsset_existsAndHasValidSvgStructure",
+      "testReadme_containsValidUserGuideNavigationLinks",
+      "testReadme_containsZeroPeakswareTrademarksAndAccurateFeatures",
+      "testReadme_embedsAppLogoAndResolvesOnDisk",
+      "testReadme_embedsClickablePlayStoreBadgeWithCanonicalUrl",
+      "testReadme_embedsScreenshotShowcaseResolvingOnDisk"
+    ],
+    "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest": [
+      "testAndroidManifest_noOrphanedStravaSegmentsIntentService",
+      "testAndroidTestDirectory_containsSmokeTest",
+      "testBaselineImmutabilityManifestAndCmPlanAlignment_contract",
+      "testBranchBuildWorkflow_archivesUnitTestResultsWithAlwaysCondition",
+      "testBranchBuildWorkflow_runsDetektAndUploadsReport",
+      "testBranchBuildWorkflow_runsEmulatorTestsAndUploadsReport",
+      "testBranchBuildWorkflow_runsGovernanceVerification",
+      "testBranchBuildWorkflow_runsKoverAndUploadsReport",
+      "testBranchBuildWorkflow_runsLintAndUploadsReport",
+      "testBuildGradleAndCi_pmdLegacyJavaAnalysis_contract",
+      "testBuildGradle_androidTestInstrumentationRunnerAndDependencies",
+      "testBuildGradle_composeLintRulesNotDowngraded",
+      "testBuildGradle_detektPluginAndConfiguration",
+      "testBuildGradle_koverPluginAndConfiguration",
+      "testBuildGradle_lintConfigurationAndRationales",
+      "testBuildGradle_lintReportingAndAbortOnError",
+      "testCiConfiguration_noStaleTravisArtifacts",
+      "testCiSafetyLintersBaselineRatchetAndJavaEvaluation_contract",
+      "testConfigurationManagementPlan_existsAndSubmodulePinned",
+      "testConfigurationManagementPlan_repositoryGroundingAndReleaseContents",
+      "testDetektBaseline_existsAndIsPopulated",
+      "testDetektConfig_complexityRulesActive",
+      "testEngineeringTestResultsSymlink_retiredAndEvidenceDirectoryPresent",
+      "testLintBaseline_issueCountWithinBound",
+      "testLintBaseline_noStaleStravaSegmentsIntentService",
+      "testProjectRiskRegister_existsAndHighExposureMitigated",
+      "testReleaseSigningHygiene_passwordsDecoupledFromWorkingTree",
+      "testReleaseWorkflow_archivesQualityGateReports",
+      "testReleaseWorkflow_packagesAndAttachesUnitTestResults",
+      "testReleaseWorkflow_runsLintDetektKoverAndGovernanceBeforeAssembly",
+      "testReleaseWorkflow_runsUnitTestsBeforeAssembly",
+      "testRepositoryHygiene_noStaleProcessArtifactsAndGitignoreCovered",
+      "testSecretsHygieneCiGateGitignoreAndDocs_contract",
+      "testWeeklyBetaGovernanceDocsAndPlayConsoleSetupContract",
+      "testWeeklyBetaWorkflow_optionALocalStagingAndRetiredCiWorkflowContract",
+      "testWorkflowYaml_syntaxAndStructure"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SourceTextReadingAuditContractTest": [
+      "testBaseline_containsOnlyExpectedLegacyCount",
+      "testEvasionTripwires_detectsConcatenationTemplatesJoinsPathsAndExpandedReadApis",
+      "testEvasionTripwires_zeroFalsePositivesOnDocsWalkAndTempFileTests",
+      "testGovernanceGuards_allExplicitlyAllowed",
+      "testRatchetingTripwire_detectsUnallowlistedReader"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest": [
+      "testSystemArchitecture_100PercentSysreqAllocationMatrix",
+      "testSystemArchitecture_crossChecksDataExchangeSpec",
+      "testSystemArchitecture_crossChecksSystemRequirementsSpec",
+      "testSystemArchitecture_definesAllSystemElements",
+      "testSystemArchitecture_definesAllSystemInterfaces",
+      "testSystemArchitecture_definesDynamicBehaviorSequenceDiagrams",
+      "testSystemArchitecture_definesStateModelDesignRationaleAndResolvesContradictions",
+      "testSystemArchitecture_fileExistsAndHasHeader",
+      "testSystemArchitecture_productionCodeGrounding",
+      "testSystemArchitecture_tracesToLivingRequirements"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemContextContractTest": [
+      "testSystemContext_allReferencedCodeFilesExistOnDisk",
+      "testSystemContext_codeGroundingParity",
+      "testSystemContext_coversAllFiveInterfaceDomains",
+      "testSystemContext_diagramMatchesMinimizedFgsAndCrashlyticsOnly",
+      "testSystemContext_documentsOperationalAssumptions",
+      "testSystemContext_fileExistsAndContainsMermaidDiagram",
+      "testSystemContext_referencedPlatformSymbolsGrounded"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemDataExchangeRequirementsContractTest": [
+      "testSysreqDataExchange_allReferencedCodeFilesExistOnDisk",
+      "testSysreqDataExchange_allRequirementsHaveMandatorySections",
+      "testSysreqDataExchange_codeGroundingParity",
+      "testSysreqDataExchange_fileExistsAndContainsAllRequirements",
+      "testSysreqDataExchange_statementsAreBlackBoxAndTraceToStakeholders"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemLiveTrackingRequirementsContractTest": [
+      "testSysreqLiveTracking_allReferencedCodeFilesExistOnDisk",
+      "testSysreqLiveTracking_allRequirementsHaveMandatorySections",
+      "testSysreqLiveTracking_codeGroundingParity",
+      "testSysreqLiveTracking_fileExistsAndContainsAllRequirements",
+      "testSysreqLiveTracking_statementsAreBlackBoxAndTraceToStakeholders"
+    ],
+    "com.atrainingtracker.trainingtracker.build.SystemVerificationProtocolContractTest": [
+      "testArchitecture_linksToSysVerificationProtocol",
+      "testSysVerificationProtocol_coversAllEightTestCases",
+      "testSysVerificationProtocol_coversEnvironmentalScenarios",
+      "testSysVerificationProtocol_coversHardwareReferenceMatrix",
+      "testSysVerificationProtocol_fileExistsAndHasHeader",
+      "testSysVerificationProtocol_specifiesCriteriaAndReleaseSignOffTemplate",
+      "testSysVerificationProtocol_tracesAllSystemRequirements"
+    ],
+    "com.atrainingtracker.trainingtracker.build.UiReflectionOnlyTestAuditContractTest": [
+      "testBehavioralComposeMandate_codingStandardsAndSkillsAligned",
+      "testRatchetingTripwire_andLegitimateReflectionProtections",
+      "testUiReflectionAudit_noUnallowlistedReflectionOnlyUiTests"
+    ],
+    "com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManagerTest": [
+      "deduplicateExistingClimbs_deletesDuplicatesAndPreservesRouteId",
+      "deduplicateExistingClimbs_lazilyHydratesBothPolylinesOnCurvedCorridorOverlap",
+      "deleteClimb_executesDeleteStatement",
+      "deleteClimbsForRoute_deletesByRouteIdAndReturnsCount",
+      "deserializePathPoints_handlesEdgeCasesAndLargeTrackParity",
+      "insertClimb_insertsRecordAndReturnsId",
+      "insertClimbsWithDeduplicationBatch_deduplicatesWithinExpanded100mThreshold",
+      "insertClimbsWithDeduplicationBatch_executesInTransaction",
+      "insertClimbsWithDeduplicationBatch_skipsPolylineQueriesForDistantAndEndpointMatches",
+      "pathPointsSerialization_roundtripsCorrectly",
+      "spatialDeduplication_skipsDuplicateWithin50Meters"
+    ],
+    "com.atrainingtracker.trainingtracker.database.RoutesDatabaseManagerDeduplicationTest": [
+      "testInsertRoute_whenDuplicateExternalId_updatesSummaryAndReplacesPoints",
+      "testInsertRoute_whenMultipleLegacyDuplicatesExist_purgesLegacyDuplicates",
+      "testInsertRoute_whenNewRoute_insertsRowAndPoints"
+    ],
+    "com.atrainingtracker.trainingtracker.database.RoutesDatabaseManagerMapperTest": [
+      "testBatchMappers_singlePassIndexCaching_matchesRowByRow",
+      "testMapCursorToPathPoint_allFieldsExtracted",
+      "testMapCursorToPathPoint_nullAltitudeReturnsNull_andZeroPreservesZero",
+      "testMapCursorToRouteSummary_allFieldsExtracted",
+      "testMapCursorToRouteWaypoint_allFieldsExtractedCorrectly",
+      "testMapCursorToRouteWaypoint_invalidType_fallsBackToGeneric",
+      "testMapCursorToRouteWaypoint_nullElevation_defaultsToZero",
+      "testRowMapper_doesNotAdvanceOrCloseCursor"
+    ],
+    "com.atrainingtracker.trainingtracker.database.RoutesDatabaseManagerOptimizationTest": [
+      "testEmptyDatabase_returnsEmptyLists",
+      "testGetAllRouteSummaries_returnsMetadataAccurately",
+      "testGetAllRoutes_batchedLoadingParityWithIndividualQueries"
+    ],
+    "com.atrainingtracker.trainingtracker.database.RoutesDatabaseManagerTTLTest": [
+      "testDuplicateRouteAsLocal_createsLocalGpxRouteDecoupledFromStrava",
+      "testOnUpgradeFromVersion4_callsOnCreateAndReturnsWithoutRedundantAlterTable_TST_DAT_044_4",
+      "testPruneExpiredStravaRoutes_deletesExpiredRecords",
+      "testPruneExpiredStravaRoutes_whenNoExpiredRoutes_returnsZero",
+      "testPruneOrphanStravaRoutes_deletesRoutesNotPresentInRemoteSet",
+      "testSchemaV9_dbVersionIsNine_andOnUpgradeExecutesAlterTableAndBackfill"
+    ],
+    "com.atrainingtracker.trainingtracker.database.RoutesDatabaseManagerWaypointTest": [
+      "testDeleteRoute_removesRouteAndWaypoints",
+      "testInsertRoute_withWaypoints_persistsWaypointsToDatabase",
+      "testOnUpgrade_fromV9ToV10_createsRouteWaypointsTableAndIndex"
+    ],
+    "com.atrainingtracker.trainingtracker.elevation.ElevationServiceTest": [
+      "testCoordinateQuantization",
+      "testFetchBatchElevations_emptyList_returnsEmptyBatch",
+      "testFetchBatchElevations_nominalSuccess",
+      "testFetchElevation_nominalSuccess",
+      "testFetchElevation_rateLimited429",
+      "testFetchElevation_serverError503_circuitBreaker",
+      "testFetchElevation_timeoutOfflineFallback"
+    ],
+    "com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest": [
+      "readElevationFromFile_handlesPartialVoidRenormalizationAndAllVoidNullAndCorruptSize",
+      "readElevationFromFile_srtm1AndNegativeElevationsAndSouthernHemisphere",
+      "readElevationFromFile_srtm3BilinearInterpolationMatchesExactAnalyticalMath",
+      "readElevationsBatchFromDirectory_groupsAcrossTilesAndLeavesUncoveredNull",
+      "tileNameFor_resolvesAllFourQuadrantsFloorSemanticsAndBoundaries"
+    ],
+    "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest": [
+      "atomicOverwrite_srtm3ToSrtm1UpgradeUpdatesVolatileIndexAndRevisionFlow",
+      "canonicalizeHgtFileName_andZipEntry_validateRangesAndRejectTraversal",
+      "deleteTileAndDeleteAll_clearsLowercaseAndCaseVariantDuplicatesOnCaseSensitiveStorage",
+      "deleteTileAndDeleteAll_enforceContainmentAndInvalidateIndex",
+      "importHgtStream_abortsOversizedStreamAndEnforcesFreeSpaceMargin",
+      "importZipStream_abortsZipBombWithoutDrainingAndEnforcesScannedEntryCap",
+      "importZipStream_extractsValidTilesIgnoresMetadataAndBlocksZipSlipAndCorruptSizes",
+      "pruneUnneededTiles_retainsCoveredAndSharedTilesEvenBeyondBatchCapAndBumpsRevision"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.CloudHealthConnectIntegrationTest": [
+      "testHealthConnectHrvImporter_ingestsIntoRealHrvReadinessRepository",
+      "testHealthConnectManager_syncWorkout_updatesExportStatusDatabase",
+      "testStravaAndDropboxUploaders_okHttpInterceptor_persistsStravaIdsAndClassifiesRetry"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.DomainCalculatorsIntegrationTest": [
+      "testAutoPauseManager_velocityTimeSeries_pauseAndResumeTransitions",
+      "testPhysiologyAndPowerHrCalculators_syntheticWorkoutSeries",
+      "testSpatialRouteAndClimbCalculators_syntheticTrack"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.FileExportersIntegrationTest": [
+      "testExportManager_exportStatusDatabase_lifecycleTransitions",
+      "testFitFileWriter_fromRealSqlite_producesDecodableFitBinary",
+      "testGpxAndTcxWriters_fromRealSqlite_produceValidXml"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.HardwareHalIngestionIntegrationTest": [
+      "testBtleBikePower_gattPacketIngestion_powerBalanceAndCadence",
+      "testBtleHeartRate_gattPacketIngestion_multiRrUnpacking",
+      "testBtleRadar_gattPacketIngestion_v1AndV2ThreatClassification",
+      "testLocationHal_onNewLocation_updatesSpeedAndLocationSensors",
+      "testSensorDropout_realWatchdogTimeoutDebounce"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.InterServiceIngestionIntegrationTest": [
+      "testBanalServiceComm_realSensorPriorityArbitration",
+      "testTrackerService_batchPolling_persistsRealSqliteAndUpdatesLiveSession",
+      "testTrackerService_serviceDisconnected_nullSafety"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest": [
+      "testClimbsDatabaseManager_deleteClimbsForRoute_realSqliteDeletesOnlyTargetRoute",
+      "testKnownLocationsDatabaseManager_selfMergeIsNoOpInRealSqlite",
+      "testKnownLocationsDbHelper_onUpgradeV1ToV5_preservesExistingData",
+      "testKnownLocationsRepository_recordWorkoutStart_persistsToRealSqlite",
+      "testRoutesDatabaseManager_insertAndReadPath_preservesNullAndZeroAltitudesInRealSqlite",
+      "testSqliteManagers_dynamicSamplesTable_lapsAndWalConcurrency"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.TrackerServiceIntegrationTest": [
+      "autoPause_transitionsStateOnSpeedDropAndResumesOnMotion",
+      "pauseTracking_suspendsSampleWritesAndFreezesActiveTime",
+      "resumeTracking_resumesSampleIngestionAndActiveTimeAccumulation",
+      "startTracking_ingestsMultiSensorSamplesAndPopulatesSqlite",
+      "stopTracking_persistsLapsAndFinalSummaryMetricsInSqlite",
+      "testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite",
+      "testSampleAndWriteToDb_andEndWorkout_filtersNullValuedVirtualSensorsInSqlite"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.UiPresentationIntegrationTest": [
+      "testControlTrackingButton_realViewModelMviDispatch_andRecomposition",
+      "testTrackingTabsViewModel_coachmarkStateHoisting",
+      "testTrackingTabsViewModel_screenModeStateFlow_recomposition",
+      "testTrackingViewModel_uiStateAndUpdateScreenMode_composeRecomposition"
+    ],
+    "com.atrainingtracker.trainingtracker.integration.ViewModelRepositoryIntegrationTest": [
+      "testBanalServiceRepository_reactiveStateFlows",
+      "testWorkoutRepository_directQuery_realSqliteResolution",
+      "testWorkoutSummariesViewModel_observesRealSqliteFlowEmissions"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.ChipRowWrappingAuditContractTest": [
+      "negativeSelfTest_syntheticFixedRowWithForEachLoop_failsDeterministically",
+      "negativeSelfTest_syntheticFixedRowWithFourLocalizedFilterChips_failsDeterministically",
+      "positiveSelfTest_flowRowLazyRowAndHorizontalScrollRow_passAudit",
+      "productionComposeFiles_haveZeroMultiChipGroupsInFixedNonWrappingRows"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest": [
+      "Accessibility content descriptions and navigation icon buttons are localized",
+      "CropWorkoutScreen has eliminated hardcoded German literals and uses formatters and string resources",
+      "ImportBackupTabsScreen uses string resources for title mapping and select route contentDescription",
+      "LapEditBottomSheet and PeriodSummaryCard use string resources",
+      "MainActivityWithNavigation and ZoneCalculatorDialog use extracted string resources",
+      "Map screens use localized marker titles",
+      "WorkoutFilterBottomSheet supports imperial distance and elevation presets and parsing",
+      "imperial conversion constants match BANAL standards"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest": [
+      "testNonFormattedStrings_doNotContainDoublePercent",
+      "testTargetKeysParityAndSinglePercent"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.LocationCalibrationLocalizationTest": [
+      "testLocationCalibratedFormatParityAcrossAllLocales",
+      "testLocationDetectedFormatParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.PedalBalanceLocalizationTest": [
+      "allLocales_containAllPedalBalanceKeys_withNonEmptyTranslations",
+      "defaultLocale_containsAllPedalBalanceKeys"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.PermissionOnboardingLocalizationTest": [
+      "allExpectedKeys_presentInAll9Locales",
+      "stepFormat_containsIndexedPositionalSpecifiersInAll9Locales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.RouteSelectionLocalizationTest": [
+      "testRouteActionClearParityAcrossAllLocales",
+      "testRouteActionSelectDescParityAcrossAllLocales",
+      "testRouteActionSelectParityAcrossAllLocales",
+      "testRouteMetricsFormatParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.SensorGridLocalizationTest": [
+      "testMoveTileBannerInstructionParityAcrossAllLocales",
+      "testMoveTileCancelParityAcrossAllLocales",
+      "testRouteActionSelectDescParityAcrossAllLocales",
+      "testSectionDividerStringsParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.SensorOnboardingLocalizationTest": [
+      "testActionStringsDoNotContainPlusPrefixAcrossAllLocales",
+      "testAllRequiredKeysExistAndAreNonEmptyAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.TranslationParityTest": [
+      "testDynamicStringsDiscovery_detectsAllDomainShardedFiles",
+      "testFormatSpecifierParity_allLocalesMatchBaseSpecifiers",
+      "testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1",
+      "testMorningHrvInstructionsDesc_noBladderPhrasingAcrossAllLocales_TST_PER_040_6",
+      "testNoExtraTranslationsInLocales",
+      "testPeriodEmptyStateStrings_presentAcrossAllLocales_TST_PER_017",
+      "testPluralsParity_quantitiesAndSpecifiersMatchBase",
+      "testRedundantArraysRemovedFromLocales",
+      "testStringArrayParity_arrayLengthsMatchBase",
+      "testStringKeyParity_allTranslatableKeysPresentInAllLocales",
+      "testTranslationCompleteness_localeSpecificLiterals",
+      "testXmlHygiene_resourceHierarchyAndPlacement"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.UiDesignSystemTerminologyTest": [
+      "elevationTerminology_distinguishesRelativeAscentFromAbsoluteAltitude_TST_UI_028",
+      "navigationDrawerSettingsTitles_useConciseEnAndDeTerminology_TST_UI_075"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.WPrimeBatteryLocalizationTest": [
+      "testWPrimeBatteryPctParityAcrossAllLocales",
+      "testWPrimeWarningLowBatteryParityAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.localization.ZoneDisplayLocalizationTest": [
+      "allLocales_containAllZoneDisplayKeys_withNonEmptyTranslations",
+      "defaultLocale_containsAllZoneDisplayKeys",
+      "zoneDisplayBackground_hasAccurateTerminologyAcrossAllLocales"
+    ],
+    "com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositoryTest": [
+      "testConcurrency_fiftyConcurrentUpdates_executesCleanlyWithoutDeadlock",
+      "testDeleteLocation_invokesDbAndRefreshesFlow",
+      "testHealLegacyNames_runsOffDbDispatcher_andUsesLatestDbFieldsWithoutClobberingEdits",
+      "testLoadLocations_explicitHome_overridesStartCountHierarchy",
+      "testLoadLocations_populatesFlow",
+      "testLoadLocations_resolvesEffectiveHomeId_whenNoExplicitHomeSet",
+      "testMergeLocations_guardsInvalidIdsAndDbFailures_andPropagatesCancellation",
+      "testOwnedExecutor_closesOnCancelAndReset_whileInjectedDispatcherStaysOpen_andMockkResetSafe",
+      "testRefreshDem_runsNetworkOffDbDispatcher_andHandlesConcurrentRenameAndDeletion",
+      "testRefreshDem_success_persistsDemElevationAndSource",
+      "testUpdateLocation_demSource_unlocksRecord",
+      "testUpdateLocation_manualSource_automaticallyLocksRecord",
+      "testUpdateLocation_withCustomRadius_persistsRadiusAndRefreshesFlow"
+    ],
+    "com.atrainingtracker.trainingtracker.repositories.RoutesRepositoryActiveNavigationTest": [
+      "testActiveNavigatedRouteId_defaultsToNull",
+      "testDeleteRoute_clearsActiveNavigatedRouteAndDeletesClimbs_preservingOtherActiveRoute",
+      "testIsRouteAutoSelected_defaultsToFalse",
+      "testSetActiveNavigatedRoute_updatesStateFlow",
+      "testSetActiveNavigatedRoute_withAutoSelectedTrue_updatesProvenance"
+    ],
+    "com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest": [
+      "testInsertRouteAndStravaSync_minusOneGuard_injectedClimbsDb_safeStreamParsing_andNullPolylineAltitude",
+      "testIsSyncingEmitsTrueWhileSyncingIsActive",
+      "testIsSyncingInitialStateIsFalse",
+      "testIsSyncingResetsToFalseOnExceptionInFinally",
+      "testIsSyncingTransitionsDuringSyncAndResetsOnCompletion",
+      "testNineLanguageParityForLastUpdateOfRoutesNow",
+      "testOffMainThreadInitAndPrune_injectedIoDispatcher_serializedRefreshHoistedDataStore_andCancellation",
+      "testSharedPreferencesNeverMutatedWithTransientNowString",
+      "testSyncClusterNameChange_updatesRouteWithoutCallingClusterEngine_TST_PER_048_2",
+      "testSyncRoutesFromStrava_exact100Boundary_midPaginationError_safetyCap_and401Retry",
+      "testSyncRoutesFromStrava_paginates150Routes_reusesSingleToken_andPrunesAll150Safely",
+      "testUpdateRouteSummary_propagatesToClusterRepositoryWithoutRecursion_TST_PER_048_2",
+      "testUpdateRouteSummary_runsClusterSyncOnIoDispatcherAndReloadsWhenMissing_TST_GEO_003"
+    ],
+    "com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest": [
+      "testDoWorkWhenAutomatedSyncDisabledReturnsSuccessWithoutSyncing",
+      "testDoWorkWhenConnectedInvokesSyncAndReturnsSuccess",
+      "testDoWorkWhenExceptionThrownReturnsRetry",
+      "testDoWorkWhenStravaDisconnectedPrunesTTLAndReturnsSuccessWithoutSync",
+      "testDoWorkWhenSyncReturnsFalseReturnsRetry",
+      "testDoWorkWhenTokenRefreshReturnsNullReturnsSuccessWithoutSyncing",
+      "testScheduleRespectsCustomIntervalDays",
+      "testScheduleWhenAutomatedSyncDisabledCancelsWork",
+      "testScheduleWhenConnectedEnqueuesPeriodicWorkWith1DayInterval",
+      "testScheduleWhenStravaDisconnectedCancelsWork",
+      "testScheduleWhenWorkManagerUnavailableReturnsSafely"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutPolarRetrySyncUiTest": [
+      "editWorkout_captureLightDarkPolarRetryBannerPng_rule85",
+      "editWorkout_dismissPolarBanner_hidesBannerClearsCoordinatorAndPersistsDismiss",
+      "editWorkout_unpairedPolarSensor_showsUnpairedHintDisablesSyncNowAndKeepsDismissEnabled",
+      "editWorkout_whenPolarSyncPendingFalse_hidesBanner",
+      "editWorkout_whenPolarSyncPendingTrue_rendersVerityBannerTriggersCoordinatorAndRefreshesOnCompletion",
+      "editWorkout_whenStopTimeFastFailMarksPolarPendingAfterOpen_reactivelyMountsBanner"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutPostTrimRefreshUiTest": [
+      "editWorkoutScreen_liveAdoptsPostTrimNameAndSportAndCapturesBeforeAfterPng_TST_WKO_041_6"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutThreadingAndCacheTest": [
+      "testDbAndClusterScoring_executeStrictlyOffMainThread_andPreserveEquipmentUnderDelayedSnapshots",
+      "testFetchClusterSuggestions_collectLatestCancelsSupersededAndRefreshesEquipmentOnMutation"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMapOfflineModeTest": [
+      "isOfflineOsmActive_requiresBothOfflineSourceAndAtLeastOneMapFile",
+      "offlineBaseTileZIndex_sitsStrictlyBeneathAllMapOverlays",
+      "offlineOsmAttributionBadge_rendersOdblCreditAndTogglesConditionallyInCompose",
+      "resolveOfflineAwareMapProperties_activatesMapTypeNoneAndFallsBackCleanly"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.ClimbPolylineContractTest": [
+      "testClear_resetsClimbHighlights",
+      "testClimbsHighlightCreation_forAllStandardCategories",
+      "testDegenerateSinglePointClimb_isIgnored",
+      "testFallbackToEndpoints_whenPathPointsEmpty",
+      "testUncategorizedClimbs_renderHighlightPolylineWithNeutralGrey"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.MapPolylineMemoryStabilityTest": [
+      "architecturalContracts_verifyKeyedLayersStableScopeAndDecoupledFlows",
+      "cropWorkoutPreviewDownsampling_capsLargePathsAndPreservesExactEndpoints",
+      "patternItemLists_areReferentiallyIdenticalSingletons",
+      "routeWithPathAndSegmentWithPath_shareReferentiallyIdenticalLatLngsAcrossConversions"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.MapRouteActiveNavigationTest": [
+      "testMapRoute_whenActiveNavigation_usesProminentStyling",
+      "testMapRoute_whenSelectedPassive_usesStandardStyling",
+      "testMapRoute_whenUnselected_usesSubordinateStyling",
+      "testToMapRoute_propagatesIsActiveNavigationFlag",
+      "testXRayPolylineHierarchy_preservesSegmentInterleavingInvariants"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest": [
+      "byteBoundedLruCache_evictsLeastRecentlyUsedWithinCeiling",
+      "computeDynamicCacheBytes_boundsCacheAcrossMemoryClassesAndModes",
+      "concurrentGetTileAndHotSwapReloadAndClose_zeroRacesAndSerializedRenderer",
+      "concurrentTrimMemoryReloadAndGetTile_neverClearsResourceCacheWhileEngineIsLive",
+      "getTile_andTrimMemory_emit512x512HiDpiTilesAndEvictDynamicallyBoundedCache",
+      "getTile_readsStyleKeyAtomicallyWithActiveEngineUnderStateLock",
+      "getTile_returnsNoTileWhenEmptyOrUnsupportedOrOutOfBounds",
+      "mapsforgeVectorTileEngine_skipsCorruptAndEmptyMapFilesSafely",
+      "noOpMapsforgeTileCache_holdsZeroMemoryAndNeverThrows",
+      "normalizedUserScaleFactor_cancelsDoubleHiDpiScaling",
+      "packTileKey_isolatesThemeOrdinalDarkHillshadingAndMutedBitsWithoutCollision",
+      "reload_closesOldEngineEvictsCacheAndBumpsRevision",
+      "selectTileSize_requiresAllFourHiDpiCapabilitiesAndFallsBackTo256Otherwise",
+      "supportsTile_checksEngineWithoutRasterizationAndGuardsInvalidOrClosedState",
+      "tileCoordinateValidation_rejectsOutOfBoundsAndAcceptsValidCorners",
+      "trimMemory_returnsImmediatelyAndEvictsTileCacheWhileBackgroundGetTileHoldsReadLock",
+      "trimMemory_whenIdleEngine_evictsCacheAndClearsResourceMemoryCacheAtomically",
+      "trimMemory_withActiveEngine_evictsTileCacheOnlyAndNeverClearsResourceMemoryCache"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineDemDownloaderTest": [
+      "autoSync_enqueuesMissingDemOnRefreshEvenWithHillshadingOffAndStopsLoopAfterFailure",
+      "batchCore_decompressesGzipAtomicallySkipsInstalledToleratesOcean404AndEnforcesGuards",
+      "batchCore_midBatchCancellationPreservesDownloadedTilesCleansTmpAndTriggersCacheInvalidation",
+      "batchCore_midStreamIoExceptionReturnsRetriableInterruptedWhileCorruptGzipFailsAsInvalid",
+      "demDownloadWorker_nonFgsProgressNotificationAndFinallyCancel_tstMap081_6",
+      "initRace_refreshBeforeInitialDemSnapshotDoesNotRestartFailedOrCancelledWork",
+      "mapDownloadSuccess_enqueuesDemAutomaticallyEvenWhenHillshadingIsDisabled",
+      "midDownloadMapDeletion_dropsDeletedRegionTilesAndPreventsOrphanResurrection",
+      "parseWorkInfos_mapsRunningProgressAndTerminalStatesAccurately",
+      "parseWorkInfos_tieBreaksEqualPriorityStatesByLatestTimestampTag",
+      "repositoryDeleteInstalledMap_reconcilesActiveDemBatchAndCancelsBeforePurgeOnLastMap",
+      "tilePlanner_constructsAndStrictlyValidatesTrustedSkadiHttpsUrls",
+      "tilePlanner_derivesExact1x1TileGridsAcrossHemispheresBoundariesAndCap",
+      "viewModel_suppressesPhantomHistoricalSnackbarOnInitialSnapshotAndEmitsOnLiveCompletion",
+      "workerDoWork_installsTilesPersistsOcean404AndInvalidatesTileProviderAndPreviewCache"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineHillshadingTest": [
+      "hillshadingConfigFactory_gatesQualityByRamGuardsEmptyAndCreatesDestroyableHillsRenderConfig",
+      "hillshadingPreference_defaultsTruePersistsAcrossRestartAndStaysOrthogonal",
+      "tileProviderManager_invalidatesTileAndPreviewCachesOnToggleAndDemRevisionWhileIsolatingMutedSlot"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest": [
+      "buildRegionsFromDirectory_reusesStaticMetadataAndCreatesCollisionSafeWorldwideRegions",
+      "directoryBrowser_preservesFreizeitkarteContourProviderAndParsesLiveSizes",
+      "httpClient_enforcesHttpsOnlyAndRejectsUntrustedDirectoryUrls",
+      "parseDirectoryIndexHtml_parsesApacheTableAndRejectsOldArchiveTraversalAndExternalLinks",
+      "syncAndDiskCache_persistsAcrossRestartHonorsTtlAndFallsBackCleanlyOffline",
+      "territorialPacks_neverMarkedFullCountryPackAndBoundedUtf8RejectsOversizedChunkedStreams",
+      "viewModel_fallsBackToLocaleWhenGpsMissingPinsUserCountryAndTogglesExpansion",
+      "viewModel_prioritizedUserRegionCollapsesAndReExpandsEvenWithActiveDownloadOrSearch"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest": [
+      "catalog_allRegionsHaveUniqueIdsFileNamesTrustedHttpsUrlsAndValidBounds",
+      "catalog_borderPolygonsHaveZeroInteriorOverlapAcrossCentralEurope",
+      "catalog_centralEuropeanBorderTownsClassifyOnCorrectSideOfBorders",
+      "catalog_directoryUrlAllowlistAndUnknownBoundsInvariant",
+      "catalog_filtersBySearchQueryAndContinent",
+      "catalog_germanyAndEuropeanContourPacksUseTrustedFreizeitkarteHttpsUrlsWhileWorldwideUsesMapsforge",
+      "catalog_groupsByCountrySortsAlphabeticallyAndPinsUserCountryFirst",
+      "catalog_liveMapsforgeSlugsAndAfricaCanaryIslandsDoNotAttachEuropeSpainSubfolder",
+      "catalog_recommendsByGpsFirstAndFallsBackToDeviceLocaleWhenGpsUnavailable",
+      "catalog_recommendsRegionsForKnownCoordinatesAndRejectsNullIsland",
+      "catalog_subRegionDisplayNameStripsRedundantCountryPrefix",
+      "catalog_urlAllowlistRejectsInsecureDowngradeTraversalAndExternalHosts",
+      "catalog_verifiedLiveMirrorPathsForSouthAfricaAndNewZealand",
+      "headerParser_parsesValidMapsforgeV5HeaderAccurately",
+      "headerParser_rejectsCorruptTruncatedUnsupportedAndInvertedHeaders",
+      "headerParser_rejectsTruncatedFileWhenActualLengthDiffersFromHeaderFileSize",
+      "storage_sanitizesUntrustedAndPathTraversalFileNames"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest": [
+      "cockpitMapLayersButton_switchesBaseSourceInTwoTapsWithoutManualThemePicker",
+      "offlineMapBaseSourceAndThemeDropdown_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2",
+      "offlineMapBaseSourceSection_hidesZeroMapsPromptWhenMapsInstalledAndOmitsManualThemePicker",
+      "offlineMapBaseSourceSection_showsAndTogglesHillshadingOnlyWhenOfflineOsmAndMapsInstalled",
+      "offlineMapBaseSourceSection_togglesBaseSourceOrthogonallyWithoutManualThemePicker",
+      "offlineMapHillshadingSwitcherRow_rendersZeroOverflowAcrossStressLocales",
+      "offlineMapsScreen_exposesAllSixBuiltInPresetsInDropdownAndOmitsManualImportControls"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPartialDownloadStoreTest": [
+      "contentRangeParser_validatesStrictBoundsAndUnsatisfiableTotal",
+      "deletePartialArtifacts_removesBothPartAndMetaInsideMapsDirOnly",
+      "partialMeta_jsonRoundtripPreservesQuotedEtagAndHandlesCorruptFiles",
+      "validatorSelectionAndMatching_rejectsWeakEtagsAndFallsBackToLastModified"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest": [
+      "concurrentPeriodAndRegularCards_routeToIsolatedMutedVsStandardProvidersAndSyncDarkMode",
+      "dualProviderSlots_isolateHotSwapsAndCoordinateReloadCloseHandlesAndTrimMemory",
+      "periodMutedThemeResolution_isDisjointFromRegularPresetsAndKeepsOutdoorThemesUnchanged",
+      "periodMutedThemes_parseCleanlyViaRenderThemeHandlerAndEnforceMutedCartography",
+      "tileKeyAndPreviewCache_strictlyIsolateMutedAndStandardEntriesAtIdenticalCoordinates"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest": [
+      "mapBaseSource_safeValueOfHandlesValidCaseInsensitiveAndUnknownTokens",
+      "offlineMapGraphicInitializer_guardsSdkZeroAndExecutesIdempotently",
+      "offlineMapPreferences_persistsOrthogonallyToWorkoutBaseMapType",
+      "offlineMapPreferences_upgradesLegacyManualRenderThemeTokensToCyclingGravelSafely",
+      "offlineMapStorage_filtersValidSortedMapFilesAndIgnoresPartials",
+      "offlineMapTileProviderManager_selects512OnCapableHiDpiAnd256OnConstrainedDevices",
+      "offlineMapTileProviderManager_sharesReferentiallyStableInstanceAndSkipsGraphicsWhenEmpty"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest": [
+      "downloadQueue_cancellingQueuedOrActivePreservesIsolationAndFifoPromotion",
+      "downloadQueue_enqueueMultipleRegionsSerializesOneAtATimeInFifoOrder",
+      "downloadQueue_promotedPendingItemPastOriginalGraceWindowIsNotEvictedOrCascadePromoted",
+      "downloadQueue_reconcileWithFinishedWorkInfoPromotesNextAndSurvivesRestart",
+      "downloadQueue_reconcileWithWorkInfosHealsMissingWorkIdPastGraceWindowAndPreservesFresh",
+      "downloadWorkerAndViewModel_newerFailureNotMaskedByOlderSuccessAndUuidTriggersRefresh",
+      "downloadWorkerCore_200OkFallbackDeletesStalePartBeforePostOpenStorageCheck",
+      "downloadWorkerCore_206MismatchWeakEtagDeltaStorageAnd200Or416Recovery",
+      "downloadWorkerCore_closesStreamOnAvailableBytesExceptionAndRejectsTruncatedContentLength",
+      "downloadWorkerCore_rejectsUntrustedUrlLowStorageCorruptPayloadAndCleansCancellation",
+      "downloadWorkerCore_succeedsAtomicallyAndReportsProgress",
+      "downloadWorkerCore_transientIoAndStoppedPreservePartAndResumeVia206Append",
+      "downloadWorker_activeCancelDuringStreamReturnsCancelledAndMapsFailedCancelled",
+      "downloadWorker_cancelDownloadAtomicallyCancelsPromotedActiveRegionWithoutToctouOrphan",
+      "downloadWorker_concurrentDoWorkExecutesStrictlySequentiallyAndPromotesAfterFailure",
+      "downloadWorker_constraintLossStopPreservesActiveQueueSlotWithoutPromotingNext",
+      "downloadWorker_disablesCrossSchemeSslRedirects",
+      "downloadWorker_nonFgsProgressNotificationAndFinallyCancelSafety_tstMap075_5",
+      "downloadWorker_transientRetryPreservesSlotAndExhaustionCancelReconcileCleanPartials",
+      "preferences_wifiOnlyDefaultsTrueAndPersistsAcrossRestart",
+      "repository_deleteClosesHandlesBeforeUnlinkingAndBlocksPathTraversal",
+      "repository_deleteMapGarbageCollectsOrphanHgtTilesWhilePreservingSharedBorderAndClearingAllOnLastMap",
+      "repository_deleteRemovesLegacyDuplicateGhostAndAtomicReplaceOverwritesTarget",
+      "storage_usesScopedMapsDirAndDeduplicatesLegacyOfflineMapsDir"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSessionStyleSwitcherUiTest": [
+      "sessionStylePicker_expandsInlineShowsSixPresetsAndNeverMutatesPersistedSettings",
+      "sessionStylePicker_hiddenWhenCallbackOmittedOrZeroMapsInstalledOrGoogleSelected",
+      "sessionStylePicker_stressLocalesGermanAndPolishFitCleanlyWithoutOverflow"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapSportThemeResolutionTest": [
+      "providerManager_syncRenderThemeTriggersReloadOnThemeChangeIsNoOpWhenUnchangedAndIsolatesMutedSlot",
+      "rememberOfflineBaseMapState_holdsIsThemeReadyFalseWhilePendingColdResolution",
+      "resolveRenderTheme_matchesAllSevenDefaultSportsAnd3TierHierarchy",
+      "safeValueOfOrNull_handlesValidTokensInheritBlankAndRetiredCustom",
+      "tier2Preferences_smartDefaultsAndInheritSentinelSurviveColdRestart"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest": [
+      "allSixBuiltInPresets_parseCleanlyInLightAndDarkViaMapsforgeRenderThemeHandler",
+      "bundledThemes_declareCalibratedHillshadingBeforeContoursAndKeepPeriodMutedClutterFree",
+      "contourBearingThemes_toneDownContourStrokesAndGateSparseElevationLabels",
+      "expectedThemeKey_handlesAllBuiltInPresets",
+      "mapsforgeRenderTheme_matchesFreizeitkarteAndOsmTrailsWithBoundedStrokeWidthAtHighZoom",
+      "renderThemeResolution_followsAutoLightDarkAndTrackingTabOverrideAndMigratesLegacyPrefs",
+      "syncRenderTheme_invalidatesTileCacheOnPresetAndLightDarkSwitchAndNoOpsWhenUnchanged",
+      "trailAndTrackThemes_coverFreizeitkarteAndOsmTagsWithCrispNonBloatingDashes"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest": [
+      "backgroundWayTagClassifier_distinguishesSeaAndAdminBoundariesFromRealFeatures",
+      "bayernBboxWithEmptyNeTiles_detectsErz50UncoveredAndBavariaCovered",
+      "bleedOverForestAndPowerlineTile_isRejectedWhileInteriorClearing0xffdfAndCrossBlockClearingAreAccepted",
+      "clippedCornerTile0x8000_coversTopLeftSubTileAndRejectsBottomRightAndForestNeighbors",
+      "denseTruncatedBlockOver64Kb_upgradesToFullSubTileCoverage",
+      "malformedBinaryVarintBit31OverflowAndWayDataSizeOverflow_areRejectedSafely",
+      "malformedSubFileStartPlusSizeLongOverflow_isRejectedSafely",
+      "mapsforgeV3AndDebugFlagFiles_parseAccurately",
+      "mapsforgeV4ContourMapFile_parsesAndMarksRoadBearingContourTilesCoveredWhileContourOnlyAndEmptyStayUncovered",
+      "missingOrHeaderOnlyFiles_returnNullForGracefulFallback",
+      "navigableWayTagClassifier_recognizesNavigablePrefixesAndRejectsNonNavigableTags",
+      "navigableWayTypesPoiOnlyAndInteriorClearing_areCoveredWhileBareBleedOverIsRejected",
+      "officialMapsforgeV5BackgroundOnlySeaAndBoundaryTiles_areClassifiedUncovered",
+      "realMapsforgeMonacoFixture_whenPresentOnHost_distinguishesMonacoFromEmptyBboxCorners",
+      "runWithClosedHandles_clearsCoverageCachesEvenWhenProviderNotInitialized",
+      "wayTileBitmask_decodesAll16SubTileCellsAccurately"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapZipExtractorTest": [
+      "downloadWorker_extractsFreizeitkarteZipAndInstallsAtomicallyWithZeroTempLeftovers",
+      "downloadWorker_rejectsCorruptZipNoMapEntryInvalidHeaderAndInsufficientSpace",
+      "downloadWorker_resumesInterruptedFreizeitkarteZipViaHttp206AndExtractsCleanly",
+      "zipExtractor_distinguishesCancelVsTransientStopAndPreservesInPlaceLegacyUpgrade",
+      "zipExtractor_enforcesZipBombSizeAndEntryCountCeilingsWithoutDraining",
+      "zipExtractor_rejectsZipSlipTraversalEntriesAndLeavesZeroTempFiles"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest": [
+      "navigationSection_retiresBuriedOfflineMapsEntryPoint",
+      "offlineMapsScreen_collapsesMultiRegionCountriesExpandsOnTapAndRefreshesCatalog",
+      "offlineMapsScreen_displaysControlsInstalledMapsDeleteDialogAndActions",
+      "offlineMapsScreen_drawerModeRendersMenuIcon_andDispatchesOpenDrawer",
+      "offlineMapsScreen_failedDownloadAllowsCollapseAndOfflineEmptyCountryShowsRetryFeedback",
+      "offlineMapsScreen_filtersCatalogViaSearchField",
+      "offlineMapsScreen_germanDarkModeShowsUnloadedSubfolderPromptAndDistinctExpandedCollapsedChevrons",
+      "offlineMapsScreen_germanStressLocaleRendersCountryGroupAndUserRegionBadgeCleanly",
+      "offlineMapsScreen_germanStressLocaleRendersQueuedBadgeAndCancelWithoutTruncation",
+      "offlineMapsScreen_germanStressLocaleShowsPresetDropdownAndAutoLightDarkSummary",
+      "offlineMapsScreen_omitsManualDemPlumbingAccountsForDemStorageAndPreservesSrtm1Attribution",
+      "offlineMapsScreen_prioritizedUserRegionCollapsesAndReExpandsEvenWithActiveDownloadAndInstalledMap",
+      "offlineMapsScreen_pushedModeRendersBackArrow_andDispatchesNavigateBack",
+      "offlineMapsScreen_rendersFreizeitkarteContourAttributionAndContourIndicatorInGerman",
+      "offlineMapsScreen_showsDownloadingAndQueuedStatesSeparatelyAndCancelsQueuedRegion",
+      "offlineMapsScreen_styleDropdownRendersDividersSelectedStateAndHonestHikingSubtitleInGerman",
+      "offlineMapsScreen_themeDropdownHasZeroMidWordWrapAndNoManualImportControlsAcrossStressLocales",
+      "offlineMapsScreen_unloadedSubfolderHidesMisleadingSingleCountAndUpdatesToLoadedCountAfterFetch",
+      "relocatedHillshadingAndInlineStatus_renderZeroOverflowAcrossStressLocales",
+      "storageControlsCard_rendersCompactInlineDemProgressAndRetryOnlyWhenActiveOrFailed",
+      "storageControlsCard_rendersRelocatedHillshadingToggleWithDynamicSubtitlesAndDispatchesCallback"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest": [
+      "captureVisualGalleryPng_lightDarkAndUncoveredFallbackForRule85Inspection",
+      "decodedPreviewTileCache_decodesRgb565AndEvictsOnReloadAndMemoryTrim",
+      "offlineMapTileProviderManager_reloadEvictsAndFencesPreviewCacheAfterProviderReloadCompletes",
+      "offlineOsmPreviewCanvas_darkModeToggleIsolatesCacheAndInvokesOverlayContentForAtt9852",
+      "offlineOsmPreviewCanvas_dispatchesLongClickEvenWhenOnMapClickIsNull",
+      "offlineOsmPreviewCanvas_unmountMidFetchCancelsInFlightTileWorkCleanly",
+      "pathPreviewMap_asyncLightToDarkHotSwapHoldsDarkCanvasWithZeroStaleLightTileFetches",
+      "pathPreviewMap_coveredOfflineOsmRendersCanvasEvenWhenPlayServicesUnavailableAndHandlesGestures",
+      "pathPreviewMap_uncoveredBorderMissGoogleAndInspectionFallBackCleanly",
+      "workoutPathPreviewMap_offlineOsmReFramesInPlaceOnAsyncPostTrimShrinkAndCapturesBeforeAfterPng_TST_WKO_041_7"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjectionAndCacheTest": [
+      "byteBoundedDecodedTileLru_enforcesBudgetIsDarkIsolationProviderIsolationAndRevisionFencing",
+      "computeViewportForBounds_fitsTrackWithPaddingAndGaplessTiles",
+      "computeViewportForBounds_handlesSinglePointZeroSizeAndAntimeridian",
+      "computeViewport_capsTileCountAt16AndSupportsCenterZoomRadiusForAtt9852",
+      "latLngToWorldPixel_clampsPolarLatitudesAndMapsKnownPointsAccurately",
+      "previewTileCache_computesLowRamVsStandardBudgetsAndIsSafeAtSdkZero"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest": [
+      "att10040_customSafCrossBorderMap_preservesFullTileIndexCoverageAcrossBorders",
+      "att10040_erz44AschbergKraslice_bothSachsenAndCzechiaInstalled_returnsFullyCovered",
+      "att10040_interiorAndBorderGermanyTownsWithInstalledSachsen_remainFullyCovered",
+      "att10040_parentFullCountryPack_coversGermanySubRegionsWhileRejectingUninstalledForeignNeighbor",
+      "att10120_erz50BadBrambachKapellenbergLoopWithSachsenOnly_returnsFullyCovered",
+      "att10120_southernVogtlandCzechBorderLandmarks_whenUncoveredRecommendCzechRepublic",
+      "att10169_erz44AschbergKraslice_clippedZ16WayBitmasksAndForestBleedOver_reportsPartiallyCovered",
+      "att10169_erz48Erz22FichtelbergErz50WithInstalledSachsenZ16RoadMasks_returnFullyCoveredWithoutPolygonVeto",
+      "att10169_headerlessCorruptMapExcludedAndMemoKeyTracksFileName",
+      "att10169_rheinfeldenCrossBorderSameZ14Block_clippedZ16MaskRecommendsSwitzerland",
+      "att9863_badenWuerttembergBboxWithEmptyWesternTiles_alsaceAndBaselRecommendAccurateRegions",
+      "att9863_bayernBboxWithEmptyNeTiles_erz50AndErz49AreNotCoveredAndRecommendSachsenAndCzechia",
+      "att9863_genuineSparseRuralLakeAndMultiFileBorderCrossing_returnFullyCovered",
+      "att9863_lakeConstanceBregenz_recommendsAustriaNotSwitzerland",
+      "att9863_routeCoverageMemoizationCache_hitsAndInvalidatesOnClearOrMapChange",
+      "emptyOrNullIslandRoute_returnsUnknownWithoutFalseWarning",
+      "fullyCoveredAcrossUnionOfTwoAdjacentInstalledMaps_returns100Percent",
+      "fullyCoveredWithinSingleInstalledMap_returns100PercentAndNoMissingRegions",
+      "installedMapElsewhere_returnsNotCoveredAndRecommendsTargetRegion",
+      "longDenseRouteWithSingleBorderExcursion_extremaPreservationCatchesGapAndClampsPercent",
+      "multiRegionGap_usesGreedySetCoverAndExcludesAlreadyInstalledRegion",
+      "noMapsInstalled_returnsNoMapsInstalledAndMatchesCatalogRegion",
+      "partialBorderCrossingBavariaToTyrol_detectsMissingAustriaRegion",
+      "partialBorderCrossingBlackForestToAlsace_detectsMissingAlsaceRegion",
+      "shouldEvaluateCoverage_enforcesZeroNaggingForOnlineGoogleMode",
+      "summaryBoundsFallbackWithoutPolyline_evaluatesGridAndDetectsMissingRegion",
+      "uncataloguedCoordinates_setsHasUnmatchedGapWithEmptyMissingRegions"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest": [
+      "activeRoutePrompt_showsWhenDeviceOfflineEvenInGoogleMode",
+      "activeRoutePrompt_showsWhenOfflineOsmEnabledAndHidesWhenTrackingStarts",
+      "activeRoutePrompt_staysSilentInOnlineGoogleModeAndWhileTrackingActive",
+      "activeRoutePrompt_withPolygonClippedBayernMap_showsSachsenWarningForErz50",
+      "bannerStressLocales_deAndPlAt360dpAnd130PercentFontScale_zeroMidWordWrap",
+      "fullyCoveredRoute_rendersNoWarningBannerAndShowsSubtleOfflineReadyChip",
+      "liveDownloadLifecycle_enqueuedToRunningProgressNavigationRoundTripCancelAndFailedRetry",
+      "liveDownloadSucceeded_autoRefreshesInstalledMapsHidesBannerAndShowsOfflineReadyChip",
+      "multiRegionMissingBanner_displaysRegionCountAndPassesAllRegionsOnTap",
+      "observeDownloads_gracefullyHandlesUninitializedWorkManagerInRobolectric",
+      "partialCoverageBanner_triggersOneTapDownloadShowsQueuedStateAndDismissesNonBlockingly",
+      "rememberOfflineRouteCoverage_switchingRouteOrMaps_clearsStaleCoverageImmediatelyWithoutFlash",
+      "routeCardChip_reflectsLiveStatesAndAllowsRetryOnFailure",
+      "routeCard_showsMissingChipAndAllowsNonBlockingRouteSelectionAndChipDownload",
+      "uncataloguedGapBanner_offersOfflineMapsShortcutWithoutCrashing"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest": [
+      "geofenceRadiusPixelProjection_scalesAccuratelyAcrossLatitudesZoomsAndRadii",
+      "knownLocationsScreen_coveredCard_rendersOfflineOsmGeofenceHeartCompactAttributionAndDarkSync",
+      "knownLocationsScreen_uncoveredGoogleAndBorderMiss_fallBackCleanlyWithoutOsmAttribution",
+      "periodSummaryCard_dayPolylineMode_rendersOfflineOsmWithoutPlayServicesAndDispatchesClick",
+      "periodSummaryCard_uncoveredGoogleAndBorderMiss_fallBackWithoutOsmAttribution",
+      "periodSummaryCard_weekHeatmapMode_rendersMapsforgeBaseTilesBeneathHeatmapEvenOnBaseCacheHit"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest": [
+      "allThreeSecondaryMapScreens_remainStableWhenOfflineOsmIsActive",
+      "isOfflineBaseTargetCovered_evaluatesPointBoundsSamplingNullIslandAndSupportFallback",
+      "mapsforgeProvider_supportsCoordinatesAndLifecycleCleanup",
+      "providerManager_tracksInstalledBoundsAndHotSwapsLightDarkThemes",
+      "rememberOfflineBaseMapState_reactsToSourceCoverageAndDarkHotSwapInCompose",
+      "resolveOfflineBaseMapProperties_respectsCoverageAndPreservesMyLocation"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.routes.RouteClimbSegmentLayeringContractTest": [
+      "testClimbHighlightData_zIndexAndMapContentScopeContract",
+      "testClimbTwoLayerXRaySandwich_antiDoubleDarkeningAndTripleOverlapVisibility",
+      "testMapLayers_twoLayerXRaySandwichAndAntiDoubleDarkeningContract",
+      "testMapSegment_twoLayerXRaySandwichAndComplementaryPatternContract",
+      "testMapVisualizationAndStyleConstants_zIndexHierarchy",
+      "testRouteOnMapScreen_backgroundSegmentFilteringPreservesTwoLayerXRaySandwich"
+    ],
+    "com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenClimbContractTest": [
+      "testRouteOnMapScreen_doesNotRenderClimbStartAscentMarkers",
+      "testRouteOnMapScreen_invokesClimbsWithinMapContent",
+      "testRouteOnMapScreen_preservesStartAndEndMarkers"
+    ]
+  },
+  "failed_methods": {
+    "com.atrainingtracker.trainingtracker.build.SourceTextReadingAuditContractTest": [
+      "testSourceReadingAudit_noUnallowlistedSourceReaders"
+    ],
+    "com.atrainingtracker.trainingtracker.build.UiReflectionOnlyTestAuditContractTest": [
+      "testBaseline_containsOnlyExpectedLegacyCount"
+    ]
+  },
+  "skipped_methods": {},
+  "nfr_verification": {
+    "measured": true,
+    "suite": "MeasuredNfrBenchmarkTest",
+    "measured_count": 11,
+    "passed_count": 11,
+    "failed_count": 0,
+    "measurements": [
+      {
+        "req_id": "REQ-NFR-001",
+        "tst_id": "TST-NFR-001",
+        "name": "Deterministic EKF Timing",
+        "metric": "ekf_cycle_p95_ms",
+        "measured_value": 0.823233,
+        "unit": "ms",
+        "budget": "<= 2.0 ms",
+        "passed": true,
+        "warmup_iterations": 200,
+        "measured_iterations": 1000,
+        "details": "dt_equiv_error_ms=0.1866, injected_arrival_jitter_ms=41.52, p95_cycle_ms=0.8232, max_cycle_ms=1.4299",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-002",
+        "tst_id": "TST-NFR-002",
+        "name": "Stationary Pinning Drift Prevention",
+        "metric": "stationary_drift_m_per_min",
+        "measured_value": 0,
+        "unit": "m/min",
+        "budget": "< 0.5 m/min",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 1800,
+        "details": "total_drift_m=0.000, pinned=true, unpinned_on_motion=true, replay_ms=325.65",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-003",
+        "tst_id": "TST-NFR-003",
+        "name": "Periodic Tick Latency Budget",
+        "metric": "tick_p99_ms",
+        "measured_value": 20.867953,
+        "unit": "ms",
+        "budget": "< 50.0 ms",
+        "passed": true,
+        "warmup_iterations": 100,
+        "measured_iterations": 1000,
+        "details": "p50_ms=8.816, p90_ms=10.774, p95_ms=12.155, p99_ms=20.868, max_ms=25.361, min_headroom_ms=979.132",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-005",
+        "tst_id": "TST-NFR-005",
+        "name": "Dedicated Heap Footprint Ceiling",
+        "metric": "retained_heap_delta_mb",
+        "measured_value": 0,
+        "unit": "MB",
+        "budget": "< 40.0 MB delta (effective total <= 182.5 MB; harness baseline 142.5 MB + 40.0 MB)",
+        "passed": true,
+        "warmup_iterations": 200,
+        "measured_iterations": 3600,
+        "details": "raw_delta_mb=-0.676, clamped_delta_mb=0.000, baseline_heap_mb=142.501, total_used_heap_mb=141.825, effective_total_ceiling_mb=182.5, nominal_app_ceiling_mb=150.0, within_nominal_150mb=true, stream_increments=180, samples=3600",
+        "verification_mode": "measured_heap_delta_harness_adjusted_ceiling"
+      },
+      {
+        "req_id": "REQ-NFR-007",
+        "tst_id": "TST-NFR-007",
+        "name": "Sensor Dispatch Latency Budget",
+        "metric": "dispatch_p99_ms",
+        "measured_value": 0.00068,
+        "unit": "ms",
+        "budget": "< 25.0 ms",
+        "passed": true,
+        "warmup_iterations": 200,
+        "measured_iterations": 1000,
+        "details": "delivered=1000/1000, banal_hr=149, p99_ms=0.0007, max_ms=0.0672",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-008",
+        "tst_id": "TST-NFR-008",
+        "name": "Sensor Connection Failover Timeout (Design-Constant & Virtual-Clock Check)",
+        "metric": "virtual_clock_watchdog_failover_ms",
+        "measured_value": 3500,
+        "unit": "ms",
+        "budget": "<= 3500 ms (design-constant + virtual-clock looper; not wall-clock)",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 35,
+        "details": "verification_mode=design_constant_and_virtual_clock, final_state=DISCONNECTED_ERROR, virtual_ms=3500, virtual_steps=35, step_ms=100, wall_dispatch_ms=0.2414, wall_loop_ms=4.9006, btle_const_ms=3500, ant_const_ms=3500",
+        "verification_mode": "design_constant_and_virtual_clock"
+      },
+      {
+        "req_id": "REQ-NFR-009",
+        "tst_id": "TST-NFR-009",
+        "name": "Tracking WakeLock Bounding",
+        "metric": "wakelock_release_latency_ms",
+        "measured_value": 126.160907,
+        "unit": "ms",
+        "budget": "0 leaks (immediate release)",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 1,
+        "details": "held_on_create=true, held_tracking=true, held_paused=true, released_after_stop=true, ref_cleared=true, stopped=true",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-010",
+        "tst_id": "TST-NFR-010",
+        "name": "Database Sample Write Latency Budget",
+        "metric": "db_write_p99_ms",
+        "measured_value": 0.383715,
+        "unit": "ms",
+        "budget": "< 30.0 ms",
+        "passed": true,
+        "warmup_iterations": 100,
+        "measured_iterations": 1000,
+        "details": "off_main_thread=true, all_inserted=true, p95_ms=0.347, p99_ms=0.384, max_ms=0.464",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-011",
+        "tst_id": "TST-NFR-011",
+        "name": "Telemetry Storage Growth Rate Ceiling",
+        "metric": "storage_growth_kb_per_h",
+        "measured_value": 260,
+        "unit": "KB/h",
+        "budget": "<= 360.0 KB/h",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 3600,
+        "details": "delta_bytes=266240, bytes_per_sample=73.96, before=20480, after=286720",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-013",
+        "tst_id": "TST-NFR-013",
+        "name": "Map Polyline Update Latency Budget",
+        "metric": "polyline_update_p95_ms",
+        "measured_value": 0.005104,
+        "unit": "ms",
+        "budget": "< 30.0 ms",
+        "passed": true,
+        "warmup_iterations": 10,
+        "measured_iterations": 100,
+        "details": "track_points=10000, p95_ms=0.0051, max_ms=0.2160",
+        "verification_mode": "measured_runtime"
+      },
+      {
+        "req_id": "REQ-NFR-014",
+        "tst_id": "TST-NFR-014",
+        "name": "Cockpit Telemetry Emission Rate Throttling",
+        "metric": "emissions_in_5s",
+        "measured_value": 5,
+        "unit": "emissions",
+        "budget": "<= 5 emissions / 5s (<= 1.0 Hz)",
+        "passed": true,
+        "warmup_iterations": 0,
+        "measured_iterations": 5,
+        "details": "emissions=5, window_ms=5000, poll_delay_ms=1000",
+        "verification_mode": "measured_runtime"
+      }
+    ],
+    "manual_protocol_present": true,
+    "manual_protocols": [
+      {
+        "req_id": "REQ-NFR-004",
+        "tst_id": "TST-NFR-004",
+        "name": "CPU Consumption Ceiling",
+        "budget": "< 5.0% single-core",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-006",
+        "tst_id": "TST-NFR-006",
+        "name": "Tracking Battery Drain Ceiling",
+        "budget": "<= 5.0%/h bg / <= 12.0%/h fg",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-012",
+        "tst_id": "TST-NFR-012",
+        "name": "Cockpit Frame Render Budget",
+        "budget": "< 16.6 ms p95 (60 FPS)",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-015",
+        "tst_id": "TST-NFR-015",
+        "name": "Cold Start Startup Latency Budget",
+        "budget": "TTID <= 1200 ms / TTFD <= 1500 ms",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-016",
+        "tst_id": "TST-NFR-016",
+        "name": "GNSS Horizontal Trajectory Accuracy",
+        "budget": "p95 <= 5.0 m / RMSE <= 3.0 m",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-017",
+        "tst_id": "TST-NFR-017",
+        "name": "Production Crash-Free Session Stability",
+        "budget": ">= 99.5% prod / >= 99.0% staging",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      },
+      {
+        "req_id": "REQ-NFR-018",
+        "tst_id": "TST-NFR-018",
+        "name": "Application Not Responding (ANR) Rate Ceiling",
+        "budget": "<= 0.05% ANR / < 100 ms main thread",
+        "verification_method": "On-Device Manual",
+        "device_build": "<TBD>",
+        "date": "<TBD>",
+        "operator": "<TBD>",
+        "measured_value": "<NOT MEASURED>",
+        "status": "PENDING MANUAL",
+        "note": "MANUAL PROTOCOL \u2014 NOT EXECUTED IN JVM"
+      }
+    ]
+  },
+  "method_level_rebaseline": {
+    "total_tsts": 1536,
+    "total_verified_tsts": 1493,
+    "method_level_linked_count": 411,
+    "method_level_linked_pct": 27.5,
+    "method_level_passing_count": 40,
+    "method_level_failing_count": 0,
+    "method_level_skipped_count": 0,
+    "method_level_pending_baseline_count": 371,
+    "doc_lint_only_excluded_count": 22,
+    "legacy_comment_only_count": 1059,
+    "completely_unlinked_count": 1
+  }
+}

@@ -10,28 +10,39 @@ This skill guides the agent through **Stage 4 (Implementation / Software Constru
 
 ## Subagent Model Pairing ("Zipper Principle" & Persistent Ping-Pong — Core Rule 7)
 Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message`:
-- **Doing (`--as agent1`)**: **`subagent_flash`** *(Standard)* / **`subagent_pro`** *(High-Risk)* (`send_message` to the ticket's `flash` subagent — which just audited the Stage 3 plan in Gate 3! — or `subagent_pro` for `HIGH`-risk concurrency/DB/service lifecycle tickets) — Executes the Stage 3 file-and-method blueprint, unit tests, and 9-locale XML updates.
-- **Gate 4 Review (`--as agent2`)**: **`subagent_pro`** *(Standard)* / **`subagent_flash`** *(High-Risk)* (`send_message` to the ticket's `pro` subagent — which authored the Stage 3 plan! — or `subagent_flash` when `pro` authored a High-Risk implementation) — Audits the `git diff` for subtle race conditions, Compose recomposition traps, resource leaks, and side effects against its own Stage 3 plan, followed by executing `python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS ...`.
+- **Doing (`--as agent1`)**: **`subagent_flash`** *(Standard Backend/Non-Visual)* / **`subagent_pro`** *(High-Risk & All Visual/UI)* (`send_message` to the ticket's `flash` subagent — which just audited the Stage 3 plan in Gate 3! — or `subagent_pro` for **all Graphical/UI/Compose Screens, Custom Sliders/Tracks, Canvas Charts, Vector Graphics / Icon Design / Visual Asset Reconstruction**, `HIGH`-risk concurrency/DB/service lifecycle tickets, **Binary Protocols & File Parsers [BLE GATT, ANT+, FIT, TCX/GPX]**, **Physiological DSP / Dynamical Math Engines**, and **Store Presence / Video Generation** tickets per `Rules 71, 81 & 84` — `ATT-5313`, `ATT-6289`, `ATT-7525`) — Executes the Stage 3 file-and-method blueprint, unit tests, 9-locale XML updates, and (for all Visual/UI/Icon tickets) renders a PNG screenshot and inspects it via `read_file` against the 4-point Visual Self-Inspection Checklist before submitting Stage 4.
+- **Gate 4 Review (`--as agent2`)**: **`subagent_pro`** *(Standard)* / **`subagent_flash`** *(High-Risk)* (`send_message` to the ticket's `pro` subagent — which authored the Stage 3 plan! — or `subagent_flash` when `pro` authored a High-Risk implementation) — Conducts an **adversarial code review** of the `git diff` (actively probing byte/bitfield layouts, SQLite N+1 queries, subtle race conditions, Compose recomposition traps, resource leaks, and caller reachability independently of its own Stage 3 plan rather than rubber-stamping plan conformance), followed by executing `python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS ...`.
 
 ## Key Responsibilities (`subagent_flash` / `subagent_pro` as `agent1`)
-1. **Pre-Implementation Gate Verification (Core Rule 4 — `REQ-PRO-016`)**:
-   - Before modifying any source files in `app/src/...`, verify that the Stage 3 Plan subtask is in status `Erledigt`:
+1. **Pre-Implementation Gate Verification & Live Board Status (`Rule 2.4`, Core Rule 4 — `REQ-PRO-016`, `ATT-9542`, `ATT-9543`)**:
+   - **`tier-a`**: Before modifying any source files in `app/src/...`, verify that the Stage 3 Plan subtask is in status `Erledigt`:
      ```bash
      python3 tools/jira_util.py check-gate <Impl-Plan-Subtask-Key>
      ```
-   - If exit code is not 0, halt immediately.
-2. **Software Construction**:
+     If exit code is not 0, halt immediately.
+   - **`tier-b`**: Once Sections 1–3 of the combined deliverable `docs/engineering/tickets/<TICKET_KEY>.md` are drafted, immediately transition the parent ticket to `Implementation` (`python3 tools/jira_util.py --as agent1 move <TICKET_KEY> "implementation"`) before modifying source files so Jira reflects live coding progress (no manual Stage 3 subtask exists under `ATT-9543`).
+   - **`tier-c` Fast Lane (`ATT-9542`)**: Tickets labeled `tier-c` skip Stages 1–3 and per-ticket stage documents. Transition the parent ticket directly from `Zu erledigen` to `Implementation` (`python3 tools/jira_util.py --as agent1 move <TICKET_KEY> "implementation"`) when starting work, implement cleanly on `feature/<KEY>`, transition to `Test` (`move <TICKET_KEY> "test"`) while running targeted tests (and capturing before/after UI screenshot inspected via `read_file` if UI-touching), update `REQ`/`TST` only if user-visible behavior changes, and submit directly to Stage 6 Flash Cold Review via `python3 tools/jira_util.py --as agent1 submit-tier-c <TICKET_KEY> "<Summary + test/screenshot evidence>"`.
+2. **Isolated In-Place Code & Document Review Workflow (`.reviews/` + Emacs)**:
+   - For concurrent, conflict-free human review of code (`.kt`, `.java`, `.py`, `.xml`) or documents (`.md`) while agents compile or switch branches:
+     - Stage target files: `python3 tools/review_tool.py stage <file...>` or `python3 tools/review_tool.py stage-ticket <TICKET_KEY>`.
+     - Human edits lines in Emacs or inserts inline review directives (`>> ...` / `// >> ...`).
+     - Harvest diffs and synchronize: `python3 tools/review_tool.py diff` and `python3 tools/review_tool.py apply`.
+3. **Software Construction, Universal Image Audit & Code-Grounding (`ATT-5431`)**:
    - Execute the planned atomic steps sequentially.
    - Follow clean architecture and Kotlin/Java best practices (`docs/coding_standards.md` and `docs/design_guidelines.md`).
+   - **Behavioral Compose UI Testing Mandate (`REQ-PRO-132`, `docs/coding_standards.md` §5.4)**: Whenever `@Composable` screens, dialogs, sections, or sheets are created or modified, write or update Robolectric/instrumented `createComposeRule()` tests asserting rendered semantics, conditional visibility, and interactive callbacks—never reflection-only `Class.forName("...Kt")` / `declaredMethods` UI stubs or tautological config checks.
    - Add comprehensive internal documentation (KDoc/JavaDoc) for all new or modified public methods and classes (`REQ-PRO-011`).
-   - For string additions: ensure entries exist across all 9 supported language directories (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with consistent format specifiers.
-3. **Targeted Unit Testing**:
-   - Run exclusively targeted unit tests for modified packages/classes (5–15s runtime) to verify logic rapidly during development:
+   - For string additions: ensure entries exist across all 9 supported language directories (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with consistent format specifiers. String additions may be partitioned into domain-scoped `strings_<domain>.xml` files (`REQ-PRO-041.3`) to prevent git merge conflicts during parallel sprint execution.
+   - **Universal `read_file` Image Inspection & Mandatory `pro` 4-Point Visual Self-Inspection (`Rules 71 & 84`, `ATT-5431`, `ATT-7525`)**: Visually inspect every created, modified, or referenced image asset (`.png`, `.jpg`, `.svg` across `docs/guide/img/*`, `docs/store_presence/*`, drawables) via `read_file`. For every Graphical/UI/Compose/Slider/Icon ticket, `subagent_pro` MUST render/capture a PNG preview or screenshot during Stage 4, inspect it with `read_file`, and verify: (1) *Orientation & Geometry*, (2) *Color Mapping & M3 Track/Stop-Dot Artifacts*, (3) *Typography & Multi-Line Wrapping / Ellipsizing*, and (4) *Touch Ergonomics & Finger Occlusion*.
+   - **Documentation Code-Grounding (`ATT-5431`)**: Every statement in guides or docs must be verified against actual code (`AndroidManifest.xml`, Compose screens, Strings, Repositories).
+4. **Targeted Unit Testing (`Rule 7.5` / `Rule 85` — `ATT-8030`)**:
+   - Execute **only** `./gradlew :app:testDebugUnitTest --rerun --tests <NewOrModifiedTestClasses>` covering modified/newly added logic (`~15–45s` warm daemon). **NEVER pass `--rerun-tasks`** (which wipes Gradle's incremental compile cache across the entire project). Wrap with `python3 tools/parallel_sprint_lock.py --timeout 1800 --cmd-timeout 600` during parallel lanes (never wrap `./gradlew` in bare `timeout <N>` without `--foreground` on a PTY, which causes `SIGTTOU` lock wedges):
      ```bash
-     ./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.ui.knownlocations.*"
+     python3 tools/parallel_sprint_lock.py --timeout 1800 --cmd-timeout 600 -- ./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.ui.knownlocations.*"
      ```
-   - Defer full test suite execution (`./gradlew testDebugUnitTest`) to Stage 5.
-4. **Single-Turn Stage Submission (`submit-stage`)**:
+   - Run `TranslationParityTest` **only** if `app/src/main/res/values*/strings*.xml` was modified; run `:app:compileDebugAndroidTestKotlin` **only** if `app/src/androidTest/` was modified.
+   - Defer `:app:lintDebug`, `:app:detekt`, and full-repo contract/audit scans (`ThemeColorCentralizationAuditTest`, `AspiceSweAuditContractTest`, `MeasuredNfrBenchmarkTest`, `System*ContractTest`, full `testDebugUnitTest`) strictly to the Lean Tier-2 `Schichtwechsel` Integration Gate (unless High-Risk core infrastructure explicitly touches `TrainingApplication`, `TrackerService`, `BANALService`, or SQLite migrations).
+5. **Single-Turn Stage Submission (`submit-stage`)**:
    - Submit Stage 4 summary and targeted test results in a single composite CLI call (creates/updates `[Implementation]` sub-task and moves it to `In Überprüfung`). **Never** create markdown files or folders inside `docs/engineering/` (such as `summaries/` or `implementation/`) for Stage 4 (Rule 67 — `ATT-4936`):
      ```bash
      python3 tools/jira_util.py --as agent1 submit-stage <TICKET_KEY> 4 "<Implementation Summary & Targeted Test Results>"
@@ -50,10 +61,15 @@ Message the ticket's reviewing persistent subagent (`send_message` to `subagent_
    - **Broadcast listener ordering & Java-to-Kotlin nullability**: when modifying a broadcast receiver (`RESET_ACCUMULATORS_INTENT`, `STOP_TRACKING`) or `reset()` method, verify the execution order across all registered listeners (`ClockDevice` + `FilterManager`) and ensure Java formatters/getters never return unannotated `null` to Kotlin non-null `String` callers (`ATT-5080`).
    - **Startup self-healing**: when adding recovery for records stuck in a terminal DB state (`FINISHED_FAILED`), verify it triggers automatically on app startup in addition to manual settings dialogs (`ATT-5081`).
    - **Compose state hygiene**: no `MutableState` writes inside `remember {}` calculations or during composition (`docs/coding_standards.md` Sec 1.10).
-4. **Quality & Compliance**:
+   - **Production Caller & Reachability `grep` Audit (`Rule 81` — `ATT-6289`)**: For every newly created `@Composable` screen/section/dialog, `SensorType` enum, or background importer/backfill class, run `grep -rn "<Symbol>" app/src/main/` and verify live production reachability (never only `@Preview` or unit tests; new `SensorType`s MUST be registered in `ActivityType.getSensorTypeArray()`). Reject (`REVISION`) any Repository exposing public/internal `get*DatabaseManager()`, `get*DbHelper()`, or `Cursor` getters (`docs/coding_standards.md` Sec 1.12 & Sec 2.5).
+   - **Architecture & System Spec Code-Grounding (`Rule 81` — `ATT-6179`, `ATT-6289`)**: For documentation/architecture/system tickets (`docs/architecture*.md`, `docs/system/*.md`), programmatically verify that every backticked `.kt`/`.java`/`.xml` filename, class/DTO symbol, method signature, and manifest attribute exists in `app/src/main/` and that `SYS.2 <-> SYS.3` requirement IDs satisfy exact bidirectional set equality (`declared == allocated`).
+4. **Independent Incremental Test Execution (`Rule 7.5`)**:
+   - Independently execute the ticket's relevant unit/Compose tests using **incremental** `./gradlew :app:testDebugUnitTest --rerun --tests <NewOrModifiedTestClasses>` (under `python3 tools/parallel_sprint_lock.py --timeout 1800`, reusing the warm build cache — **NEVER `--rerun-tasks`**). Defer repo-wide contract/audit suites (`AspiceSweAuditContractTest`, `MeasuredNfrBenchmarkTest`, `System*ContractTest`, `TranslationParityTest` unless `strings*.xml` changed) to the Lean Tier-2 `Schichtwechsel` Gate.
+5. **Quality, Compliance & Universal Image Certification (`ATT-5431`)**:
    - Verify class/method headers comply with self-documenting standards (KDoc/JavaDoc).
    - Verify 9-language localization parity across all user-facing strings (`EN, DE, ES, FR, IT, JA, NL, PL, PT`).
-5. **Gate Verdict (`gate-verdict`)**:
+   - **Universal `read_file` Image Certification**: For all created, modified, or markdown-referenced image assets (`.png`, `.jpg`, `.svg`), `agent2` MUST inspect them with `read_file` and explicitly certify in the audit report that the visual image content matches accompanying documentation and real UI 1:1.
+6. **Gate Verdict (`gate-verdict`)**:
    - Record the verdict in a single composite CLI call (which closes the sub-task to `Erledigt`, advances the parent ticket to `Test`, and automatically injects `stage5-verification/SKILL.md` into stdout):
      ```bash
      python3 tools/jira_util.py --as agent2 gate-verdict <IMPL_SUBTASK_KEY> PASS "<Audit Report>"

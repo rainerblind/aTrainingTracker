@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "714c3f7036a37d8fbc60a6bcad39e73c22e66cbb",
+  "files": {
+    "evidence_summary.json": "3ba7bc284356db0ee0890a13c4c29bddfc8ffae8a3bb8ed83bab41063f0a58d5",
+    "legacy_junit_summary.json": "4c8ce087e955fc2cbeece82e12951613267fa526fa422f9adc2a1ddfacfd0257",
+    "screenshots/ATT-9178_sensor_search_tuning_dark.png": "943736fa3bce0e95d9d572c6d819cf078acb0f39b4926d6b8ad603b4752d3afd",
+    "screenshots/ATT-9178_sensor_search_tuning_light.png": "40ab307f9490336909d98aa2e44f02f12fddf6e67ecbf396a59bee8d7a94cbf7"
+  },
+  "run_started_utc": "2026-11-24T16:55:44.274468+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9178"
+}

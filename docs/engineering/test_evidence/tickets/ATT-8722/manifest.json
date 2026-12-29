@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "23218604cb9b91b9ff3a68b1aec357290745eb32",
+  "files": {
+    "evidence_summary.json": "50a52dbc620f8b0c68a3dfdc1bee397ebe7702624b20dd4ffbd88542bb612824",
+    "legacy_junit_summary.json": "04ddfa6e10bab8dafc1577d65da3cf80a418f75109e1c319e576f48d9beddce4",
+    "screenshots/ATT-8722_emulator_smoke.png": "24ef2d472613fa4f58862a4240f2ff8727cec78f78407665f0b48c12ef48071d"
+  },
+  "run_started_utc": "2026-11-24T23:46:13.263103+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8722"
+}

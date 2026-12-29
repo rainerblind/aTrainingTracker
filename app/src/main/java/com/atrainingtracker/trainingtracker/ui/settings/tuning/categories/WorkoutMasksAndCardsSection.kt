@@ -43,17 +43,18 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
+import com.atrainingtracker.trainingtracker.ui.aftermath.ReorderDragHandle
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigSheet
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSectionType
+import com.atrainingtracker.trainingtracker.ui.aftermath.rememberReorderDragState
+import com.atrainingtracker.trainingtracker.ui.aftermath.reorderableRowElevation
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.components.workoutlaps.LapDisplayMode
 import kotlinx.coroutines.launch
 
 private data class MatrixFeatureRow(
-    val sectionType: WorkoutSectionType,
-    val titleRes: Int,
-    val listChecked: Boolean,
-    val onListChange: (Boolean) -> Unit
+    val sectionType: WorkoutSectionType, val titleRes: Int, val listChecked: Boolean, val onListChange: (Boolean) -> Unit
 )
 
 private fun buildMatrixFeatureRow(
@@ -61,6 +62,8 @@ private fun buildMatrixFeatureRow(
     prefs: WorkoutCardSectionPreferences,
     onPrefsChange: (WorkoutCardSectionPreferences) -> Unit
 ): MatrixFeatureRow = when (type) {
+    WorkoutSectionType.RPE_AND_FEEL -> MatrixFeatureRow(type, R.string.settings_workout_card_rpe_feel, prefs.showRpeAndFeel) { onPrefsChange(prefs.copy(showRpeAndFeel = it)) }
+    WorkoutSectionType.DETAILS -> MatrixFeatureRow(type, R.string.workout_detail_section_details, prefs.showDetails) { onPrefsChange(prefs.copy(showDetails = it)) }
     WorkoutSectionType.DESCRIPTION -> MatrixFeatureRow(type, R.string.settings_workout_card_description, prefs.showDescription) { onPrefsChange(prefs.copy(showDescription = it)) }
     WorkoutSectionType.EXTREMA -> MatrixFeatureRow(type, R.string.settings_workout_card_extrema, prefs.showExtrema) { onPrefsChange(prefs.copy(showExtrema = it)) }
     WorkoutSectionType.LAPS -> MatrixFeatureRow(type, R.string.settings_workout_card_laps, prefs.showLaps) { onPrefsChange(prefs.copy(showLaps = it)) }
@@ -69,7 +72,10 @@ private fun buildMatrixFeatureRow(
     WorkoutSectionType.ELEVATION -> MatrixFeatureRow(type, R.string.settings_workout_card_elevation, prefs.showElevationProfile) { onPrefsChange(prefs.copy(showElevationProfile = it)) }
     WorkoutSectionType.CHARTS -> MatrixFeatureRow(type, R.string.settings_workout_card_charts, prefs.showTelemetryCharts) { onPrefsChange(prefs.copy(showTelemetryCharts = it)) }
     WorkoutSectionType.ZONES -> MatrixFeatureRow(type, R.string.settings_workout_card_zones, prefs.showZoneAnalysis) { onPrefsChange(prefs.copy(showZoneAnalysis = it)) }
+    WorkoutSectionType.GRADE_DISTRIBUTION -> MatrixFeatureRow(type, R.string.settings_workout_card_grade_distribution, prefs.showGradeDistribution) { onPrefsChange(prefs.copy(showGradeDistribution = it)) }
+    WorkoutSectionType.HRV -> MatrixFeatureRow(type, R.string.settings_workout_card_hrv, prefs.showHrv) { onPrefsChange(prefs.copy(showHrv = it)) }
     WorkoutSectionType.EXPORT_STATUS -> MatrixFeatureRow(type, R.string.export_status, prefs.showExportStatus) { onPrefsChange(prefs.copy(showExportStatus = it)) }
+    WorkoutSectionType.PHOTOS -> MatrixFeatureRow(type, R.string.settings_workout_card_photos, prefs.showPhotos) { onPrefsChange(prefs.copy(showPhotos = it)) }
 }
 
 /**
@@ -86,25 +92,30 @@ private fun ZoneDisplayModeSelector(
         ZoneCardDisplayMode.COLUMNS to R.string.zone_mode_columns,
         ZoneCardDisplayMode.HISTOGRAM to R.string.zone_mode_histogram
     )
-    Text(text = label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        zoneModes.forEachIndexed { index, (mode, labelRes) ->
-            val selected = selectedMode == mode
-            SegmentedButton(
-                selected = selected,
-                onClick = { onModeSelected(mode) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = zoneModes.size),
-                icon = {},
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-            ) {
-                Text(
-                    stringResource(labelRes),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            zoneModes.forEachIndexed { index, (mode, labelRes) ->
+                val selected = selectedMode == mode
+                SegmentedButton(
+                    selected = selected,
+                    onClick = { onModeSelected(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = zoneModes.size),
+                    icon = {},
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        stringResource(labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -122,7 +133,8 @@ fun WorkoutMasksAndCardsSection(
     workoutDetailPrefs: WorkoutDetailPreferences = WorkoutDetailPreferences(),
     onWorkoutDetailPrefsChange: (WorkoutDetailPreferences) -> Unit = {},
     workoutSectionsOrder: List<WorkoutSectionType> = WorkoutSectionType.DEFAULT_ORDER,
-    onWorkoutSectionsOrderChange: (List<WorkoutSectionType>) -> Unit = {}
+    onWorkoutSectionsOrderChange: (List<WorkoutSectionType>) -> Unit = {},
+    detailTabs: List<WorkoutDetailTabConfig>? = null
 ) {
     val resolvedOrder = remember(workoutSectionsOrder) {
         val present = workoutSectionsOrder.distinct()
@@ -134,9 +146,9 @@ fun WorkoutMasksAndCardsSection(
 
     val activeCardCount = remember(workoutCardPrefs) {
         listOf(
-            workoutCardPrefs.showDescription, workoutCardPrefs.showExtrema, workoutCardPrefs.showLaps,
-            workoutCardPrefs.showStrava, workoutCardPrefs.showMapPreview, workoutCardPrefs.showElevationProfile,
-            workoutCardPrefs.showTelemetryCharts, workoutCardPrefs.showZoneAnalysis, workoutCardPrefs.showExportStatus
+            workoutCardPrefs.showDetails, workoutCardPrefs.showDescription, workoutCardPrefs.showExtrema, workoutCardPrefs.showLaps, workoutCardPrefs.showStrava,
+            workoutCardPrefs.showMapPreview, workoutCardPrefs.showElevationProfile, workoutCardPrefs.showTelemetryCharts,
+            workoutCardPrefs.showZoneAnalysis, workoutCardPrefs.showGradeDistribution, workoutCardPrefs.showExportStatus, workoutCardPrefs.showPhotos, workoutCardPrefs.showRpeAndFeel
         ).count { it }
     }
 
@@ -201,7 +213,7 @@ fun WorkoutMasksAndCardsSection(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Spacer(modifier = Modifier.width(32.dp))
+                    Spacer(modifier = Modifier.width(44.dp))
                     Text(
                         text = stringResource(R.string.tuning_matrix_feature),
                         style = MaterialTheme.typography.labelMedium,
@@ -228,39 +240,49 @@ fun WorkoutMasksAndCardsSection(
                     buildMatrixFeatureRow(type, workoutCardPrefs, onWorkoutCardPrefsChange)
                 }
 
-                features.forEachIndexed { index, feature ->
-                    val rowBg = if (index % 2 == 0) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f) else Color.Transparent
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(rowBg)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.width(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            IconButton(onClick = { moveSection(index, index - 1) }, enabled = index > 0, modifier = Modifier.size(22.dp)) {
-                                Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.action_move_up), Modifier.size(18.dp))
-                            }
-                            IconButton(onClick = { moveSection(index, index + 1) }, enabled = index < features.size - 1, modifier = Modifier.size(22.dp)) {
-                                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.action_move_down), Modifier.size(18.dp))
-                            }
-                        }
+                val reorderDragState = rememberReorderDragState(
+                    itemCount = features.size,
+                    rowHeight = 44.dp,
+                    minIndex = 0,
+                    onMoveItem = { from, to -> moveSection(from, to) }
+                )
 
-                        Text(
-                            text = stringResource(feature.titleRes),
-                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-                        )
-                        Box(modifier = Modifier.size(50.dp, 44.dp), contentAlignment = Alignment.Center) {
-                            Checkbox(checked = feature.listChecked, onCheckedChange = feature.onListChange)
+                features.forEachIndexed { index, feature ->
+                    key(feature.sectionType) {
+                        val isDragging = reorderDragState.draggingIndex == index
+                        val rowBg = if (isDragging) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        } else if (index % 2 == 0) {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                        } else {
+                            Color.Transparent
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .reorderableRowElevation(index, reorderDragState)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(rowBg)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ReorderDragHandle(
+                                index = index,
+                                dragState = reorderDragState,
+                                dragContentDescription = stringResource(R.string.action_drag_to_reorder)
+                            )
+
+                            Text(
+                                text = stringResource(feature.titleRes),
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                            )
+                            Box(modifier = Modifier.size(50.dp, 44.dp), contentAlignment = Alignment.Center) {
+                                Checkbox(checked = feature.listChecked, onCheckedChange = feature.onListChange)
+                            }
                         }
                     }
                 }
@@ -296,17 +318,15 @@ fun WorkoutMasksAndCardsSection(
 
         // Summary Zone Card Display Mode Sub-Setting Section (REQ-UI-414.4)
         if (workoutCardPrefs.showZoneAnalysis) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ZoneDisplayModeSelector(
-                    label = stringResource(R.string.settings_zone_card_display_mode_title),
-                    selectedMode = workoutCardPrefs.zoneCardDisplayMode,
-                    onModeSelected = { mode -> onWorkoutCardPrefsChange(workoutCardPrefs.copy(zoneCardDisplayMode = mode)) }
-                )
-            }
+            ZoneDisplayModeSelector(
+                label = stringResource(R.string.settings_zone_card_display_mode_title),
+                selectedMode = workoutCardPrefs.zoneCardDisplayMode,
+                onModeSelected = { mode -> onWorkoutCardPrefsChange(workoutCardPrefs.copy(zoneCardDisplayMode = mode)) }
+            )
         }
+
+        // Summary Photo Sub-Settings Section (REQ-UI-414.6 / ATT-5474)
+        SummaryPhotoSubSettings(workoutCardPrefs, onWorkoutCardPrefsChange)
 
         // ==========================================
         // PART 2: Trainings-Details (Detail-Ansicht)
@@ -326,8 +346,8 @@ fun WorkoutMasksAndCardsSection(
         // Workout Detail Tabs Configuration Launcher (REQ-UI-408 / REQ-UI-414.2)
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val prefMgr = remember(context) { MyPreferenceManager(context) }
-        val detailTabs by prefMgr.workoutDetailTabsOrderFlow.collectAsState(initial = remember(prefMgr) { prefMgr.getWorkoutDetailTabs() })
+        val prefMgr = remember(context) { MyPreferenceManager.getInstance(context) }
+        val resolvedDetailTabs = detailTabs ?: prefMgr.workoutDetailTabsOrderFlow.collectAsState(initial = remember(prefMgr) { prefMgr.getWorkoutDetailTabs() }).value
         var showTabsConfigSheet by remember { mutableStateOf(false) }
 
         OutlinedButton(
@@ -341,26 +361,24 @@ fun WorkoutMasksAndCardsSection(
 
         if (showTabsConfigSheet) {
             WorkoutDetailTabsConfigSheet(
-                tabs = detailTabs,
+                tabs = resolvedDetailTabs,
                 onTabsChange = { updated -> scope.launch { prefMgr.setWorkoutDetailTabs(updated) } },
                 onResetDefaults = { scope.launch { prefMgr.resetWorkoutDetailTabs() } },
                 onDismiss = { showTabsConfigSheet = false }
             )
         }
 
-        // Details Zone Card Display Mode Sub-Setting Section (REQ-UI-414.4)
-        if (workoutDetailPrefs.showZoneAnalysis) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ZoneDisplayModeSelector(
-                    label = stringResource(R.string.settings_zone_card_display_mode_title),
-                    selectedMode = workoutDetailPrefs.zoneCardDisplayMode,
-                    onModeSelected = { mode -> onWorkoutDetailPrefsChange(workoutDetailPrefs.copy(zoneCardDisplayMode = mode)) }
-                )
-            }
+        // Details Zone Card Display Mode Sub-Setting Section (REQ-UI-414.4 / REQ-UI-2787.4)
+        if (WorkoutDetailTabConfig.hasAnyZoneOrGradeSection(resolvedDetailTabs)) {
+            ZoneDisplayModeSelector(
+                label = stringResource(R.string.settings_zone_card_display_mode_title),
+                selectedMode = workoutDetailPrefs.zoneCardDisplayMode,
+                onModeSelected = { mode -> onWorkoutDetailPrefsChange(workoutDetailPrefs.copy(zoneCardDisplayMode = mode)) }
+            )
         }
+
+        // Details Photo Sub-Settings Section (REQ-UI-414.6 / ATT-5474)
+        DetailPhotoSubSettings(workoutDetailPrefs, onWorkoutDetailPrefsChange)
     }
 }
 
@@ -373,11 +391,4 @@ fun WorkoutAftermathMatrixSection(
     onWorkoutCardPrefsChange: (WorkoutCardSectionPreferences) -> Unit,
     workoutDetailPrefs: WorkoutDetailPreferences = WorkoutDetailPreferences(),
     onWorkoutDetailPrefsChange: (WorkoutDetailPreferences) -> Unit = {}
-) {
-    WorkoutMasksAndCardsSection(
-        workoutCardPrefs = workoutCardPrefs,
-        onWorkoutCardPrefsChange = onWorkoutCardPrefsChange,
-        workoutDetailPrefs = workoutDetailPrefs,
-        onWorkoutDetailPrefsChange = onWorkoutDetailPrefsChange
-    )
-}
+) = WorkoutMasksAndCardsSection(workoutCardPrefs, onWorkoutCardPrefsChange, workoutDetailPrefs, onWorkoutDetailPrefsChange)

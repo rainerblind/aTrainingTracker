@@ -1,0 +1,92 @@
+{
+  "commit_sha": "715dc9b06fe7685ac1334ee39f4baf8714f4a823",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T15:58:55.372332+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendCardTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendCardTest.xml",
+      "source_xml_sha256": "6b6c5ac6b45d828f5780f24e86edfcadbc41addeb35ce4826f67767f27f34e77",
+      "tests": 2,
+      "time": 0.329
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendCardUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendCardUiTest.xml",
+      "source_xml_sha256": "218697b1bc8c47ae0ffb5e64d792b56c6c1bcdb0661d4fd8026005c3a3961a77",
+      "tests": 4,
+      "time": 13.837
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendMathTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendMathTest.xml",
+      "source_xml_sha256": "f2430a35626f976d24566e18c2b563e7167b3490e517dcd2b174a7b526abc257",
+      "tests": 18,
+      "time": 0.123
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsViewModelTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsViewModelTest.xml",
+      "source_xml_sha256": "9e1efe0f2d7585589e199a41302ee6ccbc5e5a07d274276569ad34c202d40c42",
+      "tests": 16,
+      "time": 8.21
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest.xml",
+      "source_xml_sha256": "41c38509350b40153c252872a06822d4eb7d03f2236ac83b4cfdb595cd12dc07",
+      "tests": 8,
+      "time": 0.484
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.MorningHrvHistoryEditDialogTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.MorningHrvHistoryEditDialogTest.xml",
+      "source_xml_sha256": "26f5212cb0051765ab5e7327e7379024fbd7d367a9fd6a09074eedb42adab3b2",
+      "tests": 9,
+      "time": 4.323
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvOpticalPpiUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvOpticalPpiUiTest.xml",
+      "source_xml_sha256": "0a66433c5e778c45bcb2eca9533848c3db7facec2af8fa38f2243840d156a918",
+      "tests": 3,
+      "time": 14.775
+    }
+  ],
+  "ticket_key": "ATT-9909",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 7,
+    "suites": 7,
+    "tests": 60,
+    "time_seconds": 42.081
+  }
+}

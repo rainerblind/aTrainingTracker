@@ -1,58 +1,38 @@
 # Google Play Store Presence - German
 
-**App-Titel**: aTrainingTracker – Sport-Tracker (30/30)
+**App-Titel**: aTrainingTracker: Rad & Sport (29/30)
 
 **Kurzbeschreibung**:
-Smarter Fahrradcomputer mit ANT+, BLE, Strava & Live-Segmenten. (65/80)
+Smarter Radcomputer & Sport-Tracker mit ANT+, BLE, Radar, HRV & Datenschutz. (76/80)
 
 **Vollständige Beschreibung**:
 <b>aTrainingTracker – Der intelligente Sport-Tracker für dein Smartphone</b>
 
 Konzentrier dich auf dein Training. Wir kümmern uns um die Technik.
 
-aTrainingTracker ist ein intelligenter Sport-Tracker für Athleten, die Wert auf Automatisierung, Genauigkeit und Datenschutz legen. Er erkennt automatisch deine Sportart, wählt die richtige Ausrüstung aus und organisiert deine Lieblingsstrecken. Einfach auf Start drücken – die App erledigt den Rest im Hintergrund.
+aTrainingTracker verwandelt dein Android-Smartphone in einen Fahrradcomputer und Multisport-Tracker mit Fokus auf Privatsphäre und Präzision. Entwickelt für Radfahrer, Läufer und Ausdauersportler, die verlässliche Telemetrie, sinnvolle Automatisierung und volle Kontrolle über ihre Daten wünschen. Keine Cloud-Pflicht, kein Account und 100% werbefrei.
 
-Perfekt für Radfahrer, Läufer, Wanderer und andere Ausdauersportler, die eine zuverlässige Aufzeichnung, intelligentes Sensormanagement und die volle Kontrolle über ihre Daten wollen.
+<b>SENSOR-MANAGEMENT, RADAR & POLAR-ÖKOSYSTEM</b>
+Verbinde Bluetooth® LE- und ANT+®-Sensoren für Herzfrequenz, Trittfrequenz, Geschwindigkeit, Wattmessung, Temperatur und BLE-iTPMS-Reifendruck.
+• <b>Hardware-Priorität & Failover</b>: Dedizierte Radsensoren werden automatisch vor GPS bevorzugt; bei Signalverlust übernimmt GPS lückenlos.
+• <b>ATT-Fused Odometrie & Barometer-EKF</b>: Sensorfusion mit barometrischem EKF, ERTS-Glättung und Höhenkalibrierung über bekannte Referenzorte.
+• <b>Bike-Radar & Smart Tail Light</b>: BLE- & ANT+-Radar-Support (Garmin Varia, Magene, Bryton, Wahoo) mit Live-Fahrzeug-Annäherungs-Overlay, Audio-/Haptik-Warnungen und smarter Rücklicht-/Bremslicht-Steuerung.
+• <b>Polar H10 & Verity Sense</b>: Offline-Flash-Backup mit automatischem Stop-Time-Backfill, 200-Hz-Live-IMU Running Dynamics / Schrittfrequenz sowie Schwimm-Modus (Pool & Freiwasser).
 
-<b>INTELLIGENTERES TRACKING</b>
-Verwandle dein Smartphone in einen intelligenten Fahrradcomputer, der lernt, wie du trainierst.
-• <b>Automatische Erkennung</b>: Erkennt automatisch deine Sportart und wählt basierend auf deinen verbundenen Sensoren das richtige Rad oder die richtigen Schuhe aus.
-• <b>Eigene Dashboards für jede Sportart</b>: Erlebe ein Cockpit, das sich dir anpasst. Erstelle separate Layouts für Radfahren, Laufen, Wandern und mehr. Sieh genau die Werte, die du für die jeweilige Aktivität benötigst.
-• <b>Aktivitäts-Intelligenz</b>: Hör auf, deine Trainings manuell zu organisieren. Häufig genutzte Strecken werden automatisch erkannt und benannt – so bleibt dein Trainingstagebuch ohne Aufwand ordentlich.
+<b>SPORTSCIENCE, HRV & ECHTZEIT-DFA-ALPHA-1</b>
+Fundierte Leistungsanalysen direkt auf dem Smartphone:
+• <b>HRV & Live-DFA-a1 Schwellentracking</b>: Beat-to-Beat RR-Intervalle, Live-DFA-a1 & rMSSD mit 3-Zonen-Anzeige, geführter DFA-a1-Stufentest sowie Morning HRV Readiness und Health Connect Sync.
+• <b>Coggan Power Suite</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) und Variability Index (VI).
+• <b>Skiba W' Balance & PMC</b>: Echtzeit-Anzeige der anaeroben Batterie (2-Punkt CP/W') sowie longitudinales PMC (CTL, ATL, TSB, ACWR), Efficiency Factor (EF) und aerobe Entkopplung (Pw:Hr %).
 
-<b>INTELLIGENTES SENSOR-MANAGEMENT</b>
-Verbinde mehrere Bluetooth® LE- und ANT+®-Sensoren gleichzeitig – einschließlich Herzfrequenz, Trittfrequenz, Geschwindigkeit, Leistung, Temperatur und mehr.
-Im Gegensatz zu Standard-Apps verbindet sich aTrainingTracker nicht nur mit Sensoren – er wählt intelligent die beste Datenquelle aus, damit du es nicht tun musst:
-• <b>Hardware-Priorität</b>: Dedizierte Geschwindigkeitssensoren werden für maximale Präzision automatisch gegenüber GPS bevorzugt.
-• <b>Nie wieder Datenverlust</b>: Falls ein Geschwindigkeitssensor die Verbindung verliert, übernimmt nahtlos das GPS, um Datenlücken zu vermeiden.
-• <b>Immer der beste Sensor</b>: Die App nutzt automatisch den genauesten verfügbaren Sensor.
+<b>NAVIGATION, LIEBLINGSSTRECKEN & PERIODS 2.0</b>
+• <b>Routen-Cluster (Lieblingsstrecken)</b>: Regelmäßig gefahrene Strecken werden automatisch erkannt, benannt und mit Bestzeiten verglichen.
+• <b>Strava Live-Segmente & Climbs</b>: Vorsprung gegen PR und KOM in Echtzeit mit Höhenprofil-Scrubber, GPX-/Strava-Routennavigation und elektronischer Fahrradklingel.
+• <b>Periods 2.0 & Compose UI</b>: Jahres-Beitragsgitter (Activity-Heatmaps) pro Sportart in modernem Jetpack Compose Material 3 Design mit AMOLED-Schwarz-Modus.
 
-<b>LIEBLINGSSTRECKEN</b>
-Trainierst du regelmäßig auf den gleichen Strecken? aTrainingTracker übernimmt die Organisation. Häufig genutzte Wege werden automatisch erkannt und gruppiert, sodass du eine vollständige Historie jeder Fahrt auf dieser Strecke erhältst.
-• <b>Bestleistungen</b>: Vergleiche automatisch alle deine Leistungen auf bestimmten Strecken.
-• <b>Visueller Verlauf</b>: Sieh dir deine Trainingsentwicklung durch detaillierte Heatmap-Overlays an.
-• <b>Streckenstatistiken</b>: Erhalte umfassende Daten für deine regelmäßigen Trainingsrunden ohne manuelles Tagging.
+<b>DATENSOUVERÄNITÄT, FREE CORE & SUPPORTER</b>
+Deine Daten gehören dir. Alle Einheiten bleiben lokal in SQLite auf deinem Gerät.
+• <b>Nativer .FIT-Support & Cloud-Backup-Triade</b>: Offline-Export und -Import in .FIT, TCX, GPX und CSV sowie automatischer Sync zu Google Drive, Dropbox und Strava nach deiner Wahl.
+• <b>Transparentes Free-Core- & Supporter-Modell</b>: Trainingsaufzeichnung, Kartenanzeige, alle internen Smartphone-Sensoren (GPS, Google Fused, ATT-Fused, Barometer/Höhe), 1 externer BLE-/ANT+-Sensor (z. B. Herzfrequenzgurt) und Offline-GPX/TCX/FIT-Exporte sind 100% kostenlos und werbefrei. Jeder Pay-What-You-Want Supporter-Tarif schaltet unbegrenzt viele externe Sensoren frei und finanziert direkt die Weiterentwicklung.
 
-<b>LIVE-SEGMENTE & NAVIGATION</b>
-Bringe deine Leistung auf das nächste Level mit Echtzeit-Feedback und Orientierung.
-• <b>Strava Live-Segmente</b>: Verfolge deine Fortschritte gegen deine persönliche Bestzeit direkt während der Fahrt oder des Laufs.
-• <b>Routennavigation</b>: Importiere GPX-Dateien oder Strava-Routen und folge ihnen auf der interaktiven Live-Karte.
-• <b>Trainingszonen</b>: Trainiere in der richtigen Intensität mit konfigurierbaren Herzfrequenz- und Leistungszonen.
-
-<b>DETAILLIERTE ANALYSE</b>
-Sobald deine Einheit beendet ist, stehen umfassende lokale Statistiken zur Überprüfung bereit:
-• <b>Analyse-Tools</b>: Interaktive Diagramme, Heatmaps, Streckenvergleiche und Ausrüstungsstatistiken.
-• <b>Umgebungsdaten</b>: Höhenmeter, Steigung und Temperatur.
-• <b>Leistungsmetriken</b>: Distanz, Geschwindigkeit, Leistung, Herzfrequenz, Trittfrequenz.
-
-<b>DEINE DATEN, DEINE WAHL</b>
-Du entscheidest, wohin deine Daten gehen. aTrainingTracker stellt Datenschutz an erste Stelle und bietet gleichzeitig den Komfort der Cloud.
-• <b>Privat als Standard</b>: Kein Account erforderlich. Keine Cloud-Pflicht. Deine Trainings bleiben auf deinem Gerät, sofern du nichts anderes wählst.
-• <b>Training-Import</b>: Migriere deinen Trainingsverlauf einfach von früheren Geräten durch den Import von TCX-Dateien.
-• <b>Optionale Cloud-Synchronisierung</b>: Lade neue Aktivitäten automatisch bei Strava oder Dropbox hoch, um sie dort weiter zu analysieren.
-• <b>Gängige Formate</b>: Exportiere deine Trainings als GPX, TCX, CSV und in andere Standardformate.
-
-<b>VON ATHLETEN FÜR ATHLETEN</b>
-<b>Made in Germany</b>. Seit mehr als 15 Jahren kontinuierlich entwickelt mit einem Ziel: die Aufzeichnung so zuverlässig und automatisch wie möglich zu machen. Kein Social-Media-Lärm, keine Ablenkung – einfach exzellentes Tracking.
-
-Du konzentrierst dich auf dein Training. aTrainingTracker kümmert sich um die Aufzeichnung.
+<b>Made in Germany</b>. Seit über 15 Jahren kontinuierlich von Sportlern für Sportler entwickelt.

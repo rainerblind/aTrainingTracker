@@ -1,0 +1,140 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "details": "524 Android unit tests passed (79 JUnit XML, 2 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 524,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-a' matches Jira ATT-10135 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 524 Android unit tests passed (79 JUnit XML, 2 batch(es)). | Python: 15 Python tests passed. | Suite cap: 80 (T0=37, T1=43, T2=0; deferred direct/hub=1291, deferred transitive=0)",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 62 <ID> entries (limit=62, base=62, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (20 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11625 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "7d721c85ca9df06acc079daf5b5c7b3f51dac201",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "deferred_direct_hub_suite_count": 1291,
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/DatabaseBackfillManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/EquipmentReconciliationHelper.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/ErtsPostWorkoutRecomputer.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/ErtsRunningDynamicsRecomputer.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/hrv/WorkoutRrDatabaseManager.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/DatabaseResourceLockAndAtomicityTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/KnownLocationsDatabaseManagerTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 80,
+  "generated_by": {
+    "script_sha256": "6eaf2bd764d2826b633a03609e124254335c54081834f115e7d0667c4745f3b5",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 79,
+    "suites": 79,
+    "tests": 524,
+    "time_seconds": 302.141
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 15,
+    "ran": 15,
+    "skipped": 0,
+    "time_seconds": 42.692253
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 15,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 15,
+    "time_seconds": 42.686046
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-09T07:30:09.159097+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [],
+  "suites_capped": true,
+  "ticket_key": "ATT-10135",
+  "tier0_count": 37,
+  "tier1_count": 43,
+  "tier2_selected_count": 0,
+  "transitive_only_candidates_count": 0,
+  "transitive_suites_capped": false,
+  "ui_touching": false,
+  "verdict": "PASS"
+}

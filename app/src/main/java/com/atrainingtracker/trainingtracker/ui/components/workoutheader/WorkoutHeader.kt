@@ -19,24 +19,38 @@
 package com.atrainingtracker.trainingtracker.ui.components.workoutheader
 
 import android.content.res.Configuration
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -48,11 +62,28 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.ui.dialogs.SensorDiagnosticShareSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+
+/**
+ * Test tags for [WorkoutHeader] action buttons, special distinction badges, and global-vs-unit visual grouping (`REQ-UI-2786`, `REQ-REV-018`).
+ */
+object WorkoutHeaderTestTags {
+    const val GLOBAL_TABS_PILL = "workout_header_global_tabs_pill"
+    const val TABS_CONFIG_BUTTON = "workout_header_tabs_config_button"
+    const val ACTIONS_DIVIDER = "workout_header_actions_divider"
+    const val CHANGE_CLUSTER_BUTTON = "workout_header_change_cluster_button"
+    const val EDIT_BUTTON = "workout_header_edit_button"
+    const val SHARE_BUTTON = "workout_header_share_button"
+    const val RACE_BADGE = "workout_header_race_badge"
+    const val EPIC_BADGE = "workout_header_epic_badge"
+}
 
 /**
  * Reusable header component for workout summaries and map detail views (ATT-503).
@@ -70,8 +101,12 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
  * @param canDelete Whether the workout deletion context menu is enabled (ATT-917).
  * @param onClusterClick Optional callback invoked when the user clicks the cluster navigation button.
  * @param onEditWorkout Optional callback invoked when the user clicks the dedicated edit workout action.
+ * @param onShareWorkout Optional callback invoked when the user clicks the dedicated share workout action (ATT-5809).
+ * @param onOpenTabsConfig Optional callback invoked when the user clicks the global display/tabs configuration button (`REQ-UI-2786`).
+ * @param onChangeCluster Optional callback invoked when the user clicks the per-workout cluster swap button (`REQ-UI-2786`).
  * @param actions Optional slot for trailing action buttons.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkoutHeader(
     data: WorkoutHeaderData,
@@ -85,11 +120,19 @@ fun WorkoutHeader(
     onMarkFinished: (() -> Unit)? = null,
     onClusterClick: ((Long) -> Unit)? = null,
     onEditWorkout: (() -> Unit)? = null,
+    onShareWorkout: (() -> Unit)? = null,
+    onClearRecordingErrors: (() -> Unit)? = null,
+    onSyncHealthConnect: (() -> Unit)? = null,
+    onOpenTabsConfig: (() -> Unit)? = null,
+    onChangeCluster: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     // State to control menu visibility
     var showMenu by remember { mutableStateOf(false) }
     var showContextMenu by remember { mutableStateOf(false) }
+    var showDiagnosticSheet by remember { mutableStateOf(false) }
+    var showSensorDiagnosticSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     val hasLongClick = canDelete || (!data.finished && onMarkFinished != null)
 
@@ -107,26 +150,96 @@ fun WorkoutHeader(
     ) {
         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        var measuredActionsWidthPx by remember { mutableIntStateOf(0) }
 
         val actionButtonsContent: @Composable () -> Unit = {
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Custom actions provided by caller
-                actions()
+                val hasPerWorkoutActions = onChangeCluster != null ||
+                    !data.recordingErrors.isNullOrBlank() ||
+                    onEditWorkout != null ||
+                    onShareWorkout != null ||
+                    menuEnabled
 
-                if (onEditWorkout != null) {
+                // Global/Persistent Display Configuration (distinct from per-workout actions)
+                if (onOpenTabsConfig != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag(WorkoutHeaderTestTags.GLOBAL_TABS_PILL)
+                    ) {
+                        Box(modifier = Modifier.padding(2.dp)) {
+                            HeaderActionTooltipButton(
+                                onClick = onOpenTabsConfig,
+                                icon = Icons.Default.Tune,
+                                contentDescription = stringResource(R.string.workout_header_tabs_config_tooltip),
+                                tooltipText = stringResource(R.string.workout_header_tabs_config_tooltip),
+                                buttonTag = WorkoutHeaderTestTags.TABS_CONFIG_BUTTON
+                            )
+                        }
+                    }
+                    if (hasPerWorkoutActions) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        VerticalDivider(
+                            modifier = Modifier
+                                .height(16.dp)
+                                .testTag(WorkoutHeaderTestTags.ACTIONS_DIVIDER),
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                }
+
+                // Per-Workout Actions: [⇄ Cluster Swap] [Diagnostic] [Edit] [Share] [Menu]
+                if (onChangeCluster != null) {
+                    HeaderActionTooltipButton(
+                        onClick = onChangeCluster,
+                        icon = Icons.Default.SwapHoriz,
+                        contentDescription = stringResource(R.string.workout_header_change_cluster_tooltip),
+                        tooltipText = stringResource(R.string.workout_header_change_cluster_tooltip),
+                        buttonTag = WorkoutHeaderTestTags.CHANGE_CLUSTER_BUTTON
+                    )
+                }
+
+                if (!data.recordingErrors.isNullOrBlank()) {
                     IconButton(
-                        onClick = onEditWorkout,
-                        modifier = Modifier.size(32.dp)
+                        onClick = { showDiagnosticSheet = true },
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag(com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticTestTags.BADGE)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.edit_workout),
-                            tint = MaterialTheme.colorScheme.primary
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = stringResource(R.string.workout_diagnostic_banner_title),
+                            tint = MaterialTheme.colorScheme.error
                         )
                     }
                 }
+
+                if (onEditWorkout != null) {
+                    HeaderActionTooltipButton(
+                        onClick = onEditWorkout,
+                        icon = Icons.Default.Edit,
+                        contentDescription = stringResource(R.string.workout_header_edit_tooltip),
+                        tooltipText = stringResource(R.string.workout_header_edit_tooltip),
+                        buttonTag = WorkoutHeaderTestTags.EDIT_BUTTON
+                    )
+                }
+
+                if (onShareWorkout != null) {
+                    HeaderActionTooltipButton(
+                        onClick = onShareWorkout,
+                        icon = Icons.Default.Share,
+                        contentDescription = stringResource(R.string.workout_header_share_tooltip),
+                        tooltipText = stringResource(R.string.workout_header_share_tooltip),
+                        buttonTag = WorkoutHeaderTestTags.SHARE_BUTTON
+                    )
+                }
+
+                // Custom actions provided by caller
+                actions()
 
                 if (menuEnabled) {
                     Box {
@@ -200,6 +313,53 @@ fun WorkoutHeader(
                                     onClick = {
                                         showMenu = false
                                         onExport(FileFormat.STRAVA)
+                                    }
+                                )
+                            }
+
+                            if (onSyncHealthConnect != null) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.Favorite,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.health_connect_sync_manual))
+                                        }
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        onSyncHealthConnect()
+                                    }
+                                )
+                            }
+
+                            val hasSidecar = remember(data.fileBaseName) {
+                                PolarRawTelemetryPruner.hasSidecar(context, data.fileBaseName)
+                            }
+                            if (hasSidecar) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.BugReport,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.report_raw_sensor_data))
+                                        }
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        showSensorDiagnosticSheet = true
                                     }
                                 )
                             }
@@ -299,6 +459,13 @@ fun WorkoutHeader(
                         overflow = TextOverflow.Ellipsis
                     )
 
+                    if (data.race) {
+                        WorkoutRaceBadge()
+                    }
+                    if (data.epic) {
+                        WorkoutEpicBadge()
+                    }
+
                     Spacer(modifier = Modifier.weight(1f))
 
                     actionButtonsContent()
@@ -330,8 +497,25 @@ fun WorkoutHeader(
                             modifier = Modifier.weight(1f)
                         )
 
-                        // Spacer for the Action / Menu Button area
-                        Spacer(modifier = Modifier.width(72.dp))
+                        // Dynamic Spacer for the Action / Menu Button area to prevent title overlap (ATT-5809 / ATT-8097)
+                        val hasPerWorkoutSpacer = onChangeCluster != null ||
+                            !data.recordingErrors.isNullOrBlank() ||
+                            onEditWorkout != null ||
+                            onShareWorkout != null ||
+                            menuEnabled
+                        val actionSpacerWidth = (if (onOpenTabsConfig != null) {
+                            36.dp + if (hasPerWorkoutSpacer) 17.dp else 4.dp
+                        } else 0.dp) +
+                            (if (onChangeCluster != null) 32.dp else 0.dp) +
+                            (if (!data.recordingErrors.isNullOrBlank()) 32.dp else 0.dp) +
+                            (if (menuEnabled) 32.dp else 0.dp) +
+                            (if (onEditWorkout != null) 32.dp else 0.dp) +
+                            (if (onShareWorkout != null) 32.dp else 0.dp)
+                        val measuredActionsDp = with(LocalDensity.current) { measuredActionsWidthPx.toDp() }
+                        val effectiveActionSpacerWidth = maxOf(actionSpacerWidth, measuredActionsDp)
+                        if (effectiveActionSpacerWidth > 0.dp) {
+                            Spacer(modifier = Modifier.width(effectiveActionSpacerWidth.coerceAtLeast(40.dp)))
+                        }
                     }
 
                     // --- Workout Cluster Info (ATT-388 / ATT-503): Positioned directly below the name ---
@@ -390,11 +574,12 @@ fun WorkoutHeader(
                     }
 
                     // 2. BOTTOM CONTENT: Organized in horizontal rows
-                    // Row A: Sport Specific Info (Sport Name, Equipment, Commute/Trainer)
-                    Row(
+                    // Row A: Sport Specific Info (Sport Name, Equipment, Routine Commute/Indoor, Special Race/Epic Badges, Source)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = data.sportName,
@@ -409,7 +594,7 @@ fun WorkoutHeader(
                             )
                         }
 
-                        // Trainer / Commute Logic
+                        // Routine Context: Trainer / Commute remain subtle muted secondary text
                         if (data.trainer || data.commute) {
                             val label = when {
                                 data.commute -> stringResource(R.string.commute)
@@ -422,30 +607,14 @@ fun WorkoutHeader(
                             )
                         }
 
-                        // Race Badge (ATT-2005)
+                        // Special Distinction: Prominent Race Badge (ATT-2005)
                         if (data.race) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.EmojiEvents,
-                                        contentDescription = stringResource(R.string.race_badge),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.race_badge),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                            WorkoutRaceBadge()
+                        }
+
+                        // Special Distinction: Prominent Epic Badge (ATT-9022 / REQ-REV-018.2)
+                        if (data.epic) {
+                            WorkoutEpicBadge()
                         }
 
                         // Origin Source Badge (ATT-2186)
@@ -536,7 +705,8 @@ fun WorkoutHeader(
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 4.dp, end = 4.dp),
+                        .padding(top = 4.dp, end = 4.dp)
+                        .onSizeChanged { measuredActionsWidthPx = it.width },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     actionButtonsContent()
@@ -572,6 +742,26 @@ fun WorkoutHeader(
                 }
             }
         }
+    }
+
+    if (showDiagnosticSheet && !data.recordingErrors.isNullOrBlank()) {
+        com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheet(
+            recordingErrorsJson = data.recordingErrors!!,
+            workoutName = data.workoutName,
+            sportName = data.sportName,
+            onClearWarning = {
+                onClearRecordingErrors?.invoke()
+                showDiagnosticSheet = false
+            },
+            onDismiss = { showDiagnosticSheet = false }
+        )
+    }
+
+    if (showSensorDiagnosticSheet && !data.fileBaseName.isNullOrBlank()) {
+        SensorDiagnosticShareSheet(
+            fileBaseName = data.fileBaseName!!,
+            onDismiss = { showSensorDiagnosticSheet = false }
+        )
     }
 }
 
@@ -710,5 +900,205 @@ private fun PreviewCommuteHeader() {
             onSaveAsRoute = {},
             onDeleteRequest = {}
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HeaderActionTooltipButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    tooltipText: String,
+    buttonTag: String,
+    tint: Color = MaterialTheme.colorScheme.primary
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+        tooltip = {
+            PlainTooltip {
+                Text(tooltipText)
+            }
+        },
+        state = rememberTooltipState()
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(32.dp)
+                .testTag(buttonTag)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint
+            )
+        }
+    }
+}
+
+@Preview(name = "Detail Actions Unified - Light", showBackground = true, widthDp = 411)
+@Preview(name = "Detail Actions Unified - Dark", showBackground = true, widthDp = 411, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Detail Actions Narrow 360dp - Light", showBackground = true, widthDp = 360)
+@Composable
+private fun PreviewWorkoutHeaderDetailActionsUnified() {
+    ATrainingTrackerTheme {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            WorkoutHeader(
+                data = WorkoutHeaderData(
+                    workoutName = "Morning Tempo Ride Along Isar Valley",
+                    formattedDate = "Today",
+                    formattedTime = "07:30",
+                    sportName = "Cycling",
+                    bSportType = BSportType.BIKE,
+                    clusterId = 1L,
+                    clusterName = "Isar Valley Loop",
+                    finished = true,
+                    commute = false,
+                    trainer = false,
+                    startTimeS = 0,
+                    equipmentName = "Gravel Bike",
+                    uploadToStrava = 1,
+                    stravaSportName = "Ride"
+                ),
+                menuEnabled = false,
+                canDelete = false,
+                onClicked = null,
+                onExport = {},
+                onSaveAsRoute = {},
+                onDeleteRequest = {},
+                onOpenTabsConfig = {},
+                onChangeCluster = {},
+                onEditWorkout = {},
+                onShareWorkout = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Edit and Share Buttons Active - Light", showBackground = true)
+@Preview(name = "Edit and Share Buttons Active - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewWorkoutHeaderWithEditAndShare() {
+    ATrainingTrackerTheme {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            WorkoutHeader(
+                data = WorkoutHeaderData(
+                    workoutName = "Morning Tempo Ride with Clustered Intervals",
+                    formattedDate = "Today",
+                    formattedTime = "07:30",
+                    sportName = "Cycling",
+                    bSportType = BSportType.BIKE,
+                    finished = true,
+                    commute = false,
+                    trainer = false,
+                    startTimeS = 0,
+                    equipmentName = null,
+                    uploadToStrava = 1,
+                    stravaSportName = "Ride"
+                ),
+                onClicked = {},
+                onExport = {},
+                onSaveAsRoute = {},
+                onDeleteRequest = {},
+                onEditWorkout = {},
+                onShareWorkout = {}
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkoutRaceBadge(modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = modifier.testTag(WorkoutHeaderTestTags.RACE_BADGE)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.EmojiEvents,
+                contentDescription = stringResource(R.string.race_badge),
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = stringResource(R.string.race_badge),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkoutEpicBadge(modifier: Modifier = Modifier) {
+    val epicColors = TTColor.epicBadgeColors()
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = epicColors.container,
+        contentColor = epicColors.onContainer,
+        border = BorderStroke(0.75.dp, epicColors.accent.copy(alpha = 0.55f)),
+        modifier = modifier.testTag(WorkoutHeaderTestTags.EPIC_BADGE)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = stringResource(R.string.epic_badge),
+                tint = epicColors.accent,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = stringResource(R.string.epic_badge),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Preview(name = "Epic & Race Badges - Light", showBackground = true)
+@Preview(name = "Epic & Race Badges - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewWorkoutHeaderEpicAndRaceBadges() {
+    ATrainingTrackerTheme {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            WorkoutHeader(
+                data = WorkoutHeaderData(
+                    workoutName = "Ötztaler Radmarathon",
+                    formattedDate = "Aug 30, 2026",
+                    formattedTime = "06:30",
+                    sportName = "Road Cycling",
+                    bSportType = BSportType.BIKE,
+                    finished = true,
+                    commute = false,
+                    trainer = false,
+                    race = true,
+                    epic = true,
+                    startTimeS = 0,
+                    equipmentName = "Canyon Ultimate",
+                    uploadToStrava = 1,
+                    stravaSportName = "Ride"
+                ),
+                onClicked = {},
+                onExport = {},
+                onSaveAsRoute = {},
+                onDeleteRequest = {},
+                onEditWorkout = {},
+                onShareWorkout = {}
+            )
+        }
     }
 }

@@ -20,6 +20,9 @@ package com.atrainingtracker.trainingtracker.ui.components.workoutdetails
 
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
+import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
+import com.atrainingtracker.trainingtracker.ui.aftermath.PedalPowerBalanceSummary
 
 /**
  * A simple Data Transfer Object (DTO) to hold all the necessary information
@@ -47,8 +50,17 @@ data class WorkoutDetailsData(
     val normalizedPowerWatts: Double? = null,
     val intensityFactor: Double? = null,
     val tss: Double? = null,
+    val trainingLoad: ResolvedTrainingLoad? = null,
     val workKj: Double? = null,
     val avgPowerToWeight: Double? = null,
     val maxPowerToWeight: Double? = null,
-    val variabilityIndex: Double? = null
+    val variabilityIndex: Double? = null,
+    val cardioPowerDynamics: CardioPowerDynamicsRecord? = null,
+    val pedalPowerBalanceSummary: PedalPowerBalanceSummary? = null
 )
+
+internal object WorkoutDetailsPedalBalanceTestTags {
+    const val SECTION = "workout_details_pedal_balance_section"
+    const val PRIMARY_VALUE = "workout_details_pedal_balance_primary"
+    const val RANGE_VALUE = "workout_details_pedal_balance_range"
+}

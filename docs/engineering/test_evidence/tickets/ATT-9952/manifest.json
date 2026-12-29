@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d9e34ae3fdf8d1a5970d7d1706ef9c16cbeede54",
+  "files": {
+    "evidence_summary.json": "0755f36726853846c7b5d43b65f8e398e2ff4beed04cdf005901ac33ecf2b1ef",
+    "junit_summary.json": "cd768993c5b292fd346939a523444dd19f9b1c5bf6e7208eb30c82c2e3b2d12a",
+    "screenshots/01_wellness_tab_14d_light_en_360dp.png": "6205b28d1eda3a9aa4e81605a8035ef21162ce07d62ea355a6e1a7de211f93af",
+    "screenshots/02_wellness_tab_28d_light_en_360dp.png": "45bace473ec2d08a3fb96e31881e831524c1af333814d63c307de5d81fb6e64e",
+    "screenshots/03_wellness_card_7d_dark_en_360dp.png": "fc3726cb288dfb2d23cf688f108b0693fd28a18575222d85627c0f531ee4d43f",
+    "screenshots/04_wellness_sparse_filtered_amoled_360dp.png": "f7e67c94d2b4ee159242a3af8c9690ec609d04e4f00000f91c66f69b0520b3c1",
+    "screenshots/05_wellness_28d_stress_de_360dp_130pct.png": "8df30cc40ec5462926aab4680d0612558b1ba67d17c65e2371e4647bfa6a21f2",
+    "screenshots/06_wellness_28d_stress_pl_360dp_130pct.png": "e53f513ccb8f4ca5e32ddef106332bf838423d856a7825d11879e8855f1bbce6",
+    "screenshots/07_wellness_28d_dark_de_360dp.png": "cdb500063346ba60bf2570f4bd36f872cf2d80bd994dd38fe1cbf112a702ab73",
+    "screenshots/08_live_emulator_wellness_14d.png": "e8a0c932d85c828caaa2641572d5f5c562509250d4b10548b3d0740b572b1aa2",
+    "screenshots/09_live_emulator_wellness_28d.png": "da72a968ae723798424bf12ebf9a3eae55592df634f9801adb3919752f8a1d98"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T13:22:30.285620+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9952"
+}

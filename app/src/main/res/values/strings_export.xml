@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_format_raw_sensor">Raw Sensor Data</string>
+    <string name="report_raw_sensor_data">Report Raw Sensor Data</string>
+    <string name="diagnostic_share_sheet_title">Sensor Diagnostic Bundle</string>
+    <string name="diagnostic_share_sheet_description">Package raw sensor recordings and session metrics for troubleshooting.</string>
+    <string name="diagnostic_include_gps_location">Include GPS Location</string>
+    <string name="diagnostic_include_gps_description">Include geographical coordinates in diagnostic bundle.</string>
+    <string name="diagnostic_symptom_notes">Symptom Notes</string>
+    <string name="diagnostic_symptom_notes_placeholder">Describe any sensor dropouts, spikes, or issues observed…</string>
+    <string name="diagnostic_share_button">Share Diagnostic Bundle</string>
+    <string name="diagnostic_bundle_packaging">Packaging diagnostic bundle…</string>
+    <string name="diagnostic_no_sidecar_warning">No raw sensor sidecar recording available for this workout.</string>
+    <string name="strava_activity_photos_section">Activity Photos</string>
+    <string name="strava_download_photos_title">Download Strava photos</string>
+    <string name="strava_download_photos_desc">Import photos from synced Strava activities into your local workout gallery</string>
+    <string name="gc_subsport_label">GoldenCheetah SubSport</string>
+    <string name="gc_subsport_auto_default">Automatic (Default)</string>
+    <string name="gc_subsport_auto_hint_format">Automatic: %1$s</string>
+    <string name="gc_subsport_optional_hint">Optional — overrides automatic SubSport tag</string>
+    <string name="gc_subsport_clear">Clear SubSport</string>
+    <string name="mapping_format_gc_with_subsport" translatable="false">%1$s / %2$s</string>
+</resources>

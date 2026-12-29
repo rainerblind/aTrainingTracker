@@ -23,7 +23,7 @@ import androidx.lifecycle.MutableLiveData
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.EquipmentData
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
@@ -184,7 +184,7 @@ class EditWorkoutViewModelRetiredEquipmentTest {
         coEvery { mockWorkoutRepository.loadWorkout(initialWorkout.id) } coAnswers {
             initialWorkoutLoadedLiveEvent.value = initialWorkout
         }
-        val vm = EditWorkoutViewModel(mockApplication, initialWorkout.id)
+        val vm = EditWorkoutViewModel(mockApplication, initialWorkout.id, testDispatcher)
         testDispatcher.scheduler.advanceUntilIdle()
         return vm
     }

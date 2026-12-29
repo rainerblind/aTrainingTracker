@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "f75f0b1cbc6c310f367734b25643b1c2f705a2c4",
+  "files": {
+    "evidence_summary.json": "9820aba3fe3175f3462282cafd04610282b5bced6f441ff5612456c3bc4b7304",
+    "junit_summary.json": "c29972085011430ef56197cc3cd40be0b1b46d7d794cb0fe9f86306586221e34",
+    "screenshots/ATT-9858_emu_de_light_bottom.png": "365e03d433a120e784b1d44b65420529d256d4ed306becb0972492d4caa7fec4",
+    "screenshots/ATT-9858_emu_de_light_top.png": "408824e197bbea3232deea522e0a19a83c53722abd0d34f76182f2f672ccab11",
+    "screenshots/ATT-9858_emu_en_dark_bottom.png": "310cb7a5088525622ff6eb1200f935d0a2d385bfd7410d1d932528a022539577",
+    "screenshots/ATT-9858_emu_en_dark_top.png": "fc5ec36b88cbb83f86fe604e5e9444a35ce16834285ffb3bdb134ab7ce4945cb",
+    "screenshots/ATT-9858_robo_de_dark_130pct_360dp.png": "7e66a27ada2e8279f8f549e5a0363143d5984e13cfd5f3405400186abdd96c1d",
+    "screenshots/ATT-9858_robo_de_light_pioneer_360dp.png": "41dc55fa8ffbeca96b008971d6179d2c41e4ef7dead69b7f0d26069a232576f1",
+    "screenshots/ATT-9858_robo_en_amoled_active_silver_360dp.png": "6beff02497b6e86772cd9c541a12e621d363d0b169b6f9b53637d1677e15a6a2",
+    "screenshots/ATT-9858_robo_en_dark_free_trials_360dp.png": "81485e90e2cda95c5ae091134e8f5127afffddd6c725ea41085712005263317c",
+    "screenshots/ATT-9858_robo_pl_light_130pct_360dp.png": "a38a623803582fca459ed4276e54e6799b47902996cec7fcbe990c8107321e86"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T09:07:44.275209+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9858"
+}

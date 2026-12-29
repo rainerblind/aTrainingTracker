@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">正確なGPS位置情報はルート・距離・速度・獲得標高の記録に必要であり、Androidではバックグラウンド位置情報を有効にする前提条件となります。</string>
+    <string name="background_location_rationale_subtitle">画面がロック・消灯している間や他のアプリを使用中でも、GPS記録を途切れなく継続できます。</string>
+    <string name="background_location_select_always_title">「常に許可」を選択してください</string>
+    <string name="battery_optimization_rationale_subtitle">画面オフでの長時間のライドやラン中に、AndroidのDozeモードや端末の省電力機能によって記録が停止されるのを防ぎます。</string>
+    <string name="permission_rationale_settings_steps_title">アプリ設定での有効化手順</string>
+    <string name="foreground_location_settings_guide_steps">1. 下の「設定を開く」をタップ\n2. 権限 → 位置情報 をタップ\n3.「アプリの使用中のみ許可」を選び、「正確な位置情報を使用」を有効にする</string>
+    <string name="background_location_settings_guide_subtitle">バックグラウンド位置情報は以前に拒否されたため、Androidのアプリ設定から手動で有効にする必要があります。</string>
+    <string name="background_location_settings_guide_steps">1. 下の「設定を開く」をタップ\n2. 権限 → 位置情報 をタップ\n3.「常に許可」を選択する</string>
+</resources>

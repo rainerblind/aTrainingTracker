@@ -20,51 +20,101 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.app.Application
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.Cursor
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import androidx.collection.LruCache
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.Observer
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.atrainingtracker.R
+import com.atrainingtracker.database.DatabaseConstants
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.sensor.SensorValueType
+import java.util.Locale
+import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.tracker.model.AltitudeStatsSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.ExtremaUpdate
+import com.atrainingtracker.trainingtracker.tracker.model.LiveLapSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
+import com.atrainingtracker.trainingtracker.tracker.model.PostProcessingExportDeferralBridge
+import com.atrainingtracker.trainingtracker.tracker.model.ResumedWorkoutState
+import com.atrainingtracker.trainingtracker.tracker.model.StreamIncrement
+import com.atrainingtracker.trainingtracker.tracker.model.TrackerBroadcastContracts
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
+import com.atrainingtracker.trainingtracker.climbs.WorkoutClimbIngestionCoordinator
+import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
+import com.atrainingtracker.trainingtracker.database.CardioPowerTrendSample
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPort
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPortRegistry
+import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+import com.atrainingtracker.trainingtracker.database.SummariesManagerClusterWorkoutDataPort
+import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityResult
+import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.repositories.MultisportLapSamplesRepositoryHelper
+import com.atrainingtracker.trainingtracker.repositories.MultisportLapTransitionWindow
 import com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcaster
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
-import com.atrainingtracker.trainingtracker.tracker.TrackerService
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.repositories.TrainingLoadThresholdResolver as LoadResolver
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
+import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionNotificationManager
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusDataProvider
+import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusGroupData
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
+import com.atrainingtracker.database.SqliteSchemaUtils
+import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricType
+import com.atrainingtracker.trainingtracker.ui.map.TelemetrySourcePoint
+import com.atrainingtracker.trainingtracker.ui.map.TelemetrySourceSeries
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryZoneMath
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutCandidateDto
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
@@ -72,24 +122,51 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThreshol
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionCalculator
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneSample
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvScatterIntensityMode
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdEstimator
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.ThresholdConfidence
+import com.atrainingtracker.trainingtracker.zones.HrvSessionThreshold
+import kotlin.math.roundToInt
 import com.atrainingtracker.trainingtracker.ui.util.SingleLiveEvent
+import com.atrainingtracker.util.LifecycleUtils
 import com.google.android.gms.maps.model.LatLng
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/**
+ * Domain representation of aggregated workout statistics for an equipment item or period (REQ-UI-511.1).
+ */
+data class WorkoutStatsSummary(
+    val totalDistanceM: Double = 0.0,
+    val totalActiveTimeS: Long = 0L,
+    val totalAscentM: Int = 0,
+    val firstUsage: String? = null,
+    val lastUsage: String? = null,
+    val count: Int = 0
+)
 
 /**
  * Acts as the centralized data hub and single source of truth for all workout-related history.
@@ -103,11 +180,26 @@ import kotlinx.coroutines.sync.withLock
  * Architectural Role: Data access layer with state management.
  * Threading: Most operations are offloaded to [Dispatchers.IO] using a [SupervisorJob].
  */
-class WorkoutRepository private constructor(private val application: Application) : CoroutineScope {
+class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
+    private val context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+) : CoroutineScope, ClusterWorkoutDataPort {
+
+    init { ClusterWorkoutDataPortRegistry.registerProvider({ ctx -> getInstance(ctx) }, { resetForTesting(null) }) }
+
+    private constructor(application: Application) : this(application as Context)
+
+    private val application get() = context
+    private val app get() = (context as? Application) ?: (context.applicationContext as? Application)
 
     companion object {
         private val TAG = WorkoutRepository::class.java.simpleName
         private val DEBUG = TrainingApplication.getDebug(true)
+
+        const val PREF_CLIMBS_WORKOUT_BACKFILL_V1 = "climbs_workout_backfill_v1"
+        const val PREF_CLIMBS_WORKOUT_CLEANUP_V2 = "climbs_workout_cleanup_v2"
+        const val PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3 = "climbs_workout_deduplication_v3"
 
         @JvmStatic
         val cropMutex get() = com.atrainingtracker.trainingtracker.domain.crop.CropCoordinator.mutex
@@ -123,14 +215,17 @@ class WorkoutRepository private constructor(private val application: Application
          *
          * @param application The application context used for initialization.
          */
+        @JvmStatic
         fun getInstance(application: Application): WorkoutRepository {
-            // Double-check locking ensures thread safety and performance.
+            return getInstance(application as Context)
+        }
+
+        @JvmStatic
+        fun getInstance(context: Context): WorkoutRepository {
             return INSTANCE ?: synchronized(this) {
-                val instance = INSTANCE
-                if (instance != null) {
-                    instance
-                } else {
-                    val newInstance = WorkoutRepository(application)
+                INSTANCE ?: run {
+                    val appContext = try { context.applicationContext ?: context } catch (_: Throwable) { context }
+                    val newInstance = WorkoutRepository(appContext)
                     INSTANCE = newInstance
                     newInstance
                 }
@@ -139,8 +234,42 @@ class WorkoutRepository private constructor(private val application: Application
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: WorkoutRepository? = null) {
-            INSTANCE = newInstance
+            val prev = synchronized(this) { INSTANCE.also { INSTANCE = newInstance } }
+            ClusterWorkoutDataPortRegistry.setTestOverride(newInstance)
+            if (prev == null || prev === newInstance) return
+            runCatching { prev.recentHrvThresholdsCache.evictAll() }
+            runCatching {
+                prev.job.cancel()
+                runBlocking { withTimeoutOrNull(RESET_JOIN_TIMEOUT_MS) { prev.job.join() } }
+            }
+            runCatching { prev.unregisterReceivers() }
         }
+
+        internal const val MAX_OVERLAY_POINTS = WorkoutMultiSourceSampleDiscovery.MAX_OVERLAY_POINTS
+        internal const val HRV_THRESHOLD_CACHE_SIZE = 64
+        private const val MILLIS_PER_SECOND = 1000L
+        private const val RESET_JOIN_TIMEOUT_MS = 1_500L
+
+        /**
+         * Discovers source-qualified columns strictly matching `"^${type.name} \\((.+)\\)$"` or
+         * `"^${type.name}_(gps|google_fused|att_fused)$"` so canonical ProxySensor columns are never
+         * double-counted (`REQ-PER-042.1`, `REQ-PER-044.2`). Delegates to [WorkoutMultiSourceSampleDiscovery].
+         */
+        fun discoverNamedSourceColumns(
+            existingColumns: Collection<String>,
+            sensorType: SensorType
+        ): List<Pair<String, String>> =
+            WorkoutMultiSourceSampleDiscovery.discoverNamedSourceColumns(existingColumns, sensorType)
+
+        /**
+         * Maps overlay-eligible metrics (`ALTITUDE`, `SPEED_mps`, `SLOPE`, `HR`, `POWER`, `CADENCE`)
+         * that have at least 2 distinct source columns (`REQ-PER-042.1`, `REQ-PER-044.2`).
+         * Delegates to [WorkoutMultiSourceSampleDiscovery].
+         */
+        fun discoverMultiSourceOverlayColumns(
+            existingColumns: Collection<String>
+        ): Map<TelemetryMetricType, List<Pair<String, String>>> =
+            WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(existingColumns)
 
         /**
          * Resolves the elapsed seconds offset of an ISO datetime timestamp relative to [initialEpochSec].
@@ -151,18 +280,15 @@ class WorkoutRepository private constructor(private val application: Application
          */
         @JvmStatic
         internal fun parseTimestampOffset(timeStr: String?, initialEpochSec: Long?): Pair<Long?, Long?> {
-            if (timeStr.isNullOrBlank()) return Pair(null, initialEpochSec)
-            return try {
-                val formatted = if (timeStr.length == 19 && timeStr[10] == ' ') {
-                    timeStr.replace(' ', 'T')
-                } else {
-                    timeStr
-                }
-                val epoch = java.time.LocalDateTime.parse(formatted).toEpochSecond(java.time.ZoneOffset.UTC)
+            val epochMs = timeStr?.takeIf { it.isNotBlank() }?.let {
+                com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampParser.parseIsoToEpochMillis(it)
+            }
+            return if (epochMs == null) {
+                Pair(null, initialEpochSec)
+            } else {
+                val epoch = Math.floorDiv(epochMs, MILLIS_PER_SECOND)
                 val anchor = initialEpochSec ?: epoch
                 Pair((epoch - anchor).coerceAtLeast(0L), anchor)
-            } catch (e: Exception) {
-                Pair(null, initialEpochSec)
             }
         }
 
@@ -174,22 +300,1619 @@ class WorkoutRepository private constructor(private val application: Application
          */
         @JvmStatic
         internal fun quoteSqlIdentifier(col: String): String = "\"${col.replace("\"", "\"\"")}\""
+
+        @JvmStatic
+        fun getSamplesTableName(baseFileName: String): String =
+            WorkoutSamplesDatabaseManager.getTableName(baseFileName)
     }
 
     private val job = SupervisorJob()
-    override val coroutineContext = Dispatchers.Main + job
+    override val coroutineContext = defaultDispatcher + job
 
     // Helper instances, initialized lazily
     @VisibleForTesting
     internal var deletionHelperInstance: WorkoutDeletionHelper? = null
     private val deletionHelper get() = deletionHelperInstance ?: WorkoutDeletionHelper(application)
-    private val summariesManager by lazy { WorkoutSummariesDatabaseManager.getInstance(application) }
-    private val samplesManager by lazy { WorkoutSamplesDatabaseManager.getInstance(application) }
-    private val equipmentDbHelper by lazy { EquipmentDbHelper.getInstance(application) }
-    private val sportTypeDatabaseManager by lazy { SportTypeDatabaseManager.getInstance(application) }
-    private val exportManager by lazy { ExportManager(application) }
-    private val stravaUploadDbHelper by lazy { StravaUploadDbHelper.getInstance(application) }
-    private val lapsDatabaseManager by lazy { LapsDatabaseManager.getInstance(application) }
+    private val summariesManager get() = WorkoutSummariesDatabaseManager.getInstance(application)
+    private val samplesManager get() = WorkoutSamplesDatabaseManager.getInstance(application)
+    private val equipmentDbHelper get() = EquipmentDbHelper.getInstance(application)
+    private val sportTypeDatabaseManager get() = SportTypeDatabaseManager.getInstance(application)
+    private val exportManager get() = ExportManager(application)
+    private val stravaUploadDbHelper get() = StravaUploadDbHelper.getInstance(application)
+    private val lapsDatabaseManager get() = LapsDatabaseManager.getInstance(application)
+    private val clusterDataPort by lazy { SummariesManagerClusterWorkoutDataPort(application) }
+    private val raceResultsStore by lazy {
+        com.atrainingtracker.trainingtracker.repositories.RaceResultsStore { summariesManager }
+    }
+    private val pendingDeleteCascadeFlag = ThreadLocal<java.util.concurrent.atomic.AtomicBoolean>()
+    private val deletionCoordinator by lazy {
+        com.atrainingtracker.trainingtracker.repositories.WorkoutDeletionCoordinator(
+            application = application,
+            summariesManagerProvider = { summariesManager },
+            samplesManagerProvider = { samplesManager },
+            lapsDatabaseManagerProvider = { lapsDatabaseManager },
+            stravaUploadDbHelperProvider = { stravaUploadDbHelper },
+            resolvePreDeleteWorkout = { workoutId -> getWorkoutDataDirect(workoutId) },
+            onEvictCaches = { workoutId ->
+                recentHrvThresholdsCache.remove(workoutId)
+                ineligibleCardioPowerWorkoutIds.remove(workoutId)
+                if (isListLoading.get()) {
+                    deletedDuringLoadIds.add(workoutId)
+                }
+                LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
+            },
+            onRemoveFromAllWorkouts = { removedIds ->
+                if (removedIds.isNotEmpty()) {
+                    _allWorkouts.update { currentList ->
+                        currentList.filterNot { it.id in removedIds }
+                    }
+                }
+            },
+            onEmitMutationEvent = { event ->
+                _workoutMutationEvents.tryEmit(event)
+            }
+        )
+    }
+
+    fun getLaps(workoutId: Long): List<LapData> = lapsDatabaseManager.getLaps(workoutId) ?: emptyList()
+    fun getLap(workoutId: Long, lapNr: Long): LapData? = getLaps(workoutId).find { it.lapNr == lapNr }
+    override fun getExtremaPosition(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): LatLng? =
+        summariesManager.getExtremaPosition(workoutId, sensorType, extremaType)
+    fun getExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): Double? =
+        summariesManager.getExtremaValue(workoutId, sensorType, extremaType)
+    fun getHistoricalPowerBenchmarks(): Map<Int, Double> =
+        summariesManager.historicalPowerBenchmarks
+    fun getHistoricalPowerBenchmarks(window: MmpPrReferenceWindow): Map<Int, Double> =
+        if (window == MmpPrReferenceWindow.ALL_TIME) getHistoricalPowerBenchmarks()
+        else WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks(summariesManager.database, window)
+    suspend fun setWorkoutExcludedFromPrs(workoutId: Long, excluded: Boolean): Boolean =
+        WorkoutMmpRepositoryHelper.setWorkoutExcludedFromPrs(
+            { summariesManager.database },
+            _allWorkouts,
+            { _workoutMutationEvents.tryEmit(it) },
+            workoutId,
+            excluded
+        )
+
+    suspend fun dismissSoftPowerAnomaly(workoutId: Long): Boolean =
+        WorkoutMmpRepositoryHelper.dismissSoftPowerAnomaly(
+            { summariesManager.database },
+            _allWorkouts,
+            { _workoutMutationEvents.tryEmit(it) },
+            workoutId
+        )
+
+    fun applyHardPowerOutlierIfNotOverridden(workoutId: Long): Boolean =
+        WorkoutMmpRepositoryHelper.applyHardPowerOutlierIfNotOverridden(
+            { summariesManager.database },
+            _allWorkouts,
+            { _workoutMutationEvents.tryEmit(it) },
+            workoutId
+        )
+
+    fun onHistoricalPowerOutliersExcluded(excludedIds: List<Long>) {
+        if (excludedIds.isEmpty()) return
+        WorkoutMmpRepositoryHelper.syncAutoExcludedHardOutliersInMemory(_allWorkouts, excludedIds)
+        notifyHistoricalPowerBenchmarksUpdated()
+    }
+
+    suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(ioDispatcher) {
+        val snapshot = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(
+            summariesManager.database,
+            samplesManager.database,
+            workoutId
+        )
+        if (snapshot.healedPersistedPeaks) {
+            notifyHistoricalPowerBenchmarksUpdated(workoutId)
+        }
+        snapshot
+    }
+
+    fun notifyHistoricalPowerBenchmarksUpdated(workoutId: Long = -1L) {
+        _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
+    }
+
+    fun triggerHistoricalPowerPeakBackfillIfPending(): Job =
+        WorkoutMmpRepositoryHelper.launchPowerPeakBackfillIfPending(this, application, _allWorkouts) {
+            notifyHistoricalPowerBenchmarksUpdated()
+        }
+    fun getBaseFileName(workoutId: Long): String? = summariesManager.getBaseFileName(workoutId)
+    fun getOldWorkouts(daysToKeep: Int): List<Long> = summariesManager.getOldWorkouts(daysToKeep)
+    fun getFinishedWorkoutCount(): Int = summariesManager.finishedWorkoutCount
+    /** Returns true if at least one finished workout exists for [localDate] in the local timezone (`REQ-UI-525.3`, `ATT-9798`). */
+    suspend fun hasWorkoutOnDate(localDate: java.time.LocalDate): Boolean =
+        withContext(ioDispatcher) { summariesManager.hasWorkoutOnDate(localDate) }
+    fun getWorkoutTrainingLoadRecords(): List<WorkoutTrainingLoadSample> = summariesManager.workoutTrainingLoadRecords
+    fun getCardioPowerDynamicsFitnessTrendSamples(minR2: Double): List<CardioPowerTrendSample> =
+        summariesManager.getCardioPowerDynamicsFitnessTrendSamples(minR2)
+    val allWorkoutStartLocations: List<LatLng> get() = summariesManager.allWorkoutStartLocations
+    fun deleteWorkoutSummary(workoutId: Long): Boolean {
+        recentHrvThresholdsCache.remove(workoutId)
+        return summariesManager.deleteWorkout(workoutId)
+    }
+    fun deleteWorkoutLaps(workoutId: Long) = lapsDatabaseManager.deleteWorkout(workoutId)
+    fun deleteWorkoutSamples(fileBaseName: String) = samplesManager.deleteWorkout(fileBaseName)
+    override fun reassignClusterWorkouts(sourceId: Long, targetId: Long) = summariesManager.reassignClusterWorkouts(sourceId, targetId)
+
+    @JvmOverloads
+    fun createNewTrackedWorkout(
+        baseFileName: String,
+        sportTypeId: Long,
+        bSportType: com.atrainingtracker.banalservice.BSportType,
+        isTrainer: Boolean = false
+    ): Long {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.GOAL, "")
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.METHOD, "")
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.GC_DATA, com.atrainingtracker.banalservice.sensor.MySensorManager.EMPTY_GC_DATA)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, sportTypeId)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, bSportType.name)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, baseFileName)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SOURCE, WorkoutSource.TRACKED.name)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED, 0)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER, if (isTrainer) 1 else 0)
+        }
+        return insertWorkoutSummary(values)
+    }
+
+    fun updateWorkoutSportAndGcData(workoutId: Long, sportTypeId: Long, bSportType: com.atrainingtracker.banalservice.BSportType, gcData: String?) {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, sportTypeId)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, bSportType.name)
+            if (gcData != null) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.GC_DATA, gcData)
+            }
+        }
+        updateWorkoutSummary(workoutId, values)
+    }
+
+    fun updateWorkoutTotalTime(workoutId: Long, timeTotal_s: Int) {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s, timeTotal_s)
+        }
+        updateWorkoutSummary(workoutId, values)
+        LiveWorkoutCardStateStore.Default.onPausedTick(workoutId, timeTotal_s.toLong())
+    }
+
+    fun updateWorkoutAuxiliaryMetadata(workoutId: Long, gcData: String?, sportTypeId: Long?, bSportType: com.atrainingtracker.banalservice.BSportType?) {
+        val values = ContentValues()
+        if (gcData != null) {
+            values.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.GC_DATA, gcData)
+        }
+        if (sportTypeId != null && sportTypeId > 0) {
+            values.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, sportTypeId)
+        }
+        if (bSportType != null && bSportType != com.atrainingtracker.banalservice.BSportType.UNKNOWN) {
+            values.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, bSportType.name)
+        }
+        if (values.size() > 0) {
+            updateWorkoutSummary(workoutId, values)
+        }
+    }
+
+    fun createSamplesTable(baseFileName: String, sensorTypes: List<SensorType> = listOf(*SensorType.values())) {
+        samplesManager.createNewTable(baseFileName, sensorTypes)
+    }
+
+    fun existsSamplesTable(baseFileName: String): Boolean = samplesManager.existsTable(baseFileName)
+
+    @JvmOverloads
+    fun applyAltitudeDriftCorrection(
+        samplesTable: String,
+        altitudeCorrection: Double,
+        prevCalTimeMs: Long,
+        currentCalTimeMs: Long,
+        sessionEpochStartTimeMs: Long = -1L
+    ): Int =
+        samplesManager.applyAltitudeDriftCorrection(
+            samplesTable,
+            altitudeCorrection,
+            prevCalTimeMs,
+            currentCalTimeMs,
+            sessionEpochStartTimeMs
+        )
+
+    fun shiftAltitudeData(workoutId: Long, altitudeCorrection: Double, prevCalTimeMs: Long, currentCalTimeMs: Long) {
+        summariesManager.shiftAltitudeData(workoutId, altitudeCorrection, prevCalTimeMs, currentCalTimeMs)
+    }
+
+    fun syncAltitudeSummaryFromSession(
+        workoutId: Long,
+        sampledAltitudes: List<Double>?,
+        ascent: Double,
+        descent: Double,
+        altStats: AltitudeStatsSnapshot?
+    ) {
+        summariesManager.syncAltitudeSummaryFromSession(
+            workoutId,
+            sampledAltitudes,
+            ascent,
+            descent,
+            altStats
+        )
+    }
+
+    fun getEncodedStreams(workoutId: Long): WorkoutSummariesDatabaseManager.EncodedStreams? =
+        summariesManager.getEncodedStreams(workoutId)
+
+    fun getExtremaForWorkouts(workoutIds: List<Long>): List<WorkoutSummariesDatabaseManager.ExtremaRecord> =
+        summariesManager.getExtremaForWorkouts(workoutIds)
+
+    fun saveAccumulatedSensorTypes(workoutId: Long, sensorTypes: Set<SensorType>) {
+        summariesManager.saveAccumulatedSensorTypes(workoutId, sensorTypes)
+    }
+
+    /**
+     * Idempotently upserts additional active [SensorType] entries into `AccumulatedSensors`
+     * for [workoutId] without duplicating existing rows (`REQ-TRK-084.2`, `REQ-TRK-084.3`, `REQ-TRK-084.4`).
+     */
+    fun addAccumulatedSensorTypes(workoutId: Long, sensorTypes: Set<SensorType>) {
+        if (workoutId <= 0L || sensorTypes.isEmpty()) return
+        summariesManager.saveAccumulatedSensorTypes(workoutId, sensorTypes)
+    }
+
+    /**
+     * Retrieves the persisted [SensorType] set recorded in `AccumulatedSensors` for [workoutId]
+     * (`REQ-TRK-084.3`).
+     */
+    fun getAccumulatedSensorTypes(workoutId: Long): Set<SensorType> {
+        if (workoutId <= 0L) return emptySet()
+        return summariesManager.getAccumulatedSensorTypes(workoutId)
+    }
+
+    fun saveLap(workoutId: Long, lapNr: Long, lapTime: Int, lapDistance: Double, averageSpeed: Double) {
+        lapsDatabaseManager.saveLap(workoutId, lapNr, lapTime, lapDistance, averageSpeed)
+        LiveWorkoutCardStateStore.Default.onLapSaved(
+            workoutId,
+            LiveLapSnapshot(
+                workoutId = workoutId,
+                lapNr = lapNr,
+                timeTotalS = lapTime,
+                distanceTotalM = lapDistance,
+                speedAverageMps = averageSpeed
+            )
+        )
+    }
+
+    fun updateMapAndStreams(workoutId: Long, polyline: String?, altitudeStream: String?, distanceStream: String?) {
+        summariesManager.updateMapAndStreams(workoutId, polyline, altitudeStream, distanceStream)
+        if (polyline != null) {
+            setMapPolyline(workoutId, polyline)
+        }
+        if (altitudeStream != null && distanceStream != null) {
+            setElevationStreams(workoutId, altitudeStream, distanceStream)
+        }
+    }
+
+    fun updateWorkoutClusterId(workoutId: Long, clusterId: Long) {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID, clusterId)
+        }
+        updateWorkoutSummary(workoutId, values)
+    }
+
+    fun updateRecordingErrors(workoutId: Long, errorJson: String?) {
+        if (errorJson != null) {
+            summariesManager.updateRecordingErrors(workoutId, errorJson)
+        }
+        setRecordingErrors(workoutId, errorJson)
+    }
+
+    fun markWorkoutFinishedBlocking(workoutId: Long) {
+        runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
+        summariesManager.setWorkoutFinished(workoutId)
+        LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
+        ProFeatureManager.notifyWorkoutPersisted(application)
+    }
+
+    fun warmUp() {
+        summariesManager.database
+    }
+
+    fun getResumedWorkoutState(): ResumedWorkoutState? {
+        val projection = arrayOf(
+            WorkoutSummaries.FILE_BASE_NAME, WorkoutSummaries.C_ID, WorkoutSummaries.TIME_TOTAL_s,
+            WorkoutSummaries.TIME_ACTIVE_s, WorkoutSummaries.CALORIES, WorkoutSummaries.LAPS,
+            WorkoutSummaries.DISTANCE_TOTAL_m, WorkoutSummaries.ASCENDING, WorkoutSummaries.DESCENDING
+        )
+        return summariesManager.database.query(
+            WorkoutSummaries.TABLE, projection, "${WorkoutSummaries.FINISHED} = 0",
+            null, null, null, "${WorkoutSummaries.C_ID} DESC", "1"
+        ).use { if (it.moveToFirst()) readResumedWorkoutStateFromCursor(it) else null }
+    }
+
+    private fun readResumedWorkoutStateFromCursor(cursor: Cursor): ResumedWorkoutState {
+        val workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
+        val baseFileName = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.FILE_BASE_NAME)) ?: ""
+        val timeActive = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.TIME_ACTIVE_s))
+        val distanceTotal = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m))
+        val laps = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.LAPS))
+            .coerceAtLeast(com.atrainingtracker.banalservice.BANALService.INIT_LAP_NR)
+        val ascentCol = cursor.getColumnIndex(WorkoutSummaries.ASCENDING)
+        val descentCol = cursor.getColumnIndex(WorkoutSummaries.DESCENDING)
+        val ascent = if (ascentCol >= 0 && !cursor.isNull(ascentCol)) cursor.getDouble(ascentCol) else 0.0
+        val descent = if (descentCol >= 0 && !cursor.isNull(descentCol)) cursor.getDouble(descentCol) else 0.0
+        val (timeLap, distanceLap) = resolveActiveLapCounters(workoutId, laps, timeActive, distanceTotal)
+        return ResumedWorkoutState(
+            baseFileName, workoutId, cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.TIME_TOTAL_s)),
+            timeActive, cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.CALORIES)), laps,
+            distanceTotal, ascent, descent, timeLap, distanceLap, queryLastFiniteAltitude(baseFileName)
+        )
+    }
+
+    private fun resolveActiveLapCounters(
+        workoutId: Long, laps: Int, timeActive: Int, distanceTotal: Double
+    ): Pair<Int, Double> {
+        if (laps <= 1) return timeActive to distanceTotal
+        return try {
+            val completed = getLaps(workoutId)
+            if (completed.isNullOrEmpty()) timeActive to distanceTotal
+            else maxOf(0, timeActive - completed.sumOf { it.timeTotalS }) to
+                maxOf(0.0, distanceTotal - completed.sumOf { it.distanceTotalM })
+        } catch (t: Throwable) {
+            Log.w("WorkoutRepository", "Failed to compute active lap metrics for workout $workoutId", t)
+            timeActive to distanceTotal
+        }
+    }
+
+    private fun queryLastFiniteAltitude(baseFileName: String): Double =
+        MultisportLapSamplesRepositoryHelper.queryLastFiniteAltitude(samplesManager, baseFileName)
+
+    /**
+     * Retroactively backfills or reconciles multisport `LAP_NR` windows in `WorkoutSamples.db`
+     * behind the repository boundary (`REQ-TRK-096`, `REQ-WKO-044.4`, `coding_standards.md` §2.5).
+     */
+    fun applyMultisportTransitionLapWindows(
+        baseFileName: String,
+        windows: List<MultisportLapTransitionWindow>
+    ) = MultisportLapSamplesRepositoryHelper.applyTransitionWindows(samplesManager, baseFileName, windows)
+
+    fun interface LiveSampleFailureCallback {
+        fun onFailure(message: String, exception: Exception?)
+    }
+
+    @JvmOverloads
+    fun recordLiveSample(
+        baseFileName: String,
+        workoutId: Long,
+        samplingValues: ContentValues,
+        summaryValues: ContentValues,
+        extremaUpdates: List<ExtremaUpdate>,
+        streamIncrement: StreamIncrement?,
+        name2Type: Map<String, SensorValueType>?,
+        onSampleFailure: LiveSampleFailureCallback? = null
+    ): Boolean {
+        val samplesDb = samplesManager.database
+        val summariesDb = summariesManager.database
+        if (samplesDb == null || summariesDb == null) return false
+        val tableName = getSamplesTableName(baseFileName)
+
+        var sampleInserted = false
+        var samplesCommitted = false
+        var summariesCommitted = false
+        samplesDb.beginTransaction()
+        try {
+            sampleInserted = writeSampleAndSummaryInNestedTransaction(
+                samplesDb, summariesDb, tableName, baseFileName, workoutId,
+                samplingValues, summaryValues, extremaUpdates, streamIncrement, name2Type, onSampleFailure
+            )
+            if (sampleInserted) {
+                samplesDb.setTransactionSuccessful()
+                samplesCommitted = true
+            }
+            summariesCommitted = true
+        } catch (e: Exception) {
+            onSampleFailure?.onFailure("Error during async DB write for table $tableName", e)
+        } finally {
+            samplesDb.endTransaction()
+            if (!samplesCommitted) {
+                samplesManager.invalidateTableColumnsCache(tableName)
+            }
+        }
+
+        if (summariesCommitted) {
+            LiveWorkoutCardStateStore.Default.onLiveSamplePersisted(
+                workoutId, summaryValues, samplingValues, extremaUpdates
+            )
+        }
+        return sampleInserted
+    }
+
+    @Suppress("LongParameterList")
+    private fun writeSampleAndSummaryInNestedTransaction(
+        samplesDb: android.database.sqlite.SQLiteDatabase, summariesDb: android.database.sqlite.SQLiteDatabase,
+        tableName: String, baseFileName: String, workoutId: Long,
+        samplingValues: ContentValues, summaryValues: ContentValues,
+        extremaUpdates: List<ExtremaUpdate>, streamIncrement: StreamIncrement?,
+        name2Type: Map<String, SensorValueType>?, onSampleFailure: LiveSampleFailureCallback?
+    ): Boolean {
+        summariesDb.beginTransaction()
+        try {
+            val sampleInserted = try {
+                samplesManager.ensureColumnsForInsert(samplesDb, tableName, samplingValues, name2Type)
+                samplesDb.insertOrThrow(tableName, null, samplingValues)
+                true
+            } catch (e: android.database.SQLException) {
+                samplesManager.invalidateTableColumnsCache(tableName)
+                handleMissingColumns(samplesDb, tableName, samplingValues, name2Type, e, baseFileName, onSampleFailure)
+            }
+            applyLiveExtremaAndSummaryUpdate(summariesDb, workoutId, summaryValues, extremaUpdates, streamIncrement)
+            summariesDb.setTransactionSuccessful()
+            return sampleInserted
+        } finally {
+            summariesDb.endTransaction()
+        }
+    }
+
+    private fun applyLiveExtremaAndSummaryUpdate(
+        summariesDb: android.database.sqlite.SQLiteDatabase, workoutId: Long,
+        summaryValues: ContentValues, extremaUpdates: List<ExtremaUpdate>, streamIncrement: StreamIncrement?
+    ) {
+        for (u in extremaUpdates) {
+            if (u.count != null) {
+                summariesManager.updateExtremaValue(
+                    summariesDb, workoutId, u.type, u.extrema, u.value, u.pos, u.count
+                )
+            } else {
+                summariesManager.updateExtremaValue(summariesDb, workoutId, u.type, u.extrema, u.value, u.pos)
+            }
+        }
+        summariesDb.update(
+            WorkoutSummaries.TABLE, summaryValues, "${WorkoutSummaries.C_ID}=?", arrayOf(workoutId.toString())
+        )
+        if (streamIncrement != null) {
+            summariesManager.appendToMapAndStreams(
+                workoutId, streamIncrement.polylineIncrement,
+                streamIncrement.altitudeIncrement, streamIncrement.distanceIncrement
+            )
+        }
+    }
+
+    @JvmOverloads
+    fun handleMissingColumns(
+        samplesDb: android.database.sqlite.SQLiteDatabase,
+        tableName: String,
+        values: ContentValues,
+        name2Type: Map<String, SensorValueType>?,
+        insertException: android.database.SQLException?,
+        baseFileName: String,
+        onSampleFailure: LiveSampleFailureCallback? = null
+    ): Boolean {
+        val errMsg = insertException?.message
+        var currentTable = tableName
+        if (errMsg != null && errMsg.contains("no such table")) {
+            val validTable = try { getSamplesTableName(baseFileName) } catch (_: Exception) { null }
+            if (validTable != null) {
+                try {
+                    samplesManager.createNewTable(baseFileName, listOf(*SensorType.values()))
+                    currentTable = validTable
+                } catch (createEx: Exception) {
+                    onSampleFailure?.onFailure("Failed to self-heal missing sample table $validTable", createEx)
+                    return false
+                }
+            } else {
+                onSampleFailure?.onFailure("Unrecoverable SQLite error: sample table $currentTable does not exist and baseFileName ($baseFileName) is invalid", insertException)
+                return false
+            }
+        } else if (errMsg != null && !errMsg.contains("no such column") && !errMsg.contains("has no column named")) {
+            onSampleFailure?.onFailure("Unrecoverable SQLite error inserting sample into table $currentTable", insertException)
+            return false
+        }
+
+        val existingColumns = SqliteSchemaUtils.getTableColumnNames(samplesDb, currentTable).toMutableSet()
+
+        if (existingColumns.isEmpty()) {
+            try {
+                samplesDb.query(currentTable, null, null, null, null, null, null, "1").use { cursor ->
+                    cursor?.columnNames?.let { existingColumns.addAll(it) }
+                }
+            } catch (_: Exception) {}
+        }
+
+        try {
+            for (key in values.keySet()) {
+                val queryKey = SqliteSchemaUtils.unquoteSqlIdentifier(key)
+                if (queryKey.isNotEmpty() && !existingColumns.contains(queryKey)) {
+                    val type = com.atrainingtracker.trainingtracker.database.WorkoutSamplesColumnCache.sqlColumnTypeFor(
+                        name2Type?.get(key) ?: name2Type?.get(queryKey)
+                    )
+                    val quotedColumn = SqliteSchemaUtils.quoteSqlIdentifier(queryKey)
+                    samplesDb.execSQL("ALTER TABLE $currentTable ADD COLUMN $quotedColumn $type null;")
+                    existingColumns.add(queryKey)
+                    samplesManager.recordColumnAdded(currentTable, queryKey)
+                }
+            }
+            samplesDb.insertOrThrow(currentTable, null, values)
+            return true
+        } catch (e: Exception) {
+            onSampleFailure?.onFailure("Failed to fix schema or insert after schema fix for table $currentTable", e)
+            return false
+        }
+    }
+    fun getUploadToStravaStatus(workoutId: Long): Int {
+        return try {
+            summariesManager.database.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.UPLOAD_TO_STRAVA),
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID} = ?",
+                arrayOf(workoutId.toString()),
+                null, null, null
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else -1
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not query uploadToStrava for workout $workoutId", e)
+            -1
+        }
+    }
+
+    /**
+     * Memory-bounded streaming callback for sample export (REQ-DAT-042.2).
+     */
+    fun streamSamples(fileBaseName: String, consumer: SampleConsumer) {
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(fileBaseName)
+        try {
+            samplesManager.database.query(tableName, null, null, null, null, null, null).use { cursor ->
+                if (cursor == null) return
+
+                fun col(name: String): Int = try {
+                    cursor.getColumnIndexOrThrow(name)
+                } catch (e: Exception) {
+                    cursor.getColumnIndex(name)
+                }
+
+                val timeIdx = col(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
+                val lapIdx = col(SensorType.LAP_NR.name)
+                val latIdx = col(SensorType.LATITUDE.name)
+                val lngIdx = col(SensorType.LONGITUDE.name)
+                val altIdx = col(SensorType.ALTITUDE.name)
+                val distIdx = col(SensorType.DISTANCE_m.name)
+                val spdIdx = col(SensorType.SPEED_mps.name)
+                val hrIdx = col(SensorType.HR.name)
+                val cadIdx = col(SensorType.CADENCE.name)
+                val pwrIdx = col(SensorType.POWER.name)
+                val tempIdx = col(SensorType.TEMPERATURE.name)
+                val radarThreatCountIdx = col(SensorType.RADAR_THREAT_COUNT.name)
+                val radarClosestDistIdx = col(SensorType.RADAR_CLOSEST_DISTANCE_m.name)
+                val radarApproachSpdIdx = col(SensorType.RADAR_APPROACH_SPEED_mps.name)
+                val radarVehCountIdx = col(SensorType.RADAR_VEHICLE_COUNT.name)
+                val radarPassingDistIdx = col(SensorType.RADAR_PASSING_DISTANCE_m.name)
+                val radarLargeVehCountIdx = col(SensorType.RADAR_LARGE_VEHICLE_COUNT.name)
+                val balanceIdx = col(SensorType.PEDAL_POWER_BALANCE.name)
+                val teLIdx = col(SensorType.TORQUE_EFFECTIVENESS_L.name)
+                val teRIdx = col(SensorType.TORQUE_EFFECTIVENESS_R.name)
+                val psLIdx = col(SensorType.PEDAL_SMOOTHNESS_L.name)
+                val psRIdx = col(SensorType.PEDAL_SMOOTHNESS_R.name)
+                val psCombIdx = col(SensorType.PEDAL_SMOOTHNESS.name)
+                val voIdx = col(SensorType.VERTICAL_OSCILLATION.name)
+                val gctIdx = col(SensorType.GROUND_CONTACT_TIME.name)
+                val gctbIdx = col(SensorType.GROUND_CONTACT_BALANCE.name)
+                val stepIdx = col(SensorType.STEP_LENGTH.name)
+                val vrIdx = col(SensorType.VERTICAL_RATIO.name)
+
+                fun getDoubleOrNull(idx: Int): Double? =
+                    if (idx >= 0 && !cursor.isNull(idx)) {
+                        try { cursor.getDouble(idx) } catch (e: Exception) { null }
+                    } else null
+
+                fun getIntOrNull(idx: Int): Int? =
+                    if (idx >= 0 && !cursor.isNull(idx)) {
+                        try { cursor.getInt(idx) } catch (e: Exception) { null }
+                    } else null
+
+                while (cursor.moveToNext()) {
+                    val rawLap = if (lapIdx >= 0 && !cursor.isNull(lapIdx)) {
+                        try { cursor.getInt(lapIdx) } catch (e: Exception) { 1 }
+                    } else 1
+                    val lapVal = if (rawLap >= 0) rawLap else 1
+
+                    val timeVal = if (timeIdx >= 0) {
+                        try { cursor.getString(timeIdx) } catch (e: Exception) { null }
+                    } else null
+
+                    val record = WorkoutSampleRecord(
+                        time = timeVal,
+                        lapNr = lapVal,
+                        latitude = getDoubleOrNull(latIdx),
+                        longitude = getDoubleOrNull(lngIdx),
+                        altitude = getDoubleOrNull(altIdx),
+                        distanceM = getDoubleOrNull(distIdx),
+                        speedMps = getDoubleOrNull(spdIdx),
+                        hr = getIntOrNull(hrIdx),
+                        cadence = getDoubleOrNull(cadIdx),
+                        power = getDoubleOrNull(pwrIdx),
+                        temperature = getDoubleOrNull(tempIdx),
+                        radarThreatCount = getIntOrNull(radarThreatCountIdx),
+                        radarClosestDistanceM = getDoubleOrNull(radarClosestDistIdx),
+                        radarApproachSpeedMps = getDoubleOrNull(radarApproachSpdIdx),
+                        radarVehicleCount = getIntOrNull(radarVehCountIdx),
+                        radarPassingDistanceM = getDoubleOrNull(radarPassingDistIdx),
+                        radarLargeVehicleCount = getIntOrNull(radarLargeVehCountIdx),
+                        pedalPowerBalance = getDoubleOrNull(balanceIdx),
+                        torqueEffectivenessL = getDoubleOrNull(teLIdx),
+                        torqueEffectivenessR = getDoubleOrNull(teRIdx),
+                        pedalSmoothnessL = getDoubleOrNull(psLIdx),
+                        pedalSmoothnessR = getDoubleOrNull(psRIdx),
+                        pedalSmoothnessCombined = getDoubleOrNull(psCombIdx),
+                        verticalOscillationCm = getDoubleOrNull(voIdx),
+                        groundContactTimeMs = getDoubleOrNull(gctIdx),
+                        groundContactBalancePct = getDoubleOrNull(gctbIdx),
+                        stepLengthM = getDoubleOrNull(stepIdx),
+                        verticalRatioPct = getDoubleOrNull(vrIdx)
+                    )
+                    consumer.accept(record)
+                }
+            }
+        } catch (e: Exception) {
+            if (e is java.util.concurrent.CancellationException) throw e
+            Log.w(TAG, "streamSamples failed for $fileBaseName", e)
+            throw e
+        }
+    }
+
+    /**
+     * Computes post-workout radar traffic stats from recorded sample points (`REQ-RAD-005`, `REQ-TRK-073.4`).
+     */
+    fun computeRadarTrafficSummaryFromSamples(
+        fileBaseName: String,
+        totalDistanceM: Double,
+        activeTimeSec: Long,
+        closePassThresholdM: Float = 1.5f
+    ): RadarTrafficSummary? {
+        val calculator = RadarTrafficSummaryCalculator(closePassThresholdM)
+        try {
+            streamSamples(fileBaseName) { sample -> calculator.accept(sample) }
+        } catch (e: Exception) {
+            Log.w(TAG, "computeRadarTrafficSummaryFromSamples failed for $fileBaseName", e)
+            return null
+        }
+        return calculator.finish(totalDistanceM, activeTimeSec)
+    }
+
+    /**
+     * Checks whether a workout contains recorded cycling radar telemetry
+     * (`REQ-EXP-042`, `REQ-RAD-005.1` / `ATT-5088`, `ATT-10732`).
+     * Requires finite radar extrema or at least one non-NULL finite radar sample value
+     * (never column existence alone, since sample tables pre-create all `SensorType` columns).
+     */
+    fun hasRadarData(workoutId: Long, fileBaseName: String): Boolean {
+        if (hasRadarExtrema(workoutId)) return true
+
+        return try {
+            val tableName = WorkoutSamplesDatabaseManager.getTableName(fileBaseName)
+            hasNonNullRadarSample(tableName)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun hasNonNullRadarSample(tableName: String): Boolean {
+        val (presentCols, row1HasValue) = samplesManager.database
+            .query(tableName, null, null, null, null, null, null, "1")
+            .use { cursor ->
+                if (!cursor.moveToFirst()) {
+                    emptyList<String>() to false
+                } else {
+                    val cols = RadarTrafficSummaryCalculator.RADAR_PRESENCE_COLUMNS
+                        .filter { cursor.getColumnIndex(it) >= 0 }
+                    cols to cursorHasFiniteColumnValue(cursor, cols)
+                }
+            }
+        return when {
+            presentCols.isEmpty() -> false
+            row1HasValue -> true
+            else -> {
+                val selection = presentCols.joinToString(" OR ") { "$it IS NOT NULL" }
+                samplesManager.database
+                    .query(tableName, presentCols.toTypedArray(), selection, null, null, null, null, "1")
+                    .use { cursor ->
+                        cursor.moveToFirst() && cursorHasFiniteColumnValue(cursor, presentCols)
+                    }
+            }
+        }
+    }
+
+    private fun cursorHasFiniteColumnValue(cursor: Cursor, cols: List<String>): Boolean =
+        cols.any { col ->
+            val idx = cursor.getColumnIndex(col)
+            idx >= 0 && !cursor.isNull(idx) && cursor.getDouble(idx).isFinite()
+        }
+
+    private fun hasRadarExtrema(workoutId: Long): Boolean {
+        if (workoutId <= 0) return false
+        val vehicleCount = summariesManager.getExtremaValue(
+            workoutId, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX
+        ) ?: summariesManager.getExtremaValue(
+            workoutId, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.END
+        )
+        val approachMax = summariesManager.getExtremaValue(
+            workoutId, SensorType.RADAR_APPROACH_SPEED_mps, ExtremaType.MAX
+        )
+        return RadarTrafficSummaryCalculator.isFiniteNonNegative(vehicleCount) ||
+            RadarTrafficSummaryCalculator.isFiniteNonNegative(approachMax)
+    }
+
+    /**
+     * Retrieves post-workout cycling radar traffic statistics for a workout by [fileBaseName] (REQ-RAD-007 / ATT-5122).
+     */
+    fun getRadarTrafficSummary(fileBaseName: String): RadarTrafficSummary? {
+        val exportHeader = getWorkoutExportHeader(fileBaseName)
+        val totalDistanceM = exportHeader?.totalDistance?.toDoubleOrNull() ?: 0.0
+        val activeTimeSec = exportHeader?.totalTime?.toLongOrNull() ?: 0L
+        val closePassThresholdM = try {
+            TuningPreferencesDataStore.getInstance(context).getTuningConfig().radarClosePassThresholdM
+        } catch (_: Throwable) {
+            1.5f
+        }
+        return computeRadarTrafficSummaryFromSamples(fileBaseName, totalDistanceM, activeTimeSec, closePassThresholdM)
+    }
+
+    /**
+     * Retrieves workout export header metadata as a domain DTO (REQ-DAT-042.3).
+     */
+    fun getWorkoutExportHeader(fileBaseName: String): WorkoutExportHeader? {
+        try {
+            summariesManager.database.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                null,
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME}=?",
+                arrayOf(fileBaseName),
+                null, null, null
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return null
+
+                fun col(name: String): Int = try {
+                    cursor.getColumnIndexOrThrow(name)
+                } catch (e: Exception) {
+                    cursor.getColumnIndex(name)
+                }
+
+                fun myGet(name: String, defaultVal: String): String {
+                    val idx = col(name)
+                    if (idx >= 0 && !cursor.isNull(idx)) {
+                        val v = cursor.getString(idx)
+                        if (!v.isNullOrEmpty()) return v
+                    }
+                    return defaultVal
+                }
+
+                val idIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID)
+                val sportIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID)
+                val trainerIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER)
+                val calIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES)
+                val ascIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.ASCENDING)
+                val descIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING)
+                val spdIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps)
+                val rpeIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.RPE)
+                val feelIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.FEEL)
+                val commuteIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.COMMUTE)
+                val raceIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.RACE)
+                val epicIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.EPIC)
+                val eqIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID)
+
+                val wId = if (idIdx >= 0 && !cursor.isNull(idIdx)) cursor.getLong(idIdx) else DatabaseConstants.INVALID_ID
+                val eqId = if (eqIdx >= 0 && !cursor.isNull(eqIdx)) cursor.getLong(eqIdx) else null
+                val eqName = if (eqId != null && eqId > 0) {
+                    try {
+                        com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.getInstance(application).getEquipmentNameFromId(eqId)
+                    } catch (_: Exception) { null }
+                } else null
+
+                val np = if (wId > 0) getExtremaValue(wId, SensorType.NORMALIZED_POWER, ExtremaType.END) ?: getExtremaValue(wId, SensorType.NORMALIZED_POWER, ExtremaType.AVG) else null
+                val ifVal = if (wId > 0) getExtremaValue(wId, SensorType.INTENSITY_FACTOR, ExtremaType.END) ?: getExtremaValue(wId, SensorType.INTENSITY_FACTOR, ExtremaType.AVG) else null
+                val tss = if (wId > 0) getExtremaValue(wId, SensorType.TSS, ExtremaType.END) ?: getExtremaValue(wId, SensorType.TSS, ExtremaType.AVG) ?: getExtremaValue(wId, SensorType.TSS, ExtremaType.MAX) else null
+                val work = if (wId > 0) getExtremaValue(wId, SensorType.WORK_KJ, ExtremaType.END) ?: getExtremaValue(wId, SensorType.WORK_KJ, ExtremaType.AVG) ?: getExtremaValue(wId, SensorType.WORK_KJ, ExtremaType.MAX) else null
+
+                return WorkoutExportHeader(
+                    workoutId = wId,
+                    fileBaseName = fileBaseName,
+                    startTime = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START, ""),
+                    totalTime = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s, "0"),
+                    data = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.GC_DATA, "--------"),
+                    goal = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.GOAL, ""),
+                    method = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.METHOD, ""),
+                    totalDistance = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m, "0"),
+                    description = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCRIPTION, ""),
+                    workoutName = myGet(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, ""),
+                    sportTypeId = if (sportIdx >= 0 && !cursor.isNull(sportIdx)) cursor.getLong(sportIdx) else DatabaseConstants.INVALID_ID,
+                    indoorTrainerSession = trainerIdx >= 0 && !cursor.isNull(trainerIdx) && cursor.getInt(trainerIdx) > 0,
+                    calories = if (calIdx >= 0 && !cursor.isNull(calIdx)) cursor.getInt(calIdx) else null,
+                    totalAscent = if (ascIdx >= 0 && !cursor.isNull(ascIdx)) cursor.getInt(ascIdx) else null,
+                    totalDescent = if (descIdx >= 0 && !cursor.isNull(descIdx)) cursor.getInt(descIdx) else null,
+                    avgSpeedMps = if (spdIdx >= 0 && !cursor.isNull(spdIdx)) cursor.getDouble(spdIdx) else null,
+                    rpe = if (rpeIdx >= 0 && !cursor.isNull(rpeIdx)) cursor.getInt(rpeIdx) else null,
+                    feel = if (feelIdx >= 0 && !cursor.isNull(feelIdx)) cursor.getInt(feelIdx) else null,
+                    commute = commuteIdx >= 0 && !cursor.isNull(commuteIdx) && cursor.getInt(commuteIdx) > 0,
+                    race = raceIdx >= 0 && !cursor.isNull(raceIdx) && cursor.getInt(raceIdx) > 0,
+                    epic = epicIdx >= 0 && !cursor.isNull(epicIdx) && cursor.getInt(epicIdx) > 0,
+                    equipmentId = eqId,
+                    equipmentName = eqName,
+                    normalizedPower = np,
+                    intensityFactor = ifVal,
+                    tss = tss,
+                    workKj = work
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "getWorkoutExportHeader failed for $fileBaseName", e)
+            return null
+        }
+    }
+
+    /**
+     * Retrieves workout metadata for Strava update payload (REQ-DAT-042.3).
+     */
+    fun getWorkoutSummaryUpdateData(fileBaseName: String): WorkoutSummaryUpdateData? {
+        try {
+            summariesManager.database.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                null,
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME}=?",
+                arrayOf(fileBaseName),
+                null, null, null
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return null
+
+                fun col(name: String): Int = try {
+                    cursor.getColumnIndexOrThrow(name)
+                } catch (e: Exception) {
+                    cursor.getColumnIndex(name)
+                }
+
+                val sportIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID)
+                val sportId = if (sportIdx >= 0 && !cursor.isNull(sportIdx)) cursor.getLong(sportIdx) else DatabaseConstants.INVALID_ID
+                val nameIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME)
+                val descIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCRIPTION)
+                val trainerIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER)
+                val commuteIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.COMMUTE)
+                val raceIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.RACE)
+                val bSportIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT)
+                val eqIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID)
+
+                val name = if (nameIdx >= 0 && !cursor.isNull(nameIdx)) cursor.getString(nameIdx) else ""
+                val desc = if (descIdx >= 0 && !cursor.isNull(descIdx)) cursor.getString(descIdx) else ""
+                val trainer = trainerIdx >= 0 && !cursor.isNull(trainerIdx) && cursor.getInt(trainerIdx) > 0
+                val commute = commuteIdx >= 0 && !cursor.isNull(commuteIdx) && cursor.getInt(commuteIdx) > 0
+                val race = raceIdx >= 0 && !cursor.isNull(raceIdx) && cursor.getInt(raceIdx) > 0
+                val bSportString = if (bSportIdx >= 0 && !cursor.isNull(bSportIdx)) cursor.getString(bSportIdx) else ""
+                val bSportType = try {
+                    BSportType.valueOf(bSportString)
+                } catch (e: Exception) {
+                    SportTypesRepository.getInstance(application).getBSportType(sportId)
+                }
+                val eqId = if (eqIdx >= 0 && !cursor.isNull(eqIdx)) cursor.getLong(eqIdx) else null
+
+                return WorkoutSummaryUpdateData(
+                    sportId = sportId,
+                    workoutName = name,
+                    description = desc,
+                    trainer = trainer,
+                    commute = commute,
+                    race = race,
+                    bSportString = bSportString,
+                    bSportType = bSportType,
+                    equipmentId = eqId
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "getWorkoutSummaryUpdateData failed for $fileBaseName", e)
+            return null
+        }
+    }
+
+    /**
+     * Retrieves duplicate check metadata for Strava duplicate evaluation (REQ-DAT-042.3).
+     */
+    fun getWorkoutDuplicateCheckMetadata(fileBaseName: String): WorkoutDuplicateMetadata {
+        try {
+            val projection = arrayOf(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START,
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT,
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID,
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s,
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s
+            )
+            summariesManager.database.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                projection,
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME}=?",
+                arrayOf(fileBaseName),
+                null, null, null
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    fun col(name: String): Int = try {
+                        cursor.getColumnIndexOrThrow(name)
+                    } catch (e: Exception) {
+                        cursor.getColumnIndex(name)
+                    }
+
+                    val startIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START)
+                    val timeStartStr = if (startIdx >= 0 && !cursor.isNull(startIdx)) cursor.getString(startIdx) else null
+                    val startEpochSeconds = timeStartStr?.let {
+                        try {
+                            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                            fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                            fmt.parse(it)?.time?.div(1000L)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+
+                    val bSportIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT)
+                    val sportIdIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID)
+                    val bSportStr = if (bSportIdx >= 0 && !cursor.isNull(bSportIdx)) cursor.getString(bSportIdx) else null
+                    val sportId = if (sportIdIdx >= 0 && !cursor.isNull(sportIdIdx)) cursor.getLong(sportIdIdx) else -1L
+
+                    val bSportType = try {
+                        if (bSportStr != null) BSportType.valueOf(bSportStr) else null
+                    } catch (e: Exception) {
+                        null
+                    } ?: SportTypesRepository.getInstance(application).getBSportType(sportId)
+
+                    val activeIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s)
+                    val totalIdx = col(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s)
+                    val activeTime = if (activeIdx >= 0 && !cursor.isNull(activeIdx)) cursor.getLong(activeIdx) else null
+                    val totalTime = if (totalIdx >= 0 && !cursor.isNull(totalIdx)) cursor.getLong(totalIdx) else null
+                    val duration = totalTime?.takeIf { it > 0 } ?: activeTime
+
+                    return WorkoutDuplicateMetadata(
+                        timeStartStr = timeStartStr,
+                        startEpochSeconds = startEpochSeconds,
+                        bSportType = bSportType,
+                        durationSeconds = duration
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "getWorkoutDuplicateCheckMetadata failed for $fileBaseName", e)
+        }
+        return WorkoutDuplicateMetadata(null, null, null, null)
+    }
+
+    /**
+     * Executes cascade deletion of a workout across all persistence tables (`REQ-DAT-042.5`, `REQ-DAT-049.1`).
+     */
+    fun deleteWorkoutCascade(workoutId: Long): Boolean {
+        // Only mark the flag when invoked inside deleteWorkout(id); direct callers leave zero ThreadLocal residue.
+        pendingDeleteCascadeFlag.get()?.set(true)
+        return deletionCoordinator.deleteWorkoutCascade(workoutId)
+    }
+
+    /**
+     * Synchronously bulk-deletes old workouts with progress tracking (`REQ-DAT-042.5`, `REQ-DAT-049.2`).
+     */
+    fun deleteOldWorkoutsCascade(
+        daysToKeep: Int,
+        progressCallback: WorkoutDeletionHelper.DeletionProgressCallback? = null
+    ): Boolean = deletionCoordinator.deleteOldWorkoutsCascade(daysToKeep, progressCallback)
+
+    /**
+     * Checks if a workout exists by file base name or start time (REQ-DAT-042.4).
+     */
+    fun isWorkoutExisting(
+        fileBaseName: String,
+        timeStart: String? = null,
+        bSportType: BSportType? = null
+    ): Boolean {
+        if (timeStart.isNullOrBlank()) {
+            return summariesManager.database.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID),
+                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME} = ? COLLATE NOCASE",
+                arrayOf(fileBaseName),
+                null, null, null
+            ).use { it.count > 0 }
+        }
+
+        val selection = if (bSportType != null && bSportType != BSportType.UNKNOWN) {
+            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME} = ? COLLATE NOCASE OR " +
+                    "${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} = ? OR " +
+                    "(${WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT} = ? AND ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} IS NOT NULL AND ABS(strftime('%s', ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START}) - strftime('%s', ?)) <= 180)"
+        } else {
+            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME} = ? COLLATE NOCASE OR " +
+                    "${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} = ? OR " +
+                    "(${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} IS NOT NULL AND ABS(strftime('%s', ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START}) - strftime('%s', ?)) <= 180)"
+        }
+
+        val selectionArgs = if (bSportType != null && bSportType != BSportType.UNKNOWN) {
+            arrayOf(fileBaseName, timeStart, bSportType.name, timeStart)
+        } else {
+            arrayOf(fileBaseName, timeStart, timeStart)
+        }
+
+        return summariesManager.database.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID),
+            selection,
+            selectionArgs,
+            null, null, null
+        ).use { it.count > 0 }
+    }
+
+    fun getWorkoutIdByBaseFileName(fileBaseName: String): Long {
+        return summariesManager.database.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID),
+            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME} = ? COLLATE NOCASE",
+            arrayOf(fileBaseName),
+            null, null, null
+        ).use { if (it.moveToFirst()) it.getLong(0) else -1L }
+    }
+
+    fun insertWorkoutSummary(values: ContentValues): Long {
+        val rowId = summariesManager.database.insert(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null, values
+        )
+        if (rowId > 0L) {
+            ProFeatureManager.notifyWorkoutPersisted(application)
+        }
+        return rowId
+    }
+
+    fun insertImportedWorkout(
+        fileBaseName: String,
+        workoutName: String,
+        timeStart: String,
+        sportId: Long,
+        bSportType: BSportType,
+        equipmentId: Long,
+        workoutNotes: String?,
+        goal: String?,
+        isCommute: Boolean,
+        source: String,
+        uploadToStrava: Boolean,
+        rpe: Int? = null,
+        feel: Int? = null,
+        method: String? = null,
+        isTrainer: Boolean = false,
+        isRace: Boolean = false,
+        isEpic: Boolean = false
+    ): Long {
+        val summaryValues = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME, fileBaseName)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, workoutName)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START, timeStart)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, sportId)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, bSportType.name)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID, if (equipmentId > 0) equipmentId else -1L)
+            if (!workoutNotes.isNullOrBlank()) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCRIPTION, workoutNotes.trim())
+            }
+            if (!goal.isNullOrBlank()) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.GOAL, goal.trim())
+            }
+            if (!method.isNullOrBlank()) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.METHOD, method.trim())
+            }
+            if (isCommute) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.COMMUTE, 1)
+            }
+            if (isTrainer) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER, 1)
+            }
+            if (isRace) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.RACE, 1)
+            }
+            if (isEpic) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.EPIC, 1)
+            }
+            if (rpe != null) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.RPE, rpe)
+            }
+            if (feel != null) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FEEL, feel)
+            }
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED, 1)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SOURCE, source)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.UPLOAD_TO_STRAVA, if (uploadToStrava) 1 else 0)
+        }
+        val rowId = summariesManager.database.insert(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null, summaryValues
+        )
+        if (rowId > 0L) {
+            ProFeatureManager.notifyWorkoutPersisted(application)
+        }
+        return rowId
+    }
+
+    fun updateImportedWorkoutStats(
+        workoutId: Long,
+        totalDistance: Double,
+        activeTime: Int,
+        totalTime: Int,
+        avgSpeed: Double,
+        calories: Int?,
+        workoutNotes: String?,
+        workoutName: String?,
+        bSportType: BSportType,
+        lapCount: Int,
+        gcData: String,
+        ascending: Int?,
+        descending: Int?,
+        polyline: String,
+        altitudeStream: String?,
+        distanceStream: String?,
+        minLat: Double?,
+        minLng: Double?,
+        maxLat: Double?,
+        maxLng: Double?
+    ): Int {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m, totalDistance)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s, activeTime)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s, totalTime)
+            if (activeTime > 0) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps, avgSpeed)
+            }
+            if (calories != null && calories > 0) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES, calories)
+            }
+            if (!workoutNotes.isNullOrBlank()) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCRIPTION, workoutNotes.trim())
+            }
+            if (!workoutName.isNullOrBlank()) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, workoutName.trim())
+            }
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, bSportType.name)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS, lapCount)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.GC_DATA, gcData)
+            if (ascending != null) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.ASCENDING, ascending)
+            }
+            if (descending != null) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING, descending)
+            }
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE, polyline)
+            if (!altitudeStream.isNullOrBlank()) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.ALTITUDE_STREAM, altitudeStream)
+            }
+            if (!distanceStream.isNullOrBlank()) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_STREAM, distanceStream)
+            }
+            if (minLat != null && minLng != null && maxLat != null && maxLng != null) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT, minLat)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG, minLng)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT, maxLat)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG, maxLng)
+            }
+            put("extremumValuesCalculated", 1)
+        }
+        return updateWorkoutSummary(workoutId, values)
+    }
+
+    override fun updateWorkoutSummary(workoutId: Long, values: ContentValues): Int {
+        return summariesManager.database.update(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            values,
+            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID} = ?",
+            arrayOf(workoutId.toString())
+        )
+    }
+
+    fun updateWorkoutSummary(fileBaseName: String, values: ContentValues): Int {
+        return summariesManager.database.update(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            values,
+            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME}=?",
+            arrayOf(fileBaseName)
+        )
+    }
+
+    /**
+     * Enriches local workout summary with Strava cloud metadata (REQ-EXP-008/009 / REQ-DAT-042.3).
+     */
+    fun enrichWorkoutFromStrava(
+        fileBaseName: String,
+        workoutName: String? = null,
+        equipmentId: Long? = null,
+        sportId: Long? = null
+    ) {
+        val values = ContentValues()
+        if (workoutName != null) {
+            values.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, workoutName)
+        }
+        if (equipmentId != null && equipmentId > 0) {
+            values.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID, equipmentId)
+        }
+        if (sportId != null && sportId > 0) {
+            values.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, sportId)
+        }
+        if (values.size() > 0) {
+            updateWorkoutSummary(fileBaseName, values)
+        }
+    }
+
+    fun insertWorkoutSamplesBatch(
+        baseFileName: String,
+        sensorTypes: List<SensorType>,
+        bufferedSamples: List<ContentValues>
+    ) {
+        samplesManager.createNewTable(baseFileName, sensorTypes)
+        val targetDb = samplesManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        targetDb.beginTransaction()
+        try {
+            bufferedSamples.forEach { sampleValues ->
+                val rowId = targetDb.insert(tableName, null, sampleValues)
+                require(rowId >= 0) { "Failed to insert sample into $tableName" }
+            }
+            targetDb.setTransactionSuccessful()
+        } finally {
+            targetDb.endTransaction()
+        }
+    }
+
+    fun saveLap(
+        workoutId: Long,
+        lapNr: Long,
+        startTime: String?,
+        duration: Int,
+        distance: Double,
+        avgSpeed: Double,
+        name: String? = null,
+        description: String? = null
+    ) {
+        if (name != null || description != null) {
+            lapsDatabaseManager.saveLap(workoutId, lapNr, startTime, duration, distance, avgSpeed, name, description)
+        } else {
+            lapsDatabaseManager.saveLap(workoutId, lapNr, startTime, duration, distance, avgSpeed)
+        }
+        LiveWorkoutCardStateStore.Default.onLapSaved(
+            workoutId,
+            LiveLapSnapshot(
+                workoutId = workoutId,
+                lapNr = lapNr,
+                timeStart = startTime,
+                timeTotalS = duration,
+                distanceTotalM = distance,
+                speedAverageMps = avgSpeed,
+                name = name,
+                description = description
+            )
+        )
+    }
+
+    fun saveLapWithRunningDynamics(workoutId: Long, lap: LapData) {
+        lapsDatabaseManager.saveLap(
+            workoutId, lap.lapNr, lap.timeStart, lap.timeTotalS, lap.distanceTotalM,
+            lap.speedAverageMps, lap.name, lap.description, lap.toRunningDynamicsOrNull()
+        )
+    }
+
+    @Suppress("LongParameterList")
+    fun saveLapWithRunningDynamics(
+        workoutId: Long, lapNr: Long, startTime: String?, duration: Int, distance: Double,
+        avgSpeed: Double, name: String?, description: String?,
+        runningDynamics: com.atrainingtracker.trainingtracker.database.LapRunningDynamics?
+    ) {
+        lapsDatabaseManager.saveLap(
+            workoutId, lapNr, startTime, duration, distance, avgSpeed, name, description, runningDynamics
+        )
+        LiveWorkoutCardStateStore.Default.onLapSaved(
+            workoutId, LiveLapSnapshot(
+                workoutId = workoutId, lapNr = lapNr, timeStart = startTime, timeTotalS = duration,
+                distanceTotalM = distance, speedAverageMps = avgSpeed, name = name, description = description
+            )
+        )
+    }
+
+    fun syncLapRunningDynamicsFromSamples(workoutId: Long, baseFileName: String?) =
+        com.atrainingtracker.trainingtracker.database.ErtsRunningDynamicsRecomputer
+            .refreshLapRunningDynamicsFromSamples(context, workoutId, baseFileName)
+
+    fun calculateAndSaveExtrema(
+        workoutId: Long,
+        baseFileName: String,
+        minAltPos: LatLng? = null,
+        maxAltPos: LatLng? = null
+    ) {
+        val sensorsToCalculate = mutableListOf(
+            SensorType.HR, SensorType.CADENCE, SensorType.POWER, SensorType.SPEED_mps,
+            SensorType.ALTITUDE, SensorType.TEMPERATURE,
+            SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_TIME,
+            SensorType.GROUND_CONTACT_BALANCE, SensorType.STEP_LENGTH,
+            SensorType.VERTICAL_RATIO, SensorType.PEDAL_POWER_BALANCE
+        )
+        if (hasRadarData(workoutId, baseFileName)) {
+            sensorsToCalculate.addAll(
+                listOf(
+                    SensorType.RADAR_THREAT_COUNT,
+                    SensorType.RADAR_VEHICLE_COUNT,
+                    SensorType.RADAR_APPROACH_SPEED_mps,
+                    SensorType.RADAR_PASSING_DISTANCE_m,
+                    SensorType.RADAR_LARGE_VEHICLE_COUNT
+                )
+            )
+        }
+        val extremaTypes = listOf(ExtremaType.MIN, ExtremaType.MAX, ExtremaType.AVG)
+
+        sensorsToCalculate.forEach { sensor ->
+            extremaTypes.forEach { type ->
+                val value = samplesManager.calcExtremaValue(summariesManager, baseFileName, type, sensor)
+                if (value != null && !value.isNaN()) {
+                    val pos = if (sensor == SensorType.ALTITUDE) {
+                        when (type) {
+                            ExtremaType.MIN -> minAltPos
+                            ExtremaType.MAX -> maxAltPos
+                            else -> null
+                        }
+                    } else null
+                    summariesManager.updateExtremaValue(workoutId, sensor, type, value, pos)
+                }
+            }
+        }
+    }
+
+    fun updateSpatialExtrema(
+        workoutId: Long,
+        start: LatLng,
+        end: LatLng,
+        apex: LatLng,
+        maxDisp: Double
+    ) {
+        summariesManager.updateExtremaValue(workoutId, SensorType.LATITUDE, ExtremaType.START, start.latitude, start)
+        summariesManager.updateExtremaValue(workoutId, SensorType.LONGITUDE, ExtremaType.START, start.longitude, start)
+        summariesManager.updateExtremaValue(workoutId, SensorType.LATITUDE, ExtremaType.END, end.latitude, end)
+        summariesManager.updateExtremaValue(workoutId, SensorType.LONGITUDE, ExtremaType.END, end.longitude, end)
+        summariesManager.updateExtremaValue(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex)
+    }
+
+    fun getPowerSpeedHrSamples(baseFileName: String): PowerSpeedHrSamples {
+        val powerSamples = mutableListOf<Double?>()
+        val speedSamples = mutableListOf<Double?>()
+        val hrSamples = mutableListOf<Double?>()
+        val timestampsSec = mutableListOf<Long?>()
+        val positions = mutableListOf<LatLng?>()
+        if (!samplesManager.existsTable(baseFileName)) {
+            return PowerSpeedHrSamples(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        try {
+            samplesManager.database.query(
+                tableName,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "${WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.C_ID} ASC"
+            ).use { cursor ->
+                if (cursor != null) {
+                    val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
+                    val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
+                    val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
+                    val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
+                    val latIdx = cursor.getColumnIndex(SensorType.LATITUDE.name)
+                    val lngIdx = cursor.getColumnIndex(SensorType.LONGITUDE.name)
+                    var anchorEpochSec: Long? = null
+                    while (cursor.moveToNext()) {
+                        val timeStr = if (timeIdx != -1 && !cursor.isNull(timeIdx)) cursor.getString(timeIdx) else null
+                        val (relSec, nextAnchor) = parseTimestampOffset(timeStr, anchorEpochSec)
+                        anchorEpochSec = nextAnchor
+                        val p = if (powerIdx != -1 && !cursor.isNull(powerIdx)) cursor.getDouble(powerIdx) else null
+                        val s = if (speedIdx != -1 && !cursor.isNull(speedIdx)) cursor.getDouble(speedIdx) else null
+                        val hr = if (hrIdx != -1 && !cursor.isNull(hrIdx)) cursor.getDouble(hrIdx) else null
+                        timestampsSec.add(relSec)
+                        powerSamples.add(p)
+                        speedSamples.add(s)
+                        hrSamples.add(hr)
+                        positions.add(MultisportLapSamplesRepositoryHelper.readValidLatLng(cursor, latIdx, lngIdx))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "getPowerSpeedHrSamples failed for $baseFileName", e)
+        }
+        return PowerSpeedHrSamples(powerSamples, speedSamples, hrSamples, timestampsSec, positions)
+    }
+
+    fun executeCompensatoryImportCleanup(baseFileName: String, workoutId: Long) {
+        try {
+            samplesManager.deleteWorkout(baseFileName)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Compensatory cleanup failed to delete samples table for $baseFileName", t)
+        }
+        try {
+            if (workoutId > 0) {
+                summariesManager.deleteWorkout(workoutId)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Compensatory cleanup failed to delete summary row for $workoutId", t)
+        }
+    }
+
+    override fun getWorkoutClusterId(workoutId: Long): Long {
+        return summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID) ?: -1L
+    }
+
+    fun setWorkoutClusterId(workoutId: Long, clusterId: Long) {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID, clusterId)
+        }
+        updateWorkoutSummary(workoutId, values)
+    }
+
+    override fun getWorkoutSportId(workoutId: Long): Long {
+        return summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID) ?: -1L
+    }
+
+    fun getWorkoutStartTime(workoutId: Long): String? {
+        return summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START)
+    }
+
+    @JvmOverloads
+    fun updateWorkoutSport(workoutId: Long, sportId: Long, bSportType: BSportType, isTrainer: Boolean? = null) {
+        val updateVals = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, sportId)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, bSportType.name)
+            if (isTrainer != null) {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER, if (isTrainer) 1 else 0)
+            }
+        }
+        updateWorkoutSummary(workoutId, updateVals)
+    }
+
+    /**
+     * Recalculates swim workout metrics, patches sample streams, and updates laps
+     * following user adjustment in Aftermath (REQ-SET-111.3, ATT-8001).
+     */
+    suspend fun recalculateSwimWorkout(
+        workoutId: Long,
+        poolLengthMeters: Double,
+        lengthCount: Int
+    ): Boolean = withContext(ioDispatcher) {
+        val baseFileName = summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME)
+            ?: return@withContext false
+        val activeTimeSec = summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s) ?: 0L
+        val startTimeStr = summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START)
+        val sportId = summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID) ?: 0L
+        val bSportName = summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT) ?: BSportType.UNKNOWN.name
+
+        val startTimeMs = if (!startTimeStr.isNullOrEmpty()) {
+            try {
+                java.time.LocalDateTime.parse(startTimeStr.replace(" ", "T"))
+                    .atZone(java.time.ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                System.currentTimeMillis() - (activeTimeSec * 1000L)
+            }
+        } else {
+            System.currentTimeMillis() - (activeTimeSec * 1000L)
+        }
+
+        val totalDurationMs = Math.max(1000L, activeTimeSec * 1000L)
+        val safeLengthCount = Math.max(1, lengthCount)
+        val totalDistanceM = safeLengthCount * poolLengthMeters
+        val avgSpeedMps = if (totalDurationMs > 0) totalDistanceM / (totalDurationMs / 1000.0) else 0.0
+
+        // 1. Patch samples with uniform swim kinematics
+        samplesManager.patchSwimKinematicsUniform(
+            baseFileName,
+            startTimeMs,
+            totalDurationMs,
+            safeLengthCount,
+            poolLengthMeters
+        )
+
+        // 2. Re-create discrete laps in Laps.db
+        lapsDatabaseManager.deleteWorkout(workoutId)
+        val intervalDurMs = Math.max(500L, totalDurationMs / safeLengthCount)
+        var prevLapMs = startTimeMs
+        for (i in 0 until safeLengthCount) {
+            val lapNr = (i + 1).toLong()
+            val lapEndMs = if (i == safeLengthCount - 1) (startTimeMs + totalDurationMs) else (startTimeMs + (i + 1) * intervalDurMs)
+            val lapDurSec = Math.max(1, ((lapEndMs - prevLapMs) / 1000L).toInt())
+            val lapSpeedMps = if (lapDurSec > 0) poolLengthMeters / lapDurSec else 0.0
+            lapsDatabaseManager.saveLap(workoutId, lapNr, lapDurSec, poolLengthMeters, lapSpeedMps)
+            prevLapMs = lapEndMs
+        }
+
+        // 3. Update summaries in WorkoutSummaries.db
+        summariesManager.updateSwimMetrics(
+            workoutId,
+            sportId,
+            bSportName,
+            totalDistanceM,
+            safeLengthCount,
+            avgSpeedMps
+        )
+
+        // 4. Invalidate export cache
+        try {
+            exportManager.invalidateWorkoutExport(baseFileName)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Non-fatal export cache invalidation exception after swim recalculate: ${e.message}")
+        }
+
+        // 5. Reload workout in memory
+        reloadWorkoutData(workoutId)
+        true
+    }
+
+    fun updateWorkoutName(workoutId: Long, name: String) {
+        val updateVals = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, name)
+        }
+        updateWorkoutSummary(workoutId, updateVals)
+        setWorkoutName(workoutId, name)
+    }
+
+    override fun getWorkoutBounds(workoutId: Long): Map<String, Double> =
+        clusterDataPort.getWorkoutBounds(workoutId)
+
+    fun forEachWorkoutAsc(block: (ClusterWorkoutCandidateDto) -> Unit) {
+        summariesManager.getCursorForAllWorkoutsAsc()?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val candidate = ClusterWorkoutCandidateDto.fromCursor(cursor)
+                block(candidate)
+            }
+        }
+    }
+
+    override fun forEachWorkoutAscWithProgress(block: (candidate: ClusterWorkoutCandidateDto, count: Int, total: Int) -> Unit) =
+        clusterDataPort.forEachWorkoutAscWithProgress(block)
+
+    override fun getWorkoutName(workoutId: Long): String? =
+        summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME)
+
+    fun getWorkoutMethod(workoutId: Long): String? =
+        summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.METHOD)
+
+    override fun getWorkoutFileBaseName(workoutId: Long): String? =
+        summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME)
+
+    override fun getWorkoutCountForCluster(clusterId: Long): Int =
+        summariesManager.getWorkoutCountForCluster(clusterId)
+
+    override fun getWorkoutCountsForAllClusters(): Map<Long, Int> =
+        summariesManager.workoutCountsForAllClusters
+
+    override fun getWorkoutPolyline(workoutId: Long): String? =
+        summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE)
+
+    override fun getWorkoutSportString(workoutId: Long): String? =
+        summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT)
+
+    override fun getWorkoutAvgSpeed(workoutId: Long): Double? =
+        summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps)
+
+    override fun getWorkoutDistance(workoutId: Long): Double? =
+        summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m)
+
+    override fun applyInferredIdentity(workoutId: Long, identity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity) =
+        summariesManager.applyInferredIdentity(workoutId, identity)
+
+    override fun getMostFrequentSportIdForCluster(clusterId: Long): Long =
+        summariesManager.getMostFrequentSportIdForCluster(clusterId)
+
+    override fun forEachWorkoutBoundsForCluster(clusterId: Long, block: (com.atrainingtracker.trainingtracker.database.WorkoutBoundsDto) -> Unit) =
+        clusterDataPort.forEachWorkoutBoundsForCluster(clusterId, block)
+
+    override fun forEachWorkoutPolylineCandidate(block: (com.atrainingtracker.trainingtracker.database.WorkoutPolylineCandidateDto) -> Unit) =
+        clusterDataPort.forEachWorkoutPolylineCandidate(block)
+
+    override fun forEachWorkoutDistanceCandidateForCluster(clusterId: Long, block: (com.atrainingtracker.trainingtracker.database.WorkoutDistanceCandidateDto) -> Unit) =
+        clusterDataPort.forEachWorkoutDistanceCandidateForCluster(clusterId, block)
+
+    override fun forEachRemainingWorkoutForClusterDesc(clusterId: Long, block: (ClusterWorkoutCandidateDto) -> Unit) =
+        clusterDataPort.forEachRemainingWorkoutForClusterDesc(clusterId, block)
+
+    override fun <T> runInTransaction(block: () -> T): T =
+        clusterDataPort.runInTransaction(block)
+
+    private val batchMetadataLoader by lazy {
+        com.atrainingtracker.trainingtracker.repositories.BatchMetadataLoader(
+            context = application,
+            summariesManagerProvider = { summariesManager },
+            sportTypeDbProvider = { sportTypeDatabaseManager },
+            equipmentDbProvider = { equipmentDbHelper },
+            stravaUploadDbProvider = { stravaUploadDbHelper }
+        )
+    }
 
     private val mapper by lazy {
         WorkoutDataMapper(
@@ -197,7 +1920,8 @@ class WorkoutRepository private constructor(private val application: Application
             workoutSummariesDatabaseManager = summariesManager,
             sportTypeDatabaseManager = sportTypeDatabaseManager,
             equipmentDbHelper = equipmentDbHelper,
-            stravaUploadDbHelper = stravaUploadDbHelper
+            stravaUploadDbHelper = stravaUploadDbHelper,
+            batchMetadataLoader = batchMetadataLoader
         )
     }
 
@@ -209,8 +1933,23 @@ class WorkoutRepository private constructor(private val application: Application
      */
     private val _allWorkouts = MutableStateFlow<List<WorkoutData>>(emptyList())
     val allWorkouts: StateFlow<List<WorkoutData>> = _allWorkouts.asStateFlow()
+
+    /**
+     * Bounded post-commit domain event stream emitted on workout deletions and finished-workout
+     * mutations (`REQ-DAT-049.3`, `REQ-PRO-130.1`). Strictly never emitted on 1-Hz unfinished ticks.
+     */
+    private val _workoutMutationEvents = MutableSharedFlow<WorkoutMutationEvent>(
+        replay = 0,
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val workoutMutationEvents: SharedFlow<WorkoutMutationEvent> = _workoutMutationEvents.asSharedFlow()
     private val activeReloadWorkoutIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val dirtyReloadWorkoutIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+    private val pendingNotifyInitialLoadedIds = mutableSetOf<Long>()
+    internal val ineligibleCardioPowerWorkoutIds: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val recentHrvThresholdsCache = LruCache<Long, HrvSessionThreshold>(HRV_THRESHOLD_CACHE_SIZE)
+    @VisibleForTesting internal fun getHrvThresholdsCacheSize(): Int = recentHrvThresholdsCache.size()
 
     /**
      * Provides a reactive stream for a specific workout ID.
@@ -224,6 +1963,22 @@ class WorkoutRepository private constructor(private val application: Application
     fun getWorkoutById(id: Long): kotlinx.coroutines.flow.Flow<WorkoutData?> {
         return allWorkouts.map { list ->
             list.find { it.id == id }
+        }
+    }
+
+    /**
+     * Resolves [WorkoutData] directly by [workoutId] without reactive Flow observation (REQ-MIG-052.4).
+     * Inspects the in-memory cache first, falling back to database query and cursor mapping.
+     */
+    fun getWorkoutDataDirect(workoutId: Long): WorkoutData? {
+        val cached = _allWorkouts.value.find { it.id == workoutId }
+        if (cached != null) return cached
+        return summariesManager.getWorkoutCursor(workoutId)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                mapper.fromCursor(cursor)
+            } else {
+                null
+            }
         }
     }
 
@@ -242,21 +1997,92 @@ class WorkoutRepository private constructor(private val application: Application
     @VisibleForTesting
     var notificationManagerProvider: ((Context) -> WorkoutDeletionNotificationManager)? = null
 
-
-
     val saveFinishedEvent = SingleLiveEvent<Pair<Long, Boolean>>()
     val deleteFinishedEvent = SingleLiveEvent<Pair<Long, Boolean>>()
 
+    /**
+     * Checks if there is an unfinished workout recorded in SQLite (REQ-UI-507.5).
+     */
+    fun hasUnfinishedWorkout(): Boolean = summariesManager.hasUnfinishedWorkout()
 
     /**
-     * Listens for workout state changes (Updates, Completion) broadcast by the [TrackerService].
+     * Discards or finishes any unfinished workout in SQLite (REQ-UI-507.5).
+     */
+    fun discardOrFinishUnfinishedWorkout() {
+        runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForUnfinishedWorkouts() }
+        summariesManager.discardOrFinishUnfinishedWorkout()
+    }
+
+    /**
+     * Gets aggregate lifetime equipment statistics (REQ-UI-507.5, REQ-UI-511.1).
+     */
+    fun getEquipmentStats(equipmentId: Long): WorkoutStatsSummary {
+        val s = summariesManager.getEquipmentStats(equipmentId)
+        return WorkoutStatsSummary(
+            totalDistanceM = s.totalDistanceM,
+            totalActiveTimeS = s.totalActiveTimeS,
+            totalAscentM = s.totalAscentM,
+            firstUsage = s.firstUsage,
+            lastUsage = s.lastUsage,
+            count = s.count
+        )
+    }
+
+    /**
+     * Gets aggregate equipment statistics for a specific time period (REQ-UI-507.5, REQ-UI-511.1).
+     */
+    fun getEquipmentStatsForPeriod(equipmentId: Long, startS: Long, endS: Long): WorkoutStatsSummary {
+        val s = summariesManager.getEquipmentStatsForPeriod(equipmentId, startS, endS)
+        return WorkoutStatsSummary(
+            totalDistanceM = s.totalDistanceM,
+            totalActiveTimeS = s.totalActiveTimeS,
+            totalAscentM = s.totalAscentM,
+            firstUsage = s.firstUsage,
+            lastUsage = s.lastUsage,
+            count = s.count
+        )
+    }
+
+    /**
+     * Gets aggregate lifetime sport type statistics (REQ-ARC-009.1).
+     */
+    fun getSportTypeStats(sportTypeId: Long): WorkoutStatsSummary {
+        val s = summariesManager.getSportTypeStats(sportTypeId)
+        return WorkoutStatsSummary(
+            totalDistanceM = s.totalDistanceM,
+            totalActiveTimeS = s.totalActiveTimeS,
+            totalAscentM = s.totalAscentM,
+            firstUsage = s.firstUsage,
+            lastUsage = s.lastUsage,
+            count = s.count
+        )
+    }
+
+    /**
+     * Gets aggregate sport type statistics for a specific time period (REQ-ARC-009.1).
+     */
+    fun getSportTypeStatsForPeriod(sportTypeId: Long, startS: Long, endS: Long): WorkoutStatsSummary {
+        val s = summariesManager.getSportTypeStatsForPeriod(sportTypeId, startS, endS)
+        return WorkoutStatsSummary(
+            totalDistanceM = s.totalDistanceM,
+            totalActiveTimeS = s.totalActiveTimeS,
+            totalAscentM = s.totalAscentM,
+            firstUsage = s.firstUsage,
+            lastUsage = s.lastUsage,
+            count = s.count
+        )
+    }
+
+    /**
+     * Listens for workout state changes (Updates, Completion) broadcast by `TrackerService`.
      */
     private val workoutUpdateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val workoutId = intent.getLongExtra(TrackerService.WORKOUT_ID, -1L)
-            
+            val workoutId = intent.getLongExtra(TrackerBroadcastContracts.WORKOUT_ID, -1L)
+
             when (intent.action) {
-                TrackerService.WORKOUT_UPDATED_INTENT, TrackerService.TRACKING_FINISHED_INTENT -> {
+                TrackerBroadcastContracts.WORKOUT_UPDATED_INTENT,
+                TrackerBroadcastContracts.TRACKING_FINISHED_INTENT -> {
                     if (workoutId != -1L) {
                         if (DEBUG) Log.d(TAG, "Workout update broadcast received for workoutId=$workoutId. Reloading.")
                         launch { reloadWorkoutData(workoutId) }
@@ -288,7 +2114,7 @@ class WorkoutRepository private constructor(private val application: Application
      * @param fileName The unique file base name associated with the session.
      */
     private fun reloadExportStatusesFor(fileName: String) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             val exportStatuses: MutableList<ExportStatusGroupData> = mutableListOf()
             for (type in orderedExportTypes) {
                 val groupData = exportStatusDataProvider.createGroupData(fileName, type)
@@ -328,41 +2154,35 @@ class WorkoutRepository private constructor(private val application: Application
      * It dynamically selects the coordinate columns based on the requested [TrackType].
      *
      * @param workoutId The unique identifier of the workout.
-     * @param trackType The specific track provider to retrieve (BEST, GPS, FUSED, NETWORK).
+     * @param trackType The specific track provider to retrieve (BEST, GPS, FUSED, ATT_FUSED).
      * @return A list of [PathPoint] objects containing distance, location, and altitude.
      */
     /**
-     * DTO containing consolidated telemetry tracks and zone distributions (ATT-4003 / REQ-DAT-033).
+     * DTO containing consolidated telemetry tracks, zone distributions, and multi-sensor overlays
+     * (ATT-4003 / REQ-DAT-033 / ATT-5487 / REQ-PER-042).
      */
-    data class WorkoutDetailTelemetry(
+    data class WorkoutDetailTelemetry @JvmOverloads constructor(
         val tracks: Map<TrackType, List<PathPoint>>,
         val hrZoneDistribution: ZoneDistributionData?,
         val powerZoneDistribution: ZoneDistributionData?,
         val hrThresholds: HeartRateZoneThresholds? = null,
-        val powerThresholds: PowerZoneThresholds? = null
+        val powerThresholds: PowerZoneThresholds? = null,
+        val gradeZoneDistribution: ZoneDistributionData? = null,
+        val multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
+        val activityCarriageTimeline: ActivityCarriageTimeline? = null,
+        val hrvTelemetryPath: List<PathPoint> = emptyList(),
+        val hrvDurabilityResult: HrvDurabilityResult? = null,
+        val singleSourceNames: Map<TelemetryMetricType, String> = emptyMap()
     )
 
     private fun getExistingColumns(db: android.database.sqlite.SQLiteDatabase, tableName: String): Set<String> {
-        val cols = mutableSetOf<String>()
-        try {
-            db.rawQuery("PRAGMA table_info($tableName)", null).use { c ->
-                val nameIdx = c.getColumnIndex("name")
-                if (nameIdx >= 0) {
-                    while (c.moveToNext()) {
-                        cols.add(c.getString(nameIdx))
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to inspect columns for table $tableName", e)
-        }
-        return cols
+        return SqliteSchemaUtils.getTableColumnNames(db, tableName)
     }
 
     suspend fun getWorkoutTrackPoints(
         workoutId: Long,
         trackType: TrackType
-    ): List<PathPoint> = withContext(Dispatchers.IO) {
+    ): List<PathPoint> = withContext(ioDispatcher) {
 
         val points = mutableListOf<PathPoint>()
 
@@ -379,43 +2199,19 @@ class WorkoutRepository private constructor(private val application: Application
         }
 
         val existingColumns = getExistingColumns(db, tableName)
-        val latName = trackType.latitudeColumn
-        val lonName = trackType.longitudeColumn
-        if (latName !in existingColumns || lonName !in existingColumns) {
-            return@withContext emptyList()
-        }
+        val (latName, lonName) = WorkoutMultiSourceSampleDiscovery.resolveTrackColumns(existingColumns, trackType)
+            ?: return@withContext emptyList()
 
-        val candidateCols = listOf(
-            latName, lonName,
-            SensorType.ALTITUDE.name,
-            SensorType.DISTANCE_m.name,
-            SensorType.TIME_ACTIVE.name,
-            SensorType.TIME_TOTAL.name,
-            WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME,
-            SensorType.HR.name,
-            SensorType.POWER.name,
-            SensorType.SPEED_mps.name,
-            SensorType.SLOPE.name,
-            SensorType.W_PRIME_BAL.name
-        )
+        val timeColName = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        val candidateCols = listOf(latName, lonName) + WorkoutPathCursorExtractor.commonTelemetryColumns(timeColName)
         val projection = candidateCols.filter { it in existingColumns }
             .map { quoteSqlIdentifier(it) }
             .toTypedArray()
 
         db.query(tableName, projection, null, null, null, null, null).use { cursor ->
-
             val latIdx = cursor.getColumnIndex(latName)
             val lonIdx = cursor.getColumnIndex(lonName)
-            val altIdx = cursor.getColumnIndex(SensorType.ALTITUDE.name)
-            val distIdx = cursor.getColumnIndex(SensorType.DISTANCE_m.name)
-            val timeActiveIdx = cursor.getColumnIndex(SensorType.TIME_ACTIVE.name)
-            val timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name)
-            val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
-            val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
-            val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
-            val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
-            val slopeIdx = cursor.getColumnIndex(SensorType.SLOPE.name)
-            val wPrimeIdx = cursor.getColumnIndex(SensorType.W_PRIME_BAL.name)
+            val cols = WorkoutPathCursorExtractor.resolveColumns(cursor, timeColName)
 
             var initialEpochSec: Long? = null
             var sampleIndex = 0L
@@ -423,10 +2219,10 @@ class WorkoutRepository private constructor(private val application: Application
             // 3. Replicate the Roughness stepSize logic and extract full-fidelity telemetry
             while (cursor.moveToNext()) {
                 val timeSec = when {
-                    timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx) -> cursor.getLong(timeActiveIdx)
-                    timeTotalIdx != -1 && !cursor.isNull(timeTotalIdx) -> cursor.getLong(timeTotalIdx)
-                    timeIdx != -1 && !cursor.isNull(timeIdx) -> {
-                        val (offset, anchor) = parseTimestampOffset(cursor.getString(timeIdx), initialEpochSec)
+                    cols.timeActiveIdx != -1 && !cursor.isNull(cols.timeActiveIdx) -> cursor.getLong(cols.timeActiveIdx)
+                    cols.timeTotalIdx != -1 && !cursor.isNull(cols.timeTotalIdx) -> cursor.getLong(cols.timeTotalIdx)
+                    cols.timeIdx != -1 && !cursor.isNull(cols.timeIdx) -> {
+                        val (offset, anchor) = parseTimestampOffset(cursor.getString(cols.timeIdx), initialEpochSec)
                         initialEpochSec = anchor
                         offset ?: sampleIndex
                     }
@@ -434,27 +2230,8 @@ class WorkoutRepository private constructor(private val application: Application
                 }
 
                 if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                    val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
-                    val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else null
-                    val hr = if (hrIdx != -1 && !cursor.isNull(hrIdx)) cursor.getInt(hrIdx) else null
-                    val power = if (powerIdx != -1 && !cursor.isNull(powerIdx)) cursor.getInt(powerIdx) else null
-                    val speed = if (speedIdx != -1 && !cursor.isNull(speedIdx)) cursor.getDouble(speedIdx) else null
-                    val slope = if (slopeIdx != -1 && !cursor.isNull(slopeIdx)) cursor.getDouble(slopeIdx) else null
-                    val wPrimeBal = if (wPrimeIdx != -1 && !cursor.isNull(wPrimeIdx)) cursor.getDouble(wPrimeIdx) else null
-
-                    points.add(
-                        PathPoint(
-                            distance = dist,
-                            latLng = LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)),
-                            altitude = alt,
-                            timeSec = timeSec,
-                            hr = hr,
-                            power = power,
-                            speedMps = speed,
-                            slope = slope,
-                            wPrimeBalKj = wPrimeBal
-                        )
-                    )
+                    val row = WorkoutPathCursorExtractor.readRow(cursor, cols, timeSec)
+                    points.add(row.toPathPoint(LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx))))
                 }
                 sampleIndex++
             }
@@ -463,87 +2240,90 @@ class WorkoutRepository private constructor(private val application: Application
     }
 
     /**
-     * Extracts continuous sensor telemetry points (HR, Power, Speed) across the Time domain
-     * for trackless workouts where GPS coordinate fixes are absent (REQ-UI-235 / ATT-2006).
-     *
-     * @param workoutId The database ID of the workout summary.
-     * @return Decimated list of [PathPoint] containing continuous time-domain telemetry.
+     * Extracts continuous sensor telemetry points (HR, Power, Cadence, Speed) across the Time domain
+     * for trackless workouts where GPS coordinate fixes are absent (REQ-UI-235 / ATT-2006 / REQ-PER-042).
      */
     suspend fun getWorkoutTelemetryPoints(
         workoutId: Long
-    ): List<PathPoint> = withContext(Dispatchers.IO) {
+    ): List<PathPoint> = loadTracklessWorkoutTelemetry(workoutId).first
+
+    /**
+     * Extracts continuous time-domain [PathPoint]s and multi-sensor overlay streams (`>= 2` named sources)
+     * for trackless indoor workouts (REQ-UI-235, REQ-PER-042.1).
+     */
+    suspend fun loadTracklessWorkoutTelemetry(
+        workoutId: Long
+    ): Pair<List<PathPoint>, Map<TelemetryMetricType, List<TelemetrySourceSeries>>> = withContext(ioDispatcher) {
         val points = mutableListOf<PathPoint>()
 
         val baseFileName = summariesManager.getBaseFileName(workoutId)
-            ?: return@withContext emptyList()
+            ?: return@withContext emptyList<PathPoint>() to emptyMap()
 
         val db = samplesManager.database
         val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
 
         if (!samplesManager.existsTable(baseFileName)) {
-            return@withContext emptyList()
+            return@withContext emptyList<PathPoint>() to emptyMap()
         }
 
+        var overlayAccumulators: List<WorkoutMultiSourceSampleDiscovery.OverlaySeriesAccumulator> = emptyList()
+
         db.query(tableName, null, null, null, null, null, null).use { cursor ->
-            val distIdx = cursor.getColumnIndex(SensorType.DISTANCE_m.name)
-            val timeActiveIdx = cursor.getColumnIndex(SensorType.TIME_ACTIVE.name)
-            val timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name)
-            val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
-            val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
-            val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
-            val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
-            val altIdx = cursor.getColumnIndex(SensorType.ALTITUDE.name)
-            val wPrimeIdx = cursor.getColumnIndex(SensorType.W_PRIME_BAL.name)
-
-            var initialEpochSec: Long? = null
-            var sampleIndex = 0L
-
-            while (cursor.moveToNext()) {
-                val timeSec = when {
-                    timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx) -> cursor.getLong(timeActiveIdx)
-                    timeTotalIdx != -1 && !cursor.isNull(timeTotalIdx) -> cursor.getLong(timeTotalIdx)
-                    timeIdx != -1 && !cursor.isNull(timeIdx) -> {
-                        val (offset, anchor) = parseTimestampOffset(cursor.getString(timeIdx), initialEpochSec)
-                        initialEpochSec = anchor
-                        offset ?: sampleIndex
-                    }
-                    else -> sampleIndex
-                }
-
-                val hr = if (hrIdx != -1 && !cursor.isNull(hrIdx)) cursor.getInt(hrIdx) else null
-                val power = if (powerIdx != -1 && !cursor.isNull(powerIdx)) cursor.getInt(powerIdx) else null
-                val speed = if (speedIdx != -1 && !cursor.isNull(speedIdx)) cursor.getDouble(speedIdx) else null
-                val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else null
-                val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
-                val wPrimeBal = if (wPrimeIdx != -1 && !cursor.isNull(wPrimeIdx)) cursor.getDouble(wPrimeIdx) else null
-
-                if (hr != null || power != null || speed != null || alt != null) {
-                    points.add(
-                        PathPoint(
-                            distance = dist,
-                            latLng = LatLng(0.0, 0.0),
-                            altitude = alt,
-                            timeSec = timeSec,
-                            hr = hr,
-                            power = power,
-                            speedMps = speed,
-                            slope = null,
-                            wPrimeBalKj = wPrimeBal
-                        )
-                    )
-                }
-                sampleIndex++
-            }
+            val columnIndexMap = WorkoutMultiSourceSampleDiscovery.buildColumnIndexMap(cursor)
+            val overlayColumnsByMetric = discoverMultiSourceOverlayColumns(columnIndexMap.keys)
+            overlayAccumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(
+                overlayColumnsByMetric,
+                columnIndexMap
+            )
+            readTracklessTelemetryRows(cursor, overlayAccumulators, points)
         }
 
         val enrichedPoints = enrichPointsWithWPrimeBal(points)
-        if (enrichedPoints.size > 800) {
+        val finalPoints = if (enrichedPoints.size > 800) {
             val step = kotlin.math.ceil(enrichedPoints.size / 800.0).toInt()
             enrichedPoints.filterIndexed { index, _ ->
                 index == 0 || index == enrichedPoints.lastIndex || index % step == 0
             }
         } else {
             enrichedPoints
+        }
+        return@withContext finalPoints to WorkoutMultiSourceSampleDiscovery.finalizeOverlaySeries(overlayAccumulators)
+    }
+
+    private fun android.database.Cursor.optIntOrNull(idx: Int): Int? =
+        if (idx != -1 && !isNull(idx)) getInt(idx) else null
+
+    private fun readTracklessTelemetryRows(
+        cursor: android.database.Cursor,
+        overlayAccumulators: List<WorkoutMultiSourceSampleDiscovery.OverlaySeriesAccumulator>,
+        points: MutableList<PathPoint>
+    ) {
+        val cols = WorkoutPathCursorExtractor.resolveColumns(
+            cursor,
+            WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        )
+
+        var initialEpochSec: Long? = null
+        var sampleIndex = 0L
+
+        while (cursor.moveToNext()) {
+            val timeSec = when {
+                cols.timeActiveIdx != -1 && !cursor.isNull(cols.timeActiveIdx) -> cursor.getLong(cols.timeActiveIdx)
+                cols.timeTotalIdx != -1 && !cursor.isNull(cols.timeTotalIdx) -> cursor.getLong(cols.timeTotalIdx)
+                cols.timeIdx != -1 && !cursor.isNull(cols.timeIdx) -> {
+                    val (offset, anchor) = parseTimestampOffset(cursor.getString(cols.timeIdx), initialEpochSec)
+                    initialEpochSec = anchor
+                    offset ?: sampleIndex
+                }
+                else -> sampleIndex
+            }
+            val row = WorkoutPathCursorExtractor.readRow(cursor, cols, timeSec)
+            overlayAccumulators.forEach { it.record(cursor, row.distance, timeSec) }
+
+            if (row.hasAnyTelemetrySample()) {
+                points.add(row.toPathPoint(LatLng(0.0, 0.0)))
+            }
+            sampleIndex++
         }
     }
 
@@ -597,7 +2377,7 @@ class WorkoutRepository private constructor(private val application: Application
     suspend fun getHeartRateZoneDistribution(
         workoutId: Long,
         bSportType: BSportType?
-    ): ZoneDistributionData? = withContext(Dispatchers.IO) {
+    ): ZoneDistributionData? = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId) ?: return@withContext null
         if (!samplesManager.existsTable(baseFileName)) return@withContext null
 
@@ -672,7 +2452,7 @@ class WorkoutRepository private constructor(private val application: Application
      */
     suspend fun getPowerZoneDistribution(
         workoutId: Long
-    ): ZoneDistributionData? = withContext(Dispatchers.IO) {
+    ): ZoneDistributionData? = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId) ?: return@withContext null
         if (!samplesManager.existsTable(baseFileName)) return@withContext null
 
@@ -741,6 +2521,16 @@ class WorkoutRepository private constructor(private val application: Application
     }
 
     /**
+     * Calculates 7-zone slope / grade distribution data for a workout (REQ-UI-453 / ATT-5487).
+     */
+    suspend fun getGradeZoneDistribution(
+        workoutId: Long
+    ): ZoneDistributionData? = withContext(ioDispatcher) {
+        val trackPoints = getWorkoutTrackPoints(workoutId, TrackType.BEST)
+        ZoneDistributionCalculator.calculateGradeDistribution(trackPoints)
+    }
+
+    /**
      * ATT-4003 / REQ-DAT-033: Consolidated single-pass extraction of tracks and zone telemetry.
      * Replaces multiple unprojected table scans across track types and zone distributions
      * with a single projected query over the workout's samples table.
@@ -748,7 +2538,7 @@ class WorkoutRepository private constructor(private val application: Application
     suspend fun loadWorkoutDetailTelemetry(
         workoutId: Long,
         bSportType: BSportType?
-    ): WorkoutDetailTelemetry = withContext(Dispatchers.IO) {
+    ): WorkoutDetailTelemetry = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId)
             ?: return@withContext WorkoutDetailTelemetry(emptyMap(), null, null)
 
@@ -760,14 +2550,30 @@ class WorkoutRepository private constructor(private val application: Application
 
         val existingColumns = getExistingColumns(db, tableName)
 
-        val availableTrackTypes = TrackType.entries.filter { type ->
-            type.latitudeColumn in existingColumns && type.longitudeColumn in existingColumns
-        }
+        val resolvedTrackColumns = TrackType.entries.mapNotNull { type ->
+            WorkoutMultiSourceSampleDiscovery.resolveTrackColumns(existingColumns, type)?.let { type to it }
+        }.toMap()
+        val availableTrackTypes = resolvedTrackColumns.keys.toList()
 
         val hasHr = SensorType.HR.name in existingColumns
         val hasPower = SensorType.POWER.name in existingColumns
+        val hasCadence = SensorType.CADENCE.name in existingColumns
+        val hasHrv = SensorType.HRV_DFA_A1.name in existingColumns || SensorType.HRV_RMSSD.name in existingColumns
+        val hasScalarSensor = hasHr || hasPower || hasCadence || hasHrv ||
+            SensorType.SPEED_mps.name in existingColumns ||
+            SensorType.SLOPE.name in existingColumns ||
+            SensorType.ALTITUDE.name in existingColumns ||
+            SensorType.VERTICAL_OSCILLATION.name in existingColumns ||
+            SensorType.GROUND_CONTACT_TIME.name in existingColumns ||
+            SensorType.STEP_LENGTH.name in existingColumns ||
+            SensorType.VERTICAL_RATIO.name in existingColumns ||
+            SensorType.GROUND_CONTACT_BALANCE.name in existingColumns ||
+            SensorType.PEDAL_POWER_BALANCE.name in existingColumns ||
+            SensorType.TEMPERATURE.name in existingColumns
+        val hasCarriageMode = SensorType.ACTIVITY_AND_CARRIAGE_MODE.name in existingColumns
+        val overlayColumnsByMetric = discoverMultiSourceOverlayColumns(existingColumns)
 
-        if (availableTrackTypes.isEmpty() && !hasHr && !hasPower) {
+        if (availableTrackTypes.isEmpty() && !hasScalarSensor && !hasCarriageMode && overlayColumnsByMetric.isEmpty()) {
             return@withContext WorkoutDetailTelemetry(emptyMap(), null, null)
         }
 
@@ -796,88 +2602,78 @@ class WorkoutRepository private constructor(private val application: Application
         } else null
 
         val projectionSet = mutableSetOf<String>()
-        for (type in availableTrackTypes) {
-            projectionSet.add(type.latitudeColumn)
-            projectionSet.add(type.longitudeColumn)
+        for ((latCol, lonCol) in resolvedTrackColumns.values) {
+            projectionSet.add(latCol)
+            projectionSet.add(lonCol)
         }
-        val commonCols = listOf(
-            SensorType.ALTITUDE.name,
-            SensorType.DISTANCE_m.name,
-            SensorType.TIME_ACTIVE.name,
-            SensorType.TIME_TOTAL.name,
-            WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME,
-            SensorType.HR.name,
-            SensorType.POWER.name,
-            SensorType.SPEED_mps.name,
-            SensorType.SLOPE.name,
-            SensorType.W_PRIME_BAL.name
-        )
+        val timeColName = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        val commonCols = WorkoutPathCursorExtractor.commonTelemetryColumns(timeColName) +
+            SensorType.ACTIVITY_AND_CARRIAGE_MODE.name
         for (col in commonCols) {
             if (col in existingColumns) projectionSet.add(col)
+        }
+        for (sources in overlayColumnsByMetric.values) {
+            for ((_, colName) in sources) {
+                projectionSet.add(colName)
+            }
         }
 
         val projection = projectionSet.map { quoteSqlIdentifier(it) }.toTypedArray()
         val trackPointsMap = availableTrackTypes.associateWith { ArrayList<PathPoint>() }
         val hrSamples = if (hasHr) mutableListOf<ZoneSample>() else null
         val powerSamples = if (hasPower) mutableListOf<ZoneSample>() else null
+        val hrvFullSamples = if (hasHrv) ArrayList<PathPoint>() else null
+        val carriageAccumulator = if (hasCarriageMode) ActivityCarriageTimelineCalculator.Accumulator() else null
+        var overlayAccumulators: List<WorkoutMultiSourceSampleDiscovery.OverlaySeriesAccumulator> = emptyList()
 
         db.query(tableName, projection, null, null, null, null, null).use { cursor ->
-            val colIndices = availableTrackTypes.associateWith { type ->
-                Pair(cursor.getColumnIndex(type.latitudeColumn), cursor.getColumnIndex(type.longitudeColumn))
+            val columnIndexMap = WorkoutMultiSourceSampleDiscovery.buildColumnIndexMap(cursor)
+            overlayAccumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(
+                overlayColumnsByMetric,
+                columnIndexMap
+            )
+            val colIndices = resolvedTrackColumns.mapValues { (_, cols) ->
+                Pair(cursor.getColumnIndex(cols.first), cursor.getColumnIndex(cols.second))
             }
-            val altIdx = cursor.getColumnIndex(SensorType.ALTITUDE.name)
-            val distIdx = cursor.getColumnIndex(SensorType.DISTANCE_m.name)
-            val timeActiveIdx = cursor.getColumnIndex(SensorType.TIME_ACTIVE.name)
-            val timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name)
-            val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
-            val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
-            val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
-            val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
-            val slopeIdx = cursor.getColumnIndex(SensorType.SLOPE.name)
-            val wPrimeIdx = cursor.getColumnIndex(SensorType.W_PRIME_BAL.name)
+            val cols = WorkoutPathCursorExtractor.resolveColumns(cursor, timeColName)
+            val carriageModeIdx = if (hasCarriageMode) cursor.getColumnIndex(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name) else -1
 
             var initialEpochSec: Long? = null
             var sampleIndex = 0L
 
             while (cursor.moveToNext()) {
                 val timeSec = when {
-                    timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx) -> cursor.getLong(timeActiveIdx)
-                    timeTotalIdx != -1 && !cursor.isNull(timeTotalIdx) -> cursor.getLong(timeTotalIdx)
-                    timeIdx != -1 && !cursor.isNull(timeIdx) -> {
-                        val (offset, anchor) = parseTimestampOffset(cursor.getString(timeIdx), initialEpochSec)
+                    cols.timeActiveIdx != -1 && !cursor.isNull(cols.timeActiveIdx) -> cursor.getLong(cols.timeActiveIdx)
+                    cols.timeTotalIdx != -1 && !cursor.isNull(cols.timeTotalIdx) -> cursor.getLong(cols.timeTotalIdx)
+                    cols.timeIdx != -1 && !cursor.isNull(cols.timeIdx) -> {
+                        val (offset, anchor) = parseTimestampOffset(cursor.getString(cols.timeIdx), initialEpochSec)
                         initialEpochSec = anchor
                         offset ?: sampleIndex
                     }
                     else -> sampleIndex
                 }
 
-                val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
-                val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else 0.0
-                val hr = if (hrIdx != -1 && !cursor.isNull(hrIdx)) cursor.getInt(hrIdx) else null
-                val power = if (powerIdx != -1 && !cursor.isNull(powerIdx)) cursor.getInt(powerIdx) else null
-                val speed = if (speedIdx != -1 && !cursor.isNull(speedIdx)) cursor.getDouble(speedIdx) else null
-                val slope = if (slopeIdx != -1 && !cursor.isNull(slopeIdx)) cursor.getDouble(slopeIdx) else null
-                val wPrimeBal = if (wPrimeIdx != -1 && !cursor.isNull(wPrimeIdx)) cursor.getDouble(wPrimeIdx) else null
+                val row = WorkoutPathCursorExtractor.readRow(cursor, cols, timeSec)
+
+                for (acc in overlayAccumulators) {
+                    acc.record(cursor, row.distance, timeSec)
+                }
+                carriageAccumulator?.record(timeSec, row.distance, cursor.optIntOrNull(carriageModeIdx))
+                if (hrvFullSamples != null && row.hasAnyTelemetrySample()) {
+                    hrvFullSamples.add(row.toPathPoint(LatLng(0.0, 0.0)))
+                }
 
                 for (type in availableTrackTypes) {
                     val (latIdx, lonIdx) = colIndices[type] ?: continue
                     if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
                         trackPointsMap[type]?.add(
-                            PathPoint(
-                                distance = dist,
-                                latLng = LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)),
-                                altitude = alt,
-                                timeSec = timeSec,
-                                hr = hr,
-                                power = power,
-                                speedMps = speed,
-                                slope = slope,
-                                wPrimeBalKj = wPrimeBal
-                            )
+                            row.toPathPoint(LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)))
                         )
                     }
                 }
 
+                val hr = row.hr
+                val power = row.power
                 if (hr != null && hr > 0) {
                     hrSamples?.add(ZoneSample(timeActiveSec = timeSec, value = hr))
                 }
@@ -900,12 +2696,29 @@ class WorkoutRepository private constructor(private val application: Application
             ZoneDistributionCalculator.calculatePowerDistribution(powerSamples, powerThresholds)
         } else null
 
+        val elevationPoints = enrichedTracks[TrackType.BEST] ?: enrichedTracks.values.firstOrNull() ?: emptyList()
+        val gradeDistribution = ZoneDistributionCalculator.calculateGradeDistribution(elevationPoints)
+        val hrvTelemetryPath = hrvFullSamples?.let { HrvDurabilityCalculator.sampleUniformHrvTelemetry(it) }.orEmpty()
+        val hrvDurabilityResult = hrvFullSamples
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { HrvDurabilityCalculator.calculateDurability(it) }
+
+        val groupedOverlays = WorkoutMultiSourceSampleDiscovery.buildOverlaySeriesByMetric(overlayAccumulators)
         WorkoutDetailTelemetry(
             tracks = enrichedTracks,
             hrZoneDistribution = hrDistribution,
             powerZoneDistribution = powerDistribution,
             hrThresholds = hrThresholds,
-            powerThresholds = powerThresholds
+            powerThresholds = powerThresholds,
+            gradeZoneDistribution = gradeDistribution,
+            multiSensorOverlays = WorkoutMultiSourceSampleDiscovery.selectMultiSourceOverlays(groupedOverlays),
+            activityCarriageTimeline = carriageAccumulator?.build(),
+            hrvTelemetryPath = hrvTelemetryPath,
+            hrvDurabilityResult = hrvDurabilityResult,
+            singleSourceNames = WorkoutMultiSourceSampleDiscovery.resolveSingleSourceNames(
+                existingColumns,
+                groupedOverlays
+            )
         )
     }
 
@@ -923,12 +2736,12 @@ class WorkoutRepository private constructor(private val application: Application
      * @param workoutData The session to generate markers for.
      * @return A list of [LocationMarker] objects ready for map display.
      */
-    suspend fun getWorkoutMarkers(workoutData: WorkoutData): List<LocationMarker> = withContext(Dispatchers.IO) {
+    suspend fun getWorkoutMarkers(workoutData: WorkoutData): List<LocationMarker> = withContext(ioDispatcher) {
         val workoutId = workoutData.id
         val markerList = mutableListOf<LocationMarker>()
 
         // 1. Primary spatial markers (Fast, from WorkoutData)
-        workoutData.startLatLng?.let {
+        workoutData.startLatLng?.takeIf { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }?.let {
             val startTitle = if (!workoutData.startLocationName.isNullOrBlank()) {
                 "${application.getString(R.string.Start)}: ${workoutData.startLocationName}"
             } else {
@@ -936,7 +2749,7 @@ class WorkoutRepository private constructor(private val application: Application
             }
             markerList.add(LocationMarker(it, R.drawable.control_start, startTitle))
         }
-        workoutData.endLatLng?.let {
+        workoutData.endLatLng?.takeIf { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }?.let {
             val stopTitle = if (!workoutData.endLocationName.isNullOrBlank()) {
                 "${application.getString(R.string.Stop)}: ${workoutData.endLocationName}"
             } else {
@@ -944,10 +2757,14 @@ class WorkoutRepository private constructor(private val application: Application
             }
             markerList.add(LocationMarker(it, R.drawable.control_stop, stopTitle))
         }
-        workoutData.maxDisplacementLatLng?.let {
-            markerList.add(LocationMarker(it, R.drawable.ic_distance, application.getString(R.string.max_line_distance)))
+        workoutData.maxDisplacementLatLng?.takeIf { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }?.let {
+            val apexTitle = if (workoutData.isPointToPoint) {
+                application.getString(R.string.route_apex)
+            } else {
+                application.getString(R.string.max_line_distance)
+            }
+            markerList.add(LocationMarker(it, R.drawable.ic_distance, apexTitle))
         }
-
 
         // 2. Sensor Max/Min Markers (from Extremum table)
         extremaSensorTypes.forEach { sensor ->
@@ -959,7 +2776,355 @@ class WorkoutRepository private constructor(private val application: Application
                 }
             }
         }
+
+        // 3. Photo Location Markers (REQ-UI-448.3 / ATT-43 / ATT-5479)
+        val photos = getWorkoutPhotos(workoutId)
+        photos.forEach { photo ->
+            if (GeoUtils.isValidGpsCoordinate(photo.latitude, photo.longitude)) {
+                val title = photo.caption ?: application.getString(R.string.workout_photos_marker_title)
+                markerList.add(
+                    LocationMarker(
+                        position = LatLng(photo.latitude!!, photo.longitude!!),
+                        iconResId = R.drawable.ic_place,
+                        title = title,
+                        isPhotoPin = true
+                    )
+                )
+            }
+        }
+
+        // 4. Radar Vehicle Pass Markers (REQ-RAD-006 / ATT-5088 / ATT-8735 / ATT-9812, REQ-TRK-073.5)
+        val radarSummary = workoutData.radarTrafficSummary
+        val fileBaseName = workoutData.fileBaseName
+        if (radarSummary != null && radarSummary.totalVehicles > 0 && !fileBaseName.isNullOrBlank()) {
+            RadarPassMarkerExtractor.extract(
+                application = application,
+                context = context,
+                fileBaseName = fileBaseName,
+                streamSamples = { baseName, consumer -> streamSamples(baseName, consumer) },
+                destination = markerList
+            )
+        }
+
         markerList
+    }
+
+    /**
+     * Retrieves all photos attached to the given workout (REQ-DAT-038 / ATT-43 / ATT-5479).
+     */
+    fun getWorkoutPhotos(workoutId: Long): List<WorkoutPhotoEntry> {
+        val rawPhotos = summariesManager.getPhotosForWorkout(workoutId)
+        return WorkoutPhotoManager.selfHealPhotos(application, workoutId, rawPhotos)
+    }
+
+    /**
+     * Batch-loads bounded attached photos for multiple workouts (`REQ-REV-019.6`, `ATT-9843`).
+     */
+    fun getWorkoutPhotosForWorkouts(
+        workoutIds: Collection<Long>,
+        maxPerWorkout: Int = WorkoutPhotoManager.DEFAULT_MAX_SHOWCASE_PHOTOS_PER_WORKOUT
+    ): Map<Long, List<WorkoutPhotoEntry>> =
+        WorkoutPhotoManager.getPhotosForWorkouts(application, workoutIds, maxPerWorkout)
+
+    /**
+     * Attaches an athlete-selected photo URI to the workout.
+     */
+    suspend fun addWorkoutPhoto(workoutId: Long, sourceUri: Uri, caption: String? = null): WorkoutPhotoEntry? {
+        return WorkoutPhotoManager.addPhoto(application, workoutId, sourceUri, caption)
+    }
+
+    /**
+     * Deletes a photo from the workout database and disk.
+     */
+    fun deleteWorkoutPhoto(photoId: Long): Boolean {
+        return WorkoutPhotoManager.deletePhoto(application, photoId)
+    }
+
+    /**
+     * Saves or updates 1st-order dynamical Power-HR parameters for a workout (REQ-REV-009 / ATT-3904).
+     */
+    fun saveCardioPowerDynamics(workoutId: Long, record: CardioPowerDynamicsRecord) {
+        summariesManager.saveCardioPowerDynamics(workoutId, record)
+    }
+
+    /**
+     * Retrieves stored 1st-order dynamical Power-HR parameters for a workout (REQ-REV-009 / ATT-3904).
+     */
+    fun getCardioPowerDynamics(workoutId: Long): CardioPowerDynamicsRecord? {
+        return summariesManager.getCardioPowerDynamics(workoutId)
+    }
+
+    private val _raceResultsVersion = MutableStateFlow(0L)
+    val raceResultsVersion: StateFlow<Long> = _raceResultsVersion.asStateFlow()
+
+    /** Official race result CRUD delegated to encapsulated [RaceResultsStore] (`REQ-DAT-051.2`, `ATT-9025`). */
+    fun getRaceResultForWorkout(workoutId: Long): RaceResult? =
+        raceResultsStore.getRaceResultForWorkout(workoutId)
+
+    /** Suspend IO helper for ViewModel/UI callers (`REQ-WKO-040.3`, `ATT-9026`). */
+    suspend fun loadRaceResultForWorkout(workoutId: Long): RaceResult? = withContext(ioDispatcher) {
+        raceResultsStore.getRaceResultForWorkout(workoutId)
+    }
+
+    fun upsertRaceResult(raceResult: RaceResult): Long =
+        raceResultsStore.upsertRaceResult(raceResult).also { id ->
+            if (id > 0L) _raceResultsVersion.update { it + 1L }
+        }
+
+    fun deleteRaceResultForWorkout(workoutId: Long): Boolean =
+        raceResultsStore.deleteRaceResultForWorkout(workoutId).also { deleted ->
+            if (deleted) _raceResultsVersion.update { it + 1L }
+        }
+
+    /** Deletes a standalone or linked [RaceResult] row by `_id` (`REQ-REV-026.3`, `ATT-9866`). */
+    fun deleteRaceResultById(raceResultId: Long): Boolean =
+        raceResultsStore.deleteRaceResultById(raceResultId).also { deleted ->
+            if (deleted) _raceResultsVersion.update { it + 1L }
+        }
+
+    fun getAllRaceResults(): List<RaceResult> =
+        raceResultsStore.getAllRaceResults()
+
+    /**
+     * Queries finished workouts directly from SQLite (`WorkoutSummaries`) recorded on local
+     * calendar day [date] without a conflicting linked [RaceResult], prioritizing matching
+     * [preferredSport] first (`REQ-REV-026.2`, `ATT-9866`).
+     */
+    suspend fun findSameDayRaceCandidates(
+        date: java.time.LocalDate,
+        preferredSport: com.atrainingtracker.banalservice.BSportType
+    ): List<WorkoutData> = findSameDayRaceCandidates(
+        date = date,
+        preferredSport = preferredSport,
+        zoneId = java.time.ZoneId.systemDefault()
+    )
+
+    internal suspend fun findSameDayRaceCandidates(
+        date: java.time.LocalDate,
+        preferredSport: com.atrainingtracker.banalservice.BSportType,
+        zoneId: java.time.ZoneId
+    ): List<WorkoutData> = withContext(ioDispatcher) {
+        val workouts = queryFinishedWorkoutsOnLocalDate(date, zoneId)
+        val existingResults = raceResultsStore.getAllRaceResults()
+        com.atrainingtracker.trainingtracker.ui.aftermath.milestones.findSameDayOverlapCandidates(
+            targetDate = date,
+            preferredSport = preferredSport,
+            allWorkouts = workouts,
+            existingRaceResults = existingResults,
+            zoneId = zoneId
+        )
+    }
+
+    private fun queryFinishedWorkoutsOnLocalDate(
+        date: java.time.LocalDate,
+        zoneId: java.time.ZoneId
+    ): List<WorkoutData> {
+        val db = summariesManager.database
+        if (!db.isOpen) return emptyList()
+        val dayStartUtcSec = date.atStartOfDay(zoneId).toInstant().epochSecond
+        val dayEndUtcSec = date.plusDays(1).atStartOfDay(zoneId).toInstant().epochSecond
+        val finishedCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED
+        val timeStartCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START
+        val selection = "$finishedCol = 1 AND $timeStartCol IS NOT NULL AND " +
+            "CAST(strftime('%s', $timeStartCol) AS INTEGER) >= CAST(? AS INTEGER) AND " +
+            "CAST(strftime('%s', $timeStartCol) AS INTEGER) < CAST(? AS INTEGER)"
+        val selectionArgs = arrayOf(dayStartUtcSec.toString(), dayEndUtcSec.toString())
+        val snapshots = mutableListOf<WorkoutDataMapper.RawCursorSnapshot>()
+        db.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            null,
+            selection,
+            selectionArgs,
+            null,
+            null,
+            "$timeStartCol ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                try {
+                    snapshots.add(mapper.readCursorSnapshot(cursor))
+                } catch (e: Exception) {
+                    Log.w(TAG, "queryFinishedWorkoutsOnLocalDate: skipping malformed row", e)
+                }
+            }
+        }
+        return if (snapshots.isEmpty()) {
+            emptyList()
+        } else {
+            val batchMetadata = batchMetadataLoader.loadForSnapshots(snapshots)
+            snapshots.mapNotNull { snapshot ->
+                try {
+                    mapper.fromSnapshot(snapshot, batchMetadata)
+                } catch (e: Exception) {
+                    Log.w(TAG, "queryFinishedWorkoutsOnLocalDate: error mapping ${snapshot.workoutId}", e)
+                    null
+                }
+            }
+        }
+    }
+
+    /**
+     * Atomically marks [workout] as a Race (applying optional name/notes updates) and persists the
+     * linked [raceResult] on [Dispatchers.IO], updating in-memory flows before returning (`REQ-REV-026.2`).
+     */
+    suspend fun linkRaceResultToWorkout(
+        workout: WorkoutData,
+        raceResult: RaceResult
+    ): Long = withContext(ioDispatcher) {
+        summariesManager.updateWorkoutData(workout)
+        val persistedId = upsertRaceResult(raceResult)
+        _allWorkouts.update { currentList ->
+            var found = false
+            val updated = currentList.map { current ->
+                if (current.id == workout.id) {
+                    found = true
+                    current.copy(
+                        workoutName = workout.workoutName,
+                        description = workout.description,
+                        race = workout.race
+                    )
+                } else {
+                    current
+                }
+            }
+            if (found) {
+                updated
+            } else {
+                (updated + workout).sortedByDescending { it.startTimeS }
+            }
+        }
+        if (workout.finished) {
+            _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workout.id))
+        }
+        persistedId
+    }
+
+    /**
+     * Lazily computes and persists 1st-order dynamical Power-HR parameters for historical workouts
+     * if not already cached in the database (REQ-REV-009 / ATT-3904 / ATT-6722).
+     */
+    suspend fun getOrComputeCardioPowerDynamics(workoutId: Long): CardioPowerDynamicsRecord? = withContext(ioDispatcher) {
+        if (ineligibleCardioPowerWorkoutIds.contains(workoutId)) {
+            return@withContext null
+        }
+
+        val cached = summariesManager.getCardioPowerDynamics(workoutId)
+        if (cached != null) return@withContext cached
+
+        val baseFileName = summariesManager.getBaseFileName(workoutId) ?: run {
+            ineligibleCardioPowerWorkoutIds.add(workoutId)
+            return@withContext null
+        }
+        if (!samplesManager.existsTable(baseFileName)) {
+            ineligibleCardioPowerWorkoutIds.add(workoutId)
+            return@withContext null
+        }
+
+        val db = samplesManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+
+        val powerSamples = ArrayList<Double?>()
+        val hrSamples = ArrayList<Double?>()
+        val timestampsSec = ArrayList<Long>()
+
+        try {
+            val existingColumns = getExistingColumns(db, tableName)
+            if (SensorType.POWER.name !in existingColumns || SensorType.HR.name !in existingColumns) {
+                ineligibleCardioPowerWorkoutIds.add(workoutId)
+                return@withContext null
+            }
+
+            val candidateCols = listOf(
+                android.provider.BaseColumns._ID,
+                SensorType.POWER.name,
+                SensorType.HR.name,
+                SensorType.TIME_ACTIVE.name,
+                SensorType.TIME_TOTAL.name,
+                WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+            )
+            val projection = candidateCols.filter { it in existingColumns }
+                .map { quoteSqlIdentifier(it) }
+                .toTypedArray()
+
+            db.query(
+                tableName,
+                projection,
+                null,
+                null,
+                null,
+                null,
+                "${quoteSqlIdentifier(android.provider.BaseColumns._ID)} ASC"
+            ).use { cursor ->
+                val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
+                val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
+                val timeActiveIdx = cursor.getColumnIndex(SensorType.TIME_ACTIVE.name)
+                val timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name)
+                val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
+
+                if (powerIdx == -1 || hrIdx == -1) {
+                    ineligibleCardioPowerWorkoutIds.add(workoutId)
+                    return@withContext null
+                }
+
+                while (cursor.moveToNext()) {
+                    val p = if (!cursor.isNull(powerIdx)) cursor.getDouble(powerIdx) else null
+                    val hr = if (!cursor.isNull(hrIdx)) cursor.getDouble(hrIdx) else null
+                    val tSec: Long = when {
+                        timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx) -> cursor.getLong(timeActiveIdx)
+                        timeTotalIdx != -1 && !cursor.isNull(timeTotalIdx) -> cursor.getLong(timeTotalIdx)
+                        timeIdx != -1 && !cursor.isNull(timeIdx) -> cursor.position.toLong()
+                        else -> cursor.position.toLong()
+                    }
+                    powerSamples.add(p)
+                    hrSamples.add(hr)
+                    timestampsSec.add(tSec)
+                }
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w("WorkoutRepository", "Could not query samples for cardio-power lazy backfill: ${e.message}")
+            ineligibleCardioPowerWorkoutIds.add(workoutId)
+            return@withContext null
+        }
+
+        val calculated = PowerHrDynamicsCalculator.calculate(
+            powerSamples,
+            hrSamples,
+            workoutId = workoutId,
+            dt = 1.0,
+            timestampsSec = timestampsSec
+        )
+        if (calculated != null) {
+            summariesManager.saveCardioPowerDynamics(workoutId, calculated)
+            updateWorkoutInMemory(workoutId) { it.copy(cardioPowerDynamics = calculated) }
+        } else {
+            ineligibleCardioPowerWorkoutIds.add(workoutId)
+        }
+        calculated
+    }
+
+    /**
+     * Executes bounded background backfill for historical qualifying workouts missing cardio-power
+     * dynamics (REQ-REV-009.2c / ATT-6722).
+     *
+     * @param limit Maximum number of qualifying historical workouts to compute per pass (defaults to 20).
+     * @return Number of successfully identified and persisted workout records.
+     */
+    suspend fun backfillHistoricalCardioPowerDynamics(limit: Int = 20): Int = withContext(ioDispatcher) {
+        val candidates = _allWorkouts.value.filter { workout ->
+            workout.cardioPowerDynamics == null &&
+                !ineligibleCardioPowerWorkoutIds.contains(workout.id) &&
+                workout.activeTimeSec >= PowerHrDynamicsCalculator.MIN_QUALIFYING_DURATION_SEC
+        }
+
+        var processed = 0
+        for (workout in candidates) {
+            if (processed >= limit) break
+            val result = getOrComputeCardioPowerDynamics(workout.id)
+            if (result != null) {
+                processed++
+            }
+        }
+        processed
     }
 
     /**
@@ -1014,21 +3179,36 @@ class WorkoutRepository private constructor(private val application: Application
         }
     }
 
+    private fun defaultPrefs(): android.content.SharedPreferences? = runCatchingCancellable {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
+    }.getOrNull()
+
+    /** Unregisters broadcast receivers owned by this repository (`REQ-STB-038.4`). */
+    internal fun unregisterReceivers() {
+        LifecycleUtils.safeUnregisterLocalReceiver(application, workoutUpdateReceiver, TAG)
+        LifecycleUtils.safeUnregisterReceiver(application, exportStatusUpdateReceiver, TAG)
+    }
 
     init {
         // --- EVENT REGISTRATION ---
-        // Registers receivers for workout state changes and export status updates.
-        val filter = IntentFilter()
-        filter.addAction(TrackerService.WORKOUT_UPDATED_INTENT)
-        filter.addAction(TrackerService.TRACKING_FINISHED_INTENT)
-        LocalBroadcastManager.getInstance(application).registerReceiver(workoutUpdateReceiver, filter)
-
-        val exportFilter = IntentFilter(ExportStatusChangedBroadcaster.EXPORT_STATUS_CHANGED_INTENT)
-        ContextCompat.registerReceiver(application, exportStatusUpdateReceiver, exportFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
-
-        reconcilePendingCropRecovery()
-
-        if (DEBUG) Log.d(TAG, "WorkoutRepository initialized and receivers registered.")
+        // Independently register each receiver so partial failure cannot leak or block startup.
+        runCatching {
+            val filter = IntentFilter()
+            filter.addAction(TrackerBroadcastContracts.WORKOUT_UPDATED_INTENT)
+            filter.addAction(TrackerBroadcastContracts.TRACKING_FINISHED_INTENT)
+            LocalBroadcastManager.getInstance(application).registerReceiver(workoutUpdateReceiver, filter)
+        }
+        runCatching {
+            val exportFilter = IntentFilter(ExportStatusChangedBroadcaster.EXPORT_STATUS_CHANGED_INTENT)
+            ContextCompat.registerReceiver(
+                application, exportStatusUpdateReceiver, exportFilter, ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+        runCatching {
+            reconcilePendingCropRecovery()
+            triggerHistoricalClimbBackfillIfPending()
+            if (DEBUG) Log.d(TAG, "WorkoutRepository initialized and receivers registered.")
+        }
     }
 
     /**
@@ -1037,7 +3217,7 @@ class WorkoutRepository private constructor(private val application: Application
      *
      * @return [Job] representing the background recovery task.
      */
-    fun reconcilePendingCropRecovery(): Job = launch(Dispatchers.IO) {
+    fun reconcilePendingCropRecovery(): Job = launch(ioDispatcher) {
             try {
                 val backupFiles = application.cacheDir.listFiles { file ->
                     file.name.startsWith("crop_backup_") && file.name.endsWith(".json")
@@ -1054,18 +3234,164 @@ class WorkoutRepository private constructor(private val application: Application
                         }
                         file.delete()
                     } catch (ex: Exception) {
+                        ex.rethrowIfCancellation()
                         Log.e(TAG, "reconcilePendingCropRecovery: Failed to verify/recover for ${file.name}. Preserving backup file.", ex)
                     }
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.e(TAG, "Error in reconcilePendingCropRecovery", e)
             }
         }
 
     /**
+     * Dispatches background backfill of historical outdoor GPS workouts into Climbs.db (REQ-MAP-066.1 / ATT-6691)
+     * if the [PREF_CLIMBS_WORKOUT_BACKFILL_V1] preference flag is not yet marked.
+     *
+     * @return [Job] representing the asynchronous background backfill task.
+     */
+    fun triggerHistoricalClimbBackfillIfPending(): Job = launch(ioDispatcher) {
+        try {
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
+            if (!prefs.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) ||
+                DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(application)
+            ) {
+                backfillHistoricalClimbs()
+            }
+            if (!prefs.getBoolean(PREF_CLIMBS_WORKOUT_CLEANUP_V2, false)) {
+                cleanupCorruptedWorkoutClimbs()
+            }
+            if (!prefs.getBoolean(PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, false)) {
+                deduplicateHistoricalClimbs()
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            try {
+                Log.w(TAG, "Error checking/triggering historical climb backfill/cleanup", e)
+            } catch (_: Throwable) {
+                // Guard against unmocked android.util.Log when background IO coroutine finishes after test tearDown
+            }
+        }
+    }
+
+    /**
+     * Executes an idempotent background backfill for historical outdoor GPS workouts (REQ-MAP-066.1 / ATT-6691).
+     * Iterates finished outdoor sessions (Sport in BIKE, RUN, UNKNOWN; trainer = 0/null; non-empty polyline),
+     * Backfills climbs from historical outdoor GPS workouts by delegating extraction to [WorkoutClimbIngestionCoordinator]
+     * without per-workout [LiveClimbsRepository.refreshClimbs] calls, then refreshing once at completion.
+     *
+     * Marks [PREF_CLIMBS_WORKOUT_BACKFILL_V1] as true in SharedPreferences and refreshes [LiveClimbsRepository].
+     *
+     * @return Total count of qualifying climb records persisted during this backfill pass (0 if already completed).
+     */
+    suspend fun backfillHistoricalClimbs(): Int = withContext(ioDispatcher) {
+        val prefs = defaultPrefs()
+        val forceAfterRestore = DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(application)
+        if (!forceAfterRestore && prefs?.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) == true) {
+            return@withContext 0
+        }
+
+        val candidateIds = mutableListOf<Long>()
+        var hadFailure = false
+        try {
+            val db = summariesManager.database
+            if (db != null && db.isOpen) {
+                val selection = "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED} = 1 AND " +
+                    "(${WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER} IS NULL OR ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER} = 0) AND " +
+                    "${WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT} IN ('BIKE', 'RUN', 'UNKNOWN') AND " +
+                    "${WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE} IS NOT NULL AND " +
+                    "${WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE} != ''"
+
+                db.query(
+                    WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                    arrayOf(android.provider.BaseColumns._ID),
+                    selection,
+                    null,
+                    null,
+                    null,
+                    "${android.provider.BaseColumns._ID} ASC"
+                ).use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(android.provider.BaseColumns._ID)
+                    while (cursor.moveToNext()) {
+                        candidateIds.add(cursor.getLong(idCol))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            hadFailure = true
+            Log.w(TAG, "Failed to query historical workout candidates for climb backfill", e)
+        }
+
+        if (candidateIds.isEmpty() && _allWorkouts.value.isNotEmpty()) {
+            val fallbackCandidates = _allWorkouts.value.filter { w ->
+                w.finished &&
+                    !w.trainer &&
+                    (w.bSportType == BSportType.BIKE || w.bSportType == BSportType.RUN || w.bSportType == BSportType.UNKNOWN) &&
+                    !w.mapPolyline.isNullOrEmpty()
+            }.map { it.id }
+            candidateIds.addAll(fallbackCandidates)
+        }
+
+        var totalClimbsPersisted = 0
+        for (workoutId in candidateIds) {
+            try {
+                val persistedIds = WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+                    context = application,
+                    workoutId = workoutId,
+                    refreshLiveClimbs = false,
+                    rethrowErrors = true
+                ) { id -> getWorkoutTrackPoints(id, TrackType.BEST) }
+                totalClimbsPersisted += persistedIds.size
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                hadFailure = true
+                Log.w(TAG, "Error extracting climbs for historical workout $workoutId", e)
+            }
+        }
+
+        try {
+            if (!hadFailure) {
+                prefs?.edit()?.putBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)?.apply()
+                DatabaseBackfillManager.clearClimbsBackfillAfterRestoreMarker(application)
+            }
+            if (totalClimbsPersisted > 0) {
+                LiveClimbsRepository.getInstance(application).refreshClimbs()
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Failed to finalize climbs_workout_backfill_v1 preference", e)
+        }
+
+        totalClimbsPersisted
+    }
+
+    /**
+     * Executes an idempotent one-time cleanup pass for `Climbs.db` (`REQ-CLM-009.3`, `REQ-STB-038.4`)
+     * by delegating to [WorkoutClimbIngestionCoordinator].
+     */
+    suspend fun cleanupCorruptedWorkoutClimbs(): Int =
+        WorkoutClimbIngestionCoordinator.cleanupCorruptedWorkoutClimbs(
+            context = application,
+            prefKey = PREF_CLIMBS_WORKOUT_CLEANUP_V2,
+            ioDispatcher = ioDispatcher
+        )
+
+    /**
+     * Executes an idempotent one-time deduplication pass for `Climbs.db` (`REQ-CLM-011.2`, `REQ-STB-038.4`)
+     * by delegating to [WorkoutClimbIngestionCoordinator].
+     */
+    suspend fun deduplicateHistoricalClimbs(): Int =
+        WorkoutClimbIngestionCoordinator.deduplicateHistoricalClimbs(
+            context = application,
+            prefKey = PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3,
+            ioDispatcher = ioDispatcher
+        )
+
+    /**
      * Retrieves lightweight ordered sample points for crop visualization and boundary calculation.
      */
-    suspend fun getCropSamplePoints(workoutId: Long): List<com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint> = withContext(Dispatchers.IO) {
+    suspend fun getCropSamplePoints(workoutId: Long): List<com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint> = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId) ?: return@withContext emptyList()
         val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
         if (!samplesManager.existsTable(baseFileName)) return@withContext emptyList()
@@ -1091,7 +3417,13 @@ class WorkoutRepository private constructor(private val application: Application
                 val timeActive = if (timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx)) cursor.getLong(timeActiveIdx) else 0L
                 val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
                 val latLng = if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                    LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx))
+                    val lat = cursor.getDouble(latIdx)
+                    val lon = cursor.getDouble(lonIdx)
+                    if (com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                            .isValidRetainedCoordinate(lat, lon)
+                    ) {
+                        LatLng(lat, lon)
+                    } else null
                 } else null
                 val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else null
                 val lapNr = if (lapNrIdx != -1 && !cursor.isNull(lapNrIdx)) cursor.getLong(lapNrIdx) else 1L
@@ -1137,7 +3469,12 @@ class WorkoutRepository private constructor(private val application: Application
      * @throws com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropStorageException If insufficient storage space exists.
      * @return Result.success on success, Result.failure on storage or validation errors.
      */
-    suspend fun cropWorkout(workoutId: Long, startIndex: Int, endIndex: Int): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun cropWorkout(
+        workoutId: Long,
+        startIndex: Int,
+        endIndex: Int,
+        triggerExport: Boolean = true
+    ): Result<Unit> = withContext(ioDispatcher) {
         cropMutex.withLock {
             val baseFileName = summariesManager.getBaseFileName(workoutId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Workout not found: $workoutId"))
@@ -1162,7 +3499,8 @@ class WorkoutRepository private constructor(private val application: Application
                 return@withContext Result.failure(IllegalArgumentException("Invalid crop indices: start=$startIndex, end=$endIndex, total=$totalRows"))
             }
 
-            val durationSec = (samples[endIndex].timeTotalS - samples[startIndex].timeTotalS).toDouble()
+            val durationSec = com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMath
+                .effectiveDurationSeconds(samples, startIndex, endIndex).toDouble()
             if (!com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath.isCropValid(startIndex, endIndex, totalRows, durationSec)) {
                 return@withContext Result.failure(IllegalArgumentException("Crop invalid: duration=$durationSec, retained=${endIndex - startIndex + 1}"))
             }
@@ -1172,17 +3510,22 @@ class WorkoutRepository private constructor(private val application: Application
             val startRowId = startSample.rowId
             val endRowId = endSample.rowId
             val expectedRetainedRows = endIndex - startIndex + 1
-            val lapOffset = startSample.lapNr.toInt()
-            val newStartLatLng = startSample.latLng
+            val lapOffset = (startSample.lapNr - 1L).coerceAtLeast(0L).toInt()
 
-            // 2. Pre-commit defensive cache invalidation
-            exportManager.invalidateWorkoutExport(baseFileName)
+            // 2. Pre-commit defensive cache invalidation (strictly gated on triggerExport; REQ-WKO-041.3)
+            if (triggerExport) {
+                exportManager.invalidateWorkoutExport(baseFileName)
+            }
 
             // 3. Ephemeral snapshot for crash recovery
             val backupFile = java.io.File(application.cacheDir, "crop_backup_${workoutId}_${System.currentTimeMillis()}.json")
             try {
-                backupFile.writeText("{\"workoutId\":$workoutId,\"fileBaseName\":\"$baseFileName\",\"startIndex\":$startIndex,\"endIndex\":$endIndex}")
+                backupFile.writeText(
+                    com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                        .serializeCropBackupJson(workoutId, baseFileName, startIndex, endIndex)
+                )
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Could not write ephemeral backup file", e)
             }
 
@@ -1243,120 +3586,37 @@ class WorkoutRepository private constructor(private val application: Application
                     )
                 }
 
-                // 5. Streams, Polyline & Extrema
-                val retainedLatLngs = retainedSamples.mapNotNull { it.latLng }
-                val newPolyline = if (retainedLatLngs.isNotEmpty()) com.google.maps.android.PolyUtil.encode(retainedLatLngs) else null
+                // 5. Streams, Polyline & Extrema (REQ-DAT-047.4, REQ-WKO-041.7)
+                val geoExtrema = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                    .computeRetainedGeoExtrema(retainedSamples.map { it.latLng })
+                val retainedLatLngs = geoExtrema.validLatLngs
+                val newStartLatLng = geoExtrema.startLatLng
+                val newPolyline = StreamSummaryCalculator.encodePolyline(retainedLatLngs)
 
-                var minLat: Double? = null
-                var minLng: Double? = null
-                var maxLat: Double? = null
-                var maxLng: Double? = null
-                if (retainedLatLngs.isNotEmpty()) {
-                    minLat = retainedLatLngs.minOf { it.latitude }
-                    maxLat = retainedLatLngs.maxOf { it.latitude }
-                    minLng = retainedLatLngs.minOf { it.longitude }
-                    maxLng = retainedLatLngs.maxOf { it.longitude }
-                }
+                val bounds = StreamSummaryCalculator.computeBounds(retainedLatLngs)
+                val minLat: Double? = bounds?.minLat
+                val minLng: Double? = bounds?.minLng
+                val maxLat: Double? = bounds?.maxLat
+                val maxLng: Double? = bounds?.maxLng
 
-                // Downsample streams for summary
-                val hasAnyAltitude = retainedSamples.any { it.altitude != null && !it.altitude.isNaN() }
-                val sampledAltitudes = mutableListOf<Double>()
-                val sampledDistances = mutableListOf<Double>()
-                if (hasAnyAltitude) {
-                    for (i in retainedSamples.indices) {
-                        if (i % WorkoutSummariesDatabaseManager.WorkoutSummaries.ENCODING_STEP_SIZE == 0 || i == retainedSamples.lastIndex) {
-                            val s = retainedSamples[i]
-                            val alt = s.altitude ?: run {
-                                var prevAlt: Double? = null
-                                var prevDist = 0.0
-                                for (k in i - 1 downTo 0) {
-                                    val a = retainedSamples[k].altitude
-                                    if (a != null && !a.isNaN()) {
-                                        prevAlt = a
-                                        prevDist = retainedSamples[k].distanceTotalM
-                                        break
-                                    }
-                                }
-                                var nextAlt: Double? = null
-                                var nextDist = 0.0
-                                for (k in i + 1 until retainedSamples.size) {
-                                    val a = retainedSamples[k].altitude
-                                    if (a != null && !a.isNaN()) {
-                                        nextAlt = a
-                                        nextDist = retainedSamples[k].distanceTotalM
-                                        break
-                                    }
-                                }
-                                when {
-                                    prevAlt != null && nextAlt != null -> {
-                                        val distSpan = nextDist - prevDist
-                                        if (distSpan > 1e-6) {
-                                            prevAlt + (nextAlt - prevAlt) * ((s.distanceTotalM - prevDist) / distSpan)
-                                        } else {
-                                            prevAlt
-                                        }
-                                    }
-                                    prevAlt != null -> prevAlt
-                                    nextAlt != null -> nextAlt
-                                    else -> 0.0
-                                }
-                            }
-                            sampledAltitudes.add(alt)
-                            sampledDistances.add((s.distanceTotalM - startSample.distanceTotalM).coerceAtLeast(0.0))
-                        }
-                    }
-                } else {
-                    for (i in retainedSamples.indices) {
-                        if (i % WorkoutSummariesDatabaseManager.WorkoutSummaries.ENCODING_STEP_SIZE == 0 || i == retainedSamples.lastIndex) {
-                            val s = retainedSamples[i]
-                            sampledDistances.add((s.distanceTotalM - startSample.distanceTotalM).coerceAtLeast(0.0))
-                        }
-                    }
-                }
-                val encodedAltitudes = if (sampledAltitudes.isNotEmpty()) com.atrainingtracker.trainingtracker.ui.utils.NumericalEncodingUtils.encodeDoubles(sampledAltitudes) else null
-                val encodedDistances = if (sampledDistances.isNotEmpty()) com.atrainingtracker.trainingtracker.ui.utils.NumericalEncodingUtils.encodeDoubles(sampledDistances) else null
+                // Downsample streams for summary with distance-weighted missing-altitude interpolation
+                val downsampled = StreamSummaryCalculator.subsampleWithAltitudeInterpolation(
+                    altitudes = retainedSamples.map { it.altitude },
+                    distances = retainedSamples.map { it.distanceTotalM },
+                    distanceOrigin = startSample.distanceTotalM,
+                    stepSize = WorkoutSummariesDatabaseManager.WorkoutSummaries.ENCODING_STEP_SIZE
+                )
+                val encodedAltitudes = StreamSummaryCalculator.encodeDoubleStream(downsampled.sampledAltitudes)
+                val encodedDistances = StreamSummaryCalculator.encodeDoubleStream(downsampled.sampledDistances)
 
-                // Ascent / Descent calculation
-                var ascending = 0.0
-                var descending = 0.0
-                for (i in 1 until retainedSamples.size) {
-                    val prevAlt = retainedSamples[i - 1].altitude
-                    val currAlt = retainedSamples[i].altitude
-                    if (prevAlt != null && currAlt != null) {
-                        val diff = currAlt - prevAlt
-                        if (diff > 0) ascending += diff else descending += -diff
-                    }
-                }
+                // Ascent / Descent calculation (nullable-gap-preserving raw delta)
+                val ascentDescent = StreamSummaryCalculator.computeAscentDescentRaw(retainedSamples.map { it.altitude })
+                val ascending = ascentDescent.ascending
+                val descending = ascentDescent.descending
 
-                // Extrema recalculation
+                // Extrema recalculation (START/END/LINE_DISTANCE_m MAX+END from valid retained coordinates)
                 val extremaUpdates = mutableListOf<WorkoutSummariesDatabaseManager.ExtremaUpdateRecord>()
-                if (newStartLatLng != null) {
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.START, newStartLatLng.latitude, newStartLatLng))
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.START, newStartLatLng.longitude, newStartLatLng))
-                }
-                val newEndLatLng = endSample.latLng
-                if (newEndLatLng != null) {
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.END, newEndLatLng.latitude, newEndLatLng))
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.END, newEndLatLng.longitude, newEndLatLng))
-                }
-
-                // Max Line distance and apex
-                if (newStartLatLng != null) {
-                    var maxDisp = 0.0
-                    var apex = newStartLatLng
-                    for (pt in retainedLatLngs) {
-                        val results = FloatArray(1)
-                        android.location.Location.distanceBetween(
-                            newStartLatLng.latitude, newStartLatLng.longitude,
-                            pt.latitude, pt.longitude, results
-                        )
-                        if (results[0] > maxDisp) {
-                            maxDisp = results[0].toDouble()
-                            apex = pt
-                        }
-                    }
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex))
-                }
+                extremaUpdates.addAll(geoExtrema.extremaRecords)
 
                 // Recompute min/max for altitude
                 val retainedAltitudes = retainedSamples.mapNotNull { it.altitude }
@@ -1364,15 +3624,34 @@ class WorkoutRepository private constructor(private val application: Application
                     val minAlt = retainedAltitudes.minOrNull() ?: 0.0
                     val maxAlt = retainedAltitudes.maxOrNull() ?: 0.0
                     val avgAlt = retainedAltitudes.average()
+                    val geoRecomputer = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
                     val minAltPt = retainedSamples.firstOrNull { it.altitude == minAlt }?.latLng
+                        ?.takeIf(geoRecomputer::isValidRetainedCoordinate)
                     val maxAltPt = retainedSamples.firstOrNull { it.altitude == maxAlt }?.latLng
+                        ?.takeIf(geoRecomputer::isValidRetainedCoordinate)
                     extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.MIN, minAlt, minAltPt))
                     extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.MAX, maxAlt, maxAltPt))
                     extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.AVG, avgAlt, null))
                 }
 
-                // Speed avg extrema
+                // Speed avg extrema + pre-commit retained-sample extrema, CALORIES & physiology (REQ-WKO-041.3)
                 extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.SPEED_mps, ExtremaType.AVG, newSpeedAverageMps, null))
+                val bSport = getWorkoutSummaryUpdateData(baseFileName)?.bSportType ?: BSportType.UNKNOWN
+                val retainedStats = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                    .computeRetainedStats(
+                        context = application,
+                        samplesDb = samplesManager.database,
+                        request = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                            .RetainedCropRequest(
+                                tableName = tableName,
+                                workoutId = workoutId,
+                                startRowId = startRowId,
+                                endRowId = endRowId,
+                                retainedActiveTimeS = newTimeActiveS.toInt(),
+                                bSportType = bSport
+                            )
+                    )
+                extremaUpdates.addAll(retainedStats.extremaRecords)
 
                 // Build summary ContentValues
                 val summaryValues = android.content.ContentValues().apply {
@@ -1383,7 +3662,9 @@ class WorkoutRepository private constructor(private val application: Application
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps, newSpeedAverageMps)
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.ASCENDING, ascending)
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING, descending)
-                    newPolyline?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE, it) }
+                    put(WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS, recalculatedLaps.size)
+                    retainedStats.calories?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES, it) }
+                    put(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE, newPolyline ?: "")
                     encodedAltitudes?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.ALTITUDE_STREAM, it) }
                     encodedDistances?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_STREAM, it) }
                     if (minLat != null) {
@@ -1391,41 +3672,77 @@ class WorkoutRepository private constructor(private val application: Application
                         put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG, minLng)
                         put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT, maxLat)
                         put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG, maxLng)
+                    } else {
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT)
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG)
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT)
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG)
                     }
                 }
 
                 // 6. Execute atomic database operations
                 samplesManager.pruneAndShiftSamples(baseFileName, startRowId, endRowId, expectedRetainedRows, lapOffset, newStartLatLng)
                 lapsDatabaseManager.replaceCroppedLaps(workoutId, recalculatedLaps)
-                summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates)
+                val staleSensorsToClear =
+                    com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer.STALE_DERIVED_POWER_SENSORS +
+                        retainedStats.emptyColumnSensors +
+                        geoExtrema.clearedSensors
+                summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates, staleSensorsToClear)
+                if (retainedStats.isHardPowerOutlier) {
+                    applyHardPowerOutlierIfNotOverridden(workoutId)
+                }
+                retainedStats.cardioPowerDynamics?.let { saveCardioPowerDynamics(workoutId, it) }
+                retainedStats.retainedEndTimestampMs?.let { cutoffMs ->
+                    runCatchingCancellable {
+                        WorkoutRrRepository.getInstance(application)
+                            .deleteIntervalsAfterTimestamp(workoutId, cutoffMs)
+                    }
+                }
+                val retainedStartMs = com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
+                    .parseTimestampMs(startSample.timeStr)
+                val retainedEndMs = com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
+                    .parseTimestampMs(endSample.timeStr) ?: retainedStats.retainedEndTimestampMs
+                if (retainedStartMs != null && retainedEndMs != null && retainedEndMs > retainedStartMs) {
+                    runCatchingCancellable {
+                        com.atrainingtracker.trainingtracker.repositories.WorkoutPauseRepository
+                            .getInstance(application)
+                            .pruneOrClampPausesForCrop(
+                                workoutId,
+                                retainedStartMs,
+                                retainedEndMs,
+                                startSample.distanceTotalM
+                            )
+                    }
+                }
 
                 // 7. Cleanup ephemeral backup upon transaction success
-                try {
-                    backupFile.delete()
-                } catch (e: Exception) {
-                    // Ignore
-                }
+                runCatchingCancellable { backupFile.delete() }
 
-                // 8. Reload workout data in cache and UI
+                // 8. Refresh climbs, idempotent clusters, cache & UI (never double-bumping hitCount; REQ-WKO-041.3)
+                runCatchingCancellable {
+                    if (retainedLatLngs.isNotEmpty()) extractAndPersistClimbsFromWorkout(workoutId)
+                }
                 reloadWorkoutData(workoutId)
-
-                // 9. Enqueue fresh export post-commit
-                try {
-                    val updatedWorkout = allWorkouts.value.find { it.id == workoutId }
-                    if (updatedWorkout != null) {
-                        exportManager.exportWorkout(updatedWorkout)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error triggering post-crop export for workout $workoutId", e)
+                val updatedAfterCrop = allWorkouts.value.find { it.id == workoutId }
+                if (updatedAfterCrop == null || updatedAfterCrop.finished) {
+                    _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
+                }
+                if (retainedLatLngs.isNotEmpty()) {
+                    runCatchingCancellable { WorkoutClusterRepository.getInstance(application).refreshClustersAsync() }
                 }
 
-                // 10. Background fragmentation check / incremental vacuum
+                // 9. Enqueue fresh export post-commit (strictly gated on triggerExport; REQ-WKO-041.3)
+                if (triggerExport) {
+                    runCatchingCancellable {
+                        allWorkouts.value.find { it.id == workoutId }?.let { exportManager.exportWorkout(it) }
+                    }.onFailure { Log.e(TAG, "Error triggering post-crop export for workout $workoutId", it) }
+                }
+
+                // 10. Fragmentation check / incremental vacuum within crop's IO + mutex scope (post-commit)
                 val deletedRows = totalRows - expectedRetainedRows
-                if (deletedRows > 0.20 * totalRows) {
-                    launch(Dispatchers.IO) {
-                        samplesManager.vacuumIfFragmented(deletedRows, totalRows)
-                    }
-                }
+                if (deletedRows > 0.20 * totalRows) runCatchingCancellable {
+                    samplesManager.vacuumIfFragmented(deletedRows, totalRows)
+                }.onFailure { Log.w(TAG, "Post-crop vacuum skipped for workout $workoutId", it) }
 
                 Result.success(Unit)
             } catch (e: android.database.sqlite.SQLiteFullException) {
@@ -1453,24 +3770,19 @@ class WorkoutRepository private constructor(private val application: Application
      * @param id The primary key of the session to load.
      */
     suspend fun loadWorkout(id: Long) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             summariesManager.getWorkoutCursor(id).use { cursor ->
                 if (cursor?.moveToFirst() == true) {
-                    val workout = mapper.fromCursor(cursor)
+                    val rawWorkout = mapper.fromCursor(cursor)
+                    val workout = if (rawWorkout.radarTrafficSummary != null && !rawWorkout.fileBaseName.isNullOrBlank()) {
+                        val fullRadar = getRadarTrafficSummary(rawWorkout.fileBaseName)
+                        if (fullRadar != null) rawWorkout.copy(radarTrafficSummary = fullRadar) else rawWorkout
+                    } else {
+                        rawWorkout
+                    }
                     _initialWorkoutLoaded.postValue(workout)
 
-                    _allWorkouts.update { currentList ->
-                        val newList = currentList.toMutableList()
-                        val index = newList.indexOfFirst { it.id == id }
-
-                        if (index != -1) {
-                            newList[index] = workout
-                        } else {
-                            newList.add(workout)
-                            newList.sortByDescending { it.headerData.startTimeS }
-                        }
-                        newList
-                    }
+                    addOrUpdateWorkout(workout)
                 }
             }
         }
@@ -1536,11 +3848,11 @@ class WorkoutRepository private constructor(private val application: Application
         Log.i(TAG, "loadAllWorkouts: starting optimized progressive streaming load.")
         deletedDuringLoadIds.clear()
         try {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 val cursor = summariesManager.getCursorForAllWorkouts()
                 val allLoadedWorkouts = mutableListOf<WorkoutData>()
                 
-                cursor.use { c ->
+                cursor?.use { c ->
                     if (!c.moveToFirst()) return@withContext
 
                     val batchSize = 50
@@ -1556,6 +3868,7 @@ class WorkoutRepository private constructor(private val application: Application
                                 val snapshot = mapper.readCursorSnapshot(c)
                                 snapshots.add(snapshot)
                             } catch (e: Exception) {
+                                e.rethrowIfCancellation()
                                 Log.e(TAG, "loadAllWorkouts: error reading row at position ${c.position}, skipping", e)
                             }
                             c.moveToNext()
@@ -1566,36 +3879,41 @@ class WorkoutRepository private constructor(private val application: Application
                             continue
                         }
 
-                        // 2. Fetch Metadata for the chunk in vectorized queries (ATT-359/388)
-                        val chunkIds = snapshots.map { it.workoutId }
+                        // 2. Fetch Metadata & Export Statuses for the chunk in O(1) batch queries (ATT-359/388/6038)
                         val chunkNames = snapshots.mapNotNull { it.fileBaseName }
-                        val chunkClusterIds = snapshots.mapNotNull { if (it.clusterId != -1L) it.clusterId else null }.toSet()
+                        val batchMetadata = batchMetadataLoader.loadForSnapshots(snapshots)
+                        val exportRowsByFile = if (chunkNames.isNotEmpty()) {
+                            try {
+                                com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
+                                    .getInstance(application)
+                                    .getExportStatusEntriesForWorkouts(chunkNames)
+                            } catch (e: Exception) {
+                                e.rethrowIfCancellation()
+                                try {
+                                    Log.w(TAG, "loadAllWorkouts: error batch-loading export status rows: ${e.message}")
+                                } catch (_: Throwable) {
+                                }
+                                emptyMap()
+                            }
+                        } else {
+                            emptyMap()
+                        }
 
-                        val extremaList = summariesManager.getExtremaForWorkouts(chunkIds)
-                        val stravaDataMap = stravaUploadDbHelper.getStravaActivityDataForWorkouts(chunkNames)
-                        val clusterNamesMap = WorkoutClusterDatabaseManager.getInstance(application).getClusterNamesForIds(chunkClusterIds)
-                        val lapsMap = LapsDatabaseManager.getInstance(application).getLapsForWorkouts(chunkIds)
-
-                        val batchMetadata = WorkoutDataMapper.BatchMetadata(
-                            extrema = extremaList.groupBy { it.workoutId },
-                            stravaData = stravaDataMap,
-                            clusterNames = clusterNamesMap,
-                            laps = lapsMap
-                        )
-
-                        // 3. Map the chunk in memory without cursor seeking (ATT-2309 / REQ-STB-018.2)
+                        // 3. Map the chunk in memory without cursor seeking or N+1 DB fallbacks (ATT-2309 / ATT-6038)
                         for (snapshot in snapshots) {
                             try {
                                 val workoutData = mapper.fromSnapshot(snapshot, batchMetadata)
 
-                                // Add Export Statuses (Fast from memory-only providers if possible)
                                 val exportStatuses: MutableList<ExportStatusGroupData> = mutableListOf()
-                                if (workoutData.fileBaseName != null) {
+                                val baseName = workoutData.fileBaseName
+                                if (baseName != null) {
+                                    val preloadedRows = exportRowsByFile[baseName] ?: emptyList()
                                     for (type in orderedExportTypes) {
                                         try {
-                                            val groupData = exportStatusDataProvider.createGroupData(workoutData.fileBaseName, type)
+                                            val groupData = exportStatusDataProvider.createGroupDataFromEntries(type, preloadedRows)
                                             if (groupData.hasContent) exportStatuses.add(groupData)
                                         } catch (e: Exception) {
+                                            e.rethrowIfCancellation()
                                             Log.w(TAG, "loadAllWorkouts: error creating export status group data for type $type", e)
                                         }
                                     }
@@ -1604,6 +3922,7 @@ class WorkoutRepository private constructor(private val application: Application
                                 allLoadedWorkouts.add(workoutData.copy(exportStatuses = exportStatuses))
                                 processedCount++
                             } catch (e: Exception) {
+                                e.rethrowIfCancellation()
                                 Log.e(TAG, "loadAllWorkouts: error mapping snapshot for workout ${snapshot.workoutId}, skipping", e)
                             }
                         }
@@ -1665,6 +3984,11 @@ class WorkoutRepository private constructor(private val application: Application
      * Updates the commute and trainer flags for a workout in memory.
      */
     fun setCommuteAndTrainer(workoutId: Long, commute: Boolean, trainer: Boolean) {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.COMMUTE, commute)
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER, trainer)
+        }
+        updateWorkoutSummary(workoutId, values)
         updateWorkoutInMemory(workoutId) { it.copy(commute = commute, trainer = trainer) }
     }
 
@@ -1676,21 +4000,37 @@ class WorkoutRepository private constructor(private val application: Application
     }
 
     /**
+     * Updates the diagnostic recording errors payload for a workout in memory (REQ-TRK-053.3).
+     */
+    fun setRecordingErrors(workoutId: Long, recordingErrors: String?) {
+        updateWorkoutInMemory(workoutId) { it.copy(recordingErrors = recordingErrors) }
+    }
+
+    /**
+     * Clears diagnostic recording errors for a workout both in database and in memory (REQ-TRK-053.1, REQ-TRK-053.3).
+     */
+    suspend fun clearRecordingErrors(workoutId: Long) {
+        withContext(ioDispatcher) {
+            summariesManager.clearRecordingErrors(workoutId)
+        }
+        updateWorkoutInMemory(workoutId) { it.copy(recordingErrors = null) }
+    }
+
+    /**
      * Marks an old unfinished workout as finished in database and memory,
      * and rolls its metrics into historical period summaries (ATT-987 / REQ-UI-146).
      */
     fun markWorkoutFinished(workoutId: Long) {
+        LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
         launch {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
+                runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
                 summariesManager.setWorkoutFinished(workoutId)
             }
             updateWorkoutInMemory(workoutId) { current ->
                 current.copy(finished = true)
             }
-            val updatedWorkout = _allWorkouts.value.firstOrNull { it.id == workoutId }
-            if (updatedWorkout != null) {
-                PeriodsRepository.getInstance(application).onWorkoutFinished(updatedWorkout)
-            }
+            _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
         }
     }
 
@@ -1700,8 +4040,50 @@ class WorkoutRepository private constructor(private val application: Application
      * Implementation: Updates both the flat [WorkoutData] fields and the specific
      * row in the [WorkoutData.extremaRows] list to ensure the UI reflects the change immediately.
      */
-    fun updateExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType, value: Double, position: LatLng? = null) {
-        val formattedValue = sensorType.myFormatter.format(value)
+    /**
+     * Updates an extrema value in SQLite and in the reactive in-memory [_allWorkouts] cache.
+     */
+    override fun updateExtremaValue(
+        workoutId: Long,
+        sensorType: SensorType,
+        extremaType: ExtremaType,
+        value: Double,
+        position: LatLng?
+    ) {
+        summariesManager.updateExtremaValue(workoutId, sensorType, extremaType, value, position)
+        updateExtremaValueInMemory(workoutId, sensorType, extremaType, value, position)
+    }
+
+    fun updateExtremaValue(
+        workoutId: Long,
+        sensorType: SensorType,
+        extremaType: ExtremaType,
+        value: Double,
+        position: LatLng?,
+        count: Int?
+    ) {
+        if (count != null) {
+            summariesManager.updateExtremaValue(workoutId, sensorType, extremaType, value, position, count)
+        } else {
+            summariesManager.updateExtremaValue(workoutId, sensorType, extremaType, value, position)
+        }
+        updateExtremaValueInMemory(workoutId, sensorType, extremaType, value, position)
+    }
+
+    /**
+     * Updates an extrema value purely in the reactive in-memory [_allWorkouts] cache without
+     * performing synchronous SQLite I/O on the caller thread (used by 1-Hz [TrackerService] ticks,
+     * whose DB writes are batched atomically in [recordLiveSample] on `mDbExecutor`).
+     */
+    @JvmOverloads
+    fun updateExtremaValueInMemory(
+        workoutId: Long,
+        sensorType: SensorType,
+        extremaType: ExtremaType,
+        value: Double,
+        position: LatLng? = null
+    ) {
+        val formattedValue = formatExtremaSensorValue(sensorType, value)
         updateWorkoutInMemory(workoutId) { workout ->
             var updated = workout
 
@@ -1718,14 +4100,14 @@ class WorkoutRepository private constructor(private val application: Application
                 else -> {}
             }
 
-            // 2. Update the ExtremaDataRow in the list
-            val sensorLabel = application.getString(sensorType.shortNameId)
+            // 2. Update the ExtremaDataRow in the list (language-independent SensorType match, lazy label fallback)
+            val fallbackLabel by lazy { application.getString(sensorType.shortNameId) }
             val updatedRows = updated.extremaRows.map { row ->
-                if (row.sensorLabel == sensorLabel) {
+                if (row.sensorType == sensorType || (row.sensorType == null && row.sensorLabel == fallbackLabel)) {
                     when (extremaType) {
-                        ExtremaType.MIN -> row.copy(minValue = formattedValue, minLatLng = position)
+                        ExtremaType.MIN -> row.copy(minValue = formattedValue, minLatLng = position ?: row.minLatLng)
                         ExtremaType.AVG -> row.copy(avgValue = formattedValue)
-                        ExtremaType.MAX -> row.copy(maxValue = formattedValue, maxLatLng = position)
+                        ExtremaType.MAX -> row.copy(maxValue = formattedValue, maxLatLng = position ?: row.maxLatLng)
                         else -> row
                     }
                 } else row
@@ -1740,7 +4122,7 @@ class WorkoutRepository private constructor(private val application: Application
      * updates the in-memory cache so UI updates reactively without reloading.
      */
     suspend fun updateLapDetails(workoutId: Long, lapNr: Long, name: String?, description: String?) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             LapsDatabaseManager.getInstance(application).updateLapDetails(workoutId, lapNr, name, description)
         }
         updateWorkoutInMemory(workoutId) { current ->
@@ -1750,6 +4132,245 @@ class WorkoutRepository private constructor(private val application: Application
             current.copy(laps = updatedLaps)
         }
     }
+
+    /**
+     * Splits a lap at the specified sample index in both WorkoutSamples.db and Laps.db (REQ-UI-449.3 / ATT-907).
+     *
+     * @param workoutId The ID of the workout.
+     * @param splitSampleIndex The 0-based sample index within the full workout samples list where the split begins.
+     * @return Result.success with updated List<LapData>, or Result.failure with descriptive error.
+     */
+    suspend fun splitLapAtSample(workoutId: Long, splitSampleIndex: Int): Result<List<LapData>> = withContext(ioDispatcher) {
+        try {
+            val baseFileName = summariesManager.getBaseFileName(workoutId)
+                ?: return@withContext Result.failure(IllegalStateException("No baseFileName found for workout $workoutId"))
+            if (!samplesManager.existsTable(baseFileName)) {
+                return@withContext Result.failure(IllegalStateException("Samples table does not exist for $baseFileName"))
+            }
+
+            val samples = getCropSamplePoints(workoutId)
+            if (samples.isEmpty()) {
+                return@withContext Result.failure(IllegalStateException("No samples found for workout $workoutId"))
+            }
+            if (splitSampleIndex !in samples.indices) {
+                return@withContext Result.failure(IndexOutOfBoundsException("Split index $splitSampleIndex out of bounds [0, ${samples.size})"))
+            }
+
+            val existingLaps = lapsDatabaseManager.getLaps(workoutId)
+            val validation = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.validateSplit(
+                samples = samples,
+                splitSampleIndex = splitSampleIndex,
+                existingLaps = existingLaps,
+                workoutId = workoutId
+            )
+            if (!validation.isValid) {
+                return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid split point"))
+            }
+
+            val splitPoint = samples[splitSampleIndex]
+
+            // 1. Transactional update in WorkoutSamples.db: Increment LAP_NR for all rows >= splitPoint.rowId
+            samplesManager.incrementLapNumbersFromSample(baseFileName, splitPoint.rowId)
+
+            // 2. Map updated samples with new lap numbers
+            val updatedSamples = samples.map { pt ->
+                if (pt.index >= splitSampleIndex) pt.copy(lapNr = pt.lapNr + 1) else pt
+            }
+
+            // 3. Recalculate all laps
+            val newLaps = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.recalculateLapsAfterSplit(
+                workoutId = workoutId,
+                existingLaps = existingLaps,
+                updatedSamples = updatedSamples,
+                splitLapNr = splitPoint.lapNr
+            )
+
+            // 4. Persist updated laps to Laps.db atomically
+            lapsDatabaseManager.replaceCroppedLaps(workoutId, newLaps)
+
+            // 5. Invalidate export cache
+            try {
+                val updatedWorkout = allWorkouts.value.find { it.id == workoutId }
+                if (updatedWorkout != null) {
+                    exportManager.exportWorkout(updatedWorkout)
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Non-fatal export cache refresh exception after split lap: ${e.message}")
+            }
+
+            // 6. Refresh in-memory reactive state
+            reloadWorkoutData(workoutId)
+
+            Result.success(newLaps)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Failed to split lap at sample index $splitSampleIndex for workout $workoutId", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Moves an existing boundary between [boundaryLapNr] (Lap k) and [boundaryLapNr] + 1 (Lap k+1)
+     * to [newBoundarySampleIndex] (REQ-UI-450.4 / ATT-908).
+     *
+     * Atomically reassigns sample lap numbers in WorkoutSamples.db for the shifted range,
+     * updates affected lap summaries in Laps.db via replaceCroppedLaps, invalidates export cache,
+     * and refreshes in-memory workout data.
+     */
+    suspend fun moveLapBoundary(
+        workoutId: Long,
+        boundaryLapNr: Long,
+        newBoundarySampleIndex: Int
+    ): Result<List<LapData>> = withContext(ioDispatcher) {
+        try {
+            val baseFileName = summariesManager.getBaseFileName(workoutId)
+                ?: return@withContext Result.failure(IllegalStateException("No base file name for workout $workoutId"))
+            if (!samplesManager.existsTable(baseFileName)) {
+                return@withContext Result.failure(IllegalStateException("Samples table does not exist for $baseFileName"))
+            }
+
+            val samples = getCropSamplePoints(workoutId)
+            if (samples.isEmpty()) {
+                return@withContext Result.failure(IllegalStateException("No samples for workout $workoutId"))
+            }
+
+            val existingLaps = lapsDatabaseManager.getLaps(workoutId)
+            val validation = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.validateBoundaryMove(
+                samples = samples,
+                boundaryLapNr = boundaryLapNr,
+                newBoundaryIndex = newBoundarySampleIndex,
+                existingLaps = existingLaps,
+                workoutId = workoutId
+            )
+            if (!validation.isValid) {
+                return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid boundary position"))
+            }
+
+            val lapKPlus1Indices = samples.indices.filter { samples[it].lapNr == boundaryLapNr + 1L }
+            if (lapKPlus1Indices.isEmpty()) {
+                return@withContext Result.failure(IllegalStateException("Lap ${boundaryLapNr + 1} not found in samples"))
+            }
+            val currentBoundaryIndex = lapKPlus1Indices.first()
+            val targetBoundaryIndex = validation.clampedSampleIndex
+
+            if (targetBoundaryIndex != currentBoundaryIndex) {
+                if (targetBoundaryIndex > currentBoundaryIndex) {
+                    // Shifted forward: samples in [currentBoundaryIndex, targetBoundaryIndex - 1] move from lap k+1 to lap k
+                    val startRowId = samples[currentBoundaryIndex].rowId
+                    val endRowId = samples[targetBoundaryIndex - 1].rowId
+                    samplesManager.updateLapNumberForSampleRange(baseFileName, startRowId, endRowId, boundaryLapNr)
+                } else {
+                    // Shifted backward: samples in [targetBoundaryIndex, currentBoundaryIndex - 1] move from lap k to lap k+1
+                    val startRowId = samples[targetBoundaryIndex].rowId
+                    val endRowId = samples[currentBoundaryIndex - 1].rowId
+                    samplesManager.updateLapNumberForSampleRange(baseFileName, startRowId, endRowId, boundaryLapNr + 1L)
+                }
+            }
+
+            // Recalculate laps
+            val newLaps = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.recalculateLapsAfterBoundaryMove(
+                workoutId = workoutId,
+                existingLaps = existingLaps,
+                samples = samples,
+                boundaryLapNr = boundaryLapNr,
+                newBoundarySampleIndex = targetBoundaryIndex
+            )
+
+            // Persist updated laps to Laps.db atomically
+            lapsDatabaseManager.replaceCroppedLaps(workoutId, newLaps)
+
+            // Invalidate export cache
+            try {
+                val updatedWorkout = allWorkouts.value.find { it.id == workoutId }
+                if (updatedWorkout != null) {
+                    exportManager.exportWorkout(updatedWorkout)
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Non-fatal export cache refresh exception after move lap boundary: ${e.message}")
+            }
+
+            // Refresh in-memory reactive state
+            reloadWorkoutData(workoutId)
+
+            Result.success(newLaps)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Failed to move lap boundary for lap $boundaryLapNr at index $newBoundarySampleIndex for workout $workoutId", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Deletes a lap boundary and merges the adjacent laps in both WorkoutSamples.db and Laps.db (REQ-UI-454.3 / ATT-5482).
+     *
+     * Removes the boundary between [removedBoundaryLapNr] (Lap k) and Lap k+1, merging them into Lap k,
+     * decrementing LAP_NR for all subsequent samples in WorkoutSamples.db, recalculating contiguous 1..N-1
+     * lap summaries, persisting to Laps.db via replaceCroppedLaps, invalidating export cache, and reloading WorkoutData.
+     *
+     * @param workoutId The ID of the workout.
+     * @param removedBoundaryLapNr The 1-based lap number of the first lap in the merged pair (1 <= k < N).
+     * @return Result.success with updated List<LapData>, or Result.failure with descriptive error.
+     */
+    suspend fun deleteLap(workoutId: Long, removedBoundaryLapNr: Long): Result<List<LapData>> = withContext(ioDispatcher) {
+        try {
+            val baseFileName = summariesManager.getBaseFileName(workoutId)
+                ?: return@withContext Result.failure(IllegalStateException("No baseFileName found for workout $workoutId"))
+            if (!samplesManager.existsTable(baseFileName)) {
+                return@withContext Result.failure(IllegalStateException("Samples table does not exist for $baseFileName"))
+            }
+
+            val existingLaps = lapsDatabaseManager.getLaps(workoutId)
+            if (existingLaps.size < 2) {
+                return@withContext Result.failure(IllegalStateException("Cannot delete lap: workout must have at least 2 laps"))
+            }
+            val hasAdjacentPair = existingLaps.any { it.lapNr == removedBoundaryLapNr } &&
+                existingLaps.any { it.lapNr == removedBoundaryLapNr + 1L }
+            if (removedBoundaryLapNr < 1L || !hasAdjacentPair) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid boundary lap number $removedBoundaryLapNr for ${existingLaps.size} laps"))
+            }
+
+            // 1. Transactional update in WorkoutSamples.db: Decrement LAP_NR for all rows where LAP_NR > removedBoundaryLapNr
+            samplesManager.decrementLapNumbersAbove(baseFileName, removedBoundaryLapNr)
+
+            // 2. Recalculate all laps
+            val newLaps = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.recalculateLapsAfterMerge(
+                workoutId = workoutId,
+                existingLaps = existingLaps,
+                removedBoundaryLapNr = removedBoundaryLapNr
+            )
+
+            // 3. Persist updated laps to Laps.db atomically
+            lapsDatabaseManager.replaceCroppedLaps(workoutId, newLaps)
+
+            // 4. Invalidate export cache
+            try {
+                val updatedWorkout = allWorkouts.value.find { it.id == workoutId }
+                if (updatedWorkout != null) {
+                    exportManager.exportWorkout(updatedWorkout)
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Non-fatal export cache refresh exception after delete lap: ${e.message}")
+            }
+
+            // 5. Refresh in-memory reactive state
+            reloadWorkoutData(workoutId)
+
+            Result.success(newLaps)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Failed to delete lap boundary at lap $removedBoundaryLapNr for workout $workoutId", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Semantic alias for [deleteLap] (REQ-UI-454.3 / ATT-5482).
+     */
+    suspend fun mergeAdjacentLaps(workoutId: Long, removedBoundaryLapNr: Long): Result<List<LapData>> =
+        deleteLap(workoutId, removedBoundaryLapNr)
 
     /**
      * Atomically updates a workout session in memory while handling potential race conditions.
@@ -1773,7 +4394,7 @@ class WorkoutRepository private constructor(private val application: Application
         }
 
         // Workout is NOT in the list yet (e.g. background worker finished before UI load)
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             summariesManager.getWorkoutCursor(workoutId).use { cursor ->
                 if (cursor?.moveToFirst() == true) {
                     val freshWorkout = mapper.fromCursor(cursor)
@@ -1806,7 +4427,13 @@ class WorkoutRepository private constructor(private val application: Application
                 currentList.map { existing ->
                     if (existing.id == workout.id) {
                         val mergedExtremaRows = workout.extremaRows.map { rowFromDb ->
-                            val existingRow = existing.extremaRows.find { it.sensorLabel == rowFromDb.sensorLabel }
+                            val existingRow = existing.extremaRows.find {
+                                if (rowFromDb.sensorType != null && it.sensorType != null) {
+                                    it.sensorType == rowFromDb.sensorType
+                                } else {
+                                    it.sensorLabel == rowFromDb.sensorLabel
+                                }
+                            }
                             if (existingRow != null) {
                                 rowFromDb.copy(
                                     minLatLng = if (rowFromDb.minLatLng == null) existingRow.minLatLng else rowFromDb.minLatLng,
@@ -1849,6 +4476,89 @@ class WorkoutRepository private constructor(private val application: Application
     }
 
     /**
+     * Dispatches an asynchronous reload of in-memory workout data for the specified workout ID (REQ-PER-034.3).
+     */
+    fun refreshWorkout(workoutId: Long) {
+        recentHrvThresholdsCache.remove(workoutId)
+        launch {
+            reloadWorkoutData(workoutId)
+        }
+    }
+
+    /**
+     * Updates [WorkoutData.clusterName] in memory for all cached workouts linked to [clusterId]
+     * while preserving user-defined [WorkoutData.workoutName] (REQ-PER-040.1).
+     */
+    fun onClusterRenamed(clusterId: Long, newName: String) {
+        if (clusterId == -1L) return
+        _allWorkouts.update { currentList ->
+            var changed = false
+            val updatedList = currentList.map { workout ->
+                if (workout.clusterId == clusterId && workout.clusterName != newName) {
+                    changed = true
+                    workout.copy(clusterName = newName)
+                } else {
+                    workout
+                }
+            }
+            if (changed) updatedList else currentList
+        }
+    }
+
+    /**
+     * Clears [WorkoutData.clusterId] and [WorkoutData.clusterName] in memory for all cached workouts
+     * previously linked to [clusterId] while preserving [WorkoutData.workoutName] (REQ-PER-040.1).
+     */
+    fun onClusterDeleted(clusterId: Long) {
+        if (clusterId == -1L) return
+        _allWorkouts.update { currentList ->
+            var changed = false
+            val updatedList = currentList.map { workout ->
+                if (workout.clusterId == clusterId) {
+                    changed = true
+                    workout.copy(clusterId = -1L, clusterName = null)
+                } else {
+                    workout
+                }
+            }
+            if (changed) updatedList else currentList
+        }
+    }
+
+    /**
+     * Reassigns [WorkoutData.clusterId] and [WorkoutData.clusterName] in memory from [sourceId]
+     * to [targetId] ([targetName]) while preserving [WorkoutData.workoutName] (REQ-PER-040.1).
+     */
+    fun onClusterMerged(sourceId: Long, targetId: Long, targetName: String) {
+        if (targetId == -1L) return
+        _allWorkouts.update { currentList ->
+            var changed = false
+            val updatedList = currentList.map { workout ->
+                if (workout.clusterId == sourceId ||
+                    (workout.clusterId == targetId && workout.clusterName != targetName)
+                ) {
+                    changed = true
+                    workout.copy(clusterId = targetId, clusterName = targetName)
+                } else {
+                    workout
+                }
+            }
+            if (changed) updatedList else currentList
+        }
+    }
+
+    /**
+     * Reloads in-memory [WorkoutData] entries from SQLite for every specified workout ID,
+     * keeping [_allWorkouts] aligned after bulk reassignments such as cluster splits (REQ-PER-040.1).
+     */
+    suspend fun reloadWorkouts(workoutIds: Collection<Long>) {
+        if (workoutIds.isEmpty()) return
+        workoutIds.distinct().forEach { workoutId ->
+            reloadWorkoutData(workoutId)
+        }
+    }
+
+    /**
      * Public accessor to force a reload of a single workout from the database.
      *
      * Implementation: Uses a conflated reload pipeline (REQ-STB-018.1). If a reload for [workoutId]
@@ -1859,11 +4569,22 @@ class WorkoutRepository private constructor(private val application: Application
      * @param workoutId The primary key of the session to reload.
      */
     suspend fun reloadWorkoutData(workoutId: Long) {
+        reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = false)
+    }
+
+    private suspend fun reloadWorkoutDataInternal(workoutId: Long, notifyInitialLoaded: Boolean) {
+        var shouldNotify = notifyInitialLoaded
         val shouldStart = synchronized(activeReloadWorkoutIds) {
             if (!activeReloadWorkoutIds.add(workoutId)) {
                 dirtyReloadWorkoutIds.add(workoutId)
+                if (notifyInitialLoaded) {
+                    pendingNotifyInitialLoadedIds.add(workoutId)
+                }
                 false
             } else {
+                if (pendingNotifyInitialLoadedIds.remove(workoutId)) {
+                    shouldNotify = true
+                }
                 true
             }
         }
@@ -1872,15 +4593,28 @@ class WorkoutRepository private constructor(private val application: Application
             return
         }
 
+        var released = false
         try {
             do {
-                if (DEBUG) Log.i(TAG, "reloadWorkoutData: executing pass for workoutId=$workoutId")
+                val notifyThisPass = synchronized(activeReloadWorkoutIds) {
+                    val hadPending = pendingNotifyInitialLoadedIds.remove(workoutId)
+                    val effective = shouldNotify || hadPending
+                    shouldNotify = false
+                    effective
+                }
+                if (DEBUG) Log.i(TAG, "reloadWorkoutData: executing pass for workoutId=$workoutId (notifyInitialLoaded=$notifyThisPass)")
 
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     summariesManager.getWorkoutCursor(workoutId).use { cursor ->
                         if (cursor?.moveToFirst() == true) {
                             // Get the fresh data from the database.
-                            val freshWorkoutData = mapper.fromCursor(cursor)
+                            val rawWorkoutData = mapper.fromCursor(cursor)
+                            val freshWorkoutData = if (notifyThisPass && rawWorkoutData.radarTrafficSummary != null && !rawWorkoutData.fileBaseName.isNullOrBlank()) {
+                                val fullRadar = getRadarTrafficSummary(rawWorkoutData.fileBaseName)
+                                if (fullRadar != null) rawWorkoutData.copy(radarTrafficSummary = fullRadar) else rawWorkoutData
+                            } else {
+                                rawWorkoutData
+                            }
                             
                             // --- SURGICAL PERIOD UPDATE (ATT-346) & CLUSTER UPDATE (ATT-354 / REQ-MIG-025) ---
                             val existing = _allWorkouts.value.find { it.id == workoutId }
@@ -1888,55 +4622,127 @@ class WorkoutRepository private constructor(private val application: Application
                             val isNewImportOrFinish = (existing == null || !existing.finished) && freshWorkoutData.finished
                             
                             if (isNewImportOrFinish) {
-                                PeriodsRepository.getInstance(application).onWorkoutFinished(freshWorkoutData)
+                                extractAndPersistClimbsFromWorkout(workoutId)
                             }
 
                             if (isLiveSessionFinish && freshWorkoutData.clusterId != -1L) {
-                                WorkoutClusterEngine.getInstance(application).onWorkoutFinished(application, freshWorkoutData)
+                                WorkoutClusterEngine.getInstance(application).onWorkoutFinished(application, freshWorkoutData.toClusterWorkoutSnapshot())
+                            }
+
+                            if (notifyThisPass) {
+                                _initialWorkoutLoaded.postValue(freshWorkoutData)
                             }
 
                             addOrUpdateWorkout(freshWorkoutData)
+                            if (isNewImportOrFinish) {
+                                _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
+                            }
                         }
                     }
                 }
             } while (synchronized(activeReloadWorkoutIds) {
                 if (dirtyReloadWorkoutIds.remove(workoutId)) {
+                    if (pendingNotifyInitialLoadedIds.remove(workoutId)) {
+                        shouldNotify = true
+                    }
+                    true
+                } else if (pendingNotifyInitialLoadedIds.remove(workoutId)) {
+                    shouldNotify = true
                     true
                 } else {
                     activeReloadWorkoutIds.remove(workoutId)
+                    released = true
                     false
                 }
             })
         } finally {
-            synchronized(activeReloadWorkoutIds) {
-                activeReloadWorkoutIds.remove(workoutId)
-                dirtyReloadWorkoutIds.remove(workoutId)
+            if (!released) {
+                synchronized(activeReloadWorkoutIds) {
+                    activeReloadWorkoutIds.remove(workoutId)
+                    dirtyReloadWorkoutIds.remove(workoutId)
+                    pendingNotifyInitialLoadedIds.remove(workoutId)
+                }
             }
         }
     }
 
+    /**
+     * Extracts qualifying climbs from a finished or imported workout's track points
+     * and persists them to Climbs.db with 50m spatial deduplication (REQ-MAP-064.1).
+     * Refreshes LiveClimbsRepository to enable free-riding live ClimbPro.
+     */
+    suspend fun extractAndPersistClimbsFromWorkout(workoutId: Long): List<Long> =
+        WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+            context = application,
+            workoutId = workoutId,
+            refreshLiveClimbs = true
+        ) { id -> getWorkoutTrackPoints(id, TrackType.BEST) }
+
+    internal suspend fun extractAndPersistClimbsWithoutRefresh(workoutId: Long): List<Long> =
+        WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+            context = application,
+            workoutId = workoutId,
+            refreshLiveClimbs = false
+        ) { id -> getWorkoutTrackPoints(id, TrackType.BEST) }
+
+
+    /**
+     * Reads the authoritative latest [WorkoutData] directly from SQLite for deferred post-processing
+     * export, bypassing conflated in-memory reload guards so both user-saved metadata and backfilled/
+     * smoothed telemetry are guaranteed fresh (`REQ-TRK-091.2`, `ATT-9154`).
+     */
+    suspend fun loadFreshWorkoutForExport(workoutId: Long): WorkoutData? = withContext(ioDispatcher) {
+        summariesManager.getWorkoutCursor(workoutId).use { cursor ->
+            if (cursor?.moveToFirst() == true) {
+                mapper.fromCursor(cursor)
+            } else {
+                null
+            }
+        }
+    }
 
     /**
      * Saves the user-editable state of a WorkoutData object to the databases.
      *
      * Implementation: Performs a surgical database update and triggers a re-export of
-     * the session data. Additionally, it executes the 'Learning Loop' to refine
-     * Workout Cluster centroids and identities based on the new user input.
+     * the session data (or defers export cleanly while asynchronous post-workout processing
+     * is active for [WorkoutData.id] per `REQ-TRK-091.2`). Additionally, it executes the
+     * 'Learning Loop' to refine Workout Cluster centroids and identities based on the new user input.
      *
      * @param userEditedWorkout The modified session data to persist.
      */
     fun saveWorkout(userEditedWorkout: WorkoutData?) {
+        saveWorkoutWithRaceResult(userEditedWorkout = userEditedWorkout)
+    }
+
+    /**
+     * Atomically persists [userEditedWorkout] alongside optional `RaceResults` mutations
+     * strictly before triggering deferred/immediate FIT export (`REQ-WKO-040.3`, `ATT-9026`).
+     */
+    fun saveWorkoutWithRaceResult(
+        userEditedWorkout: WorkoutData?,
+        raceResultToUpsert: RaceResult? = null,
+        deleteRaceResult: Boolean = false
+    ) {
         if (userEditedWorkout == null) return
         val workoutId = userEditedWorkout.id
 
         // Launch a coroutine in the IO dispatcher to perform database operations off the main thread.
-        launch(Dispatchers.IO) {
-
-            // 1. Update the Database (this method already only touches editable columns)
+        launch(ioDispatcher) {
+            // 1. Update the Database first (strict happens-before edge for deferred export SQLite reload)
             summariesManager.updateWorkoutData(userEditedWorkout)
+            if (deleteRaceResult) {
+                deleteRaceResultForWorkout(workoutId)
+            } else if (raceResultToUpsert != null) {
+                upsertRaceResult(raceResultToUpsert)
+            }
 
-            // 2. Trigger export with the new data
-            exportManager.exportWorkout(userEditedWorkout)
+            // 2. Trigger export immediately unless async post-processing is still active (REQ-TRK-091.2)
+            val deferredExport = PostProcessingExportDeferralBridge
+                .deferExportIfPostProcessing(workoutId, userEditedWorkout.syncToHealthConnect)
+            if (!deferredExport) {
+                exportManager.exportWorkout(userEditedWorkout)
+            }
 
             // --- LEARNING LOOP (SCRUM-44 / ATT-4862, REQ-SET-081) ---
             // Only update cluster learning (centroids / sport) if the workout is already assigned to a cluster (clusterId > 0).
@@ -1962,6 +4768,7 @@ class WorkoutRepository private constructor(private val application: Application
             // 3. Update memory surgically - perform the merge ATOMICALLY inside update
             Log.i(TAG, "update from saveWorkout")
             val oldWorkout = _allWorkouts.value.find { it.id == workoutId }
+            val newLoad = LoadResolver.resolveAfterEdit(application, summariesManager, oldWorkout, userEditedWorkout)
             _allWorkouts.update { currentList ->
                 currentList.map { current ->
                     if (current.id == workoutId) {
@@ -1977,11 +4784,18 @@ class WorkoutRepository private constructor(private val application: Application
                             description = userEditedWorkout.description,
                             goal = userEditedWorkout.goal,
                             method = userEditedWorkout.method,
+                            rpe = userEditedWorkout.rpe,
+                            feel = userEditedWorkout.feel,
+                            trainingLoad = newLoad,
                             commute = userEditedWorkout.commute,
                             trainer = userEditedWorkout.trainer,
                             race = userEditedWorkout.race,
+                            epic = userEditedWorkout.epic,
+                            excludeFromPrs = userEditedWorkout.excludeFromPrs,
+                            powerOutlierState = userEditedWorkout.powerOutlierState,
                             source = current.source,
-                            uploadToStrava = userEditedWorkout.uploadToStrava
+                            uploadToStrava = userEditedWorkout.uploadToStrava,
+                            syncToHealthConnect = userEditedWorkout.syncToHealthConnect
                         )
                     } else current
                 }
@@ -1990,11 +4804,13 @@ class WorkoutRepository private constructor(private val application: Application
             // --- SURGICAL UPDATES (ATT-346 / ATT-354) ---
             oldWorkout?.let { old ->
                 if (old.sportId != userEditedWorkout.sportId) {
-                    PeriodsRepository.getInstance(application).onWorkoutSportChanged(userEditedWorkout, old)
-                    WorkoutClusterEngine.getInstance(application).onWorkoutSportChanged(userEditedWorkout, old)
+                    WorkoutClusterEngine.getInstance(application).onWorkoutSportChanged(userEditedWorkout.toClusterWorkoutSnapshot(), old.toClusterWorkoutSnapshot())
                 }
             }
 
+            if (userEditedWorkout.finished) {
+                _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
+            }
             saveFinishedEvent.postValue(Pair(workoutId, true))
         }
     }
@@ -2003,8 +4819,18 @@ class WorkoutRepository private constructor(private val application: Application
      * Manually triggers a file export for a specific session.
      */
     suspend fun exportWorkoutTo(workoutId: Long, fileFormat: FileFormat) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             exportManager.exportWorkoutTo(workoutId, fileFormat)
+        }
+    }
+
+    /**
+     * Dismisses the Polar H10 retry sync banner for a workout, setting polarSyncPending to 0 (REQ-SET-106.4, ATT-7919).
+     */
+    fun dismissPolarSyncPending(workoutId: Long) {
+        launch(ioDispatcher) {
+            summariesManager.clearPolarSyncPending(workoutId)
+            refreshWorkout(workoutId)
         }
     }
 
@@ -2020,44 +4846,35 @@ class WorkoutRepository private constructor(private val application: Application
         if (isListLoading.get()) {
             deletedDuringLoadIds.add(id)
         }
-        launch(Dispatchers.IO) {
-            // Find the workout name *before* deleting it.
+        launch(ioDispatcher) {
+            // Resolve authoritative workout metadata *before* deleting it (in-memory first, SQLite fallback).
             val workout = _allWorkouts.value.find { it.id == id }
+                ?: runCatchingCancellable { getWorkoutDataDirect(id) }.getOrNull()
             val workoutName = workout?.headerData?.workoutName ?: "Workout ID: $id"
 
             // --- START PROGRESS ---
-            // Post the detailed progress to the LiveData.
             _deletionProgress.postValue(DeletionProgress.InProgress(workoutName, id))
 
+            var success = false
+            val cascadeExecuted = java.util.concurrent.atomic.AtomicBoolean(false)
+            pendingDeleteCascadeFlag.set(cascadeExecuted)
             try {
                 // Perform the actual deletion in the database first
-                val success = deletionHelper.deleteWorkout(id)
-                if (success) {
-                    if (isListLoading.get()) {
-                        deletedDuringLoadIds.add(id)
-                    }
-                    // --- SURGICAL UPDATES (ATT-346 / ATT-354) ---
-                    workout?.let { 
-                        PeriodsRepository.getInstance(application).onWorkoutDeleted(it)
-                        WorkoutClusterEngine.getInstance(application).onWorkoutDeleted(application, it)
-                    }
-
-                    // Now, update the in-memory list
-                    _allWorkouts.update { currentList ->
-                        currentList.filterNot { it.id == id }
-                    }
-
-                    // Post event for UI to react (e.g., close screen)
-                    deleteFinishedEvent.postValue(Pair(id, true))
-                } else {
-                    deleteFinishedEvent.postValue(Pair(id, false))
+                success = deletionHelper.deleteWorkout(id)
+                if (success && !cascadeExecuted.get()) {
+                    // Fallback for injected test mocks of WorkoutDeletionHelper that bypass deleteWorkoutCascade.
+                    deletionCoordinator.reconcileExternalDelete(id, workout)
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.e(TAG, "deleteWorkout: exception deleting workoutId=$id", e)
-                deleteFinishedEvent.postValue(Pair(id, false))
+                success = false
             } finally {
-                // Reset the state to Idle when done or if an error occurs.
+                pendingDeleteCascadeFlag.remove()
+                // REQ-STB-018.4 / Rule 74 (ATT-5565): Reset progress to Idle BEFORE posting
+                // deleteFinishedEvent so observers awakened by the event never observe a stale InProgress state.
                 _deletionProgress.postValue(DeletionProgress.Idle)
+                deleteFinishedEvent.postValue(Pair(id, success))
             }
         }
     }
@@ -2072,7 +4889,7 @@ class WorkoutRepository private constructor(private val application: Application
      * @param daysToKeep Number of days of workout history to preserve.
      */
     suspend fun deleteOldWorkouts(daysToKeep: Int) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val notificationManager = notificationManagerProvider?.invoke(application)
                 ?: WorkoutDeletionNotificationManager(application)
             try {
@@ -2093,7 +4910,6 @@ class WorkoutRepository private constructor(private val application: Application
                         notificationManager.showResyncNotification()
 
                         loadAllWorkouts()
-                        PeriodsRepository.getInstance(application).resyncAllPeriods()
                         WorkoutClusterRepository.getInstance(application).refreshClusters(forceShowProgress = false, forceCheckIntegrity = true)
                         WorkoutClusterEngine.getInstance(application).enrichAllClusterMetadata(application)
                     }
@@ -2115,7 +4931,7 @@ class WorkoutRepository private constructor(private val application: Application
      * @param workout The source session data.
      * @return The unique ID of the newly created route.
      */
-    suspend fun saveAsRoute(workout: WorkoutData): Long? = withContext(Dispatchers.IO) {
+    suspend fun saveAsRoute(workout: WorkoutData): Long? = withContext(ioDispatcher) {
         val points = getWorkoutTrackPoints(workout.id, TrackType.BEST)
         if (points.isEmpty()) return@withContext null
 
@@ -2135,37 +4951,31 @@ class WorkoutRepository private constructor(private val application: Application
         routesRepo.insertRoute(routeSummary, points)
     }
 
-    /**
-     * Manually assigns a Workout Cluster to a specific session.
-     *
-     * Implementation: Updates the database link and triggers a full identity
-     * re-evaluation to propagate inferred sport and gear settings.
-     *
-     * @param workoutId Target workout session.
-     * @param clusterId Target route family (cluster).
-     */
-    fun assignClusterToWorkout(workoutId: Long, clusterId: Long) {
-        launch(Dispatchers.IO) {
-            WorkoutClusterEngine.getInstance(application)
-                .assignClusterToWorkout(application, workoutId, clusterId, forceIdentity = true)
+    /** Assigns [clusterId] to [workoutId] and refreshes cluster/workout caches (REQ-SET-059). */
+    fun assignClusterToWorkout(workoutId: Long, clusterId: Long) =
+        assignClusterToWorkout(workoutId, clusterId, customWorkoutName = null)
 
-            // Reload fresh data from DB to propagate inferred identity to UI
-            reloadWorkoutData(workoutId)
-            loadWorkout(workoutId)
+    /** Assigns [clusterId] to [workoutId], preserving [customWorkoutName] when non-null. */
+    fun assignClusterToWorkout(workoutId: Long, clusterId: Long, customWorkoutName: String?) {
+        launch(ioDispatcher) {
+            WorkoutClusterEngine.getInstance(application).assignClusterToWorkout(
+                application, workoutId, clusterId, forceIdentity = true, customWorkoutName = customWorkoutName
+            )
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
+            reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
         }
     }
 
     /**
      * Unassigns the workout from its cluster, decrementing the cluster's hit count (REQ-SET-059).
      */
-    fun unassignClusterFromWorkout(workoutId: Long) {
-        launch(Dispatchers.IO) {
-            WorkoutClusterEngine.getInstance(application)
-                .unassignClusterFromWorkout(application, workoutId)
+    fun unassignClusterFromWorkout(workoutId: Long): Job = launch(ioDispatcher) {
+        WorkoutClusterEngine.getInstance(application)
+            .unassignClusterFromWorkout(application, workoutId)
 
-            reloadWorkoutData(workoutId)
-            loadWorkout(workoutId)
-        }
+        WorkoutClusterRepository.getInstance(application).refreshClusters()
+
+        reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
     }
 
     /**
@@ -2177,12 +4987,12 @@ class WorkoutRepository private constructor(private val application: Application
         hasCounter: Boolean = true,
         customWorkoutName: String? = null
     ) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             WorkoutClusterEngine.getInstance(application)
-                .createNewClusterFromWorkout(application, workout, customName, hasCounter, customWorkoutName)
+                .createNewClusterFromWorkout(application, workout.toClusterWorkoutSnapshot(), customName, hasCounter, customWorkoutName)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
-            reloadWorkoutData(workout.id)
-            loadWorkout(workout.id)
+            reloadWorkoutDataInternal(workout.id, notifyInitialLoaded = true)
         }
     }
 
@@ -2195,13 +5005,110 @@ class WorkoutRepository private constructor(private val application: Application
         hasCounter: Boolean = true,
         customWorkoutName: String? = null
     ) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             WorkoutClusterEngine.getInstance(application)
                 .createNewClusterFromWorkout(application, workoutId, customName, hasCounter, customWorkoutName)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
-            reloadWorkoutData(workoutId)
-            loadWorkout(workoutId)
+            reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
         }
     }
 
+    /**
+     * Resolves historical workout sessions within [windowDays] having valid HRV DFA a1 and Power telemetry,
+     * computing their HRVT2 anaerobic power estimates for multi-session consensus evaluation (REQ-PER-037.3).
+     */
+    suspend fun getRecentHrvSessionThresholds(
+        currentWorkoutId: Long,
+        referenceTimestampMs: Long = System.currentTimeMillis(),
+        windowDays: Int = 30
+    ): List<HrvSessionThreshold> = withContext(ioDispatcher) {
+        val cutoffMs = referenceTimestampMs - windowDays * 24L * 3600L * 1000L
+        val cutoffS = cutoffMs / 1000L
+        val refS = referenceTimestampMs / 1000L
+        val candidateWorkouts = allWorkouts.value.filter {
+            it.id != currentWorkoutId && it.startTimeS in cutoffS..refS && it.finished
+        }
+        val results = mutableListOf<HrvSessionThreshold>()
+        for (workout in candidateWorkouts) {
+            val cached = recentHrvThresholdsCache.get(workout.id)
+            if (cached != null) {
+                results.add(cached)
+                continue
+            }
+            val points = getWorkoutTelemetryPoints(workout.id)
+            if (points.isNotEmpty() && points.any { it.hrvDfaA1 != null }) {
+                var hrvt2Watts: Int? = null
+                var powerConfidence = ThresholdConfidence.LOW
+                if (points.any { it.power != null && it.power > 0 }) {
+                    val est = HrvThresholdEstimator.estimateThresholds(
+                        points = points,
+                        mode = HrvScatterIntensityMode.POWER,
+                        protocolType = HrvProtocolType.FREE_WORKOUT
+                    )
+                    hrvt2Watts = est.hrvt2.intensity?.roundToInt()
+                    powerConfidence = est.hrvt2.confidence
+                }
+                var hrvt1Bpm: Int? = null
+                var hrvt2Bpm: Int? = null
+                var hrConfidence = ThresholdConfidence.LOW
+                if (points.any { it.hr != null && it.hr > 0 }) {
+                    val estHr = HrvThresholdEstimator.estimateThresholds(
+                        points = points,
+                        mode = HrvScatterIntensityMode.HEART_RATE,
+                        protocolType = HrvProtocolType.FREE_WORKOUT
+                    )
+                    hrvt1Bpm = estHr.hrvt1.intensity?.roundToInt()
+                    hrvt2Bpm = estHr.hrvt2.intensity?.roundToInt()
+                    hrConfidence = estHr.overallConfidence
+                }
+                if (hrvt2Watts != null || (hrvt1Bpm != null && hrvt2Bpm != null)) {
+                    val session = HrvSessionThreshold(
+                        workoutId = workout.id,
+                        timestampEpochMs = workout.startTimeS * 1000L,
+                        hrvt2Watts = hrvt2Watts,
+                        confidence = powerConfidence,
+                        hrvt1Bpm = hrvt1Bpm,
+                        hrvt2Bpm = hrvt2Bpm,
+                        hrConfidence = hrConfidence
+                    )
+                    recentHrvThresholdsCache.put(workout.id, session)
+                    results.add(session)
+                }
+            }
+        }
+        results
+    }
+
+    /**
+     * Evaluates whether a workout's beat-to-beat RR stream exhibited smoothed or quantized sensor artifacts
+     * (REQ-TRK-068.4).
+     */
+    suspend fun isWorkoutHrvSmoothed(workoutId: Long): Boolean = withContext(ioDispatcher) {
+        try {
+            val rrRepository = WorkoutRrRepository.getInstance(application)
+            val intervals = rrRepository.getIntervalsForWorkout(workoutId)
+            if (intervals.isEmpty() || intervals.size < 10) return@withContext false
+            val beats = intervals.map { interval ->
+                com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat(
+                    beatTimestampMs = interval.beatTimestampMs,
+                    rawRrMs = interval.rrMs.toDouble(),
+                    correctedRrMs = interval.rrMs.toDouble(),
+                    artifactFlag = interval.artifactFlag,
+                    isArtifact = interval.artifactFlag != com.atrainingtracker.banalservice.devices.RrBeatEvent.ARTIFACT_NORMAL
+                )
+            }
+            val quality = com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer.analyzeSignalQuality(beats)
+            quality.status == com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus.SMOOTHED_STREAM ||
+                quality.status == com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus.QUANTIZED_SYNTHETIC
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Error evaluating HRV signal quality for workout $workoutId", e)
+            false
+        }
+    }
+
+    fun getAthleteMmpBenchmarks(window: com.atrainingtracker.trainingtracker.database.MmpTimeWindow, nowMs: Long = System.currentTimeMillis()): List<com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark> =
+        com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries.queryBenchmarks(summariesManager.database, window, nowMs)
+    fun getAthleteMmpDensityGrid(window: com.atrainingtracker.trainingtracker.database.MmpTimeWindow, nowMs: Long = System.currentTimeMillis()): com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid = com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries.queryDensityGrid(summariesManager.database, window, nowMs)
 }

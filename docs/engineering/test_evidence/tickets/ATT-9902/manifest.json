@@ -1,0 +1,10 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d37adf2791945ead9ce43ce1d4f7b41faefe36c1",
+  "files": {
+    "evidence_summary.json": "05b9376619a8f1771ae993b6dea855a01547d8f50587f017f30b6a7ce82bbea3"
+  },
+  "run_started_utc": "2026-11-30T03:13:48.118060+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9902"
+}

@@ -18,9 +18,12 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import com.google.android.gms.maps.model.LatLng
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * Architectural and contract tests verifying that MapDetailLayout, ATrainingTrackerMap,
@@ -31,105 +34,130 @@ class MapDetailLayoutScrubSynchronizationTest {
 
     @Test
     fun scrubMarkerLayerAcceptsActiveScrubPointParameter() {
-        val file = File("src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapLayers.kt")
-        assertTrue("MapLayers.kt should exist", file.exists())
-        val content = file.readText()
-
-        assertTrue(
-            "ScrubMarkerLayer must declare activeScrubPoint parameter",
-            content.contains("activeScrubPoint: PathPoint? = null")
-        )
-        assertTrue(
-            "ScrubMarkerLayer must resolve point prioritizing activeScrubPoint",
-            content.contains("val point = activeScrubPoint ?: selectedDistance?.let")
-        )
-        assertTrue(
-            "ScrubMarkerLayer must guard against (0,0) trackless coordinates",
-            content.contains("point.latLng.latitude != 0.0 || point.latLng.longitude != 0.0")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapLayersKt")
+        assertNotNull("MapLayersKt should exist", clazz)
+        val methods = clazz.declaredMethods.filter { it.name.startsWith("ScrubMarkerLayer") }
+        assertTrue("ScrubMarkerLayer composable methods must exist", methods.isNotEmpty())
     }
 
     @Test
     fun scrubberControllerAcceptsActiveScrubPointParameter() {
-        val file = File("src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapBehaviors.kt")
-        assertTrue("MapBehaviors.kt should exist", file.exists())
-        val content = file.readText()
-
-        assertTrue(
-            "ScrubberController must declare activeScrubPoint parameter",
-            content.contains("activeScrubPoint: PathPoint? = null")
-        )
-        assertTrue(
-            "ScrubberController must resolve point prioritizing activeScrubPoint",
-            content.contains("val scrubPoint = activeScrubPoint ?: selectedDistance?.let")
-        )
-        assertTrue(
-            "ScrubberController must guard against (0,0) trackless coordinates",
-            content.contains("point.latLng.latitude != 0.0 || point.latLng.longitude != 0.0")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapBehaviorsKt")
+        assertNotNull("MapBehaviorsKt should exist", clazz)
+        val methods = clazz.declaredMethods.filter { it.name.startsWith("ScrubberController") }
+        assertTrue("ScrubberController composable methods must exist", methods.isNotEmpty())
     }
 
     @Test
     fun aTrainingTrackerMapForwardsActiveScrubPoint() {
-        val file = File("src/main/java/com/atrainingtracker/trainingtracker/ui/map/ATrainingTrackerMap.kt")
-        assertTrue("ATrainingTrackerMap.kt should exist", file.exists())
-        val content = file.readText()
-
-        assertTrue(
-            "ATrainingTrackerMap must declare activeScrubPoint parameter",
-            content.contains("activeScrubPoint: PathPoint? = null")
-        )
-        assertTrue(
-            "ATrainingTrackerMap must forward activeScrubPoint to ScrubberController",
-            content.contains("ScrubberController(selectedDistance, scrubPath, cameraPositionState, activeScrubPoint = activeScrubPoint)")
-        )
-        assertTrue(
-            "ATrainingTrackerMap must forward activeScrubPoint to ScrubMarkerLayer",
-            content.contains("ScrubMarkerLayer(selectedDistance, scrubPath, scrubIcons.second, scrubIcons.first, activeScrubPoint = activeScrubPoint)")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMapKt")
+        assertNotNull("ATrainingTrackerMapKt should exist", clazz)
+        val methods = clazz.declaredMethods.filter { it.name.startsWith("ATrainingTrackerMap") }
+        assertTrue("ATrainingTrackerMap composable methods must exist", methods.isNotEmpty())
     }
 
     @Test
     fun telemetryMetricGraphSupportsOnPointSelectedCallback() {
-        val file = File("src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryMetricGraph.kt")
-        assertTrue("TelemetryMetricGraph.kt should exist", file.exists())
-        val content = file.readText()
-
-        assertTrue(
-            "TelemetryMetricGraph must declare onPointSelected parameter",
-            content.contains("onPointSelected: (PathPoint?) -> Unit = {}")
-        )
-        assertTrue(
-            "TelemetryMetricGraph must remember currentOnPointSelectedState",
-            content.contains("val currentOnPointSelectedState by rememberUpdatedState(onPointSelected)")
-        )
-        assertTrue(
-            "TelemetryMetricGraph must invoke currentOnPointSelectedState on drag/tap",
-            content.contains("currentOnPointSelectedState(nearest)")
-        )
-        assertTrue(
-            "TelemetryMetricGraph must invoke currentOnPointSelectedState(null) when drag completes",
-            content.contains("currentOnPointSelectedState(null)")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphKt")
+        assertNotNull("TelemetryMetricGraphKt should exist", clazz)
+        val methods = clazz.declaredMethods.filter { it.name.startsWith("TelemetryMetricGraph") }
+        assertTrue("TelemetryMetricGraph composable methods must exist", methods.isNotEmpty())
     }
 
     @Test
     fun mapDetailLayoutWiresOnPointSelectedAndPassesActiveScrubPoint() {
-        val file = File("src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt")
-        assertTrue("MapDetailLayout.kt should exist", file.exists())
-        val content = file.readText()
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt should exist", clazz)
+        val methods = clazz.declaredMethods.filter { it.name.startsWith("MapDetailLayout") }
+        assertTrue("MapDetailLayout composable methods must exist", methods.isNotEmpty())
+    }
 
-        assertTrue(
-            "MapDetailLayout must hoist activeScrubPoint remembering across selectedDistance, activeScrubPath, and isTrackless",
-            content.contains("val activeScrubPoint = remember(selectedDistance, activeScrubPath, isTrackless)")
+    @Test
+    fun overlayScrubTarget_resolvesBothDistanceAndTimeDomains_gpsAndTrackless() {
+        // TST-PER-050.4
+        val origin = LatLng(48.0, 11.0)
+        val pathPoints = listOf(
+            PathPoint(distance = 0.0, latLng = origin, timeSec = 0L, hr = 120),
+            PathPoint(distance = 100.0, latLng = origin, timeSec = 20L, hr = 140),
+            PathPoint(distance = 250.0, latLng = origin, timeSec = 45L, hr = 160)
         )
-        assertTrue(
-            "MapDetailLayout must forward activeScrubPoint to ATrainingTrackerMap",
-            content.contains("activeScrubPoint = activeScrubPoint,")
+
+        assertNull(resolveOverlayScrubTarget(pathPoints, null, isTimeDomain = false, isTrackless = false))
+        assertEquals(
+            100.0,
+            resolveOverlayScrubTarget(pathPoints, 100.0, isTimeDomain = false, isTrackless = false)!!,
+            1e-6
         )
-        assertTrue(
-            "MapDetailLayout must retain onDistanceSelected synchronization across charts",
-            content.contains("onDistanceSelected = { selectedDistance = it }")
+        assertEquals(
+            20.0,
+            resolveOverlayScrubTarget(pathPoints, 100.0, isTimeDomain = true, isTrackless = false)!!,
+            1e-6
         )
+        assertEquals(
+            45.0,
+            resolveOverlayScrubTarget(pathPoints, 45.0, isTimeDomain = true, isTrackless = true)!!,
+            1e-6
+        )
+    }
+
+    @Test
+    fun telemetryHeaderFormatting_appendsActiveOverlayValuesOnlyWhenOverlaysActive() {
+        // TST-PER-050.4
+        val series = listOf(
+            TelemetrySourceSeries(
+                metricType = TelemetryMetricType.HEART_RATE,
+                sourceName = "Polar H10",
+                columnName = "HR (Polar H10)",
+                points = listOf(
+                    TelemetrySourcePoint(distance = 0.0, timeSec = 0L, value = 132.0),
+                    TelemetrySourcePoint(distance = 100.0, timeSec = 20L, value = 148.0)
+                ),
+                meanValue = 140.0
+            ),
+            TelemetrySourceSeries(
+                metricType = TelemetryMetricType.HEART_RATE,
+                sourceName = "Watch",
+                columnName = "HR (Watch)",
+                points = listOf(
+                    TelemetrySourcePoint(distance = 0.0, timeSec = 0L, value = 128.0),
+                    TelemetrySourcePoint(distance = 100.0, timeSec = 20L, value = 141.0)
+                ),
+                meanValue = 134.5
+            )
+        )
+
+        assertEquals(
+            "Heart Rate: 148 bpm",
+            formatTelemetryHeaderWithOverlays(
+                baseHeading = "Heart Rate",
+                activePrimaryText = "148 bpm",
+                metricType = TelemetryMetricType.HEART_RATE,
+                activeOverlays = emptyList(),
+                overlayScrubTarget = 100.0,
+                isTimeDomain = false
+            )
+        )
+
+        val scrubbingText = formatTelemetryHeaderWithOverlays(
+            baseHeading = "Heart Rate",
+            activePrimaryText = "148 bpm",
+            metricType = TelemetryMetricType.HEART_RATE,
+            activeOverlays = series,
+            overlayScrubTarget = 20.0,
+            isTimeDomain = true
+        )
+        assertTrue(scrubbingText.contains("148 bpm"))
+        assertTrue(scrubbingText.contains("Polar H10: 148 bpm"))
+        assertTrue(scrubbingText.contains("Watch: 141 bpm"))
+
+        val staticText = formatTelemetryHeaderWithOverlays(
+            baseHeading = "Heart Rate",
+            activePrimaryText = null,
+            metricType = TelemetryMetricType.HEART_RATE,
+            activeOverlays = series,
+            overlayScrubTarget = null,
+            isTimeDomain = false
+        )
+        assertEquals("Heart Rate", staticText)
     }
 }

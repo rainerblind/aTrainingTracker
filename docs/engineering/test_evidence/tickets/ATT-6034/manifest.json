@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a014970364ce938689d544d02428889a864254e6",
+  "files": {
+    "evidence_summary.json": "5252506e59b29fb2dc84bc5bb62fcd959577bf0c7db118a864fe6069f201f186",
+    "legacy_junit_summary.json": "1156542de504db346de0be187692e107a1dc01cd3e3988831ebe8ef12eab2158",
+    "screenshots/att6034_emulator_smoke.png": "c1c5a2b68b1e41a65df925f8002ee86fde78c613da5a0ec21acfb1f0f90c2cc6"
+  },
+  "generated_utc": "2026-11-22T13:50:13.422156+00:00",
+  "run_started_utc": "2026-11-22T13:31:04.455655+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-6034"
+}

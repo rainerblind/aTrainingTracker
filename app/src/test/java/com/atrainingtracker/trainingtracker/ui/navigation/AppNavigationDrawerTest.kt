@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.navigation
 
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,6 +33,7 @@ import org.junit.Test
  * Traceability:
  * - TST-UI-117.1: Drawer item routes to NavRoutes.START_LOCATIONS and closes drawer.
  */
+// Linked test specs: TST-UI-463
 class AppNavigationDrawerTest {
 
     @Test
@@ -121,7 +123,7 @@ class AppNavigationDrawerTest {
         val groups = createDrawerGroups(R.string.tab_start)
         val allItems = groups.flatMap { it.items }
         val monochromeItems = allItems.filter {
-            it.id != R.id.drawer_strava && it.id != R.id.drawer_dropbox && it.id != R.id.drawer_google_drive
+            it.id != R.id.drawer_strava && it.id != R.id.drawer_dropbox && it.id != R.id.drawer_google_drive && it.id != R.id.drawer_health_connect
         }
 
         assertTrue("Drawer must define multiple monochrome items", monochromeItems.size >= 19)
@@ -147,8 +149,19 @@ class AppNavigationDrawerTest {
         assertFalse("Dropbox icon must NOT be tinted with monochrome colors (tintIcon = false)", dropboxItem!!.tintIcon)
 
         val googleDriveItem = allItems.firstOrNull { it.id == R.id.drawer_google_drive }
-        assertTrue("Google Drive drawer item must exist", googleDriveItem != null)
-        assertFalse("Google Drive icon must NOT be tinted with monochrome colors (tintIcon = false)", googleDriveItem!!.tintIcon)
+        if (GoogleDriveAuthManager.isSupported) {
+            assertTrue("Google Drive drawer item must exist", googleDriveItem != null)
+            assertFalse(
+                "Google Drive icon must NOT be tinted with monochrome colors (tintIcon = false)",
+                googleDriveItem!!.tintIcon
+            )
+        } else {
+            assertNull("Google Drive drawer item must be omitted in opensource builds", googleDriveItem)
+        }
+
+        val healthConnectItem = allItems.firstOrNull { it.id == R.id.drawer_health_connect }
+        assertTrue("Health Connect drawer item must exist", healthConnectItem != null)
+        assertFalse("Health Connect icon must NOT be tinted with monochrome colors (tintIcon = false)", healthConnectItem!!.tintIcon)
     }
 
     @Test
@@ -281,24 +294,20 @@ class AppNavigationDrawerTest {
 
     @Test
     fun testDrawerGroups_expertSettings_placedInDedicatedBottomGroup() {
-        val groups = createDrawerGroups(R.string.tab_start)
+        val groups = createDrawerGroups(R.string.tab_start, isDebug = false)
         assertTrue("Drawer must define groups", groups.isNotEmpty())
         assertFalse(
             "Standalone Expert Settings group must be removed (ATT-3851 / REQ-UI-397.1)",
             groups.any { it.titleRes == R.string.drawer__expert_settings }
         )
 
-        val lastGroup = groups.last()
-        assertEquals(
-            "Final drawer group must be Settings",
-            R.string.drawer__settings,
-            lastGroup.titleRes
-        )
+        val settingsGroup = groups.firstOrNull { it.titleRes == R.string.drawer__settings }
+        assertTrue("Settings group must exist", settingsGroup != null)
 
-        val advancedTuningItem = lastGroup.items.lastOrNull()
+        val advancedTuningItem = settingsGroup!!.items.lastOrNull()
         assertTrue("Settings group must have items", advancedTuningItem != null)
         assertEquals(
-            "Final item of Settings group must be drawer_advanced_tuning",
+            "Final non-debug item of Settings group must be drawer_advanced_tuning",
             R.id.drawer_advanced_tuning,
             advancedTuningItem?.id
         )
@@ -306,6 +315,13 @@ class AppNavigationDrawerTest {
             "Advanced tuning item must reference advanced_tuning_title",
             R.string.advanced_tuning_title,
             advancedTuningItem?.titleRes
+        )
+
+        val lastGroup = groups.last()
+        assertEquals(
+            "Final drawer group must be Info & Support (ATT-5670 / REQ-UI-463)",
+            R.string.drawer__info_support,
+            lastGroup.titleRes
         )
     }
 
@@ -317,7 +333,7 @@ class AppNavigationDrawerTest {
 
         val hasAdvancedTuning = settingsGroup!!.items.any { it.id == R.id.drawer_advanced_tuning }
         assertTrue(
-            "General settings group must contain drawer_advanced_tuning at the bottom (ATT-3851 / REQ-UI-397.1)",
+            "General settings group must contain drawer_advanced_tuning (ATT-3851 / REQ-UI-397.1)",
             hasAdvancedTuning
         )
     }
@@ -325,17 +341,116 @@ class AppNavigationDrawerTest {
     @Test
     fun testDrawerGroups_settingsContainsTipsGuide() {
         val groups = createDrawerGroups(R.string.tab_start)
-        val settingsGroup = groups.firstOrNull { it.titleRes == R.string.drawer__settings }
-        assertTrue("Settings group must exist", settingsGroup != null)
+        val infoSupportGroup = groups.firstOrNull { it.titleRes == R.string.drawer__info_support }
+        assertTrue("Info & Support group must exist (ATT-5670 / REQ-UI-463)", infoSupportGroup != null)
 
-        val tipsGuideItem = settingsGroup!!.items.firstOrNull { it.id == R.id.drawer_tips_guide }
-        assertTrue("Settings group must contain drawer_tips_guide (REQ-UI-432)", tipsGuideItem != null)
+        val tipsGuideItem = infoSupportGroup!!.items.firstOrNull { it.id == R.id.drawer_tips_guide }
+        assertTrue("Info & Support group must contain drawer_tips_guide (REQ-UI-432)", tipsGuideItem != null)
         assertEquals(R.drawable.ic_tips_and_updates, tipsGuideItem?.iconRes)
         assertEquals(R.string.drawer_tips_guide, tipsGuideItem?.titleRes)
 
-        val tipsIndex = settingsGroup.items.indexOfFirst { it.id == R.id.drawer_tips_guide }
-        val privacyIndex = settingsGroup.items.indexOfFirst { it.id == R.id.drawer_privacy_policy }
+        val tipsIndex = infoSupportGroup.items.indexOfFirst { it.id == R.id.drawer_tips_guide }
+        val privacyIndex = infoSupportGroup.items.indexOfFirst { it.id == R.id.drawer_privacy_policy }
         assertTrue("Tips guide must be placed before privacy policy", tipsIndex < privacyIndex)
+    }
+
+    @Test
+    fun testDeveloperMenuDrawerItem_presentWhenDebug_absentWhenRelease() {
+        // REQ-SET-087.2 / TST-SET-087.3 (ATT-8106: placed in Settings directly below Expert Settings)
+        val debugGroups = createDrawerGroups(R.string.tab_start, isDebug = true)
+        val debugSettingsGroup = debugGroups.firstOrNull { it.titleRes == R.string.drawer__settings }
+        assertTrue("Settings group must exist in debug build", debugSettingsGroup != null)
+        val advancedTuningIdx = debugSettingsGroup!!.items.indexOfFirst { it.id == R.id.drawer_advanced_tuning }
+        val devMenuIdx = debugSettingsGroup.items.indexOfFirst { it.id == R.id.drawer_developer_menu }
+        assertTrue("Expert Settings must exist in Settings group", advancedTuningIdx >= 0)
+        assertTrue("Developer menu must be present in Settings group when isDebug == true", devMenuIdx >= 0)
+        assertEquals(
+            "Developer menu must sit directly below Expert Settings",
+            advancedTuningIdx + 1,
+            devMenuIdx
+        )
+        val devMenuItemDebug = debugSettingsGroup.items[devMenuIdx]
+        assertEquals(R.drawable.ic_settings_24, devMenuItemDebug.iconRes)
+        assertEquals(R.string.developer_menu_title, devMenuItemDebug.titleRes)
+
+        val debugInfoGroup = debugGroups.firstOrNull { it.titleRes == R.string.drawer__info_support }
+        assertTrue("Info & Support group must exist in debug build", debugInfoGroup != null)
+        assertNull(
+            "Developer menu must NOT be present in Info & Support group when isDebug == true",
+            debugInfoGroup!!.items.firstOrNull { it.id == R.id.drawer_developer_menu }
+        )
+
+        val releaseGroups = createDrawerGroups(R.string.tab_start, isDebug = false)
+        val releaseSettingsGroup = releaseGroups.firstOrNull { it.titleRes == R.string.drawer__settings }
+        assertTrue("Settings group must exist in release build", releaseSettingsGroup != null)
+        assertNull(
+            "Developer menu must NOT be present in Settings group when isDebug == false",
+            releaseSettingsGroup!!.items.firstOrNull { it.id == R.id.drawer_developer_menu }
+        )
+        val releaseInfoGroup = releaseGroups.firstOrNull { it.titleRes == R.string.drawer__info_support }
+        assertTrue("Info & Support group must exist in release build", releaseInfoGroup != null)
+        assertNull(
+            "Developer menu must NOT be present in Info & Support group when isDebug == false",
+            releaseInfoGroup!!.items.firstOrNull { it.id == R.id.drawer_developer_menu }
+        )
+    }
+
+    @Test
+    fun testDeveloperMenuRouteResolution() {
+        // REQ-SET-087.2 / TST-SET-087.3
+        assertEquals(
+            NavRoutes.DEVELOPER_MENU,
+            NavRoutes.fromDrawerItemId(R.id.drawer_developer_menu)
+        )
+        assertEquals(
+            R.id.drawer_developer_menu,
+            NavRoutes.toDrawerItemId(NavRoutes.DEVELOPER_MENU)
+        )
+        assertEquals(
+            "developer_menu",
+            NavRoutes.developerMenu(pushed = false)
+        )
+        assertEquals(
+            "developer_menu?pushed=true",
+            NavRoutes.developerMenu(pushed = true)
+        )
+        assertNull(
+            "Developer menu must be a screen route, not a modal settings bottom sheet",
+            NavRoutes.toBottomSheetType(R.id.drawer_developer_menu)
+        )
+    }
+
+    @Test
+    fun testOfflineMapsDrawerItemAndRouteResolution() {
+        // REQ-MAP-072.4, REQ-UI-513.2 / TST-MAP-075.3, TST-UI-513.1 (ATT-9862)
+        val groups = createDrawerGroups(R.string.tab_start, isDebug = false)
+        val settingsGroup = groups.firstOrNull { it.titleRes == R.string.drawer__settings }
+        assertTrue("Settings group must exist", settingsGroup != null)
+
+        val displayIdx = settingsGroup!!.items.indexOfFirst { it.id == R.id.drawer_display_settings }
+        val offlineMapsIdx = settingsGroup.items.indexOfFirst { it.id == R.id.drawer_offline_maps }
+        assertTrue("Display settings must exist in Settings group", displayIdx >= 0)
+        assertTrue("Offline maps must exist in Settings group", offlineMapsIdx >= 0)
+        assertEquals(
+            "Offline maps must sit directly below Display settings",
+            displayIdx + 1,
+            offlineMapsIdx
+        )
+
+        val offlineMapsItem = settingsGroup.items[offlineMapsIdx]
+        assertEquals(R.drawable.ic_map, offlineMapsItem.iconRes)
+        assertEquals(R.string.offline_maps_title, offlineMapsItem.titleRes)
+        assertTrue("Offline maps drawer icon must enable theme-aware tinting", offlineMapsItem.tintIcon)
+
+        assertEquals(NavRoutes.OFFLINE_MAPS, NavRoutes.fromDrawerItemId(R.id.drawer_offline_maps))
+        assertEquals(R.id.drawer_offline_maps, NavRoutes.toDrawerItemId(NavRoutes.OFFLINE_MAPS))
+        assertEquals(R.id.drawer_offline_maps, NavRoutes.toDrawerItemId(NavRoutes.offlineMaps(pushed = true)))
+        assertEquals("offline_maps", NavRoutes.offlineMaps(pushed = false))
+        assertEquals("offline_maps?pushed=true", NavRoutes.offlineMaps(pushed = true))
+        assertNull(
+            "Offline maps must be a full-screen route, not a modal settings bottom sheet",
+            NavRoutes.toBottomSheetType(R.id.drawer_offline_maps)
+        )
     }
 }
 

@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "520351f5511facb1c3fea96e08843011f0b3a6e9",
+  "files": {
+    "evidence_summary.json": "76631ce1f2c19e6ff54ae3a7b6a6afae52b847e6522d0a247170f50db6a2e273",
+    "junit_summary.json": "6323ebc09a179a04a5cae0b30eb41810cac10745bc7e1285b86b136f0ba9b70a",
+    "screenshots/ATT-10189_all_time_de_stress_light_360dp.png": "3ff11040284393ab60be06b9c0e6e731a147abcdc4c5be65fbc88c4fb9dbe864",
+    "screenshots/ATT-10189_all_time_en_dark_360dp.png": "2c9d74d7810786794423938fbe17729c01bfb67ebe7d243fff0863afba5ae366",
+    "screenshots/ATT-10189_all_time_en_light_360dp.png": "4319b2a4d2917ec02bed6f4c793b7df76df7b8d615fce834ca381c72cd7fe668"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-11T17:37:39.754017+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10189"
+}

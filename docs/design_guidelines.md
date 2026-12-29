@@ -1,5 +1,12 @@
 # aTrainingTracker: UI & Interaction Design Guidelines
 
+**Document ID**: `DOC-STD-DESIGN`  
+**Version**: 1.0.6  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
+
 This document serves as the living source of truth for UI/UX patterns, component selection heuristics, and touch interaction principles across **aTrainingTracker**. All new Jetpack Compose implementations, refactorings, and settings screens should align with these guidelines to ensure visual harmony, intuitive interaction, and brand consistency.
 
 ---
@@ -61,12 +68,16 @@ SingleChoiceSegmentedButtonRow(
   * Options list exceeds horizontal screen space.
   * *Examples*: Sensor device selection, audio cue sound profile selection, map tile source.
 
-### 1.4 Discrete Scalar Ranges & Durations ($\ge 5$ Numeric Values) (ATT-3325 / ATT-3450)
-* **Standard Control**: Discrete Slider (`TuningSliderItem` / Material 3 `Slider`) or connected `SingleChoiceSegmentedButtonRow`.
-* **When to Use**:
-  * Configuring durations, distances, or numeric settings offering $\ge 5$ discrete scalar options (e.g. `[1s, 2s, 3s, ... 10s]` or `[30m, 40m, ... 300m]`).
-* **Anti-Pattern (Avoid)**:
+### 1.4 Discrete Scalar Ranges & Expert Settings Form Controls (ATT-3325 / ATT-3450 / ATT-7536)
+* **Standard Controls in Expert Settings (`TuningFormControls.kt`)**:
+  * **Discrete Scalar Ranges ($\ge 5$ Numeric Values)**: Discrete Slider (`TuningSliderItem` / Material 3 `Slider`) or connected segmented row.
+  * **Segmented Choice (2–4 Options)**: `TuningSegmentedButtonRow`. Must enforce `icon = {}`, compact horizontal padding `PaddingValues(horizontal = 8.dp, vertical = 0.dp)`, `maxLines = 1`, `softWrap = false`, and `overflow = TextOverflow.Ellipsis` with `MaterialTheme.typography.labelSmall`.
+  * **Dropdown Pickers ($\ge 5$ Options)**: `TuningDropdownRow` (wrapping `ExposedDropdownMenuBox` with single-line labels and standard padding).
+  * **Feature Toggles**: Primary feature toggles MUST use `TuningToggleItem` (scaled to `0.8f`). Subordinate child toggles MUST use `SubordinateTuningToggleItem` (scaled to `0.6f` with lighter alpha track).
+* **Anti-Patterns (Avoid)**:
   * ❌ **Do NOT use multi-chip rows (`FilterChip` in `FlowRow`)** for large scalar sets. On mobile viewports, the trailing chip(s) frequently wrap onto an isolated second row, creating unbalanced whitespace and poor visual rhythm. Prefer an interactive slider with snap steps and a live value indicator.
+  * ❌ **Do NOT use raw Material 3 `Switch(` or custom unscaled toggles** in accordion tuning dialogs. Always standardize on `TuningToggleItem` or `SubordinateTuningToggleItem`.
+  * ❌ **Do NOT nest `ElevatedCard` containers inside accordion sections**. Accordions are already elevated surface containers; nesting cards inside cards introduces unnecessary elevation shadows, double padding, and visual noise. Separate subsections using `HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))` and section subheaders matching `PhysiologyModelsSection.kt`.
 
 ---
 
@@ -148,6 +159,16 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
   * Gating the background track on `durationSec > 0L` skips empty intermediate bins between non-contiguous high-wattage spikes, leaving horizontal white stripes across the Zone 7 background band (`ATT-5281`).
   * **Domain-Boundary Clamping Guard (`Rule 70` — `ATT-5281` $\rightarrow$ `ATT-5311`)**: Always filter out-of-domain bins (`bin.rangeMax > dataMin && bin.rangeMin < dataMax`) and clamp `[rangeMin, rangeMax]` to `[dataMin, dataMax]` before mapping via `valueToY(...)`. Never apply `.coerceAtLeast(1f)` to zero-height clamped bins outside `[dataMin, dataMax]`, which causes dozens of `alpha = 0.15f` rectangles to stack at `y = 0f` into a solid black bar along the top edge.
 
+### 2.8 Side-by-Side Action Buttons & German String Length (§2.4 — ATT-7536)
+* **Single-Line Button Label Invariant**:
+  * Action buttons placed horizontally side-by-side in rows (such as Start/Stop, Confirm/Cancel, or primary/secondary action pairs) **MUST** accommodate German compound nouns and extended translations without awkward line wrapping or horizontal overflow.
+  * Button labels must set `maxLines = 1`, `softWrap = false`, and `overflow = TextOverflow.Ellipsis`.
+* **Dynamic Weighting & Responsive Stacking**:
+  * Where two buttons share a row, use `Modifier.weight(1f)` for balanced distribution, or give the primary action greater weight when appropriate.
+  * If German string length exceeds available viewport width at 130% font scaling, the layout must gracefully stack actions vertically in a `Column` or abbreviate button labels via dedicated short-string resources rather than wrapping words into illegible vertical slices.
+* **Visual Hierarchy**:
+  * Pair an `OutlinedButton` or `TextButton` for the secondary/dismiss/destructive-cancel action with a filled `Button` for the primary affirmative action.
+
 ---
 
 ## 3. Settings & Accordion Structure
@@ -170,10 +191,13 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
   * When introducing a dedicated configuration sheet or editor for a view (such as `WorkoutDetailTabsConfigSheet` for `DetailedWorkoutView` tab ordering and visibility), any legacy settings controls that previously toggled the same view (such as the `Details` column in the 2-column `WorkoutMasksAndCardsSection` matrix) **MUST** be retired and cleaned up in the same change.
   * Never keep two competing UI surfaces in the same settings screen that toggle the same underlying preferences; doing so confuses the athlete about which control is authoritative.
 
-### 3.3 Subordinate Settings Toggles: Lighter Visual Weight & Compact Switches (Rule 59 — ATT-4369 / ATT-4432 / ATT-4464 / ATT-4513)
+### 3.3 Subordinate Settings Toggles & Form Control Hygiene (Rule 59 — ATT-4369 / ATT-4432 / ATT-4464 / ATT-4513 / ATT-7536)
 * **Clear Parent-Child Hierarchy**:
   * Subordinate child toggles nested under a primary feature/model toggle (such as `"Show in Workout Summary"` / `"In Workout-Zusammenfassung anzeigen"` under a Physiology Model toggle) **MUST NOT** reuse the full-sized primary `TuningToggleItem` row or the same `Switch` scale (`0.8f`) as `TuningToggleItem`, which visually competes with the parent header.
   * Because `TuningToggleItem` already scales its primary `Switch` to `0.8f`, subordinate toggles (`SubordinateTuningToggleItem`) **MUST** render with a significantly smaller/lighter control (e.g., `Modifier.scale(0.6f)` with lighter checked track color `MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)` and thumb `primary` [ATT-4513] to avoid excessively dark navy tracks in Light Mode), smaller/lighter text (`MaterialTheme.typography.bodySmall` or `labelMedium` with `MaterialTheme.colorScheme.onSurfaceVariant`), and compact vertical padding.
+* **Prohibition of Nested Cards in Accordion Bodies**:
+  * Accordion bodies (such as sections in `AdvancedTuningDialog`) are already elevated card/surface containers. Placing nested `ElevatedCard`s inside an accordion section creates visual clutter, nested margin overhead, and double borders.
+  * Subsections within an accordion section **MUST** be separated by `HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))` and section subheaders (`MaterialTheme.typography.titleMedium`).
 * **No Unrequested Top-Level Model Toggles**:
   * Do not invent extra top-level settings toggles for baseline metrics (e.g. `"Basic Power Metrics (Work, W/kg)"`) that were not requested in the ticket specification.
 
@@ -195,6 +219,9 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
 * **9-Language Localization Parity**:
   * Any user-visible string (titles, subtitles, button labels, descriptions, error dialogs, tooltips) must be localized across all 9 supported application locales (`values/strings.xml`, `values-de/strings.xml`, `values-es/strings.xml`, `values-fr/strings.xml`, `values-it/strings.xml`, `values-ja/strings.xml`, `values-nl/strings.xml`, `values-pl/strings.xml`, `values-pt/strings.xml`).
   * Hardcoding untranslated string literals in Kotlin code or Compose layouts is strictly forbidden.
+* **Prohibition of Decorative Inline Unicode Emojis in Localized Strings (ATT-5400)**:
+  * Localized string resources for dialogs, bottom sheets, cards, and banners **MUST NOT** contain decorative inline Unicode emojis (e.g. 🚴‍♂️, 💎, ✨, 😉).
+  * UI layouts must rely on dedicated Material vector icons or custom drawables (e.g. in the dialog's `icon` slot) to convey iconography, avoiding visual clutter, text wrapping anomalies, and duplication of visual motifs.
 * **Positional Format Specifiers Invariant**:
   * When formatted strings contain multiple dynamic arguments, they **MUST** use indexed positional specifiers (e.g. `%1$s`, `%2$d`, `%1$f`) rather than unindexed specifiers (e.g. `%s`, `%d`).
   * Unindexed specifiers fail Android Lint and crash or misorder text in languages whose grammatical syntax reorders subject and object (such as Japanese, German, or Polish).
@@ -220,14 +247,27 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
 * Screen / card horizontal content padding: `16.dp` (dominant), compact cards `12.dp`.
 * Vertical spacing between list rows / small elements: `4.dp`–`8.dp`.
 
-### 5.3 Shapes
+### 5.3 Shapes & Dialog/Sheet Presentation
 * Cards, sheets, panels, HUD overlays: `RoundedCornerShape(12.dp)` (dominant) or `MaterialTheme.shapes.medium`.
 * Small elements (badges, inner tiles, chips): `8.dp`; tiny markers / bars: `4.dp`.
 * Dialogs: Material 3 defaults (`MaterialTheme.shapes.extraLarge`).
+* **Bottom Sheet vs. AlertDialog Standard (ATT-5399)**:
+  * Interactive selection popups, editors, upgrade nudges, and celebratory prompts **MUST** be implemented as bottom popups using `AppModalBottomSheet` rather than centered `AlertDialog`s, ensuring optimal one-handed thumb reachability and edge-to-edge system insets.
+  * Centered `AlertDialog` is strictly reserved for concise 1–2 sentence destructive confirmations (`DeleteConfirmationDialog`, `WorkoutDeleteDialog`) or transient tracking HUDs (`LapSummaryDialog`).
+* **Canonical Red Destructive Confirmation Action (`REQ-UI-2807` — `ATT-9799`, refined by `ATT-9809`)**:
+  * Every destructive confirmation dialog (delete, bulk delete, purge, disconnect, clear warning, irreversible crop, overwrite restore, or destructive reset) **MUST** render its confirmation CTA via `AppDialogActions.DestructiveConfirmButton` (or `DeleteConfirmationDialog`), which applies a borderless Material 3 `TextButton` with `ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)` (transparent container, red `error` text, and standard muted disabled styling when disabled), paired with a neutral borderless `TextButton` cancel action and `containerColor = MaterialTheme.colorScheme.surface`, `tonalElevation = 0.dp`.
+  * Destructive confirm buttons **MUST NEVER** use default primary-blue `TextButton`s, solid red-filled `Button` pills (which draw excessive visual prominence toward an irreversible action, especially in Dark/AMOLED mode), or ad-hoc per-screen error styling, guaranteeing consistent WCAG-compliant red text contrast across Light, Dark, and AMOLED themes.
+* **Stacked Full-Width Action Button Pattern for `AppModalBottomSheet` (`Rule 73` — `ATT-5399` $\rightarrow$ `ATT-5468`, `ATT-5470`)**:
+  * `AppModalBottomSheet.actions` is a single horizontal `RowScope`. Whenever a bottom sheet has **$\ge 3$ action buttons** OR **any button label exceeds ~15 characters** across the 9 supported locales (especially German, e.g. `"Tauschen & Koppeln"`, `"Upgrade auf Gold Pro"`, or `"Unbegrenzte Garage freischalten"`), primary and secondary CTAs **MUST** be placed as **full-width vertically stacked buttons** (`Button` / `OutlinedButton` with `Modifier.fillMaxWidth()`) at the bottom of the sheet's `content` column (modeled on `FirstJubileeCelebrationDialog.kt`, `SwapOrUpgradeDialog.kt`, and `GarageUpgradeNudgeDialog.kt`), leaving only a single full-width dismiss/secondary `TextButton(Modifier.fillMaxWidth())` in `actions` (or at most 2 short 1-word buttons like `"Abbrechen"` / `"Speichern"`). Never pack 3 buttons or multi-word German CTAs horizontally inside `actions`.
 
 ### 5.4 Color
 * Surfaces, text and accents come from `MaterialTheme.colorScheme` so that Light, Dark and **AMOLED** themes all render correctly. Verify new UI in all three.
 * Domain semantics come from `TTColor` (zones, routes, start/end points, branding). Add a new `TTColor` entry instead of an inline `Color(0x…)`.
+* **Canonical Physiological Zone Palette Invariant (`ATT-10831`)**:
+  * All physiological zone visualizations — Aftermath telemetry curves, area fills, marginal histograms, zone background bands, zone cards, gauge bars (`ZoneGaugeBar`, `WPrimeBatteryGaugeBar`), floating scrub pills/badges, and live cockpit sparklines (`SensorSparklineView`) — **MUST** use the canonical `TTColor.Zone1..Zone6` palette (`TelemetryZoneMath.ZONE_COLORS[0..5]`, via `TTColor.resolveCanonicalZoneColor`) verbatim across Light, Dark, and AMOLED themes.
+  * Canonical zone identity takes strict precedence over generic WCAG 3:1 stroke darkening: **NEVER** introduce or apply darkened/remapped Light- or Dark-mode stroke variants for `Z1..Z6` (enforced statically by `ThemeColorCentralizationAuditTest`).
+  * **Single Narrow `Zone7` Exception**: Because `TTColor.Zone7` is pure black (`#000000`), Dark and AMOLED surfaces MAY substitute a high-contrast surface-safe token (`TTColor.Zone7StrokeDark` `#E2E8F0` or `MaterialTheme.colorScheme.onSurface`) or contrasting outline strictly for `Zone7`.
+  * **Unaffected Non-Zone Palettes**: Running Dynamics 5-tier form-band colors (`TTColor.runningFormBandColor`) and non-zone metric accent colors (`TelemetryGraphColorPreferences`, `TTColor.HrvRestingHrAccent*`) remain independent of the physiological zone palette.
 * **Route & Navigation Domain Tints**: Route geometry and trajectories on the map use Royal Blue tones (`TTColor.RouteSelected`, `TTColor.RouteActiveNavigation`). Consequently, interactive UI elements, cards, and buttons specifically associated with route selection or navigation (e.g. the Route Selection button on the Control Tracking screen in ATT-2458) should incorporate a subtle Royal Blue touch (e.g. subtle Royal Blue border accent, tinted icon, or gentle container tint) to establish an intuitive semantic connection with the map's Royal Blue route visualization, while keeping the effect minimal and harmonious with the theme.
 * **Semantic Alert & Warning Containers (ATT-3313 / ATT-3451)**:
   * In-app alert snackbars, badges, and warning banners **MUST NOT** use default primary blue for warnings or alerts. Blue conveys active navigation or informative telemetry, not hazard states.
@@ -242,6 +282,8 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
 * **Unambiguous Action Iconography & No ASCII Symbol Prefixes in Strings (Rule 49 — ATT-4286, ATT-4288)**:
   * **Never Use Minus-Like Icons (`HorizontalRule`) for Insert/Add Actions**: Never use `Icons.Default.HorizontalRule` (`—`) in a toolbar next to `+` (`Icons.Default.Add`) to represent inserting a section divider or item; a horizontal bar next to `+` visually reads as a minus/remove button (`-`). Use a dedicated split/section icon or labeled menu item.
   * **Never Include Literal `"+ "` Prefixes Inside Localized `<string>` Resources**: When a button, chip, or action item renders a leading `Icon(Icons.Default.Add, ...)`, the corresponding `<string>` resource in `strings.xml` **MUST NOT** start with a literal `"+ "` character (which produces duplicate `+ + Pair Sensor` labels on screen). Keep icon graphics in Compose `Icon` slots and keep XML strings purely textual.
+* **Vector Header Iconography over Inline Unicode Emojis (ATT-5400)**:
+  * Dialogs, alerts, and bottom sheets **MUST** provide dedicated Material or custom vector icons in their composable icon slot (e.g. `AlertDialog(icon = { Icon(...) }, ...)`), rather than peppering localized title or message strings with decorative inline Unicode emojis. Inline emojis create visual clutter, rendering inconsistencies across Android OEM fonts, and icon-to-text redundancy.
 * **Semantic Category Icon Tinting (Rule 23)**: When rendering paired or symmetric category items across lists, tables, or tabbed views (e.g. equipment categories like bikes and shoes in `EquipmentSensorMatrixScreen`):
   * **Unified Active Role**: All active entities across categories MUST use the same unified brand color token (`MaterialTheme.colorScheme.primary`). Do NOT assign disparate color roles (e.g. `primary` to bikes and `secondary` to shoes) to differentiate categories; visual distinction is provided by the vector drawables themselves (`ic_equipment_bike` vs `ic_equipment_shoe`) and section/tab titles.
   * **Status Tinting**: Use `MaterialTheme.colorScheme.outline` for retired/inactive entities, and `MaterialTheme.colorScheme.error` for failed/unhealthy states.
@@ -279,25 +321,32 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
   * Unmounting the underlying screen while a modal sheet is open destroys non-saveable composition state and causes `PrimaryScrollableTabRow` (`rememberScrollState(0)`), `LazyListState`, and collapsing header states to visibly jump or reset when the modal closes.
 * **No Nested `verticalScroll` Inside `AppModalBottomSheet` (ATT-3274 / ATT-3679)**:
   * `AppModalBottomSheet` defaults to `scrollable = true`, which wraps its content slot in a `Column(Modifier.verticalScroll(rememberScrollState()))`. Child screens hosted inside `AppModalBottomSheet` **MUST NOT** apply a second `Modifier.verticalScroll` (which crashes Compose with `IllegalStateException: Vertically scrollable component was measured with an infinity maximum height constraints`), or must explicitly pass `scrollable = false` to `AppModalBottomSheet`.
+* **Mandatory Bottom Popup Standard for Interactive Dialogs & Editors (ATT-5399 / REQ-UI-149)**:
+  * All user-interactive configuration dialogs, device swap prompts (`SwapOrUpgradeDialog`), fleet upgrade nudges (`GarageUpgradeNudgeDialog`), milestone celebration prompts (`FirstJubileeCelebrationDialog`), and multi-entry history editors (`ZoneHistoryDialog`, `ZoneSnapshotEditDialog`) **MUST** use `AppModalBottomSheet`. When dialogs have long action labels (> 15 chars), they MUST use the Rule 73 stacked full-width button pattern (modeled on `FirstJubileeCelebrationDialog`, `SwapOrUpgradeDialog`, and `GarageUpgradeNudgeDialog`).
+  * **Nested LazyColumn Safety**: When a bottom sheet hosts an internal `LazyColumn` or `LazyRow` (such as snapshot history in `ZoneHistoryDialog`), the parent sheet **MUST** be configured with `scrollable = false` to prevent infinite-height measurement exceptions.
 * **Default Fully Expanded Presentation**:
   * Live Segment (`LiveSegmentSheet`) and Climb (`LiveClimbSheet`) bottom sheets during active tracking (`SensorGridScreen`) must pop up **fully expanded** (`SheetValue.Expanded`) by default instead of partially expanded (`SheetValue.PartiallyExpanded` / peek height).
   * This provides immediate visibility of the elevation profile graph, instantaneous gradient profile, and live pacing telemetry HUD without requiring manual touch interaction or swipe gestures while riding or running.
 * **Dismissal and Collapse Ergonomics**:
   * The bottom sheet retains swipe gestures (`sheetSwipeEnabled = true`), allowing athletes to manually collapse to peek height or dismiss if they intentionally wish to focus on underlying sensor tiles.
 
-### 5.9 Default Tracking Screens Configuration (Fresh Install)
+### 5.9 Default Tracking Screens Configuration (Fresh Install — V5.0 / ATT-9717)
 * **Purpose-Driven Screen Archetypes**:
-  * On a clean install or database creation (`TrackingViewsDbHelper.onCreate()`), three focused tracking tabs are generated per activity type, each tuned to a distinct athletic perspective:
-    1. **Standard** (`R.string.text_default`): Primary telemetry cockpit. Configured with in-ride intelligence enabled (**Navigation Hints**, **Live Segments**, and **Live Climbs**), without map canvas or lap button clutter.
-    2. **Map** (`R.string.tab_map`): Spatial guidance perspective. Configured with **Map Canvas**, **Elevation Profile**, and **Navigation Hints** enabled; live climb and segment bottom sheets are disabled to preserve an unobstructed map canvas.
-    3. **Laps** (`R.string.tab_laps`): Structured interval perspective. Configured with the **Lap Button** enabled; navigation cues, map, elevation profile, live climbs, and live segments are disabled to keep pure focus on lap splits.
+  * On a clean install or database creation (`TrackingViewsDbHelper.onCreate()`), every default tab starts with a unified `XSMALL` Row 1 (`TIME_ACTIVE` · `DISTANCE_m` · `TIME_OF_DAY`). `BIKE_POWER` seeds 5 zero-scroll tabs (`Standard`, `Power`, `Power+`, `Map`, `Laps`); all other `ActivityType` profiles seed 3 tabs (`Standard`, `Map`, `Laps`):
+    1. **Standard** (`R.string.text_default`): Primary telemetry cockpit with live 5-min sparklines, **Navigation Hints**, **Live Segments**, and **Live Climbs** enabled (plus **Bike Bell** & **Radar Light** for cycling).
+    2. **Power** (`R.string.tab_power`, `BIKE_POWER` only): Three stacked time-aligned 5-min `DYNAMIC_ZONE` traces (`POWER`, `HR`, `W_PRIME_BAL` with `showValue=0`).
+    3. **Power+** (`R.string.tab_power_plus`, `BIKE_POWER` only): Coggan load (`NP`/`IF`/`TSS`), full-width `PEDAL_POWER_BALANCE`, asymmetric Row 4 (`1.25f`/`0.90f`/`0.85f`), and **Live MMP Curve** enabled.
+    4. **Map** (`R.string.tab_map`): Compact 2-row header maximizing spatial guidance with **Map Canvas**, **Elevation Profile**, **Live Climbs**, and **Navigation Hints** enabled.
+    5. **Laps** (`R.string.tab_laps`): Structured interval perspective with **Lap Button** enabled and asymmetric `1.6f`/`0.6f` & `1.4f`/`0.9f` rows.
 * **Canonical Default Toggle Matrix**:
 
-| Tracking Tab | Map Canvas | Elevation Profile | Lap Button | Live Segments | Live Climbs | Navigation Hints |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Standard** (`Layout 1`) | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** | ✅ **On** |
-| **Map** (`Layout 2`) | ✅ **On** | ✅ **On** | ❌ Off | ❌ Off | ❌ Off | ✅ **On** |
-| **Laps** (`Layout 3`) | ❌ Off | ❌ Off | ✅ **On** | ❌ Off | ❌ Off | ❌ Off |
+| Tracking Tab | Map Canvas | Elevation Profile | Lap Button | Live Segments | Live Climbs | Navigation Hints | Live MMP |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Standard** (`Layout 1`) | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** | ✅ **On** | ❌ Off |
+| **Power** (`BIKE_POWER` `Layout 2`) | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ❌ Off |
+| **Power+** (`BIKE_POWER` `Layout 3`) | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** |
+| **Map** (`Layout 2` / `4`) | ✅ **On** | ✅ **On** | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** | ❌ Off |
+| **Laps** (`Layout 3` / `5`) | ❌ Off | ❌ Off | ✅ **On** | ❌ Off | ❌ Off | ❌ Off | ❌ Off |
 
 ### 5.10 `WorkoutDetails` & Summary Card Grouped Metric Rows (`AltitudeRow` Pattern)
 * **Canonical Single-Line Grouped Row Layout (ATT-3858, ATT-3930, ATT-4042)**:
@@ -363,10 +412,11 @@ Row(
   * Do not wrap a Material `Button`/`ElevatedButton` with its own `onClick` handler inside a parent `Box(Modifier.pointerInput { detectTapGestures(...) })`, which causes pointer event contention and swallows clicks.
   * When a button supports both single-tap (`onClick`) and press-and-hold / long-press actions (such as `BikeBellButton`'s continuous `"Brriiiing!"` roll), never delete the long-press capability to fix click contention; instead observe `PressInteraction.Press` / `Release` / `Cancel` on the button's `MutableInteractionSource` (or use a `Surface` with `combinedClickable`) so both single-tap and press-and-hold work reliably.
 
-### 5.13 Dialog Width Budgets, Multi-Chip `FlowRow` Wrapping & Long-Locale (`de`) Verification (Rule 54 — ATT-4372)
-* **No Non-Wrapping 3+ Chip `Row` Inside `AlertDialog`**:
-  * Standard Material 3 `AlertDialog` containers have a narrow horizontal width (`~280.dp–320.dp`). Placing 3 or more `FilterChip`s (e.g., `Cycling`, `Running`, `Other` / `Radfahren`, `Laufen`, `Andere`) inside a single non-wrapping `Row(Modifier.fillMaxWidth())` crushes the trailing chip into a 1-character-per-line vertical stack (`A / n / d / e / r / e`).
-  * Multi-chip selectors inside dialogs **MUST** use `FlowRow` (so chips wrap cleanly as intact horizontal pills) or `AppModalBottomSheet`.
+### 5.13 Dialog Width Budgets, Multi-Chip `FlowRow` Wrapping & Long-Locale (`de`) Verification (Rule 54 — ATT-4372, ATT-9742)
+* **No Non-Wrapping Multi-Chip `Row` (Screens, Cards, Sheets & Dialogs — `ATT-9742`)**:
+  * Multi-chip groups (`FilterChip` / `AssistChip` / `InputChip`, whether $\ge 3$ discrete chips or iterated chip collections) with localized labels **MUST** use `FlowRow` (or horizontally scrollable `LazyRow` / `Row(Modifier.horizontalScroll(...))`), **never** a fixed non-wrapping `Row`.
+  * Standard Material 3 `AlertDialog` containers (`~280.dp–320.dp`) and compact `360.dp` phone viewports at `1.3x` font scale crush trailing chips in fixed `Row`s into mid-word or single-character wraps (`"Ruheta / g"`, `"A / n / d / e / r / e"`).
+  * Every chip label inside multi-chip groups **MUST** set `maxLines = 1` and `softWrap = false` so chips wrap cleanly onto the next `FlowRow` line as intact horizontal pills (enforced statically by `ChipRowWrappingAuditContractTest` and dynamically across `de`, `pl`, `es`, `fr` via `StressLocaleComposeTestHelper.runAcrossStressLocales`).
 * **Verbose Locale (`de`) Segmented Button Width Check**:
   * Avoid squeezing long multi-word labels (`"Auf alle anwenden"`) into a 2-button `SingleChoiceSegmentedButtonRow` inside a narrow `AlertDialog` where labels truncate mid-word (`"Auf alle anwen"`). Prefer concise localized labels, stacked radio/card rows, or a full-width `AppModalBottomSheet`.
 
@@ -379,8 +429,63 @@ Row(
   * Map bottom sheets for domain entities (`Segments`, `Routes`, `Lieblingsstrecken`) in `MapScreenWithTrack.kt` **MUST** reuse the entity's canonical list-item header/metadata composables (`SegmentHeader`/`SegmentDetails`, `RouteHeader`/`RouteDetails`, `WorkoutClusterIdentityRow`/`WorkoutClusterMetadataBlock`) inside `MapDetailLayout(useStatusBarsPadding = false, showMap = true, onHeaderHeightMeasured = ...)`:
     1. When **peeked** (collapsed), only the `header` slot is visible above the main map.
     2. When **expanded** (popped up), the lower section displays the detailed sub-entity map (`showMap = true`, matching `RouteOnMapScreen` and `SegmentOnMapScreen`), and lower content slots (`metadataContent`) **MUST NEVER** repeat or duplicate statistics already rendered in the `header` (`ATT-5279`).
+    3. **Visible Drag-Handle Bar (`Rule 74` — `ATT-5485` $\rightarrow$ `ATT-5564`)**: Every expandable or draggable peek bottom sheet (`BottomSheetScaffold`, `ModalBottomSheet`, or custom peek sheet in `WorkoutClusterHeatmapScreen` / `MapScreenWithTrack`) **MUST** display a visible top drag-handle indicator pill (`BottomSheetDefaults.DragHandle()` or a `32.dp × 4.dp` rounded pill) so the user immediately sees that the popup can be pulled upwards.
 * **Explicit `lineHeight` on Micro-Typography (`<= 10.sp`) Inside Compact Fixed-Height Boxes (`ATT-5076` $\rightarrow$ `ATT-5193`)**:
   * When rendering small labels (`fontSize = 9.sp` or `10.sp`, such as day-of-week labels `M`, `W`, `F`, `S` in `YearlyContributionGrid`) inside a compact fixed-height `Box(Modifier.height(11.dp))`, always set an explicit `lineHeight = fontSize` and `PlatformTextStyle(includeFontPadding = false)` on the `TextStyle`. Inheriting `labelSmall`'s default `lineHeight = 16.sp` inside an `11.dp` box clips the bottom 1–2 px of tall glyphs like `F`.
+
+### 5.16 Adaptive Icon `<adaptive-icon>` Mipmap Restriction in Compose & Mandatory Visual Screenshot Inspection (Rule 71 — ATT-1406, ATT-1482, ATT-4853 / ATT-5313)
+* **Never Pass `R.mipmap.*` (`<adaptive-icon>`) to Compose `painterResource` / `safePainterResource` (`ATT-1406` $\rightarrow$ `ATT-5372`)**:
+  * Jetpack Compose `painterResource` only supports `<vector>` (`VectorDrawable`) and raster bitmaps (`PNG`, `JPG`, `WEBP`). Passing an `<adaptive-icon>` XML resource (`R.mipmap.ic_launcher*`) throws `IllegalArgumentException: Only VectorDrawables and rasterized asset types are supported` at runtime. Always pass the inner foreground `VectorDrawable` (`R.drawable.ic_launcher_foreground*`) or load the adaptive icon via `ContextCompat.getDrawable(context, mipmapRes)` + `rememberDrawablePainter`.
+* **Preserve Xfig X-Splines (`3 0 ...`) & Full-Bleed `logo_512.png` (`ATT-1482`)**:
+  * When converting Xfig `.fig` master files (`logo.fig`), never treat interpolated X-splines (`3 0 ...`) as straight-line polygons (`M...L...`). Always evaluate smooth spline curves with round caps (`strokeLineCap="round"`) and verify 1:1 visual parity against `/home/rainer/Dropbox/workspace/TrainingTracker4/Bilder/logo.png` (`993x872` RGBA), and never overwrite full-bleed `drawable/logo_512.png` or `images/logo_512.png` with padded `108dp` adaptive canvas bitmaps.
+* **Mandatory `read_file` Visual Inspection of All Captured Screenshots & Reference Attachments (`Rule 71 & Rule 72` — `ATT-1406`, `ATT-4853`, `ATT-2274`, `ATT-5375`)**:
+  * Every screenshot or generated visual asset (`img/*.png`, `screenshots/*.png`, `video/frames/*.png`) **AND** any reference design attachment in `docs/attachments/*.png` must be inspected via `read_file` in Stages 1, 4, and 5 to confirm 1:1 visual parity without mid-word button wrapping (`Suppor\nt`), clipped header pills, untranslated strings, or crash fallbacks. When embedding text in `VectorDrawable` badges/ribbons, convert true font glyphs via `inkscape --export-text-to-path` rather than hand-coding geometric stick polygons.
+* **Adaptive Icon (`108dp`) Safe-Zone Compensation in In-App Compose Slots (`Rule 72` — `ATT-5371` / `ATT-5375`)**:
+  * `ic_launcher_foreground_*.xml` is a `108dp × 108dp` adaptive icon foreground where the artwork occupies ~55% (`59.27 / 108`) inside the central safe zone. When rendering `ic_launcher_foreground_*.xml` inside an in-app UI slot expecting full-bleed `R.drawable.logo_512` proportions (such as `DrawerHeader` in `AppNavigationDrawer.kt`), scale the foreground by `1.81f` (`graphicsLayer { scaleX = 1.81f; scaleY = 1.81f }` inside `Box(Modifier.size(46.dp))`) and keep `DrawerHeader` strictly to its original single-line layout without text pills below `"a Training Tracker"`.
+
+### 5.17 Workout Summary Visual Cohesion, Advanced Settings Wiring & Stable Detail Pager Host (`Rule 73` — `ATT-43`, `ATT-907`, `ATT-908` / `ATT-5402`)
+* **Neutral Section Iconography & Divider Cadence in `WorkoutSummary` (`ATT-43` $\rightarrow$ `ATT-5474`)**:
+  * Passive section headers and icons inside `WorkoutSummary.kt` (*Zeit aktiv*, *Distanz*, *Höhenmeter*, *Geschw.*, *Höhe*, *Fotos*) **MUST** use neutral `MaterialTheme.colorScheme.onSurfaceVariant` (dark grey) and standard `HorizontalDivider` separators, reserving `MaterialTheme.colorScheme.primary` (bright blue) strictly for interactive header links (Edit button, Route chip, Date/Time). Never render passive section icons or square action tiles with clipped multi-word German labels (`"Fotos hinzufügen"`) in primary blue.
+* **Mandatory Advanced Settings (`WorkoutMasksAndCardsSection`) Integration & Summary Default `false` for New Summary / Detail Sections (`Rule 73, Rule 74 & Rule 75` — `ATT-43` $\rightarrow$ `ATT-5476`, `ATT-5487` $\rightarrow$ `ATT-5563` $\rightarrow$ `ATT-5654`, `ATT-5474` $\rightarrow$ `ATT-5655`)**:
+  * Whenever a ticket introduces a new visual section, photo strip, or distribution card into `WorkoutSummary.kt` (Summary Cards) or `WorkoutDetailTabbedContent.kt` (Workout Details), it **MUST** be wired into `WorkoutCardPreferences` / `WorkoutDetailPreferences`, `WorkoutSectionType` / `WorkoutDetailSectionType`, and `WorkoutMasksAndCardsSection.kt` (*Experten-Einstellungen -> Trainingsmasken & Karten*) as a **first-class sortable checkbox entry inside the section lists** (*Summary-Karten* and *Detail-Tabs*) with separate visibility defaults for Workout Details (default `true`) and Workout Summary (default `false` for secondary distribution cards so list summaries remain compact).
+  * **No Subordinate Visibility Switches (`ATT-5654`) & No Unconditional `DETAILS` Fallback Rendering (`ATT-5655`)**: Never place a section's visibility toggle as a standalone `Switch` tucked underneath another section's mode selector (e.g. under *Zonenkarten-Anzeigemodus*). Furthermore, `WorkoutDetailTabbedContent.kt` **MUST** render sections strictly 1:1 from `WorkoutDetailTabConfig` — never inject a fallback block (`if (!anyTabHasPhotos) ...`) into `WorkoutDetailSectionType.DETAILS` that keeps the section visible after the user disables it in Expert Settings.
+  * **Photo Thumbnail Row Sizing & Proportional Bitmap Decoding (`ATT-5655`, `ATT-5760` / `Rule 76`)**: In `WorkoutPhotoStrip`, `WorkoutPhotoThumbnailSize.LARGE` (*Groß*) renders 1 photo per row at full row width (`fillMaxWidth()`), `MEDIUM` (*Mittel*) renders 2 photos per row at half row width each, and `SMALL` (*Klein*) renders compact tiles (`76.dp`) in a horizontal strip. Whenever an image/thumbnail container scales across size tiers (`SMALL` / `MEDIUM` / `LARGE` or full-width cards), the bitmap downsampling target (`decodeSampledBitmap` `maxDim`) and `remember`/`LaunchedEffect` keys **MUST** scale proportionally with the target pixel width (never reuse a static `maxDim = 240` for half-width or full-width cards).
+  * Reserve physiological `"Zonen"` / `"Z1..ZN"` terminology strictly for physiological training zones (Heart Rate, Power); for environmental or physical distributions (such as Grade/Slope), use `"Verteilung"` (*Steigungsverteilung* / *Slope Distribution*) and display the actual category bounds (`<2%`, `2–5%`, ..., `>25%`) on bar and column axes rather than abstract `Z1..Z7` labels (`ATT-5563`).
+* **Map Track Color Semantics & Unambiguous Action Icons (`ATT-907` $\rightarrow$ `ATT-5480`)**:
+  * Primary workout tracks on aftermath and editor maps (`CreateLapOnMapSheet`, `MoveLapBoundaryOnMapSheet`) **MUST** use `TrackType.BEST` (Royal Blue) rather than `TrackType.GPS` (Green). Never reuse domain-specific telemetry icons (such as `R.drawable.ic_distance` / `max_line_distance`) for unrelated actions like splitting a lap; create or use a semantically matching vector icon (e.g. `Icons.Default.ContentCut` scissors for lap split).
+
+### 5.18 Sensor List Sort Stability, Essential Sensor Protection & Grounded Milestone/Supporter Copy (`Rule 75` — `ATT-5467` $\rightarrow$ `ATT-5658`/`ATT-5659`, `ATT-5470` $\rightarrow$ `ATT-5657`, `ATT-5490` $\rightarrow$ `ATT-5660`)
+* **Stable Sensor List Ordering Across Pairing Toggles (`ATT-5660`)**:
+  * In `DeviceListViewModel.getFilteredDevices`, sensor rows **MUST** maintain a stable position (grouped by availability/activity and ordered by device type/name) and **MUST NOT** re-sort by `isConnected` (pairing state). Re-sorting by `isConnected` causes sensors to jump vertically in the list while the user is clicking through pairing checkboxes.
+* **Never Recommend Unpairing `Google Fused` in `SwapOrUpgradeDialog` (`ATT-5657`)**:
+  * `SensorQuotaReconciliationManager.determineRecommendedUnpairDeviceId` **MUST** exclude `DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED` (and any sole paired location sensor) from unpair recommendations so the swap dialog never prompts the athlete to unpair their primary location provider.
+* **Grounded, Modest Copy for Milestones & App Development Support (`ATT-5658`, `ATT-5659`)**:
+  * Milestone dialogs (`FirstJubileeCelebrationDialog`) and Supporter screens (`SupporterScreen`) must use modest, grounded wording focused simply on supporting the ongoing development of the app — avoiding marketing slogans (*"15+ years of development"*, *"indie developer"*, *"privacy-first / no ads"*), treating 100 workouts as a nice milestone with more to come, and ordering feedback prompts logically (*Email Feedback $\rightarrow$ Play Store Review $\rightarrow$ Financial Support at the bottom*, visible to both Free and Pioneer users).
+
+### 5.19 Read-Only Picker `OutlinedTextField` Tap Handling & Two-Step Dialog Transition State Independence (`Rule 77` — `ATT-5674` $\rightarrow$ `ATT-5818`, `ATT-5666` $\rightarrow$ `ATT-5824` / `ATT-5762`)
+* **Never Rely on Outer `Modifier.clickable` on an `enabled = true` `OutlinedTextField(readOnly = true)` (`ATT-5674` $\rightarrow$ `ATT-5818`)**:
+  * In Jetpack Compose Material 3, an `OutlinedTextField` with `enabled = true` (even when `readOnly = true`) attaches an internal pointer-input focus handler inside `BasicTextField` that **consumes tap events** before they bubble up to an outer `Modifier.clickable { ... }` — causing taps on the text field body to be swallowed while only a `trailingIcon` `IconButton` responds.
+  * Whenever a read-only `OutlinedTextField` acts as a selector/picker trigger, either wrap it in an `ExposedDropdownMenuBox` (`Modifier.menuAnchor()`) or pass a `MutableInteractionSource` to `OutlinedTextField(interactionSource = interactionSource, ...)` and observe `PressInteraction.Release` in a `LaunchedEffect(interactionSource)` to open the selection dialog.
+* **Two-Step Dialog Transition State Independence (`SelectionSheet` $\rightarrow$ `ConfirmationDialog`, `ATT-5666` $\rightarrow$ `ATT-5824`)**:
+  * Reusable selection bottom sheets (such as `WorkoutClusterSelectionDialog`) invoke `onSelect(item)` followed immediately by `onDismiss()` when a candidate row is tapped.
+  * Therefore, when chaining a second dialog (e.g. a confirmation `AlertDialog`) after candidate selection, the caller **MUST NOT** gate the confirmation dialog on a state variable that `onDismiss()` resets to `null` (such as `if (clusterToMerge != null && mergeTargetCluster != null)` with `onDismiss = { clusterToMerge = null }`). Instead, capture the confirmation payload into an independent state variable inside `onSelect` (`pendingMergePair = source to target`) so `onDismiss` cleanly closes the picker sheet while the confirmation `AlertDialog` opens on the first tap.
+
+### 5.20 Two-Sided `Row` Weighting, Locale/Unit Fidelity & Authentic Anti-Prototype / Anti-Clone UI (`Rule 82` — `ATT-7022` $\rightarrow$ `ATT-7321`)
+* **Mandatory `Modifier.weight(1f)` in Two-Sided Header/Action `Row`s**:
+  * Every `Row(horizontalArrangement = Arrangement.SpaceBetween)` placing a title/subtitle opposite a pill badge, counter, or action `Button` **MUST** apply `Modifier.weight(1f)` (plus explicit horizontal spacing) to the flexible text column (`ATT-7321`). Omitting `weight(1f)` lets long localized titles (`de`) consume nearly 100% of the row width and crushes the trailing badge/button into 1–5 character mid-word wraps (`"Pass / teile / n"`, `"HF × / Trittfrequen / z"`, `"Verborge / ne / Schätze"`).
+  * Never use `FlowRow(maxItemsInEachRow = 4)` with `Modifier.weight(1f)` for multi-word localized badge cards (which overflows into uneven `3 + 3 + 2` rows with mid-word breaks like `"Morgenpatrouill / e"`). Use deterministic 2-column rows (`Modifier.height(IntrinsicSize.Min)`) so sibling cards share identical width and height.
+* **Authentic `aTrainingTracker` Identity (No Raw HTML Prototypes or Strava Clones)**:
+  * Never port LLM-generated HTML/Tailwind prototypes verbatim into Compose with OS emoji confetti (`🌲`, `📡`, `🔁`, `🔒`), internal technical jargon (*"SQLite"*), AI marketing prose, Strava gamification terminology (*"Local Legend" / "Lokale Legende"*, *"Wrapped"*), hardcoded `String.format(Locale.US, ...)` numbers (which mix `.` and `,` in German UI), or fabricated divisor heuristics (`ritualCount / 20`). Always use Material 3 surfaces, clean vector icons, `Locale.getDefault()` + user unit preferences, and genuine sensor/database telemetry.
+
+### 5.21 Visual Self-Inspection Checklist (`Rule 8.5` — `ATT-9743`)
+Every UI/Compose/Icon ticket MUST capture PNG screenshots and inspect them via `read_file` against the 4-point Visual Self-Inspection Checklist:
+1. **Orientation & Geometry**: Verify exact padding, card radii, border parity, chart axis bounds, icon aspect ratios, and drag-handle/bottom-inset alignment.
+2. **Color Mapping & M3 Track/Stop-Dot Artifacts**: Verify Light, Dark, and AMOLED theme tokens, zone/semantic container colors, and absence of stray Material 3 slider stop-dots or inverted gradients. For any zoned graph, include a realistic **Z1+Z2 scenario alongside its adjacent marginal histogram/legend** to verify 1:1 cross-element canonical `TTColor.Zone1` (`#7FFF00`) vs. `TTColor.Zone2` (`#008000`) parity (`ATT-10831`).
+3. **Typography & Wrapping/Ellipsizing**: Explicitly reject **mid-word wrapping / awkward single-character orphan breaks** (e.g., `"Ruheta / g"` on `FilterChip` in `ATT-9741`, `"Suppor / t"`, `"Abbreche / n"`), clipped glyphs, and unintended ellipsizing (`"Standard (An..."`).
+4. **Touch Ergonomics & Finger Occlusion**: Verify adequate tap targets, clean spacing between interactive controls, and unobstructed status labels during drag gestures.
+* **Mandatory Stress-Locale & Below-the-Fold Scroll Checks**:
+  * UI tickets touching multi-option chips (`FilterChip` / `SuggestionChip` / `InputChip`), segmented buttons (`SingleChoiceSegmentedButtonRow` / `TuningSegmentedButtonRow`), or tab rows **MUST** inspect at least one **stress locale (`de` or `pl`)** in addition to `en` (or run the Robolectric multi-locale overflow helper) at compact phone width (`360.dp`).
+  * Long cards and scrollable screens/dialogs (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) **MUST** be scrolled so all below-the-fold controls (e.g., context-tag rows and bottom action bars) are captured and visually inspected via `read_file`.
 
 ---
 
@@ -390,3 +495,17 @@ Row(
 * **Single Spatial Authority**:
   * Map camera tracking, Follow-Me lookahead offsets, and viewport content paddings MUST share a single spatial authority to prevent conflicting animation loops and viewport jitter.
   * Avoid competing camera updates where Google Maps `contentPadding` recalculation in `BoxWithConstraints` fights with `cameraPositionState.animate(...)`. Keep map paddings symmetric or fixed, and implement forward camera lookahead analytically via target coordinate projection (ATT-3054 / ATT-3102).
+
+---
+
+## Change History
+
+| Version | Date | Author | Ticket | Summary of Changes |
+| :--- | :--- | :--- | :--- | :--- |
+| `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-STD-DESIGN` work-product control header and Change History. |
+| `1.0.1` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated §5.9 Default Tracking Screens Configuration matrix for V5.0 defaults (unified `XSMALL` Row 1, 5-tab `BIKE_POWER` split `Power`/`Power+` with Live MMP, compact 2-row `Map` with Live Climbs enabled, interval `Laps`). |
+| `1.0.2` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Added §5.21 Visual Self-Inspection Checklist (`Rule 8.5`) explicitly flagging mid-word wrapping / single-character orphan breaks (e.g., `"Ruheta / g"`) as defects under Point 3 and requiring stress-locale (`de`/`pl` or Robolectric multi-locale overflow helper) + scrolled below-the-fold verification for multi-option chips, segmented buttons, tab rows, and long cards. |
+| `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Updated §5.13 to mandate `FlowRow` (or horizontally scrollable `LazyRow` / `Row(Modifier.horizontalScroll(...))`) with `maxLines = 1, softWrap = false` for all multi-chip groups (`FilterChip`/`AssistChip`/`InputChip`), never a fixed non-wrapping `Row`. |
+| `1.0.4` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added §5.3 Canonical Red Destructive Confirmation Action rule (`REQ-UI-2807`): all destructive confirmation dialogs must use `AppDialogActions.DestructiveConfirmButton` (`error` / `onError` filled `Button`) paired with a borderless `TextButton` cancel action across Light, Dark, and AMOLED themes. |
+| `1.0.5` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Refined §5.3 Canonical Red Destructive Confirmation Action rule (`REQ-UI-2807`): switched `AppDialogActions.DestructiveConfirmButton` from a filled red `Button` pill to a borderless red Material 3 `TextButton` (`ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)`) to avoid excessive visual prominence on irreversible actions while preserving red contrast across Light, Dark, and AMOLED themes. |
+| `1.0.6` | 2026-12-21 | Lane 1 Author (`ATT-10831`, `--as agent1`) | `ATT-10831` | Added Canonical Physiological Zone Palette Invariant to §5.4 (`TTColor.Zone1..Zone6` verbatim across Light/Dark/AMOLED; single narrow `Zone7` Dark/AMOLED contrast fallback; zero darkened `Z1..Z6` remaps) and Z1+Z2 + adjacent marginal histogram parity check to §5.21 (`Rule 8.5`). |

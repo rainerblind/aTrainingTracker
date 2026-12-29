@@ -20,13 +20,18 @@ package com.atrainingtracker.trainingtracker.onlinecommunities.strava
 
 import android.content.Context
 import android.util.Log
-import androidx.work.*
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Background [CoroutineWorker] that periodically synchronizes athlete bikes and shoes
- * from Strava into Equipment.db via [StravaEquipmentSynchronizeThread] (REQ-EXP-019, TST-EXP-016).
+ * from Strava into Equipment.db via [StravaEquipmentSynchronizeThread] (REQ-EXP-019, TST-EXP-016,
+ * REQ-EXP-055.5, ATT-10193).
  *
  * Scheduling is managed via [schedule], respecting athlete configuration in [TrainingApplication]
  * and enforcing network connectivity and battery constraints.
@@ -36,10 +41,24 @@ class StravaEquipmentSyncWorker(
     params: WorkerParameters
 ) : CoroutineWorker(context, params) {
 
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+    private fun retryOrFail(): Result {
+        return if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
+            Result.retry()
+        } else {
+            Log.w(
+                TAG,
+                "Strava equipment sync exhausted max retry attempts ($runAttemptCount/$MAX_RETRY_ATTEMPTS); failing."
+            )
+            Result.failure()
+        }
+    }
+
     override suspend fun doWork(): Result {
         Log.i(TAG, "Starting periodic automated Strava equipment sync...")
 
-        val stravaConnected = TrainingApplication.getStravaAccessToken() != null
+        val stravaConnected = !TrainingApplication.getStravaAccessToken().isNullOrBlank()
         val enabled = TrainingApplication.isAutomatedStravaEquipmentSyncEnabled()
 
         if (!stravaConnected || !enabled) {
@@ -47,28 +66,54 @@ class StravaEquipmentSyncWorker(
             return Result.success()
         }
 
-        val refreshedToken = StravaHelper.getRefreshedAccessToken()
-        if (refreshedToken.isNullOrBlank()) {
-            Log.w(TAG, "Strava access token refresh returned null or empty. Skipping periodic equipment sync.")
-            return Result.success()
-        }
-
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return withContext(ioDispatcher) {
             try {
+                val refreshedToken = StravaHelper.getRefreshedAccessToken()
+                if (refreshedToken.isNullOrBlank()) {
+                    Log.w(TAG, "Strava access token refresh returned null or empty. Skipping periodic equipment sync.")
+                    return@withContext Result.success()
+                }
+
                 val syncThread = StravaEquipmentSynchronizeThread(applicationContext)
                 syncThread.run()
 
-                val lastUpdate = TrainingApplication.getLastUpdateTimeOfStravaEquipment()
-                if (lastUpdate.equals("updating failed", ignoreCase = true)) {
-                    Log.w(TAG, "Strava equipment synchronization reported failure; scheduling retry.")
-                    Result.retry()
-                } else {
-                    Log.i(TAG, "Periodic automated Strava equipment sync completed successfully.")
-                    Result.success()
+                when (syncThread.lastOutcome) {
+                    StravaEquipmentSynchronizeThread.SyncOutcome.SUCCESS,
+                    StravaEquipmentSynchronizeThread.SyncOutcome.SKIPPED_ALREADY_SYNCING,
+                    StravaEquipmentSynchronizeThread.SyncOutcome.NOT_CONNECTED -> {
+                        Log.i(TAG, "Periodic automated Strava equipment sync completed (${syncThread.lastOutcome}).")
+                        Result.success()
+                    }
+                    StravaEquipmentSynchronizeThread.SyncOutcome.PERMANENT_FAILURE -> {
+                        Log.w(TAG, "Strava equipment synchronization reported permanent failure; not retrying.")
+                        Result.failure()
+                    }
+                    StravaEquipmentSynchronizeThread.SyncOutcome.RETRYABLE_FAILURE -> {
+                        Log.w(
+                            TAG,
+                            "Strava equipment sync reported retryable failure (attempt=$runAttemptCount)."
+                        )
+                        retryOrFail()
+                    }
+                    null -> {
+                        val lastUpdate = TrainingApplication.getLastUpdateTimeOfStravaEquipment()
+                        if (lastUpdate.equals("updating failed", ignoreCase = true)) {
+                            Log.w(
+                                TAG,
+                                "Strava equipment sync reported failure; scheduling retry (attempt=$runAttemptCount)."
+                            )
+                            retryOrFail()
+                        } else {
+                            Log.i(TAG, "Periodic automated Strava equipment sync completed successfully.")
+                            Result.success()
+                        }
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error during periodic Strava equipment sync", e)
-                Result.retry()
+                retryOrFail()
             }
         }
     }
@@ -76,6 +121,7 @@ class StravaEquipmentSyncWorker(
     companion object {
         private const val TAG = "StravaEquipmentSyncWork"
         const val WORK_NAME = "automated_strava_equipment_sync_work"
+        internal const val MAX_RETRY_ATTEMPTS = 3
 
         /**
          * Schedules or cancels the periodic Strava equipment synchronization worker.
@@ -84,42 +130,15 @@ class StravaEquipmentSyncWorker(
          * @param context Application or activity context.
          */
         fun schedule(context: Context) {
-            try {
-                if (!TrainingApplication.isWorkManagerAvailable()) {
-                    Log.w(TAG, "WorkManager is unavailable on this device; cannot schedule automated equipment sync.")
-                    return
-                }
-
-                val stravaConnected = TrainingApplication.getStravaAccessToken() != null
-                val enabled = TrainingApplication.isAutomatedStravaEquipmentSyncEnabled()
-
-                if (!stravaConnected || !enabled) {
-                    WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
-                    Log.d(TAG, "Automated Strava equipment sync cancelled (connected=$stravaConnected, enabled=$enabled).")
-                    return
-                }
-
-                val intervalDays = TrainingApplication.getStravaEquipmentSyncIntervalDays().toLongOrNull() ?: 1L
-
-                val constraints = Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .setRequiresBatteryNotLow(true)
-                    .build()
-
-                val workRequest = PeriodicWorkRequestBuilder<StravaEquipmentSyncWorker>(intervalDays, TimeUnit.DAYS)
-                    .setConstraints(constraints)
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.HOURS)
-                    .build()
-
-                WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                    WORK_NAME,
-                    ExistingPeriodicWorkPolicy.UPDATE,
-                    workRequest
-                )
-                Log.i(TAG, "Periodic Strava equipment sync scheduled every $intervalDays day(s).")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to schedule periodic Strava equipment sync", e)
-            }
+            StravaSyncScheduler.schedulePeriodicSync(
+                context = context,
+                workerClass = StravaEquipmentSyncWorker::class.java,
+                tag = TAG,
+                workName = WORK_NAME,
+                entityLabel = "equipment",
+                isEnabled = { TrainingApplication.isAutomatedStravaEquipmentSyncEnabled() },
+                getIntervalDays = { TrainingApplication.getStravaEquipmentSyncIntervalDays() }
+            )
         }
     }
 }

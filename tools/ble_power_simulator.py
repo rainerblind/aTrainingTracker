@@ -4,12 +4,14 @@ BLE Cycling Power Simulator for aTrainingTracker
 Emulates a Bluetooth Low Energy Cycling Power Service (UUID 0x1818) with:
 - Cycling Power Measurement (UUID 0x2A63)
 - Cycling Power Feature (UUID 0x2A65)
+- Cycling Power Control Point (UUID 0x2A66) — CPS v1.1 Indications (0x0C, 0x10, 0x04, 0x05 -> 0x20)
 - Cycling Power Sensor Location (UUID 0x2A5D)
 
 Usage:
-    python3 tools/ble_power_simulator.py
+    python3 tools/ble_power_simulator.py [--spider]
 """
 
+import argparse
 import sys
 import dbus
 import dbus.exceptions
@@ -93,7 +95,26 @@ class Advertisement(dbus.service.Object):
 CYCLING_POWER_SERVICE_UUID = '00001818-0000-1000-8000-00805f9b34fb'
 CYCLING_POWER_MEASUREMENT_UUID = '00002a63-0000-1000-8000-00805f9b34fb'
 CYCLING_POWER_FEATURE_UUID = '00002a65-0000-1000-8000-00805f9b34fb'
+CYCLING_POWER_CONTROL_POINT_UUID = '00002a66-0000-1000-8000-00805f9b34fb'
 SENSOR_LOCATION_UUID = '00002a5d-0000-1000-8000-00805f9b34fb'
+
+FEATURE_BIT_PEDAL_POWER_BALANCE = 1 << 0
+FEATURE_BIT_CRANK_REVOLUTION_DATA = 1 << 3
+FEATURE_BIT_OFFSET_COMPENSATION = 1 << 9
+FEATURE_BIT_CRANK_LENGTH_ADJUSTMENT = 1 << 12
+FEATURE_BIT_ENHANCED_OFFSET_COMPENSATION = 1 << 19
+
+OPCODE_SET_CRANK_LENGTH = 0x04
+OPCODE_REQUEST_CRANK_LENGTH = 0x05
+OPCODE_START_OFFSET_COMPENSATION = 0x0C
+OPCODE_START_ENHANCED_OFFSET_COMPENSATION = 0x10
+OPCODE_RESPONSE_CODE = 0x20
+
+RESPONSE_SUCCESS = 0x01
+RESPONSE_OP_CODE_NOT_SUPPORTED = 0x02
+RESPONSE_INVALID_OPERAND = 0x03
+RESPONSE_OPERATION_FAILED = 0x04
+ENHANCED_FAILURE_INCORRECT_CALIBRATION_POSITION = 0x01
 
 
 class CyclingPowerAdvertisement(Advertisement):
@@ -234,17 +255,106 @@ class Characteristic(dbus.service.Object):
 
 class CyclingPowerFeatureCharacteristic(Characteristic):
     # UUID 0x2A65: Cycling Power Feature
-    # Bit 0: Pedal Power Balance Supported (0x01)
-    # Bit 3: Crank Revolution Data Supported (0x08)
-    def __init__(self, bus, index, service):
+    # Bit 0: Pedal Power Balance (0x01), Bit 3: Crank Rev (0x08), Bit 9: Offset Comp (0x200),
+    # Bit 12: Crank Length Adjustment (0x1000, omitted in spider mode), Bit 19: Enhanced Offset Comp (0x80000)
+    def __init__(self, bus, index, service, spider_mode=False):
         super().__init__(bus, index, CYCLING_POWER_FEATURE_UUID, ['read'], service)
-        # 32-bit uint: bit 0 (0x01) = pedal power balance, bit 3 (0x08) = crank revolution data
-        self.value = [0x09, 0x00, 0x00, 0x00]
+        self.spider_mode = bool(spider_mode)
+        self._rebuild_value()
+
+    def _rebuild_value(self):
+        mask = (
+            FEATURE_BIT_PEDAL_POWER_BALANCE
+            | FEATURE_BIT_CRANK_REVOLUTION_DATA
+            | FEATURE_BIT_OFFSET_COMPENSATION
+            | FEATURE_BIT_ENHANCED_OFFSET_COMPENSATION
+        )
+        if not self.spider_mode:
+            mask |= FEATURE_BIT_CRANK_LENGTH_ADJUSTMENT
+        self.value = list(mask.to_bytes(4, byteorder='little'))
+
+    def set_spider_mode(self, enabled):
+        self.spider_mode = bool(enabled)
+        self._rebuild_value()
 
     @dbus.service.method(GATT_CHRC_IFACE, in_signature='a{sv}', out_signature='ay')
     def ReadValue(self, options):
-        print(f"[*] Read CyclingPowerFeature (0x2A65) -> Pedal Power Balance & Crank Revolution Data Supported")
+        mode = "Spider (no crank length)" if self.spider_mode else "Pedal (with crank length)"
+        print(f"[*] Read CyclingPowerFeature (0x2A65) -> {mode} {self.value}")
         return dbus.Array([dbus.Byte(b) for b in self.value], signature='y')
+
+
+class CyclingPowerControlPointCharacteristic(Characteristic):
+    # UUID 0x2A66: Cycling Power Control Point (CPS v1.1: write + indicate)
+    def __init__(self, bus, index, service, meas_char, feature_char):
+        super().__init__(bus, index, CYCLING_POWER_CONTROL_POINT_UUID, ['write', 'indicate'], service)
+        self.meas_char = meas_char
+        self.feature_char = feature_char
+        self.indicating = False
+        self.crank_length_half_mm = 345  # 172.5 mm in 0.5 mm units
+        self.simulated_offset = 512      # Signed 16-bit zero-offset value
+        self.last_indication = None
+
+    def _build_response_payload(self, raw_bytes):
+        if not raw_bytes:
+            return [OPCODE_RESPONSE_CODE, 0x00, RESPONSE_INVALID_OPERAND]
+        op = int(raw_bytes[0]) & 0xFF
+
+        if op == OPCODE_START_OFFSET_COMPENSATION:
+            if self.meas_char.cadence > 0:
+                return [OPCODE_RESPONSE_CODE, op, RESPONSE_OPERATION_FAILED]
+            offset_bytes = list(int(self.simulated_offset).to_bytes(2, byteorder='little', signed=True))
+            return [OPCODE_RESPONSE_CODE, op, RESPONSE_SUCCESS] + offset_bytes
+
+        if op == OPCODE_START_ENHANCED_OFFSET_COMPENSATION:
+            if self.meas_char.cadence > 0:
+                return [
+                    OPCODE_RESPONSE_CODE,
+                    op,
+                    RESPONSE_OPERATION_FAILED,
+                    ENHANCED_FAILURE_INCORRECT_CALIBRATION_POSITION,
+                ]
+            offset_bytes = list(int(self.simulated_offset).to_bytes(2, byteorder='little', signed=True))
+            return [OPCODE_RESPONSE_CODE, op, RESPONSE_SUCCESS] + offset_bytes
+
+        if op == OPCODE_REQUEST_CRANK_LENGTH:
+            if self.feature_char.spider_mode:
+                return [OPCODE_RESPONSE_CODE, op, RESPONSE_OP_CODE_NOT_SUPPORTED]
+            crank_bytes = list(int(self.crank_length_half_mm).to_bytes(2, byteorder='little', signed=False))
+            return [OPCODE_RESPONSE_CODE, op, RESPONSE_SUCCESS] + crank_bytes
+
+        if op == OPCODE_SET_CRANK_LENGTH:
+            if self.feature_char.spider_mode:
+                return [OPCODE_RESPONSE_CODE, op, RESPONSE_OP_CODE_NOT_SUPPORTED]
+            if len(raw_bytes) != 3:
+                return [OPCODE_RESPONSE_CODE, op, RESPONSE_INVALID_OPERAND]
+            units = (int(raw_bytes[1]) & 0xFF) | ((int(raw_bytes[2]) & 0xFF) << 8)
+            if units < 220 or units > 475:  # 110.0 .. 237.5 mm in 0.5 mm units
+                return [OPCODE_RESPONSE_CODE, op, RESPONSE_INVALID_OPERAND]
+            self.crank_length_half_mm = units
+            return [OPCODE_RESPONSE_CODE, op, RESPONSE_SUCCESS]
+
+        return [OPCODE_RESPONSE_CODE, op, RESPONSE_OP_CODE_NOT_SUPPORTED]
+
+    @dbus.service.method(GATT_CHRC_IFACE, in_signature='aya{sv}')
+    def WriteValue(self, value, options):
+        raw_bytes = [int(b) & 0xFF for b in value]
+        response = self._build_response_payload(raw_bytes)
+        self.last_indication = response
+        print(f"[*] Write CyclingPowerControlPoint (0x2A66): {raw_bytes} -> Indicate {response}")
+        if self.indicating:
+            dbus_val = dbus.Array([dbus.Byte(b) for b in response], signature='y')
+            self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': dbus_val}, [])
+
+    @dbus.service.method(GATT_CHRC_IFACE)
+    def StartNotify(self):
+        self.indicating = True
+        print("[*] Client enabled 0x2A66 Control Point Indications.")
+
+    @dbus.service.method(GATT_CHRC_IFACE)
+    def StopNotify(self):
+        self.indicating = False
+        print("[*] Client disabled 0x2A66 Control Point Indications.")
 
 
 class SensorLocationCharacteristic(Characteristic):
@@ -328,12 +438,17 @@ class CyclingPowerMeasurementCharacteristic(Characteristic):
 
 
 class CyclingPowerService(Service):
-    def __init__(self, bus, index):
+    def __init__(self, bus, index, spider_mode=False):
         super().__init__(bus, index, CYCLING_POWER_SERVICE_UUID, True)
         self.measurement_char = CyclingPowerMeasurementCharacteristic(bus, 0, self)
+        self.feature_char = CyclingPowerFeatureCharacteristic(bus, 1, self, spider_mode=spider_mode)
+        self.control_point_char = CyclingPowerControlPointCharacteristic(
+            bus, 3, self, self.measurement_char, self.feature_char
+        )
         self.add_characteristic(self.measurement_char)
-        self.add_characteristic(CyclingPowerFeatureCharacteristic(bus, 1, self))
+        self.add_characteristic(self.feature_char)
         self.add_characteristic(SensorLocationCharacteristic(bus, 2, self))
+        self.add_characteristic(self.control_point_char)
 
 
 DEVICE_INFO_SERVICE_UUID = '0000180a-0000-1000-8000-00805f9b34fb'
@@ -449,6 +564,10 @@ def keyboard_input_loop(meas_char, loop):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="ATT BLE Cycling Power Simulator (0x1818 / 0x2A63 / 0x2A65 / 0x2A66)")
+    parser.add_argument('--spider', action='store_true', help='Emulate spider power meter (omit 0x2A65 Bit 12 crank length)')
+    args = parser.parse_args()
+
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SystemBus()
 
@@ -465,7 +584,7 @@ def main():
     ad_manager = dbus.Interface(bus.get_object(BLUEZ_SERVICE_NAME, adapter), LE_ADVERTISING_MANAGER_IFACE)
 
     app = Application(bus)
-    cp_service = CyclingPowerService(bus, 0)
+    cp_service = CyclingPowerService(bus, 0, spider_mode=args.spider)
     app.add_service(cp_service)
     app.add_service(DeviceInfoService(bus, 1))
 

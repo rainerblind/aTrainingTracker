@@ -50,7 +50,7 @@ enum class WorkoutSource {
                 return TRACKED
             }
             return try {
-                valueOf(value.trim().uppercase())
+                valueOf(value.trim().uppercase(java.util.Locale.ROOT))
             } catch (_: IllegalArgumentException) {
                 TRACKED
             }

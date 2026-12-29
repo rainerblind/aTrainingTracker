@@ -78,17 +78,17 @@ class SensorFieldWPrimeBatteryTest {
         val wState = checkNotNull(state.wPrimeBatteryState)
         assertEquals(80, wState.percentage)
         assertEquals(0.80f, wState.batteryFraction ?: 0f, 0.001f)
-        assertEquals(WPrimeWarningLevel.NORMAL, wState.warningLevel)
-        assertEquals(TTColor.WPrimeBalGreen, wState.batteryColor)
+        assertEquals(WPrimeWarningLevel.FULL, wState.warningLevel)
+        assertEquals(TTColor.Zone1, wState.batteryColor)
         assertFalse(wState.isWarning)
         assertFalse(wState.isStale)
     }
 
     @Test
     fun sensorFieldState_warningState_marksWarningTrue() {
-        // <20% capacity -> warning tier CRITICAL
+        // <25% capacity -> warning tier CRITICAL (Zone4 Red) and DEPLETED (Zone5 Violet)
         val batteryState = WPrimeBatteryMath.calculateBatteryState(
-            remainingKj = 3.0,
+            remainingKj = 3.5,
             totalKj = 20.0,
             timestampMs = 1000L,
             nowMs = 1500L
@@ -101,7 +101,7 @@ class SensorFieldWPrimeBatteryTest {
             viewSize = ViewSize.NORMAL,
             label = "W'bal",
             filterDescription = "",
-            value = "3.0",
+            value = "3.5",
             units = "kJ",
             zoneColor = Color.Transparent,
             wPrimeBatteryState = batteryState,
@@ -109,10 +109,22 @@ class SensorFieldWPrimeBatteryTest {
         )
 
         val wState = checkNotNull(state.wPrimeBatteryState)
-        assertEquals(15, wState.percentage)
+        assertEquals(18, wState.percentage)
         assertEquals(WPrimeWarningLevel.CRITICAL, wState.warningLevel)
-        assertTrue("isWarning must be true when capacity < 20%", wState.isWarning)
+        assertEquals(TTColor.Zone4, wState.batteryColor)
+        assertTrue("isWarning must be true when capacity < 25%", wState.isWarning)
         assertFalse(wState.isStale)
+
+        // 5% capacity (<10%) -> DEPLETED (Zone5 Violet) keeps warning border active
+        val exhaustedState = WPrimeBatteryMath.calculateBatteryState(
+            remainingKj = 1.0,
+            totalKj = 20.0,
+            timestampMs = 1000L,
+            nowMs = 1500L
+        )
+        assertEquals(WPrimeWarningLevel.DEPLETED, exhaustedState.warningLevel)
+        assertEquals(TTColor.Zone5, exhaustedState.batteryColor)
+        assertTrue("isWarning must stay true when capacity < 10%", exhaustedState.isWarning)
     }
 
     @Test

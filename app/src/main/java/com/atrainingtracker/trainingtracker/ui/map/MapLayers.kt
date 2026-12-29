@@ -49,6 +49,124 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 
 /**
+ * Resolved dual-layer polyline stroke styling for [MappablePathLayer] (`REQ-UI-319`, `ATT-10019`).
+ *
+ * - [basePattern]: Pattern for the background base polyline (`null` = continuous solid stroke;
+ *   [MapVisualization.SEGMENT_INVERSE_DASH_PATTERN] for semi-transparent [MapSegment]s so bare
+ *   stretches composite once at exact opacity `alpha` with zero double-darkening).
+ * - [overlayPattern]: Pattern for the foreground overlay polyline (`null` omits the overlay layer).
+ * - [hasSolidBase]: `true` when the base layer is rendered (solid or complementary inverse-dash).
+ */
+internal data class ResolvedPathStrokeStyle(
+    val basePattern: List<PatternItem>?,
+    val overlayPattern: List<PatternItem>?,
+    val hasSolidBase: Boolean = true
+) {
+    /** Alias for [overlayPattern]. */
+    val pattern: List<PatternItem>? get() = overlayPattern
+}
+
+/**
+ * Pure stroke-style resolver implementing the two-layer X-Ray z-index sandwich for [MapSegment]s
+ * with anti-double-darkening alpha handling (`REQ-UI-319`, `ATT-10019`):
+ * - Opaque X-Ray [MapSegment] (`isDashed == true`, `alpha >= 1.0f`): solid base (`basePattern = null`)
+ *   at [MapVisualization.SEGMENT_BASE_Z_INDEX] (`4.0f`) + dashed overlay
+ *   [MapVisualization.SEGMENT_DASH_PATTERN] at [MapVisualization.SEGMENT_Z_INDEX] (`30.0f`).
+ * - Semi-transparent contextual X-Ray [MapSegment] (`isDashed == true`, `alpha < 1.0f`):
+ *   complementary inverse-dash base [MapVisualization.SEGMENT_INVERSE_DASH_PATTERN]
+ *   (`[Gap(20f), Dash(15f)]`) at `4.0f` + dashed overlay `[Dash(20f), Gap(15f)]` at `30.0f`
+ *   so disjoint dash intervals paint every bare pixel once at exact opacity `alpha` (zero
+ *   double-darkening zebra banding), while any route/track/climb between `4.0f` and `30.0f`
+ *   occludes the base layer so overlapping stretches appear dashed pixel-for-pixel.
+ * - Non-segment paths (`MapRoute`, `MapTrack`, `MapCluster`) and solid-only segments
+ *   (`isDashed == false`): solid base (`basePattern = null`) with overlay pattern applied only
+ *   when `alpha >= 1.0f`.
+ */
+internal fun resolveMappablePathStrokeStyle(
+    path: MappablePath,
+    alpha: Float
+): ResolvedPathStrokeStyle {
+    val isXRaySegment = path is MapSegment && path.isDashed
+    return if (isXRaySegment) {
+        ResolvedPathStrokeStyle(
+            basePattern = if (alpha < 1.0f) SEGMENT_INVERSE_DASH_PATTERN_SINGLETON else null,
+            overlayPattern = path.pattern,
+            hasSolidBase = true
+        )
+    } else {
+        ResolvedPathStrokeStyle(
+            basePattern = null,
+            overlayPattern = if (alpha >= 1.0f) path.pattern else null,
+            hasSolidBase = true
+        )
+    }
+}
+
+/**
+ * Pure stroke-style resolver implementing the two-layer X-Ray z-index sandwich for climbs
+ * with anti-double-darkening alpha handling (`REQ-UI-319`, `ATT-10078`):
+ * - Opaque X-Ray climb (`isDashed == true`, `alpha >= 1.0f`): continuous solid base
+ *   (`basePattern = null`) at [DEFAULT_CLIMB_BASE_Z_INDEX] (`4.5f`, strictly above
+ *   `SEGMENT_BASE_Z_INDEX` `4.0f` and below all routes `>= 5.0f` / tracks `>= 10.0f` / clusters
+ *   `12.0f`) + dashed overlay [CLIMB_DASH_PATTERN_SINGLETON] (`[Dash(20f), Gap(20f)]`) at
+ *   [DEFAULT_CLIMB_Z_INDEX] (`28.0f`), combining seamlessly into a solid line on bare map
+ *   terrain while exposing underlying routes/tracks pixel-for-pixel in every `20f` gap.
+ * - Semi-transparent X-Ray climb (`isDashed == true`, `alpha < 1.0f`): complementary inverse-dash
+ *   base [CLIMB_INVERSE_DASH_PATTERN_SINGLETON] (`[Gap(20f), Dash(20f)]`) at `4.5f` + dashed
+ *   overlay `[Dash(20f), Gap(20f)]` at `28.0f` so every bare pixel paints once at exact opacity
+ *   `alpha` with zero double-darkening.
+ * - Explicit solid-only fallback (`isDashed == false`): single solid layer at `28.0f`.
+ */
+internal fun resolveClimbHighlightStrokeStyle(
+    isDashed: Boolean,
+    alpha: Float
+): ResolvedPathStrokeStyle = if (isDashed) {
+    ResolvedPathStrokeStyle(
+        basePattern = if (alpha < 1.0f) CLIMB_INVERSE_DASH_PATTERN_SINGLETON else null,
+        overlayPattern = CLIMB_DASH_PATTERN_SINGLETON,
+        hasSolidBase = true
+    )
+} else {
+    ResolvedPathStrokeStyle(
+        basePattern = null,
+        overlayPattern = null,
+        hasSolidBase = true
+    )
+}
+
+/**
+ * Renders a climb span polyline using the two-layer X-Ray z-index sandwich (`REQ-UI-319`,
+ * `ATT-10078`) via [XRayPolyline], keeping climbs 100% solid on bare map terrain while letting
+ * underlying routes, tracks, and clusters remain clearly visible on overlapping stretches.
+ */
+@Composable
+internal fun ClimbHighlightLayer(
+    points: List<LatLng>,
+    color: Color,
+    width: Float,
+    baseZIndex: Float,
+    overlayZIndex: Float,
+    isDashed: Boolean = true,
+    clickable: Boolean = false,
+    onClick: () -> Unit = {}
+) {
+    val strokeStyle = resolveClimbHighlightStrokeStyle(isDashed = isDashed, alpha = color.alpha)
+    XRayPolyline(
+        points = points,
+        color = color,
+        width = width,
+        baseZIndex = if (isDashed) baseZIndex else overlayZIndex,
+        overlayZIndex = overlayZIndex,
+        basePattern = strokeStyle.basePattern,
+        pattern = strokeStyle.overlayPattern,
+        hasSolidBase = strokeStyle.hasSolidBase,
+        jointType = JointType.ROUND,
+        clickable = clickable,
+        onClick = onClick
+    )
+}
+
+/**
  * A unified layer that can render any MappablePath (Track, Route, or Segment).
  * It automatically applies the correct styling (Solid vs X-Ray) and
  * adds specialized decorations like segment arrows or start/finish markers.
@@ -60,21 +178,20 @@ fun MappablePathLayer(
     currentZoom: Float = 0f,
     context: Context? = null,
     directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>? = null,
+    visibleBounds: MapViewportBounds? = null,
     onPathClick: (Long) -> Unit = {}
 ) {
-    // 1. Core Path Rendering (Handles both Solid and X-Ray styles)
-    // Only apply the X-Ray pattern if the path is primary (alpha = 1.0) or a dashed segment,
-    // to avoid visual artifacts with overlapping transparent layers while preserving segment dashes.
-    val isDashedSegment = path is MapSegment && path.isDashed
-    val pattern = if (isDashedSegment || alpha >= 1.0f) path.pattern else null
+    // 1. Core Path Rendering (Two-layer X-Ray sandwich for segments; solid/X-Ray for routes & tracks)
+    val strokeStyle = resolveMappablePathStrokeStyle(path, alpha)
     XRayPolyline(
         points = path.latLngs,
         color = path.color.copy(alpha = alpha),
         width = path.width,
         baseZIndex = path.zIndex,
         overlayZIndex = path.overlayZIndex ?: path.zIndex,
-        pattern = pattern,
-        hasSolidBase = !isDashedSegment,
+        basePattern = strokeStyle.basePattern,
+        pattern = strokeStyle.overlayPattern,
+        hasSolidBase = strokeStyle.hasSolidBase,
         clickable = true,
         onClick = { onPathClick(path.id) },
         overlayColor = (path.overlayColor ?: path.color).copy(alpha = alpha),
@@ -88,14 +205,16 @@ fun MappablePathLayer(
             alpha = alpha,
             currentZoom = currentZoom,
             context = context,
-            directionIcons = directionIcons
+            directionIcons = directionIcons,
+            visibleBounds = visibleBounds
         )
     } else if (path is MapRoute && path.isActiveNavigation && directionIcons != null) {
         ActiveRouteDecorations(
             route = path,
             alpha = alpha,
             currentZoom = currentZoom,
-            directionIcons = directionIcons
+            directionIcons = directionIcons,
+            visibleBounds = visibleBounds
         )
     }
 
@@ -113,12 +232,103 @@ fun MappablePathLayer(
  * Specialized decorations for actively navigated routes: Directional chevrons along polyline.
  * (REQ-MAP-023 / ATT-1841)
  */
+/**
+ * Precomputed midpoint + bearing placement for route and segment direction chevrons (`REQ-STB-027.1`).
+ */
+internal data class DirectionArrowPlacement(
+    val position: LatLng,
+    val bearing: Float
+)
+
+/**
+ * Pure geometry builder for route/segment direction arrows so Compose can `remember` placements
+ * across recompositions instead of allocating `windowed()` lists and bearings every frame (`REQ-STB-027.1`).
+ */
+internal fun computeDirectionArrows(path: List<PathPoint>, step: Int): List<DirectionArrowPlacement> {
+    if (path.size < 2 || step <= 0) return emptyList()
+    val result = ArrayList<DirectionArrowPlacement>((path.size / step) + 1)
+    var index = 0
+    while (index + 1 < path.size) {
+        val p1 = path[index].latLng
+        val p2 = path[index + 1].latLng
+        result.add(
+            DirectionArrowPlacement(
+                position = LatLng(
+                    (p1.latitude + p2.latitude) / 2.0,
+                    (p1.longitude + p2.longitude) / 2.0
+                ),
+                bearing = calculateBearing(p1, p2).toFloat()
+            )
+        )
+        index += step
+    }
+    return result
+}
+
+/**
+ * Precomputed orthogonal start and finish gate polylines for a Strava segment (`REQ-STB-027.1`).
+ */
+internal data class SegmentEndLines(
+    val startPoint: LatLng,
+    val endPoint: LatLng,
+    val startLine: List<LatLng>,
+    val endLine: List<LatLng>
+)
+
+/**
+ * Pure geometry builder for segment start/finish orthogonal lines (`REQ-STB-027.1`).
+ */
+internal fun computeSegmentEndLines(path: List<PathPoint>): SegmentEndLines? {
+    if (path.size < 6) return null
+    val startPt = path[0].latLng
+    val startNext = path[5].latLng
+    val endPt = path.last().latLng
+    val endPrev = path[path.size - 6].latLng
+    return SegmentEndLines(
+        startPoint = startPt,
+        endPoint = endPt,
+        startLine = calculateOrthogonalLine(startPt, startNext),
+        endLine = calculateOrthogonalLine(endPt, endPrev)
+    )
+}
+
+internal const val MAX_VISIBLE_DIRECTION_ARROWS_PER_PATH = 30
+
+/**
+ * Filters precomputed direction chevrons to [visibleBounds] and caps rendered markers per path to
+ * [maxVisible] via uniform striding (`REQ-STB-028.2`, `ATT-9827`).
+ */
+internal fun filterVisibleDirectionArrows(
+    arrows: List<DirectionArrowPlacement>,
+    visibleBounds: MapViewportBounds?,
+    maxVisible: Int = MAX_VISIBLE_DIRECTION_ARROWS_PER_PATH
+): List<DirectionArrowPlacement> {
+    val inBounds = when {
+        arrows.isEmpty() || maxVisible <= 0 -> emptyList()
+        visibleBounds == null -> arrows
+        else -> arrows.filter { visibleBounds.contains(it.position) }
+    }
+    return if (inBounds.size <= maxVisible) {
+        inBounds
+    } else {
+        val stride = kotlin.math.ceil(inBounds.size.toDouble() / maxVisible.toDouble()).toInt().coerceAtLeast(1)
+        val thinned = ArrayList<DirectionArrowPlacement>(maxVisible)
+        var index = 0
+        while (index < inBounds.size && thinned.size < maxVisible) {
+            thinned.add(inBounds[index])
+            index += stride
+        }
+        thinned
+    }
+}
+
 @Composable
 private fun ActiveRouteDecorations(
     route: MapRoute,
     alpha: Float,
     currentZoom: Float,
-    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>
+    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>,
+    visibleBounds: MapViewportBounds? = null
 ) {
     if (currentZoom > 13f && route.path.size >= 2) {
         val arrowIcon = when {
@@ -133,23 +343,22 @@ private fun ActiveRouteDecorations(
             else -> 40
         }
 
-        route.path.windowed(2, step).forEach { pair ->
-            val p1 = pair[0].latLng
-            val p2 = pair[1].latLng
-            val midPos = LatLng(
-                (p1.latitude + p2.latitude) / 2.0,
-                (p1.longitude + p2.longitude) / 2.0
-            )
-            val bearing = calculateBearing(p1, p2).toFloat()
-            Marker(
-                state = remember(midPos) { MarkerState(position = midPos) },
-                icon = arrowIcon,
-                rotation = bearing,
-                flat = true,
-                anchor = Offset(0.5f, 0.5f),
-                alpha = alpha,
-                zIndex = route.zIndex + 1.0f
-            )
+        val arrows = remember(route.path, step) { computeDirectionArrows(route.path, step) }
+        val visibleArrows = remember(arrows, visibleBounds) {
+            filterVisibleDirectionArrows(arrows, visibleBounds)
+        }
+        visibleArrows.forEach { arrow ->
+            key(arrow.position) {
+                Marker(
+                    state = remember(arrow.position) { MarkerState(position = arrow.position) },
+                    icon = arrowIcon,
+                    rotation = arrow.bearing,
+                    flat = true,
+                    anchor = Offset(0.5f, 0.5f),
+                    alpha = alpha,
+                    zIndex = route.zIndex + 1.0f
+                )
+            }
         }
     }
 }
@@ -163,7 +372,8 @@ private fun SegmentDecorations(
     alpha: Float,
     currentZoom: Float,
     context: Context,
-    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>
+    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>,
+    visibleBounds: MapViewportBounds? = null
 ) {
     val style = LocalMapStyle.current
     
@@ -175,62 +385,87 @@ private fun SegmentDecorations(
             else -> directionIcons.first
         }
 
-        segment.path.windowed(2, 20).forEach { pair ->
-            val midPos = LatLng(
-                (pair[0].latLng.latitude + pair[1].latLng.latitude) / 2.0,
-                (pair[0].latLng.longitude + pair[1].latLng.longitude) / 2.0
-            )
-            Marker(
-                state = remember(midPos) { MarkerState(position = midPos) },
-                icon = arrowIcon,
-                rotation = calculateBearing(pair[0].latLng, pair[1].latLng).toFloat(),
-                flat = true,
-                anchor = Offset(0.5f, 0.5f),
-                alpha = alpha,
-                zIndex = style.segmentZIndex
-            )
+        val arrows = remember(segment.path) { computeDirectionArrows(segment.path, 20) }
+        val visibleArrows = remember(arrows, visibleBounds) {
+            filterVisibleDirectionArrows(arrows, visibleBounds)
+        }
+        visibleArrows.forEach { arrow ->
+            key(arrow.position) {
+                Marker(
+                    state = remember(arrow.position) { MarkerState(position = arrow.position) },
+                    icon = arrowIcon,
+                    rotation = arrow.bearing,
+                    flat = true,
+                    anchor = Offset(0.5f, 0.5f),
+                    alpha = alpha,
+                    zIndex = style.segmentZIndex
+                )
+            }
         }
     }
 
     // 2. Start / Finish Lines and Labels
-    if (segment.path.size >= 6) {
-        val startPt = segment.path[0].latLng
-        val startNext = segment.path[5].latLng
-        val endPt = segment.path.last().latLng
-        val endPrev = segment.path[segment.path.size - 6].latLng
-
+    val endLines = remember(segment.path) { computeSegmentEndLines(segment.path) }
+    if (endLines != null) {
         Polyline(
-            points = calculateOrthogonalLine(startPt, startNext),
+            points = endLines.startLine,
             color = TTColor.StravaOrange.copy(alpha = alpha),
             width = style.segmentWidth,
             zIndex = style.segmentZIndex
         )
         Polyline(
-            points = calculateOrthogonalLine(endPt, endPrev),
+            points = endLines.endLine,
             color = TTColor.StravaOrange.copy(alpha = alpha),
             width = style.segmentWidth,
             zIndex = style.segmentZIndex
         )
 
         if (currentZoom > 14f && segment.showStartAndFinishText) {
-            val textSize = when {
-                currentZoom > 17f -> 22f
-                currentZoom > 15f -> 18f
-                else -> 14f
-            }
-            val sportIcon = if (segment.bSportType == BSportType.RUN) R.drawable.bsport_run else R.drawable.bsport_bike
+            SegmentStartFinishLabels(
+                segment = segment,
+                endLines = endLines,
+                alpha = alpha,
+                currentZoom = currentZoom,
+                context = context,
+                visibleBounds = visibleBounds
+            )
+        }
+    }
+}
 
+@Composable
+private fun SegmentStartFinishLabels(
+    segment: MapSegment,
+    endLines: SegmentEndLines,
+    alpha: Float,
+    currentZoom: Float,
+    context: Context,
+    visibleBounds: MapViewportBounds?
+) {
+    val textSize = when {
+        currentZoom > 17f -> 22f
+        currentZoom > 15f -> 18f
+        else -> 14f
+    }
+    val sportIcon = if (segment.bSportType == BSportType.RUN) R.drawable.bsport_run else R.drawable.bsport_bike
+
+    if (visibleBounds == null || visibleBounds.contains(endLines.startPoint)) {
+        key(endLines.startPoint) {
             Marker(
-                state = remember(startPt) { MarkerState(position = startPt) },
+                state = remember(endLines.startPoint) { MarkerState(position = endLines.startPoint) },
                 icon = remember(segment.name, textSize) {
                     createTextMarkerBitmap(context, segment.name, "🚩", textSize, sportIcon)
                 },
                 anchor = Offset(0.5f, -0.2f),
                 alpha = alpha
             )
+        }
+    }
 
+    if (visibleBounds == null || visibleBounds.contains(endLines.endPoint)) {
+        key(endLines.endPoint) {
             Marker(
-                state = remember(endPt) { MarkerState(position = endPt) },
+                state = remember(endLines.endPoint) { MarkerState(position = endLines.endPoint) },
                 icon = remember(segment.name, textSize) {
                     createTextMarkerBitmap(context, segment.name, "🏁", textSize, sportIcon)
                 },
@@ -357,16 +592,37 @@ fun LiveTrackLayer(path: List<LatLng>) {
 }
 
 /**
- * Renders static sensor markers (Start, End, Lap, etc.)
+ * Computes a collision-free Compose slot key for a standard [LocationMarker] (`ATT-8735`).
+ * Non-draggable markers include [LocationMarker.position] + [index] so markers with identical
+ * titles never collide; draggable markers omit position so `MarkerState` survives active drags.
+ */
+internal fun resolveStandardMarkerIdentityKey(markerData: LocationMarker, index: Int): Any =
+    if (markerData.draggable) {
+        listOf(markerData.title, markerData.iconResId, true, index)
+    } else {
+        listOf(markerData.title, markerData.iconResId, false, markerData.position, index)
+    }
+
+/**
+ * Renders static sensor markers (Start, End, Lap, etc.) and delegates radar vehicle pass
+ * markers (`marker.radarPass != null`) to the zoom-scaled, viewport-culled [RadarPassMarkerLayer]
+ * (`REQ-RAD-006`, `ATT-8735`).
  */
 @Composable
 fun MarkerLayer(
     markers: List<LocationMarker>,
     primaryColor: Color,
-    context: Context
+    context: Context,
+    currentZoom: Float = RADAR_MARKER_DEFAULT_ZOOM,
+    visibleBounds: MapViewportBounds? = null
 ) {
-    markers.forEach { markerData ->
-        key(markerData.title, markerData.iconResId, markerData.draggable) {
+    val (radarMarkers, standardMarkers) = remember(markers) {
+        markers.partition { it.radarPass != null }
+    }
+
+    standardMarkers.forEachIndexed { index, markerData ->
+        val markerKey = resolveStandardMarkerIdentityKey(markerData, index)
+        key(markerKey) {
             val icon = markerData.iconDescriptor ?: remember(markerData.iconResId, primaryColor) {
                 val color = when (markerData.iconResId) {
                     R.drawable.control_start -> TTColor.StartPoint
@@ -376,8 +632,9 @@ fun MarkerLayer(
                 }
                 createSensorMarker(context, markerData.iconResId, color, Color.White)
             }
-            // Use a composite key for marker identity including draggable state
-            val markerState = remember(markerData.title, markerData.iconResId, markerData.draggable) { MarkerState(position = markerData.position) }
+            val markerState = remember(markerKey) {
+                MarkerState(position = markerData.position)
+            }
             val haptic = LocalHapticFeedback.current
 
             // Sync marker position with external state changes (e.g. Cancel)
@@ -419,6 +676,82 @@ fun MarkerLayer(
                         wasDragging = isDragging
                     }
             }
+        }
+    }
+
+    if (radarMarkers.isNotEmpty()) {
+        RadarPassMarkerLayer(
+            radarMarkers = radarMarkers,
+            currentZoom = currentZoom,
+            visibleBounds = visibleBounds,
+            context = context
+        )
+    }
+}
+
+/**
+ * High-scalability map layer for 1,000+ radar vehicle pass icons (`REQ-RAD-006`, `ATT-8735`, `ATT-9812`):
+ * - Emits `0` markers when zoomed out below [RADAR_MARKER_MIN_VISIBLE_ZOOM].
+ * - Culls active markers to [visibleBounds] (plus margin) when zoomed in.
+ * - Shares `O(1)` cached top-down `BitmapDescriptor`s keyed by `(colorCategory, isLargeVehicle, zoomBucket)`.
+ * - Rotates each flat marker on the GPU along local road/track heading (`flat = true, rotation = bearingDeg`).
+ * - Keys markers stably by `(passIndex, lat, lng)` with zero drag-coroutine overhead.
+ */
+@Composable
+internal fun RadarPassMarkerLayer(
+    radarMarkers: List<LocationMarker>,
+    currentZoom: Float,
+    visibleBounds: MapViewportBounds?,
+    context: Context
+) {
+    val zoomBucket = resolveRadarPassZoomBucket(currentZoom) ?: return
+    val visibleMarkers = remember(radarMarkers, zoomBucket, visibleBounds) {
+        cullRadarPassMarkers(
+            markers = radarMarkers,
+            currentZoom = currentZoom,
+            visibleBounds = visibleBounds,
+            marginFraction = 0.10
+        )
+    }
+    if (visibleMarkers.isEmpty()) return
+
+    visibleMarkers.forEach { markerData ->
+        val radarPass = markerData.radarPass ?: return@forEach
+        key(radarPass.passIndex, markerData.position.latitude, markerData.position.longitude, markerData.title) {
+            val icon = markerData.iconDescriptor ?: remember(
+                radarPass.colorCategory,
+                radarPass.isLargeVehicle,
+                zoomBucket,
+                context
+            ) {
+                RadarPassMarkerIconCache.getOrCreate(
+                    context = context,
+                    colorCategory = radarPass.colorCategory,
+                    isLargeVehicle = radarPass.isLargeVehicle,
+                    zoomBucket = zoomBucket
+                )
+            }
+            val markerState = remember(
+                radarPass.passIndex,
+                markerData.position.latitude,
+                markerData.position.longitude
+            ) {
+                MarkerState(position = markerData.position)
+            }
+            val bearingDeg = normalizeRadarPassBearingDeg(
+                if (radarPass.bearingDeg != 0f) radarPass.bearingDeg else markerData.rotation
+            )
+            Marker(
+                state = markerState,
+                icon = icon,
+                title = markerData.title,
+                rotation = bearingDeg,
+                flat = true,
+                anchor = Offset(0.5f, 0.5f),
+                alpha = markerData.alpha,
+                zIndex = resolveRadarPassZIndex(radarPass.colorCategory),
+                onClick = { markerData.onClick() }
+            )
         }
     }
 }
@@ -474,14 +807,21 @@ fun ScrubMarkerLayer(
 
 /**
  * Shared helper to render a dual-polyline with a patterned overlay for high visibility.
+ *
+ * Supports an optional [basePattern] (used by semi-transparent [MapSegment]s with
+ * [SEGMENT_INVERSE_DASH_PATTERN_SINGLETON] and semi-transparent climbs with
+ * [CLIMB_INVERSE_DASH_PATTERN_SINGLETON] to eliminate alpha double-darkening) and
+ * propagates [clickable] to both base and overlay polylines so segments and climbs remain
+ * tappable when sandwiched around routes or tracks (`REQ-UI-319`, `ATT-10019`, `ATT-10078`).
  */
 @Composable
-private fun XRayPolyline(
+internal fun XRayPolyline(
     points: List<LatLng>,
     color: Color,
     width: Float,
     baseZIndex: Float,
     overlayZIndex: Float,
+    basePattern: List<PatternItem>? = null,
     pattern: List<PatternItem>? = null,
     hasSolidBase: Boolean = true,
     jointType: Int = JointType.DEFAULT,
@@ -490,19 +830,20 @@ private fun XRayPolyline(
     overlayColor: Color = color,
     overlayWidth: Float = width
 ) {
-    // 1. Solid Base
+    // 1. Base Layer (solid for opaque paths; complementary inverse-dash for semi-transparent segments)
     if (hasSolidBase) {
         Polyline(
             points = points,
             color = color,
             width = width,
             zIndex = baseZIndex,
+            pattern = basePattern,
             clickable = clickable,
             onClick = { if (clickable) onClick() },
             jointType = jointType
         )
     }
-    
+
     // 2. Patterned Overlay
     if (pattern != null) {
         Polyline(
@@ -512,8 +853,8 @@ private fun XRayPolyline(
             zIndex = overlayZIndex,
             pattern = pattern,
             jointType = jointType,
-            clickable = !hasSolidBase && clickable,
-            onClick = { if (!hasSolidBase && clickable) onClick() }
+            clickable = clickable,
+            onClick = { if (clickable) onClick() }
         )
     }
 }

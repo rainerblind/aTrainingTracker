@@ -23,9 +23,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.util.Log
-import androidx.activity.compose.BackHandler
+import android.view.KeyEvent
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
+import com.atrainingtracker.banalservice.ui.devices.polar.PolarPmdStreamWarningEffect
+import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
 import com.atrainingtracker.util.safeUnregisterReceiver
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.CockpitStatus
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.NonRecordingStatusBanner
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridStatusResolver
@@ -47,15 +52,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.testTag
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Snackbar
@@ -78,6 +92,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,19 +104,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceFragmentFactory
+import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialog
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import androidx.core.view.WindowCompat
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.theme.getBatterySnackbarColors
-import com.atrainingtracker.trainingtracker.dialogs.StartOrResumeDialog
-import com.atrainingtracker.trainingtracker.interfaces.StartOrResumeInterface
+import com.atrainingtracker.trainingtracker.dialogs.StartOrResumeAlertDialog
+import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.batterysaver.BatterySaverController
@@ -117,18 +133,27 @@ import com.atrainingtracker.trainingtracker.ui.theme.CockpitThemeMode
 import com.atrainingtracker.trainingtracker.ui.theme.resolveEffectiveCockpitDarkTheme
 import com.atrainingtracker.trainingtracker.ui.settings.trackingtabs.CopyTrackingTabDialog
 import com.atrainingtracker.trainingtracker.ui.theme.resolveEffectiveCockpitThemeState
+import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
+import com.atrainingtracker.banalservice.devices.radar.RadarLightController
+import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarBelowHeaderOverlayHost
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarLightQuickSwitchHost
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarSmartOverlayVehicleLayer
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.isSmartRadarOverlayEnabled
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.rememberRadarOverlaySessionState
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.rememberRiderStandstillState
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.resolvePreferredRadarEdgeSide
 import com.atrainingtracker.trainingtracker.ui.tracking.LapSummaryDialog
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
-import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlNavigation
-import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingScreen
+import com.atrainingtracker.trainingtracker.ui.tracking.resolveTrackingTabTitle
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingViewModel
-import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorStatus
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabGridContent
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.routes.ReturnNavigationRepository
 import com.atrainingtracker.trainingtracker.ui.components.RouteSelectionButton
 import com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorViewModel
+import com.atrainingtracker.trainingtracker.ui.sportingjourney.LocalOpenSportingJourney
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
@@ -145,11 +170,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "TrackingTabsScreen"
 private val DEBUG = BuildConfig.DEBUG
+internal const val RADAR_SMART_OVERLAY_VEHICLE_Z_INDEX = 1f
+private const val RADAR_BONDING_PROMPT_Z_INDEX = 2f
+private const val SNACKBAR_HOST_Z_INDEX = 3f
 
 @Composable
 fun TrackingTabsScreen(
-    trackingTabsViewModel: TrackingTabsViewModel
+    trackingTabsViewModel: TrackingTabsViewModel,
+    onNavigateToMorningHrv: () -> Unit = {},
+    isExternalModalActive: Boolean = false
 ) {
+    val openSportingJourney = LocalOpenSportingJourney.current
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
 
@@ -196,6 +227,7 @@ fun TrackingTabsScreen(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    PolarPmdStreamWarningEffect(snackbarHostState)
     val viewSensorsLabel = stringResource(R.string.sensor_battery_action_view_sensors)
     LaunchedEffect(Unit) {
         WorkoutNavigationEvents.lowBatteryAlert.collect { alert ->
@@ -223,9 +255,15 @@ fun TrackingTabsScreen(
 
     val trackingViews by trackingTabsViewModel.trackingViews.collectAsState(initial = emptyList())
     val trackingMode by trackingTabsViewModel.trackingMode.observeAsState(TrackingMode.READY)
+    val isStoppingWorkout by remember(trackingTabsViewModel) {
+        com.atrainingtracker.trainingtracker.repositories.safeBooleanStateFlow(trackingTabsViewModel.isStoppingWorkout)
+    }.collectAsState()
     val screenMode by trackingTabsViewModel.screenMode.collectAsState()
+    val vehicleDrivingAlertState by trackingTabsViewModel.vehicleDrivingAlertState.collectAsStateWithLifecycle()
 
     var isAutoPaused by remember { mutableStateOf(TrainingApplication.isAutoPaused()) }
+    var editingDeviceId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showFallbackRecoveryDialog by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
@@ -250,7 +288,7 @@ fun TrackingTabsScreen(
 
     if (trackingViews.isEmpty() && screenMode != ScreenMode.TRACKING) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Loading tabs...")
+            Text(stringResource(R.string.cockpit_loading_tabs))
         }
         return // Stop execution here to prevent Pager from crashing
     }
@@ -264,17 +302,19 @@ fun TrackingTabsScreen(
             }
         }
     )
-    // Collect the states required by ControlTrackingScreen
-    val searchingFor by controlViewModel.searchingForDevice.collectAsState()
-    val devices by controlViewModel.remoteDevices.collectAsState()
-    val activeSensors by controlViewModel.activeSensors.collectAsState()
-    val bSportType by controlViewModel.bSportType.collectAsState()
-    val hasPairedRemoteDevices by controlViewModel.hasPairedRemoteDevices.collectAsState()
-    val hasPairedBluetoothSensors by controlViewModel.hasPairedBluetoothSensors.collectAsState()
-    val locationCalibrationStatus by trackingTabsViewModel.locationCalibrationStatus.collectAsState()
+
+    // Subscription Downgrade Quota Reconciliation Check (REQ-SET-084.5, REQ-SET-150.1)
+    LaunchedEffect(Unit) {
+        try {
+            SensorQuotaReconciliationManager.getInstance(context).checkDowngradeReconciliationSuspended()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+        }
+    }
 
     // Battery Saver Telemetry & Event Subscriptions
-    val tuningDataStore = remember { com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore(context) }
+    val tuningDataStore = remember { com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.getInstance(context) }
+    val hasDismissedReliabilityPrompt: Boolean? by tuningDataStore.hasDismissedBackgroundReliabilityPromptFlow.collectAsState(initial = null)
     val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(
         initial = com.atrainingtracker.trainingtracker.settings.TuningConfig()
     )
@@ -293,31 +333,25 @@ fun TrackingTabsScreen(
             }
         }
     )
-    val routeSelectorUiState by routeSelectorViewModel.uiState.collectAsState()
     var showRouteSelectorSheet by remember { mutableStateOf(false) }
 
     val returnNavRepo = remember { ReturnNavigationRepository.getInstance(context) }
-    val returnNavState by returnNavRepo.navigationState.collectAsState()
+    val radarState by remember { RadarStateRepository.observeCombinedState() }.collectAsState(initial = RadarStateRepository.getState())
+    var showRadarLightQuickSwitch by remember { mutableStateOf(false) }
 
-    val currentLatLng by controlViewModel.banalServiceRepository.currentLocation.collectAsState()
-    LaunchedEffect(currentLatLng) {
-        currentLatLng?.let { latLng ->
-            val location = Location("GPS").apply {
-                latitude = latLng.latitude
-                longitude = latLng.longitude
-                controlViewModel.banalServiceRepository.currentBearing.value?.let {
-                    bearing = it.toFloat()
-                }
-                controlViewModel.banalServiceRepository.currentSpeed.value?.let {
-                    speed = it.toFloat()
-                }
-            }
-            routeSelectorViewModel.onLocationChanged(location)
+    // REQ-UI-2800.4: Collect 1-Hz GPS location inside LaunchedEffect instead of root collectAsState()
+    // so TrackingTabsScreen never recomposes on every GPS tick.
+    ObserveRouteSelectorLocation(
+        currentLocationFlow = controlViewModel.banalServiceRepository.currentLocation,
+        currentBearingFlow = controlViewModel.banalServiceRepository.currentBearing,
+        currentSpeedFlow = controlViewModel.banalServiceRepository.currentSpeed,
+        onLocationChanged = routeSelectorViewModel::onLocationChanged
+    )
+
+    LaunchedEffect(controlViewModel, routeSelectorViewModel) {
+        controlViewModel.bSportType.collect { sport ->
+            routeSelectorViewModel.setActiveSport(sport)
         }
-    }
-
-    LaunchedEffect(bSportType) {
-        routeSelectorViewModel.setActiveSport(bSportType)
     }
 
     LaunchedEffect(tuningConfig) {
@@ -333,56 +367,17 @@ fun TrackingTabsScreen(
         )
     }
 
-    val filteredSensorData by trackingTabsViewModel.allFilteredSensorData.collectAsState()
     val activityType by trackingTabsViewModel.activityType.collectAsState()
-    val liveSegments by trackingTabsViewModel.liveSegments.collectAsState()
 
-    LaunchedEffect(filteredSensorData, activityType, brightnessMode, tuningConfig) {
-        if (brightnessMode != DisplayBrightnessMode.AUTO) return@LaunchedEffect
-
-        val speedData = filteredSensorData.find { it.sensorType == SensorType.SPEED_mps }
-        val speed = (speedData?.value as? Number)?.toDouble() ?: 0.0
-
-        val slopeData = filteredSensorData.find { it.sensorType == SensorType.SLOPE }
-        val rawSlope = (slopeData?.value as? Number)?.toFloat()
-        val slope = if (speed > tuningConfig.slopeMinSpeedMps && rawSlope != null && !rawSlope.isNaN() && !rawSlope.isInfinite()) rawSlope else 0.0f
-
-        val hrData = filteredSensorData.find { it.sensorType == SensorType.HR }
-        val hrValue = (hrData?.value as? Number)?.toDouble()
-
-        val powerData = filteredSensorData.find { it.sensorType == SensorType.POWER }
-        val powerValue = (powerData?.value as? Number)?.toDouble()
-
-        val isCycling = activityType.sportType == BSportType.BIKE
-        val hrZone = if (hrValue != null && hrValue > 0) {
-            val zoneType = if (isCycling) SettingsDataStore.ZoneType.HR_BIKE else SettingsDataStore.ZoneType.HR_RUN
-            val z1 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 1)
-            val z2 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 2)
-            val z3 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 3)
-            val z4 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 4)
-            calculateZoneIndex(hrValue, listOf(z1, z2, z3, z4))
-        } else null
-
-        val powerZone = if (isCycling && powerValue != null && powerValue > 0) {
-            val zoneType = SettingsDataStore.ZoneType.PWR_BIKE
-            val z1 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 1)
-            val z2 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 2)
-            val z3 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 3)
-            val z4 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 4)
-            val z5 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 5)
-            val z6 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 6)
-            calculateZoneIndex(powerValue, listOf(z1, z2, z3, z4, z5, z6))
-        } else null
-
-        batterySaverController.updateTelemetry(
-            TelemetrySnapshot(
-                slopePercent = slope,
-                hrZone = hrZone,
-                powerZone = powerZone,
-                isCycling = isCycling
-            )
-        )
-    }
+    // REQ-UI-2800.4: Gate 1-Hz telemetry collection strictly to DisplayBrightnessMode.AUTO inside LaunchedEffect
+    // so SYSTEM/CUSTOM modes skip collection entirely and root TrackingTabsScreen never recomposes at 1 Hz.
+    ObserveAutoBrightnessTelemetry(
+        brightnessMode = brightnessMode,
+        activityType = activityType,
+        tuningConfig = tuningConfig,
+        allFilteredSensorDataFlow = trackingTabsViewModel.allFilteredSensorData,
+        batterySaverController = batterySaverController
+    )
 
     LaunchedEffect(trackingMode) {
         batterySaverController.onWakeupEvent()
@@ -390,39 +385,20 @@ fun TrackingTabsScreen(
         routeSelectorViewModel.setTrackingActive(isTracking)
     }
 
-    var lastActiveSegmentStatus by remember { mutableStateOf<Map<Long, LiveSegmentStatus>>(emptyMap()) }
-    LaunchedEffect(liveSegments) {
-        val currentStatusMap: Map<Long, LiveSegmentStatus> = liveSegments.associate { 
-            it.staticData.summary.stravaId to it.liveData.segmentStatus 
-        }
-        var hasRelevantTransition = false
-        for ((id, status) in currentStatusMap) {
-            val previous = lastActiveSegmentStatus[id]
-            if (previous != status) {
-                if (status == LiveSegmentStatus.APPROACHING ||
-                    status == LiveSegmentStatus.ON_SEGMENT ||
-                    status == LiveSegmentStatus.FINISHED) {
-                    hasRelevantTransition = true
-                    break
-                }
-            }
-        }
-        lastActiveSegmentStatus = currentStatusMap
-        if (hasRelevantTransition) {
-            batterySaverController.onWakeupEvent()
-        }
-    }
+    // REQ-STB-027.4: Isolate 1-Hz liveSegments status observation inside LaunchedEffect so root
+    // TrackingTabsScreen never recomposes every second solely to trigger battery-saver wakeups.
+    ObserveLiveSegmentWakeup(
+        liveSegmentsFlow = trackingTabsViewModel.liveSegments,
+        batterySaverController = batterySaverController
+    )
 
     val navRepo = remember { TurnByTurnNavigationRepository.getInstance(context) }
-    val navState by navRepo.navigationState.collectAsState()
-    var lastTurnApproaching by remember { mutableStateOf(false) }
-    var lastOffRoute by remember { mutableStateOf(false) }
-    LaunchedEffect(navState.isApproaching, navState.isOffRoute) {
-        if ((!lastTurnApproaching && navState.isApproaching) || (!lastOffRoute && navState.isOffRoute)) {
-            batterySaverController.onWakeupEvent()
-        }
-        lastTurnApproaching = navState.isApproaching
-        lastOffRoute = navState.isOffRoute
+    ObserveNavigationWakeup(
+        navigationStateFlow = navRepo.navigationState,
+        batterySaverController = batterySaverController
+    )
+    val onRingBikeBell = remember(trackingTabsViewModel) {
+        { trackingTabsViewModel.triggerBellRing(isLongPress = false) }
     }
 
 
@@ -432,25 +408,11 @@ fun TrackingTabsScreen(
             if (screenMode == ScreenMode.TRACKING) trackingViews.size + 1 else trackingViews.size
         }
     }
-    // Keep track of the current page as a simple variable to survive the PagerState recreation
-    var lastKnownPage by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var previousScreenMode by remember { androidx.compose.runtime.mutableStateOf(screenMode) }
-    var previousActivityType by remember { androidx.compose.runtime.mutableStateOf(activityType) }
-
-    // Calculate the initial page for the NEW state (REQ-UI-435, TST-UI-435, ATT-4838)
-    val initialPage = remember(activityType, trackingViews.size, screenMode) {
-        val resolved = TrackingTabsPageResolver.resolveInitialPage(
-            previousMode = previousScreenMode,
-            newMode = screenMode,
-            lastKnownPage = lastKnownPage,
-            tabCount = trackingViews.size,
-            activityTypeChanged = activityType != previousActivityType
-        )
-        previousScreenMode = screenMode
-        previousActivityType = activityType
-        lastKnownPage = resolved
-        resolved
-    }
+    // Plain non-Compose holder avoids snapshot-state writes during composition (REQ-STB-041.1, REQ-UI-435, §1.10)
+    val pagerTransitionHolder = remember { PagerTransitionHolder(screenMode, activityType, trackingViews.size) }
+    val initialPage = rememberTrackingTabsInitialPage(
+        pagerTransitionHolder, activityType, trackingViews.size, screenMode
+    )
 
     // Recreate the PagerState using the preserved initialPage
     val pagerState = key(activityType, trackingViews.size, screenMode) {
@@ -461,8 +423,14 @@ fun TrackingTabsScreen(
     }
     // Update the tracker whenever the pager settles on a new page
     LaunchedEffect(pagerState.currentPage) {
-        lastKnownPage = pagerState.currentPage
+        pagerTransitionHolder.lastKnownPage = pagerState.currentPage
         trackingTabsViewModel.onPageSelected(pagerState.currentPage)
+    }
+
+    LaunchedEffect(screenMode, pagerState.currentPage) {
+        if (screenMode == ScreenMode.TRACKING && pagerState.currentPage == 0) {
+            controlViewModel.refreshMorningCheckStatus()
+        }
     }
 
     val cockpitThemeState = resolveEffectiveCockpitThemeState(
@@ -474,13 +442,17 @@ fun TrackingTabsScreen(
 
     val scope = rememberCoroutineScope()
 
-    // BACK NAVIGATION HANDLER: CONFIG -> PREVIEW -> TRACKING (ATT-245 / ATT-1456)
-    BackHandler(enabled = screenMode == ScreenMode.CONFIGURATION) {
-        trackingTabsViewModel.handleBackPressToPreview()
-    }
-    BackHandler(enabled = screenMode == ScreenMode.PREVIEW) {
-        trackingTabsViewModel.exitConfiguration()
-    }
+    TrackingTabsBackHandlers(
+        screenMode = screenMode,
+        currentPage = pagerState.currentPage,
+        onBackToPreview = { trackingTabsViewModel.handleBackPressToPreview() },
+        onExitConfiguration = { trackingTabsViewModel.exitConfiguration() },
+        onNavigateToControlTab = {
+            scope.launch {
+                pagerState.animateScrollToPage(0)
+            }
+        }
+    )
 
     // -- Show Lap Summary Dialog
     val lapEvent by trackingTabsViewModel.lapEvent.observeAsState()
@@ -521,24 +493,13 @@ fun TrackingTabsScreen(
                             screenMode = currentScreenMode,
                             currentPageCount = { currentPagerState.pageCount },
                             pageCountFlow = androidx.compose.runtime.snapshotFlow { currentPagerState.pageCount },
-                            onUpdateLastKnownPage = { lastKnownPage = it },
+                            onUpdateLastKnownPage = { pagerTransitionHolder.lastKnownPage = it },
                             animateScrollToPage = { currentPagerState.animateScrollToPage(it) },
                             scrollToPage = { currentPagerState.scrollToPage(it) }
                         )
                     }
                     is TabNavigationEvent.EditDevice -> {
-                        if (activity != null && activity.canShowDialogFragments()) {
-                            val editDeviceDialog = EditDeviceFragmentFactory.create(
-                                deviceId = tabNavigationEvent.deviceId,
-                                deviceType = com.atrainingtracker.banalservice.devices.DeviceType.ALL
-                            )
-                            editDeviceDialog.show(
-                                activity.supportFragmentManager,
-                                "EditDeviceDialog"
-                            )
-                        } else {
-                            Log.w(TAG, "Skipping EditDeviceDialog: host activity unavailable or state already saved")
-                        }
+                        editingDeviceId = tabNavigationEvent.deviceId
                     }
                 }
             }
@@ -549,6 +510,8 @@ fun TrackingTabsScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 trackingTabsViewModel.onResume()
+                controlViewModel.refreshMorningCheckStatus()
+                controlViewModel.refreshFinishedWorkoutCount()
                 cockpitThemeMode = TrainingApplication.getCockpitThemeMode()
                 brightnessMode = TrainingApplication.getDisplayBrightnessMode()
                 customBrightness = TrainingApplication.getCustomDisplayBrightness()
@@ -567,6 +530,38 @@ fun TrackingTabsScreen(
                     insetsController.isAppearanceLightStatusBars = !isSystemDark
                     insetsController.isAppearanceLightNavigationBars = !isSystemDark
                 }
+            }
+        }
+    }
+
+    // Hardware Volume Button Cockpit Tab Cycling (REQ-TRK-054.2, REQ-TRK-054.3, ATT-5905)
+    val mainActivity = activity as? MainActivityWithNavigation
+    DisposableEffect(mainActivity, screenMode, pageCount) {
+        if (mainActivity != null && screenMode == ScreenMode.TRACKING && pageCount > 0) {
+            mainActivity.hardwareKeyInterceptor = { event ->
+                if (TrainingApplication.volumeKeysSwitchCockpitTabs() &&
+                    (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+                ) {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val forward = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                        val target = TrackingTabsPageResolver.resolveNextPage(
+                            currentPage = pagerState.targetPage,
+                            pageCount = pageCount,
+                            forward = forward
+                        )
+                        scope.launch {
+                            pagerState.animateScrollToPage(target)
+                        }
+                    }
+                    true // Consume both ACTION_DOWN and ACTION_UP to suppress Android's audio volume slider HUD
+                } else {
+                    false
+                }
+            }
+        }
+        onDispose {
+            if (mainActivity?.hardwareKeyInterceptor != null) {
+                mainActivity.hardwareKeyInterceptor = null
             }
         }
     }
@@ -635,9 +630,12 @@ fun TrackingTabsScreen(
                             selectedContentColor = MaterialTheme.colorScheme.primary,
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             text = {
-                                // Dynamic Title for Control Tab (Tracking/Paused/Start)
+                                // Dynamic Title for Control Tab (Tracking/Paused/Saving/Start)
                                 Text(
-                                    text = getControlTabTitle(trackingMode),
+                                    text = getControlTabTitle(trackingMode, isStoppingWorkout),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -660,7 +658,7 @@ fun TrackingTabsScreen(
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             text = {
                                 Text(
-                                    text = view.name,
+                                    text = resolveTrackingTabTitle(view.name),
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -669,32 +667,44 @@ fun TrackingTabsScreen(
                 }
             }
 
+            val isRadarActive = isRadarOverlayVisible(screenMode, radarState.connectionState)
+            val isSmartOverlay = isSmartRadarOverlayEnabled(tuningConfig)
+            val preferredEdgeSide = resolvePreferredRadarEdgeSide(tuningConfig)
+            val isRiderStandstill = rememberRiderStandstillState(
+                isRadarActive = isRadarActive,
+                currentSpeedFlow = controlViewModel.banalServiceRepository.currentSpeed,
+                sportTypeFlow = controlViewModel.bSportType,
+                tuningConfig = tuningConfig,
+                isAutoPaused = isAutoPaused
+            )
+            val radarSessionState = rememberRadarOverlaySessionState(
+                radarState = radarState,
+                isSmartOverlay = isRadarActive && isSmartOverlay,
+                isActive = isRadarActive,
+                isRiderStandstill = isRiderStandstill
+            )
+
             Column {
 
                 if (isLandscapeTracking) {
-                    // Landscape ScreenMode.TRACKING: compact status bar strip with centered sensor icons and zero permanent tab row (REQ-UI-434.1, REQ-UI-434.2)
-                    val activeSensors by trackingTabsViewModel.activeSensors.collectAsState()
-                    val sensorSourceMapping by trackingTabsViewModel.sensorSourceMapping.collectAsState()
-                    val allTelemetry by trackingTabsViewModel.allTelemetry.collectAsState()
-                    val allDevices by trackingTabsViewModel.allDevices.collectAsState()
-                    val currentAltitude by trackingTabsViewModel.currentAltitude.collectAsState()
-
+                    // Landscape TRACKING: compact status bar strip isolated from 1-Hz telemetry (REQ-UI-2800.12)
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .testTag("TrackingTabsHeader")
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) { topTapTrigger = System.currentTimeMillis() }
                     ) {
-                        SensorStatus(
-                            activeSensors = activeSensors,
-                            sourceMapping = sensorSourceMapping,
-                            allTelemetry = allTelemetry,
-                            allDevices = allDevices,
-                            currentAltitude = currentAltitude,
-                            matchedLocation = locationCalibrationStatus,
+                        TrackingSensorStatusBar(
+                            activeSensorsFlow = trackingTabsViewModel.activeSensors,
+                            sourceMappingFlow = trackingTabsViewModel.sensorSourceMapping,
+                            allTelemetryFlow = trackingTabsViewModel.allTelemetry,
+                            allDevicesFlow = trackingTabsViewModel.allDevices,
+                            currentAltitudeFlow = trackingTabsViewModel.currentAltitude,
+                            matchedLocationFlow = trackingTabsViewModel.locationCalibrationStatus,
                             onDeviceClick = { trackingTabsViewModel.onEditDevice(it) },
                             onCalibrateAltitude = { alt, name, save ->
                                 trackingTabsViewModel.calibrateAltitude(alt, name, save)
@@ -702,13 +712,17 @@ fun TrackingTabsScreen(
                             onMenuClick = {
                                 (activity as? MainActivityWithNavigation)?.openDrawer()
                             },
-                            isCompactLandscape = true
+                            onSupporterClick = openSportingJourney,
+                            isCompactLandscape = true,
+                            observePowerMeterControl = trackingTabsViewModel::observePowerMeterControl,
+                            onCalibratePowerMeter = trackingTabsViewModel::calibratePowerMeter
                         )
                     }
                 } else {
                     // Portrait Mode or Non-Tracking Modes: preserved statusBarsPadding and stacked headers (REQ-UI-434.3)
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.testTag("TrackingTabsHeader")
                     ) {
                         Column(
                             modifier = Modifier
@@ -719,32 +733,28 @@ fun TrackingTabsScreen(
                             // TAB HEADER
                             when (screenMode) {
                                 ScreenMode.TRACKING -> {
-                                    // Collect source info
-                                    val activeSensors by trackingTabsViewModel.activeSensors.collectAsState()
-                                    val sensorSourceMapping by trackingTabsViewModel.sensorSourceMapping.collectAsState()
-                                    val allTelemetry by trackingTabsViewModel.allTelemetry.collectAsState()
-                                    val allDevices by trackingTabsViewModel.allDevices.collectAsState()
-                                    val currentAltitude by trackingTabsViewModel.currentAltitude.collectAsState()
-
-                                    // Show the available Sensors
+                                    // Isolated top-bar sensor status strip (REQ-UI-2800.12)
                                     Surface(
                                         modifier = Modifier.padding(4.dp),
                                         color = Color.Transparent
                                     ) {
-                                        SensorStatus(
-                                            activeSensors = activeSensors,
-                                            sourceMapping = sensorSourceMapping,
-                                            allTelemetry = allTelemetry,
-                                            allDevices = allDevices,
-                                            currentAltitude = currentAltitude,
-                                            matchedLocation = locationCalibrationStatus,
+                                        TrackingSensorStatusBar(
+                                            activeSensorsFlow = trackingTabsViewModel.activeSensors,
+                                            sourceMappingFlow = trackingTabsViewModel.sensorSourceMapping,
+                                            allTelemetryFlow = trackingTabsViewModel.allTelemetry,
+                                            allDevicesFlow = trackingTabsViewModel.allDevices,
+                                            currentAltitudeFlow = trackingTabsViewModel.currentAltitude,
+                                            matchedLocationFlow = trackingTabsViewModel.locationCalibrationStatus,
                                             onDeviceClick = { trackingTabsViewModel.onEditDevice(it) },
                                             onCalibrateAltitude = { alt, name, save ->
                                                 trackingTabsViewModel.calibrateAltitude(alt, name, save)
                                             },
                                             onMenuClick = {
                                                 (activity as? MainActivityWithNavigation)?.openDrawer()
-                                            }
+                                            },
+                                            onSupporterClick = openSportingJourney,
+                                            observePowerMeterControl = trackingTabsViewModel::observePowerMeterControl,
+                                            onCalibratePowerMeter = trackingTabsViewModel::calibratePowerMeter
                                         )
                                     }
                                 }
@@ -752,10 +762,12 @@ fun TrackingTabsScreen(
                                 ScreenMode.CONFIGURATION -> {
                                     // -- The full configuration screen for editing the name of the tab, checkboxes for lap button, map, and live segments, as well as the add/delete buttons
                                     if (currentViewInfo != null) {
+                                        val sportName = stringResource(id = activityType.titleId)
                                         TrackingTabConfigHeader(
                                             viewInfo = currentViewInfo,
                                             tabIndex = pagerState.currentPage,
                                             tabCount = trackingViews.size,
+                                            sportName = sportName,
                                             onUpdateTabName = { id, name -> trackingTabsViewModel.onUpdateTabName(id, name) },
                                             onAddTabRelative = { id, after -> trackingTabsViewModel.onAddTabRelative(id, after) },
                                             onDeleteTab = { id -> trackingTabsViewModel.onDeleteTab(id) },
@@ -768,10 +780,12 @@ fun TrackingTabsScreen(
 
                                 ScreenMode.PREVIEW -> {
                                     if (currentViewInfo != null) {
+                                        val sportName = stringResource(id = activityType.titleId)
                                         TrackingTabPreviewHeader(
                                             viewInfo = currentViewInfo,
                                             onToggleMode = { trackingTabsViewModel.toggleScreenMode() },
-                                            onExitConfig = { trackingTabsViewModel.exitConfiguration() }
+                                            onExitConfig = { trackingTabsViewModel.exitConfiguration() },
+                                            sportName = sportName
                                         )
                                     }
                                 }
@@ -831,97 +845,77 @@ fun TrackingTabsScreen(
                 }
 
                 // The Main content hosted inside a constant-weight Box so coachmark overlay never shifts or resizes HorizontalPager
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("TrackingTabsPagerContainer")
+                ) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier
                             .fillMaxSize()
                             .navigationBarsPadding(), // do not draw under the navigation bar
                         userScrollEnabled = true,
-                        beyondViewportPageCount = if (screenMode == ScreenMode.TRACKING) trackingViews.size + 1 else trackingViews.size  // keep them all
+                        beyondViewportPageCount = 0 // REQ-TRK-079.2: Bound viewport pre-composition to eliminate offscreen map memory explosion
                     ) { page ->
                         if (screenMode == ScreenMode.TRACKING && page == 0) {
-
-                            // --- CONTROL TAB (Page 0) ---
-                            LaunchedEffect(lifecycleOwner) {
-                                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                                    controlViewModel.navigationEvent.collect { navigation ->
-                                        when (navigation) {
-                                            is ControlNavigation.ToEditDevice -> {
-                                                if (activity != null && activity.canShowDialogFragments()) {
-                                                    val editDeviceDialog =
-                                                        EditDeviceFragmentFactory.create(
-                                                            deviceId = navigation.deviceId,
-                                                            deviceType = navigation.deviceType
-                                                        )
-                                                    editDeviceDialog.show(
-                                                        activity.supportFragmentManager,
-                                                        "EditDeviceDialog"
-                                                    )
-                                                } else {
-                                                    Log.w(TAG, "Skipping EditDeviceDialog from ControlTab: host activity unavailable or state already saved")
-                                                }
-                                            }
-
-                                            is ControlNavigation.ShowRecoveryDialog -> {
-                                                val recoveryHandler = activity as? StartOrResumeInterface
-                                                if (recoveryHandler != null) {
-                                                    if (activity.canShowDialogFragments()) {
-                                                        recoveryHandler.showStartOrResumeDialog()
-                                                    } else {
-                                                        Log.w(TAG, "Skipping recovery dialog via handler: host activity state already saved")
-                                                    }
-                                                } else if (
-                                                    activity != null &&
-                                                    activity.canShowDialogFragments() &&
-                                                    activity.supportFragmentManager.findFragmentByTag(StartOrResumeDialog.TAG) == null
-                                                ) {
-                                                    StartOrResumeDialog().show(
-                                                        activity.supportFragmentManager,
-                                                        StartOrResumeDialog.TAG
-                                                    )
-                                                } else {
-                                                    Log.w(TAG, "Skipping StartOrResumeDialog: host activity unavailable or state already saved")
-                                                }
-                                            }
-                                        }
+                            // --- CONTROL TAB (Page 0, isolated flow collection, REQ-UI-2800.12) ---
+                            ControlTabPageContent(
+                                trackingMode = trackingMode,
+                                controlViewModel = controlViewModel,
+                                locationCalibrationStatusFlow = trackingTabsViewModel.locationCalibrationStatus,
+                                hasDismissedReliabilityPrompt = hasDismissedReliabilityPrompt,
+                                isExternalModalActive = isExternalModalActive,
+                                onPairSensor = { (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors) },
+                                onEditDevice = { editingDeviceId = it },
+                                onShowRecoveryDialog = {
+                                    if (mainActivity != null) mainActivity.showStartOrResumeDialog()
+                                    else showFallbackRecoveryDialog = true
+                                }
+                            ) {
+                                val routeSelectorUiState by routeSelectorViewModel.uiState.collectAsState()
+                                val returnNavState by returnNavRepo.navigationState.collectAsState()
+                                val isMorningCheckVisible by controlViewModel
+                                    .isMorningHrvCheckVisible
+                                    .collectAsStateWithLifecycle()
+                                val isDimmed = routeSelectorUiState.activeRoute == null && routeSelectorUiState.routes.isEmpty()
+                                val emptySubtitleRes = if (isDimmed) {
+                                    routeSelectorUiState.contextEmptyHintRes
+                                } else {
+                                    R.string.route_action_select_desc
+                                }
+                                RouteSelectionButton(
+                                    activeRoute = routeSelectorUiState.activeRoute,
+                                    isDimmed = isDimmed,
+                                    emptySubtitleRes = emptySubtitleRes,
+                                    returnNavState = returnNavState,
+                                    onClick = { showRouteSelectorSheet = true },
+                                    onClearRoute = { routeSelectorViewModel.clearRoute() }
+                                )
+                                com.atrainingtracker.trainingtracker.ui.map.offline.ActiveRouteOfflineCoveragePrompt(
+                                    activeRoute = routeSelectorUiState.activeRoute,
+                                    isTrackingActive = trackingMode == TrackingMode.TRACKING || trackingMode == TrackingMode.PAUSED,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                                if (isMorningCheckVisible) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = onNavigateToMorningHrv,
+                                        modifier = Modifier.fillMaxWidth().testTag("morning_hrv_check_start_button"),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Favorite,
+                                            contentDescription = null,
+                                            tint = TTColor.HrvHeartRateRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(stringResource(R.string.hrv_morning_check_start_button))
                                     }
                                 }
                             }
-
-                            ControlTrackingScreen(
-                                trackingMode = trackingMode,
-                                searchingFor = searchingFor,
-                                devices = devices,
-                                currentSport = bSportType,
-                                onSearch = { controlViewModel.onSearchClicked() },
-                                onDeviceClick = { controlViewModel.onDeviceClicked(it) },
-                                onSportSelected = { controlViewModel.setSport(it) },
-                                onStart = { controlViewModel.onStartTracking() },
-                                onPause = { controlViewModel.onPauseTracking() },
-                                onResume = { controlViewModel.onResumeTracking() },
-                                onStop = { controlViewModel.onStopTracking() },
-                                showResearchButton = hasPairedRemoteDevices,
-                                hasPairedBluetoothSensors = hasPairedBluetoothSensors,
-                                locationCalibrationStatus = locationCalibrationStatus,
-                                onPairSensor = { (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors) },
-                                bottomContent = {
-                                    val isDimmed = routeSelectorUiState.activeRoute == null && routeSelectorUiState.routes.isEmpty()
-                                    val emptySubtitleRes = if (isDimmed) {
-                                        routeSelectorUiState.contextEmptyHintRes
-                                    } else {
-                                        R.string.route_action_select_desc
-                                    }
-                                    RouteSelectionButton(
-                                        activeRoute = routeSelectorUiState.activeRoute,
-                                        isDimmed = isDimmed,
-                                        emptySubtitleRes = emptySubtitleRes,
-                                        returnNavState = returnNavState,
-                                        onClick = { showRouteSelectorSheet = true },
-                                        onClearRoute = { routeSelectorViewModel.clearRoute() }
-                                    )
-                                }
-                            )
                         } else {
                             val viewIndex =
                                 if (screenMode == ScreenMode.TRACKING) page - 1 else page
@@ -930,11 +924,17 @@ fun TrackingTabsScreen(
                             val viewInfo = trackingViews.getOrNull(viewIndex)
 
                             if (viewInfo != null) {
+                                val isPageActive = pagerState.currentPage == page || pagerState.settledPage == page
+                                val isPageMapReady = pagerState.settledPage == page
                                 TrackingTabGridContent(
                                     tabViewId = viewInfo.tabViewId,
                                     screenMode = screenMode,
-                                    isTabActive = pagerState.currentPage == page,
-                                    onRingBikeBell = { trackingTabsViewModel.triggerBellRing(isLongPress = false) }
+                                    isTabActive = isPageActive,
+                                    onRingBikeBell = onRingBikeBell,
+                                    isMapReady = isPageMapReady,
+                                    trackingModeOverride = trackingMode,
+                                    isAutoPausedOverride = isAutoPaused,
+                                    tuningConfigOverride = tuningConfig
                                 )
                             } else {
                                 // Optional: Show a placeholder or empty box while loading
@@ -962,6 +962,15 @@ fun TrackingTabsScreen(
                         }
                     }
 
+                    VehicleDrivingAlertOverlay(
+                        visible = screenMode == ScreenMode.TRACKING && vehicleDrivingAlertState.isActive,
+                        canStopAndTrim = vehicleDrivingAlertState.canStopAndTrim,
+                        onStopAndTrim = { trackingTabsViewModel.stopAndTrimFromVehicleDrivingAlert() },
+                        onStopTracking = { trackingTabsViewModel.stopTrackingFromVehicleDrivingAlert() },
+                        onNotDriving = { trackingTabsViewModel.dismissVehicleDrivingAlertForCurrentWorkout() },
+                        modifier = Modifier.align(Alignment.TopCenter).zIndex(VEHICLE_DRIVING_OVERLAY_Z_INDEX)
+                    )
+
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showStopTrackingCoachmark,
                         modifier = Modifier
@@ -988,7 +997,8 @@ fun TrackingTabsScreen(
                     }
 
                     // Stationary Floating Non-Recording Status Banner across tabs (REQ-TRK-045.1 / ATT-5283)
-                    if (screenMode == ScreenMode.TRACKING && pagerState.currentPage > 0 && cockpitStatus != null) {
+                    val isSecondaryTrackingTab = screenMode == ScreenMode.TRACKING && pagerState.currentPage > 0
+                    if (isSecondaryTrackingTab && cockpitStatus != null && !isStoppingWorkout) {
                         NonRecordingStatusBanner(
                             status = cockpitStatus,
                             onAction = { onBannerAction(cockpitStatus) },
@@ -998,15 +1008,34 @@ fun TrackingTabsScreen(
                                 .padding(top = 8.dp)
                         )
                     }
+
+                    // Live Rearview Radar Edge Overlay chrome below header (REQ-TRK-062, ATT-10549)
+                    RadarBelowHeaderOverlayHost(
+                        isRadarActive = isRadarActive,
+                        radarState = radarState,
+                        tuningConfig = tuningConfig,
+                        sessionState = radarSessionState,
+                        onBadgeClick = { showRadarLightQuickSwitch = true }
+                    )
                 }
             }
 
-            // --- Conditionally show the Lap Button and Bike Bell Button (suppressed in CONFIGURATION mode per REQ-UI-295)
+            // --- Conditionally show Radar Tail Light, Lap Button, and Bike Bell Button (REQ-CON-043, REQ-UI-295)
+            val shouldShowRadarLight = currentViewInfo?.showRadarLight == true &&
+                    screenMode != ScreenMode.CONFIGURATION &&
+                    radarState.isLightControlSupported
             val shouldShowLapButton = currentViewInfo?.showLapButton == true && screenMode != ScreenMode.CONFIGURATION
             val shouldShowBikeBell = currentViewInfo?.showBikeBell == true && screenMode != ScreenMode.CONFIGURATION
-            if (shouldShowLapButton || shouldShowBikeBell) {
+            val visibleButtonCount = (if (shouldShowRadarLight) 1 else 0) +
+                    (if (shouldShowLapButton) 1 else 0) +
+                    (if (shouldShowBikeBell) 1 else 0)
+
+            if (visibleButtonCount > 0) {
                 val isLandscapeWithMap = isLandscape && currentViewInfo?.showMap == true
                 val buttonAlignment = if (isLandscapeWithMap) Alignment.BottomStart else Alignment.BottomCenter
+                val rowSpacing = if (visibleButtonCount >= 3) 8.dp else 16.dp
+                val rowHorizontalPadding = if (visibleButtonCount >= 3) 8.dp else 16.dp
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1017,19 +1046,33 @@ fun TrackingTabsScreen(
                         ), // Space from bottom of screen
                     contentAlignment = buttonAlignment
                 ) {
-                    if (shouldShowLapButton && shouldShowBikeBell) {
-                        Row(
-                            modifier = Modifier
-                                .wrapContentSize()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    Row(
+                        modifier = Modifier
+                            .wrapContentSize()
+                            .padding(horizontal = rowHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(rowSpacing),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (shouldShowRadarLight) {
+                            RadarLightButton(
+                                modifier = Modifier.wrapContentSize(),
+                                trackingMode = trackingMode,
+                                lightMode = radarState.lightMode,
+                                isAutoMode = radarState.isAutoMode,
+                                isLightControlAvailable = radarState.isLightControlSupported,
+                                onShortTap = { RadarLightController.cycleNextMode() },
+                                onLongPress = { showRadarLightQuickSwitch = true }
+                            )
+                        }
+                        if (shouldShowLapButton) {
                             LapButton(
                                 modifier = Modifier.wrapContentSize(),
                                 trackingMode = trackingMode,
+                                compact = visibleButtonCount >= 3,
                                 onClick = { trackingTabsViewModel.onLapButtonClick() }
                             )
+                        }
+                        if (shouldShowBikeBell) {
                             BikeBellButton(
                                 modifier = Modifier.wrapContentSize(),
                                 trackingMode = trackingMode,
@@ -1038,27 +1081,26 @@ fun TrackingTabsScreen(
                                 onContinuousRingStop = { trackingTabsViewModel.stopBellRoll() }
                             )
                         }
-                    } else if (shouldShowLapButton) {
-                        LapButton(
-                            modifier = Modifier
-                                .wrapContentSize()
-                                .padding(horizontal = 16.dp),
-                            trackingMode = trackingMode,
-                            onClick = { trackingTabsViewModel.onLapButtonClick() }
-                        )
-                    } else {
-                        BikeBellButton(
-                            modifier = Modifier
-                                .wrapContentSize()
-                                .padding(horizontal = 16.dp),
-                            trackingMode = trackingMode,
-                            onSingleRing = { trackingTabsViewModel.triggerBellRing(isLongPress = false) },
-                            onContinuousRingStart = { trackingTabsViewModel.triggerBellRoll() },
-                            onContinuousRingStop = { trackingTabsViewModel.stopBellRoll() }
-                        )
                     }
                 }
             }
+
+            // Hoisted 100% touch-transparent Smart Overlay vehicle layer above header/TabRow (ATT-10549)
+            if (isRadarActive && isSmartOverlay) {
+                RadarSmartOverlayVehicleLayer(
+                    sessionState = radarSessionState,
+                    preferredEdgeSide = preferredEdgeSide,
+                    trafficOrientation = tuningConfig.radarTrafficOrientation,
+                    vehicleStyle = tuningConfig.radarSmartOverlayVehicleStyle,
+                    modifier = Modifier.zIndex(RADAR_SMART_OVERLAY_VEHICLE_Z_INDEX)
+                )
+            }
+
+            RadarLightQuickSwitchHost(
+                visible = showRadarLightQuickSwitch,
+                radarState = radarState,
+                onDismiss = { showRadarLightQuickSwitch = false }
+            )
 
             // Modal Bottom Sheet for Route Selector (REQ-UI-279, REQ-UI-280, REQ-UI-282 / ATT-2459, ATT-2462)
             if (showRouteSelectorSheet) {
@@ -1088,10 +1130,36 @@ fun TrackingTabsScreen(
                 )
             }
 
+            // Pure Compose EditDeviceDialog overlay (REQ-UI-2801.3 / ATT-8129 — Rule 47 composition retention)
+            editingDeviceId?.let { idToEdit ->
+                EditDeviceDialog(
+                    deviceId = idToEdit,
+                    onDismiss = { editingDeviceId = null }
+                )
+            }
+
+            FallbackRecoveryDialogOverlay(
+                showDialog = showFallbackRecoveryDialog,
+                controlViewModel = controlViewModel,
+                mainActivity = mainActivity,
+                onDismiss = { showFallbackRecoveryDialog = false }
+            )
+
+            RadarV2BondingPromptOverlay(
+                isAllowedToShow = !isStoppingWorkout &&
+                    (trackingMode == TrackingMode.READY || trackingMode == TrackingMode.IDLE),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(RADAR_BONDING_PROMPT_Z_INDEX)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (visibleButtonCount > 0) 64.dp else 8.dp)
+            )
+
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(SNACKBAR_HOST_Z_INDEX)
                     .navigationBarsPadding()
                     .padding(bottom = if (shouldShowLapButton || shouldShowBikeBell) 64.dp else 8.dp)
             ) { data ->
@@ -1119,7 +1187,8 @@ fun TrackingTabsScreen(
 }
 
 @Composable
-fun getControlTabTitle(mode: TrackingMode): String {
+fun getControlTabTitle(mode: TrackingMode, isStopping: Boolean = false): String {
+    if (isStopping) return stringResource(R.string.saving_workout_tab)
     return when (mode) {
         TrackingMode.PAUSED -> stringResource(R.string.Paused)
         TrackingMode.TRACKING -> stringResource(R.string.Tracking)
@@ -1216,5 +1285,171 @@ internal suspend fun navigateToPagerTarget(
     } else {
         Log.e(TAG, "Cannot scroll to target $target: pageCount is $finalPageCount")
         return false
+    }
+}
+
+/**
+ * Evaluates whether the live rearview radar vertical edge overlay should be rendered
+ * (REQ-TRK-062.4 / ATT-7744 / ATT-10428).
+ * Strictly renders only for active radar connections ([RadarConnectionState.CONNECTED]),
+ * suppressing rendering for [RadarConnectionState.CONNECTING], [RadarConnectionState.DISCONNECTED],
+ * and [RadarConnectionState.DISCONNECTED_ERROR] (sensor status is communicated in the top app bar).
+ */
+@VisibleForTesting
+fun isRadarOverlayVisible(
+    screenMode: ScreenMode,
+    connectionState: RadarConnectionState
+): Boolean {
+    return screenMode == ScreenMode.TRACKING &&
+        connectionState == RadarConnectionState.CONNECTED
+}
+
+/**
+ * Collects 1-Hz GPS location updates inside a [LaunchedEffect] without triggering root
+ * recompositions on [TrackingTabsScreen] (REQ-UI-2800.4).
+ */
+@Composable
+internal fun ObserveRouteSelectorLocation(
+    currentLocationFlow: kotlinx.coroutines.flow.StateFlow<com.google.android.gms.maps.model.LatLng?>,
+    currentBearingFlow: kotlinx.coroutines.flow.StateFlow<Double?>,
+    currentSpeedFlow: kotlinx.coroutines.flow.StateFlow<Double?>,
+    onLocationChanged: (Location) -> Unit
+) {
+    val latestOnLocationChanged by rememberUpdatedState(onLocationChanged)
+    LaunchedEffect(currentLocationFlow, currentBearingFlow, currentSpeedFlow) {
+        currentLocationFlow.collect { currentLatLng ->
+            currentLatLng?.let { latLng ->
+                val location = Location("GPS").apply {
+                    latitude = latLng.latitude
+                    longitude = latLng.longitude
+                    currentBearingFlow.value?.let { bearing = it.toFloat() }
+                    currentSpeedFlow.value?.let { speed = it.toFloat() }
+                }
+                latestOnLocationChanged(location)
+            }
+        }
+    }
+}
+
+/**
+ * Collects 1-Hz filtered sensor data strictly when [brightnessMode] is [DisplayBrightnessMode.AUTO],
+ * skipping upstream flow subscription completely in [DisplayBrightnessMode.SYSTEM] /
+ * [DisplayBrightnessMode.CUSTOM] and avoiding root recompositions on [TrackingTabsScreen] (REQ-UI-2800.4).
+ */
+@Composable
+internal fun ObserveAutoBrightnessTelemetry(
+    brightnessMode: DisplayBrightnessMode,
+    activityType: com.atrainingtracker.banalservice.ActivityType,
+    tuningConfig: com.atrainingtracker.trainingtracker.settings.TuningConfig,
+    allFilteredSensorDataFlow: kotlinx.coroutines.flow.StateFlow<List<com.atrainingtracker.banalservice.filters.FilteredSensorData<*>>>,
+    batterySaverController: BatterySaverController
+) {
+    val context = LocalContext.current
+    LaunchedEffect(brightnessMode, activityType, tuningConfig, allFilteredSensorDataFlow, batterySaverController) {
+        if (brightnessMode != DisplayBrightnessMode.AUTO) return@LaunchedEffect
+
+        allFilteredSensorDataFlow.collect { filteredSensorData ->
+            val speedData = filteredSensorData.find { it.sensorType == SensorType.SPEED_mps }
+            val speed = (speedData?.value as? Number)?.toDouble() ?: 0.0
+
+            val slopeData = filteredSensorData.find { it.sensorType == SensorType.SLOPE }
+            val rawSlope = (slopeData?.value as? Number)?.toFloat()
+            val slope = if (speed > tuningConfig.slopeMinSpeedMps && rawSlope != null && !rawSlope.isNaN() && !rawSlope.isInfinite()) rawSlope else 0.0f
+
+            val hrData = filteredSensorData.find { it.sensorType == SensorType.HR }
+            val hrValue = (hrData?.value as? Number)?.toDouble()
+
+            val powerData = filteredSensorData.find { it.sensorType == SensorType.POWER }
+            val powerValue = (powerData?.value as? Number)?.toDouble()
+
+            val isCycling = activityType.sportType == BSportType.BIKE
+            val hrZone = if (hrValue != null && hrValue > 0) {
+                val zoneType = if (isCycling) SettingsDataStore.ZoneType.HR_BIKE else SettingsDataStore.ZoneType.HR_RUN
+                val z1 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 1)
+                val z2 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 2)
+                val z3 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 3)
+                val z4 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 4)
+                calculateZoneIndex(hrValue, listOf(z1, z2, z3, z4))
+            } else null
+
+            val powerZone = if (isCycling && powerValue != null && powerValue > 0) {
+                val zoneType = SettingsDataStore.ZoneType.PWR_BIKE
+                val z1 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 1)
+                val z2 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 2)
+                val z3 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 3)
+                val z4 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 4)
+                val z5 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 5)
+                val z6 = SettingsDataStoreJavaHelper.getZoneMax(context, zoneType, 6)
+                calculateZoneIndex(powerValue, listOf(z1, z2, z3, z4, z5, z6))
+            } else null
+
+            batterySaverController.updateTelemetry(
+                TelemetrySnapshot(
+                    slopePercent = slope,
+                    hrZone = hrZone,
+                    powerZone = powerZone,
+                    isCycling = isCycling
+                )
+            )
+        }
+    }
+}
+
+/**
+ * Observes 1-Hz live segment status transitions inside [LaunchedEffect] to trigger
+ * [BatterySaverController.onWakeupEvent] without recomposing root [TrackingTabsScreen] (`REQ-STB-027.4`).
+ */
+@Composable
+internal fun ObserveLiveSegmentWakeup(
+    liveSegmentsFlow: kotlinx.coroutines.flow.StateFlow<List<com.atrainingtracker.trainingtracker.segments.LiveSegment>>,
+    batterySaverController: BatterySaverController
+) {
+    LaunchedEffect(liveSegmentsFlow, batterySaverController) {
+        var lastActiveSegmentStatus: Map<Long, LiveSegmentStatus> = emptyMap()
+        liveSegmentsFlow.collect { liveSegments ->
+            val currentStatusMap = liveSegments.associate {
+                it.staticData.summary.stravaId to it.liveData.segmentStatus
+            }
+            val hasRelevantTransition = currentStatusMap.any { (id, status) ->
+                lastActiveSegmentStatus[id] != status && (
+                    status == LiveSegmentStatus.APPROACHING ||
+                        status == LiveSegmentStatus.ON_SEGMENT ||
+                        status == LiveSegmentStatus.FINISHED
+                    )
+            }
+            lastActiveSegmentStatus = currentStatusMap
+            if (hasRelevantTransition) {
+                batterySaverController.onWakeupEvent()
+            }
+        }
+    }
+}
+
+/** Hosts async fallback workout recovery dialog for standalone hosts (`mainActivity == null`, `REQ-STB-041.2`). */
+@Composable
+internal fun FallbackRecoveryDialogOverlay(
+    showDialog: Boolean,
+    controlViewModel: ControlTrackingViewModel,
+    mainActivity: MainActivityWithNavigation?,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val fallbackDiagnosis by controlViewModel.fallbackRecoveryDiagnosis.collectAsStateWithLifecycle()
+    LaunchedEffect(showDialog) {
+        if (showDialog) controlViewModel.loadFallbackRecoveryDiagnosis()
+        else controlViewModel.clearFallbackRecoveryDiagnosis()
+    }
+    val diagnosis = if (showDialog) fallbackDiagnosis else null
+    if (diagnosis != null) {
+        StartOrResumeAlertDialog(
+            diagnosis = diagnosis,
+            onDismissRequest = onDismiss,
+            onStartNew = { onDismiss(); mainActivity?.chooseStart() ?: controlViewModel.chooseStartRecovery() },
+            onResume = { onDismiss(); mainActivity?.chooseResume() ?: controlViewModel.chooseResumeRecovery() },
+            onDisableBatteryOptimization = {
+                onDismiss()
+                ProcessExitReasonHelper.openBatteryOptimizationSettings(context)
+            }
+        )
     }
 }

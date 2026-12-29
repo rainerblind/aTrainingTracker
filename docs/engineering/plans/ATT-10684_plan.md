@@ -1,0 +1,47 @@
+# Stage 3: Implementation Plan - ATT-10684: Pair Obfuscated Account & Profile IDs in Play Billing Checkout
+
+**Ticket**: `ATT-10684` (`2 SP`, `Bug`, `tier-a`, `severity-critical`) | **Parent Epic**: `ATT-355` | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-17_03_Nacht` | **Branch**: `feature/ATT-10684` | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-18
+
+---
+
+## 1. Architecture, Concurrency, Lock-Order DAG & Target LoC Budgets
+* **1. Atomic Technical Design (`REQ-SET-086.9`–`.10`)**:
+  * *`SupporterPurchaseProcessor.kt` (`monetization/`)*:
+    1. Add `val obfuscatedAccountId: String? = null` (default `null` for source/binary compatibility) to `CachedBillingSnapshot`, add `fun writeObfuscatedAccountId(obfuscatedAccountId: String)` to `SupporterBillingCache`, and add `private const val KEY_OBFUSCATED_ACCOUNT_ID = "obfuscated_account_id"` to `SharedPreferencesSupporterBillingCache`.
+    2. In `SharedPreferencesSupporterBillingCache`: `read()` extracts `KEY_OBFUSCATED_ACCOUNT_ID` filtered via `SupporterPurchaseProcessor.isValidObfuscatedAccountId(...)`; `writeObfuscatedAccountId(...)` guards validity and persists via `sp.edit().putString(KEY_OBFUSCATED_ACCOUNT_ID, obfuscatedAccountId).apply()` inside `runCatching`; `clearActivePreservingHistory()` intentionally leaves `KEY_OBFUSCATED_ACCOUNT_ID` untouched so the install UUID survives subscription churn.
+    3. Add pure-JVM `data class BillingFlowIdentifiers(val obfuscatedAccountId: String, val obfuscatedProfileId: String)` and helpers on `SupporterPurchaseProcessor`:
+       - `MAX_OBFUSCATED_ID_LENGTH = 64`
+       - `generateObfuscatedAccountId(): String = UUID.randomUUID().toString()` (36-char lowercase RFC 4122 v4 UUID, `[0-9a-f-]`, zero PII, unique per install).
+       - `isValidObfuscatedAccountId(value: String?): Boolean`: non-null, `isNotBlank()`, `length <= 64`, matches strict non-PII token charset (`^[A-Za-z0-9._-]+$` — rejects `@` emails, spaces, control chars).
+       - `buildBillingIdentifiers(obfuscatedAccountId: String, basePlanId: String): BillingFlowIdentifiers`: validates `isValidObfuscatedAccountId(obfuscatedAccountId)` and `encodeProfileId(basePlanId)` (`"plan:$basePlanId"`, `<= 64` chars), preserving `PROFILE_ID_PREFIX = "plan:"` unchanged so `decodeBasePlanId(...)` stays 100% backward-compatible and decoupled from `obfuscatedAccountId`.
+  * *`SupporterBillingClient.kt` (`monetization/`)*:
+    1. Add `@Volatile private var cachedObfuscatedAccountId: String? = null`, leaf lock `private val accountIdLock = Any()`, and injectable `private val billingFlowParamsBuilderFactory: () -> BillingFlowParams.Builder = { BillingFlowParams.newBuilder() }` (exposed via `@VisibleForTesting createForTesting` with default `{ BillingFlowParams.newBuilder() }`).
+    2. In `init` (strictly when `!isOpenSourceBuild`): hydrate `cachedObfuscatedAccountId = cached.obfuscatedAccountId?.takeIf(SupporterPurchaseProcessor::isValidObfuscatedAccountId)` alongside existing `activePurchaseToken` / `_activeBasePlanId`; if still `null`, launch `coroutineScope.launch { ensurePersistedObfuscatedAccountId() }` off Main Thread (`Dispatchers.IO`) to read/generate and persist once.
+    3. Implement `ensurePersistedObfuscatedAccountId()` (off Main Thread) and `getOrCreateObfuscatedAccountId()` (synchronous for `launchSubscriptionFlow`): fast unlocked read of `cachedObfuscatedAccountId`; on race before `init` completes, generate UUID under leaf `synchronized(accountIdLock)` without disk I/O, store in `cachedObfuscatedAccountId`, release lock, and persist asynchronously via `coroutineScope.launch { runCatchingCancellable { billingCache.writeObfuscatedAccountId(id) } }`.
+    4. In `buildBillingFlowParams(...)`: obtain `identifiers = SupporterPurchaseProcessor.buildBillingIdentifiers(getOrCreateObfuscatedAccountId(), plan.basePlanId)` and unconditionally call `.setObfuscatedAccountId(identifiers.obfuscatedAccountId)` and `.setObfuscatedProfileId(identifiers.obfuscatedProfileId)` on `billingFlowParamsBuilderFactory()`.
+* **2. Concurrency, Lock-Order DAG, Failure & Rollback**:
+  * **Dispatcher & Lock DAG**: `launchSubscriptionFlow` / `buildBillingFlowParams` execute on Main Thread with zero synchronous disk writes; `ensurePersistedObfuscatedAccountId` and async `writeObfuscatedAccountId` execute on `coroutineScope` (`Dispatchers.IO` in production). `accountIdLock` is a strict leaf lock (zero I/O, `billingCache`, `BillingClient`, or coroutine dispatch inside the lock; never nested with `connectionLock`, `ackLock`, or `entitlementMutex`). Both `init` IO and Main-Thread race paths inspect/assign `cachedObfuscatedAccountId` under `accountIdLock`, guaranteeing single-UUID convergence.
+  * **Failure & Rollback**: Corrupt/blank/PII/`> 64`-char cached IDs are discarded on read and self-heal to a valid UUID v4; `runCatchingCancellable` preserves `CancellationException` propagation (`TST-SET-150.4`); unavailable `SharedPreferences` degrades cleanly to an in-memory session-consistent UUID v4; zero DB/schema/UI/string changes -> clean `git revert`.
+  * **SWE.2 / SWE.3 Living Docs**: No new subsystem, repository, or covered `detailed_design/` component (`REQ-PRO-114` / `Rule 8.8` N/A); `SettingsDataStore.kt` (`1,498` LoC) untouched (`0` edits).
+
+| Target Production File (`app/src/main/java/...`) | Current LoC | Target LoC Cap | Change Summary |
+| :--- | :---: | :---: | :--- |
+| `.../monetization/SupporterPurchaseProcessor.kt` | 222 | <= 270 | `obfuscatedAccountId` cache field/writer, UUID v4 generator, non-PII `<= 64` validator, `BillingFlowIdentifiers` |
+| `.../monetization/SupporterBillingClient.kt` | 563 | <= 620 | Off-Main pre-warm/persist of per-install UUID, paired `.setObfuscatedAccountId(...)` + `.setObfuscatedProfileId(...)`, testable builder factory |
+
+---
+
+## 2. UI Consistency, Caller Reachability (`Rule 81`) & Preserved Invariants
+* **UI / Localization**: Zero UI/Compose/layout/string changes (`N/A - 0 string changes`).
+* **Live Reachability (`Rule 81`)**: Wired directly inside production `SupporterBillingClient.buildBillingFlowParams()` called via `SupporterComponents.kt:690` (`handlePlanSelection` -> `launchSubscriptionFlow`); zero island classes or `*DatabaseManager`/`Cursor` getters (`§2.5`).
+* **Preserved Invariants**: `PROFILE_ID_PREFIX = "plan:"` unchanged; `SettingsDataStore.kt` untouched (`0` LoC, lazy access preserved); `clearActivePreservingHistory()` retains `obfuscatedAccountId`; `decodeBasePlanId()` stays decoupled from `obfuscatedAccountId` for `pm clear`/reinstall restore; `isOpenSourceBuild` stays strict no-op (`TST-SET-151.4`); `0` new Detekt issues; **Code Lock (`Rule 4.1`)**: zero `app/src/` edits until `check-gate <IMPL_PLAN_KEY>` exits `0`.
+
+---
+
+## 3. Atomic Implementation Steps & Explicit `@Tst` Verification Contract
+1. **Step 1 (`REQ-SET-086.9`/`.10` — `SupporterPurchaseProcessor.kt`)**: Add `obfuscatedAccountId` to `CachedBillingSnapshot`, `writeObfuscatedAccountId` to `SupporterBillingCache` / `SharedPreferencesSupporterBillingCache` (preserved by `clearActivePreservingHistory`), `BillingFlowIdentifiers`, `generateObfuscatedAccountId()`, `isValidObfuscatedAccountId()`, and `buildBillingIdentifiers()` (`<= 270` LoC, `0` Detekt issues).
+2. **Step 2 (`REQ-SET-086.10` — `SupporterBillingClient.kt`)**: Add `cachedObfuscatedAccountId`, leaf `accountIdLock`, off-Main `ensurePersistedObfuscatedAccountId()`, synchronous non-blocking `getOrCreateObfuscatedAccountId()`, `billingFlowParamsBuilderFactory`, and paired `.setObfuscatedAccountId(...)` + `.setObfuscatedProfileId(...)` in `buildBillingFlowParams()`, preserving `isOpenSourceBuild` no-op (`<= 620` LoC, `0` new Detekt issues).
+3. **Step 3 (`TST-SET-086.13` — `SupporterPurchaseProcessorTest.kt` & `SupporterBillingClientTest.kt`)**: Update `InMemoryBillingCache` and add `@Tst("TST-SET-086", "TST-SET-086.13")` tests asserting: (a) UUID v4 uniqueness, `<= 64`-char & non-PII validation, and `buildBillingIdentifiers` across all 5 plans; (b) `spyk(BillingFlowParams.newBuilder())` receives BOTH `.setObfuscatedAccountId(...)` and `.setObfuscatedProfileId("plan:<basePlanId>")` on initial checkout (`silver-yearly`, `bronze-monthly`) & prorated switches, reusing the same persisted ID; (c) `SharedPreferencesSupporterBillingCache` persistence across restarts + `clearActivePreservingHistory()`, corrupt-value self-heal, off-Main write dispatch, lazy `SettingsDataStore`, and `isOpenSourceBuild` zero-touch; (d) `pm clear`/reinstall restore unlocks exact `SupporterTier` + `basePlanId` even when `purchase.accountIdentifiers.obfuscatedAccountId` differs from the fresh install's UUID.
+4. **Step 4 (Verification & Stage 5 Promotion)**: Execute Tier 1 tests + `:app:detekt` + `:app:assemblePlayDebug` + `verify_requirement_governance.py`; promote `REQ-SET-086`/`TST-SET-086` to `[Verified]` and generate `docs/engineering/test_evidence/tickets/ATT-10684/` via `auto_gate.py --write-bundle`.
+* **Tier 1 Verification Command (No `--rerun-tasks`)**: `./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest" --tests "com.atrainingtracker.trainingtracker.monetization.SupporterPurchaseProcessorTest" --tests "com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelectorTest" --tests "com.atrainingtracker.trainingtracker.monetization.ProFeatureManagerTest" --tests "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest" && ./gradlew :app:detekt :app:assemblePlayDebug`.

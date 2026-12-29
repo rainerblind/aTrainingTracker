@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="footpod_auto_calibrate_title">自動キャリブレーション</string>
+    <string name="footpod_auto_calibrate_summary">屋外GNSSとワークアウト後の平滑化を使ってキャリブレーション係数を自動調整します。</string>
+    <string name="footpod_reset_factor_action">1.000にリセット</string>
+    <string name="footpod_scope_shoe_format">有効なシューズ係数: %1$s</string>
+    <string name="footpod_scope_sensor_fallback">センサー基準係数（シューズ未連携）</string>
+    <string name="footpod_scope_multi_shoe_fallback">センサー基準係数（複数シューズ連携中）</string>
+    <string name="footpod_history_title">フットポッド補正履歴</string>
+    <string name="footpod_history_empty">補正履歴はまだありません。屋外でGNSSを使ってランニングすると自動で補正されます。</string>
+    <string name="footpod_current_factor_format">現在値: %1$s (%2$s)</string>
+    <string name="footpod_baseline_reference_label">基準 1.000</string>
+    <string name="footpod_source_online_gnss">オンラインGNSS</string>
+    <string name="footpod_source_post_workout_erts">事後補正</string>
+    <string name="footpod_source_manual_override">手動</string>
+    <string name="footpod_source_manual_reset">リセット</string>
+</resources>

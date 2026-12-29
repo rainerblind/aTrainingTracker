@@ -119,7 +119,7 @@ class GoogleDriveSettingsDialogTest {
 
         val isConnected = TrainingApplication.uploadToGoogleDrive() &&
             (!TrainingApplication.getGoogleDriveAuthToken().isNullOrBlank() ||
-             com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(appContext) != null)
+             com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager.hasSignedInAccount(appContext))
 
         assertFalse("Should evaluate to disconnected when uploadToGoogleDrive is true but credentials/account are missing", isConnected)
     }

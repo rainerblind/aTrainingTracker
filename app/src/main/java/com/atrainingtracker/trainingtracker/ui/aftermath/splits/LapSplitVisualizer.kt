@@ -223,6 +223,8 @@ fun LapSplitVisualizerCard(
     splitData: LapSplitChartData,
     selectedLapNr: Long? = null,
     onLapClick: ((Long) -> Unit)? = null,
+    onSplitLapClick: (() -> Unit)? = null,
+    onMoveBoundaryClick: ((boundaryLapNr: Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -254,13 +256,43 @@ fun LapSplitVisualizerCard(
                     text = stringResource(R.string.aftermath_laps_splits_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.weight(1f))
+                if (onMoveBoundaryClick != null && splitData.splits.size >= 2) {
+                    IconButton(
+                        onClick = { onMoveBoundaryClick(1L) },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lap_move_boundary),
+                            contentDescription = stringResource(R.string.move_lap_boundary_action),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (onSplitLapClick != null) {
+                    IconButton(
+                        onClick = onSplitLapClick,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lap_split_scissors),
+                            contentDescription = stringResource(R.string.split_lap_action),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 Text(
                     text = stringResource(R.string.laps_header, splitData.splits.size),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 

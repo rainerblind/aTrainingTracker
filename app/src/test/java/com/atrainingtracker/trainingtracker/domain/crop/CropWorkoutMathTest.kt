@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.domain.crop
 
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -183,11 +185,108 @@ class CropWorkoutMathTest {
     }
 
     @Test
+    @Tst("TST-UI-331.1")
     fun calculateRequiredStorageBytes_respects50MbFloorAndMultiplier() {
         // Small DB (1 MB): floor 50 MB applies
         assertEquals(50L * 1024L * 1024L, CropWorkoutMath.calculateRequiredStorageBytes(1024L * 1024L))
 
         // Large DB (20 MB): 5 * 20 MB = 100 MB applies
         assertEquals(100L * 1024L * 1024L, CropWorkoutMath.calculateRequiredStorageBytes(20L * 1024L * 1024L))
+
+        // Negative DB sizes clamp to 0 and return 50 MB floor
+        assertEquals(CropWorkoutMath.MIN_STORAGE_HEADROOM_BYTES, CropWorkoutMath.calculateRequiredStorageBytes(-1L))
+        assertEquals(CropWorkoutMath.MIN_STORAGE_HEADROOM_BYTES, CropWorkoutMath.calculateRequiredStorageBytes(Long.MIN_VALUE))
+
+        // Huge DB size guards against 64-bit multiplication overflow
+        assertEquals(Long.MAX_VALUE, CropWorkoutMath.calculateRequiredStorageBytes(Long.MAX_VALUE))
+    }
+
+    @Test
+    @Tst("TST-UI-331.1")
+    fun zeroAnchorAndShiftCumulative_sanitizesNonFiniteBaselinesAndSamplesToZero() {
+        // Non-finite baseline -> all finite 0.0
+        val nanBaseline = CropWorkoutMath.zeroAnchorAndShiftCumulative(
+            listOf(10.0, Double.NaN, 20.0, 30.0),
+            startIndex = 1
+        )
+        assertEquals(listOf(0.0, 0.0, 0.0, 0.0), nanBaseline)
+
+        val infBaseline = CropWorkoutMath.zeroAnchorAndShiftCumulative(
+            listOf(10.0, Double.POSITIVE_INFINITY, 20.0),
+            startIndex = 1
+        )
+        assertEquals(listOf(0.0, 0.0, 0.0), infBaseline)
+
+        // Finite baseline with NaN, +/-Infinity, and overflow samples -> sanitized to 0.0
+        val mixed = CropWorkoutMath.zeroAnchorAndShiftCumulative(
+            listOf(5.0, 10.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 25.0),
+            startIndex = 1
+        )
+        assertEquals(6, mixed.size)
+        mixed.forEach { assertTrue("Shifted value must be finite: $it", it.isFinite()) }
+        assertEquals(0.0, mixed[0], 0.0)
+        assertEquals(0.0, mixed[1], 0.0)
+        assertEquals(0.0, mixed[2], 0.0)
+        assertEquals(0.0, mixed[3], 0.0)
+        assertEquals(0.0, mixed[4], 0.0)
+        assertEquals(15.0, mixed[5], 1e-6)
+
+        // Overflow difference: Double.MAX_VALUE - (-Double.MAX_VALUE) = Infinity -> clamped to 0.0
+        val overflowed = CropWorkoutMath.zeroAnchorAndShiftCumulative(
+            listOf(-Double.MAX_VALUE, Double.MAX_VALUE),
+            startIndex = 0
+        )
+        assertEquals(listOf(0.0, 0.0), overflowed)
+    }
+
+    @Test
+    @Tst("TST-UI-331.1")
+    fun recalculateLineDistance_rejectsNullIslandAndNonFiniteCoordinates() {
+        // Null-Island start anchor -> all 0.0
+        val nullIslandStart = CropWorkoutMath.recalculateLineDistance(
+            listOf(LatLng(0.0, 0.0), LatLng(48.01, 11.0), LatLng(48.02, 11.0)),
+            startIndex = 0
+        )
+        assertEquals(listOf(0.0, 0.0, 0.0), nullIslandStart)
+
+        // Near-zero Null-Island (< 1e-5) start anchor -> all 0.0
+        val nearZeroStart = CropWorkoutMath.recalculateLineDistance(
+            listOf(LatLng(1e-6, -1e-6), LatLng(48.01, 11.0)),
+            startIndex = 0
+        )
+        assertEquals(listOf(0.0, 0.0), nearZeroStart)
+
+        // Non-finite start anchor -> all 0.0
+        val nanStart = CropWorkoutMath.recalculateLineDistance(
+            listOf(LatLng(Double.NaN, 11.0), LatLng(48.01, 11.0)),
+            startIndex = 0
+        )
+        assertEquals(listOf(0.0, 0.0), nanStart)
+
+        // Valid start with Null-Island, near-zero, and NaN interior coordinates -> 0.0 for bad points, valid Haversine for good points
+        val mixed = CropWorkoutMath.recalculateLineDistance(
+            listOf(
+                LatLng(48.0, 11.0),
+                LatLng(0.0, 0.0),
+                LatLng(1e-6, 1e-6),
+                LatLng(Double.NaN, 11.0),
+                LatLng(48.0, Double.POSITIVE_INFINITY),
+                LatLng(48.01, 11.0)
+            ),
+            startIndex = 0
+        )
+        assertEquals(6, mixed.size)
+        assertEquals(0.0, mixed[0], 0.0)
+        assertEquals(0.0, mixed[1], 0.0)
+        assertEquals(0.0, mixed[2], 0.0)
+        assertEquals(0.0, mixed[3], 0.0)
+        assertEquals(0.0, mixed[4], 0.0)
+        assertTrue(mixed[5] > 1100.0 && mixed[5] < 1120.0)
+
+        // Direct haversineDistanceMeters guards & GeoUtils out-of-range contract (note LatLng clamps lat/lng in ctor)
+        assertEquals(0.0, CropWorkoutMath.haversineDistanceMeters(LatLng(0.0, 0.0), LatLng(48.0, 11.0)), 0.0)
+        assertEquals(0.0, CropWorkoutMath.haversineDistanceMeters(LatLng(48.0, 11.0), LatLng(Double.NaN, 11.0)), 0.0)
+        assertFalse(GeoUtils.isValidGpsCoordinate(95.0, 11.0))
+        assertFalse(GeoUtils.isValidGpsCoordinate(48.0, 185.0))
     }
 }

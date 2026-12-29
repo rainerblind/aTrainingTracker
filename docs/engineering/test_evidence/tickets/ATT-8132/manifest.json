@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b061d9c9e1b17cd102d6cd0b214d7814c27ed693",
+  "files": {
+    "evidence_summary.json": "3f33e051e653a8b7184c6ebd90cc1cfb36d6c3ebc09e2f5b8a347fcc5335796f",
+    "legacy_junit_summary.json": "c9608b7e46db8e63273cacc54216cd22ea5eacf217cee88f8595743fe444eb7f",
+    "screenshots/att_8132_radar_settings.png": "ee4ac2baa6145051fc33e089894405daf9a6cd63d1dc3ffa5f950d6f16d989bb"
+  },
+  "run_started_utc": "2026-11-23T05:42:01.577472+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8132"
+}

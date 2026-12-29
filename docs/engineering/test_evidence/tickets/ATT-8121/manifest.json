@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7592ceafdad12f522f6b107a456c0bc1f0036c63",
+  "file_count": 3,
+  "files": {
+    "evidence_summary.json": {
+      "sha256": "91ef370d7f62df1b23cbf106da8a6d630c56504f4fafe25f798a376c8c5a77e1",
+      "size_bytes": 17074
+    },
+    "legacy_junit_summary.json": {
+      "sha256": "93d513d042e333f41b21c2f04fb954508737a2dc53503cf6a92dfb7c7917d4b6",
+      "size_bytes": 45029
+    },
+    "screenshots/att8121_emulator_smoke.png": {
+      "sha256": "d2184cc8cedbef6701621b125d317c154930d875bd15ee41f38fba3608eac5eb",
+      "size_bytes": 154288
+    }
+  },
+  "run_started_utc": "2026-11-22T06:29:59.353267+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8121"
+}

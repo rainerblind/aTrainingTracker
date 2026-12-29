@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b7c909431ed908c00367775a0bc93f10f4586c49",
+  "files": {
+    "evidence_summary.json": "d20c1851c7f6aabc998c684a35d1857c52ca59fba6b02c900c7eea66161524a9",
+    "legacy_junit_summary.json": "603cd0260f6e83965bd5fe11a07d4d379911099795e46c44b5e2049dd997381d",
+    "screenshots/ATT-9174_edit_workout_polar_retry_banner_light_dark.png": "e09bb8af02e042327de417948144a967a81dc1d9993052be88f56232b159c9dc",
+    "screenshots/ATT-9174_emulator_edit_workout_after_dismiss.png": "00c9feae1e5970cee08e4385dbd197714abc289afec3d9843495c2c23c6bdd53",
+    "screenshots/ATT-9174_emulator_edit_workout_banner.png": "1ace838928aae65450cc90aa4900c12881569deab4fb07a4e0b05602615d7242"
+  },
+  "run_started_utc": "2026-11-22T00:10:30.708551+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9174"
+}

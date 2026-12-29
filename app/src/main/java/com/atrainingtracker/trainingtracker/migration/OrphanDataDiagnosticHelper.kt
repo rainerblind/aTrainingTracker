@@ -186,6 +186,7 @@ object OrphanDataDiagnosticHelper {
         for (table in report.unreferencedSampleTables) {
             val safeTable = if (table.startsWith("\"") && table.endsWith("\"")) table else "\"$table\""
             samplesDbManager.database.execSQL("DROP TABLE IF EXISTS $safeTable")
+            samplesDbManager.invalidateTableColumnsCache(safeTable)
             droppedTables.add(table)
         }
 

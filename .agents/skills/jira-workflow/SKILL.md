@@ -11,29 +11,42 @@ This skill provides standardized guidance for interacting with Jira in accordanc
 ## Roles & Persistent `pro` / `flash` Ping-Pong Subagents (Core Rule 7)
 * **`agent1` (Implementer)**: Role used during a stage's Doing turn for authoring deliverables, submitting stages (`--as agent1 submit-stage`), and moving tickets between work states.
 * **`agent2` (Auditor)**: Independent role used during a stage's Gate 1–5 Review turn (`--as agent2 gate-verdict`). Hardwired in `gate-verdict` to prevent impersonation.
-* **Persistent Ping-Pong Pattern**: At ticket start (`ATT-XXXX`), spawn **two persistent `TypeName: "self"` subagents** — `subagent_pro` (`Model: "pro"`) and `subagent_flash` (`Model: "flash"`) — and reuse their `conversationId`s across all 5 stages via `send_message`, alternating which subagent acts as `--as agent1` (Doing) and `--as agent2` (Gate Review):
-  * **Stage 1**: `subagent_pro` (`agent1` Doing) $\rightarrow$ `subagent_flash` (`agent2` Gate 1)
-  * **Stage 2**: `subagent_flash` (`agent1` Doing) $\rightarrow$ `subagent_pro` (`agent2` Gate 2)
-  * **Stage 3**: `subagent_pro` (`agent1` Doing) $\rightarrow$ `subagent_flash` (`agent2` Gate 3)
-  * **Stage 4**: `subagent_flash` (`agent1` Doing) $\rightarrow$ `subagent_pro` (`agent2` Gate 4) *(or `pro`/`flash` for High-Risk)*
-  * **Stage 5**: `subagent_flash` (`agent1` Doing) $\rightarrow$ `subagent_pro` (`agent2` Gate 5)
-  * Terminate both subagents via `manage_subagents` once the ticket reaches `Final Review (Human)`.
+* **Epic-Scoped Persistent Ping-Pong Pattern (`Rules 61, 62 & 63`, `Core Rule 7.2`)**: Run **3 parallel lanes** across disjoint Parent Epics (`1× ATT-8138` + `2× Product Epics`), maintaining a dedicated pair of persistent `TypeName: "self"` subagents per **Parent Epic** (`epic_agents[epic_key] = (author_id, reviewer_id)`, or per ticket when a ticket has no Parent Epic). Routine Stages 1–5 use **`Flash`** (`Model: "flash"`), reserving **`Pro` / Gemini 4 Neon** (`Model: "inherit"` when Coordinator runs on Neon, otherwise `Model: "pro"`) **strictly for complex or graphical tasks** (`Rule 7.2`). Reuse their `conversationId`s across all 5 stages via `send_message`, maintaining strictly separated authorship where the Gate N reviewer never authors Stage N+1 on that ticket (`REQ-PRO-107.1`, `Rule 7.4`):
+  * **Author (`--as agent1`)**: Constructs deliverables across Stages 1–5 (`submit-stage`).
+  * **Reviewer (`--as agent2`)**: Conducts independent evidence-backed reviews across Gates 1–5 (`gate-verdict`).
+  * Proactively rotate Epic-scoped subagent pairs after every 3 completed tickets (`Rule 62`), and terminate standalone ticket subagents or completed Epic subagent pairs via `manage_subagents`.
 * **`coordinator` (Orchestrator)**: Backlog grooming, subtask creation, sprint queries. Cannot close tickets or override auditor verdicts.
 * **`human` (User / Gatekeeper)**: Holds exclusive authority for approving release gates and transitioning parent tickets to `Erledigt`.
 
 ## Composite Stage-Transition Commands (Preferred — 1 CLI Call per Stage/Gate)
+> **Shell Safety Mandate (`ATT-9519`)**: Always pass review/stage/comment bodies via **`@file`** or single-quoted stdin heredoc (**`- <<'EOF'`**) — NEVER double-quoted inline strings containing backticks, which bash executes as command substitution. `jira_util.py` rejects empty, flag-only, or backtick-corrupted bodies.
 ```bash
 # 1. Submit a stage deliverable as agent1 (1|analysis, 2|test-spec, 3|impl-plan, 4|impl, 5|test):
 #    Atomically ensures parent stage, creates or updates the canonical stage subtask, and moves it to In Überprüfung:
-python3 tools/jira_util.py --as agent1 submit-stage <PARENT_KEY> <STAGE> <TEXT_OR_@FILE>
+python3 tools/jira_util.py --as agent1 submit-stage <PARENT_KEY> <STAGE> @<DELIVERABLE_FILE>
+#    Or via single-quoted stdin heredoc:
+python3 tools/jira_util.py --as agent1 submit-stage <PARENT_KEY> <STAGE> - <<'EOF'
+<DELIVERABLE_TEXT>
+EOF
 
 # 2. Record an independent Gate 1-5 audit verdict as agent2 (PASS or REVISION):
 #    Executed directly by the reviewing persistent subagent (subagent_flash or subagent_pro).
 #    Atomically assigns subtask to agent2, posts role-attributed audit comment, and either:
-#    - PASS: moves subtask via 'freigabe' to Erledigt, advances parent ticket to next stage, and injects next stage SKILL.md!
+#    - PASS: moves subtask via 'freigabe' to Erledigt, advances parent ticket to next stage (Stage 5 -> Final Review (Agent)), and injects next stage SKILL.md!
 #    - REVISION: moves subtask back to In Bearbeitung and reassigns to agent1.
-python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS "<AUDIT_REPORT_OR_@FILE>"
-python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> REVISION "<AUDIT_REPORT_OR_@FILE>"
+python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS @<AUDIT_REPORT_FILE>
+python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> REVISION - <<'EOF'
+<AUDIT_REPORT>
+EOF
+
+# 3. Record Stage 6 ('Final Review (Agent)') Cold Carbon verdict as agent2 (PASS or BOUNCE):
+#    Executed by an independent Cold reviewer on the parent ticket in Final Review (Agent):
+#    - PASS: posts [FINAL REVIEW (AGENT) — PASS], transitions parent to Final Review (Human), assigns to human.
+#    - BOUNCE: posts [FINAL REVIEW (AGENT) — BOUNCE X/5] (up to 5 bounces), transitions parent back to implementation|analysis|zu erledigen, assigns to agent1 (escalates to Final Review (Human) after 5 bounces).
+python3 tools/jira_util.py --as agent2 final-review-verdict <PARENT_KEY> PASS @<EXECUTIVE_SUMMARY_FILE>
+python3 tools/jira_util.py --as agent2 final-review-verdict <PARENT_KEY> BOUNCE - --bounce-target=implementation <<'EOF'
+<DEFECT_REPORT>
+EOF
 ```
 
 ## Other Common CLI Commands
@@ -47,12 +60,24 @@ python3 tools/jira_util.py status <KEY>
 # Search issues with JQL (always include ORDER BY rank ASC for sprint/backlog queries)
 python3 tools/jira_util.py search "project = ATT AND sprint = <SPRINT_ID> ORDER BY rank ASC"
 
-# Ensure the active sprint has a 'Review & Retro' ticket (creates one if Jira automation did not fire)
+# Ensure the active sprint has a 'Review & Retro' ticket (creates or normalizes bare automation titles)
 python3 tools/jira_util.py ensure-retro
 
-# Create a parent / follow-up issue (automatically ranked at the top of the backlog!)
+# Close a verified per-Schicht 'Review & Retro' ticket post-rollup (coordinator only; rejects product/weekly tickets)
+python3 tools/jira_util.py --as coordinator close-retro <RETRO_KEY>
+
+# Create a parent / follow-up / Beifang issue (automatically ranked at the top of the backlog!)
 # TYPE can be "Bug" (10006), "Feature" (10007), or "Verbesserung" / "Improvement" (10008)
-python3 tools/jira_util.py create-issue "<SUMMARY>" "<DESC_OR_@FILE>" [Feature|Bug|Verbesserung] [EPIC_KEY]
+# Rule 5.2 Guardrail (ATT-9964): For new Feature/Verbesserung tickets outside a PO Ticket Review / Sprint Review session,
+# act as a Requirements Expert and ask 3-5 targeted clarifying questions (scope boundaries, non-goals, edge cases,
+# UI/sensor touchpoints, Given-When-Then ACs) BEFORE calling create-issue — bypass ONLY on explicit PO "just file it as-is".
+# Sprint-Review / PO Ticket Review Lean-Capture Exemption (Rule 3.1): review follow-ups (--follow-up-of) & Beifang (--beifang-of) remain lean.
+# --follow-up-of=KEY creates a 'Follow-up' (10038, fallback Relates) link + 'po-review-followup' label + back-reference comment
+# --beifang-of=KEY creates a 'Beifang' (10039) link + 'review-beifang' label (mutually exclusive with --follow-up-of; never triggers auto-revert)
+python3 tools/jira_util.py create-issue "<SUMMARY>" "<DESC_OR_@FILE>" [Feature|Bug|Verbesserung] [EPIC_KEY] [--follow-up-of=KEY | --beifang-of=KEY]
+
+# Create a native Jira issue link where FROM_KEY <type.outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)
+python3 tools/jira_util.py link-issue <FROM_KEY> <TO_KEY> [Follow-up|Beifang|Relates|Blocks]
 
 # Upload / attach a screenshot or log file to an issue
 python3 tools/jira_util.py upload <KEY> <FILE_PATH>
@@ -61,7 +86,7 @@ python3 tools/jira_util.py upload <KEY> <FILE_PATH>
 python3 tools/jira_util.py rank-top <KEY>
 
 # Set or clear Fix Version (Lösungsversion) on a finished parent ticket (NEVER on subtasks or unfinished tickets)
-python3 tools/jira_util.py set-fixversion <PARENT_KEY> <VERSION>
+python3 tools/jira_util.py --as coordinator set-fixversion <PARENT_KEY> <VERSION> --comment "<PO review comment & verdict>"
 python3 tools/jira_util.py clear-fixversion <KEY>
 
 # Post a role-attributed comment or update description
@@ -69,18 +94,51 @@ python3 tools/jira_util.py comment <KEY> "<COMMENT_TEXT_OR_@FILE>"
 python3 tools/jira_util.py update-desc <KEY> "<CONTENT_OR_@FILE>"
 
 # Transition parent ticket states (NEVER move parent tickets to Erledigt!)
-# Note: Moving a parent ticket into a lifecycle stage automatically injects that stage's SKILL.md into stdout!
-python3 tools/jira_util.py move <PARENT_KEY> "analysis"
-python3 tools/jira_util.py move <PARENT_KEY> "final review" # Assigns to human for final review
+# Note: Moving a parent ticket into a lifecycle stage automatically injects that stage's SKILL.md into stdout,
+# and automatically steps forward along PARENT_STAGE_ORDER (capped at Final Review (Agent)) for tier-b/tier-c live board visibility (Rule 2.4)!
+python3 tools/jira_util.py move <PARENT_KEY> "analysis"             # tier-a / tier-b start
+python3 tools/jira_util.py --as agent1 move <PARENT_KEY> "implementation"  # tier-c start, or tier-b when coding starts
+python3 tools/jira_util.py --as agent1 move <PARENT_KEY> "test"            # tier-b / tier-c when verification starts
+python3 tools/jira_util.py move <PARENT_KEY> "final review"         # Assigns to human for final review (only from Final Review (Agent))
 
 # Check Gate 3 prerequisite before modifying production code
 python3 tools/jira_util.py check-gate <IMPL_PLAN_SUBTASK_KEY>
+
+# List all project Epics with Done/Open child ticket counts (Canonical Epic Taxonomy)
+python3 tools/jira_util.py list-epics
+
+# Route a non-field-test ticket requiring PO action to Bereit für PO Abnahme (453) (Rule 3.1)
+python3 tools/jira_util.py --as coordinator route-po-action <KEY>
+
+# Defer an outdoor/hardware field-test ticket to Bereit für PO Systemtest (454) (Rule 7.6)
+python3 tools/jira_util.py --as coordinator defer-systemtest <KEY>
+
+# Close a completed Milestone Epic with triple guardrail enforcement (coordinator/human only, requires 0 open children)
+python3 tools/jira_util.py --as coordinator close-epic <EPIC_KEY>
+
+# Recalculate living documentation master index tables (or use verify_requirement_governance.py --sync-indexes)
+python3 tools/jira_util.py recalc-docs
+
+# Run commands under the sprint mutual exclusion lock (REQ-PRO-041.2)
+python3 tools/parallel_sprint_lock.py <command>
 ```
 
 ## Critical Governance Invariants
 1. **Subtask Direct Completion & Automatic Context Injection**: Subtasks in `In Überprüfung` that pass Gate audit transition directly to `Erledigt` via `gate-verdict <SUBTASK_KEY> PASS` (or `move <SUBTASK_KEY> freigabe`), which synchronously advances the parent ticket one column forward and prints the next stage's `SKILL.md` to `stdout`.
-2. **Parent Final Review Gate & `Erledigt` Prohibition**: Parent tickets mandate a `Final Review (Human)` state after Stage 5 (`Test`). AI agents are strictly forbidden from transitioning parent tickets to `Erledigt`.
+2. **Parent Final Review Gate & `Erledigt` Prohibition**: Parent tickets mandate a `Final Review (Human)` state after Stage 5 (`Test`). AI agents are strictly forbidden from transitioning parent tickets (`Feature`, `Bug`, `Verbesserung`, or rolling weekly `Wochen Review & Retro`) to `Erledigt` (the sole narrow retro exemption is `--as coordinator close-retro <RETRO_KEY>` strictly for dedicated per-Schicht `Review & Retro` ceremony tickets after verified metrics + `post-weekly-rollup` completion).
 3. **Prohibition on Agent Sprint Manipulation (Except `ensure-retro`)**: Agents must NEVER move backlog feature/bug tickets into active sprints autonomously.
-4. **Separation of Ticket Creation vs. Implementation**: Creating a ticket (`create-issue`) is strictly an ideation/logging step. Report the new issue key and STOP immediately.
+4. **Separation of Ticket Creation vs. Implementation & Default Socratic Elicitation (`Rule 5.1`, `Rule 5.2`, `ATT-9964`)**: Before calling `create-issue` for any new `Feature` (`10007`) or `Verbesserung` (`10008`) ticket outside an interactive PO Ticket Review / Sprint Review session, ask **3–5 targeted clarifying questions** (covering scope boundaries, non-goals, edge cases, UI/sensor touchpoints, and Given-When-Then acceptance criteria) unless the PO explicitly says *"just file it as-is"*; during PO Ticket Review sessions (`Rule 3.1`), lean capture of review follow-ups (`--follow-up-of`) and *Beifang* (`--beifang-of`) remains exempt. Creating a ticket (`create-issue`) is strictly an ideation/logging step — report the new issue key and STOP immediately.
 5. **Fix Version Hygiene**: Sub-tasks must NEVER receive a `Lösungsversion` (`fixVersions`). Parent tickets receive `Lösungsversion` only upon completion/acceptance during Sprint Review or release.
 6. **Unattended Autonomous In-Sprint Escalation**: When a decision requires human input mid-sprint, assign the blocked sub-task to `human`, post the question as a comment, and immediately continue with the next sprint ticket.
+7. **Triple Guardrail on Epic Closure (`REQ-PRO-040`)**: Milestone Epics can be closed via `close-epic <KEY>` only under `--as coordinator` or `human`, only if the issue type is `Epic`, and only if exactly 0 open child tickets remain. Standard parent tickets (`Feature`, `Bug`, `Verbesserung`) remain 100% blocked from `Erledigt` transition by AI agents.
+8. **Parallel Sprint Execution Across Disjoint Epics (`REQ-PRO-041`)**: Execute **3 parallel lanes** across disjoint Parent Epics using `Workspace: "share"` worktrees (`Rule 7.2`, `Rule 9.1`). All heavy Gradle test runs and Stage 6 post-PASS squash-merges + index recalculations serialize under POSIX `flock` on `/tmp/att_build_merge.lock` (`python3 tools/parallel_sprint_lock.py <cmd>`).
+9. **Release-Cut Fence (`pack-barrier` Label — `ATT-10901`, `REQ-PRO-097.8`)**: Labeling a ticket `pack-barrier` in `Vom PO Freigegeben` (`447`) enforces a clean release-cut boundary in `pack-sprint`: `pack-sprint` halts before pulling the barrier or any lower-ranked ticket until zero eligible tickets remain above it in `447` AND the target sprint has zero non-ceremony tickets in any status (ensuring `develop` flush at `Schichtwechsel`), then pulls ONLY the `pack-barrier` ticket and locks lower-ranked pulls until it completes (`Final Review (Human)` / `Erledigt`) or leaves the sprint (e.g. via `route-po-action`).
+
+## Deployment Modes: Jira Cloud vs. Jira Data Center (REQ-PRO-039)
+The tooling supports both **Jira Cloud** (default) and enterprise on-premise **Jira Data Center** / **Jira Server**:
+* **Configuration**: Set `deployment_type: "datacenter"` in `hoechstmass_config.json` or `JIRA_DEPLOYMENT=datacenter` in `.env.jira`.
+* **Authentication**: In Data Center mode, configure Personal Access Tokens (PAT) via `Authorization: Bearer <PAT>` using `JIRA_API_TOKEN` / `JIRA_TOKEN` without username, or Basic auth when `JIRA_USER` is configured.
+* **Corporate CA Bundles**: Support custom corporate CA certificates via `JIRA_CA_BUNDLE=/path/to/ca.crt` and toggle verification via `JIRA_SSL_VERIFY=true|false`.
+* **Assignee Dispatch**: Data Center assignment emits `{"name": "<username>"}` (via `JIRA_<ROLE>_NAME` or username) instead of `{"accountId": "..."}`.
+* **Epic Link Custom Field**: In Data Center mode, top-level issues link to Epics via custom field (default `customfield_10014`, configurable via `JIRA_EPIC_LINK_FIELD`), while sub-tasks strictly retain `fields.parent`.
+* **JQL Search Routing**: Automatically queries `/rest/api/2/search` in Data Center mode vs `/rest/api/3/search/jql` in Cloud mode.

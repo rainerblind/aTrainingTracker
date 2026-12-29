@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "91180b0313eb1c3fd0f52d4c9c7f2a524676257a",
+  "files": {
+    "evidence_summary.json": "5e4635ed7bd3b66339e1d2d1516282b89d388e3ca98db200feacd9b3ca8d8f06",
+    "junit_summary.json": "343e57768b10363a4a0fa08aa6b87424be62ddc0b7ecd55515d49f3a30089d95",
+    "screenshots/01_card_dark_obsidian_1080x1350.png": "d0dcd45d4cf422cc34712e69ea38debc70c3bf327aae11b519bdb08c571dce12",
+    "screenshots/02_card_clean_light_1080x1350.png": "9fefb26abb2deb7da5df0d8fb9598295dccf45a9a75cd780106cd7125c40e365",
+    "screenshots/03_card_year2026_de_imperial_1080x1350.png": "127c3cf471caaf076c5cbaab086e3c124bfc504ec081c9712ac42402e4b0242b",
+    "screenshots/04_share_sheet_en_light_360dp.png": "ee7e838348bbdc056828323438ed66fd0a6660f4a724e44d59c3521c2aef6ede",
+    "screenshots/05_share_sheet_en_dark_360dp.png": "510f458851c4bbf3a04ab19416e9eefebd4154cc4a6733cfdbba70feb4a373b2",
+    "screenshots/06_share_sheet_de_130pct_360dp.png": "dbbac3829df4c9242d17a620cf140cb2c56b3625333e8e5ac01d6bad5df65a51",
+    "screenshots/07_share_sheet_pl_130pct_360dp.png": "145a253a471bf138e42766a7b5342f4e353619c1d2b18002547897acf3fdc97d",
+    "screenshots/08_emulator_live_share_sheet_default.png": "643eb9c8ed1c1b5027db690e3452b190ff22f2a3e288208c5aa8af00d83d3822",
+    "screenshots/09_emulator_live_share_sheet_toggled.png": "92b6663eeca992cfd4a5c2d391c4f4c4f70215a8409e8931bb825a288ed5898c"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T02:39:06.278579+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9842"
+}

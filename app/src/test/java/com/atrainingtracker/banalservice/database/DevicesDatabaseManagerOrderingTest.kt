@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.database
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
@@ -26,6 +27,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.testutil.MockCursorFactory
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GooglePlayServicesUtil
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -98,7 +101,7 @@ class DevicesDatabaseManagerOrderingTest {
         } returns cursor
 
         val manager = object : DevicesDatabaseManager(mockContext) {
-            override fun getDatabase(): SQLiteDatabase = mockDb
+            override val database: SQLiteDatabase get() = mockDb
         }
 
         val result = manager.getSensorsForSportType(BSportType.BIKE)
@@ -142,7 +145,7 @@ class DevicesDatabaseManagerOrderingTest {
         } returns cursor
 
         val manager = object : DevicesDatabaseManager(mockContext) {
-            override fun getDatabase(): SQLiteDatabase = mockDb
+            override val database: SQLiteDatabase get() = mockDb
         }
 
         val result = manager.getSensorsForSportType(BSportType.RUN)
@@ -158,12 +161,14 @@ class DevicesDatabaseManagerOrderingTest {
 
     /**
      * `TST-TRK-016.4`: Verifies that [DevicesDatabaseManager.DevicesDbHelper.addLocationDevicesToDb]
-     * inserts location devices in sequence GPS (_id=1, paired=true), GOOGLE_FUSED (_id=2, paired=true),
-     * and NETWORK (_id=3, paired=false), guaranteeing autoincrement primary key order matches canonical
-     * fallback priority (REQ-TRK-024.6).
+     * inserts location devices in sequence GPS (_id=1, paired=false), GOOGLE_FUSED (_id=2, paired=true),
+     * and NETWORK (_id=3, paired=false) when Google Play Services is available (REQ-TRK-024.6, ATT-5491).
      */
     @Test
-    fun testAddLocationDevicesToDb_insertionOrder_gpsThenGoogleFusedThenNetwork() {
+    fun testAddLocationDevicesToDb_whenPlayServicesAvailable_pairsGoogleFusedAndUnpairsGps() {
+        mockkStatic(GooglePlayServicesUtil::class)
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns ConnectionResult.SUCCESS
+
         mockkStatic(com.atrainingtracker.banalservice.helpers.HavePressureSensor::class)
         every { com.atrainingtracker.banalservice.helpers.HavePressureSensor.havePressureSensor(any()) } returns false
 
@@ -199,17 +204,125 @@ class DevicesDatabaseManagerOrderingTest {
             }
         }
 
-        assertTrue(devices.size >= 3)
+        assertEquals(3, devices.size)
         assertEquals(1L, devices[0].first)
         assertEquals(DeviceType.SPEED_AND_LOCATION_GPS.name, devices[0].second)
-        assertEquals(1, devices[0].third)
+        assertEquals(0, devices[0].third) // Unpaired when Play Services is available
 
         assertEquals(2L, devices[1].first)
         assertEquals(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED.name, devices[1].second)
-        assertEquals(1, devices[1].third)
+        assertEquals(1, devices[1].third) // Paired by default when Play Services is available (REQ-TRK-024.6, ATT-5491)
 
         assertEquals(3L, devices[2].first)
-        assertEquals(DeviceType.SPEED_AND_LOCATION_NETWORK.name, devices[2].second)
-        assertEquals(0, devices[2].third)
+        assertEquals(DeviceType.ATT_FUSED.name, devices[2].second)
+        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, REQ-FIL-072.1, ATT-9957)
+    }
+
+    /**
+     * `TST-TRK-016.4`: Verifies that [DevicesDatabaseManager.DevicesDbHelper.addLocationDevicesToDb]
+     * falls back to pairing GPS (_id=1, paired=true) and unpairing GOOGLE_FUSED (_id=2, paired=false)
+     * when Google Play Services is unavailable (de-Googled fallback) (REQ-TRK-024.6, ATT-5491).
+     */
+    @Test
+    fun testAddLocationDevicesToDb_whenPlayServicesUnavailable_pairsGpsAndUnpairsGoogleFused() {
+        mockkStatic(GooglePlayServicesUtil::class)
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns ConnectionResult.SERVICE_MISSING
+
+        mockkStatic(com.atrainingtracker.banalservice.helpers.HavePressureSensor::class)
+        every { com.atrainingtracker.banalservice.helpers.HavePressureSensor.havePressureSensor(any()) } returns false
+
+        val testContext = mockk<Context>(relaxed = true)
+        every { testContext.getString(any()) } returns "MockDevice"
+
+        val db = SQLiteDatabase.create(null)
+        val helper = DevicesDatabaseManager.DevicesDbHelper(testContext)
+
+        helper.onCreate(db)
+
+        val cursor = db.query(
+            DevicesDatabaseManager.DevicesDbHelper.DEVICES,
+            arrayOf(
+                DevicesDatabaseManager.DevicesDbHelper.C_ID,
+                DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE,
+                DevicesDatabaseManager.DevicesDbHelper.PAIRED
+            ),
+            "${DevicesDatabaseManager.DevicesDbHelper.PROTOCOL} = ?",
+            arrayOf(Protocol.SMARTPHONE.name),
+            null,
+            null,
+            "${DevicesDatabaseManager.DevicesDbHelper.C_ID} ASC"
+        )
+
+        val devices = mutableListOf<Triple<Long, String, Int>>()
+        cursor.use {
+            while (it.moveToNext()) {
+                val id = it.getLong(0)
+                val type = it.getString(1)
+                val paired = it.getInt(2)
+                devices.add(Triple(id, type, paired))
+            }
+        }
+
+        assertEquals(3, devices.size)
+        assertEquals(1L, devices[0].first)
+        assertEquals(DeviceType.SPEED_AND_LOCATION_GPS.name, devices[0].second)
+        assertEquals(1, devices[0].third) // Paired on de-Googled fallback
+
+        assertEquals(2L, devices[1].first)
+        assertEquals(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED.name, devices[1].second)
+        assertEquals(0, devices[1].third) // Unpaired when Play Services is missing
+
+        assertEquals(3L, devices[2].first)
+        assertEquals(DeviceType.ATT_FUSED.name, devices[2].second)
+        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, REQ-FIL-072.1, ATT-9957)
+    }
+
+    /**
+     * `TST-SEN-027.2`: Verifies that [DevicesDatabaseManager.DevicesDbHelper.onUpgrade]
+     * at version 10 executes [migrateRemoveSpeedAndLocationNetwork] and cleanly removes
+     * any obsolete SPEED_AND_LOCATION_NETWORK rows from existing databases (REQ-SEN-027.2, ATT-5492).
+     */
+    @Test
+    fun testDevicesDbUpgrade_v9ToV10_removesSpeedAndLocationNetworkRow() {
+        mockkStatic(GooglePlayServicesUtil::class)
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns ConnectionResult.SUCCESS
+
+        mockkStatic(com.atrainingtracker.banalservice.helpers.HavePressureSensor::class)
+        every { com.atrainingtracker.banalservice.helpers.HavePressureSensor.havePressureSensor(any()) } returns false
+
+        val testContext = mockk<Context>(relaxed = true)
+        every { testContext.getString(any()) } returns "MockDevice"
+
+        val db = SQLiteDatabase.create(null)
+        val helper = DevicesDatabaseManager.DevicesDbHelper(testContext)
+
+        helper.onCreate(db)
+
+        // Insert a legacy SPEED_AND_LOCATION_NETWORK row manually
+        val legacyRow = ContentValues().apply {
+            put(DevicesDatabaseManager.DevicesDbHelper.PROTOCOL, Protocol.SMARTPHONE.name)
+            put(DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE, "SPEED_AND_LOCATION_NETWORK")
+            put(DevicesDatabaseManager.DevicesDbHelper.PAIRED, 0)
+            put(DevicesDatabaseManager.DevicesDbHelper.NAME, "Legacy Network Location")
+        }
+        val insertedId = db.insert(DevicesDatabaseManager.DevicesDbHelper.DEVICES, null, legacyRow)
+        assertTrue(insertedId > 0)
+
+        // Upgrade from v9 to v10
+        helper.onUpgrade(db, 9, 10)
+
+        // Assert obsolete row is deleted
+        val cursor = db.query(
+            DevicesDatabaseManager.DevicesDbHelper.DEVICES,
+            arrayOf(DevicesDatabaseManager.DevicesDbHelper.C_ID),
+            "${DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE} = ?",
+            arrayOf("SPEED_AND_LOCATION_NETWORK"),
+            null,
+            null,
+            null
+        )
+        cursor.use {
+            assertEquals(0, it.count)
+        }
     }
 }

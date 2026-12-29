@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "51325ffad07033ef391a1272985bf09040bd00cf",
+  "files": {
+    "evidence_summary.json": "a85e79bb0f0f06c7358b13a0619c76cb02f3879e99473be3224a387469793cf3",
+    "legacy_junit_summary.json": "9ca9299d3d10e4abde2f00cc05da0314f4a4aa4e1538608a6787b33f3cb5855f",
+    "screenshots/ATT-8134_athlete_profile_body.png": "b2a1f9a1d16688b35d77dc9c8f11a03158b9181706cf0b27610f7da072af5abc",
+    "screenshots/ATT-8134_athlete_profile_pmc.png": "2b65a21533aea869e28dfaf9deed7223bde5d0e1a2acc0b1377c85655dcf0b00",
+    "screenshots/ATT-8134_telemetry_charts_light_dark.png": "1720457a018a922f91af73856245424384f33da23b244853e093290997118283",
+    "screenshots/ATT-8134_workout_detail_charts.png": "a4b25327ed1023a67c30208dcd0d3118e753e8ccda90b59a99fd2803f20fa1bd"
+  },
+  "run_started_utc": "2026-11-23T09:51:47.975141+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8134"
+}

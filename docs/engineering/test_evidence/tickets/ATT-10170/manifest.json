@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d8b31c1599380346a297b22fcfdd86bb6c8977b8",
+  "files": {
+    "evidence_summary.json": "691e993e6a1ed8c595e266aaf79af88b44112c4d209dbe00bc6b253e95f55e14",
+    "junit_summary.json": "370f066f28a5508ebe9b78d42c8e3818b48692e9303d76b8c3f2dade6ab6aae9",
+    "screenshots/att10170_emulator_live.png": "1605f1ee23fc7e63dfa55202ce89cbaae549e6115c6ae3176182596bd4a35f97",
+    "screenshots/att10170_freizeitkarte_hillside_dark_before_after.png": "e8508497f5709e161b664a3e021f88981e4e6804de563b008b20b72793080a10",
+    "screenshots/att10170_freizeitkarte_hillside_light_before_after.png": "0e1d4e104aef3e26fc143c51502efc3f88c064408d788e872f41619efac46045",
+    "screenshots/att10170_staircase_500m_after.png": "3b07d3a6f5e293b8ee891b3815c277c9dd154e3d4be21536864f140d0b36bba4",
+    "screenshots/att10170_staircase_500m_before.png": "8a0603440ed6e375637955c918b69c1894d07259f3b58ffae25e3bee1881c7ad",
+    "screenshots/att10170_staircase_500m_before_after.png": "38b5b7038e328a258941a9d111cde6834e18c01502ed7231b01b068551e99189"
+  },
+  "generated_by": {
+    "script_sha256": "759f715f8d9a4b1ca41b3b9f3dc0c15602382f604f5d4140f21066e8fd4f3088",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-08T05:49:14.145384+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10170"
+}

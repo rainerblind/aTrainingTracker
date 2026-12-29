@@ -188,6 +188,10 @@ object SportTypeReconciliationHelper {
                         put(SportTypeDatabaseManager.SportType.UI_NAME, displayName)
                         put(SportTypeDatabaseManager.SportType.BASE_SPORT_TYPE, BSportType.UNKNOWN.name)
                         put(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_NAME, SportTypeDatabaseManager.SportType.DEFAULT_GOLDEN_CHEETAH_NAME)
+                        put(
+                            SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_SUB_SPORT,
+                            SportTypeDatabaseManager.SportType.DEFAULT_GOLDEN_CHEETAH_SUB_SPORT
+                        )
                         put(SportTypeDatabaseManager.SportType.TCX_NAME, SportTypeDatabaseManager.SportType.DEFAULT_TCX_NAME)
                         put(SportTypeDatabaseManager.SportType.STRAVA_NAME, SportTypeDatabaseManager.SportType.DEFAULT_STRAVA_NAME)
                         put(SportTypeDatabaseManager.SportType.RUNKEEPER_NAME, SportTypeDatabaseManager.SportType.DEFAULT_RUNKEEPER_NAME)
@@ -211,6 +215,10 @@ object SportTypeReconciliationHelper {
                 sportDb.setTransactionSuccessful()
             } finally {
                 sportDb.endTransaction()
+            }
+
+            if (insertedCount > 0) {
+                com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.notifySportTypesChanged()
             }
 
             insertedCount
@@ -278,12 +286,15 @@ object SportTypeReconciliationHelper {
             gcName?.let { put(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_NAME, it) }
         }
 
-        sportDb.update(
+        val updated = sportDb.update(
             SportTypeDatabaseManager.SportType.TABLE,
             cv,
             "${SportTypeDatabaseManager.SportType.C_ID} = ?",
             arrayOf(sportId.toString())
         )
+        if (updated > 0) {
+            com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.notifySportTypesChanged()
+        }
     }
 
     /**
@@ -397,6 +408,9 @@ object SportTypeReconciliationHelper {
                 sportDb.endTransaction()
             }
 
+            if (deletedCount > 0) {
+                com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.notifySportTypesChanged()
+            }
             return deletedCount
         } finally {
             try {

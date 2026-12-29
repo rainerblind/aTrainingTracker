@@ -1,6 +1,7 @@
 package com.atrainingtracker.trainingtracker.physiology
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -125,19 +126,55 @@ enum class AcwrZone {
 }
 
 /**
- * Lightweight workout training load summary used as input to the Performance Management Chart (`REQ-UI-401.1`, `REQ-UI-401.2`).
+ * Lightweight workout training load summary used as input to the Performance Management Chart (`REQ-UI-401.1`, `REQ-UI-401.2`, `REQ-SET-135.3`).
  */
-data class WorkoutTrainingLoadSample(
+data class WorkoutTrainingLoadSample @JvmOverloads constructor(
     val timestampMs: Long,
     val activeTimeSeconds: Int = 0,
     val powerTss: Double? = null,
     val normalizedPowerWatts: Double? = null,
     val avgPowerWatts: Double? = null,
-    val avgHrBpm: Double? = null
+    val avgHrBpm: Double? = null,
+    val rpe: Int? = null,
+    val bSportType: BSportType = BSportType.UNKNOWN
 )
 
 /**
- * Single calendar-day state in the Performance Management Chart (`REQ-UI-401.1`).
+ * Sport- and date-specific physiological thresholds resolved for a single workout (`REQ-SET-135.3`).
+ */
+data class WorkoutThresholds(
+    val ftpWatts: Double? = null,
+    val hrRestBpm: Double? = null,
+    val hrMaxBpm: Double? = null,
+    val lthrBpm: Double? = null
+)
+
+/**
+ * Derivation source for a workout's primary Training Load (`REQ-WKO-047.1`, `ATT-10896`).
+ */
+enum class TrainingLoadSource {
+    POWER,
+    HR,
+    RPE
+}
+
+/**
+ * Structured multi-sport workout Training Load with source attribution and optional secondary
+ * heart-rate load (`REQ-WKO-047.1`, `ATT-10896`).
+ *
+ * @property primaryLoad Resolved primary training load (`> 0.0`) matching PMC (`resolveWorkoutTrainingLoad`).
+ * @property primarySource Derivation source (`POWER`, `HR`, or `RPE`).
+ * @property secondaryHrLoad Optional positive heart-rate load (`hrTSS > 0.0`), populated strictly when
+ *           [primarySource] is [TrainingLoadSource.POWER] and valid HR telemetry also yields positive `hrTSS`.
+ */
+data class ResolvedTrainingLoad(
+    val primaryLoad: Double,
+    val primarySource: TrainingLoadSource,
+    val secondaryHrLoad: Double? = null
+)
+
+/**
+ * Single calendar-day state in the Performance Management Chart (`REQ-UI-401.1`, `REQ-WKO-039.1`).
  */
 data class PmcDailyPoint(
     val dayEpochIndex: Long,
@@ -150,11 +187,14 @@ data class PmcDailyPoint(
     val rampRate7d: Double,
     val tsbZone: TsbReadinessZone,
     val acwrZone: AcwrZone?,
-    val isAggressiveRampUp: Boolean
+    val isAggressiveRampUp: Boolean,
+    val chronicLoad28d: Double = 0.0,
+    val rawAcwr: Double? = acwr
 )
 
 /**
- * Longitudinal Performance Management Chart (PMC) summary and daily time series (`REQ-UI-401.1`, `ATT-3859`).
+ * Longitudinal Performance Management Chart (PMC) summary and daily time series
+ * (`REQ-UI-401.1`, `REQ-WKO-039.1`, `ATT-3859`, `ATT-10870`).
  */
 data class PmcSummaryResult(
     val dailyPoints: List<PmcDailyPoint> = emptyList(),
@@ -165,7 +205,8 @@ data class PmcSummaryResult(
     val currentRampRate7d: Double = 0.0,
     val currentTsbZone: TsbReadinessZone = TsbReadinessZone.NEUTRAL,
     val currentAcwrZone: AcwrZone? = null,
-    val isAggressiveRampUp: Boolean = false
+    val isAggressiveRampUp: Boolean = false,
+    val currentChronicLoad28d: Double = 0.0
 )
 
 /**
@@ -192,14 +233,76 @@ object PowerPhysiologyCalculator {
     /** Rolling window size in seconds ($30\text{ s}$) for Dr. Andrew Coggan's Normalized Power (NP) algorithm. */
     const val NP_ROLLING_WINDOW_SECONDS: Int = 30
 
+    /** Maximum physiologically plausible cycling power sample in Watts (spike rejection ceiling, `REQ-DAT-052.1`). */
+    const val MAX_PLAUSIBLE_POWER_WATTS: Double = 2500.0
+
+    /** Duration-dependent upper physiological PR ceilings in Watts (`REQ-DAT-053.1`, `ATT-9817`). */
+    const val MAX_PLAUSIBLE_PR_5S_WATTS: Double = 2500.0
+    const val MAX_PLAUSIBLE_PR_1M_WATTS: Double = 1200.0
+    const val MAX_PLAUSIBLE_PR_5M_WATTS: Double = 700.0
+    const val MAX_PLAUSIBLE_PR_20M_WATTS: Double = 600.0
+
+    private const val PR_CEILING_DURATION_5S_SEC: Int = 5
+    private const val PR_CEILING_DURATION_1M_SEC: Int = 60
+    private const val PR_CEILING_DURATION_5M_SEC: Int = 300
+
+    /**
+     * Returns the upper physiological PR plausibility ceiling in Watts for [durationSec] (`REQ-DAT-053.1`).
+     */
+    @JvmStatic
+    fun maxPlausiblePrWatts(durationSec: Int): Double = when {
+        durationSec <= PR_CEILING_DURATION_5S_SEC -> MAX_PLAUSIBLE_PR_5S_WATTS
+        durationSec <= PR_CEILING_DURATION_1M_SEC -> MAX_PLAUSIBLE_PR_1M_WATTS
+        durationSec <= PR_CEILING_DURATION_5M_SEC -> MAX_PLAUSIBLE_PR_5M_WATTS
+        else -> MAX_PLAUSIBLE_PR_20M_WATTS
+    }
+
+    /**
+     * Returns `true` iff [watts] is finite, strictly positive, and within the duration-dependent
+     * physiological PR ceiling for [durationSec] (`REQ-DAT-053.1`).
+     */
+    @JvmStatic
+    fun isPlausiblePrPower(durationSec: Int, watts: Double): Boolean =
+        durationSec > 0 && watts.isFinite() && watts > 0.0 && watts <= maxPlausiblePrWatts(durationSec)
+
+    /** Maximum contiguous timestamp gap in seconds before splitting MMP integration segments (`REQ-DAT-052.1`). */
+    const val DEFAULT_MMP_MAX_GAP_SECONDS: Long = 15L
+
+    /** Canonical Mean Maximal Power (MMP) benchmark durations persisted in `ExtremumValues` (`REQ-DAT-052.1`). */
+    @JvmField
+    val MMP_BENCHMARK_WINDOWS: List<Pair<SensorType, Int>> = listOf(
+        SensorType.POWER_PEAK_5S to 5,
+        SensorType.POWER_PEAK_1M to 60,
+        SensorType.POWER_PEAK_5M to 300,
+        SensorType.POWER_PEAK_20M to 1200
+    )
+
     /** Chronic Training Load (Fitness) EWMA time constant $\tau_{\text{CTL}} = 42.0$ days (`REQ-UI-401.1`). */
     const val CTL_TAU_DAYS: Double = 42.0
 
     /** Acute Training Load (Fatigue) EWMA time constant $\tau_{\text{ATL}} = 7.0$ days (`REQ-UI-401.1`). */
     const val ATL_TAU_DAYS: Double = 7.0
 
+    /**
+     * Standard Gabbett/Williams chronic EWMA time constant $\tau_{\text{C28}} = 28.0$ days
+     * for ACWR (`REQ-WKO-039.1`, `ATT-10870`).
+     */
+    const val CHRONIC_ACWR_TAU_DAYS: Double = 28.0
+
     /** Weekly CTL ramp rate threshold ($+8.0\text{ CTL/week}$) above which aggressive build is flagged (`REQ-UI-401.1`). */
     const val AGGRESSIVE_RAMP_RATE_THRESHOLD: Double = 8.0
+
+    /**
+     * Minimum 28-day Chronic Load ($C_{28} \ge 20.0$) required before evaluating active ACWR
+     * (`REQ-WKO-039.1`, `ATT-10870`).
+     */
+    const val MIN_CHRONIC_LOAD_FOR_ACWR: Double = 20.0
+
+    /**
+     * Minimum 28-day Chronic Load ($C_{28} > 0.5$) required to compute un-gated
+     * [PmcDailyPoint.rawAcwr] for building-base trend plotting (`REQ-WKO-039.1`, `ATT-10870`).
+     */
+    const val MIN_CHRONIC_LOAD_FOR_RAW_ACWR: Double = 0.5
 
     /** Default Resting Heart Rate ($60\text{ bpm}$) used for $\text{hrTSS}$ fallback when unconfigured. */
     const val DEFAULT_HR_REST_BPM: Double = 60.0
@@ -371,39 +474,29 @@ object PowerPhysiologyCalculator {
         val series = ArrayList<Float?>(powerSamplesWatts.size)
 
         for (rawPower in powerSamplesWatts) {
-            if (rawPower != null && rawPower.isFinite() && rawPower >= 0.0) {
-                hasValidPower = true
-                currentJoules = stepWPrimeBalanceJoules(
-                    prevWPrimeBalJoules = currentJoules,
-                    powerWatts = rawPower,
-                    cpWatts = cpWatts,
-                    wPrimeJoules = wPrimeJoules,
-                    deltaTimeSec = sampleIntervalSec
-                )
-                val currentKj = currentJoules / 1000.0
-                if (currentKj < minKj) minKj = currentKj
-                sumKj += currentKj
-                validCount++
-                lastKj = currentKj
-                series.add(currentKj.toFloat())
-            } else if (hasValidPower) {
-                // During missing samples after workout start, recharge at 0W.
-                currentJoules = stepWPrimeBalanceJoules(
-                    prevWPrimeBalJoules = currentJoules,
-                    powerWatts = 0.0,
-                    cpWatts = cpWatts,
-                    wPrimeJoules = wPrimeJoules,
-                    deltaTimeSec = sampleIntervalSec
-                )
-                val currentKj = currentJoules / 1000.0
-                if (currentKj < minKj) minKj = currentKj
-                sumKj += currentKj
-                validCount++
-                lastKj = currentKj
-                series.add(currentKj.toFloat())
-            } else {
+            val validPower = rawPower?.takeIf { it.isFinite() && it >= 0.0 }
+            if (validPower == null && !hasValidPower) {
                 series.add(null)
+                continue
             }
+            if (validPower != null) {
+                hasValidPower = true
+            }
+            // During missing samples after workout start, recharge at 0W.
+            val effectivePower = validPower ?: 0.0
+            currentJoules = stepWPrimeBalanceJoules(
+                prevWPrimeBalJoules = currentJoules,
+                powerWatts = effectivePower,
+                cpWatts = cpWatts,
+                wPrimeJoules = wPrimeJoules,
+                deltaTimeSec = sampleIntervalSec
+            )
+            val currentKj = currentJoules / 1000.0
+            if (currentKj < minKj) minKj = currentKj
+            sumKj += currentKj
+            validCount++
+            lastKj = currentKj
+            series.add(currentKj.toFloat())
         }
 
         if (!hasValidPower || validCount == 0 || !minKj.isFinite()) {
@@ -568,31 +661,9 @@ object PowerPhysiologyCalculator {
             )
         }
 
-        // Collect paired active Power + HR samples
-        val pairedPower = ArrayList<Double>()
-        val pairedPowerHr = ArrayList<Double>()
-        val powerLimit = minOf(powerSamplesWatts.size, hrSamplesBpm.size)
-        for (i in 0 until powerLimit) {
-            val p = powerSamplesWatts[i]
-            val hr = hrSamplesBpm[i]
-            if (p != null && p.isFinite() && p >= 0.0 && hr != null && hr.isFinite() && hr > 0.0) {
-                pairedPower.add(p)
-                pairedPowerHr.add(hr)
-            }
-        }
-
-        // Collect paired active Speed + HR samples
-        val pairedSpeed = ArrayList<Double>()
-        val pairedSpeedHr = ArrayList<Double>()
-        val speedLimit = minOf(speedSamplesMps.size, hrSamplesBpm.size)
-        for (i in 0 until speedLimit) {
-            val s = speedSamplesMps[i]
-            val hr = hrSamplesBpm[i]
-            if (s != null && s.isFinite() && s > 0.0 && hr != null && hr.isFinite() && hr > 0.0) {
-                pairedSpeed.add(s)
-                pairedSpeedHr.add(hr)
-            }
-        }
+        // Collect paired active Power + HR and Speed + HR samples
+        val (pairedPower, pairedPowerHr) = collectPairedHrSamples(powerSamplesWatts, hrSamplesBpm) { it >= 0.0 }
+        val (pairedSpeed, pairedSpeedHr) = collectPairedHrSamples(speedSamplesMps, hrSamplesBpm) { it > 0.0 }
 
         val hasValidPowerPairs = pairedPower.isNotEmpty() && pairedPower.any { it > 0.0 }
         val hasValidSpeedPairs = pairedSpeed.isNotEmpty() && pairedSpeed.any { it > 0.0 }
@@ -611,67 +682,81 @@ object PowerPhysiologyCalculator {
             )
         }
 
-        if (usePower) {
-            val totalNp = calculateNormalizedPower(pairedPower)
-            val totalAvgHr = pairedPowerHr.average()
-            val totalEf = if (totalNp != null) calculateEfficiencyFactorPower(totalNp, totalAvgHr) else null
-
-            var ef1: Double? = null
-            var ef2: Double? = null
-            var decouplingPct: Double? = null
-            if (pairedPower.size >= 2) {
-                val mid = pairedPower.size / 2
-                val np1 = calculateNormalizedPower(pairedPower.subList(0, mid))
-                val hr1 = pairedPowerHr.subList(0, mid).average()
-                val np2 = calculateNormalizedPower(pairedPower.subList(mid, pairedPower.size))
-                val hr2 = pairedPowerHr.subList(mid, pairedPowerHr.size).average()
-                if (np1 != null && np2 != null) {
-                    ef1 = calculateEfficiencyFactorPower(np1, hr1)
-                    ef2 = calculateEfficiencyFactorPower(np2, hr2)
-                    if (ef1 != null && ef2 != null) {
-                        decouplingPct = calculateAerobicDecouplingFromEf(ef1, ef2)
-                    }
-                }
-            }
-            val isDrift = decouplingPct != null && decouplingPct >= AEROBIC_DECOUPLING_DRIFT_THRESHOLD_PCT
-            return AerobicEfficiencyResult(
-                efficiencyFactor = totalEf,
-                decouplingPct = decouplingPct,
-                efFirstHalf = ef1,
-                efSecondHalf = ef2,
+        return if (usePower) {
+            evaluateAerobicMetric(
+                pairedMetrics = pairedPower,
+                pairedHr = pairedPowerHr,
                 isPowerBased = true,
-                isHighDrift = isDrift
+                aggregateMetric = ::calculateNormalizedPower,
+                computeEf = ::calculateEfficiencyFactorPower
             )
         } else {
-            val totalAvgSpeed = pairedSpeed.average()
-            val totalAvgHr = pairedSpeedHr.average()
-            val totalEf = calculateEfficiencyFactorSpeed(totalAvgSpeed, totalAvgHr)
+            evaluateAerobicMetric(
+                pairedMetrics = pairedSpeed,
+                pairedHr = pairedSpeedHr,
+                isPowerBased = false,
+                aggregateMetric = { it.average() },
+                computeEf = ::calculateEfficiencyFactorSpeed
+            )
+        }
+    }
 
-            var ef1: Double? = null
-            var ef2: Double? = null
-            var decouplingPct: Double? = null
-            if (pairedSpeed.size >= 2) {
-                val mid = pairedSpeed.size / 2
-                val spd1 = pairedSpeed.subList(0, mid).average()
-                val hr1 = pairedSpeedHr.subList(0, mid).average()
-                val spd2 = pairedSpeed.subList(mid, pairedSpeed.size).average()
-                val hr2 = pairedSpeedHr.subList(mid, pairedSpeedHr.size).average()
-                ef1 = calculateEfficiencyFactorSpeed(spd1, hr1)
-                ef2 = calculateEfficiencyFactorSpeed(spd2, hr2)
+    private inline fun collectPairedHrSamples(
+        metricSamples: List<Double?>,
+        hrSamplesBpm: List<Double?>,
+        isValidMetric: (Double) -> Boolean
+    ): Pair<List<Double>, List<Double>> {
+        val pairedMetrics = ArrayList<Double>()
+        val pairedHr = ArrayList<Double>()
+        val limit = minOf(metricSamples.size, hrSamplesBpm.size)
+        for (i in 0 until limit) {
+            val m = metricSamples[i]
+            val hr = hrSamplesBpm[i]
+            if (m != null && m.isFinite() && isValidMetric(m) && hr != null && hr.isFinite() && hr > 0.0) {
+                pairedMetrics.add(m)
+                pairedHr.add(hr)
+            }
+        }
+        return pairedMetrics to pairedHr
+    }
+
+    private inline fun evaluateAerobicMetric(
+        pairedMetrics: List<Double>,
+        pairedHr: List<Double>,
+        isPowerBased: Boolean,
+        aggregateMetric: (List<Double>) -> Double?,
+        computeEf: (Double, Double) -> Double?
+    ): AerobicEfficiencyResult {
+        val totalMetric = aggregateMetric(pairedMetrics)
+        val totalAvgHr = pairedHr.average()
+        val totalEf = totalMetric?.let { computeEf(it, totalAvgHr) }
+
+        var ef1: Double? = null
+        var ef2: Double? = null
+        var decouplingPct: Double? = null
+        if (pairedMetrics.size >= 2) {
+            val mid = pairedMetrics.size / 2
+            val m1 = aggregateMetric(pairedMetrics.subList(0, mid))
+            val hr1 = pairedHr.subList(0, mid).average()
+            val m2 = aggregateMetric(pairedMetrics.subList(mid, pairedMetrics.size))
+            val hr2 = pairedHr.subList(mid, pairedHr.size).average()
+            if (m1 != null && m2 != null) {
+                ef1 = computeEf(m1, hr1)
+                ef2 = computeEf(m2, hr2)
                 if (ef1 != null && ef2 != null) {
                     decouplingPct = calculateAerobicDecouplingFromEf(ef1, ef2)
                 }
             }
-            val isDrift = decouplingPct != null && decouplingPct >= AEROBIC_DECOUPLING_DRIFT_THRESHOLD_PCT
-            return AerobicEfficiencyResult(
-                efficiencyFactor = totalEf,
-                decouplingPct = decouplingPct,
-                efFirstHalf = ef1,
-                efSecondHalf = ef2,
-                isPowerBased = false,
-                isHighDrift = isDrift
-            )
         }
+        val isDrift = decouplingPct != null && decouplingPct >= AEROBIC_DECOUPLING_DRIFT_THRESHOLD_PCT
+        return AerobicEfficiencyResult(
+            efficiencyFactor = totalEf,
+            decouplingPct = decouplingPct,
+            efFirstHalf = ef1,
+            efSecondHalf = ef2,
+            isPowerBased = isPowerBased,
+            isHighDrift = isDrift
+        )
     }
 
     /**
@@ -882,6 +967,179 @@ object PowerPhysiologyCalculator {
     }
 
     /**
+     * Computes full-duration, spike-filtered Mean Maximal Power (MMP) benchmark peaks
+     * (`POWER_PEAK_5S`, `POWER_PEAK_1M`, `POWER_PEAK_5M`, `POWER_PEAK_20M`) (`REQ-DAT-052.1`).
+     *
+     * Preserves timeline slots across `null`, negative, non-finite, and `> 2500 W` glitch samples
+     * (replacing invalid slots with `0.0 W` in-place rather than compacting via `mapNotNull`) so
+     * non-adjacent sprints can never be stitched across dropouts into fake PRs. When [timestampsSec]
+     * is supplied, partitions contiguous segments across auto-pause or corrupt gaps (`dt > maxGapSec`)
+     * in $O(N)$ time/space and evaluates exact two-pointer time-weighted sliding windows for variable-
+     * interval recordings (e.g., Garmin Smart Recording 3–9 s intervals). Only emits windows whose
+     * full duration was reached with at least one valid positive sample and `0 < peak <= 2500 W`.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun computeMmpPeakPowers(
+        powerSamplesWatts: List<Double?>,
+        sampleIntervalSec: Double = 1.0,
+        timestampsSec: List<Long?> = emptyList(),
+        maxGapSec: Long = DEFAULT_MMP_MAX_GAP_SECONDS
+    ): Map<SensorType, Double> {
+        val n = powerSamplesWatts.size
+        if (n == 0) return emptyMap()
+
+        val useTimestamps = timestampsSec.size == n && maxGapSec > 0L && timestampsSec.count { it != null } >= 2
+        return if (useTimestamps) {
+            computeMmpPeakPowersTimestampAware(powerSamplesWatts, timestampsSec, maxGapSec)
+        } else {
+            computeMmpPeakPowersFixedRate(powerSamplesWatts, sampleIntervalSec)
+        }
+    }
+
+    private fun computeMmpPeakPowersFixedRate(
+        powerSamplesWatts: List<Double?>,
+        sampleIntervalSec: Double
+    ): Map<SensorType, Double> {
+        if (!sampleIntervalSec.isFinite() || sampleIntervalSec <= 0.0) return emptyMap()
+        val n = powerSamplesWatts.size
+        val sumPrefix = DoubleArray(n + 1)
+        val posPrefix = IntArray(n + 1)
+        for (i in 0 until n) {
+            val raw = powerSamplesWatts[i]
+            val validPower = if (raw != null && raw.isFinite() && raw >= 0.0 && raw <= MAX_PLAUSIBLE_POWER_WATTS) raw else null
+            sumPrefix[i + 1] = sumPrefix[i] + (validPower ?: 0.0)
+            posPrefix[i + 1] = posPrefix[i] + if (validPower != null && validPower > 0.0) 1 else 0
+        }
+        if (posPrefix[n] == 0) return emptyMap()
+
+        val result = LinkedHashMap<SensorType, Double>(MMP_BENCHMARK_WINDOWS.size)
+        for ((sensorType, durationSec) in MMP_BENCHMARK_WINDOWS) {
+            val windowSamples = maxOf(1, (durationSec.toDouble() / sampleIntervalSec).roundToInt())
+            if (n < windowSamples) continue
+            var best = 0.0
+            for (end in windowSamples..n) {
+                val start = end - windowSamples
+                if (posPrefix[end] - posPrefix[start] <= 0) continue
+                val mean = (sumPrefix[end] - sumPrefix[start]) / windowSamples.toDouble()
+                if (mean > best) best = mean
+            }
+            if (best.isFinite() && best > 0.0 && best <= MAX_PLAUSIBLE_POWER_WATTS) {
+                result[sensorType] = best
+            }
+        }
+        return result
+    }
+
+    private fun computeMmpPeakPowersTimestampAware(
+        powerSamplesWatts: List<Double?>,
+        timestampsSec: List<Long?>,
+        maxGapSec: Long
+    ): Map<SensorType, Double> {
+        val n = powerSamplesWatts.size
+        val bestPerSensor = DoubleArray(MMP_BENCHMARK_WINDOWS.size)
+
+        val segT = ArrayList<Long>()
+        val segP = ArrayList<Double>()
+        val segPos = ArrayList<Boolean>()
+
+        fun flushSegment() {
+            val m = segT.size
+            if (m == 0) return
+            val cumT = DoubleArray(m + 1)
+            val cumE = DoubleArray(m + 1)
+            val cumPos = IntArray(m + 1)
+            for (k in 0 until m) {
+                val dt = if (k == 0) 1.0 else (segT[k] - segT[k - 1]).toDouble()
+                cumT[k + 1] = cumT[k] + dt
+                cumE[k + 1] = cumE[k] + segP[k] * dt
+                cumPos[k + 1] = cumPos[k] + if (segPos[k]) 1 else 0
+            }
+            if (cumPos[m] > 0) {
+                val totalDuration = cumT[m]
+                for (bIdx in MMP_BENCHMARK_WINDOWS.indices) {
+                    val w = MMP_BENCHMARK_WINDOWS[bIdx].second.toDouble()
+                    if (totalDuration + 1e-9 < w) continue
+                    var best = bestPerSensor[bIdx]
+
+                    // Family 1: right-aligned windows [endTime - w, endTime]
+                    var l = 0
+                    for (r in 0 until m) {
+                        val endTime = cumT[r + 1]
+                        if (endTime + 1e-9 < w) continue
+                        val startTime = (endTime - w).coerceAtLeast(0.0)
+                        while (l < r && cumT[l + 1] <= startTime) l++
+                        if (cumPos[r + 1] - cumPos[l] <= 0) continue
+                        val startEnergy = cumE[l] + (startTime - cumT[l]) * segP[l]
+                        val mean = (cumE[r + 1] - startEnergy) / w
+                        if (mean > best) best = mean
+                    }
+
+                    // Family 2: left-aligned windows [startTime, startTime + w]
+                    var r = 0
+                    for (lIdx in 0 until m) {
+                        val startTime = cumT[lIdx]
+                        val endTime = startTime + w
+                        if (endTime > totalDuration + 1e-9) break
+                        val clampedEnd = endTime.coerceAtMost(totalDuration)
+                        while (r < m - 1 && cumT[r + 1] < clampedEnd) r++
+                        if (cumPos[r + 1] - cumPos[lIdx] <= 0) continue
+                        val endEnergy = cumE[r] + (clampedEnd - cumT[r]) * segP[r]
+                        val mean = (endEnergy - cumE[lIdx]) / w
+                        if (mean > best) best = mean
+                    }
+
+                    bestPerSensor[bIdx] = best
+                }
+            }
+            segT.clear()
+            segP.clear()
+            segPos.clear()
+        }
+
+        for (i in 0 until n) {
+            val t = timestampsSec[i]
+            val raw = powerSamplesWatts[i]
+            val validPower = if (raw != null && raw.isFinite() && raw >= 0.0 && raw <= MAX_PLAUSIBLE_POWER_WATTS) raw else null
+            val p = validPower ?: 0.0
+            val pos = validPower != null && validPower > 0.0
+
+            if (t == null) {
+                flushSegment()
+                continue
+            }
+            if (segT.isNotEmpty()) {
+                val prevT = segT[segT.size - 1]
+                val dt = t - prevT
+                if (dt == 0L) {
+                    // Duplicate timestamp row: preserve higher valid reading without splitting segment
+                    if (p > segP[segP.size - 1]) {
+                        segP[segP.size - 1] = p
+                        if (pos) segPos[segPos.size - 1] = true
+                    }
+                    continue
+                }
+                if (dt < 0L || dt > maxGapSec) {
+                    flushSegment()
+                }
+            }
+            segT.add(t)
+            segP.add(p)
+            segPos.add(pos)
+        }
+        flushSegment()
+
+        val result = LinkedHashMap<SensorType, Double>(MMP_BENCHMARK_WINDOWS.size)
+        for (bIdx in MMP_BENCHMARK_WINDOWS.indices) {
+            val best = bestPerSensor[bIdx]
+            if (best.isFinite() && best > 0.0 && best <= MAX_PLAUSIBLE_POWER_WATTS) {
+                result[MMP_BENCHMARK_WINDOWS[bIdx].first] = best
+            }
+        }
+        return result
+    }
+
+    /**
      * Classifies a Training Stress Balance ($\text{TSB}$) value into its semantic readiness zone (`REQ-UI-401.1`).
      */
     @JvmStatic
@@ -921,7 +1179,8 @@ object PowerPhysiologyCalculator {
         activeTimeSeconds: Double,
         avgHrBpm: Double,
         hrRestBpm: Double = DEFAULT_HR_REST_BPM,
-        hrMaxBpm: Double = DEFAULT_HR_MAX_BPM
+        hrMaxBpm: Double = DEFAULT_HR_MAX_BPM,
+        lthrBpm: Double? = null
     ): Double? {
         if (!activeTimeSeconds.isFinite() || activeTimeSeconds <= 0.0 ||
             !avgHrBpm.isFinite() || avgHrBpm <= 0.0
@@ -938,15 +1197,90 @@ object PowerPhysiologyCalculator {
 
         val durationMinutes = activeTimeSeconds / 60.0
         val trimpNumerator = durationMinutes * hrr * exp(1.92 * hrr)
-        val trimpThreshold1h = 60.0 * LTHR_HR_RESERVE_FRACTION * exp(1.92 * LTHR_HR_RESERVE_FRACTION)
+        val thresholdHrr = if (lthrBpm != null && lthrBpm.isFinite() && lthrBpm > safeHrRest && lthrBpm <= safeHrMax) {
+            (lthrBpm - safeHrRest) / hrSpan
+        } else {
+            LTHR_HR_RESERVE_FRACTION
+        }
+        val trimpThreshold1h = 60.0 * thresholdHrr * exp(1.92 * thresholdHrr)
         return 100.0 * (trimpNumerator / trimpThreshold1h)
     }
 
     /**
-     * Resolves a workout's effective training stress score ($\text{TSS}$ or $\text{hrTSS}$) using the 3-tier hierarchy (`REQ-UI-401.1`):
+     * Resolves a workout's effective multi-sport Training Load together with its derivation source
+     * (`POWER`, `HR`, or `RPE`) and optional secondary HR load using the canonical 4-tier hierarchy
+     * (`REQ-WKO-047.1`, `REQ-UI-401.1`, `REQ-SET-135.3`):
+     * 1. Stored `powerTss` (`> 0.0`) -> `POWER` (+ optional `secondaryHrLoad` when HR telemetry yields `hrTSS > 0.0`).
+     * 2. Power-derived TSS from `normalizedPowerWatts` (or `avgPowerWatts`), `activeTimeSeconds`, and `ftpWatts` -> `POWER` (+ optional `secondaryHrLoad`).
+     * 3. Multi-sport Heart-Rate fallback (`hrTSS`) from `avgHrBpm`, `activeTimeSeconds`, `hrRestBpm`, `hrMaxBpm`, and optional sport-specific `lthrBpm` -> `HR`.
+     * 4. TSS-normalized Session-RPE fallback -> `RPE`.
+     *
+     * Returns `null` when no tier yields a strictly positive finite load (`<= 0.0`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun resolveWorkoutTrainingLoadDetails(
+        sample: WorkoutTrainingLoadSample,
+        ftpWatts: Double? = null,
+        hrRestBpm: Double? = null,
+        hrMaxBpm: Double? = null,
+        lthrBpm: Double? = null
+    ): ResolvedTrainingLoad? {
+        val activeSec = sample.activeTimeSeconds.toDouble()
+        val computedHrTss = computeValidHrTss(activeSec, sample.avgHrBpm, hrRestBpm, hrMaxBpm, lthrBpm)
+        val powerLoad = resolveValidPowerLoad(sample, activeSec, ftpWatts)
+        return when {
+            powerLoad != null -> ResolvedTrainingLoad(powerLoad, TrainingLoadSource.POWER, computedHrTss)
+            computedHrTss != null -> ResolvedTrainingLoad(computedHrTss, TrainingLoadSource.HR, null)
+            else -> computeValidRpeLoad(sample.rpe, activeSec)?.let {
+                ResolvedTrainingLoad(it, TrainingLoadSource.RPE, null)
+            }
+        }
+    }
+
+    private fun computeValidHrTss(
+        activeSec: Double,
+        avgHr: Double?,
+        hrRestBpm: Double?,
+        hrMaxBpm: Double?,
+        lthrBpm: Double?
+    ): Double? {
+        val validHr = avgHr?.takeIf { activeSec > 0.0 && it.isFinite() && it > 0.0 } ?: return null
+        return calculateHrTss(
+            activeTimeSeconds = activeSec,
+            avgHrBpm = validHr,
+            hrRestBpm = hrRestBpm ?: DEFAULT_HR_REST_BPM,
+            hrMaxBpm = hrMaxBpm ?: DEFAULT_HR_MAX_BPM,
+            lthrBpm = lthrBpm
+        )?.takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    private fun resolveValidPowerLoad(
+        sample: WorkoutTrainingLoadSample,
+        activeSec: Double,
+        ftpWatts: Double?
+    ): Double? = sample.powerTss?.takeIf { it.isFinite() && it > 0.0 }
+        ?: ftpWatts?.takeIf { activeSec > 0.0 && it.isFinite() && it > 0.0 }?.let { effectiveFtp ->
+            val effectivePower = sample.normalizedPowerWatts?.takeIf { it.isFinite() && it > 0.0 }
+                ?: sample.avgPowerWatts?.takeIf { it.isFinite() && it > 0.0 }
+            effectivePower?.let { power ->
+                calculateIntensityFactor(power, effectiveFtp)?.let { ifVal ->
+                    calculateTss(activeSec, power, ifVal, effectiveFtp)?.takeIf { it.isFinite() && it > 0.0 }
+                }
+            }
+        }
+
+    private fun computeValidRpeLoad(rpe: Int?, activeSec: Double): Double? {
+        val validRpe = rpe?.takeIf { activeSec > 0.0 && it in 1..10 } ?: return null
+        return calculateRpeTss(validRpe, activeSec).takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    /**
+     * Resolves a workout's effective training stress score ($\text{TSS}$ or $\text{hrTSS}$) using the 4-tier hierarchy (`REQ-UI-401.1`, `REQ-SET-135.3`):
      * 1. Stored `powerTss` ($> 0.0$).
      * 2. Power-derived $\text{TSS}$ from `normalizedPowerWatts` (or `avgPowerWatts`), `activeTimeSeconds`, and `ftpWatts`.
-     * 3. Multi-sport Heart-Rate fallback ($\text{hrTSS}$) from `avgHrBpm`, `activeTimeSeconds`, `hrRestBpm`, and `hrMaxBpm`.
+     * 3. Multi-sport Heart-Rate fallback ($\text{hrTSS}$) from `avgHrBpm`, `activeTimeSeconds`, `hrRestBpm`, `hrMaxBpm`, and optional sport-specific `lthrBpm`.
+     * 4. TSS-normalized Session-RPE fallback.
      */
     @JvmStatic
     @JvmOverloads
@@ -954,39 +1288,48 @@ object PowerPhysiologyCalculator {
         sample: WorkoutTrainingLoadSample,
         ftpWatts: Double? = null,
         hrRestBpm: Double? = null,
-        hrMaxBpm: Double? = null
-    ): Double {
-        val directTss = sample.powerTss
-        if (directTss != null && directTss.isFinite() && directTss > 0.0) {
-            return directTss
-        }
+        hrMaxBpm: Double? = null,
+        lthrBpm: Double? = null
+    ): Double = resolveWorkoutTrainingLoadDetails(
+        sample = sample,
+        ftpWatts = ftpWatts,
+        hrRestBpm = hrRestBpm,
+        hrMaxBpm = hrMaxBpm,
+        lthrBpm = lthrBpm
+    )?.primaryLoad ?: 0.0
 
-        val activeSec = sample.activeTimeSeconds.toDouble()
-        val effectiveFtp = ftpWatts?.takeIf { it.isFinite() && it > 0.0 }
-        val effectivePower = (sample.normalizedPowerWatts?.takeIf { it.isFinite() && it > 0.0 })
-            ?: (sample.avgPowerWatts?.takeIf { it.isFinite() && it > 0.0 })
-        if (activeSec > 0.0 && effectivePower != null && effectiveFtp != null) {
-            val ifVal = calculateIntensityFactor(effectivePower, effectiveFtp)
-            val derivedTss = if (ifVal != null) calculateTss(activeSec, effectivePower, ifVal, effectiveFtp) else null
-            if (derivedTss != null && derivedTss > 0.0) {
-                return derivedTss
-            }
+    /**
+     * Converts a Borg CR10 perceived exertion rating (`1..10`) and active duration into a
+     * TSS-equivalent training load calibrated to 1 hour at RPE 8 = `100.0` TSS (`REQ-WKO-039.2`, `ATT-9360`).
+     *
+     * Mapping (TSS/hour): `1->20`, `2->30`, `3->40`, `4->50`, `5->60`, `6->70`, `7->80`, `8->100`, `9->120`, `10->140`.
+     */
+    @JvmStatic
+    fun calculateRpeTss(rpe: Int, activeTimeSeconds: Double): Double {
+        if (rpe !in 1..10 || !activeTimeSeconds.isFinite() || activeTimeSeconds <= 0.0) return 0.0
+        val tssPerHour = when (rpe) {
+            1 -> 20.0
+            2 -> 30.0
+            3 -> 40.0
+            4 -> 50.0
+            5 -> 60.0
+            6 -> 70.0
+            7 -> 80.0
+            8 -> 100.0
+            9 -> 120.0
+            10 -> 140.0
+            else -> return 0.0
         }
+        return tssPerHour * (activeTimeSeconds / 3600.0)
+    }
 
-        val avgHr = sample.avgHrBpm
-        if (activeSec > 0.0 && avgHr != null && avgHr.isFinite() && avgHr > 0.0) {
-            val hrTss = calculateHrTss(
-                activeTimeSeconds = activeSec,
-                avgHrBpm = avgHr,
-                hrRestBpm = hrRestBpm ?: DEFAULT_HR_REST_BPM,
-                hrMaxBpm = hrMaxBpm ?: DEFAULT_HR_MAX_BPM
-            )
-            if (hrTss != null && hrTss > 0.0) {
-                return hrTss
-            }
-        }
-
-        return 0.0
+    /**
+     * Calculates Foster's Session-RPE training load ($sRPE = \text{RPE} \times \text{duration\_minutes}$) (`REQ-WKO-038`, `ATT-6879`).
+     */
+    @JvmStatic
+    fun calculateSessionRpe(rpe: Int, activeTimeSeconds: Double): Double {
+        if (rpe !in 1..10 || !activeTimeSeconds.isFinite() || activeTimeSeconds <= 0.0) return 0.0
+        return rpe * (activeTimeSeconds / 60.0)
     }
 
     /**
@@ -996,8 +1339,10 @@ object PowerPhysiologyCalculator {
      * with $TSS_t = 0.0$ on rest days) through [nowMs] and evaluates:
      * - $\text{CTL}_t = \text{CTL}_{t-1} + \frac{TSS_t - \text{CTL}_{t-1}}{42.0}$
      * - $\text{ATL}_t = \text{ATL}_{t-1} + \frac{TSS_t - \text{ATL}_{t-1}}{7.0}$
+     * - $C_{28,t} = C_{28,t-1} + \frac{TSS_t - C_{28,t-1}}{28.0}$
      * - $\text{TSB}_t = \text{CTL}_{t-1} - \text{ATL}_{t-1}$
-     * - $\text{ACWR}_t = \text{ATL}_t / \text{CTL}_t$ (when $\text{CTL}_t > 0$)
+     * - $\text{rawACWR}_t = \text{ATL}_t / C_{28,t}$ (when $C_{28,t} > 0.5$)
+     * - $\text{ACWR}_t = \text{ATL}_t / C_{28,t}$ (when $C_{28,t} \ge 20.0$)
      * - $\text{RampRate}_t = \text{CTL}_t - \text{CTL}_{t-7}$
      */
     @JvmStatic
@@ -1008,7 +1353,8 @@ object PowerPhysiologyCalculator {
         ftpWatts: Double? = null,
         hrRestBpm: Double? = null,
         hrMaxBpm: Double? = null,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        thresholdResolver: ((BSportType, Long) -> WorkoutThresholds?)? = null
     ): PmcSummaryResult {
         if (workoutSamples.isEmpty()) {
             return PmcSummaryResult()
@@ -1020,11 +1366,13 @@ object PowerPhysiologyCalculator {
 
         for (sample in workoutSamples) {
             if (sample.timestampMs <= 0L) continue
+            val resolved = thresholdResolver?.invoke(sample.bSportType, sample.timestampMs)
             val load = resolveWorkoutTrainingLoad(
                 sample = sample,
-                ftpWatts = ftpWatts,
-                hrRestBpm = hrRestBpm,
-                hrMaxBpm = hrMaxBpm
+                ftpWatts = resolved?.ftpWatts ?: ftpWatts,
+                hrRestBpm = resolved?.hrRestBpm ?: hrRestBpm,
+                hrMaxBpm = resolved?.hrMaxBpm ?: hrMaxBpm,
+                lthrBpm = resolved?.lthrBpm
             )
             if (load <= 0.0) continue
             val dayIdx = Instant.ofEpochMilli(sample.timestampMs).atZone(zoneId).toLocalDate().toEpochDay()
@@ -1044,6 +1392,7 @@ object PowerPhysiologyCalculator {
         val points = ArrayList<PmcDailyPoint>(totalDays)
         var prevCtl = 0.0
         var prevAtl = 0.0
+        var prevChronic28d = 0.0
 
         for (i in 0 until totalDays) {
             val dayIdx = startDayIndex + i.toLong()
@@ -1051,11 +1400,13 @@ object PowerPhysiologyCalculator {
             val tsb = prevCtl - prevAtl
             val ctl = prevCtl + (tss - prevCtl) / CTL_TAU_DAYS
             val atl = prevAtl + (tss - prevAtl) / ATL_TAU_DAYS
-            val acwr = if (ctl > 0.01) atl / ctl else null
+            val chronicLoad28d = prevChronic28d + (tss - prevChronic28d) / CHRONIC_ACWR_TAU_DAYS
+            val rawAcwr = if (chronicLoad28d > MIN_CHRONIC_LOAD_FOR_RAW_ACWR) atl / chronicLoad28d else null
+            val acwr = if (chronicLoad28d >= MIN_CHRONIC_LOAD_FOR_ACWR) atl / chronicLoad28d else null
             val ctl7DaysAgo = if (i >= 7) points[i - 7].ctl else 0.0
             val rampRate7d = ctl - ctl7DaysAgo
             val tsbZone = classifyTsbZone(tsb)
-            val acwrZone = classifyAcwrZone(acwr)
+            val acwrZone = acwr?.let { classifyAcwrZone(it) }
             val aggressiveRamp = rampRate7d > AGGRESSIVE_RAMP_RATE_THRESHOLD
 
             points.add(
@@ -1070,12 +1421,15 @@ object PowerPhysiologyCalculator {
                     rampRate7d = rampRate7d,
                     tsbZone = tsbZone,
                     acwrZone = acwrZone,
-                    isAggressiveRampUp = aggressiveRamp
+                    isAggressiveRampUp = aggressiveRamp,
+                    chronicLoad28d = chronicLoad28d,
+                    rawAcwr = rawAcwr
                 )
             )
 
             prevCtl = ctl
             prevAtl = atl
+            prevChronic28d = chronicLoad28d
         }
 
         val latest = points.last()
@@ -1088,7 +1442,8 @@ object PowerPhysiologyCalculator {
             currentRampRate7d = latest.rampRate7d,
             currentTsbZone = latest.tsbZone,
             currentAcwrZone = latest.acwrZone,
-            isAggressiveRampUp = latest.isAggressiveRampUp
+            isAggressiveRampUp = latest.isAggressiveRampUp,
+            currentChronicLoad28d = latest.chronicLoad28d
         )
     }
 }

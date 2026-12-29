@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">A localização GPS precisa regista o teu percurso, distância, velocidade e elevação — e o Android exige-a antes de ativar a localização em segundo plano.</string>
+    <string name="background_location_rationale_subtitle">Permite o acompanhamento GPS contínuo com o ecrã bloqueado ou desligado, ou enquanto utilizas outra aplicação.</string>
+    <string name="background_location_select_always_title">Seleciona \"Permitir sempre\"</string>
+    <string name="battery_optimization_rationale_subtitle">Impede que o modo Doze do Android ou a poupança de bateria do fabricante interrompam o teu treino em sessões longas com o ecrã desligado.</string>
+    <string name="permission_rationale_settings_steps_title">Como ativar nas configurações da app</string>
+    <string name="foreground_location_settings_guide_steps">1. Toca em \"Abrir configurações\" abaixo\n2. Toca em Permissões → Localização\n3. Seleciona \"Permitir apenas durante o uso da app\" e ativa \"Usar localização precisa\"</string>
+    <string name="background_location_settings_guide_subtitle">A localização em segundo plano foi recusada anteriormente e agora tem de ser ativada manualmente nas configurações da aplicação.</string>
+    <string name="background_location_settings_guide_steps">1. Toca em \"Abrir configurações\" abaixo\n2. Toca em Permissões → Localização\n3. Seleciona \"Permitir sempre\"</string>
+</resources>

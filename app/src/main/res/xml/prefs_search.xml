@@ -19,6 +19,15 @@
         app:min="1"
         app:showSeekBarValue="true"/>
 
+    <SeekBarPreference
+        android:key="btleSearchPeriodSec"
+        android:title="@string/prefs_btle_search_period_title"
+        android:summary="@string/prefs_btle_search_period_summary"
+        android:defaultValue="5"
+        android:max="15"
+        app:min="3"
+        app:showSeekBarValue="true"/>
+
     <PreferenceCategory
         android:title="@string/prefStartSearchTitle"
         android:layout="@layout/preference_category">
@@ -66,6 +75,22 @@
             android:summary="@string/prefsChangeSportWhenDeviceGetsLostSummary"
             android:title="@string/prefsChangeSportWhenDeviceGetsLostTitle"
             android:layout="@layout/preference_slim"/>
+
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="periodicSensorResearchEnabled"
+            android:summary="@string/prefs_periodic_research_enabled_summary"
+            android:title="@string/prefs_periodic_research_enabled_title"
+            android:layout="@layout/preference_slim"/>
+
+        <SeekBarPreference
+            android:key="periodicSensorResearchFinalPeriodSec"
+            android:title="@string/prefs_periodic_research_final_period_title"
+            android:summary="@string/prefs_periodic_research_final_period_summary"
+            android:defaultValue="60"
+            android:max="120"
+            app:min="15"
+            app:showSeekBarValue="true"/>
     </PreferenceCategory>
 
 </PreferenceScreen>

@@ -1,0 +1,145 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 0,
+    "batches_total": 0,
+    "cache_reused_xml_count": 12,
+    "details": "119 Android unit tests passed (12 JUnit XML, 0 batch(es), 12 reused (12 from ticket/SHA cache)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 119,
+    "reused_xml_count": 12,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira risk-tier cross-check skipped (offline/no Jira config).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 119 Android unit tests passed (12 JUnit XML, 0 batch(es), 12 reused (12 from ticket/SHA cache)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 5 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 62 <ID> entries (limit=62, base=62, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (2 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11958 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "37fcb0989de5e5f84feeab5f783185711afe5d6a",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 5 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvActionComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckScreen.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAutoSaveAndWellnessDecouplingTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckScreenTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvLayoutStabilityUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 11,
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 12,
+    "suites": 12,
+    "tests": 119,
+    "time_seconds": 96.086
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-11T10:11:35.809314+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_robolectric_de_top_messergebnis_done_light_dark.png",
+    "screenshots/02_robolectric_de_bottom_wellness_done_light_dark.png",
+    "screenshots/03_emulator_morning_hrv_live.png",
+    "screenshots/04_emulator_morning_hrv_scrolled_live.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10448",
+  "tier0_count": 3,
+  "tier1_count": 7,
+  "tier2_selected_count": 2,
+  "transitive_only_candidates_count": 1,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

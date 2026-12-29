@@ -25,8 +25,12 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.DeviceTelemetry
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +57,10 @@ class DeviceListViewModelPriorityTest {
     private lateinit var mockApplication: Application
     private lateinit var mockDeviceDataRepository: DeviceDataRepository
     private lateinit var mockBanalServiceRepository: BANALServiceRepository
+    private lateinit var mockSettingsDataStore: SettingsDataStore
+    private lateinit var mockProFeatureManager: ProFeatureManager
+    private lateinit var mockGarageLeagueDetector: GarageLeagueDetector
+    private lateinit var mockReconciliationManager: SensorQuotaReconciliationManager
 
     private val allDevicesFlow = MutableStateFlow<List<DeviceUiData>>(emptyList())
     private val telemetryFlow = MutableStateFlow<List<DeviceTelemetry>>(emptyList())
@@ -104,6 +112,10 @@ class DeviceListViewModelPriorityTest {
         mockApplication = mockk(relaxed = true)
         mockDeviceDataRepository = mockk(relaxed = true)
         mockBanalServiceRepository = mockk(relaxed = true)
+        mockSettingsDataStore = mockk(relaxed = true)
+        mockProFeatureManager = mockk(relaxed = true)
+        mockGarageLeagueDetector = mockk(relaxed = true)
+        mockReconciliationManager = mockk(relaxed = true)
 
         mockkObject(DeviceDataRepository.Companion)
         every { DeviceDataRepository.getInstance(any()) } returns mockDeviceDataRepository
@@ -113,16 +125,39 @@ class DeviceListViewModelPriorityTest {
         every { BANALServiceRepository.getInstance(any()) } returns mockBanalServiceRepository
         every { mockBanalServiceRepository.allActiveDevicesTelemetry } returns telemetryFlow
         every { mockBanalServiceRepository.newlyFoundDevicesIds } returns newlyFoundFlow
+        every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
+        every { mockReconciliationManager.keepExternalSensorDialogEvent } returns MutableStateFlow(null)
+        coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
 
-        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
+        ProFeatureManager.setInstanceForTesting(mockProFeatureManager)
+        SensorQuotaReconciliationManager.setInstanceForTesting(mockReconciliationManager)
     }
 
     @After
     fun tearDown() {
-        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
-        ArchTaskExecutor.getInstance().setDelegate(null)
-        Dispatchers.resetMain()
-        unmockkAll()
+        try {
+            SettingsDataStore.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            SensorQuotaReconciliationManager.setInstanceForTesting(null)
+        } finally {
+            ArchTaskExecutor.getInstance().setDelegate(null)
+            Dispatchers.resetMain()
+            unmockkAll()
+        }
+    }
+
+    private fun createViewModel(): DeviceListViewModel {
+        return DeviceListViewModel(
+            application = mockApplication,
+            settingsDataStore = mockSettingsDataStore,
+            devicesDBRepository = mockDeviceDataRepository,
+            banalServiceRepository = mockBanalServiceRepository,
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
+            isTrackingProvider = { false },
+            reconciliationManager = mockReconciliationManager
+        )
     }
 
     @Test
@@ -142,7 +177,7 @@ class DeviceListViewModelPriorityTest {
         // Newly found order: 3L found first, then 4L found second
         newlyFoundFlow.value = listOf(3L, 4L)
 
-        val viewModel = DeviceListViewModel(mockApplication)
+        val viewModel = createViewModel()
         val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
 
         val resultList = viewModel.getFilteredDevices(spec).first()
@@ -156,14 +191,128 @@ class DeviceListViewModelPriorityTest {
         assertEquals(3L, resultList[1].id)
         assertTrue(resultList[1].isNewlyDiscovered)
 
-        // Beta Sensor (id 2, connected) must be at index 2
-        assertEquals(2L, resultList[2].id)
+        // Alpha Sensor (id 1, alphabetical order) must be at index 2
+        assertEquals(1L, resultList[2].id)
         assertFalse(resultList[2].isNewlyDiscovered)
-        assertTrue(resultList[2].isConnected)
+        assertFalse(resultList[2].isConnected)
 
-        // Alpha Sensor (id 1, disconnected) must be at index 3
-        assertEquals(1L, resultList[3].id)
+        // Beta Sensor (id 2, alphabetical order) must be at index 3
+        assertEquals(2L, resultList[3].id)
         assertFalse(resultList[3].isNewlyDiscovered)
-        assertFalse(resultList[3].isConnected)
+        assertTrue(resultList[3].isConnected)
+    }
+
+    @Test
+    fun testPairingToggle_sortingRemainsStableWithoutConnectionJumping() = runTest {
+        // Given 4 sensors with distinct names in ALL_KNOWN tab
+        val dev1 = createDevice(id = 10L, name = "Barometer", isPaired = false)
+        val dev2 = createDevice(id = 20L, name = "Cadence Sensor", isPaired = true)
+        val dev3 = createDevice(id = 30L, name = "Google Fused", isPaired = false)
+        val dev4 = createDevice(id = 40L, name = "Heart Rate Monitor", isPaired = true)
+
+        allDevicesFlow.value = listOf(dev1, dev2, dev3, dev4)
+        // Only Cadence Sensor and HRM have telemetry currently
+        telemetryFlow.value = listOf(
+            DeviceTelemetry(deviceId = 20L, mainValue = null, allValues = emptyList()),
+            DeviceTelemetry(deviceId = 40L, mainValue = null, allValues = emptyList())
+        )
+        newlyFoundFlow.value = emptyList()
+
+        val viewModel = createViewModel()
+        val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
+
+        val initialList = viewModel.getFilteredDevices(spec).first()
+        val initialOrder = initialList.map { it.id }
+
+        // Expected alphabetical order: Barometer (10), Cadence Sensor (20), Google Fused (30), Heart Rate Monitor (40)
+        assertEquals(listOf(10L, 20L, 30L, 40L), initialOrder)
+
+        // When: Google Fused is paired and instantly connects (e.g. internal smartphone sensor)
+        val updatedDev3 = dev3.copy(isPaired = true)
+        allDevicesFlow.value = listOf(dev1, dev2, updatedDev3, dev4)
+        telemetryFlow.value = listOf(
+            DeviceTelemetry(deviceId = 20L, mainValue = null, allValues = emptyList()),
+            DeviceTelemetry(deviceId = 30L, mainValue = null, allValues = emptyList()), // Now connected!
+            DeviceTelemetry(deviceId = 40L, mainValue = null, allValues = emptyList())
+        )
+
+        val updatedList = viewModel.getFilteredDevices(spec).first()
+        val updatedOrder = updatedList.map { it.id }
+
+        // Then: List order must remain completely stable without jumping!
+        assertEquals(
+            "List ordering must remain stable regardless of connection status changes (ATT-5660)",
+            initialOrder,
+            updatedOrder
+        )
+
+        // And verify that Google Fused is indeed marked as connected without changing position
+        val googleFusedItem = updatedList.first { it.id == 30L }
+        assertTrue(googleFusedItem.isConnected)
+        assertEquals(2, updatedList.indexOf(googleFusedItem))
+    }
+
+    @Test
+    fun testNewlyDiscoveredSensors_remainPinnedAtTopAcrossAllSortOrders() = runTest {
+        // Device A: Known paired device (id 100)
+        val devKnown1 = createDevice(id = 100L, name = "Alpha Sensor", isPaired = true).copy(batteryPercentage = 10)
+        // Device B: Known paired device (id 200)
+        val devKnown2 = createDevice(id = 200L, name = "Zulu Sensor", isPaired = true).copy(batteryPercentage = 90)
+        // Device C: Newly discovered sensor 1 (found first)
+        val devNew1 = createDevice(id = 300L, name = "Beta New 1", isPaired = false)
+        // Device D: Newly discovered sensor 2 (found second)
+        val devNew2 = createDevice(id = 400L, name = "Charlie New 2", isPaired = false)
+
+        allDevicesFlow.value = listOf(devKnown1, devKnown2, devNew1, devNew2)
+        newlyFoundFlow.value = listOf(300L, 400L) // 400L is newer
+
+        val viewModel = createViewModel()
+        val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
+
+        // Across all 4 sort orders, newly discovered sensors must be pinned at indices 0 and 1 (400L then 300L)
+        for (sortOrder in DeviceSortOrder.entries) {
+            val result = viewModel.getFilteredDevices(spec, sortOrder = sortOrder).first()
+            assertEquals("Order $sortOrder must have 4 devices", 4, result.size)
+            assertEquals("Order $sortOrder must pin newest discovery at top", 400L, result[0].id)
+            assertTrue(result[0].isNewlyDiscovered)
+            assertEquals("Order $sortOrder must pin second discovery next", 300L, result[1].id)
+            assertTrue(result[1].isNewlyDiscovered)
+        }
+    }
+
+    @Test
+    fun testSortOrder_batteryLevelSortsLowestKnownFirst() = runTest {
+        val devHigh = createDevice(id = 1L, name = "Sensor High 95%", isPaired = true).copy(batteryPercentage = 95)
+        val devLow = createDevice(id = 2L, name = "Sensor Low 15%", isPaired = true).copy(batteryPercentage = 15)
+        val devUnknown = createDevice(id = 3L, name = "Sensor Unknown", isPaired = true).copy(batteryPercentage = -1)
+
+        allDevicesFlow.value = listOf(devHigh, devLow, devUnknown)
+        newlyFoundFlow.value = emptyList()
+
+        val viewModel = createViewModel()
+        val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
+
+        val result = viewModel.getFilteredDevices(spec, sortOrder = DeviceSortOrder.BATTERY_LEVEL).first()
+
+        // Lowest (15% - id 2) -> High (95% - id 1) -> Unknown (-1 - id 3)
+        assertEquals(listOf(2L, 1L, 3L), result.map { it.id })
+    }
+
+    @Test
+    fun testSortOrder_firstSeenSortsByIdDescending() = runTest {
+        val devOld = createDevice(id = 5L, name = "Old Device", isPaired = true)
+        val devNew = createDevice(id = 85L, name = "New Device", isPaired = true)
+        val devMid = createDevice(id = 22L, name = "Mid Device", isPaired = true)
+
+        allDevicesFlow.value = listOf(devOld, devNew, devMid)
+        newlyFoundFlow.value = emptyList()
+
+        val viewModel = createViewModel()
+        val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
+
+        val result = viewModel.getFilteredDevices(spec, sortOrder = DeviceSortOrder.FIRST_SEEN).first()
+
+        // Row ID descending: 85L -> 22L -> 5L
+        assertEquals(listOf(85L, 22L, 5L), result.map { it.id })
     }
 }

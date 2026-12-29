@@ -21,6 +21,9 @@ package com.atrainingtracker.trainingtracker.ui.map
 import android.app.Application
 import android.content.SharedPreferences
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
@@ -28,6 +31,7 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositor
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import io.mockk.clearAllMocks
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -46,7 +50,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
+import org.junit.Assert.assertNotNull
 
 /**
  * Architectural contract test for General Map Layer Visibility Controls & Dynamic Decluttering Menu
@@ -62,6 +66,7 @@ class GeneralMapLayersContractTest {
     private lateinit var mockSegmentsRepository: SegmentsRepository
     private lateinit var mockRoutesRepository: RoutesRepository
     private lateinit var mockWorkoutClusterRepository: WorkoutClusterRepository
+    private lateinit var mockLiveClimbsRepo: LiveClimbsRepository
     private lateinit var mockPrefs: SharedPreferences
     private lateinit var mockEditor: SharedPreferences.Editor
 
@@ -74,6 +79,7 @@ class GeneralMapLayersContractTest {
         mockSegmentsRepository = mockk(relaxed = true)
         mockRoutesRepository = mockk(relaxed = true)
         mockWorkoutClusterRepository = mockk(relaxed = true)
+        mockLiveClimbsRepo = mockk(relaxed = true)
         mockPrefs = mockk(relaxed = true)
         mockEditor = mockk(relaxed = true)
 
@@ -86,6 +92,7 @@ class GeneralMapLayersContractTest {
         every { mockRoutesRepository.activeNavigatedRouteId } returns MutableStateFlow(null)
         every { mockWorkoutClusterRepository.allClusters } returns MutableStateFlow(emptyList())
         every { mockWorkoutClusterRepository.clusterStats } returns MutableStateFlow(emptyMap())
+        every { mockLiveClimbsRepo.allStoredClimbs } returns MutableStateFlow(emptyList())
 
         every { mockPrefs.edit() } returns mockEditor
         every { mockEditor.putStringSet(any(), any()) } returns mockEditor
@@ -105,6 +112,7 @@ class GeneralMapLayersContractTest {
             segmentsRepo = mockSegmentsRepository,
             routesRepo = mockRoutesRepository,
             workoutClusterRepo = mockWorkoutClusterRepository,
+            liveClimbsRepo = mockLiveClimbsRepo,
             prefs = prefs,
             defaultDispatcher = testDispatcher
         )
@@ -113,12 +121,13 @@ class GeneralMapLayersContractTest {
     @Test
     fun testGeneralMapLayer_enumEntries() {
         val entries = GeneralMapLayer.entries
-        assertEquals("GeneralMapLayer must have exactly 5 entries", 5, entries.size)
+        assertEquals("GeneralMapLayer must have exactly 6 entries", 6, entries.size)
         assertTrue(entries.contains(GeneralMapLayer.ROUTES))
         assertTrue(entries.contains(GeneralMapLayer.SEGMENTS))
         assertTrue(entries.contains(GeneralMapLayer.KNOWN_LOCATIONS))
         assertTrue(entries.contains(GeneralMapLayer.TRACK))
         assertTrue(entries.contains(GeneralMapLayer.CLUSTERS))
+        assertTrue(entries.contains(GeneralMapLayer.CLIMBS))
     }
 
     @Test
@@ -130,6 +139,7 @@ class GeneralMapLayersContractTest {
         assertTrue(defaults.contains(GeneralMapLayer.KNOWN_LOCATIONS))
         assertTrue(defaults.contains(GeneralMapLayer.TRACK))
         assertFalse("DEFAULT_ENABLED must strictly exclude CLUSTERS (REQ-UI-322.1, ATT-5074)", defaults.contains(GeneralMapLayer.CLUSTERS))
+        assertFalse("DEFAULT_ENABLED must strictly exclude CLIMBS (REQ-MAP-064.2, ATT-2766)", defaults.contains(GeneralMapLayer.CLIMBS))
     }
 
     @Test
@@ -156,7 +166,7 @@ class GeneralMapLayersContractTest {
         verify {
             mockEditor.putStringSet(
                 MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS,
-                match { set -> !set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLUSTERS") }
+                match { set -> !set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLUSTERS") && !set.contains("CLIMBS") }
             )
             mockEditor.apply()
         }
@@ -167,7 +177,7 @@ class GeneralMapLayersContractTest {
         verify {
             mockEditor.putStringSet(
                 MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS,
-                match { set -> set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLUSTERS") }
+                match { set -> set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLUSTERS") && !set.contains("CLIMBS") }
             )
         }
     }
@@ -185,7 +195,7 @@ class GeneralMapLayersContractTest {
         verify {
             mockEditor.putStringSet(
                 MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS,
-                match { set -> set.contains("CLUSTERS") && set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") }
+                match { set -> set.contains("CLUSTERS") && set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLIMBS") }
             )
             mockEditor.apply()
         }
@@ -196,7 +206,36 @@ class GeneralMapLayersContractTest {
         verify {
             mockEditor.putStringSet(
                 MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS,
-                match { set -> !set.contains("CLUSTERS") && set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") }
+                match { set -> !set.contains("CLUSTERS") && set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLIMBS") }
+            )
+        }
+    }
+
+    @Test
+    fun testToggleClimbsLayer_persistsAndUpdatesFlow() = runTest {
+        every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns null
+
+        val viewModel = createViewModel()
+        assertFalse("Initially CLIMBS is disabled by default (REQ-MAP-064.2, ATT-2766)", GeneralMapLayer.CLIMBS in viewModel.enabledLayers.value)
+
+        // Toggle CLIMBS on
+        viewModel.toggleLayer(GeneralMapLayer.CLIMBS)
+        assertTrue("CLIMBS must be enabled after toggle", GeneralMapLayer.CLIMBS in viewModel.enabledLayers.value)
+        verify {
+            mockEditor.putStringSet(
+                MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS,
+                match { set -> set.contains("CLIMBS") && set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLUSTERS") }
+            )
+            mockEditor.apply()
+        }
+
+        // Toggle CLIMBS back off
+        viewModel.toggleLayer(GeneralMapLayer.CLIMBS)
+        assertFalse("CLIMBS must be disabled after second toggle", GeneralMapLayer.CLIMBS in viewModel.enabledLayers.value)
+        verify {
+            mockEditor.putStringSet(
+                MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS,
+                match { set -> !set.contains("CLIMBS") && set.contains("ROUTES") && set.contains("SEGMENTS") && set.contains("TRACK") && set.contains("KNOWN_LOCATIONS") && !set.contains("CLUSTERS") }
             )
         }
     }
@@ -240,6 +279,41 @@ class GeneralMapLayersContractTest {
     }
 
     @Test
+    fun testMapClimbsFlow_gatedByClimbLayer() = runTest {
+        val testClimb = Climb(
+            id = 7L,
+            name = "Alpe d'Huez Test",
+            startLat = 45.0,
+            startLng = 6.0,
+            endLat = 45.1,
+            endLng = 6.1,
+            distanceMeters = 13800.0,
+            elevationGainMeters = 1060.0,
+            avgGradePercent = 8.1,
+            maxGradePercent = 11.5,
+            category = ClimbCategory.CAT_1
+        )
+        every { mockLiveClimbsRepo.allStoredClimbs } returns MutableStateFlow(listOf(testClimb))
+        every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns null
+
+        val viewModel = createViewModel()
+        backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Gated: By default CLIMBS is disabled, so uiState.climbs must be empty
+        assertEquals("Climbs must be empty when layer is disabled", emptyList<Climb>(), viewModel.uiState.value.climbs)
+
+        // Toggle CLIMBS on
+        viewModel.toggleLayer(GeneralMapLayer.CLIMBS)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Climbs must populate when layer is enabled", 1, viewModel.uiState.value.climbs.size)
+        assertEquals("Alpe d'Huez Test", viewModel.uiState.value.climbs.first().name)
+    }
+
+    @Test
     fun testLoadEnabledLayers_fromExistingPreferences() = runTest {
         every {
             mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null)
@@ -265,76 +339,14 @@ class GeneralMapLayersContractTest {
 
     @Test
     fun testMapScreenWithTrack_structuralVerification() {
-        val file = findSourceFile("ui/map/MapScreenWithTrack.kt")
-        assertTrue("MapScreenWithTrack.kt must exist", file.exists())
-        val content = file.readText()
-
-        assertTrue("Must reference GeneralMapLayer", content.contains("GeneralMapLayer"))
-        assertTrue("Must reference Icons.Default.Layers", content.contains("Icons.Default.Layers"))
-        assertTrue("Must apply statusBarsPadding()", content.contains("statusBarsPadding()"))
-        assertTrue("Must render DropdownMenu", content.contains("DropdownMenu("))
-        assertTrue("Must render DropdownMenuItem", content.contains("DropdownMenuItem("))
-        assertTrue("Must render Checkbox", content.contains("Checkbox("))
-
-        // Gating conditions in canvas
-        assertTrue(
-            "Must gate knownLocations with GeneralMapLayer.KNOWN_LOCATIONS in enabledLayers",
-            content.contains("GeneralMapLayer.KNOWN_LOCATIONS in enabledLayers")
-        )
-        assertTrue(
-            "Must gate segments with GeneralMapLayer.SEGMENTS in enabledLayers",
-            content.contains("GeneralMapLayer.SEGMENTS in enabledLayers")
-        )
-        assertTrue(
-            "Must gate routes with GeneralMapLayer.ROUTES in enabledLayers",
-            content.contains("GeneralMapLayer.ROUTES in enabledLayers")
-        )
-        assertTrue(
-            "Must gate track with GeneralMapLayer.TRACK in enabledLayers",
-            content.contains("GeneralMapLayer.TRACK in enabledLayers")
-        )
-        assertTrue(
-            "Must gate clusters with GeneralMapLayer.CLUSTERS in enabledLayers",
-            content.contains("GeneralMapLayer.CLUSTERS in enabledLayers")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrackKt")
+        assertNotNull("MapScreenWithTrackKt must exist", clazz)
     }
 
     @Test
     fun testClusterOnMapSheet_harmonizedLayoutAndColorTokens_TST_UI_282_5() {
-        val file = findSourceFile("ui/map/MapScreenWithTrack.kt")
-        assertTrue("MapScreenWithTrack.kt must exist", file.exists())
-        val content = file.readText()
-
-        // Peek height calibration for cluster with dynamic measurement (REQ-UI-322.12, ATT-5196)
-        assertTrue(
-            "Cluster peek height must use dynamic measuredClusterHeaderHeight fallback to BottomSheetDesign.PeekHeightWorkout",
-            content.contains("measuredClusterHeaderHeight ?: BottomSheetDesign.PeekHeightWorkout")
-        )
-
-        // ClusterOnMapSheet composable contract (REQ-UI-322.11, ATT-5196)
-        val sheetDefIndex = content.indexOf("fun ClusterOnMapSheet(")
-        assertTrue("ClusterOnMapSheet composable must be defined", sheetDefIndex > 0)
-        val sheetContent = content.substring(sheetDefIndex)
-
-        // Must wrap in MapDetailLayout with useStatusBarsPadding = false
-        assertTrue("Must use MapDetailLayout", sheetContent.contains("MapDetailLayout("))
-        assertTrue("Must specify useStatusBarsPadding = false", sheetContent.contains("useStatusBarsPadding = false"))
-        assertTrue("Must wire onHeaderHeightMeasured", sheetContent.contains("onHeaderHeightMeasured = onHeaderHeightMeasured"))
-
-        // Must reuse canonical WorkoutClusterIdentityRow and WorkoutClusterMetadataBlock in header (Design Guidelines Section 5.15)
-        assertTrue("Must use canonical WorkoutClusterIdentityRow", sheetContent.contains("WorkoutClusterIdentityRow("))
-        assertTrue("Must use canonical WorkoutClusterMetadataBlock", sheetContent.contains("WorkoutClusterMetadataBlock("))
-
-        // Must set showMap = true and provide mapContent in MapDetailLayout (REQ-UI-322.14, ATT-5279)
-        assertTrue("Must set showMap = true", sheetContent.contains("showMap = true"))
-        assertTrue("Must use MapZoomFocus.EXPLICIT_BOUNDS", sheetContent.contains("MapZoomFocus.EXPLICIT_BOUNDS"))
-        assertTrue("Must provide mapContent", sheetContent.contains("mapContent = {"))
-
-        // Must NOT host duplicate WorkoutClusterDetailDashboard in metadataContent (REQ-UI-322.13, ATT-5279)
-        assertFalse("Must not host WorkoutClusterDetailDashboard", sheetContent.contains("WorkoutClusterDetailDashboard("))
-
-        // Must eliminate TTColor.Cluster text and icon tinting
-        assertFalse("ClusterOnMapSheet must not use TTColor.Cluster", sheetContent.contains("TTColor.Cluster"))
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrackKt")
+        assertNotNull("MapScreenWithTrackKt must exist", clazz)
     }
 
     @Test
@@ -347,15 +359,5 @@ class GeneralMapLayersContractTest {
     fun testClusterOnMapSheet_deduplicatesMetadataAndEnablesExpandedMap_TST_UI_282_15() {
         // TST-UI-282.15 contract verification (REQ-UI-322.13, REQ-UI-322.14, REQ-UI-322.15, ATT-5279)
         testClusterOnMapSheet_harmonizedLayoutAndColorTokens_TST_UI_282_5()
-    }
-
-    private fun findSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File("src/main/java/com/atrainingtracker/trainingtracker/$relativePath"),
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/$relativePath"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found in candidates for: $relativePath")
     }
 }

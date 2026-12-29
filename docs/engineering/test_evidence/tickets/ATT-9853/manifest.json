@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2e1c755a87f605c285c03da4b5f1d577d33cd2d3",
+  "files": {
+    "evidence_summary.json": "bceffb4d4fd547076d6bd6612c107d6a613db0634544c10fb2632ffe6e5da3a1",
+    "junit_summary.json": "067a08edee1b1dc4f4c03a9a1e7b0fff8d7a55e8ada76a251667d269ca4d969d",
+    "screenshots/01_manual_cluster_monaco_offline_osm.png": "adb726e7fe53f0c7cd5a766385aa12cc903c853b5dc00e9aadb406a8d7531f16",
+    "screenshots/02_edit_known_location_monaco_offline_osm.png": "bcc434273df86907010273418d9b05533b93cd596d628c68215c272bf741846d",
+    "screenshots/03_edit_known_location_munich_google_fallback.png": "364510689bcc8a37a3ce7ea9a7bc11da00e7a5362956b8b95dea2b21d5dd84c4",
+    "screenshots/04_edit_known_location_monaco_dark_offline_osm.png": "09fb999a6258b36f4780268b4b57c3394e0708c2f7b8611ce5f27c18947d89aa"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T11:31:28.734399+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9853"
+}

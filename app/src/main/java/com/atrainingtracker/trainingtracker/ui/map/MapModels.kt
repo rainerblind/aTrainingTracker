@@ -34,9 +34,10 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.utils.NumericalEncodingUtils
+import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.PolyUtil
 
 enum class TrackType(
@@ -44,29 +45,31 @@ enum class TrackType(
     val zIndex: Float,
     val sourceSuffix: String?
 ) {
-    BEST(Color.Blue, 2f,null),
+    BEST(Color.Blue, 2f, null),
     GPS(Color.Green, 5f, "GPS"),
     FUSED(Color.Yellow, 4f, "Google Fused"),
-    NETWORK(Color.Magenta, 3f, "Network");
+    ATT_FUSED(Color.Magenta, 3f, "ATT Fused");
 
     /**
-     * Returns the database column name for Latitude for this specific source.
+     * Returns the canonical database column name for Latitude for this specific source
+     * (`REQ-MAP-011`, `TrackerService.java:2740`).
      */
     val latitudeColumn: String
-        get() = if (sourceSuffix != null) {
-            "${SensorType.LATITUDE.name} ($sourceSuffix)"
-        } else {
-            SensorType.LATITUDE.name
+        get() = when {
+            this == ATT_FUSED -> "${SensorType.LATITUDE.name}_att_fused"
+            sourceSuffix != null -> "${SensorType.LATITUDE.name} ($sourceSuffix)"
+            else -> SensorType.LATITUDE.name
         }
 
     /**
-     * Returns the database column name for Longitude for this specific source.
+     * Returns the canonical database column name for Longitude for this specific source
+     * (`REQ-MAP-011`, `TrackerService.java:2740`).
      */
     val longitudeColumn: String
-        get() = if (sourceSuffix != null) {
-            "${SensorType.LONGITUDE.name} ($sourceSuffix)"
-        } else {
-            SensorType.LONGITUDE.name
+        get() = when {
+            this == ATT_FUSED -> "${SensorType.LONGITUDE.name}_att_fused"
+            sourceSuffix != null -> "${SensorType.LONGITUDE.name} ($sourceSuffix)"
+            else -> SensorType.LONGITUDE.name
         }
 }
 
@@ -94,12 +97,16 @@ data class MapStyle(
     val routeDashLength: Float = 15f,
     val routeGapLength: Float = 15f,
     val segmentWidth: Float = 10f,
+    val segmentBaseZIndex: Float = 4f,
     val segmentZIndex: Float = 30f,
     val segmentDashLength: Float = 20f,
     val segmentGapLength: Float = 15f,
     val segmentUnselectedAlpha: Float = 0.3f,
-    val climbWidth: Float = 10f,
-    val climbZIndex: Float = 28f,
+    val climbWidth: Float = DEFAULT_CLIMB_WIDTH,
+    val climbBaseZIndex: Float = DEFAULT_CLIMB_BASE_Z_INDEX,
+    val climbZIndex: Float = DEFAULT_CLIMB_Z_INDEX,
+    val climbDashLength: Float = DEFAULT_CLIMB_DASH_LENGTH,
+    val climbGapLength: Float = DEFAULT_CLIMB_GAP_LENGTH,
     val clusterWidth: Float = 10f,
     val clusterZIndex: Float = 12f,
     val isDark: Boolean = false,
@@ -107,6 +114,45 @@ data class MapStyle(
 )
 
 val LocalMapStyle = androidx.compose.runtime.staticCompositionLocalOf { MapStyle() }
+
+private const val DEFAULT_SEGMENT_DASH_LENGTH = 20f
+private const val DEFAULT_SEGMENT_GAP_LENGTH = 15f
+internal const val DEFAULT_CLIMB_WIDTH = 10f
+internal const val DEFAULT_CLIMB_BASE_Z_INDEX = 4.5f
+internal const val DEFAULT_CLIMB_Z_INDEX = 28.0f
+internal const val DEFAULT_CLIMB_DASH_LENGTH = 20f
+internal const val DEFAULT_CLIMB_GAP_LENGTH = 20f
+
+/**
+ * Referentially stable complementary inverse-dash pattern (`[Gap(20f), Dash(15f)]`) for
+ * semi-transparent [MapSegment] background layers (`REQ-UI-319`, `ATT-10019`), eliminating
+ * alpha double-darkening on bare stretches without referencing deprecated [MapVisualization].
+ */
+internal val SEGMENT_INVERSE_DASH_PATTERN_SINGLETON: List<com.google.android.gms.maps.model.PatternItem> = listOf(
+    com.google.android.gms.maps.model.Gap(DEFAULT_SEGMENT_DASH_LENGTH),
+    com.google.android.gms.maps.model.Dash(DEFAULT_SEGMENT_GAP_LENGTH)
+)
+
+/**
+ * Referentially stable foreground dash pattern (`[Dash(20f), Gap(20f)]`, period `40f`) for
+ * two-layer X-Ray climb overlays (`REQ-UI-319`, `ATT-10078`). The `40f` period beats cleanly
+ * against [MapVisualization.SEGMENT_DASH_PATTERN] (`35f`, LCM `280f`) so Route + Climb + Segment
+ * triple overlaps keep all three layers simultaneously distinguishable.
+ */
+internal val CLIMB_DASH_PATTERN_SINGLETON: List<com.google.android.gms.maps.model.PatternItem> = listOf(
+    com.google.android.gms.maps.model.Dash(DEFAULT_CLIMB_DASH_LENGTH),
+    com.google.android.gms.maps.model.Gap(DEFAULT_CLIMB_GAP_LENGTH)
+)
+
+/**
+ * Referentially stable complementary inverse-dash pattern (`[Gap(20f), Dash(20f)]`) for
+ * semi-transparent two-layer X-Ray climb background layers (`REQ-UI-319`, `ATT-10078`),
+ * guaranteeing disjoint XOR pixel coverage with zero alpha double-darkening on bare terrain.
+ */
+internal val CLIMB_INVERSE_DASH_PATTERN_SINGLETON: List<com.google.android.gms.maps.model.PatternItem> = listOf(
+    com.google.android.gms.maps.model.Gap(DEFAULT_CLIMB_DASH_LENGTH),
+    com.google.android.gms.maps.model.Dash(DEFAULT_CLIMB_GAP_LENGTH)
+)
 
 @Deprecated("Use LocalMapStyle.current instead", replaceWith = ReplaceWith("LocalMapStyle.current"))
 object MapVisualization {
@@ -130,12 +176,16 @@ object MapVisualization {
     const val ROUTE_DASH_LENGTH = 15f
     const val ROUTE_GAP_LENGTH = 15f
     const val SEGMENT_WIDTH = 10f
+    const val SEGMENT_BASE_Z_INDEX = 4.0f
     const val SEGMENT_Z_INDEX = 30.0f
     const val SEGMENT_DASH_LENGTH = 20f
     const val SEGMENT_GAP_LENGTH = 15f
     const val SEGMENT_UNSELECTED_ALPHA = TTAlpha.Disabled
-    const val CLIMB_WIDTH = 10f
-    const val CLIMB_Z_INDEX = 28.0f
+    const val CLIMB_WIDTH = DEFAULT_CLIMB_WIDTH
+    const val CLIMB_BASE_Z_INDEX = DEFAULT_CLIMB_BASE_Z_INDEX
+    const val CLIMB_Z_INDEX = DEFAULT_CLIMB_Z_INDEX
+    const val CLIMB_DASH_LENGTH = DEFAULT_CLIMB_DASH_LENGTH
+    const val CLIMB_GAP_LENGTH = DEFAULT_CLIMB_GAP_LENGTH
     const val CLUSTER_WIDTH = 10f
     const val CLUSTER_Z_INDEX = 12.0f
 
@@ -147,12 +197,208 @@ object MapVisualization {
         com.google.android.gms.maps.model.Dash(SEGMENT_DASH_LENGTH),
         com.google.android.gms.maps.model.Gap(SEGMENT_GAP_LENGTH)
     )
+    val SEGMENT_INVERSE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> =
+        SEGMENT_INVERSE_DASH_PATTERN_SINGLETON
+    val CLIMB_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> =
+        CLIMB_DASH_PATTERN_SINGLETON
+    val CLIMB_INVERSE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> =
+        CLIMB_INVERSE_DASH_PATTERN_SINGLETON
     val ROUTE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> = listOf(
         com.google.android.gms.maps.model.Dash(ROUTE_DASH_LENGTH),
         com.google.android.gms.maps.model.Gap(ROUTE_GAP_LENGTH)
     )
 }
 
+
+/**
+ * Semantic hazard/closing-speed color category for aftermarket radar vehicle pass map icons
+ * (`REQ-RAD-006`, `REQ-TRK-073.5`, `ATT-8735`).
+ *
+ * Priority order: [CLOSE_PASS] (Brown) > [HIGH_SPEED] (Red) > [MODERATE_SPEED] (Amber) > [LOW_SPEED] (Green).
+ */
+enum class RadarPassColorCategory {
+    LOW_SPEED,
+    MODERATE_SPEED,
+    HIGH_SPEED,
+    CLOSE_PASS
+}
+
+/**
+ * Lightweight immutable metadata attached to a radar vehicle pass [LocationMarker] for zoom-scaled,
+ * viewport-culled, road-rotated top-down car/truck icon rendering (`REQ-RAD-006`, `ATT-8735`, `ATT-9812`).
+ */
+@Immutable
+data class RadarPassMarkerData(
+    val passIndex: Int = 0,
+    val colorCategory: RadarPassColorCategory,
+    val isLargeVehicle: Boolean = false,
+    val approachSpeedMps: Double = 0.0,
+    val passingDistanceM: Double? = null,
+    val bearingDeg: Float = 0f
+)
+
+/**
+ * Compose-stable geographic viewport bounding box used for viewport culling of high-density
+ * map layers such as 1,000+ radar pass markers without breaking Compose Strong Skipping (`ATT-8735`).
+ */
+@Immutable
+data class MapViewportBounds(
+    val south: Double,
+    val west: Double,
+    val north: Double,
+    val east: Double
+) {
+    val latSpan: Double
+        get() = (north - south).coerceAtLeast(0.0)
+
+    val lngSpan: Double
+        get() = if (west <= east) (east - west) else (360.0 - (west - east))
+
+    fun contains(point: LatLng): Boolean {
+        if (point.latitude < south || point.latitude > north) return false
+        return if (west <= east) {
+            point.longitude >= west && point.longitude <= east
+        } else {
+            point.longitude >= west || point.longitude <= east
+        }
+    }
+
+    fun containsBounds(other: MapViewportBounds): Boolean {
+        if (other.south < south || other.north > north) return false
+        return if (west <= east) {
+            (west <= -180.0 && east >= 180.0) ||
+                (other.west <= other.east && other.west >= west && other.east <= east)
+        } else {
+            if (other.west > other.east) {
+                other.west >= west && other.east <= east
+            } else {
+                (other.west >= west && other.east >= west) ||
+                    (other.west <= east && other.east <= east)
+            }
+        }
+    }
+
+    fun expandBy(marginFraction: Double): MapViewportBounds {
+        val factor = marginFraction.coerceAtLeast(0.0)
+        val dLat = latSpan * factor
+        val dLng = lngSpan * factor
+        val expandedSouth = (south - dLat).coerceAtLeast(-90.0)
+        val expandedNorth = (north + dLat).coerceAtMost(90.0)
+        if (lngSpan + 2.0 * dLng >= 360.0) {
+            return MapViewportBounds(expandedSouth, -180.0, expandedNorth, 180.0)
+        }
+        val rawWest = west - dLng
+        val rawEast = east + dLng
+        val expandedWest = if (rawWest < -180.0) rawWest + 360.0 else rawWest
+        val expandedEast = if (rawEast > 180.0) rawEast - 360.0 else rawEast
+        return MapViewportBounds(expandedSouth, expandedWest, expandedNorth, expandedEast)
+    }
+
+    /**
+     * Returns `true` if this viewport intersects the given geographic bounding box, handling both
+     * standard and antimeridian-crossing (`west > east`) bounds (`REQ-STB-028.2`, `ATT-9827`).
+     */
+    fun intersects(
+        otherSouth: Double,
+        otherWest: Double,
+        otherNorth: Double,
+        otherEast: Double
+    ): Boolean = when {
+        !areFiniteBounds(otherSouth, otherWest, otherNorth, otherEast) -> true
+        otherNorth < south || otherSouth > north -> false
+        else -> longitudesIntersect(west, east, otherWest, otherEast)
+    }
+
+    fun intersects(other: MapViewportBounds): Boolean =
+        intersects(other.south, other.west, other.north, other.east)
+}
+
+internal const val NULL_ISLAND_EPSILON = 1e-5
+private const val MIN_WORLD_LONGITUDE = -180.0
+private const val MAX_WORLD_LONGITUDE = 180.0
+
+private fun areFiniteBounds(south: Double, west: Double, north: Double, east: Double): Boolean =
+    south.isFinite() && west.isFinite() && north.isFinite() && east.isFinite()
+
+private fun longitudesIntersect(
+    westA: Double,
+    eastA: Double,
+    westB: Double,
+    eastB: Double
+): Boolean {
+    val spansWorldA = westA <= MIN_WORLD_LONGITUDE && eastA >= MAX_WORLD_LONGITUDE
+    val spansWorldB = westB <= MIN_WORLD_LONGITUDE && eastB >= MAX_WORLD_LONGITUDE
+    val crossesA = westA > eastA
+    val crossesB = westB > eastB
+    return when {
+        spansWorldA || spansWorldB -> true
+        !crossesA && !crossesB -> eastB >= westA && westB <= eastA
+        crossesA && crossesB -> true
+        crossesA -> eastB >= westA || westB <= eastA
+        else -> eastA >= westB || westA <= eastB
+    }
+}
+
+internal fun isNullIslandCoordinate(lat: Double, lng: Double): Boolean =
+    kotlin.math.abs(lat) < NULL_ISLAND_EPSILON && kotlin.math.abs(lng) < NULL_ISLAND_EPSILON
+
+private fun hasValidStoredBounds(
+    south: Double?,
+    west: Double?,
+    north: Double?,
+    east: Double?
+): Boolean {
+    val hasLat = south != null && north != null
+    val hasLng = west != null && east != null
+    if (!hasLat || !hasLng) return false
+    val validOrder = areFiniteBounds(south!!, west!!, north!!, east!!) && south <= north
+    return validOrder && !isNullIslandCoordinate(south, west) && !isNullIslandCoordinate(north, east)
+}
+
+/**
+ * Resolves validated geographic bounds for viewport culling (`REQ-STB-028.2`, `ATT-5479`).
+ * Uses O(1) precomputed `minLat..maxLng` when finite, ordered (`minLat <= maxLat`), and free of
+ * Null-Island `(0.0, 0.0)` sentinels; otherwise falls back to scanning [MappablePath.latLngs].
+ */
+internal fun MappablePath.resolveViewportBounds(): MapViewportBounds? =
+    if (hasValidStoredBounds(minLat, minLng, maxLat, maxLng)) {
+        MapViewportBounds(south = minLat!!, west = minLng!!, north = maxLat!!, east = maxLng!!)
+    } else {
+        computeViewportBoundsFromPoints(latLngs)
+    }
+
+/**
+ * Computes axis-aligned bounds from a polyline vertex list, skipping non-finite and Null-Island
+ * `(0.0, 0.0)` coordinates (`REQ-STB-028.2`, `ATT-5479`).
+ */
+internal fun computeViewportBoundsFromPoints(points: List<LatLng>): MapViewportBounds? {
+    var south = Double.POSITIVE_INFINITY
+    var west = Double.POSITIVE_INFINITY
+    var north = Double.NEGATIVE_INFINITY
+    var east = Double.NEGATIVE_INFINITY
+    var hasValidPoint = false
+    for (pt in points) {
+        val lat = pt.latitude
+        val lng = pt.longitude
+        if (!lat.isFinite() || !lng.isFinite() || isNullIslandCoordinate(lat, lng)) continue
+        if (lat < south) south = lat
+        if (lat > north) north = lat
+        if (lng < west) west = lng
+        if (lng > east) east = lng
+        hasValidPoint = true
+    }
+    return if (hasValidPoint) MapViewportBounds(south, west, north, east) else null
+}
+
+/**
+ * Converts a Google Maps [LatLngBounds] to a Compose-stable [MapViewportBounds].
+ */
+fun LatLngBounds.toMapViewportBounds(): MapViewportBounds = MapViewportBounds(
+    south = southwest.latitude,
+    west = southwest.longitude,
+    north = northeast.latitude,
+    east = northeast.longitude
+)
 
 data class LocationMarker(
     val position: LatLng,
@@ -165,7 +411,9 @@ data class LocationMarker(
     val draggable: Boolean = false,
     val onDragEnd: (LatLng) -> Unit = {},
     val alpha: Float = 1.0f,
-    val onClick: () -> Boolean = { false }
+    val onClick: () -> Boolean = { false },
+    val radarPass: RadarPassMarkerData? = null,
+    val isPhotoPin: Boolean = false
 )
 
 /**
@@ -181,7 +429,62 @@ data class PathPoint @JvmOverloads constructor(
     val power: Int? = null,
     val speedMps: Double? = null,
     val slope: Double? = null,
-    val wPrimeBalKj: Double? = null
+    val wPrimeBalKj: Double? = null,
+    val hrvDfaA1: Double? = null,
+    val hrvRmssd: Double? = null,
+    val hrvArtifactRate: Double? = null,
+    val cadence: Int? = null,
+    val verticalOscillationCm: Double? = null,
+    val groundContactTimeMs: Double? = null,
+    val stepLengthM: Double? = null,
+    val verticalRatioPct: Double? = null,
+    val groundContactBalancePct: Double? = null,
+    val temperatureC: Double? = null,
+    val pedalPowerBalancePct: Double? = null
+)
+
+/**
+ * Individual telemetry charts eligible for persisted per-chart visibility toggles inside the
+ * Workout Details `CHARTS` section (`REQ-PER-044.4`, `ATT-9355`, `REQ-REV-025`, `ATT-9969`). Stored in
+ * DataStore as a negative-set (`hidden_telemetry_charts`) keyed by enum `.name`, keeping all charts
+ * visible by default on upgrade and preserving backwards-compatibility across ordering refinements.
+ */
+enum class TelemetryChartKind {
+    SPEED_PACE,
+    SLOPE,
+    CADENCE,
+    POWER,
+    PEDAL_POWER_BALANCE,
+    HEART_RATE,
+    W_PRIME_BAL,
+    HRV_DFA_A1,
+    HRV_RMSSD,
+    VERTICAL_OSCILLATION,
+    GROUND_CONTACT_TIME,
+    STEP_LENGTH,
+    VERTICAL_RATIO,
+    GROUND_CONTACT_BALANCE,
+    TEMPERATURE
+}
+
+/**
+ * Single telemetry sample for a named per-device source stream (REQ-PER-042.1).
+ */
+data class TelemetrySourcePoint(
+    val distance: Double,
+    val timeSec: Long,
+    val value: Double
+)
+
+/**
+ * Named per-device telemetry overlay stream with pre-decimation session mean (REQ-PER-042.1).
+ */
+data class TelemetrySourceSeries(
+    val metricType: TelemetryMetricType,
+    val sourceName: String,
+    val columnName: String,
+    val points: List<TelemetrySourcePoint>,
+    val meanValue: Double
 )
 
 /**
@@ -247,15 +550,17 @@ data class MapSegment(
     override val maxLat: Double? = null,
     override val maxLng: Double? = null,
     val showStartAndFinishText: Boolean = true,
-    val isDashed: Boolean = false,
+    val isDashed: Boolean = true,
     override val onClick: ((Long) -> Unit)? = null,
     override val latLngs: List<LatLng> = path.map { it.latLng }
 ) : MappablePath {
     override val id: Long get() = stravaId
     override val color: Color get() = TTColor.StravaOrange
     override val width: Float get() = MapVisualization.SEGMENT_WIDTH
-    override val zIndex: Float get() = MapVisualization.SEGMENT_Z_INDEX
-    override val overlayZIndex: Float? get() = null
+    override val zIndex: Float
+        get() = if (isDashed) MapVisualization.SEGMENT_BASE_Z_INDEX else MapVisualization.SEGMENT_Z_INDEX
+    override val overlayZIndex: Float?
+        get() = if (isDashed) MapVisualization.SEGMENT_Z_INDEX else null
     override val pattern: List<com.google.android.gms.maps.model.PatternItem>?
         get() = if (isDashed) {
             MapVisualization.SEGMENT_DASH_PATTERN
@@ -345,28 +650,61 @@ data class MapCluster(
     override val pattern: List<com.google.android.gms.maps.model.PatternItem>? get() = null
 }
 
-private val sClusterLatLngCache = java.util.concurrent.ConcurrentHashMap<String, List<LatLng>>()
+internal object ClusterLatLngCache {
+    internal const val MAX_ENTRIES = 128
+
+    private val cache = object : LinkedHashMap<String, List<LatLng>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<LatLng>>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun getOrPut(key: String, decoder: (String) -> List<LatLng>): List<LatLng> {
+        cache[key]?.let { return it }
+        val decoded = decoder(key)
+        if (decoded.isNotEmpty()) {
+            cache[key] = decoded
+        }
+        return decoded
+    }
+
+    @Synchronized
+    fun clear() {
+        cache.clear()
+    }
+
+    @androidx.annotation.VisibleForTesting
+    @Synchronized
+    fun size(): Int = cache.size
+}
+
+internal fun clearClusterLatLngCache() {
+    ClusterLatLngCache.clear()
+}
 
 /**
  * Extension function to convert a [WorkoutCluster] into a Map-ready Cluster ([MapCluster]).
  * Decodes the representative polyline (authoritative routePolyline or first previewPath)
- * with referential coordinate memoization per REQ-MAP-051.2.
+ * with referential coordinate memoization per REQ-MAP-051.2 and bounded LRU eviction (REQ-STB-053.3).
  */
 fun WorkoutCluster.toMapCluster(
-    cache: java.util.concurrent.ConcurrentMap<String, List<LatLng>> = sClusterLatLngCache,
+    cache: java.util.concurrent.ConcurrentMap<String, List<LatLng>>? = null,
     stats: WorkoutClusterStats? = null
 ): MapCluster? {
     val repPolyline = this.routePolyline?.takeIf { it.isNotEmpty() } ?: this.previewPaths.firstOrNull() ?: return null
-    val latLngList = cache.computeIfAbsent(repPolyline) { poly ->
+    val decodeSafe: (String) -> List<LatLng> = { poly ->
         try {
             PolyUtil.decode(poly)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
-    if (latLngList.isEmpty()) return null
-
-    return MapCluster(
+    val latLngList = if (cache != null) {
+        cache.computeIfAbsent(repPolyline, decodeSafe)
+    } else {
+        ClusterLatLngCache.getOrPut(repPolyline, decodeSafe)
+    }
+    return if (latLngList.isEmpty()) null else MapCluster(
         id = this.id,
         name = this.name,
         bSportType = this.bSportType,
@@ -408,7 +746,7 @@ fun RouteWithPath.toMapRoute(isActiveNavigation: Boolean = false): MapRoute {
  */
 fun SegmentWithPath.toMapSegment(
     showStartAndFinishText: Boolean = true,
-    isDashed: Boolean = false
+    isDashed: Boolean = true
 ): MapSegment {
     return MapSegment(
         stravaId = this.summary.stravaId,

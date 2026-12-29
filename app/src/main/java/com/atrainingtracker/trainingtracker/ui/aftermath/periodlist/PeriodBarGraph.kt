@@ -62,8 +62,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.R
@@ -74,7 +76,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.IsoFields
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Supported metrics for [PeriodBarGraph] visualization.
@@ -186,6 +187,18 @@ private fun advanceCalendarUnit(date: ZonedDateTime, type: PeriodType): ZonedDat
     }
 }
 
+private fun extractSportMetricValue(stats: SportStats, metric: PeriodBarMetric): Double = when (metric) {
+    PeriodBarMetric.DURATION -> stats.totalDurationSec.toDouble()
+    PeriodBarMetric.DISTANCE -> stats.totalDistanceMeters
+    PeriodBarMetric.ASCENT -> stats.totalAscentMeters.toDouble()
+}
+
+private fun sportBarColor(sport: BSportType): Color = when (sport) {
+    BSportType.BIKE -> BikeSportBarColor
+    BSportType.RUN -> RunSportBarColor
+    else -> OtherSportBarColor
+}
+
 /**
  * Calculates proportional sport segments for an active [PeriodSummary] under the given [PeriodBarMetric].
  */
@@ -199,106 +212,42 @@ fun calculateSportSegments(
         PeriodBarMetric.DISTANCE -> summary.totalDistance
         PeriodBarMetric.ASCENT -> summary.sportStats.values.sumOf { it.totalAscentMeters }.toDouble()
     }
-    if (total <= 0.0) return emptyList()
+    if (!total.isFinite() || total <= 0.0) return emptyList()
 
-    val segments = mutableListOf<SportSegment>()
     val canonicalSports = listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN)
-    val allSports = (canonicalSports + summary.sportStats.keys).distinct()
-
-    for (sport in allSports) {
-        val stats = summary.sportStats[sport] ?: continue
-        val sportValue = when (metric) {
-            PeriodBarMetric.DURATION -> stats.totalDurationSec.toDouble()
-            PeriodBarMetric.DISTANCE -> stats.totalDistanceMeters
-            PeriodBarMetric.ASCENT -> stats.totalAscentMeters.toDouble()
-        }
-        if (sportValue > 0.0) {
-            val color = when (sport) {
-                BSportType.BIKE -> BikeSportBarColor
-                BSportType.RUN -> RunSportBarColor
-                else -> OtherSportBarColor
-            }
-            segments.add(
-                SportSegment(
-                    sportType = sport,
-                    value = sportValue,
-                    fraction = (sportValue / total).toFloat(),
-                    color = color
-                )
-            )
+    val segments = (canonicalSports + summary.sportStats.keys).distinct().mapNotNull { sport ->
+        val stats = summary.sportStats[sport] ?: return@mapNotNull null
+        val sportValue = extractSportMetricValue(stats, metric)
+        val fraction = if (sportValue.isFinite() && sportValue > 0.0) (sportValue / total).toFloat() else 0f
+        if (fraction.isFinite() && fraction > 0f) {
+            SportSegment(sport, sportValue, fraction, sportBarColor(sport))
+        } else {
+            null
         }
     }
 
-    if (segments.isEmpty() && total > 0.0) {
-        segments.add(
-            SportSegment(
-                sportType = BSportType.UNKNOWN,
-                value = total,
-                fraction = 1.0f,
-                color = BikeSportBarColor
-            )
-        )
+    return segments.ifEmpty {
+        listOf(SportSegment(BSportType.UNKNOWN, total, 1.0f, BikeSportBarColor))
     }
-
-    return segments
 }
 
 /**
- * Formats metric values into compact top-bar labels with sub-hour precision (REQ-PER-018.2, REQ-PER-023).
+ * Formats metric values into compact top-bar labels with sub-hour precision via canonical
+ * [TimeFormatter], [DistanceFormatter], and [AltitudeFormatter]
+ * (REQ-PER-018.2, REQ-PER-023, REQ-PER-028.3, REQ-UI-2809.1).
  */
 fun formatMetricValue(
     value: Double,
     metric: PeriodBarMetric,
     periodType: PeriodType,
-    unit: MyUnits = TrainingApplication.getUnit()
+    unit: MyUnits = TrainingApplication.getUnit(),
+    locale: Locale = Locale.getDefault()
 ): String {
-    if (value <= 0.0) return ""
+    if (!value.isFinite() || value <= 0.0) return ""
     return when (metric) {
-        PeriodBarMetric.DURATION -> {
-            val totalSec = value.toLong()
-            when {
-                totalSec < 60 -> "<1m"
-                totalSec < 3600 -> "${totalSec / 60}m"
-                totalSec < 36000 -> {
-                    val hours = totalSec / 3600
-                    val minutes = (totalSec % 3600) / 60
-                    if (minutes < 6) {
-                        "${hours}h"
-                    } else {
-                        val frac = (minutes / 60.0 * 10).roundToInt()
-                        if (frac >= 10) "${hours + 1}h"
-                        else if (frac == 0) "${hours}h"
-                        else String.format(Locale.US, "%d.%dh", hours, frac)
-                    }
-                }
-                else -> "${(totalSec / 3600.0).roundToInt()}h"
-            }
-        }
-        PeriodBarMetric.DISTANCE -> {
-            if (unit == MyUnits.IMPERIAL) {
-                val miles = value / BANALService.METER_PER_MILE
-                when {
-                    miles < 0.1 -> "<0.1mi"
-                    miles < 10.0 -> String.format(Locale.US, "%.1fmi", miles)
-                    else -> "${miles.roundToInt()}mi"
-                }
-            } else {
-                val meters = value
-                when {
-                    meters < 1000.0 -> "${meters.roundToInt()}m"
-                    meters < 10000.0 -> String.format(Locale.US, "%.1fkm", meters / 1000.0)
-                    else -> "${(meters / 1000.0).roundToInt()}km"
-                }
-            }
-        }
-        PeriodBarMetric.ASCENT -> {
-            if (unit == MyUnits.IMPERIAL) {
-                val feet = value / BANALService.METER_PER_FOOT
-                "${feet.roundToInt()}ft"
-            } else {
-                "${value.roundToInt()}m"
-            }
-        }
+        PeriodBarMetric.DURATION -> TimeFormatter().formatCompactDuration(value, locale)
+        PeriodBarMetric.DISTANCE -> DistanceFormatter().formatCompactWithUnits(value, unit, locale)
+        PeriodBarMetric.ASCENT -> AltitudeFormatter().formatCompactWithUnits(value, unit, locale)
     }
 }
 
@@ -353,13 +302,14 @@ fun PeriodBarGraph(
     }
 
     val maxMetricValue = remember(graphItems, activeMetric) {
-        graphItems.maxOfOrNull { item ->
-            when (activeMetric) {
+        graphItems.mapNotNull { item ->
+            val v = when (activeMetric) {
                 PeriodBarMetric.DURATION -> item.durationSec.toDouble()
                 PeriodBarMetric.DISTANCE -> item.distanceMeters
                 PeriodBarMetric.ASCENT -> item.ascentMeters.toDouble()
             }
-        }?.coerceAtLeast(1.0) ?: 1.0
+            v.takeIf { it.isFinite() && it > 0.0 }
+        }.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
     }
 
     val graphScrollState = rememberLazyListState()
@@ -431,7 +381,12 @@ fun PeriodBarGraph(
                     PeriodBarMetric.DISTANCE -> item.distanceMeters
                     PeriodBarMetric.ASCENT -> item.ascentMeters.toDouble()
                 }
-                val heightFraction = (metricValue / maxMetricValue).toFloat().coerceIn(0.0f, 1.0f)
+                val rawFraction = if (metricValue.isFinite() && maxMetricValue.isFinite() && maxMetricValue > 0.0) {
+                    (metricValue / maxMetricValue).toFloat()
+                } else {
+                    0.0f
+                }
+                val heightFraction = if (rawFraction.isFinite()) rawFraction.coerceIn(0.0f, 1.0f) else 0.0f
                 val valueString = formatMetricValue(metricValue, activeMetric, item.periodType, userUnit)
                 val sportSegments = remember(item, activeMetric) {
                     if (!item.isRest) calculateSportSegments(item.summary, activeMetric) else emptyList()
@@ -495,10 +450,14 @@ fun PeriodBarGraph(
                             } else {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     for (segment in sportSegments) {
+                                        val safeWeight = segment.fraction
+                                            .takeIf { it.isFinite() }
+                                            ?.coerceAtLeast(0.01f)
+                                            ?: 0.01f
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .weight(segment.fraction.coerceAtLeast(0.01f))
+                                                .weight(safeWeight)
                                                 .background(segment.color.copy(alpha = barAlpha))
                                         )
                                     }

@@ -205,17 +205,18 @@ class BackupImportSecurityTest {
      */
     @Test
     fun testSecureZipExtractor_enforcesEntryCountLimit() {
-        val bombZip = File(tempFolder.root, "bomb_entry_count.attbackup")
-        // Create an archive exceeding MAX_ENTRY_COUNT (simulate with smaller limit by testing extractor directly)
-        // Here we verify that MAX_ENTRY_COUNT is set to 10,000 as specified
+        // Verify Zip-bomb limits configured on SecureZipExtractor (workout .zip vs .attbackup, REQ-MIG-072)
         assertEquals(10_000, SecureZipExtractor.MAX_ENTRY_COUNT)
         assertEquals(512L * 1024L * 1024L, SecureZipExtractor.MAX_SINGLE_FILE_BYTES)
         assertEquals(1024L * 1024L * 1024L, SecureZipExtractor.MAX_TOTAL_UNCOMPRESSED_BYTES)
+        assertEquals(4L * 1024L * 1024L * 1024L, SecureZipExtractor.MAX_BACKUP_SINGLE_FILE_BYTES)
+        assertEquals(8L * 1024L * 1024L * 1024L, SecureZipExtractor.MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES)
+        assertEquals(64L * 1024L * 1024L, SecureZipExtractor.STORAGE_SAFETY_HEADROOM_BYTES)
     }
 
     /**
-     * TST-MIG-037.6: Remote Google Drive filename traversal sanitization.
-     * In LegacyImportEngine, filename containing path separators or traversal must be rejected.
+     * TST-MIG-037.6 / TST-MIG-056.2: Remote cloud filename traversal, null-byte, and single-dot sanitization.
+     * Verifies REQ-MIG-056 / TST-MIG-056
      */
     @Test
     fun testSanitizeDriveFileName_rejectsTraversalAndSeparators() {
@@ -249,6 +250,22 @@ class BackupImportSecurityTest {
         try {
             SecureZipExtractor.sanitizeDriveFileName("   ", workerDir)
             fail("Must throw SecurityException on blank name")
+        } catch (e: SecurityException) {
+            // Expected
+        }
+
+        // Null-byte injection attempt (REQ-MIG-056.2)
+        try {
+            SecureZipExtractor.sanitizeDriveFileName("bad\u0000.fit", workerDir)
+            fail("Must throw SecurityException on null byte")
+        } catch (e: SecurityException) {
+            // Expected
+        }
+
+        // Single-dot self-reference attempt (REQ-MIG-056.2)
+        try {
+            SecureZipExtractor.sanitizeDriveFileName(".", workerDir)
+            fail("Must throw SecurityException on single dot")
         } catch (e: SecurityException) {
             // Expected
         }
@@ -533,6 +550,63 @@ class BackupImportSecurityTest {
                 e.message?.contains("Invalid backup entry outside whitelisted directories") == true
             )
         }
+    }
+
+    /**
+     * TST-MIG-061.3: Workout ZIP extraction hardening via SecureZipExtractor.extractWorkoutArchive.
+     * Rejects POSIX traversal (../), Windows backslash traversal (..\..\), root-entry (.),
+     * null-byte entry names, and zip-bomb size caps while extracting valid nested workout files.
+     */
+    @Test
+    fun testExtractWorkoutArchive_rejectsTraversalBackslashRootAndZipBomb_TST_MIG_061_3() {
+        val traversalCases = listOf(
+            "../escape.fit",
+            "..\\..\\win_escape.fit",
+            ".",
+            "/etc/evil.fit",
+            "C:\\evil.fit",
+            "bad\u0000.fit"
+        )
+        for ((idx, badEntry) in traversalCases.withIndex()) {
+            val zip = File(tempFolder.root, "evil_workout_$idx.zip")
+            createZipArchive(zip, mapOf(badEntry to "evil".toByteArray()))
+            val dest = File(fakeCacheDir, "workout_extract_$idx")
+            var threw = false
+            try {
+                SecureZipExtractor.extractWorkoutArchive(zip, dest)
+            } catch (_: SecurityException) {
+                threw = true
+            }
+            assertTrue("Expected SecurityException for entry '$badEntry'", threw)
+            assertFalse("Destination must be purged after failure for '$badEntry'", dest.exists())
+        }
+
+        // Zip-bomb single-file cap enforcement
+        val bombZip = File(tempFolder.root, "bomb_workout.zip")
+        createZipArchive(bombZip, mapOf("huge.fit" to ByteArray(4096) { 0x41 }))
+        val bombDest = File(fakeCacheDir, "workout_bomb_dest")
+        var bombThrew = false
+        try {
+            SecureZipExtractor.extractWorkoutArchive(bombZip, bombDest, maxSingleFileBytes = 512L)
+        } catch (_: SecurityException) {
+            bombThrew = true
+        }
+        assertTrue("Expected SecurityException on single-file zip-bomb cap", bombThrew)
+        assertFalse("Destination must be purged after zip-bomb failure", bombDest.exists())
+
+        // Valid multi-file workout archive succeeds
+        val validZip = File(tempFolder.root, "valid_workouts.zip")
+        createZipArchive(
+            validZip,
+            mapOf(
+                "2026-11-23_ride.fit" to "fitdata".toByteArray(),
+                "nested/2026-11-23_run.tcx" to "<TrainingCenterDatabase/>".toByteArray()
+            )
+        )
+        val validDest = File(fakeCacheDir, "workout_valid_dest")
+        val extracted = SecureZipExtractor.extractWorkoutArchive(validZip, validDest)
+        assertEquals(2, extracted.size)
+        assertEquals(listOf("2026-11-23_ride.fit", "2026-11-23_run.tcx"), extracted.map { it.name })
     }
 }
 

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.zones
 
 import androidx.compose.ui.graphics.Color
+import com.atrainingtracker.trainingtracker.ui.map.getElevationGradeColor
 import com.atrainingtracker.trainingtracker.ui.theme.DarkOutline
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
@@ -37,6 +38,9 @@ object TelemetryHistogramCalculator {
 
     const val DEFAULT_HR_BIN_WIDTH = 2
     const val DEFAULT_POWER_BIN_WIDTH = 10
+    const val DEFAULT_GRADE_BIN_WIDTH = 1
+    const val MAX_HISTOGRAM_BINS = 1_000
+    private const val MAX_FINITE_GRADE_PCT = 1_000_000.0
     private const val MAX_DELTA_T_SEC = 5L
     private const val DEFAULT_LAST_SAMPLE_DURATION_SEC = 1L
 
@@ -182,6 +186,95 @@ object TelemetryHistogramCalculator {
         )
     }
 
+    private data class BoundedBinDomain(val dataMinL: Long, val binWidthL: Long, val numBins: Int) {
+        val effectiveBinWidth: Int get() = binWidthL.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        val dataMin: Int get() = dataMinL.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        val dataMax: Int get() = (dataMinL + numBins.toLong() * binWidthL)
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun resolveBoundedGradeDomain(minGrade: Double, maxGrade: Double, requestedWidth: Int): BoundedBinDomain {
+        var widthL = requestedWidth.coerceAtLeast(1).toLong()
+        var minL = kotlin.math.floor(minGrade / widthL).toLong() * widthL
+        var maxL = (kotlin.math.floor(maxGrade / widthL).toLong() + 1L) * widthL
+        if (((maxL - minL) / widthL).coerceAtLeast(1L) > MAX_HISTOGRAM_BINS) {
+            val span = (maxGrade - minGrade).coerceAtLeast(1.0)
+            widthL = kotlin.math.ceil(span / (MAX_HISTOGRAM_BINS - 1)).toLong().coerceAtLeast(widthL)
+            minL = kotlin.math.floor(minGrade / widthL).toLong() * widthL
+            maxL = (kotlin.math.floor(maxGrade / widthL).toLong() + 1L) * widthL
+        }
+        val numBins = ((maxL - minL) / widthL).coerceIn(1L, MAX_HISTOGRAM_BINS.toLong()).toInt()
+        return BoundedBinDomain(minL, widthL, numBins)
+    }
+
+    private fun resolveBoundedIntDomain(minVal: Long, maxVal: Long, requestedWidth: Int): BoundedBinDomain {
+        var widthL = requestedWidth.coerceAtLeast(1).toLong()
+        var minL = (minVal / widthL) * widthL
+        var maxL = ((maxVal / widthL) + 1L) * widthL
+        if (((maxL - minL) / widthL).coerceAtLeast(1L) > MAX_HISTOGRAM_BINS) {
+            val span = (maxVal - minVal).coerceAtLeast(1L)
+            widthL = ((span + (MAX_HISTOGRAM_BINS - 2L)) / (MAX_HISTOGRAM_BINS - 1L)).coerceAtLeast(widthL)
+            minL = (minVal / widthL) * widthL
+            maxL = ((maxVal / widthL) + 1L) * widthL
+        }
+        val numBins = ((maxL - minL) / widthL).coerceIn(1L, MAX_HISTOGRAM_BINS.toLong()).toInt()
+        return BoundedBinDomain(minL, widthL, numBins)
+    }
+
+    private fun computeSampleDeltaSec(samples: List<ZoneSample>, index: Int, isDegenerate: Boolean): Long = when {
+        isDegenerate -> 1L
+        index >= samples.size - 1 -> DEFAULT_LAST_SAMPLE_DURATION_SEC
+        else -> (samples[index + 1].timeActiveSec - samples[index].timeActiveSec).coerceIn(0L, MAX_DELTA_T_SEC)
+    }
+
+    /**
+     * Calculates a fine-grained frequency histogram for slope / grade telemetry (REQ-UI-453).
+     *
+     * @param gradeSegments List of grade percent and duration in seconds pairs.
+     * @param binWidth Width of each frequency bin in percent (default: 1%).
+     * @return [TelemetryHistogramData] or null if insufficient valid samples.
+     */
+    fun calculateGradeHistogram(
+        gradeSegments: List<Pair<Double, Long>>,
+        binWidth: Int = DEFAULT_GRADE_BIN_WIDTH
+    ): TelemetryHistogramData? {
+        val validSegments = gradeSegments.mapNotNull { (grade, dt) ->
+            if (grade.isFinite() && dt > 0L) grade.coerceIn(-MAX_FINITE_GRADE_PCT, MAX_FINITE_GRADE_PCT) to dt else null
+        }
+        if (validSegments.isEmpty()) return null
+
+        val domain = resolveBoundedGradeDomain(
+            validSegments.minOf { it.first },
+            validSegments.maxOf { it.first },
+            binWidth
+        )
+        val binDurations = LongArray(domain.numBins)
+        for ((grade, dt) in validSegments) {
+            val binIdx = kotlin.math.floor((grade - domain.dataMinL) / domain.binWidthL)
+                .toLong().coerceIn(0L, (domain.numBins - 1).toLong()).toInt()
+            binDurations[binIdx] += dt
+        }
+        val totalDuration = binDurations.sum()
+        if (totalDuration <= 0L) return null
+
+        val bins = (0 until domain.numBins).map { idx ->
+            val rangeMinL = domain.dataMinL + idx.toLong() * domain.binWidthL
+            val rangeMaxL = rangeMinL + domain.binWidthL
+            val duration = binDurations[idx]
+            val midpoint = rangeMinL + (domain.binWidthL / 2.0)
+            TelemetryHistogramBin(
+                binIndex = idx,
+                rangeMin = rangeMinL.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                rangeMax = rangeMaxL.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                durationSec = duration,
+                percentage = (duration.toFloat() / totalDuration.toFloat()) * 100f,
+                zoneIndex = ZoneDistributionCalculator.determineGradeZone(midpoint) + 1,
+                color = getElevationGradeColor(midpoint)
+            )
+        }
+        return TelemetryHistogramData(domain.effectiveBinWidth, domain.dataMin, domain.dataMax, totalDuration, bins)
+    }
+
     /**
      * Determines whether cycling power telemetry exhibits an extended sprint tail eligible for folding.
      *
@@ -226,31 +319,36 @@ object TelemetryHistogramCalculator {
         val candidate = maxOf(p99Candidate, thresholds.z4Max)
 
         // Snap upward to enclosing upper Power Zone boundary, falling back to 50 W multiple if > z6Max
-        val rawCutoff = when {
-            candidate <= thresholds.z4Max -> thresholds.z4Max
-            candidate <= thresholds.z5Max -> thresholds.z5Max
-            candidate <= thresholds.z6Max -> thresholds.z6Max
-            else -> ((candidate + CUTOFF_ROUNDING_W - 1) / CUTOFF_ROUNDING_W) * CUTOFF_ROUNDING_W
+        val rawCutoffL = when {
+            candidate <= thresholds.z4Max -> thresholds.z4Max.toLong()
+            candidate <= thresholds.z5Max -> thresholds.z5Max.toLong()
+            candidate <= thresholds.z6Max -> thresholds.z6Max.toLong()
+            else -> ((candidate.toLong() + CUTOFF_ROUNDING_W - 1L) / CUTOFF_ROUNDING_W) * CUTOFF_ROUNDING_W
         }
 
-        // Align to histogram bin width (e.g. 10 W)
-        val tailCutoff = if (binWidth > 1) {
-            ((rawCutoff + binWidth - 1) / binWidth) * binWidth
+        // Align to histogram bin width (e.g. 10 W) using Long arithmetic to avoid Int overflow on widened bins
+        val binWidthL = binWidth.coerceAtLeast(1).toLong()
+        val tailCutoffL = if (binWidthL > 1L) {
+            ((rawCutoffL + binWidthL - 1L) / binWidthL) * binWidthL
         } else {
-            rawCutoff
+            rawCutoffL
+        }
+        if (tailCutoffL > Int.MAX_VALUE.toLong() || tailCutoffL >= dataMax.toLong()) {
+            return null
         }
 
         // Gating Condition 1: At least MIN_TAIL_BINS (10 bins = 100 W) in the tail
-        val tailWidth = dataMax - tailCutoff
-        if (tailWidth < MIN_TAIL_BINS * binWidth) {
+        val tailWidthL = dataMax.toLong() - tailCutoffL
+        if (tailWidthL < MIN_TAIL_BINS.toLong() * binWidthL) {
             return null
         }
 
         // Gating Condition 2: dataMax >= tailCutoff * 1.25
-        if (dataMax.toFloat() < tailCutoff * MIN_TAIL_RATIO) {
+        if (dataMax.toDouble() < tailCutoffL.toDouble() * MIN_TAIL_RATIO) {
             return null
         }
 
+        val tailCutoff = tailCutoffL.toInt()
         // Gating Condition 3: Active duration in tail is strictly > 0
         val tailDuration = bins.filter { it.rangeMin >= tailCutoff }.sumOf { it.durationSec }
         if (tailDuration <= 0L) {
@@ -271,25 +369,89 @@ object TelemetryHistogramCalculator {
         val validSamples = samples.filter { it.value > 0 }
         if (validSamples.isEmpty()) return null
 
-        val minVal = validSamples.minOf { it.value }
-        val maxVal = validSamples.maxOf { it.value }
-
-        val dataMin = (minVal / binWidth) * binWidth
-        val dataMax = ((maxVal / binWidth) + 1) * binWidth
-        val numBins = ((dataMax - dataMin) / binWidth).coerceAtLeast(1)
-
+        val domain = resolveBoundedIntDomain(
+            validSamples.minOf { it.value }.toLong(),
+            validSamples.maxOf { it.value }.toLong(),
+            binWidth
+        )
         val isDegenerate = validSamples.size > 1 &&
             validSamples.first().timeActiveSec == validSamples.last().timeActiveSec
-
-        val binDurations = LongArray(numBins)
-
+        val binDurations = LongArray(domain.numBins)
         for (i in validSamples.indices) {
-            val sample = validSamples[i]
-            val dt = if (isDegenerate) {
+            val dt = computeSampleDeltaSec(validSamples, i, isDegenerate)
+            val binIdx = ((validSamples[i].value.toLong() - domain.dataMinL) / domain.binWidthL)
+                .coerceIn(0L, (domain.numBins - 1).toLong()).toInt()
+            binDurations[binIdx] += dt
+        }
+        val totalDuration = binDurations.sum()
+        if (totalDuration <= 0L) return null
+
+        val bins = (0 until domain.numBins).map { idx ->
+            val rangeMinL = domain.dataMinL + idx.toLong() * domain.binWidthL
+            val rangeMaxL = rangeMinL + domain.binWidthL
+            val midpoint = ((rangeMinL + rangeMaxL) / 2L)
+                .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+            val zoneIdx = getZoneForValue(midpoint).coerceIn(0, ZONE_COLORS.lastIndex)
+            val duration = binDurations[idx]
+            TelemetryHistogramBin(
+                binIndex = idx,
+                rangeMin = rangeMinL.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                rangeMax = rangeMaxL.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                durationSec = duration,
+                percentage = (duration.toFloat() / totalDuration) * 100f,
+                zoneIndex = zoneIdx + 1,
+                color = ZONE_COLORS[zoneIdx]
+            )
+        }
+        return TelemetryHistogramData(domain.effectiveBinWidth, domain.dataMin, domain.dataMax, totalDuration, bins)
+    }
+
+    /**
+     * Computes a uniform linear frequency histogram across [dataMin, dataMax] for non-zoned telemetry
+     * and elevation graphs (Speed/Pace, W' Balance, Elevation Profile) (REQ-UI-446).
+     *
+     * Divides [dataMin, dataMax] into [numBins] uniform linear intervals, accumulates duration or
+     * sample counts for points falling within each bin, and normalizes percentages to the total duration.
+     *
+     * @param values Continuous metric scalar samples (Speed, Pace, W'bal, Altitude).
+     * @param timestamps Timestamp for each sample in seconds (or null if unweighted / sample count based).
+     * @param dataMin Plotted domain lower bound.
+     * @param dataMax Plotted domain upper bound.
+     * @param numBins Number of uniform intervals across [dataMin, dataMax] (default: 20).
+     * @param color Primary series color for histogram background and foreground bars.
+     * @return List of [LinearHistogramBin] containing [numBins] continuous intervals.
+     */
+    fun computeLinearMarginalHistogram(
+        values: List<Double?>,
+        timestamps: List<Long>? = null,
+        dataMin: Double,
+        dataMax: Double,
+        numBins: Int = 20,
+        color: Color
+    ): List<LinearHistogramBin> {
+        val invalidBounds = !dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin
+        if (values.isEmpty() || invalidBounds || numBins <= 0) {
+            return emptyList()
+        }
+
+        val safeNumBins = numBins.coerceAtMost(MAX_HISTOGRAM_BINS)
+        val span = dataMax - dataMin
+        if (!span.isFinite() || span <= 0.0) return emptyList()
+        val binWidth = span / safeNumBins
+        if (!binWidth.isFinite() || binWidth <= 0.0) return emptyList()
+
+        val binDurations = LongArray(safeNumBins)
+        val hasTimestamps = timestamps != null && timestamps.size == values.size
+        val isDegenerate = hasTimestamps && timestamps.first() == timestamps.last()
+
+        for (i in values.indices) {
+            val v = values[i] ?: continue
+            if (!v.isFinite() || v < dataMin || v > dataMax) continue
+
+            val dt = if (!hasTimestamps || isDegenerate) {
                 1L
-            } else if (i < validSamples.size - 1) {
-                val nextSample = validSamples[i + 1]
-                val rawDt = nextSample.timeActiveSec - sample.timeActiveSec
+            } else if (i < values.size - 1) {
+                val rawDt = timestamps[i + 1] - timestamps[i]
                 when {
                     rawDt < 0L -> 0L
                     rawDt > MAX_DELTA_T_SEC -> MAX_DELTA_T_SEC
@@ -299,38 +461,27 @@ object TelemetryHistogramCalculator {
                 DEFAULT_LAST_SAMPLE_DURATION_SEC
             }
 
-            val binIdx = ((sample.value - dataMin) / binWidth).coerceIn(0, numBins - 1)
+            val rawIdx = ((v - dataMin) / span * safeNumBins).toInt()
+            val binIdx = rawIdx.coerceIn(0, safeNumBins - 1)
             binDurations[binIdx] += dt
         }
 
         val totalDuration = binDurations.sum()
-        if (totalDuration <= 0L) return null
 
-        val bins = (0 until numBins).map { idx ->
+        return (0 until safeNumBins).map { idx ->
             val rangeMin = dataMin + idx * binWidth
             val rangeMax = rangeMin + binWidth
-            val midpoint = (rangeMin + rangeMax) / 2
-            val zoneIdx = getZoneForValue(midpoint).coerceIn(0, ZONE_COLORS.lastIndex)
             val duration = binDurations[idx]
             val percentage = if (totalDuration > 0L) (duration.toFloat() / totalDuration) * 100f else 0f
 
-            TelemetryHistogramBin(
+            LinearHistogramBin(
                 binIndex = idx,
                 rangeMin = rangeMin,
                 rangeMax = rangeMax,
                 durationSec = duration,
                 percentage = percentage,
-                zoneIndex = zoneIdx + 1,
-                color = ZONE_COLORS[zoneIdx]
+                color = color
             )
         }
-
-        return TelemetryHistogramData(
-            binWidth = binWidth,
-            dataMin = dataMin,
-            dataMax = dataMax,
-            totalActiveTimeSec = totalDuration,
-            bins = bins
-        )
     }
 }

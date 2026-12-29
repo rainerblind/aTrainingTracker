@@ -1,0 +1,94 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "121 Android unit tests passed (10 JUnit XML, 1 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 121,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 121 Android unit tests passed (10 JUnit XML, 1 batch(es)). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (4 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19082 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "d9907797b42abf1d522d0be8db96e562c95520fe",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarBatteryRefreshHelper.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarOnlineStreamingBridge.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarBatteryRefreshHelperTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarOnlineStreamingBridgeTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 10,
+    "suites": 10,
+    "tests": 121,
+    "time_seconds": 63.376
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-03T02:56:45.479717+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-10015",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

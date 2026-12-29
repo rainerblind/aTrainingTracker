@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "fb0b9b9945aa22cb9088e196606aea416285205c",
+  "files": {
+    "evidence_summary.json": "64011c39f10bc9feff2cdca412fbc7ba7af8af4c0361a98c31b9e3d54698403b",
+    "junit_summary.json": "7db556811f04c6a300eeebbb5983b5202b301f09b7f23cc3e3b0971c7e7bc222",
+    "screenshots/ATT-9928_emulator_smoke.png": "f2ba9efd2a138a2a1ca5bc8b916f73494d29ac06c92c96ebafe814a94f77abd2"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T20:38:27.805135+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9928"
+}

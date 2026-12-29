@@ -23,6 +23,7 @@ import android.content.Intent;
 import android.os.SystemClock;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
 import com.atrainingtracker.banalservice.BANALService;
@@ -30,25 +31,31 @@ import com.atrainingtracker.banalservice.sensor.MyIntegerAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
-import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
-import java.util.Calendar;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.Date;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
+/**
+ * Authoritative single-source 1-Hz monotonic clock device driving session timers
+ * ({@code TIME_TOTAL}, {@code TIME_ACTIVE}, {@code TIME_LAP}, {@code TIME_OF_DAY}),
+ * {@link ClockTickSnapshot} listener handoff, and {@link BANALService#NEW_TIME_EVENT_INTENT}
+ * broadcasts ({@code REQ-TRK-027.3}, {@code REQ-TRK-039.4}, {@code REQ-TRK-052}, {@code REQ-TRK-099.1}).
+ */
 public class ClockDevice extends MyDevice {
     private static final String TAG = "ClockDevice";
     private static final boolean DEBUG = BANALService.getDebug(false);
-
-    // protected final IntentFilter mStartTimerFilter = new IntentFilter(BANALService.START_TIMER_INTENT);
-    // protected final IntentFilter mStopTimerFilter  = new IntentFilter(BANALService.STOP_TIMER_INTENT);
-
-    // protected int mTotalTime, mActiveTime, mLapTime;
-    // protected int mLapNr = BANALService.INIT_LAP_NR;
+    private static final long DEEP_SLEEP_SUSPEND_THRESHOLD_MS = 2_000L;
+    private static final long IDLE_WALL_REANCHOR_THRESHOLD_S = 2L;
+    private static final long SLOW_LISTENER_WARN_THRESHOLD_MS = 250L;
 
     protected MyIntegerAccumulatorSensor mLapSensor;
     protected MyIntegerAccumulatorSensor mActiveTimeSensor_s;
@@ -56,14 +63,31 @@ public class ClockDevice extends MyDevice {
     protected MyIntegerAccumulatorSensor mLapTimeSensor_s;
     protected MySensor<String> mTimeOfDaySensor;
 
-    protected int mTotalTime, mActiveTime, mLapTime;
+    protected int mTotalTime;
+    protected int mActiveTime;
+    protected int mLapTime;
     protected int mLaps = BANALService.INIT_LAP_NR;
 
-    private Timer timer;
+    private ScheduledExecutorService mClockExecutor;
+    private ScheduledFuture<?> mClockTaskFuture;
     private boolean timerRunning = false;
     private final DateFormat df = SimpleDateFormat.getTimeInstance();
+    /**
+     * Pre-allocated Date instance mutated via {@link Date#setTime(long)} on every 1 Hz tick
+     * to eliminate 1 Hz {@link java.util.Calendar#getInstance()} heap allocations (REQ-TRK-052).
+     */
+    private final Date mReusableDate = new Date();
     private final AtomicInteger mClockTimerErrorCount = new AtomicInteger(0);
+    private final AtomicLong mTickSequence = new AtomicLong(0L);
+    private final CopyOnWriteArrayList<ClockTickListener> mClockTickListeners = new CopyOnWriteArrayList<>();
+    private final Object mTickStateLock = new Object();
+    private long mLastTickWallSec = Long.MIN_VALUE;
+    private long mAnchorSubSecondMs = 0L;
+    private long mLastTickElapsedStateMs = Long.MIN_VALUE;
+    private long mLastTickNanoMs = Long.MIN_VALUE;
     private volatile long mLastTickElapsedRealtimeMs = 0L;
+    @Nullable
+    private volatile ClockTickSnapshot mLatestClockTickSnapshot = null;
 
     public ClockDevice(Context context, MySensorManager mySensorManager) {
         this(context, mySensorManager, true);
@@ -73,13 +97,6 @@ public class ClockDevice extends MyDevice {
     public ClockDevice(Context context, MySensorManager mySensorManager, boolean startTimerImmediately) {
         super(context, mySensorManager, DeviceType.CLOCK);
         if (DEBUG) Log.i(TAG, "begin of constructor: mLaps=" + mLaps);
-
-        // ContextCompat.registerReceiver(context, mStartTimerReceiver, mStartTimerFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-        // ContextCompat.registerReceiver(context, mStopTimerReceiver, mStopTimerFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-
-        // final SimpleDateFormat seconds2StringFormat = new SimpleDateFormat("HH:mm:ss");
-        // seconds2StringFormat.getTimeZone().setRawOffset(0);
-        TimeFormatter timeFormatter = new TimeFormatter();
 
         registerSensors();
         if (startTimerImmediately) {
@@ -92,73 +109,106 @@ public class ClockDevice extends MyDevice {
 
     @Override
     public String getName() {
-        // return mContext.getString(R.string.ClockDevice_name);
         return null;
     }
 
     @Override
     protected void addSensors() {
-        mLapSensor = new MyIntegerAccumulatorSensor(this, SensorType.LAP_NR, false, BANALService.INIT_LAP_NR); // respectPause is set to false due to the idea that the user is always right.  When the app is paused but the user presses the pause button, we increase the number ob laps.
+        mLapSensor = new MyIntegerAccumulatorSensor(this, SensorType.LAP_NR, false, BANALService.INIT_LAP_NR);
         mActiveTimeSensor_s = new MyIntegerAccumulatorSensor(this, SensorType.TIME_ACTIVE, true);
         mLapTimeSensor_s = new MyIntegerAccumulatorSensor(this, SensorType.TIME_LAP, true);
-        mTotalTimeSensor_s = new MyIntegerAccumulatorSensor(this, SensorType.TIME_TOTAL, false);  // obviously, the total time increments even when the app is paused.
-        mTimeOfDaySensor = new MySensor(this, SensorType.TIME_OF_DAY);
+        mTotalTimeSensor_s = new MyIntegerAccumulatorSensor(this, SensorType.TIME_TOTAL, false);
+        mTimeOfDaySensor = new MySensor<>(this, SensorType.TIME_OF_DAY);
 
         addSensor(mLapSensor);
-        addSensor(mActiveTimeSensor_s);
         addSensor(mTotalTimeSensor_s);
+        addSensor(mActiveTimeSensor_s);
         addSensor(mLapTimeSensor_s);
         addSensor(mTimeOfDaySensor);
     }
 
-    // private final BroadcastReceiver mStartTimerReceiver = new BroadcastReceiver()
-    // {
-    //	public void onReceive(Context context, Intent intent)
-    //	{
-    //		startTimer();
-    //	}
-    // };
+    /**
+     * Registers a non-blocking 1-Hz tick listener idempotently ({@code REQ-TRK-099.2}).
+     */
+    public void addClockTickListener(@Nullable ClockTickListener listener) {
+        if (listener != null) {
+            mClockTickListeners.addIfAbsent(listener);
+        }
+    }
 
-    // private final BroadcastReceiver mStopTimerReceiver = new BroadcastReceiver()
-    // {
-    // 	public void onReceive(Context context, Intent intent)
-    // 	{
-    // 		stopTimer();
-    // 	}
-    // };
+    /**
+     * Removes a previously registered 1-Hz tick listener ({@code REQ-TRK-099.2}).
+     */
+    public void removeClockTickListener(@Nullable ClockTickListener listener) {
+        if (listener != null) {
+            mClockTickListeners.remove(listener);
+        }
+    }
+
+    @Nullable
+    public ClockTickSnapshot getLatestClockTickSnapshot() {
+        return mLatestClockTickSnapshot;
+    }
+
+    @VisibleForTesting
+    public int getClockTickListenerCountForTesting() {
+        return mClockTickListeners.size();
+    }
+
+    @VisibleForTesting
+    public boolean hasClockTickListenerForTesting(ClockTickListener listener) {
+        return listener != null && mClockTickListeners.contains(listener);
+    }
+
+    @Override
+    protected void onAccumulatorsReset() {
+        super.onAccumulatorsReset();
+        synchronized (mTickStateLock) {
+            mLastTickWallSec = Long.MIN_VALUE;
+            mAnchorSubSecondMs = 0L;
+            mLastTickElapsedStateMs = Long.MIN_VALUE;
+            mLastTickNanoMs = Long.MIN_VALUE;
+        }
+        mLatestClockTickSnapshot = null;
+    }
 
     protected synchronized void startTimer() {
-        mLapSensor.newValue(mLaps);  // TODO: is this really the right place?
+        mLapSensor.newValue(mLaps);
 
-        // timer might be already running?
         if (!timerRunning) {
-            timer = new Timer("ClockDeviceTimer", true);
-            timer.scheduleAtFixedRate(new ClockTimeTask(), 0, 1000);
+            mClockExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "ClockDeviceTimer");
+                thread.setDaemon(true);
+                return thread;
+            });
+            mClockTaskFuture = mClockExecutor.scheduleAtFixedRate(
+                    new ClockTimeTask(), 0L, 1000L, TimeUnit.MILLISECONDS);
             timerRunning = true;
         }
     }
 
     protected synchronized void stopTimer() {
-        if (timer != null) {
-            timer.cancel();
-            timer.purge();
-            timer = null;
+        if (mClockTaskFuture != null) {
+            mClockTaskFuture.cancel(false);
+            mClockTaskFuture = null;
+        }
+        if (mClockExecutor != null) {
+            mClockExecutor.shutdownNow();
+            mClockExecutor = null;
         }
         timerRunning = false;
     }
 
+    @VisibleForTesting
+    public synchronized boolean isTimerRunningForTesting() {
+        return timerRunning;
+    }
 
     @Override
     public void shutDown() {
-        // Log.d(TAG, "shutDown");
+        stopTimer();
+        mClockTickListeners.clear();
         super.shutDown();
-
-        if (timer != null) {
-            stopTimer();
-        }
-
-        // mContext.unregisterReceiver(mStartTimerReceiver);
-        // mContext.unregisterReceiver(mStopTimerReceiver);
     }
 
     @Override
@@ -166,12 +216,41 @@ public class ClockDevice extends MyDevice {
         if (DEBUG) Log.i(TAG, "newLap: increment " + mLaps + " to " + (mLaps + 1));
 
         mLapSensor.increment(1);
-
         mLapTimeSensor_s.reset();
     }
 
     /**
-     * Returns the number of caught transient exceptions during the 1 Hz clock timer loop ({@code REQ-TRK-027.2}, {@code ATT-3981}).
+     * Atomically adjusts {@code TIME_ACTIVE} and {@code TIME_LAP} by {@code deltaSeconds}
+     * (negative to rewind pause debounce, positive to backfill resume debounce), clamping each
+     * to {@code >= 0} while leaving monotonic {@code TIME_TOTAL} strictly untouched
+     * ({@code REQ-TRK-111.3}, {@code ATT-10895}).
+     *
+     * @param deltaSeconds Signed adjustment in seconds.
+     * @return Two-element array {@code [newActiveTimeSeconds, newLapTimeSeconds]}.
+     */
+    public int[] adjustActiveAndLapTimeSeconds(int deltaSeconds) {
+        int newActive = mActiveTimeSensor_s.adjustByClamped(deltaSeconds, 0);
+        int newLap = mLapTimeSensor_s.adjustByClamped(deltaSeconds, 0);
+        ClockTickSnapshot latest = mLatestClockTickSnapshot;
+        if (latest != null) {
+            mLatestClockTickSnapshot = new ClockTickSnapshot(
+                    latest.getTickSequence(),
+                    latest.getTimeTotalSeconds(),
+                    newActive,
+                    newLap,
+                    latest.getLapNr(),
+                    latest.getActiveAtTick(),
+                    latest.getTimeOfDayFormatted(),
+                    latest.getSampleUtcTimestamp(),
+                    latest.getTickWallTimeMs(),
+                    latest.getTickElapsedRealtimeMs()
+            );
+        }
+        return new int[]{newActive, newLap};
+    }
+
+    /**
+     * Returns the number of caught transient exceptions during the 1 Hz clock timer loop ({@code REQ-TRK-027.3}, {@code ATT-3981}).
      */
     @VisibleForTesting
     public int getClockTimerErrorCount() {
@@ -194,30 +273,134 @@ public class ClockDevice extends MyDevice {
     }
 
     @VisibleForTesting
+    protected long getWallTimeMs() {
+        return System.currentTimeMillis();
+    }
+
+    @VisibleForTesting
+    protected long getElapsedRealtimeForTickMs() {
+        return getMonotonicTimeMs();
+    }
+
+    @VisibleForTesting
+    protected long getMonotonicNanoMs() {
+        return System.nanoTime() / 1_000_000L;
+    }
+
+    @VisibleForTesting
     public long getLastTickElapsedRealtimeMs() {
         return mLastTickElapsedRealtimeMs;
     }
 
     /**
-     * Executes a single 1 Hz clock timer tick for unit testing ({@code REQ-TRK-027.2}, {@code ATT-3981}).
+     * Executes a single 1 Hz clock timer tick for unit testing ({@code REQ-TRK-027.3}, {@code ATT-3981}).
      */
     @VisibleForTesting
     public void runClockTickForTesting() {
         new ClockTimeTask().run();
     }
 
-    private class ClockTimeTask extends TimerTask {
+    /**
+     * Computes a jitter-free, deep-sleep-aware wall-clock epoch in milliseconds for the current
+     * 1-Hz tick under the pure in-memory leaf lock {@code mTickStateLock} ({@code REQ-TRK-099.1}).
+     */
+    private long computeTickWallTimeMs(long nowWallMs, long nowElapsedMs, long nowNanoMs, boolean inWorkout) {
+        long rawWallSec = Math.floorDiv(nowWallMs, 1000L);
+        synchronized (mTickStateLock) {
+            if (mLastTickWallSec == Long.MIN_VALUE) {
+                mLastTickWallSec = rawWallSec;
+                mAnchorSubSecondMs = Math.floorMod(nowWallMs, 1000L);
+                mLastTickElapsedStateMs = nowElapsedMs;
+                mLastTickNanoMs = nowNanoMs;
+                return nowWallMs;
+            }
+
+            long prevElapsedMs = mLastTickElapsedStateMs;
+            long prevNanoMs = mLastTickNanoMs;
+            mLastTickElapsedStateMs = nowElapsedMs;
+            mLastTickNanoMs = nowNanoMs;
+
+            long expectedSec = mLastTickWallSec + 1L;
+            if (!inWorkout && Math.abs(rawWallSec - expectedSec) > IDLE_WALL_REANCHOR_THRESHOLD_S) {
+                mLastTickWallSec = rawWallSec;
+                mAnchorSubSecondMs = Math.floorMod(nowWallMs, 1000L);
+                return nowWallMs;
+            }
+
+            long suspendGapMs = 0L;
+            if (prevElapsedMs != Long.MIN_VALUE && prevNanoMs != Long.MIN_VALUE) {
+                suspendGapMs = (nowElapsedMs - prevElapsedMs) - (nowNanoMs - prevNanoMs);
+            }
+            long wallStepSec = (suspendGapMs >= DEEP_SLEEP_SUSPEND_THRESHOLD_MS)
+                    ? (1L + Math.round(suspendGapMs / 1000.0))
+                    : 1L;
+            mLastTickWallSec += wallStepSec;
+            return mLastTickWallSec * 1000L + mAnchorSubSecondMs;
+        }
+    }
+
+    private class ClockTimeTask implements Runnable {
         @Override
         public void run() {
             try {
-                mLastTickElapsedRealtimeMs = getMonotonicTimeMs();
+                long nowElapsedMs = getElapsedRealtimeForTickMs();
+                long nowNanoMs = getMonotonicNanoMs();
+                long nowWallMs = getWallTimeMs();
+                mLastTickElapsedRealtimeMs = nowElapsedMs;
+
+                boolean isTracking = TrainingApplication.isTracking();
+                boolean isPaused = TrainingApplication.isPaused();
+                boolean isAutoPaused = TrainingApplication.isAutoPaused();
+                boolean activeAtTick = isTracking && !isPaused && !isAutoPaused;
+
+                // REQ-TRK-099.1: Tick-counted +1 s accumulators prevent dt=0/dt=2 phase skips on awake jitter
+                // (scheduleAtFixedRate fires catch-up ticks; TrackerService holds a WakeLock during active tracking).
                 mTotalTimeSensor_s.increment(1);
-                mActiveTimeSensor_s.increment(1);
-                mLapTimeSensor_s.increment(1);
+                if (activeAtTick) {
+                    mActiveTimeSensor_s.increment(1, false);
+                    mLapTimeSensor_s.increment(1, false);
+                }
 
-                mTimeOfDaySensor.newValue(df.format(Calendar.getInstance().getTime()));
+                long tickWallTimeMs = computeTickWallTimeMs(nowWallMs, nowElapsedMs, nowNanoMs, isTracking || isPaused);
+                mReusableDate.setTime(tickWallTimeMs);
+                String timeOfDay = df.format(mReusableDate);
+                mTimeOfDaySensor.newValue(timeOfDay);
 
-                // send broadcast
+                String sampleUtcTimestamp = SampleUtcTimestampFormatter.formatUtcTimestamp(tickWallTimeMs);
+                Integer totalVal = mTotalTimeSensor_s.getValue();
+                Integer activeVal = mActiveTimeSensor_s.getValue();
+                Integer lapTimeVal = mLapTimeSensor_s.getValue();
+                Integer lapNrVal = mLapSensor.getValue();
+
+                ClockTickSnapshot snapshot = new ClockTickSnapshot(
+                        mTickSequence.incrementAndGet(),
+                        totalVal != null ? totalVal : 0,
+                        activeVal != null ? activeVal : 0,
+                        lapTimeVal != null ? lapTimeVal : 0,
+                        lapNrVal != null ? lapNrVal : BANALService.INIT_LAP_NR,
+                        activeAtTick,
+                        timeOfDay,
+                        sampleUtcTimestamp,
+                        tickWallTimeMs,
+                        nowElapsedMs
+                );
+                mLatestClockTickSnapshot = snapshot;
+
+                for (ClockTickListener listener : mClockTickListeners) {
+                    long listenerStartMs = getMonotonicNanoMs();
+                    try {
+                        listener.onClockTick(snapshot);
+                    } catch (Throwable listenerError) {
+                        Log.w(TAG, "Error dispatching 1 Hz clock tick to listener; continuing", listenerError);
+                    } finally {
+                        long listenerDurationMs = getMonotonicNanoMs() - listenerStartMs;
+                        if (listenerDurationMs >= SLOW_LISTENER_WARN_THRESHOLD_MS) {
+                            Log.w(TAG, "Slow ClockTickListener (" + listener.getClass().getSimpleName()
+                                    + ") blocked 1 Hz timer thread for " + listenerDurationMs + " ms");
+                        }
+                    }
+                }
+
                 if (DEBUG) Log.d(TAG, "sending new time event broadcast");
                 if (mContext != null) {
                     mContext.sendBroadcast(new Intent(BANALService.NEW_TIME_EVENT_INTENT)
@@ -225,44 +408,10 @@ public class ClockDevice extends MyDevice {
                 }
             } catch (Throwable t) {
                 int errorCount = mClockTimerErrorCount.incrementAndGet();
-                String msg = t.getMessage();
-                if (msg != null && msg.contains("not mocked")) {
-                    // Orphaned timer thread in a local JVM unit test after unmockkAll(); stop timer to prevent cross-test interference
-                    stopTimer();
-                    return;
-                }
                 if (shouldLogClockTimerError(errorCount)) {
                     Log.e(TAG, "Error during 1 Hz clock timer tick; continuing clock timer (error #" + errorCount + ")", t);
                 }
             }
         }
     }
-
-//    private final TimerTask timerClock = new TimerTask()
-//    {   
-//        @Override
-//        public void run() 
-//        {
-//            mTotalTime++;
-//            mTotalTimeSensor_s.newValue(mTotalTime + 0.0);
-//            mLapSensor.newValue(mLapNr);
-//            
-//            if (!cPaused) {
-//                // Log.d(TAG, "run started");
-//                mActiveTime++;
-//                mActiveTimeSensor_s.newValue(mActiveTime + 0.0);
-//                
-//                mLapTime++;
-//                mLapTimeSensor_s.newValue(mLapTime + 0.0);
-//            }
-//            else {
-//                // Log.d(TAG, "run not started");
-//            }
-//            
-//            // send broadcast
-//            if (DEBUG) Log.d(TAG,  "sending new time event broadcast");
-//            mContext.sendBroadcast(new Intent(BANALService.NEW_TIME_EVENT_INTENT).setPackage(getPackageName()));
-//        }
-//    };
-
 }

@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "29eda0cc1851758e92905686d75c7346021c7f16",
+  "files": {
+    "evidence_summary.json": "748fbb9d3b52241a120534dacfbb2e25969c9692b211146c8c9e607804b622a4",
+    "junit_summary.json": "76f5d0edafb0ecff4188352ff40b2a642503873fb0dff6cd2f66ba52c42443d0",
+    "screenshots/att10151_cockpit_controls_light_dark_amoled.png": "287259f6d6ac12907b1d2f1bd1b8eff80d544ba86983572bc9f4a53d1a590695",
+    "screenshots/att10151_divider_sheet_delete_de_light.png": "fe75eaf9578eb4dde1a9e349a508f9bf65481fa117e239bea200cb57f0e4e5fd",
+    "screenshots/att10151_elev_scope_de_130_360dp.png": "eeddeb43543d01449560ee536a370e1f6c89bd48fd3217261e89bcf58d0d9ba3",
+    "screenshots/att10151_emu_de_config_header.png": "dc5a1e225a5a7df6a468e424eea02f9f89b1dd3ecf766c926aa016266be25fb1",
+    "screenshots/att10151_emu_de_delete_dialog.png": "dede7c173710f07e83f58a7a9aee2dc27f56c59886a23d2d0d514db74739934a",
+    "screenshots/att10151_emu_de_divider_sheet.png": "66e59da7b798af8260e120ec570299b69ab68fdae147633f74bea2050f5efbcf",
+    "screenshots/att10151_emu_de_map_elev_scope.png": "d4030dc6e6ea50b61fb71155513c7c4a6d2031168d1bdd172117cf9618c01d0d",
+    "screenshots/att10151_emu_de_sensor_grid.png": "30fa8525fe1382d0eba5add5a432b3c12e18cf54d73686ccf146cd20072067c1",
+    "screenshots/att10151_emu_en_sensor_grid.png": "17b761717c80088c2a47b2ae9407e1c4c0646a01eca0cb1eb8a54bd5ca80e884",
+    "screenshots/att10151_stress_de_130_360dp.png": "20f63ed2af8c8c8c2b09866d4637944d40c4dd5ff57d97aff33b197a02779e69",
+    "screenshots/att10151_tab_delete_dialog_de_light.png": "f2ed9b10f5a8f797b5d513eff0c3c3b116c2e4dd8c10f794e8b0845933b5f64e"
+  },
+  "generated_by": {
+    "script_sha256": "a5e838cd0fa4ba9ff6c6a297133c32cb5ecd0682b52e0645795d6ba933f46ee2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T17:53:48.638658+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10151"
+}

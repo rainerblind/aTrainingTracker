@@ -1,0 +1,111 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "185 Android unit tests passed (19 JUnit XML, 1 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 185,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 185 Android unit tests passed (19 JUnit XML, 1 batch(es)). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 16 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (9 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19311 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "61e8d05828425c22861a2b08008450ffa11bb8ac",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 16 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineBaseMapHelper.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapLayerSwitcher.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferences.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapRenderTheme.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapStorage.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapThemeManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsViewModel.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapHeaderParserAndCatalogTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapLayerSwitcherUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPeriodMutedThemeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferencesAndStorageTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapRepositoryAndWorkerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapThemeManagerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreenUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 19,
+    "suites": 19,
+    "tests": 185,
+    "time_seconds": 101.073
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-04T18:16:57.741757+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10048_offline_maps_de_light.png",
+    "screenshots/ATT-10048_offline_maps_dropdown_de_light.png",
+    "screenshots/ATT-10048_offline_maps_en_dark.png",
+    "screenshots/ATT-10048_offline_maps_dropdown_en_dark.png"
+  ],
+  "ticket_key": "ATT-10048",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

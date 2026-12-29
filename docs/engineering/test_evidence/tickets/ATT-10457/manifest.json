@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bf906c0fb4808d5cb9b8398449180f29ce6c4d22",
+  "files": {
+    "evidence_summary.json": "ae35bda13d77792a8e4e20e44f935184e519b2183dd958ad78a4ecdb97f11605",
+    "junit_summary.json": "ca5e76ad01b00c0da49e4696426fa93edb1b1f40fc9f31932617d1ff2c814746",
+    "screenshots/att10457_known_locations_before_after_de_light_dark_amoled.png": "a3edc5815be54054b360638758260fc13992575f3ff270e4111fa1b75d693670"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-12T16:56:52.549909+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10457"
+}

@@ -21,16 +21,24 @@ package com.atrainingtracker.trainingtracker.migration
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
- * Manages transactional journaling and disaster-recovery for full restore operations (REQ-MIG-041.4, REQ-MIG-041.5).
- * Guarantees that if the process is terminated, killed by OS, or restarted midway through
- * a restore operation, the system automatically detects the interrupted state and rolls back cleanly.
+ * Manages transactional journaling and disaster-recovery for full restore operations
+ * (REQ-MIG-041.4, REQ-MIG-041.5, REQ-MIG-066.5).
+ * Persists journal phases atomically via co-located temp file + FileDescriptor.sync() + atomic move
+ * and guarantees that interrupted restores roll back safely without losing the rollback snapshot on retry.
  */
 object RestoreJournalManager {
 
     private const val TAG = "RestoreJournalManager"
     private const val JOURNAL_FILENAME = "restore_journal.state"
+    private const val JOURNAL_TEMP_PREFIX = ".restore_journal_"
+    private const val JOURNAL_TEMP_SUFFIX = ".tmp"
 
     enum class RestorePhase {
         IDLE,
@@ -39,30 +47,72 @@ object RestoreJournalManager {
         COMMITTED   // Files are in place; ready to delete rollback snapshot
     }
 
-    private fun getJournalFile(context: Context): File {
-        val dataDir = context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile ?: context.filesDir
-        val primaryFile = File(dataDir, JOURNAL_FILENAME)
-        val legacyCacheFile = File(context.cacheDir, JOURNAL_FILENAME)
-        return if (!primaryFile.exists() && legacyCacheFile.exists()) legacyCacheFile else primaryFile
+    private fun resolveDataDir(context: Context): File =
+        context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile ?: context.filesDir
+
+    internal fun getPrimaryJournalFile(context: Context): File =
+        File(resolveDataDir(context), JOURNAL_FILENAME)
+
+    internal fun getLegacyCacheJournalFile(context: Context): File =
+        File(context.cacheDir, JOURNAL_FILENAME)
+
+    private fun getActiveJournalFile(context: Context): File {
+        val primaryFile = getPrimaryJournalFile(context)
+        if (primaryFile.exists()) return primaryFile
+        val legacyCacheFile = getLegacyCacheJournalFile(context)
+        return if (legacyCacheFile.exists()) legacyCacheFile else primaryFile
+    }
+
+    private fun ensureJournalParentDir(primaryFile: File): File {
+        val parentDir = primaryFile.parentFile
+        val isReady = parentDir != null && (parentDir.exists() || parentDir.mkdirs()) && parentDir.isDirectory
+        if (!isReady) throw IOException("Restore journal parent directory unavailable: ${parentDir?.absolutePath}")
+        return parentDir
+    }
+
+    @Synchronized
+    @Throws(IOException::class)
+    fun recordPhaseOrThrow(context: Context, phase: RestorePhase) {
+        if (phase == RestorePhase.IDLE) { clearJournal(context); return }
+        val primaryFile = getPrimaryJournalFile(context)
+        val parentDir = ensureJournalParentDir(primaryFile)
+        val tempFile = File.createTempFile(JOURNAL_TEMP_PREFIX, JOURNAL_TEMP_SUFFIX, parentDir)
+        try {
+            FileOutputStream(tempFile).use { fos ->
+                fos.write(phase.name.toByteArray(Charsets.UTF_8))
+                fos.flush()
+                fos.fd.sync()
+            }
+            try {
+                Files.move(
+                    tempFile.toPath(), primaryFile.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tempFile.toPath(), primaryFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (tempFile.exists()) tempFile.delete()
+        }
+        val legacyCacheFile = getLegacyCacheJournalFile(context)
+        val isDistinctLegacy = legacyCacheFile.exists() && legacyCacheFile.absolutePath != primaryFile.absolutePath
+        if (isDistinctLegacy && !legacyCacheFile.delete()) {
+            Log.w(TAG, "Failed to delete stale legacy cache journal: ${legacyCacheFile.absolutePath}")
+        }
     }
 
     @Synchronized
     fun recordPhase(context: Context, phase: RestorePhase) {
-        val file = getJournalFile(context)
-        if (phase == RestorePhase.IDLE) {
-            if (file.exists()) file.delete()
-        } else {
-            try {
-                file.writeText(phase.name)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to write restore journal phase: $phase", e)
-            }
+        try {
+            recordPhaseOrThrow(context, phase)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to write restore journal phase: $phase", e)
         }
     }
 
     @Synchronized
     fun getActivePhase(context: Context): RestorePhase {
-        val file = getJournalFile(context)
+        val file = getActiveJournalFile(context)
         if (!file.exists()) return RestorePhase.IDLE
         return try {
             val text = file.readText().trim()
@@ -74,9 +124,30 @@ object RestoreJournalManager {
 
     @Synchronized
     fun clearJournal(context: Context) {
-        val file = getJournalFile(context)
-        if (file.exists()) {
-            file.delete()
+        val primaryFile = getPrimaryJournalFile(context)
+        val legacyCacheFile = getLegacyCacheJournalFile(context)
+        if (primaryFile.exists() && !primaryFile.delete()) {
+            Log.w(TAG, "Failed to delete primary restore journal: ${primaryFile.absolutePath}")
+        }
+        if (legacyCacheFile.exists() && !legacyCacheFile.delete()) {
+            Log.w(TAG, "Failed to delete legacy cache restore journal: ${legacyCacheFile.absolutePath}")
+        }
+        purgeStrayTempFiles(resolveDataDir(context))
+        purgeStrayTempFiles(context.cacheDir)
+    }
+
+    private fun purgeStrayTempFiles(dir: File?) {
+        if (dir == null || !dir.isDirectory) return
+        val tempFiles = dir.listFiles { file ->
+            file.isFile && (
+                (file.name.startsWith(JOURNAL_TEMP_PREFIX) && file.name.endsWith(JOURNAL_TEMP_SUFFIX)) ||
+                    file.name == "$JOURNAL_FILENAME$JOURNAL_TEMP_SUFFIX"
+                )
+        } ?: return
+        tempFiles.forEach { file ->
+            if (!file.delete()) {
+                Log.w(TAG, "Failed to delete stray restore journal temp file: ${file.absolutePath}")
+            }
         }
     }
 
@@ -89,9 +160,17 @@ object RestoreJournalManager {
         val phase = getActivePhase(context)
         if (phase == RestorePhase.STAGED || phase == RestorePhase.SWAPPING) {
             Log.w(TAG, "Detected interrupted restore in phase $phase; executing emergency rollback to prior state.")
-            MigrationEngine.executeEmergencyRollback(context)
+            val outcome = MigrationEngine.executeEmergencyRollbackInternal(context)
+            if (outcome == MigrationEngine.RollbackOutcome.FAILED) {
+                Log.e(
+                    TAG,
+                    "Emergency rollback failed during startup recovery; preserving journal and rollback snapshot."
+                )
+                SecureZipExtractor.purgeStaleStagingDirs(context, preserveRollback = true)
+                return
+            }
         }
         clearJournal(context)
-        SecureZipExtractor.purgeStaleStagingDirs(context)
+        SecureZipExtractor.purgeStaleStagingDirs(context, preserveRollback = false)
     }
 }

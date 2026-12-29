@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "5b19b993949fcb446567b88519cfc048e7e852ef",
+  "files": {
+    "evidence_summary.json": "1cdda861009ba8a469e8e73bf5bc2daaf64ea7d5d295cbe065bc4f46876e23f4",
+    "junit_summary.json": "3075691cefe387e200de5ba699a0bf54f5f77d59824ec10636046901f97b3251",
+    "screenshots/ATT-10993_emu_01_details_extrema_en.png": "a67ebffb952a92ca75499ac5a430a6cda5738c7dd8a35178ea50cd101400bc02",
+    "screenshots/ATT-10993_emu_02_telemetry_chart_5050_en.png": "f1076e470ba23682881ec464ea57a1a73674e6ccaedbc41b644deb61550d39b9",
+    "screenshots/ATT-10993_emu_03_map_scrubber_en.png": "e345c77adf520bf35fd28d6cc9dfe6cab0035610659c0ae18ea994bbd1049848",
+    "screenshots/ATT-10993_emu_04_details_extrema_de.png": "e6df74f420858dbd17d0c856fb0c3bc94c7095b575760a8ec19088d7f96b6ec1",
+    "screenshots/ATT-10993_robo_05_de_dark_130pct.png": "28c54ca7fa06166a4fd056a530ac31896b21041e4f85a37287c8d236d20e5c76",
+    "screenshots/ATT-10993_robo_06_en_light.png": "0b26c34feb3193a8a63a201ca384e065ce911c6e46d51e7d9188bee37a00d881"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "fa8a13abacb5f0e1ab12d240fc2b79a69030eeff",
+  "integrated_source_tree_sha": "760aad9b5588c30dbf7710693436b07752b8fb3372cbb15010cb119204b043e4",
+  "integrated_sprint": "sprint/2026-12-28_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "5b19b993949fcb446567b88519cfc048e7e852ef",
+  "run_started_utc": "2026-12-28T07:21:20.601543+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10993"
+}

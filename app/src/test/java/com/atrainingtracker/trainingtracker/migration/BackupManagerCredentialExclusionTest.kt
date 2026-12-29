@@ -22,6 +22,8 @@ import android.content.Context
 import android.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.DeviceLocalPermissionPrefs
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -128,5 +130,39 @@ class BackupManagerCredentialExclusionTest {
         assertFalse(defaultPrefs.contains(AuthCredentialsStore.LEGACY_KEY_DROPBOX_CREDENTIAL))
         assertFalse(defaultPrefs.contains(AuthCredentialsStore.LEGACY_KEY_GOOGLE_DRIVE_ACCOUNT_EMAIL))
         assertTrue(defaultPrefs.contains("athlete_display_name"))
+    }
+
+    @Test
+    @Tst("TST-STB-055.3")
+    fun testBackupManager_excludesDeviceLocalPermissionStatePrefs() {
+        val dataDir = File(context.applicationInfo.dataDir)
+        val databasesDir = File(dataDir, "databases").apply { mkdirs() }
+        val dummyDb = File(databasesDir, "WorkoutSummaries.db")
+        if (!dummyDb.exists()) {
+            val db = context.openOrCreateDatabase("WorkoutSummaries.db", Context.MODE_PRIVATE, null)
+            db.execSQL("CREATE TABLE IF NOT EXISTS workouts (_id INTEGER PRIMARY KEY);")
+            db.close()
+        }
+
+        val sharedPrefsDir = File(dataDir, "shared_prefs").apply { mkdirs() }
+        File(sharedPrefsDir, DeviceLocalPermissionPrefs.PREFS_FILE_NAME)
+            .writeText("<map><boolean name=\"pref_has_requested_foreground_perms\" value=\"true\" /></map>")
+        File(sharedPrefsDir, "com.atrainingtracker_preferences.xml")
+            .writeText("<map><string name=\"athlete_display_name\">Test Athlete</string></map>")
+
+        val archive = BackupManager.createBackup(context)
+        assertNotNull("Backup archive should be created", archive)
+
+        ZipFile(archive!!).use { zip ->
+            val names = zip.entries().toList().map { it.name }
+            assertFalse(
+                "Portable .attbackup must exclude ${DeviceLocalPermissionPrefs.PREFS_FILE_NAME}",
+                names.any { it.contains(DeviceLocalPermissionPrefs.PREFS_NAME) }
+            )
+            assertTrue(
+                "Regular preferences must remain included",
+                names.any { it.contains("com.atrainingtracker_preferences.xml") }
+            )
+        }
     }
 }

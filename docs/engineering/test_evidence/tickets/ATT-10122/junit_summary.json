@@ -1,0 +1,32 @@
+{
+  "commit_sha": "b310a8bd79eea81332a1fbf4a7209c78fedcd7ba",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T23:22:44.238983+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest.xml",
+      "source_xml_sha256": "d8ad9784b79e1dfbb0509f3c5f03fe8f6d767bd693415328ce2b71cdfacee910",
+      "tests": 8,
+      "time": 10.133
+    }
+  ],
+  "ticket_key": "ATT-10122",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 1,
+    "suites": 1,
+    "tests": 8,
+    "time_seconds": 10.133
+  }
+}

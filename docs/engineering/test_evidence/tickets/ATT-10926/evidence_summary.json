@@ -1,0 +1,172 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "cache_reused_xml_count": 0,
+    "details": "255 Android unit tests passed (29 JUnit XML, 1 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 255,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "author_conv_id": "dbc25da2-0a86-499f-9121-c77e28600cd2",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Jira risk-tier cross-check skipped (offline/no Jira config).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 255 Android unit tests passed (29 JUnit XML, 1 batch(es)). | Python: 25 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (10 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13928 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "2 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "890ed6eb7cf3e529fca42b8740a0dd25bea98a79",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlay.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarOverlaySessionState.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarPresenceEnvelopeSession.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarSmartOverlayStyleRenderers.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarTopDownVehicleMarker.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlayTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarPresenceEnvelopeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarTopDownVehicleMarkerTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 18,
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "6dfdb97cff2172ce6d0d283d05290109094c3404",
+  "integrated_source_tree_sha": "9bf472e4d2432f4336cbb630a880cb22ef380f79800d0046b0a436cb39590971",
+  "integrated_sprint": "sprint/2026-12-24_03_Nacht",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 29,
+    "suites": 29,
+    "tests": 255,
+    "time_seconds": 127.916
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "890ed6eb7cf3e529fca42b8740a0dd25bea98a79",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "25 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 25,
+    "ran": 25,
+    "skipped": 0,
+    "time_seconds": 84.826757
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 25,
+    "skipped": 0,
+    "suites": 2,
+    "tests": 25,
+    "time_seconds": 84.755065
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-25T01:20:30.444027+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/att10926_presence_confidence_fade_light_dark_amoled.png",
+    "screenshots/att10926_emulator_live_cockpit.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10926",
+  "tier0_count": 13,
+  "tier1_count": 3,
+  "tier2_selected_count": 13,
+  "transitive_only_candidates_count": 11,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

@@ -21,6 +21,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="com.atrainingtracker">
 
+    <uses-sdk tools:overrideLibrary="com.polar.sdk, com.polar.androidcommunications" />
+
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -44,9 +46,26 @@
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Android Health Connect Permissions (ATT-3052, ATT-6711 / REQ-SET-100) -->
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE_ROUTE" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_POWER" />
+    <uses-permission android:name="android.permission.health.WRITE_SPEED" />
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
+    <uses-permission android:name="android.permission.health.WRITE_ELEVATION_GAINED" />
+    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
+    <!-- Health Connect Resting HRV, Resting HR & Sleep Read/Write Permissions (ATT-4981 / ATT-7034 / ATT-10860 / REQ-PER-031 / REQ-HRV-042 / REQ-SET-153) -->
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
     <!-- REQ-TRK-015 / REQ-BLD-003: ACCESS_BACKGROUND_LOCATION is required on Android 14+ (API 34+) when TrackerService is restarted by the OS via START_STICKY (intent == null) to promote to FOREGROUND_SERVICE_TYPE_LOCATION without SecurityException -->
     <uses-feature
         android:name="android.hardware.location.gps"
@@ -67,19 +86,51 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="strava" />
         </intent>
+        <!-- Android 11+ web browser visibility for browser-only Strava bulk export guidance (REQ-MIG-071.3 / ATT-10637) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_BROWSER" />
+        </intent>
+        <!-- Android Health Connect (ATT-3052, ATT-6711) -->
+        <package android:name="com.google.android.apps.healthdata" />
+        <intent>
+            <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+            <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+        </intent>
+        <!-- Android 11+ TextToSpeech engine visibility for spoken car-driving reminder (REQ-TRK-100.1 / ATT-9836) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
         android:name=".trainingtracker.TrainingApplication"
-        android:icon="@drawable/logo"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/full_backup_content"
         android:enableOnBackInvokedCallback="true"
+        android:localeConfig="@xml/locales_config"
         android:resizeableActivity="true"
         tools:targetApi="tiramisu">
+        <!-- REQ-EXP-020.2 / REQ-BLD-003.6 / ATT-5561: Google Maps SDK runtime (dynamite_mapsdynamite)
+             uses Volley's HurlStack which instantiates org.apache.http.ProtocolVersion on API 28+.
+             This platform library must be retained with android:required="false" to prevent NoClassDefFoundError crashes. -->
+        <uses-library
+            android:name="org.apache.http.legacy"
+            android:required="false" />
+
         <meta-data
             android:name="com.google.android.maps.v2.API_KEY"
             android:value="${MAPS_API_KEY}" />  <!-- stored under secrets.properties -->
@@ -89,12 +140,99 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.aTrainingTracker">
+        </activity>
+
+        <!-- Dynamic Supporter Homescreen Launcher Icon Aliases (REQ-UI-445 / ATT-1406) -->
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivityStandard"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity-alias>
 
-        </activity>
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivityPioneer"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pioneer"
+            android:roundIcon="@mipmap/ic_launcher_pioneer_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivityBronze"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_bronze"
+            android:roundIcon="@mipmap/ic_launcher_bronze_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivitySilver"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_silver"
+            android:roundIcon="@mipmap/ic_launcher_silver_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivityGold"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gold"
+            android:roundIcon="@mipmap/ic_launcher_gold_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivityDiamond"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_diamond"
+            android:roundIcon="@mipmap/ic_launcher_diamond_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivityOpenSource"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_open_source"
+            android:roundIcon="@mipmap/ic_launcher_open_source_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".trainingtracker.activities.GpxImportActivity"
@@ -114,7 +252,7 @@
             </intent-filter>
 
             <!-- Handle .gpx files by Extension (Fallback for some File Managers) -->
-            <intent-filter>
+            <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -125,7 +263,7 @@
             </intent-filter>
 
             <!-- Handle .gpx octet-stream files constrained by extension (REQ-BLD-003.2) -->
-            <intent-filter>
+            <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -148,19 +286,6 @@
         </activity>
 
 
-
-        <activity
-            android:name=".trainingtracker.smartwatch.pebble.ConfigPebbleViewsActivity"
-            android:exported="false"
-            android:label="@string/PebbleConfigActivityLabel"
-            android:launchMode="singleTask"
-            android:theme="@style/Theme.aTrainingTracker"
-            android:windowSoftInputMode="stateHidden">
-            <intent-filter>
-                <action android:name="com.atrainingtracker.trainingtracker.smartwatch.pebble.ConfigPebbleViewsActivity" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
 
         <activity
             android:name="com.dropbox.core.android.AuthActivity"
@@ -194,14 +319,41 @@
         </activity>
 
         <!-- <uses-library android:name="com.dsi.ant.antradio_library" /> -->
+        <!-- Android Health Connect Permissions Rationale & Usage Aliases (ATT-3052, ATT-6711, ATT-10167 / REQ-SET-100.2) -->
+        <!-- Android 13 and lower: standalone Health Connect APK launches ACTION_SHOW_PERMISSIONS_RATIONALE without START_VIEW_PERMISSION_USAGE -->
+        <activity-alias
+            android:name=".trainingtracker.HealthConnectRationaleActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Android 14+: OS Permission Controller launches VIEW_PERMISSION_USAGE + HEALTH_PERMISSIONS guarded by START_VIEW_PERMISSION_USAGE -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".trainingtracker.tracker.TrackerService"
-            android:foregroundServiceType="location|health" />
-        <service android:name=".trainingtracker.smartwatch.pebble.PebbleService" />
-        <service android:name=".trainingtracker.smartwatch.pebble.PebbleServiceBuildIn" />
+            android:foregroundServiceType="location" />
         <service
-            android:name=".banalservice.BANALService"
-            android:foregroundServiceType="location|health" />
+            android:name=".trainingtracker.tracker.WorkoutPostProcessingService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+        <service
+            android:name=".banalservice.BANALService" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -23,7 +23,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
+import com.atrainingtracker.database.TrackingSQLiteOpenHelper;
 import android.provider.BaseColumns;
 import android.util.Log;
 
@@ -32,7 +32,7 @@ import androidx.annotation.Nullable;
 
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries;
 
-public class StravaUploadDbHelper extends SQLiteOpenHelper {
+public class StravaUploadDbHelper extends TrackingSQLiteOpenHelper {
     // The different tables
     public static final String TABLE = "StravaUploads";
     // columns
@@ -41,8 +41,8 @@ public class StravaUploadDbHelper extends SQLiteOpenHelper {
     public static final String ACTIVITY_ID = "ActivityId";
     public static final String STATUS = "Status";
     public static final String STRAVA_ACTIVITY_DATA = "StravaActivity";
-    static final String DB_NAME = "StravaUpload.db";
-    static final int DB_VERSION = 6;
+    public static final String DB_NAME = "StravaUpload.db";
+    public static final int DB_VERSION = 6;
     private static final String TAG = "StravaUploadDbHelper";
     private static final boolean DEBUG = false;
     private static final String CREATE_TABLE = "create table " + TABLE + " ("
@@ -259,6 +259,33 @@ public class StravaUploadDbHelper extends SQLiteOpenHelper {
         }
     }
 
+    /**
+     * Returns a set of all non-null, non-empty Strava ActivityIds stored in StravaUploads (REQ-MIG-050.1).
+     * Used for zero-I/O in-memory deduplication during bulk import operations.
+     */
+    @NonNull
+    public java.util.Set<String> getAllActivityIds() {
+        java.util.Set<String> activityIds = new java.util.HashSet<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE,
+                new String[]{ACTIVITY_ID},
+                ACTIVITY_ID + " IS NOT NULL",
+                null,
+                null, null, null)) {
+            int colIdx = cursor.getColumnIndexOrThrow(ACTIVITY_ID);
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(colIdx);
+                if (id != null && !id.trim().isEmpty()) {
+                    activityIds.add(id.trim());
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error fetching all ActivityIds: " + e.getMessage(), e);
+        }
+        return activityIds;
+    }
+
+
     @Nullable
     public String getStravaActivityData(String fileBaseName) {
         if (DEBUG) Log.d(TAG, "getStravaActivityData: " + fileBaseName);
@@ -285,22 +312,36 @@ public class StravaUploadDbHelper extends SQLiteOpenHelper {
         java.util.Map<String, String> results = new java.util.HashMap<>();
         if (fileNames == null || fileNames.isEmpty()) return results;
 
-        String[] nameArray = fileNames.toArray(new String[0]);
-        StringBuilder placeholders = new StringBuilder();
-        for (int i = 0; i < nameArray.length; i++) {
-            if (i > 0) placeholders.append(",");
-            placeholders.append("?");
+        java.util.List<String> validNames = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String name : fileNames) {
+            if (name != null && !name.isEmpty() && seen.add(name)) {
+                validNames.add(name);
+            }
         }
+        if (validNames.isEmpty()) return results;
 
-        String selection = WorkoutSummaries.FILE_BASE_NAME + " IN (" + placeholders + ")";
-        
-        try (Cursor cursor = getReadableDatabase().query(TABLE, new String[]{WorkoutSummaries.FILE_BASE_NAME, STRAVA_ACTIVITY_DATA}, selection, nameArray, null, null, null)) {
-            int nameIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.FILE_BASE_NAME);
-            int dataIdx = cursor.getColumnIndexOrThrow(STRAVA_ACTIVITY_DATA);
+        SQLiteDatabase db = getReadableDatabase();
+        final int chunkSize = 500;
+        for (int i = 0; i < validNames.size(); i += chunkSize) {
+            java.util.List<String> chunk = validNames.subList(i, Math.min(i + chunkSize, validNames.size()));
+            StringBuilder placeholders = new StringBuilder();
+            String[] args = new String[chunk.size()];
+            for (int k = 0; k < chunk.size(); k++) {
+                if (k > 0) placeholders.append(",");
+                placeholders.append("?");
+                args[k] = chunk.get(k);
+            }
 
-            while (cursor.moveToNext()) {
-                if (!cursor.isNull(dataIdx)) {
-                    results.put(cursor.getString(nameIdx), cursor.getString(dataIdx));
+            String selection = WorkoutSummaries.FILE_BASE_NAME + " IN (" + placeholders + ")";
+            try (Cursor cursor = db.query(TABLE, new String[]{WorkoutSummaries.FILE_BASE_NAME, STRAVA_ACTIVITY_DATA}, selection, args, null, null, null)) {
+                int nameIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.FILE_BASE_NAME);
+                int dataIdx = cursor.getColumnIndexOrThrow(STRAVA_ACTIVITY_DATA);
+
+                while (cursor.moveToNext()) {
+                    if (!cursor.isNull(dataIdx)) {
+                        results.put(cursor.getString(nameIdx), cursor.getString(dataIdx));
+                    }
                 }
             }
         }

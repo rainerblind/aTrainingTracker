@@ -23,9 +23,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +56,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,7 +83,7 @@ private data class AutoPauseTabItem(
 
 /**
  * Dedicated tabbed full-screen settings cockpit for sport-specific Auto-Pause configuration
- * (REQ-SET-080, TST-SET-080, ATT-4836, ATT-4924).
+ * (REQ-SET-080, TST-SET-080, ATT-4836, ATT-4924, ATT-10539, ATT-10632).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,7 +122,7 @@ fun AutoPauseTabsScreen(
                         IconButton(onClick = onOpenDrawer) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.navigation_drawer_open),
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
@@ -134,7 +140,7 @@ fun AutoPauseTabsScreen(
                                 viewModel.resetToDefaults(currentSport)
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.reset_to_defaults_success),
+                                    R.string.reset_to_defaults_success,
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -150,7 +156,8 @@ fun AutoPauseTabsScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("auto_pause_global_start_card"),
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
@@ -171,7 +178,9 @@ fun AutoPauseTabsScreen(
 
                     PrimaryScrollableTabRow(
                         selectedTabIndex = pagerState.currentPage,
+                        modifier = Modifier.testTag("auto_pause_sport_tab_row"),
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        edgePadding = 0.dp,
                         divider = {}
                     ) {
                         tabs.forEachIndexed { index, tab ->
@@ -180,7 +189,15 @@ fun AutoPauseTabsScreen(
                                 onClick = {
                                     coroutineScope.launch { pagerState.animateScrollToPage(index) }
                                 },
-                                text = { Text(text = stringResource(tab.titleRes)) }
+                                modifier = Modifier.testTag("auto_pause_sport_tab_${tab.sportType.name}"),
+                                text = {
+                                    Text(
+                                        text = stringResource(tab.titleRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -188,6 +205,13 @@ fun AutoPauseTabsScreen(
             }
 
             // Content Pager
+            val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + navBarBottomPadding
+            )
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -195,7 +219,6 @@ fun AutoPauseTabsScreen(
                     .weight(1f)
             ) { page ->
                 val tab = tabs[page]
-                val contentPadding = PaddingValues(16.dp)
 
                 when (tab.sportType) {
                     BSportType.BIKE -> {
@@ -294,16 +317,10 @@ private fun AutoPauseSportTabContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(
-                text = stringResource(R.string.tuning_auto_pause_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auto_pause_sport_card_${sportType.name}"),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
@@ -320,6 +337,10 @@ private fun AutoPauseSportTabContent(
                     )
 
                     if (enabled) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+
                         TuningSliderItem(
                             title = stringResource(R.string.tuning_auto_pause_speed_threshold_title),
                             valueText = stringResource(R.string.tuning_speed_value_format, speedThreshold, speedUnit),
@@ -331,7 +352,8 @@ private fun AutoPauseSportTabContent(
                             value = speedThreshold.toFloat(),
                             onValueChange = { onSpeedThresholdChange(it.roundToInt()) },
                             valueRange = TuningPreferencesDefaults.MIN_AUTO_PAUSE_SPEED_THRESHOLD.toFloat()..TuningPreferencesDefaults.MAX_AUTO_PAUSE_SPEED_THRESHOLD.toFloat(),
-                            steps = 3
+                            steps = 3,
+                            modifier = Modifier.testTag("auto_pause_speed_slider")
                         )
 
                         TuningSliderItem(
@@ -345,7 +367,8 @@ private fun AutoPauseSportTabContent(
                             value = debounceSec.toFloat(),
                             onValueChange = { onDebounceSecChange(it.roundToInt()) },
                             valueRange = minDebounce.toFloat()..maxDebounce.toFloat(),
-                            steps = debounceSteps
+                            steps = debounceSteps,
+                            modifier = Modifier.testTag("auto_pause_debounce_slider")
                         )
 
                         TuningSliderItem(
@@ -359,7 +382,8 @@ private fun AutoPauseSportTabContent(
                             value = resumeDebounceSec.toFloat(),
                             onValueChange = { onResumeDebounceSecChange(it.roundToInt()) },
                             valueRange = minDebounce.toFloat()..maxDebounce.toFloat(),
-                            steps = debounceSteps
+                            steps = debounceSteps,
+                            modifier = Modifier.testTag("auto_pause_resume_debounce_slider")
                         )
                     }
                 }
@@ -402,6 +426,32 @@ private fun PreviewAutoPauseTabsScreenDark() {
             AutoPauseSportTabContent(
                 sportType = BSportType.BIKE,
                 enabled = true,
+                onEnabledChange = {},
+                speedThreshold = 3,
+                onSpeedThresholdChange = {},
+                debounceSec = 5,
+                onDebounceSecChange = {},
+                resumeDebounceSec = 2,
+                onResumeDebounceSecChange = {},
+                minDebounce = 1,
+                maxDebounce = 20,
+                debounceSteps = 18,
+                defaultDebounce = 5,
+                defaultResumeDebounce = 2,
+                contentPadding = PaddingValues(16.dp)
+            )
+        }
+    }
+}
+
+@Preview(name = "AutoPauseTabsScreen Disabled")
+@Composable
+private fun PreviewAutoPauseTabsScreenDisabled() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface {
+            AutoPauseSportTabContent(
+                sportType = BSportType.RUN,
+                enabled = false,
                 onEnabledChange = {},
                 speedThreshold = 3,
                 onSpeedThresholdChange = {},

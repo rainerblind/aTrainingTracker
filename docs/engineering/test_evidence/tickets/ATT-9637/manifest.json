@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "43f5d4df3c1fe9d5eb8064d9ab150a5c7c4db084",
+  "files": {
+    "evidence_summary.json": "68837955e0326424bd5b6924fe5cc9118fe5826036554c9d9c6faae6ef3167fc",
+    "legacy_junit_summary.json": "a0f462cb144e68455a6d3d48b121ae2ce90276f5994b40f2e07280b80100df09",
+    "screenshots/ATT-9637_cards_de_360dp.png": "122d51818d3d95415d9ed94a6132af9f75cbdfb6525f264d0289f93df8ec1f93",
+    "screenshots/ATT-9637_cards_en_360dp.png": "74a9c9859eb4ef9a3c90793f6ccc002f4d8d0337b770b5bfe7238599f6e24c77",
+    "screenshots/ATT-9637_emu_de_dark_bottom.png": "ab2bdf10014261faef7a82ff943520491a5593632a89b86e5724d16341c3f5a1",
+    "screenshots/ATT-9637_emu_de_dark_top.png": "dccd5664569de8f00304746c93f5d0381aef3f07f396da78c0697081bd141499",
+    "screenshots/ATT-9637_emu_en_light_bottom.png": "7c601b384e78273636c7c4214a569ea44247adcf9a30e301801ea35afb5d95a7",
+    "screenshots/ATT-9637_emu_en_light_top.png": "60546da3c4e9a7403e1f5903c298d35632f44b39a68f5cc75ca84746a72aaed0"
+  },
+  "run_started_utc": "2026-11-27T08:54:12.687404+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9637"
+}

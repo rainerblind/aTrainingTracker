@@ -18,17 +18,27 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import java.util.concurrent.atomic.AtomicLong
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -315,6 +325,161 @@ class ForkNavigationRepositoryTest {
         assertTrue(state?.branches?.any { it.routeId == 1L } == true)
         assertTrue(state?.branches?.any { it.routeId == 2L } == true)
         assertTrue("Unselected Route 3 must not appear in fork decision branches", state?.branches?.none { it.routeId == 3L } == true)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.3")
+    fun dismissPrompt_suppressesOnlyCurrentForkAndResetsAfterLeavingOrNextFork() {
+        val posFork1 = LatLng(48.5072, 9.0000)
+        repository.onLocationChanged(posFork1, currentTimeMs = 10_000L)
+        assertNotNull(repository.forkDecisionState.value)
+
+        // Dismiss Fork 1 -> remains suppressed while still approaching Fork 1
+        repository.dismissPrompt()
+        assertNull(repository.forkDecisionState.value)
+
+        repository.onLocationChanged(LatLng(48.5074, 9.0000), currentTimeMs = 15_000L)
+        assertNull("Same dismissed fork must stay suppressed", repository.forkDecisionState.value)
+
+        // Move off-corridor so athlete leaves Fork 1 -> dismissal resets automatically
+        repository.onLocationChanged(LatLng(48.5000, 9.0000), currentTimeMs = 20_000L)
+        assertNull(repository.forkDecisionState.value)
+
+        // Re-approaching a fork later alerts again
+        repository.onLocationChanged(posFork1, currentTimeMs = 25_000L)
+        assertNotNull("Fork alerts must re-enable after leaving the dismissed fork", repository.forkDecisionState.value)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.3")
+    fun dismissPrompt_resetsWhenApproachingDistinctSecondFork() {
+        val posFork1 = LatLng(48.5072, 9.0000)
+        repository.onLocationChanged(posFork1, currentTimeMs = 10_000L)
+        assertNotNull(repository.forkDecisionState.value)
+        repository.dismissPrompt()
+        assertNull(repository.forkDecisionState.value)
+
+        // Define a second distinct fork 3 km north on routes 3 & 4
+        val shared2 = listOf(
+            pt(48.5300, 9.0000, 0.0),
+            pt(48.5345, 9.0000, 500.0),
+            pt(48.5390, 9.0000, 1000.0)
+        )
+        val route3 = RouteWithPath(
+            dummySummary(3L, "North Left", 20000.0, 200.0),
+            shared2 + listOf(pt(48.5420, 8.9950, 1500.0), pt(48.5450, 8.9900, 2000.0))
+        )
+        val route4 = RouteWithPath(
+            dummySummary(4L, "North Right", 25000.0, 300.0),
+            shared2 + listOf(pt(48.5420, 9.0050, 1500.0), pt(48.5450, 9.0100, 2000.0))
+        )
+        allRoutesFlow.value = listOf(route1, route2, route3, route4)
+
+        repository.onLocationChanged(LatLng(48.5372, 9.0000), currentTimeMs = 20_000L)
+        val state = repository.forkDecisionState.value
+        assertNotNull("Distinct Fork 2 must alert even if Fork 1 was dismissed", state)
+        assertTrue(state!!.branches.any { it.routeId == 3L })
+        assertTrue(state.branches.any { it.routeId == 4L })
+    }
+
+    @Test
+    @Tst("TST-MAP-086.3")
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun currentLocationCollector_wiresSportAndRecentHistoryAndResetsOnSessionTrackTransition() = runTest {
+        val mockBanal = mockk<BANALServiceRepository>(relaxed = true)
+        val locationFlow = MutableStateFlow<LatLng?>(null)
+        val trackFlow = MutableStateFlow<List<LatLng>>(emptyList())
+        val sportFlow = MutableStateFlow(BSportType.RUN)
+        every { mockBanal.currentLocation } returns locationFlow
+        every { mockBanal.currentTrack } returns trackFlow
+        every { mockBanal.bSportType } returns sportFlow
+
+        val monoClock = AtomicLong(10_000L)
+        val liveRepo = ForkNavigationRepository(
+            routesRepository = mockRoutesRepo,
+            banalRepository = mockBanal,
+            clockProvider = { monoClock.addAndGet(5_000L) },
+            scope = backgroundScope
+        )
+        runCurrent()
+
+        // 1. Active sport is RUN while selected routes are BIKE -> sport pre-filter rejects them!
+        val approachPos = LatLng(48.5072, 9.0000)
+        locationFlow.value = approachPos
+        runCurrent()
+        assertNull("Sport-type pre-filter must exclude BIKE routes during RUN", liveRepo.forkDecisionState.value)
+
+        // 2. Switch to BIKE with a long track starting 5 km off-corridor then joining corridor for ~400 m
+        sportFlow.value = BSportType.BIKE
+        trackFlow.value = listOf(
+            LatLng(48.4500, 8.9500), // 5+ km away off-corridor
+            LatLng(48.5036, 9.0000), // ~400 m before approachPos on corridor
+            LatLng(48.5054, 9.0000),
+            approachPos
+        )
+        locationFlow.value = LatLng(48.5073, 9.0000)
+        runCurrent()
+        assertNotNull("Trailing ~350 m recentHistory must allow mid-ride join on matching sport", liveRepo.forkDecisionState.value)
+
+        // 3. Dismiss fork, then clear currentTrack (workout ended -> new session) -> dismissal resets
+        liveRepo.dismissPrompt()
+        assertNull(liveRepo.forkDecisionState.value)
+
+        trackFlow.value = emptyList()
+        runCurrent()
+
+        locationFlow.value = LatLng(48.5072, 9.0000)
+        runCurrent()
+        assertNotNull("Session track reset must clear prior fork dismissal", liveRepo.forkDecisionState.value)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.3")
+    fun monotonicThrottle_survivesBackwardClockJumpWithoutWedging() {
+        val pos1 = LatLng(48.5000, 9.0000)
+        repository.onLocationChanged(pos1, currentTimeMs = 50_000L)
+        assertNull(repository.forkDecisionState.value)
+
+        // Simulated backward clock step (currentTimeMs < lastSearchTimeMs): must NOT wedge throttling
+        val posApproach = LatLng(48.5072, 9.0000)
+        repository.onLocationChanged(posApproach, currentTimeMs = 10_000L)
+        assertNotNull("Backward clock step must not suppress subsequent fork detection", repository.forkDecisionState.value)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.3")
+    fun getInstance_routesRepositoryOverload_doesNotPoisonSingletonCache() {
+        ForkNavigationRepository.resetForTesting(null)
+        val appContext = mockk<Context>(relaxed = true)
+        every { appContext.applicationContext } returns appContext
+        val mockBanal = mockk<BANALServiceRepository>(relaxed = true)
+        every { mockBanal.currentLocation } returns MutableStateFlow(null)
+        every { mockBanal.currentTrack } returns MutableStateFlow(emptyList())
+        every { mockBanal.bSportType } returns MutableStateFlow(BSportType.BIKE)
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuning.tuningConfigFlow } returns MutableStateFlow(
+            com.atrainingtracker.trainingtracker.settings.TuningConfig()
+        )
+
+        mockkObject(RoutesRepository.Companion)
+        mockkObject(BANALServiceRepository.Companion)
+        mockkObject(TuningPreferencesDataStore.Companion)
+        try {
+            every { RoutesRepository.getInstance(any()) } returns mockRoutesRepo
+            every { BANALServiceRepository.getInstance(any()) } returns mockBanal
+            every { TuningPreferencesDataStore.getInstance(any()) } returns mockTuning
+
+            val unwired = ForkNavigationRepository.getInstance(mockRoutesRepo)
+            val wired = ForkNavigationRepository.getInstance(appContext)
+            assertTrue("getInstance(context) must return a distinct fully-wired singleton", wired !== unwired)
+            assertTrue("Subsequent getInstance(context) must reuse the wired singleton", ForkNavigationRepository.getInstance(appContext) === wired)
+            unwired.cancelScope()
+        } finally {
+            ForkNavigationRepository.resetForTesting(null)
+            unmockkObject(RoutesRepository.Companion)
+            unmockkObject(BANALServiceRepository.Companion)
+            unmockkObject(TuningPreferencesDataStore.Companion)
+        }
     }
 }
 

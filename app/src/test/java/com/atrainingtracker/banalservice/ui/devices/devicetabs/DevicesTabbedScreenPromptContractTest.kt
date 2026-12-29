@@ -18,93 +18,86 @@
 
 package com.atrainingtracker.banalservice.ui.devices.devicetabs
 
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural and UI contract test verifying DevicesTabbedScreen auto-pairing zone onboarding
- * confirmation dialog integration (REQ-UI-374.6, TST-UI-337.2, ATT-4452).
+ * Behavioral Compose UI contract tests verifying [ZoneOnboardingPromptDialog] rendering and
+ * action callbacks for HR and Power zone onboarding prompts (REQ-UI-374.6, TST-UI-337.2, ATT-4452).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DevicesTabbedScreenPromptContractTest {
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("File not found in candidates: $relativePath")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun testZoneOnboardingPromptDialog_hrPromptRendersAndDispatchesConfigure() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val title = context.getString(R.string.zone_onboarding_prompt_hr_title)
+        val message = context.getString(R.string.zone_onboarding_prompt_hr_message)
+        var configured = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneOnboardingPromptDialog(
+                    title = title,
+                    message = message,
+                    onConfigure = { configured = true },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(title).assertIsDisplayed()
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_onboarding_action_later)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_onboarding_action_configure))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Configure button must invoke onConfigure callback", configured)
     }
 
     @Test
-    fun testDevicesTabbedScreen_zoneOnboardingPromptContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/banalservice/ui/devices/devicetabs/DevicesTabbedScreen.kt")
-        val content = file.readText()
+    fun testZoneOnboardingPromptDialog_powerPromptRendersAndDispatchesDismiss() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val title = context.getString(R.string.zone_onboarding_prompt_pwr_title)
+        val message = context.getString(R.string.zone_onboarding_prompt_pwr_message)
+        var dismissed = false
 
-        // 1. Must collect zonePromptState from tabViewModel
-        assertTrue(
-            "DevicesTabbedScreen must collect zonePromptState",
-            content.contains("tabViewModel.zonePromptState.collectAsState()")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneOnboardingPromptDialog(
+                    title = title,
+                    message = message,
+                    onConfigure = {},
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
 
-        // 2. Must handle HRM and Bike Power strings
-        assertTrue(
-            "DevicesTabbedScreen must reference zone_onboarding_prompt_hr_title",
-            content.contains("R.string.zone_onboarding_prompt_hr_title")
-        )
-        assertTrue(
-            "DevicesTabbedScreen must reference zone_onboarding_prompt_hr_message",
-            content.contains("R.string.zone_onboarding_prompt_hr_message")
-        )
-        assertTrue(
-            "DevicesTabbedScreen must reference zone_onboarding_prompt_pwr_title",
-            content.contains("R.string.zone_onboarding_prompt_pwr_title")
-        )
-        assertTrue(
-            "DevicesTabbedScreen must reference zone_onboarding_prompt_pwr_message",
-            content.contains("R.string.zone_onboarding_prompt_pwr_message")
-        )
-        assertTrue(
-            "DevicesTabbedScreen must reference zone_onboarding_action_configure",
-            content.contains("R.string.zone_onboarding_action_configure")
-        )
-        assertTrue(
-            "DevicesTabbedScreen must reference zone_onboarding_action_later",
-            content.contains("R.string.zone_onboarding_action_later")
-        )
+        composeTestRule.onNodeWithText(title).assertIsDisplayed()
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_onboarding_action_later))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
 
-        // 3. Must invoke onNavigateToZones and dismissZonePrompt
-        assertTrue(
-            "DevicesTabbedScreen must invoke onNavigateToZones on configure",
-            content.contains("onNavigateToZones?.invoke(")
-        )
-        assertTrue(
-            "DevicesTabbedScreen must call dismissZonePrompt()",
-            content.contains("tabViewModel.dismissZonePrompt()")
-        )
-
-        // 4. Dialog styling tokens: surface container color and 0.dp elevation
-        assertTrue(
-            "ZoneOnboardingPromptDialog must use MaterialTheme.colorScheme.surface",
-            content.contains("containerColor = MaterialTheme.colorScheme.surface")
-        )
-        assertTrue(
-            "ZoneOnboardingPromptDialog must use 0.dp tonal elevation",
-            content.contains("tonalElevation = 0.dp")
-        )
-
-        // 5. Must define composable ZoneOnboardingPromptDialog
-        assertTrue(
-            "Must define ZoneOnboardingPromptDialog composable",
-            content.contains("fun ZoneOnboardingPromptDialog(")
-        )
-
-        // 6. Must define multi-state @Preview for ZoneOnboardingPromptDialog
-        assertTrue(
-            "Must define ZoneOnboardingPromptDialogPreview",
-            content.contains("ZoneOnboardingPromptDialogPreview()")
-        )
+        assertTrue("Later button must invoke onDismiss callback", dismissed)
     }
 }

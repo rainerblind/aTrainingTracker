@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "5f7507892bed5d515bcc973ac3b0306845cd8f9f",
+  "files": {
+    "evidence_summary.json": "b3e9c2c2fb6d96ae66c67587e0821123cc726e32d7d2b6291021b23eac780b17",
+    "junit_summary.json": "e12cb16aa1536ce3da54351252c484371c66b1ccc498cba79bbc1f94fa8021a3",
+    "screenshots/01_hrv_dedup_single_source_en_360dp.png": "906bfcad5dcc5b06d52537240175b5cbcce54fb907e0b6c40cbde6ab143e2e2c"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "e74616e8581b81694f74204508d5d2e512691dd1",
+  "integrated_source_tree_sha": "3b4bf66918326294d1fc86029eabf3b252a4708f71cc503eccd1e298804593b9",
+  "integrated_sprint": "sprint/2026-12-22_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "5f7507892bed5d515bcc973ac3b0306845cd8f9f",
+  "run_started_utc": "2026-12-22T19:16:01.596534+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10834"
+}

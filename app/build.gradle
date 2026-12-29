@@ -25,14 +25,49 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
     id 'org.jetbrains.kotlin.plugin.serialization'
     id 'kotlin-parcelize'
+    id 'io.gitlab.arturbosch.detekt'
+    id 'org.jetbrains.kotlinx.kover'
+    id 'pmd'
 }
 
-def getGitHash = providers.exec {
+// Cache-friendly debug versionNameSuffix (Interactive-PO / Rule 8.6):
+// - Default (unit tests & agent worktrees): keep versionNameSuffix stable ("") so Stage 4, Gate 4,
+//   and fresh Stage 6 Cold Reviewer worktrees reuse :app:compileDebugKotlin / :app:compileDebugJavaWithJavac
+//   directly FROM-CACHE (~30-60s instead of ~12 min cold recompile).
+// - Pass `-PstampGitHash=true` (e.g., Schichtwechsel Pixel 10 deploy) to stamp `-<short-sha>` into `5.0.0-dev-<sha>`.
+// - Pass `-PstampSchichtName=<SCHICHT>` (with or without `-PstampGitHash=true`) to stamp ASCII-normalized
+//   Schicht name into `5.0.0-dev-<ASCII_SCHICHT>-<sha>` (or `5.0.0-dev-<ASCII_SCHICHT>`).
+def normalizeSchichtName = { raw ->
+    if (raw == null) return ""
+    def s = raw.toString().trim()
+    if (!s) return ""
+    s = s.replace("ä", "ae").replace("Ä", "Ae")
+         .replace("ö", "oe").replace("Ö", "Oe")
+         .replace("ü", "ue").replace("Ü", "Ue")
+         .replace("ß", "ss")
+    s = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+         .replaceAll('\\p{M}+', '')
+    s = s.replaceAll('[^A-Za-z0-9._-]', '_')
+         .replaceAll('_+', '_')
+         .replaceAll('-+', '-')
+         .replaceAll('^[-_.]+|[-_.]+$', '')
+    return s
+}
+def stampGitHash = project.findProperty('stampGitHash')?.toString()?.toBoolean() ?: false
+def stampSchichtName = normalizeSchichtName(project.findProperty('stampSchichtName'))
+def getGitHash = stampGitHash ? providers.exec {
     commandLine('git', 'rev-parse', '--short', 'HEAD')
-}.standardOutput.asText.get().strip()
+}.standardOutput.asText.get().strip() : ""
+def debugVersionNameSuffix = [
+    stampSchichtName ?: null,
+    (stampGitHash && getGitHash) ? getGitHash : null
+].findAll { it }.collect { "-${it}" }.join("")
+def betaVersionNameProp = project.findProperty('betaVersionName')?.toString()?.trim() ?: ""
+if (betaVersionNameProp && !(betaVersionNameProp ==~ /^[0-9]+\.[0-9]+(\.[0-9]+)?-beta\.[0-9]{4}-[0-9]{2}-[0-9]{2}$/)) {
+    throw new GradleException("Invalid -PbetaVersionName '${betaVersionNameProp}'. Expected '<base>-beta.<YYYY-MM-DD>'.")
+}
 
 android {
-    // Travis update separately
     compileSdkVersion = 37
     buildToolsVersion = '36.0.0'
     namespace = "com.atrainingtracker"
@@ -43,11 +78,17 @@ android {
     }
 
     defaultConfig {
+        applicationId = "com.atrainingtracker"
         minSdkVersion 26 // Android 8
         targetSdkVersion 37
         multiDexEnabled = true
-        versionName = "4.9.41"
-        versionCode = 272
+        versionName = "5.0.0"
+        if (betaVersionNameProp) {
+            versionName = betaVersionNameProp
+        }
+        versionCode = 277
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders = [MAPS_API_KEY: "AIzaSyPlaceholderMapsApiKeyForBuildTestingOnly00"]
     }
 
     signingConfigs {
@@ -64,11 +105,25 @@ android {
         viewBinding = true
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        play {
+            dimension "distribution"
+            isDefault = true
+            buildConfigField "boolean", "IS_OPEN_SOURCE_BUILD", "false"
+        }
+        opensource {
+            dimension "distribution"
+            applicationIdSuffix ".opensource"
+            buildConfigField "boolean", "IS_OPEN_SOURCE_BUILD", "true"
+        }
+    }
+
     buildTypes {
         debug {
             // Separate the debug build
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-${getGitHash}"
+            versionNameSuffix = debugVersionNameSuffix
             debuggable = true
             minifyEnabled false
         }
@@ -80,6 +135,11 @@ android {
             shrinkResources = true
             proguardFiles = [getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro']
             signingConfig = signingConfigs.release
+            ndk {
+                // ATT-10524: Package native debug symbol tables into release AABs so Play Console
+                // receives symbolication metadata without Play Console native debug symbol warnings.
+                debugSymbolLevel = 'SYMBOL_TABLE'
+            }
         }
     }
     packagingOptions {
@@ -88,14 +148,29 @@ android {
         }
     }
 
+    bundle {
+        density {
+            enableSplit = false
+        }
+    }
+
     lint {
+        // ATT-10403: Allow Ceremony 2 Lean Tier-2 Gate (-PskipTestSourceLint=true) to skip
+        // test-variant lint tasks (:app:lintAnalyzeDebugUnitTest / AndroidTest) via ignoreTestSources
+        // while keeping AGP default checkTestSources (false) on default/CI/Weekly/Release runs
+        // and keeping 100% production app/src/main/ lint, lint-baseline.xml, and abortOnError = true intact.
+        def skipTestSourceLint = project.findProperty('skipTestSourceLint')?.toString()?.toBoolean() == true
+        ignoreTestSources = skipTestSourceLint
         baseline = file('lint-baseline.xml')
+        abortOnError = true
         checkReleaseBuilds = true
+        htmlReport = true
+        xmlReport = true
         // Lint suppressions rationale (REQ-BLD-002.2 / TST-BLD-002.3):
         // 1. DuplicatePlatformClasses: Justified due to legacy third-party library classpath overlaps (Apache HTTP/XML).
         // 2. MissingTranslation: Safely suppressed here because TranslationParityTest.kt (TST-STR-018 under REQ-LOC-001)
         //    strictly enforces complete 9-language translation coverage, format specifiers, and plural consistency in testDebugUnitTest.
-        // 3. Range: Suppressed due to historical parameter annotation warnings in legacy calculation routines; targeted for incremental burn-down.
+        // 3. Range: Suppressed due to 36 historical cursor.getColumnIndex() / parameter range warnings in legacy database/calculation routines (REQ-PRO-133.3); targeted for incremental burn-down.
         disable = ['DuplicatePlatformClasses', 'MissingTranslation', 'Range']
         showAll = true
         textReport = true
@@ -105,15 +180,225 @@ android {
     }
 
     testOptions {
+        unitTests.includeAndroidResources = true
         unitTests.all {
-            maxParallelForks = Math.max(1, (int) (Runtime.runtime.availableProcessors() / 2))
+            maxParallelForks = 2
             forkEvery = 80
             minHeapSize = "256m"
-            maxHeapSize = "768m"
+            maxHeapSize = "1536m"
             jvmArgs "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Dfile.encoding=UTF-8"
+            jvmArgs("-XX:ReservedCodeCacheSize=256m")
+            def updateGoldenProp = System.getProperty("updateGoldenScreenshots") ?: (project.hasProperty("updateGoldenScreenshots") ? project.property("updateGoldenScreenshots").toString() : null)
+            if (updateGoldenProp != null) systemProperty "updateGoldenScreenshots", updateGoldenProp
             testLogging {
                 events "failed"
                 exceptionFormat "full"
+            }
+        }
+    }
+}
+
+detekt {
+    toolVersion = "1.23.8"
+    config.setFrom(files("${project.rootDir}/config/detekt/detekt.yml"))
+    baseline = file("${project.projectDir}/detekt-baseline.xml")
+    buildUponDefaultConfig = true
+    allRules = false
+    autoCorrect = false
+}
+
+tasks.withType(io.gitlab.arturbosch.detekt.Detekt).configureEach {
+    reports {
+        html.required.set(true)
+        xml.required.set(true)
+        txt.required.set(false)
+        sarif.required.set(false)
+    }
+}
+
+pmd {
+    toolVersion = "7.8.0"
+    ruleSets = []
+    ruleSetFiles = files("${project.rootDir}/config/pmd/ruleset.xml")
+    ignoreFailures = true
+}
+
+tasks.register("pmdMain", Pmd) {
+    group = "verification"
+    description = "Runs PMD static analysis on legacy Java sources in app/src/main/java and enforces app/pmd-baseline.xml."
+    def pmdBaselineFile = file("${project.projectDir}/pmd-baseline.xml")
+    def updatingPmdBaseline = project.hasProperty("pmdUpdateBaseline")
+    if (!updatingPmdBaseline) {
+        inputs.file(pmdBaselineFile)
+            .withPropertyName("pmdBaseline")
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .optional()
+    }
+    outputs.cacheIf { !updatingPmdBaseline }
+    outputs.upToDateWhen { !updatingPmdBaseline }
+    source = fileTree("src/main/java") {
+        include "**/*.java"
+    }
+    include "**/*.java"
+    ruleSets = []
+    ruleSetFiles = files("${project.rootDir}/config/pmd/ruleset.xml")
+    ignoreFailures = true
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        xml.outputLocation.set(layout.buildDirectory.file("reports/pmd/main.xml"))
+        html.outputLocation.set(layout.buildDirectory.file("reports/pmd/main.html"))
+    }
+    doLast {
+        def xmlReport = reports.xml.outputLocation.get().asFile
+        if (!xmlReport.exists()) {
+            throw new GradleException("PMD XML report not found: ${xmlReport}")
+        }
+        def srcJavaRoot = file("src/main/java").absolutePath.replace('\\', '/')
+        def parsed = new groovy.xml.XmlSlurper().parse(xmlReport)
+        def currentIds = []
+        parsed.file.each { fileNode ->
+            def rawName = fileNode.@name.text().replace('\\', '/')
+            def relPath = rawName.startsWith(srcJavaRoot + "/") ? rawName.substring(srcJavaRoot.length() + 1) : rawName
+            fileNode.violation.each { v ->
+                def rule = v.@rule.text()
+                def cls = v.@class.text()
+                def method = v.@method.text()
+                def variable = v.@variable.text()
+                currentIds.add("${rule}:${relPath}#${cls}#${method}#${variable}".toString())
+            }
+        }
+        def baselineFile = file("${project.projectDir}/pmd-baseline.xml")
+        if (project.hasProperty("pmdUpdateBaseline")) {
+            def sortedIds = currentIds.sort(false)
+            def builder = new StringBuilder()
+            builder.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+            builder.append("<PmdBaseline>\n")
+            builder.append("  <CurrentViolations>\n")
+            sortedIds.each { id ->
+                def escaped = id.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                builder.append("    <ID>").append(escaped).append("</ID>\n")
+            }
+            builder.append("  </CurrentViolations>\n")
+            builder.append("</PmdBaseline>\n")
+            baselineFile.write(builder.toString(), "UTF-8")
+            logger.lifecycle("PMD baseline written to ${baselineFile} (${sortedIds.size()} entries).")
+            return
+        }
+        if (!baselineFile.exists()) {
+            throw new GradleException("PMD baseline file missing: ${baselineFile}")
+        }
+        def baselineParsed = new groovy.xml.XmlSlurper().parse(baselineFile)
+        def baselineCounts = [:].withDefault { 0 }
+        baselineParsed.CurrentViolations.ID.each { idNode ->
+            def key = idNode.text()
+            baselineCounts[key] = baselineCounts[key] + 1
+        }
+        def currentCounts = [:].withDefault { 0 }
+        currentIds.each { id ->
+            currentCounts[id] = currentCounts[id] + 1
+        }
+        def newViolations = []
+        currentCounts.each { id, count ->
+            def allowed = baselineCounts[id] ?: 0
+            if (count > allowed) {
+                newViolations.add("${id} (actual=${count}, baseline=${allowed})")
+            }
+        }
+        if (!newViolations.isEmpty()) {
+            throw new GradleException(
+                "PMD detected ${newViolations.size()} unbaselined violation group(s):\n  " +
+                    newViolations.sort().join("\n  ")
+            )
+        }
+    }
+}
+
+// ATT-10389: Gate Kover JVM bytecode instrumentation behind -PenableKover=true or any kover* Gradle task
+// so routine :app:testDebugUnitTest runs avoid kover-jvm-agent overhead while preserving Weekly & Release Kover.
+def enableKover = (project.findProperty('enableKover')?.toString()?.toBoolean() == true) ||
+    gradle.startParameter.taskNames.any { it.toLowerCase(java.util.Locale.ROOT).contains('kover') }
+
+kover {
+    if (!enableKover) {
+        disable()
+    }
+    currentProject {
+        instrumentation {
+            // ATT-9890: Restrict online bytecode instrumentation to first-party packages.
+            // Without this, Kover instruments Robolectric, MockK/ByteBuddy, Compose/AndroidX,
+            // Kotlin reflection, Garmin SDK, and test classes into testDebugUnitTest.ic,
+            // triggering ClassData.mergeLines()/CoverageReport.save() OutOfMemoryError on worker exit.
+            includedClasses.add('com.atrainingtracker.*')
+            excludedClasses.addAll(
+                '*Test',
+                '*Test$*',
+                '*Tests',
+                '*Tests$*',
+                'com.atrainingtracker.testing.*',
+                '*BuildConfig*',
+                '*ComposableSingletons*',
+                '*.R',
+                '*.R$*',
+                '*Manifest*'
+            )
+        }
+    }
+    reports {
+        filters {
+            excludes {
+                classes(
+                    '*BuildConfig*',
+                    '*ComposableSingletons*',
+                    '*.R',
+                    '*.R$*',
+                    '*Manifest*'
+                )
+            }
+        }
+        verify {
+            rule("Global Coverage Floor") {
+                minBound(70)
+                bound {
+                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                    minValue = 50
+                }
+            }
+            rule("Critical Tracking") {
+                filters {
+                    includes {
+                        packages('com.atrainingtracker.trainingtracker.tracker')
+                    }
+                }
+                minBound(55)
+                bound {
+                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                    minValue = 45
+                }
+            }
+            rule("Critical Filters") {
+                filters {
+                    includes {
+                        packages('com.atrainingtracker.banalservice.filters')
+                    }
+                }
+                minBound(70)
+                bound {
+                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                    minValue = 50
+                }
+            }
+            rule("Critical Sensors & Protocols") {
+                filters {
+                    includes {
+                        packages('com.atrainingtracker.banalservice.devices', 'com.atrainingtracker.banalservice.sensor')
+                    }
+                }
+                minBound(60)
+                bound {
+                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                    minValue = 50
+                }
             }
         }
     }
@@ -146,20 +431,26 @@ dependencies {
     implementation "com.google.accompanist:accompanist-drawablepainter:0.37.3"
 
     // --- Legacy & Hardware SDKs ---
-    implementation 'com.getpebble:pebblekit:4.0.1'
     implementation files('../ANT-Android-SDKs/ANT+_Android_SDK/API/antpluginlib_3-9-0.aar')
+    implementation files('../ANT-Android-SDKs/ANT_Android_SDK/API/android_antlib_4-16-0.aar')
+    implementation 'com.github.polarofficial:polar-ble-sdk:8.6.0'
+    implementation 'com.google.protobuf:protobuf-javalite:3.20.0'
 
     // --- AndroidX Core & Lifecycle ---
     // ATT-1037: Pinned to 1.15.0 to prevent NoSuchMethodError on Android 14 (API 34).
     // Tracked for re-upgrade in ATT-1091 once Google releases upstream fix.
     implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation 'androidx.documentfile:documentfile:1.0.0'
+    implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.0.0'
+    implementation 'com.google.guava:guava:31.1-android'
     implementation 'androidx.preference:preference-ktx:1.2.1'
     implementation 'androidx.work:work-runtime-ktx:2.11.2'
     implementation 'androidx.browser:browser:1.10.0'
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.0'
+    implementation 'androidx.lifecycle:lifecycle-process:2.11.0'
     implementation 'androidx.compose.runtime:runtime-livedata'
     implementation 'androidx.compose.runtime:runtime-saveable'
     implementation 'androidx.compose.foundation:foundation-layout'
@@ -175,16 +466,50 @@ dependencies {
     implementation 'androidx.compose.material:material-icons-extended'
     implementation 'androidx.navigation:navigation-compose:2.8.8'
     debugImplementation 'androidx.compose.ui:ui-tooling'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 
-    // --- Google Maps, Location, Auth & Firebase ---
+    // --- Google Maps (Deferred F-Droid Blocker, REQ-BLD-004.4 / ATT-10819) ---
+    // Retained on implementation: 439 files (148 prod + 291 test) import gms.maps.model.LatLng/LatLngBounds
+    // and all 7 map hosts (incl. MapsforgeOfflineTileProvider implementing GMS TileProvider) render inside
+    // GoogleMap; removing requires a dedicated GeoPoint + standalone Mapsforge MapView Epic.
+    // GoogleMapsAvailabilityGuard (REQ-STB-029/031) already degrades safely on non-GMS devices.
     implementation 'com.google.android.gms:play-services-maps:20.0.0'
-    implementation 'com.google.android.gms:play-services-location:21.4.0'
-    implementation 'com.google.android.gms:play-services-auth:21.3.0'
     implementation 'com.google.maps.android:maps-compose:8.6.0'
     implementation 'com.google.maps.android:android-maps-utils:5.2.0'
-    implementation platform('com.google.firebase:firebase-bom:34.18.0')
-    implementation 'com.google.firebase:firebase-analytics'
-    implementation 'com.google.firebase:firebase-crashlytics'
+
+    // --- Play-Only Proprietary SDKs (REQ-BLD-004.2 / ATT-10819: omitted from opensource flavor) ---
+    playImplementation 'com.google.android.gms:play-services-location:21.4.0'
+    playImplementation 'com.google.android.gms:play-services-auth:21.3.0'
+    playImplementation 'com.google.android.play:review-ktx:2.0.2'
+    playImplementation 'com.android.billingclient:billing-ktx:9.1.0'
+
+    // --- Mapsforge Offline Vector Maps (LGPLv3, ATT-8175 / REQ-MAP-071.1) ---
+    // Exclude kxml2/xmlpull from implementation to prevent AGP/R8 duplicate org.xmlpull.v1.* conflicts
+    // with the Android SDK runtime while preserving testImplementation 'net.sf.kxml:kxml2:2.3.0' for JVM tests.
+    def mapsforgeVersion = '0.25.0'
+    implementation("org.mapsforge:mapsforge-core:${mapsforgeVersion}") {
+        exclude group: 'net.sf.kxml', module: 'kxml2'
+        exclude group: 'xmlpull', module: 'xmlpull'
+    }
+    implementation("org.mapsforge:mapsforge-map:${mapsforgeVersion}") {
+        exclude group: 'net.sf.kxml', module: 'kxml2'
+        exclude group: 'xmlpull', module: 'xmlpull'
+    }
+    implementation("org.mapsforge:mapsforge-map-reader:${mapsforgeVersion}") {
+        exclude group: 'net.sf.kxml', module: 'kxml2'
+        exclude group: 'xmlpull', module: 'xmlpull'
+    }
+    implementation("org.mapsforge:mapsforge-map-android:${mapsforgeVersion}") {
+        exclude group: 'net.sf.kxml', module: 'kxml2'
+        exclude group: 'xmlpull', module: 'xmlpull'
+    }
+    implementation("org.mapsforge:mapsforge-themes:${mapsforgeVersion}") {
+        exclude group: 'net.sf.kxml', module: 'kxml2'
+        exclude group: 'xmlpull', module: 'xmlpull'
+    }
+    implementation 'com.caverock:androidsvg:1.4'
+    playImplementation platform('com.google.firebase:firebase-bom:34.18.0')
+    playImplementation 'com.google.firebase:firebase-crashlytics'
 
     // --- Data & Networking ---
     implementation 'androidx.datastore:datastore-preferences:1.2.1'
@@ -199,6 +524,9 @@ dependencies {
     // Garmin FIT SDK (ATT-1827 / ATT-1117)
     implementation 'com.garmin:fit:21.141.0'
 
+    // Android Health Connect (ATT-3052, ATT-6711)
+    implementation 'androidx.health.connect:connect-client:1.1.0'
+
     // --- Unit Testing ---
     testImplementation 'junit:junit:4.13.2'
     testImplementation "io.mockk:mockk:1.14.11"
@@ -208,6 +536,15 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:4.14.1'
     testImplementation 'androidx.test:core:1.6.1'
     testImplementation 'androidx.test.ext:junit:1.2.1'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+
+    // --- Instrumented Testing (androidTest) ---
+    androidTestImplementation composeBom
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
 }
 
 secrets {
@@ -226,22 +563,244 @@ secrets {
     ignoreList.add('^DROPBOX_APP_SECRET$')
 }
 
-def props = new Properties()
-if (rootProject.file("release.properties").exists()) {
-    props.load(new FileInputStream(rootProject.file("release.properties")))
+def resolveSigningSecret(String envVar, String altEnvVar, String keyringAccount, String extKey) {
+    // Tier 1: Process Environment Variables (CI / local override)
+    def envVal = System.getenv(envVar) ?: System.getenv(altEnvVar)
+    if (envVal && !envVal.trim().isEmpty()) {
+        return envVal.trim()
+    }
 
-    android.signingConfigs.release.storeFile rootProject.file(props.keyStore)
-    android.signingConfigs.release.storePassword props.keyStorePassword
-    android.signingConfigs.release.keyAlias props.keyAlias
-    android.signingConfigs.release.keyPassword props.keyAliasPassword
+    // Tier 2: OS Keyring via secret-tool (Linux)
+    try {
+        def proc = ["secret-tool", "lookup", "service", "atrainingtracker", "account", keyringAccount].execute()
+        def sout = new StringBuilder()
+        def serr = new StringBuilder()
+        proc.consumeProcessOutput(sout, serr)
+        proc.waitForOrKill(2000)
+        def keyringVal = sout.toString().trim()
+        if (proc.exitValue() == 0 && !keyringVal.isEmpty()) {
+            return keyringVal
+        }
+    } catch (Exception ignored) {
+        // secret-tool not available or lookup failed
+    }
+
+    // Tier 3: External user config strictly outside working tree (~/.config/atrainingtracker/release.properties)
+    def userHome = System.getProperty("user.home")
+    def extConfigFile = new File(userHome, ".config/atrainingtracker/release.properties")
+    if (extConfigFile.exists() && extConfigFile.isFile()) {
+        def extProps = new Properties()
+        extConfigFile.withInputStream { extProps.load(it) }
+        def extVal = extProps.getProperty(extKey)
+        if (extVal && !extVal.trim().isEmpty()) {
+            return extVal.trim()
+        }
+    }
+
+    return null
+}
+
+def props = new Properties()
+def releasePropsFile = rootProject.file("release.properties")
+if (releasePropsFile.exists()) {
+    releasePropsFile.withInputStream { props.load(it) }
+}
+
+def storePass = resolveSigningSecret("KEYSTORE_PASSWORD", "RELEASE_KEYSTORE_PASSWORD", "keyStorePassword", "keyStorePassword")
+def keyPass = resolveSigningSecret("KEY_ALIAS_PASSWORD", "RELEASE_KEY_PASSWORD", "keyAliasPassword", "keyAliasPassword")
+def storeFilePath = props.getProperty("keyStore")
+def keyAliasStr = props.getProperty("keyAlias")
+
+if (storeFilePath && keyAliasStr && storePass && keyPass) {
+    android.signingConfigs.release.storeFile rootProject.file(storeFilePath)
+    android.signingConfigs.release.storePassword storePass
+    android.signingConfigs.release.keyAlias keyAliasStr
+    android.signingConfigs.release.keyPassword keyPass
 } else {
-    project.logger.info('INFO: Set the values storeFile, storePassword, keyAlias, and keyPassword in release.properties to sign the release.')
+    project.logger.info('INFO: Release signing credentials incomplete or not found (storeFile/keyAlias in release.properties, passwords via env/keyring/~/.config). Disabling release signing.')
     android.buildTypes.release.signingConfig = null
 }
 
+// ATT-10384: Disable Google Services & Crashlytics Gradle tasks for the privacy-focused opensource flavor
+// so opensource builds succeed without opensource entries in google-services.json and emit zero Crashlytics telemetry.
+tasks.matching { t ->
+    t.name.contains("Opensource") &&
+        (t.name.contains("GoogleServices") || t.name.contains("Crashlytics"))
+}.configureEach {
+    enabled = false
+}
+
+// ATT-10384: Strictly lazy compatibility aliases and failure-safe finalizedBy mirrors preserving all legacy
+// :app:*Debug / :app:*Release commands and output paths for auto_gate.py, parallel_sprint_lock.py,
+// baseline_manager.py, Ceremony 2, and CI (native flavor-qualified updates tracked in ATT-10385).
+// Note: Do NOT re-register assembleDebug/assembleRelease/bundleRelease (AGP 9.4.0 creates those aggregates).
+tasks.register("compileDebugUnitTestKotlin") { dependsOn("compilePlayDebugUnitTestKotlin") }
+tasks.register("compileDebugAndroidTestKotlin") { dependsOn("compilePlayDebugAndroidTestKotlin") }
+tasks.register("assembleDebugAndroidTest") { dependsOn("assemblePlayDebugAndroidTest") }
+tasks.register("connectedDebugAndroidTest") { dependsOn("connectedPlayDebugAndroidTest") }
+tasks.register("installDebug") { dependsOn("installPlayDebug") }
+tasks.register("checkDebugDuplicateClasses") {
+    dependsOn("checkPlayDebugDuplicateClasses", "checkOpensourceDebugDuplicateClasses")
+}
+tasks.register("lintDebug") { dependsOn("lintPlayDebug") }
+tasks.register("koverXmlReportDebug") { dependsOn("koverXmlReportPlayDebug") }
+tasks.register("koverHtmlReportDebug") { dependsOn("koverHtmlReportPlayDebug") }
+tasks.register("koverVerifyDebug") { dependsOn("koverVerifyPlayDebug") }
+
+def mirrorFileIfPresent = { File src, File dst ->
+    if (src.exists() && src.isFile()) {
+        dst.parentFile?.mkdirs()
+        java.nio.file.Files.copy(
+            src.toPath(),
+            dst.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+        )
+    }
+}
+
+tasks.register("mirrorPlayDebugApk") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def buildRoot = layout.buildDirectory.get().asFile
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/apk/play/debug/app-play-debug.apk"),
+            new File(buildRoot, "outputs/apk/debug/app-debug.apk")
+        )
+    }
+}
+tasks.register("mirrorPlayReleaseBundleAndMapping") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def buildRoot = layout.buildDirectory.get().asFile
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/bundle/playRelease/app-play-release.aab"),
+            new File(buildRoot, "outputs/bundle/release/app-release.aab")
+        )
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/mapping/playRelease/mapping.txt"),
+            new File(buildRoot, "outputs/mapping/release/mapping.txt")
+        )
+    }
+}
+tasks.register("mirrorPlayReleaseApkAndMapping") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def buildRoot = layout.buildDirectory.get().asFile
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/apk/play/release/app-play-release.apk"),
+            new File(buildRoot, "outputs/apk/release/app-release.apk")
+        )
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/mapping/playRelease/mapping.txt"),
+            new File(buildRoot, "outputs/mapping/release/mapping.txt")
+        )
+    }
+}
+tasks.register("mirrorLintPlayDebugReports") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def reportsDir = new File(layout.buildDirectory.get().asFile, "reports")
+        ["xml", "html", "txt"].each { ext ->
+            mirrorFileIfPresent(
+                new File(reportsDir, "lint-results-playDebug.${ext}"),
+                new File(reportsDir, "lint-results-debug.${ext}")
+            )
+        }
+    }
+}
+tasks.register("mirrorKoverReportPlayDebug") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def koverDir = new File(layout.buildDirectory.get().asFile, "reports/kover")
+        mirrorFileIfPresent(
+            new File(koverDir, "reportPlayDebug.xml"),
+            new File(koverDir, "reportDebug.xml")
+        )
+    }
+}
+
+tasks.matching { it.name == "assemblePlayDebug" }.configureEach { finalizedBy("mirrorPlayDebugApk") }
+tasks.matching { it.name == "bundlePlayRelease" }.configureEach { finalizedBy("mirrorPlayReleaseBundleAndMapping") }
+tasks.matching { it.name == "assemblePlayRelease" }.configureEach { finalizedBy("mirrorPlayReleaseApkAndMapping") }
+tasks.matching { it.name == "lintPlayDebug" }.configureEach { finalizedBy("mirrorLintPlayDebugReports") }
+tasks.matching { it.name == "koverXmlReportPlayDebug" }.configureEach { finalizedBy("mirrorKoverReportPlayDebug") }
+
 afterEvaluate {
     tasks.findByName("assembleRelease")?.configure {
-        dependsOn("testDebugUnitTest")
+        dependsOn("testPlayDebugUnitTest")
+    }
+    tasks.findByName("assemblePlayRelease")?.configure {
+        dependsOn("testPlayDebugUnitTest")
+    }
+
+    // ATT-10384: Robolectric-safe Test-typed compatibility task accepting --rerun and --tests while writing
+    // JUnit XML to build/test-results/testDebugUnitTest/ (mirrors testPlayDebugUnitTest inputs & JVM config).
+    def playUnitTest = tasks.findByName("testPlayDebugUnitTest")
+    if (playUnitTest instanceof Test && tasks.findByName("testDebugUnitTest") == null) {
+        tasks.register("testDebugUnitTest", Test) {
+            group = "verification"
+            description = "Backwards-compatible Play debug unit test task mirroring testPlayDebugUnitTest."
+            dependsOn(playUnitTest.taskDependencies)
+            dependsOn("generatePlayDebugUnitTestConfig")
+            inputs.files(playUnitTest.inputs.files)
+            testClassesDirs = playUnitTest.testClassesDirs
+            classpath = playUnitTest.classpath
+            jvmArgumentProviders.addAll(playUnitTest.jvmArgumentProviders)
+            systemProperties(playUnitTest.systemProperties)
+            systemProperty("java.awt.headless", "true")
+            def mergedJvmArgs = new LinkedHashSet<String>(playUnitTest.jvmArgs ?: [])
+            mergedJvmArgs.add("--add-opens=java.base/java.io=ALL-UNNAMED")
+            jvmArgs(mergedJvmArgs as List<String>)
+            maxParallelForks = 2
+            forkEvery = 80
+            minHeapSize = "256m"
+            maxHeapSize = "1536m"
+            def updateGoldenProp = System.getProperty("updateGoldenScreenshots") ?:
+                (project.hasProperty("updateGoldenScreenshots") ? project.property("updateGoldenScreenshots").toString() : null)
+            if (updateGoldenProp != null) {
+                systemProperty("updateGoldenScreenshots", updateGoldenProp)
+            }
+            testLogging {
+                events "failed"
+                exceptionFormat "full"
+            }
+            reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/testDebugUnitTest"))
+            reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests/testDebugUnitTest"))
+            binaryResultsDirectory.set(layout.buildDirectory.dir("test-results/testDebugUnitTest/binary"))
+        }
+    }
+
+    // Pure-JVM offline simulation replay CLI (REQ-EXP-046.4, REQ-EXP-052.1, ATT-9349, ATT-9711; zero production APK impact)
+    tasks.register("replayRawTelemetry", JavaExec) {
+        group = "verification"
+        description = "Replays recorded .phone_raw.csv.gz and/or .polar_raw.csv.gz sidecars deterministically on pure JVM."
+        dependsOn(
+            "compilePlayDebugKotlin",
+            "compilePlayDebugJavaWithJavac",
+            "bundlePlayDebugClassesToRuntimeJar",
+            "compilePlayDebugUnitTestKotlin",
+            "compilePlayDebugUnitTestJavaWithJavac",
+            "processPlayDebugJavaRes",
+            "processPlayDebugUnitTestJavaRes"
+        )
+        mainClass.set("com.atrainingtracker.banalservice.replay.OfflineReplayCliKt")
+
+        doFirst {
+            // Resolve compiled playDebug + unit-test classpath strictly at execution time so
+            // configuration stays lazy and testPlayDebugUnitTest is never executed.
+            classpath = files(tasks.named("testPlayDebugUnitTest", Test).get().classpath.files)
+            def cliArgs = []
+            if (project.hasProperty("phoneRaw")) { cliArgs.addAll(["--phone", project.property("phoneRaw").toString()]) }
+            if (project.hasProperty("polarRaw")) { cliArgs.addAll(["--polar", project.property("polarRaw").toString()]) }
+            if (project.hasProperty("polar2Raw")) { cliArgs.addAll(["--polar2", project.property("polar2Raw").toString()]) }
+            if (project.hasProperty("csvOut")) { cliArgs.addAll(["--csv", project.property("csvOut").toString()]) }
+            if (project.hasProperty("jsonOut")) { cliArgs.addAll(["--json", project.property("jsonOut").toString()]) }
+            if (project.hasProperty("truth")) { cliArgs.addAll(["--truth", project.property("truth").toString()]) }
+            if (project.hasProperty("gnssProvider")) { cliArgs.addAll(["--gnss-provider", project.property("gnssProvider").toString()]) }
+            if (!cliArgs.isEmpty()) {
+                args(cliArgs)
+            }
+        }
     }
 }
 

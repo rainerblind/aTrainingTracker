@@ -1,0 +1,372 @@
+{
+  "commit_sha": "4b4de4cdfbdda7645cda2434de4bfa9f0d9d7710",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-11-30T16:30:22.270556+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml",
+      "source_xml_sha256": "3139c375a11c93a278df700201bc362a9970cd9d1e6bf5ed7da791ad6c783d93",
+      "tests": 2,
+      "time": 0.783
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+      "source_xml_sha256": "52c1444cdd9cb8a4921288df0f78946c2a6849e88a67c9408fbc1d00236c15b8",
+      "tests": 13,
+      "time": 6.733
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+      "source_xml_sha256": "6898ed4285bec1d1b3987361f7d2e57664f1bf9c4fdf8f4df3d158d0f08c40de",
+      "tests": 3,
+      "time": 0.854
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+      "source_xml_sha256": "81c60a8d897b0f3e3ec2f0466079a707290ce87f7a24dfa5f3192c532f5c9ede",
+      "tests": 3,
+      "time": 1.646
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseStatisticsTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseStatisticsTest.xml",
+      "source_xml_sha256": "82ba9f750acce827c257d8e465ee30e4b99dec6c9b75d3b247d33339b185f4d5",
+      "tests": 6,
+      "time": 0.025
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest.xml",
+      "source_xml_sha256": "1813231824fbcb62bd9b4be86b52474279e46d1fbe90880524dfd4149305280f",
+      "tests": 8,
+      "time": 0.012
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCardTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCardTest.xml",
+      "source_xml_sha256": "8a148634980a4a731bb0cb1a91b603ed4b42591448d4c999e9ebc05e5444bb8c",
+      "tests": 5,
+      "time": 15.673
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.FullScreenWorkoutMapScrubberUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.FullScreenWorkoutMapScrubberUiTest.xml",
+      "source_xml_sha256": "57a4dc2919e8dfa158d6dfad58cbaaf9a3a3da44318b8cca18637e5d2e99c0bf",
+      "tests": 4,
+      "time": 15.219
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.FullScreenWorkoutMapUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.FullScreenWorkoutMapUiTest.xml",
+      "source_xml_sha256": "df6fb9751160db0c4289772d0c50b4529ec24924c8cffad6cd8fbfb3a4629c90",
+      "tests": 6,
+      "time": 2.561
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapLayersUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapLayersUiTest.xml",
+      "source_xml_sha256": "0b3ff5f24b770620b9ffd4330a7e4ce7ac58bd1b1eae406ef128a7148b4b5e9b",
+      "tests": 3,
+      "time": 1.488
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenDetailPreferencesContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenDetailPreferencesContractTest.xml",
+      "source_xml_sha256": "cc00996efcfca94da6dece0dfded5e0990700437dfccdf34633a760935be7b33",
+      "tests": 1,
+      "time": 0.166
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenLapRoutingContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenLapRoutingContractTest.xml",
+      "source_xml_sha256": "3baf2e9634449c65a6142064a5a87fec46116e7582107b644ed1dfec5713d7f8",
+      "tests": 4,
+      "time": 0.38
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenMetadataRoutingContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenMetadataRoutingContractTest.xml",
+      "source_xml_sha256": "9d1e1d9a6284812d819b13177222efd545ed0a81502bdffc1c71b66c6b449e8d",
+      "tests": 3,
+      "time": 0.02
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenSectionSlottingContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenSectionSlottingContractTest.xml",
+      "source_xml_sha256": "c60f0d05604304ad27471d5bfad1c351cee623ee638572e8a500c991c901dad7",
+      "tests": 3,
+      "time": 0.001
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailHeaderClickContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailHeaderClickContractTest.xml",
+      "source_xml_sha256": "147c1fd8be5b0dafc06c357a47d69bce0680c48015cedf89e61ceb5312564dc9",
+      "tests": 1,
+      "time": 0.16
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionNavigationUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionNavigationUiTest.xml",
+      "source_xml_sha256": "f52c0e7d1184bbe62e13a64cd8fa18f15172b773b81c5c31c6d78ee17b47ed9d",
+      "tests": 5,
+      "time": 2.024
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionOrderUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionOrderUiTest.xml",
+      "source_xml_sha256": "4576723c41c24890081772cd8811bd1a58a7e77d8702610bcc4858086a871bcb",
+      "tests": 5,
+      "time": 3.263
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSummaryDecouplingTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSummaryDecouplingTest.xml",
+      "source_xml_sha256": "c04b2faac71cf4c22d23a830670c4f18d604d074e1a6ab56635f8087e4f3d664",
+      "tests": 2,
+      "time": 10.555
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabbedContentTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabbedContentTest.xml",
+      "source_xml_sha256": "8951c58f58f9bdaa83d19f9c39ed5d850dc081d0764108ca8436f8911cd0cca1",
+      "tests": 7,
+      "time": 0.051
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigFocusUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigFocusUiTest.xml",
+      "source_xml_sha256": "b1452a02681e88339d2167bb7c25a0710aa50ed773c0b144c76cb1e21eed4691",
+      "tests": 3,
+      "time": 2.063
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsTest.xml",
+      "source_xml_sha256": "595ec508a2aadd46af7ab71bb9837a9cfb7c4491ad4e2798a1f3dc8493343512",
+      "tests": 25,
+      "time": 0.44
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRpeFeelTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRpeFeelTest.xml",
+      "source_xml_sha256": "3dea28290a01977f21937840480b153260b1dfcdd16d18bdb04354953a184fa2",
+      "tests": 11,
+      "time": 0.127
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCardTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCardTest.xml",
+      "source_xml_sha256": "474268fd5df9b3a8a876a3d31380d17261550fe18e17563b4d648a2587094a4d",
+      "tests": 4,
+      "time": 0.028
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdSummaryCardTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdSummaryCardTest.xml",
+      "source_xml_sha256": "7b24138bb9a905c0c31d16af624c8a712651519334d420d34c8ac1976384137c",
+      "tests": 11,
+      "time": 0.279
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultUiTest.xml",
+      "source_xml_sha256": "0234b299c0e81efa321cdb467e0d19d1a6f5939c6303fc309d56f180b0acf1a1",
+      "tests": 4,
+      "time": 1.563
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutDetailPausesTabUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutDetailPausesTabUiTest.xml",
+      "source_xml_sha256": "f62aabc33eeab52b1f4f22860e765f00126d53f6bf64a4a65f226cc2407ec4e7",
+      "tests": 5,
+      "time": 1.709
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutDetailPowerCurveTabUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutDetailPowerCurveTabUiTest.xml",
+      "source_xml_sha256": "b2144ad2b29a354811c9f524acecbb0cf6a94b271f8f8b2c24b1002df593a26b",
+      "tests": 4,
+      "time": 2.533
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummaryZoneDisplayModeTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummaryZoneDisplayModeTest.xml",
+      "source_xml_sha256": "8eedcfc95e54ce41c94931f002a9174d8b7bb51fda68e62b4facc2fae7a458d3",
+      "tests": 6,
+      "time": 0.096
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.ActivityCarriageSyncBarUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.ActivityCarriageSyncBarUiTest.xml",
+      "source_xml_sha256": "03dc27f2fa64b30899bb33e4eefc365ec4cca4f178f2d6d17239879da80e9335",
+      "tests": 8,
+      "time": 3.042
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.TelemetryChartOrderAndSheetTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartOrderAndSheetTest.xml",
+      "source_xml_sha256": "2681420c8e34bee5e873b8316bf2e4e23a3256238d67f869e99b14a96ac8a592",
+      "tests": 7,
+      "time": 1.288
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.TrackOnMapScreenMetadataRoutingContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.TrackOnMapScreenMetadataRoutingContractTest.xml",
+      "source_xml_sha256": "871c6bde969f5e891425b8736ad45b45f098ee51bb2ca163efc273deee347609",
+      "tests": 2,
+      "time": 0.001
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.WorkoutPauseMapUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.WorkoutPauseMapUiTest.xml",
+      "source_xml_sha256": "98d2cae51b5fc5b2e2e323933b7e6f83e38f243adc3543097dffe130d8772df0",
+      "tests": 9,
+      "time": 5.255
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.WorkoutShareBottomSheetContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.WorkoutShareBottomSheetContractTest.xml",
+      "source_xml_sha256": "f43f509bf6ef743c3a4d7d2523a8d91b88b4748f62930673d235032d66f598ae",
+      "tests": 12,
+      "time": 0.169
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningAccordionTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningAccordionTest.xml",
+      "source_xml_sha256": "db04681b4f2f22441af607b12f7ddbfc6488281a7dded666637510c247b99d8b",
+      "tests": 17,
+      "time": 1.501
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.settings.tuning.WorkoutMasksAndCardsBehaviorTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.settings.tuning.WorkoutMasksAndCardsBehaviorTest.xml",
+      "source_xml_sha256": "c427dddbe38e3f36a4b6401eca4850b815e731cd66138cf68cbc9cb119999742",
+      "tests": 1,
+      "time": 0.462
+    }
+  ],
+  "ticket_key": "ATT-9904",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 35,
+    "suites": 35,
+    "tests": 213,
+    "time_seconds": 82.17
+  }
+}

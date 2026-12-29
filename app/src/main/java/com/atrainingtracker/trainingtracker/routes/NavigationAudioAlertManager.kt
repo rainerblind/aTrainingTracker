@@ -23,27 +23,46 @@ import android.media.ToneGenerator
 import android.util.Log
 
 /**
- * Auditory feedback controller for turn-by-turn navigation alerts (REQ-MAP-028 / ATT-1450).
+ * Auditory feedback controller for turn-by-turn navigation alerts (REQ-MAP-028.6 / ATT-1450, ATT-10223).
  *
- * Emits distinct audio chimes for approaching turns, immediate execution, off-route warnings,
- * and corridor re-entry using Android standard [ToneGenerator] without external asset dependencies.
+ * Emits distinct audio chimes on [AudioManager.STREAM_MUSIC] (§3.4 outdoor audibility) for approaching
+ * turns, immediate execution, off-route warnings, and corridor re-entry with thread-safe [ToneGenerator]
+ * lifecycle management.
  */
-class NavigationAudioAlertManager(
-    toneGeneratorProvider: (() -> ToneGenerator?)? = null
+class NavigationAudioAlertManager internal constructor(
+    private val toneGeneratorFactory: (streamType: Int, volume: Int) -> ToneGenerator?
 ) {
+    constructor(toneGeneratorProvider: (() -> ToneGenerator?)? = null) : this(
+        toneGeneratorFactory = if (toneGeneratorProvider != null) {
+            { _, _ -> toneGeneratorProvider.invoke() }
+        } else {
+            { streamType, volume -> ToneGenerator(streamType, volume) }
+        }
+    )
+
     companion object {
         private const val TAG = "NavAudioAlertManager"
+        internal const val AUDIO_STREAM_TYPE = AudioManager.STREAM_MUSIC
+        internal const val TONE_VOLUME = 80
     }
 
-    private var toneGenerator: ToneGenerator? = if (toneGeneratorProvider != null) {
-        toneGeneratorProvider.invoke()
-    } else {
-        try {
-            ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to initialize ToneGenerator", e)
-            null
+    private val lock = Any()
+    private var toneGenerator: ToneGenerator? = null
+    private var isInitialized: Boolean = false
+    private var isReleased: Boolean = false
+
+    private fun getOrCreateToneGeneratorLocked(): ToneGenerator? {
+        if (isReleased) return null
+        if (!isInitialized) {
+            isInitialized = true
+            toneGenerator = try {
+                toneGeneratorFactory.invoke(AUDIO_STREAM_TYPE, TONE_VOLUME)
+            } catch (e: Exception) {
+                runCatching { Log.w(TAG, "Failed to initialize ToneGenerator", e) }
+                null
+            }
         }
+        return toneGenerator
     }
 
     /**
@@ -75,23 +94,32 @@ class NavigationAudioAlertManager(
     }
 
     private fun playTone(toneType: Int, durationMs: Int) {
-        try {
-            toneGenerator?.startTone(toneType, durationMs)
-        } catch (e: Exception) {
-            Log.w(TAG, "Error playing navigation tone $toneType", e)
+        synchronized(lock) {
+            if (isReleased) return
+            try {
+                getOrCreateToneGeneratorLocked()?.startTone(toneType, durationMs)
+            } catch (e: Exception) {
+                runCatching { Log.w(TAG, "Error playing navigation tone $toneType", e) }
+            }
         }
     }
 
     /**
-     * Releases audio hardware resources.
+     * Releases audio hardware resources idempotently and prevents subsequent playback.
      */
     fun release() {
-        try {
-            toneGenerator?.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error releasing ToneGenerator", e)
-        } finally {
+        synchronized(lock) {
+            isReleased = true
+            isInitialized = true
+            val generator = toneGenerator
             toneGenerator = null
+            if (generator != null) {
+                try {
+                    generator.release()
+                } catch (e: Exception) {
+                    runCatching { Log.w(TAG, "Error releasing ToneGenerator", e) }
+                }
+            }
         }
     }
 }

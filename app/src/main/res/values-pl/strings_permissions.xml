@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">Dokładna lokalizacja GPS rejestruje trasę, dystans, prędkość i przewyższenie — oraz jest wymagana przez Androida przed włączeniem lokalizacji w tle.</string>
+    <string name="background_location_rationale_subtitle">Zapewnia nieprzerwane śledzenie GPS przy zablokowanym lub wyłączonym ekranie oraz podczas korzystania z innych aplikacji.</string>
+    <string name="background_location_select_always_title">Wybierz \"Zawsze zezwalaj\"</string>
+    <string name="battery_optimization_rationale_subtitle">Zapobiega zatrzymaniu treningu przez tryb Doze Androida lub oszczędzanie baterii producenta podczas długich sesji z wyłączonym ekranem.</string>
+    <string name="permission_rationale_settings_steps_title">Jak włączyć w ustawieniach aplikacji</string>
+    <string name="foreground_location_settings_guide_steps">1. Stuknij poniżej \"Otwórz ustawienia\"\n2. Wybierz Uprawnienia → Lokalizacja\n3. Zaznacz \"Zezwalaj tylko podczas używania aplikacji\" i włącz \"Używaj dokładnej lokalizacji\"</string>
+    <string name="background_location_settings_guide_subtitle">Lokalizacja w tle została wcześniej odrzucona i musi teraz zostać włączona ręcznie w ustawieniach aplikacji Androida.</string>
+    <string name="background_location_settings_guide_steps">1. Stuknij poniżej \"Otwórz ustawienia\"\n2. Wybierz Uprawnienia → Lokalizacja\n3. Zaznacz \"Zawsze zezwalaj\"</string>
+</resources>

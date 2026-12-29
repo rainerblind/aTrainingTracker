@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ace3f54018e6f94d87e472a997192f961bc34e27",
+  "files": {
+    "evidence_summary.json": "847b1a8b0f71ab064c95c6d5f183ee589c2c50f8764602acd1faab45c54dd433",
+    "legacy_junit_summary.json": "3a6d2dea30290b4cfbb6af28c087a071e7f20d407b94e94952954fa3b6414a13",
+    "screenshots/att9170_telemetry_average_line_light_dark.png": "21e4254950cae8ebce58c852dd9e8e60508a1c762c8cbd351cacc0752a3de6e2"
+  },
+  "run_started_utc": "2026-11-22T09:53:48.459806+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9170"
+}

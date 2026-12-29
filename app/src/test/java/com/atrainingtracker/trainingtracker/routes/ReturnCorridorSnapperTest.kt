@@ -18,14 +18,18 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import android.content.Context
 import android.location.Location
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import org.junit.After
@@ -195,5 +199,114 @@ class ReturnCorridorSnapperTest {
             savedRoutes = emptyList()
         )
         assertNull(snap)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.2")
+    fun snapToCorridor_routesThroughAndroidGeoDistanceWithoutLocationMock() {
+        unmockkStatic(Location::class)
+        val home = HomeDestination(
+            id = 42L,
+            name = "Zu Hause",
+            latLng = LatLng(48.0, 9.0),
+            altitude = 350.0
+        )
+
+        val snap = ReturnCorridorSnapper.snapToCorridor(
+            currentLat = 48.05,
+            currentLng = 9.0,
+            currentAltitude = 500.0,
+            activeRoute = null,
+            homeDestination = home,
+            savedRoutes = emptyList()
+        )
+
+        assertNotNull(snap)
+        assertTrue("Expected ~5.56 km geodesic distance via Haversine fallback", snap!!.remainingDistanceMeters in 5400.0..5700.0)
+        assertEquals("Downhill geodesic ride must report 0 m climb", 0.0, snap.remainingClimbMeters, 0.01)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.2")
+    fun snapToCorridor_nullOrNanAltitude_reportsZeroGeodesicClimb() {
+        val home = HomeDestination(id = 42L, name = "Home", latLng = LatLng(48.0, 9.0), altitude = 650.0)
+
+        val nullAltSnap = ReturnCorridorSnapper.snapToCorridor(
+            currentLat = 48.05,
+            currentLng = 9.0,
+            currentAltitude = null,
+            homeDestination = home
+        )
+        assertEquals(0.0, nullAltSnap!!.remainingClimbMeters, 0.01)
+
+        val nanAltSnap = ReturnCorridorSnapper.snapToCorridor(
+            currentLat = 48.05,
+            currentLng = 9.0,
+            currentAltitude = Double.NaN,
+            homeDestination = home
+        )
+        assertEquals(0.0, nanAltSnap!!.remainingClimbMeters, 0.01)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.2")
+    fun snapActiveRoute_negativeOrNanTotalDist_doesNotThrow() {
+        val negPoints = listOf(
+            PathPoint(0.0, LatLng(48.0, 9.0), 300.0),
+            PathPoint(-25.0, LatLng(48.01, 9.0), 320.0)
+        )
+        val negSnap = ReturnCorridorSnapper.snapActiveRoute(
+            currentLat = 48.005,
+            currentLng = 9.0,
+            route = createTestRoute(10L, "Corrupt Neg", negPoints),
+            isReverseReturn = false
+        )
+        assertEquals(0.0, negSnap.remainingDistanceMeters, 0.01)
+
+        val nanPoints = listOf(
+            PathPoint(0.0, LatLng(48.0, 9.0), 300.0),
+            PathPoint(Double.NaN, LatLng(48.01, 9.0), 320.0)
+        )
+        val nanSnap = ReturnCorridorSnapper.snapActiveRoute(
+            currentLat = 48.005,
+            currentLng = 9.0,
+            route = createTestRoute(11L, "Corrupt NaN", nanPoints),
+            isReverseReturn = true
+        )
+        assertEquals(0.0, nanSnap.remainingDistanceMeters, 0.01)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.2")
+    fun snapActiveRoute_reverseReturn_localizesStartSuffixAndFallsBackSafely() {
+        val route = createTestRoute(
+            12L,
+            "Alb Trail",
+            listOf(
+                PathPoint(0.0, LatLng(48.0, 9.0), 300.0),
+                PathPoint(5000.0, LatLng(48.05, 9.0), 400.0)
+            )
+        )
+        val localizedContext = mockk<Context>()
+        every { localizedContext.getString(R.string.nav_route_start_destination, "Alb Trail") } returns "Alb Trail (Départ)"
+
+        val localizedSnap = ReturnCorridorSnapper.snapActiveRoute(
+            currentLat = 48.05,
+            currentLng = 9.0,
+            route = route,
+            isReverseReturn = true,
+            context = localizedContext
+        )
+        assertEquals("Alb Trail (Départ)", localizedSnap.destinationName)
+
+        val blankContext = mockk<Context>(relaxed = true)
+        val fallbackSnap = ReturnCorridorSnapper.snapActiveRoute(
+            currentLat = 48.05,
+            currentLng = 9.0,
+            route = route,
+            isReverseReturn = true,
+            context = blankContext
+        )
+        assertEquals("Alb Trail (Start)", fallbackSnap.destinationName)
     }
 }

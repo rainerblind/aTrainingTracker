@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_map_osm_attribution">© Contributori di OpenStreetMap</string>
+    <string name="offline_map_source_google">Google Maps</string>
+    <string name="offline_map_source_osm">OSM offline</string>
+
+    <string name="offline_maps_title">Mappe offline</string>
+    <string name="offline_maps_menu_shortcut">Mappe offline…</string>
+
+    <string name="offline_maps_storage_section_title">Archivio e mappa base</string>
+    <string name="offline_maps_storage_summary_format">%1$s usati · %2$s liberi</string>
+    <string name="offline_maps_storage_used_only_format">%1$s usati</string>
+    <string name="offline_maps_base_source_label">Mappa base attiva</string>
+    <string name="offline_maps_wifi_only_title">Scarica solo con Wi-Fi</string>
+    <string name="offline_maps_wifi_only_summary">Attendi una connessione Wi-Fi senza limiti</string>
+
+    <string name="offline_maps_installed_section_title">Mappe installate</string>
+    <string name="offline_maps_installed_empty">Nessuna mappa offline installata. Scarica una regione dal catalogo qui sotto.</string>
+    <string name="offline_maps_installed_meta_format">%1$s · Agg. %2$s</string>
+    <string name="offline_maps_installed_badge">Installata</string>
+    <string name="offline_maps_action_download">Scarica</string>
+    <string name="offline_maps_action_update">Aggiorna</string>
+    <string name="offline_maps_action_cancel">Annulla</string>
+    <string name="offline_maps_action_retry">Riprova</string>
+    <string name="offline_maps_action_delete">Elimina</string>
+
+    <string name="offline_maps_recommended_section_title">Consigliate per la tua zona</string>
+    <string name="offline_maps_recommended_by_locale_hint">In base alla lingua e alla regione del dispositivo</string>
+    <string name="offline_maps_your_region_badge">La tua zona</string>
+    <string name="offline_maps_catalog_section_title">Catalogo regionale</string>
+    <string name="offline_maps_catalog_attribution">Dati mappa © Contributori di OpenStreetMap (ODbL) · Curve di livello: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Curve di livello</string>
+    <string name="offline_maps_catalog_refresh_cd">Aggiorna catalogo</string>
+    <string name="offline_maps_search_placeholder">Cerca paese o regione</string>
+    <string name="offline_maps_search_clear">Cancella ricerca</string>
+    <string name="offline_maps_catalog_empty">Nessuna regione corrisponde al filtro.</string>
+    <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_single_region">1 regione</string>
+    <string name="offline_maps_country_regions_count">%1$d regioni</string>
+    <string name="offline_maps_country_subregions_tap_to_load">Sottoregioni · Tocca per caricare</string>
+    <string name="offline_maps_country_tap_to_load">Tocca per caricare le regioni</string>
+    <string name="offline_maps_country_loading">Caricamento regioni…</string>
+    <string name="offline_maps_country_offline_empty">Offline: impossibile caricare le regioni ora.</string>
+    <string name="offline_maps_full_country_label">Paese intero</string>
+    <string name="offline_maps_country_expand_cd">Espandi %1$s</string>
+    <string name="offline_maps_country_collapse_cd">Comprimi %1$s</string>
+
+    <string name="offline_maps_continent_all">Tutti</string>
+    <string name="offline_maps_continent_europe">Europa</string>
+    <string name="offline_maps_continent_north_america">Nord America</string>
+    <string name="offline_maps_continent_south_america">Sud America</string>
+    <string name="offline_maps_continent_asia">Asia</string>
+    <string name="offline_maps_continent_africa">Africa</string>
+    <string name="offline_maps_continent_oceania">Oceania</string>
+
+    <string name="offline_maps_status_queued">In attesa di rete…</string>
+    <string name="offline_maps_status_waiting_in_queue">In coda…</string>
+    <string name="offline_maps_status_downloading_format">Download… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">Download…</string>
+    <string name="offline_maps_status_failed">Download non riuscito</string>
+    <string name="offline_maps_status_failed_space">Spazio libero insufficiente</string>
+
+    <string name="offline_maps_delete_dialog_title">Eliminare la mappa offline?</string>
+    <string name="offline_maps_delete_dialog_message">Rimuovere %1$s (%2$s) dalla memoria del dispositivo?</string>
+
+    <string name="offline_maps_feedback_delete_success">%1$s eliminata</string>
+    <string name="offline_maps_feedback_delete_failed">Impossibile eliminare il file della mappa.</string>
+    <string name="offline_maps_feedback_download_started">Download avviato: %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">Servizio di download non disponibile.</string>
+
+    <string name="offline_map_theme_header">Stile mappa offline</string>
+    <string name="offline_map_theme_cycling_gravel">Ciclismo e Gravel</string>
+    <string name="offline_map_theme_cycling_gravel_subtitle">Piste ciclabili, sterrati e topo</string>
+    <string name="offline_map_theme_hiking_trail">Escursionismo e Trail</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Sentieri, gradi SAC, cime e rifugi</string>
+    <string name="offline_map_theme_minimal_course">Minimale / Focus percorso</string>
+    <string name="offline_map_theme_minimal_course_subtitle">Pochi dettagli per percorsi e svolte</string>
+    <string name="offline_map_theme_standard_street">Stradale standard</string>
+    <string name="offline_map_theme_standard_street_subtitle">Stile predefinito Mapsforge</string>
+    <string name="offline_map_theme_mapsforge_biker">Mapsforge Biker</string>
+    <string name="offline_map_theme_mapsforge_biker_subtitle">Simboli ciclismo ufficiali Mapsforge</string>
+    <string name="offline_map_theme_road_touring">Strada / Cicloturismo</string>
+    <string name="offline_map_theme_road_touring_subtitle">Strade asfaltate ad alta visibilità</string>
+    <string name="offline_map_theme_auto_summary">Segue automaticamente la modalità chiara e scura</string>
+    <string name="offline_map_no_maps_prompt">Nessuna mappa offline installata. Scarica una regione per usare OSM offline.</string>
+    <string name="offline_map_no_maps_cta">Scarica mappe offline</string>
+
+    <string name="offline_route_coverage_partial_title">Mappa offline incompleta (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Mappa offline mancante per il percorso</string>
+    <string name="offline_route_coverage_missing_regions_format">Mancante: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Scarica una mappa regionale dal catalogo prima di pedalare offline.</string>
+    <string name="offline_route_coverage_download_region_cta">Scarica %1$s</string>
+    <string name="offline_route_coverage_download_regions_cta">Scarica %1$d regioni</string>
+    <string name="offline_route_coverage_download_queued">Download in coda</string>
+    <string name="offline_route_coverage_downloading_region_percent">Download di %1$s (%2$d%%)…</string>
+    <string name="offline_route_coverage_downloading_region_indeterminate">Download di %1$s…</string>
+    <string name="offline_route_coverage_retry_download_cta">Riprova download</string>
+    <string name="offline_route_coverage_manage_cta">Gestisci</string>
+    <string name="offline_route_coverage_dismiss">Chiudi avviso copertura</string>
+    <string name="offline_route_coverage_ready_badge">Pronto offline</string>
+    <string name="offline_route_coverage_chip_missing_region">Mancante: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d regioni mancanti</string>
+    <string name="offline_route_coverage_chip_incomplete">Mappa offline incompleta</string>
+    <string name="offline_route_coverage_chip_downloading_percent">Download: %1$s (%2$d%%)</string>
+    <string name="offline_route_coverage_chip_downloading_indeterminate">Download: %1$s</string>
+
+    <string name="offline_maps_notification_channel_name">Download mappe offline</string>
+    <string name="offline_maps_notification_downloading_title">Download mappa offline</string>
+    <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_maps_storage_breakdown_format">Mappe: %1$s · Altitudine: %2$s</string>
+    <string name="offline_map_hillshading_title">Rilievo 3D</string>
+    <string name="offline_map_hillshading_summary_active">Attivo sulle mappe OSM offline</string>
+    <string name="offline_map_hillshading_summary_disabled">Disattivato per le mappe OSM offline</string>
+    <string name="offline_map_hillshading_summary_no_dem">I dati altimetrici vengono scaricati automaticamente con le mappe offline</string>
+    <string name="offline_map_hillshading_no_dem_short">Dati altimetrici mancanti</string>
+    <string name="offline_dem_downloading_progress_format">Download altitudine… %1$d / %2$d</string>
+    <string name="offline_dem_status_failed">Download dei dati di altitudine non riuscito</string>
+    <string name="offline_dem_feedback_download_started_single">Download avviato per 1 riquadro altitudine.</string>
+    <string name="offline_dem_feedback_download_started_plural">Download avviato per %1$d riquadri altitudine.</string>
+    <string name="offline_dem_feedback_download_complete_single">Scaricato 1 riquadro altitudine.</string>
+    <string name="offline_dem_feedback_download_complete_plural">Scaricati %1$d riquadri altitudine.</string>
+    <string name="offline_dem_feedback_already_complete">I dati di altitudine sono già completi.</string>
+    <string name="offline_dem_notification_downloading_title">Download dati di altitudine</string>
+    <string name="offline_dem_attribution">Dati altitudine: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
+    <string name="offline_map_session_style_hint">Solo per questa sessione</string>
+    <string name="offline_map_sport_styles_title">Stili mappa per sport</string>
+    <string name="offline_map_global_fallback_label">Stile globale predefinito</string>
+    <string name="offline_map_inherit_from_sport_format">Eredita da %1$s (%2$s)</string>
+    <string name="offline_map_inherit_global_format">Eredita globale (%1$s)</string>
+    <string name="offline_map_style_badge_inherited">Ereditato</string>
+    <string name="offline_map_style_badge_override">Personalizzato</string>
+</resources>

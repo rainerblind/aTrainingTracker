@@ -1,0 +1,43 @@
+# Stage 2 Requirement & Test Specification: ATT-10566 — Fix ERTS Replay Yaw-Aliasing Overshoot & Bounded Canopy-Gap Reconciliation
+
+**Ticket**: [ATT-10566](https://atrainingtracker.atlassian.net/browse/ATT-10566) (cross-ref `ATT-10600`) | **Parent Epic**: [ATT-166](https://atrainingtracker.atlassian.net/browse/ATT-166) | **Target Release**: `V5.0.0` | **Risk Tier**: `tier-a`  
+**Reserved IDs**: `REQ-FIL-090` (`.1`–`.3`), `TST-FIL-090` (`.1`–`.3`) | **Localization Parity**: `N/A - 0 string changes`  
+**Author**: AI Agent 1 (Lane 2 Author) | **Date**: 2026-12-16
+
+---
+
+## 1. Formal Requirement Specification (`REQ-FIL-090`)
+- **Title**: Anti-Aliased 1-Hz World Yaw-Rate Latch Replay Parity & Bounded RTS-Bridged Canopy-Gap Trajectory Reconciliation (`ATT-10566`) `[Planned]`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
+- **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Implementation**: `AttFusedCarriageCoordinator.kt`, `ExtendedRtsOdometrySmoother.kt`, `OfflineTelemetryReplayHarness.kt` *(net-new pure-Kotlin yaw-latch helper grounded in Stage 4 per `Rule 8.7`)*
+
+### Normative Clauses (`REQ-PRO-161` Q1–Q5 Compliant)
+1. **Shared Anti-Aliased World Yaw-Rate Latch Integrator & Replay Parity (`REQ-FIL-090.1`)**:
+   - Live horizontal carriage coordination (`AttFusedCarriageCoordinator`, `REQ-FIL-069`) and pure-JVM offline telemetry replay (`OfflineTelemetryReplayHarness`, `REQ-EXP-046.2`) SHALL share a single zero-allocation pure-Kotlin `512`-slot `dt`-weighted circular ring and exact GNSS-epoch interval yaw-rate integrator (`effectiveYawWindowSec > 1.05 s` selects ring mean; `<= 1.05 s` selects exact `intervalYawRad / intervalDurationSec`, preserving pre-GNSS ring fallback, `1,500 ms` GNSS-outage bucket emission, `0.05 s` minimum latch duration, and glance-spike exclusion), so offline replay emits anti-aliased `WORLD_YAW_RATE_radps` into `RawOdometrySample` matching live production recording instead of raw instantaneous 50-Hz samples—eliminating stride-beat yaw aliasing (`<= 0.25 rad/s` RMS on straight running) and lateral ERTS trajectory snaking.
+2. **Bounded RTS-Bridged Canopy-Gap Trajectory Reconciliation (`REQ-FIL-090.2`)**:
+   - During post-workout odometry smoothing (`ExtendedRtsOdometrySmoother.smoothSamples()`, refining `REQ-FIL-085.2`) on non-wheel contiguous segments where trajectory reconciliation activates (`> 1.0%` chord-vs-speed divergence), the smoother SHALL treat an unanchored (`!gnssAnchored`) gap `[gStart..gEnd]` as reconciliation-eligible **strictly** when: (a) both boundary epochs `gStart - 1` and `gEnd + 1` are GNSS-anchored (`acc <= 20.0 m`), non-stationary, non-discontinuity, non-wheel moving fixes; (b) total bracket span `samples[gEnd + 1].timestampMs - samples[gStart - 1].timestampMs <= 60_000 ms`; and (c) every interior epoch `j in gStart..gEnd` is non-stationary, non-discontinuity, non-wheel, in `isRunningMode() || isCyclingMode()`, with finite `isDopplerSpeedTrusted()` (`acc <= 50.0 m`). Reconciled speeds remain unconditionally bounded by `min(chordSpeed, v_rts * 1.5)` and `maxSpeedEnvelope`, preserving `TST-FIL-077.1` post-stop 150° canopy-turn & indoor `WALKING_TRANSITION` multipath immunity, `ATT-10463` `0.0 m` stationary ZUPT, open-ended blackouts, external wheel/foot-pod authority (`<= 0.8%`), and unchanged 9-param `smoothSnapshots()` ABI.
+3. **Real-Ride Forest-Canopy & Multi-Session Corpus Fidelity (`REQ-FIL-090.3`)**:
+   - Replaying archived Pixel 10 forest runs and synthetic 50-Hz hip-belt running streams with realistic `±1.5–2.5 rad/s` stride-periodic yaw sway SHALL eliminate the `2026-12-12_135458` ERTS overshoot (`9,412.59 m` -> `8,800..9,150 m`, ~`8,990 m` within `<= 2%` of `8,950 m` ground truth), keep `2026-12-02_190618` (`#47`, `45.5%` `20..50 m` canopy) within `5,060..5,560 m` (~`5,358 m` within `<= 2%` of smoothed 5-s Haversine), and preserve `2026-12-07_173436` (`7,156..7,656 m`), `2026-12-14_164520` (`8,950 ± 350 m`), `#31` (`1,767..2,067 m`), `2026-11-30_060556` Corner 1, and `2026-12-11_164256` (`0.0 m` outage standstill) with zero regressions.
+
+### Chesterton's Fence (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Net-new `REQ-FIL-090`, unifying `REQ-FIL-069.2`, `REQ-EXP-046.2`, and refining `REQ-FIL-085.2` under `REQ-FIL-077.1`.
+2. **Historical Origin & Commit Trace**: `ebb9cb26` (`ATT-9954`), `d889e9ca` (`ATT-9349`), `82caaa95` (`ATT-10293`), `1d3da29b` (`ATT-10481`), `6962daba` (`ATT-10463`).
+3. **Root Reason for Existing Formulation**: `ATT-9954` built the 512-slot yaw integrator inside Android-coupled `AttFusedCarriageCoordinator`, leaving pure-JVM `OfflineTelemetryReplayHarness` on instantaneous `lastWorldYawRate`; `ATT-10481` gated reconciliation strictly on `acc <= 20 m` to shield post-stop turns and indoor blackouts, unaware that replay yaw aliasing (`+242 m`) masked `#47`'s `-320 m` shortfall across `304` short bracketed canopy gaps (`20 < acc <= 50 m`).
+4. **Preservation of Core Invariants**: Retains `REQ-FIL-069` exact `BIKE_HANDLEBAR` interval integration & `REQ-FIL-064.2` `yawRateLock` hierarchy bit-exact; retains `REQ-FIL-077.1` post-stop 150° turn (`STATIONARY` boundary + `discontinuity`) & indoor `WALKING_TRANSITION` multipath (`acc=55 m`) exclusion; retains `ATT-10463` `0.0 m` ZUPT, `REQ-FIL-076.2`/`086` wheel/foot-pod authority, `REQ-FIL-085.1` live Doppler ramp, `UnicycleOdometryEkf.kt` (`0` diff), direct `smoothSnapshots()` ABI, and `0` UI/string/DB edits.
+
+---
+
+## 2. Acceptance Criteria (Given-When-Then)
+- **AC-1 (`REQ-FIL-090.1`)**: *Given* a 50-Hz running gyro stream with `±2.0 rad/s` stride-periodic torso yaw at `1.34 Hz` on a dead-straight path, *When* replayed through `OfflineTelemetryReplayHarness` (and live `AttFusedCarriageCoordinator`), *Then* emitted 1-Hz `worldYawRateRadPerSec` matches `REQ-FIL-069` ring/interval integration (`RMS < 0.25 rad/s`), ERTS `(E, N)` path exhibits zero lateral snaking (`chord1 / net <= 1.01`), and `BIKE_HANDLEBAR` exact 1-s interval integration stays bit-exact.
+- **AC-2 (`REQ-FIL-090.2`)**: *Given* a sensor-free running segment containing moving `20 < acc <= 50 m` canopy gaps (`<= 60 s`) bracketed by clean `acc <= 20 m` fixes with `-12%` biased Doppler, *When* `ExtendedRtsOdometrySmoother.smoothSamples()` runs, *Then* cumulative ERTS distance agrees with smoothed 5-s Haversine within `<= 2.0%` while gaps `> 60 s`, post-stationary gaps (`TST-FIL-077.1`), open-ended tails, `WALKING_TRANSITION` coarse multipath, and wheel/foot-pod gaps remain strictly unreconciled.
+- **AC-3 (`REQ-FIL-090.3`)**: *Given* archived Pixel 10 telemetry (`2026-12-12_135458`, `#47`, `2026-12-07_173436`, `2026-12-14_164520`, `#31`, `2026-12-11_164256`), *When* `OfflineTelemetryReplayHarnessTest` executes, *Then* `replay_forestCanopyDopplerShortfallAndCorpusBounds_tstFil085_4` passes `2026-12-12_135458` in `8,800..9,150 m` AND all other corpus tests pass with zero regressions.
+
+---
+
+## 3. Test Specification & Traceability Matrix (`TST-FIL-090`)
+| Test ID | Target Suite (`app/src/test/...`) | Verification Scope (`4` `@Tst` Methods + Existing Suites) | Maps To |
+| :--- | :--- | :--- | :--- |
+| `TST-FIL-090.1` | Pure-Kotlin yaw-latch unit test + `SpeedAndLocationDevice_ATTFusedTest` / `AttFusedDeviceTest` | Exact `REQ-FIL-069` parity: `1.34 Hz` `±2.0 rad/s` 50-Hz stride-beat aliasing cancelled (`RMS < 0.20 rad/s` for `1.25 s` ring), `BIKE_HANDLEBAR` (`1.0 s`) exact zero-lag `intervalYawRad / intervalDurationSec`, pre-GNSS ring emission, `1,500 ms` GNSS outage bucket fallback, `< 0.05 s` min latch hold, non-finite/non-positive `dt` rejection, `reset()` hygiene. | `REQ-FIL-090.1` |
+| `TST-FIL-090.2` | `ExtendedRtsOdometrySmootherTest.kt` | Positive: moving `RUN_WAIST_HIP` with `45%` bracketed `25–45 m` canopy gaps (`10–45 s <= 60 s`) & `-12%` Doppler reconciles within `<= 2.0%` of smoothed 5-s Haversine. Negative: `> 60 s` gap, post-stationary gap (`TST-FIL-077.1`), discontinuity-bordered gap, open-ended tail, `WALKING_TRANSITION` `acc=35 m` gap, and wheel/foot-pod gap stay excluded; direct `smoothSnapshots()` unchanged. | `REQ-FIL-090.2` |
+| `TST-FIL-090.3` | `OfflineTelemetryReplayHarnessTest.kt` + Contract Suites | Always-on synthetic 50-Hz hip-belt `1.34 Hz` `±2.2 rad/s` stride-sway canopy replay (proving `0` snaking overshoot & `<= 3%` truth match) + `tstFil085_4` (`2026-12-12_135458` in `8,800..9,150 m`, `173436` in `7,156..7,656 m`, `#47` in `5,060..5,560 m`, `#31` in `1,767..2,067 m`) + `2026-12-14_164520` (`8,950 ± 350 m`) + `tstFil074_3`/`077_3`/`078_3`/`081_3`/`083_3`/`087_3`/`089_3` + LoC/ABI/SWE.3 (`fusion_ekf.md`) & `:app:detekt` (`0`). | `REQ-FIL-090.3` |

@@ -1,0 +1,45 @@
+{
+  "android_test_summary": {
+    "details": "22 Android unit tests passed (2 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 22
+  },
+  "checks": [
+    {
+      "details": "Android: 22 Android unit tests passed (2 JUnit XML). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13857 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "1c6717f64590b46dc4e3664518d213f71230c263",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineReplayCliTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-26T01:07:49.730993+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9711",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

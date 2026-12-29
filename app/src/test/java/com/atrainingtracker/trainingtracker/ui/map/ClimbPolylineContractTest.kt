@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.mockk
@@ -50,6 +51,7 @@ class ClimbPolylineContractTest {
         )
     }
 
+    @Tst("TST-UI-279")
     @Test
     fun testClimbsHighlightCreation_forAllStandardCategories() {
         val categories = listOf(
@@ -91,7 +93,9 @@ class ClimbPolylineContractTest {
             val expectedColor = getClimbCategoryColors(cat).first
 
             assertEquals("Color mismatch for $cat", expectedColor, highlight.color)
+            assertEquals("baseZIndex should be MapVisualization.CLIMB_BASE_Z_INDEX (4.5f)", MapVisualization.CLIMB_BASE_Z_INDEX, highlight.baseZIndex, 0.001f)
             assertEquals("zIndex should be MapVisualization.CLIMB_Z_INDEX (28f)", MapVisualization.CLIMB_Z_INDEX, highlight.zIndex, 0.001f)
+            assertTrue("isDashed should default to true for two-layer X-Ray climb sandwich", highlight.isDashed)
             assertEquals("width should be 10f", 10f, highlight.width, 0.001f)
             assertEquals(3, highlight.path.size)
             assertEquals(LatLng(48.0 + idx * 0.01, 9.0), highlight.path[0])
@@ -127,7 +131,9 @@ class ClimbPolylineContractTest {
         assertEquals("Uncategorized climb must generate 1 highlight polyline", 1, mapScope.climbHighlights.size)
         val highlight = mapScope.climbHighlights[0]
         assertEquals("Uncategorized climb color must be neutral grey (0xFF757575)", Color(0xFF757575), highlight.color)
+        assertEquals("baseZIndex should be MapVisualization.CLIMB_BASE_Z_INDEX (4.5f)", MapVisualization.CLIMB_BASE_Z_INDEX, highlight.baseZIndex, 0.001f)
         assertEquals("zIndex should be MapVisualization.CLIMB_Z_INDEX (28f)", MapVisualization.CLIMB_Z_INDEX, highlight.zIndex, 0.001f)
+        assertTrue("isDashed should default to true for two-layer X-Ray climb sandwich", highlight.isDashed)
         assertEquals("width should be 10f", 10f, highlight.width, 0.001f)
         assertEquals(2, highlight.path.size)
         assertEquals(LatLng(48.0, 9.0), highlight.path[0])

@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d121808582ee76d1c38572ef4c781dfad5e3d3b3",
+  "files": {
+    "evidence_summary.json": "160278e4e5736df9379e29d7f1e501ac9dcfc1df481d3be0a19701d23fbd4fa7",
+    "legacy_junit_summary.json": "89f451af845aac2d2b34d22a7d362ac883502d5de9b16fcb8473f0ef0ffa717a",
+    "screenshots/att9628_athlete_profile.png": "06cc2e3a6c9122723ab23848a52cad0970c964c70fe96341a4d3006b9dcd115d"
+  },
+  "run_started_utc": "2026-11-25T09:23:53.025950+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9628"
+}

@@ -1,0 +1,118 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "180 Android unit tests passed (24 JUnit XML, 1 batch(es), 24 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 180,
+    "reused_xml_count": 24
+  },
+  "checks": [
+    {
+      "details": "Android: 180 Android unit tests passed (24 JUnit XML, 1 batch(es), 24 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 17 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (10 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19481 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "c89792a0275d5c665cd00bdbde0a882be3435f96",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 17 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/RaceResult.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/OfficialRaceResultFormCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/RaceResultFormState.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/ManualRaceEntryModels.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/ManualRaceEntrySheet.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RaceHistoryEvaluationView.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RaceHistoryEvaluator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyInsightQueries.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutRaceResultViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/RaceResultFormStateTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/ManualRaceEntryTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/ManualRaceEntryUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RaceHistoryEvaluationUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RaceHistoryEvaluatorTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/OfficialRaceResultUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 24,
+    "suites": 24,
+    "tests": 180,
+    "time_seconds": 119.359
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-05T17:18:43.428988+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10031_add_race_run_de.png",
+    "screenshots/ATT-10031_add_race_bike_de.png",
+    "screenshots/ATT-10031_add_race_bike_scrolled_de.png",
+    "screenshots/ATT-10031_add_race_run_en.png",
+    "screenshots/ATT-10031_add_race_bike_en.png",
+    "screenshots/ATT-10031_add_race_bike_scrolled_en.png",
+    "screenshots/ATT-10031_edit_workout_run_de.png",
+    "screenshots/ATT-10031_edit_workout_bike_de.png",
+    "screenshots/ATT-10031_edit_workout_run_en.png",
+    "screenshots/ATT-10031_edit_workout_bike_en.png"
+  ],
+  "ticket_key": "ATT-10031",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

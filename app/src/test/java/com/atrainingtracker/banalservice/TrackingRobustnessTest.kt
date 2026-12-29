@@ -29,7 +29,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice
+import com.atrainingtracker.banalservice.devices.AttFusedDevice
 import com.atrainingtracker.banalservice.devices.ClockDevice
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
@@ -39,6 +39,7 @@ import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.batterysaver.BatterySaverController
@@ -97,6 +98,7 @@ class TrackingRobustnessTest {
 
     @Before
     fun setUp() {
+        DeviceDataRepository.resetForTesting()
         intentExtras.clear()
 
         mockkStatic(Log::class)
@@ -179,6 +181,7 @@ class TrackingRobustnessTest {
 
     @After
     fun tearDown() {
+        DeviceDataRepository.resetForTesting()
         setBanalStaticField("cSensorManager", null)
         setBanalStaticField("cDeviceManager", null)
         unmockkAll()
@@ -388,17 +391,15 @@ class TrackingRobustnessTest {
     // =========================================================================
 
     @Test
-    fun testAltitudeFromPressureDeviceShutDown_doesNotRegisterReceiver() {
-        val device = AltitudeFromPressureDevice(mockContext, mockSensorManager)
-
-        // Construction registers 2 receivers (MyDevice accumulator receiver + GPS provider receiver)
-        verify(exactly = 2) { ContextCompat.registerReceiver(any(), any(), any(), any()) }
+    fun testAttFusedDeviceShutDown_doesNotRegisterReceiver() {
+        val device = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+        clearStaticMockk(ContextCompat::class, answers = false)
 
         device.shutDown()
 
-        // shutDown() must NOT register any receiver; call count remains exactly 2
-        verify(exactly = 2) { ContextCompat.registerReceiver(any(), any(), any(), any()) }
-        assertFalse("Device must not be calibrated after shutdown", device.isCalibrated)
+        // shutDown() must NOT register any new receiver
+        verify(exactly = 0) { ContextCompat.registerReceiver(any(), any(), any(), any()) }
+        assertFalse("Device must not be calibrated after shutdown", device.isAltimeterCalibrated())
     }
 
     @Test
@@ -419,6 +420,9 @@ class TrackingRobustnessTest {
     fun testDeviceManagerCreatePairedRemoteDevices_closesCursorDeterministically() {
         val mockDb = mockk<SQLiteDatabase>(relaxed = true)
         every { mockDevicesDbManager.database } returns mockDb
+        // Exercise the real DevicesDatabaseManager.getPairedRemoteDevices(protocol) cursor path
+        // invoked via DevicesDbRegistryAdapter (ATT-10115).
+        every { mockDevicesDbManager.getPairedRemoteDevices(any()) } answers { callOriginal() }
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         every { mockCursor.moveToNext() } returns false
@@ -430,8 +434,13 @@ class TrackingRobustnessTest {
         every { mockBanal.packageName } returns "com.atrainingtracker"
 
         val deviceManager = DeviceManager(mockBanal, mockSensorManager)
-        deviceManager.createPairedRemoteDevices(Protocol.BLUETOOTH_LE)
-
-        verify(exactly = 1) { mockCursor.close() }
+        try {
+            deviceManager.createPairedRemoteDevices(Protocol.BLUETOOTH_LE)
+            verify(exactly = 1) { mockDevicesDbManager.getPairedRemoteDevices(Protocol.BLUETOOTH_LE) }
+            verify(exactly = 1) { mockDb.query(any(), any(), any(), any(), any(), any(), any()) }
+            verify(exactly = 1) { mockCursor.close() }
+        } finally {
+            deviceManager.shutDown()
+        }
     }
 }

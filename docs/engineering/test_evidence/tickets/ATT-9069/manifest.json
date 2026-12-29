@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "6ff54788ed72c939fba0eebc8fb240db7722c7e9",
+  "files": {
+    "evidence_summary.json": "ffcc7c1777a46cc5e36c688f572d3386e9ba82d7111fcc22dd22030a788b391a",
+    "legacy_junit_summary.json": "9932d44005eaa3e970ad41191f4679b0a14c7ca4719150f6ea823c5a3da510a3",
+    "screenshots/att9069_live_active_workout_card_light_dark.png": "7903a9375792783d74ea53dabfb241f203651f4b42bb785422209f5416e0c94f"
+  },
+  "run_started_utc": "2026-11-22T12:40:42.267447+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9069"
+}

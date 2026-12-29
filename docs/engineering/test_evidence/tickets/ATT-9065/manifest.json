@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4cf6e017bc7ae25483028183065a982cc99d28ee",
+  "files": {
+    "evidence_summary.json": "3d6ab59bb17e0e84fc0382073dfd27a77ee6e4aa73cdf30e9e73b5d62acd4eae",
+    "legacy_junit_summary.json": "806244a139a8f775558eb13bc519e9ced78c1a86a9a92d1ec84a563e4ad41f1d",
+    "screenshots/ATT-9065_ant_dialog.png": "644eccadfa3360f65e58656af1003e84a4d6ede1c7fb0773efde713f4f92c5ba"
+  },
+  "run_started_utc": "2026-11-23T20:33:31.044771+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9065"
+}

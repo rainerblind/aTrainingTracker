@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "c747445716bfbbb71e0a1cf507fc362bcb909434",
+  "files": {
+    "evidence_summary.json": "85c581fd5659155bdce1beeabce7096954ab6a25dbc3d0d6ee5e922c154cf106",
+    "legacy_junit_summary.json": "acb322938e9f4ca9126b8c3e9edda5d6ca52097e4cbf27f058441521c281656a",
+    "screenshots/ATT-8996_emulator_smoke.png": "962ae7d04e0a068339a6a8e46cb2a65bac37d61a3d6e7eb1840e9bbf916a5467"
+  },
+  "run_started_utc": "2026-11-24T19:37:58.500620+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8996"
+}

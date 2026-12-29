@@ -1,0 +1,1713 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vorgehensmodell Präsentation (12 Folien) — Vom Vibe-Coding zum Schichtbetrieb</title>
+  
+  <style>
+    
+    :root {
+      --background: #0f172a; --card: #1e293b; --foreground: #f8fafc;
+      --muted-foreground: #94a3b8; --border: #334155;
+      --primary: #0d9488; --primary-foreground: #ffffff;
+      --secondary: #334155; --secondary-foreground: #f1f5f9;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --background: #f1f5f9; --card: #ffffff; --foreground: #0f172a;
+        --muted-foreground: #475569; --border: #cbd5e1;
+        --primary: #0d9488; --primary-foreground: #ffffff;
+        --secondary: #e2e8f0; --secondary-foreground: #0f172a;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    .shell { max-width: 1520px; margin: 0 auto; padding: 14px 18px 24px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .topbar h1 { margin: 0; font-size: 17px; font-weight: 800; color: var(--foreground); }
+    .topbar p { margin: 2px 0 0; font-size: 13px; color: var(--muted-foreground); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--secondary); color: var(--secondary-foreground);
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn-primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+    .nav-strip {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;
+      padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--border);
+      align-items: center;
+    }
+    .sep { font-size: 12px; font-weight: 700; color: var(--muted-foreground); padding: 0 6px; }
+    .tab {
+      padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+    }
+    .tab.active { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+    .stage {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+    }
+    .slide-frame {
+      border-radius: 10px; overflow: hidden; border: 1px solid #CBD5E1; background: #F8FAFC;
+    }
+    .slide-panel svg { display: block; width: 100%; height: auto; }
+    .speaker-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    .note { font-size: 13.5px; color: var(--muted-foreground); flex: 1; min-width: 260px; }
+    .note strong { color: var(--foreground); }
+    .pager { display: flex; align-items: center; gap: 8px; }
+    .counter { font-size: 13px; font-weight: 700; color: var(--foreground); min-width: 58px; text-align: center; }
+  </style>
+</head>
+<body style="background:var(--background);color:var(--foreground);margin:0;font-family:'Inter',system-ui,sans-serif;">
+  <div class="shell">
+    <div class="topbar">
+      <div>
+        <h1>Vom Vibe-Coding zum Schichtbetrieb nach Höchstmaß</h1>
+        <p>Kompakte 12-Folien-Präsentation · Pfeiltasten (← / →) zum Blättern · Direkt-Export als SVG oder HD-PNG</p>
+      </div>
+      <div class="actions">
+        <button class="btn" id="btn-svg">⬇ SVG</button>
+        <button class="btn btn-primary" id="btn-png">⬇ PNG (2400×1350)</button>
+      </div>
+    </div>
+
+    <div class="nav-strip" id="nav-strip"></div>
+
+    <div class="stage">
+      <div class="slide-frame">
+        <div class="slide-panel" data-panel="01_evolution_ueberblick">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s01">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#4338CA"/>
+  <rect x="48" y="22" width="130" height="28" rx="14" fill="#4338CA"/>
+  <text x="113.0" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">ÜBERBLICK</text>
+  <text x="196" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Unsere Reise in 5 Stufen (Juni – Dez. 2026)</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Wie wir in 6 Monaten vom spontanen Vibe-Coding zum 24/7-Schichtbetrieb nach Höchstmaß gewachsen sind</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 1 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <line x1="80" y1="510" x2="1520" y2="170" stroke="#CBD5E1" stroke-width="2.5" stroke-dasharray="8,8"/>
+  <rect x="50" y="364" width="274" height="164" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="360" width="274" height="164" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.8"/>
+  <rect x="66" y="376" width="84" height="26" rx="13" fill="#475569"/>
+  <text x="108" y="393.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">Stufe 1</text>
+  <text x="304" y="394" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#1E293B">Bis Jun 2026</text>
+  <text x="66" y="438" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="23" font-weight="800" fill="#1E293B">Vibe-Coding</text>
+  <text x="66" y="472" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">1 Agent baut</text>
+  <text x="66" y="496" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">ad-hoc drauflos</text>
+  <line x1="326" y1="442.0" x2="351" y2="390.0" stroke="#475569" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="357" y="312" width="274" height="164" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="355" y="308" width="274" height="164" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <rect x="373" y="324" width="84" height="26" rx="13" fill="#2563EB"/>
+  <text x="415" y="341.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">Stufe 2</text>
+  <text x="611" y="342" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#1E40AF">Juni 2026</text>
+  <text x="373" y="386" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="23" font-weight="800" fill="#1E40AF">Augenmaß</text>
+  <text x="373" y="420" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Zweitmeinung</text>
+  <text x="373" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">nach Bauchgefühl</text>
+  <line x1="633" y1="390.0" x2="658" y2="338.0" stroke="#2563EB" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="664" y="260" width="274" height="164" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="662" y="256" width="274" height="164" rx="16" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <rect x="680" y="272" width="84" height="26" rx="13" fill="#4338CA"/>
+  <text x="722" y="289.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">Stufe 3</text>
+  <text x="918" y="290" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#1E3A8A">Jun – Aug</text>
+  <text x="680" y="334" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="23" font-weight="800" fill="#1E3A8A">Sorgfältig</text>
+  <text x="680" y="368" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Ticket für Ticket</text>
+  <text x="680" y="392" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">sauber getestet</text>
+  <line x1="940" y1="338.0" x2="965" y2="286.0" stroke="#4338CA" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-indigo)"/>
+  <rect x="971" y="208" width="274" height="164" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="969" y="204" width="274" height="164" rx="16" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <rect x="987" y="220" width="84" height="26" rx="13" fill="#D97706"/>
+  <text x="1029" y="237.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">Stufe 4</text>
+  <text x="1225" y="238" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#92400E">Sep – Mitte Nov</text>
+  <text x="987" y="282" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="23" font-weight="800" fill="#92400E">Höchstmaß</text>
+  <text x="987" y="316" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">ASPICE-Gates,</text>
+  <text x="987" y="340" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Worktrees &amp; S6</text>
+  <line x1="1247" y1="286.0" x2="1272" y2="234.0" stroke="#D97706" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-amber)"/>
+  <rect x="1278" y="156" width="274" height="164" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1276" y="152" width="274" height="164" rx="16" fill="#F0FDFA" stroke="#0D9488" stroke-width="3"/>
+  <rect x="1294" y="168" width="84" height="26" rx="13" fill="#0D9488"/>
+  <text x="1336" y="185.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">Stufe 5</text>
+  <text x="1532" y="186" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#115E59">Ab Nov · AKTIV</text>
+  <text x="1294" y="230" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="23" font-weight="800" fill="#115E59">Schichtbetrieb</text>
+  <text x="1294" y="264" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">24/7 im Takt auf</text>
+  <text x="1294" y="288" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">3 parallelen Spuren</text>
+  <rect x="50" y="562" width="930" height="206" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="558" width="930" height="206" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <text x="76" y="594" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#0F172A">Wachstum der dokumentierten Anforderungen (Juni – Dez. 2026)</text>
+  <polygon points="110.0,722 110.0,717.3 272.0,710.1 434.0,703.8 596.0,674.9 758.0,643.8 920.0,632.3 920.0,722" fill="#EFF6FF" fill-opacity="0.8"/>
+  <polyline points="110.0,717.3 272.0,710.1 434.0,703.8 596.0,674.9 758.0,643.8 920.0,632.3" fill="none" stroke="#2563EB" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="110.0" cy="717.3" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="110.0" y="703.3" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#1E40AF">80</text>
+  <text x="110.0" y="746" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="600" fill="#64748B">Jun</text>
+  <circle cx="272.0" cy="710.1" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="272.0" y="696.1" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#1E40AF">204</text>
+  <text x="272.0" y="746" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="600" fill="#64748B">Jul</text>
+  <circle cx="434.0" cy="703.8" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="434.0" y="689.8" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#1E40AF">313</text>
+  <text x="434.0" y="746" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="600" fill="#64748B">Sep</text>
+  <circle cx="596.0" cy="674.9" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="596.0" y="660.9" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#1E40AF">809</text>
+  <text x="596.0" y="746" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="600" fill="#64748B">Okt</text>
+  <circle cx="758.0" cy="643.8" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="758.0" y="629.8" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#1E40AF">1344</text>
+  <text x="758.0" y="746" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="600" fill="#64748B">Nov</text>
+  <circle cx="920.0" cy="632.3" r="8" fill="#0D9488" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="920.0" y="618.3" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#115E59">1542</text>
+  <text x="920.0" y="746" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="600" fill="#64748B">Dez</text>
+  <rect x="1006" y="562" width="548" height="62" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1004" y="558" width="548" height="62" rx="12" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6"/>
+  <rect x="1004" y="558" width="8" height="62" rx="4" fill="#2563EB"/>
+  <text x="1032" y="599" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="28" font-weight="800" fill="#1E40AF">1.542</text>
+  <text x="1175" y="586" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">Anforderungen</text>
+  <text x="1175" y="607" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="500" fill="#64748B">92 % automatisch verifiziert</text>
+  <rect x="1006" y="634" width="548" height="62" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1004" y="630" width="548" height="62" rx="12" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.6"/>
+  <rect x="1004" y="630" width="8" height="62" rx="4" fill="#D97706"/>
+  <text x="1032" y="671" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="28" font-weight="800" fill="#92400E">142</text>
+  <text x="1175" y="658" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">Retrospektiven</text>
+  <text x="1175" y="679" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="500" fill="#64748B">Jeder Engpass floss ins Modell</text>
+  <rect x="1006" y="706" width="548" height="62" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1004" y="702" width="548" height="62" rx="12" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.6"/>
+  <rect x="1004" y="702" width="8" height="62" rx="4" fill="#0D9488"/>
+  <text x="1032" y="743" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="28" font-weight="800" fill="#115E59">3× 24h</text>
+  <text x="1175" y="730" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">Schichtbetrieb</text>
+  <text x="1175" y="751" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="500" fill="#64748B">3 Schichten · 3 parallele Spuren</text>
+  <rect x="50" y="790" width="1504" height="78" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="786" width="1504" height="78" rx="14" fill="#EEF2FF" stroke="#4338CA" stroke-width="2.2"/>
+  <text x="800" y="832" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="700" fill="#1E3A8A">Leitgedanke: Jede neue Stufe entstand nicht am Reißbrett — sondern aus einem echten Schmerz der Stufe davor.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="02_stufe1_vibe_coding" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s02">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#475569"/>
+  <rect x="48" y="22" width="140" height="28" rx="14" fill="#475569"/>
+  <text x="117.9" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">STUFE 1 VON 5</text>
+  <text x="206" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Vibe-Coding — Einfach mal drauflos</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Ein Mensch promptet direkt im Chat, ein KI-Agent schreibt sofort Code — bis es auf den ersten Blick läuft</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 2 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="48" y="124" width="228" height="38" rx="19" fill="#475569" stroke="#1E293B" stroke-width="2"/>
+  <text x="162.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">1. Vibe-Coding</text>
+  <line x1="280" y1="143" x2="299" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="303" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="417.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">2. Augenmaß</text>
+  <line x1="535" y1="143" x2="554" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="558" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="672.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">3. Sorgfältig</text>
+  <line x1="790" y1="143" x2="809" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="813" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="927.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">4a. Höchstmaß</text>
+  <line x1="1045" y1="143" x2="1064" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1068" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1182.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">4b. Härtung</text>
+  <line x1="1300" y1="143" x2="1319" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1323" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1437.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">5. Schichtbetrieb</text>
+  <rect x="50" y="190" width="1504" height="206" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="186" width="1504" height="206" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
+  <text x="76" y="218" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#64748B">SO LÄUFT ES AB · KEIN PROZESS, KEINE PRÜFUNG</text>
+  <rect x="132" y="242" width="300" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="130" y="238" width="300" height="128" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <circle cx="280.0" cy="266" r="9.0" fill="#4338CA"/>
+  <path d="M 264.8 291.2 C 264.8 277.0, 295.2 277.0, 295.2 291.2 Z" fill="#4338CA"/>
+  <text x="280.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E3A8A">Mensch</text>
+  <text x="280.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Stellt spontanen Wunsch im Chat</text>
+  <line x1="430" y1="286" x2="610" y2="286" stroke="#475569" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="486.6" y="255.0" width="66.8" height="22" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="520.0" y="270.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#1E293B">Prompt</text>
+  <line x1="610" y1="326" x2="430" y2="326" stroke="#D97706" stroke-width="3.0" stroke-linecap="round" stroke-dasharray="7,5" marker-end="url(#arr-amber)"/>
+  <rect x="474.9" y="337.0" width="90.2" height="22" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+  <text x="520.0" y="352.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#92400E">„Fertig!“</text>
+  <rect x="616" y="242" width="350" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="614" y="238" width="350" height="128" rx="14" fill="#F1F5F9" stroke="#475569" stroke-width="2.6"/>
+  <line x1="789.0" y1="256" x2="789.0" y2="263" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="789.0" cy="254" r="3" fill="#475569"/>
+  <rect x="773.0" y="263" width="32" height="24" rx="6" fill="#475569"/>
+  <circle cx="783.0" cy="274" r="3" fill="#FFFFFF"/>
+  <circle cx="795.0" cy="274" r="3" fill="#FFFFFF"/>
+  <rect x="783.0" y="280" width="12" height="2.6" rx="1.3" fill="#FFFFFF"/>
+  <text x="789.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E293B">1 KI-Agent</text>
+  <text x="789.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Codet sofort los — ohne Plan</text>
+  <line x1="964" y1="302" x2="1136" y2="302" stroke="#475569" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="969.8" y="271.0" width="160.4" height="22" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1050.0" y="286.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#1E293B">Direkt in den Code</text>
+  <rect x="1142" y="242" width="330" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1140" y="238" width="330" height="128" rx="14" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.8"/>
+  <rect x="1288.0" y="262" width="34" height="28" rx="6" fill="none" stroke="#E11D48" stroke-width="2.6"/>
+  <polyline points="1299.0,271 1294.0,276 1299.0,281" fill="none" stroke="#E11D48" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="1311.0,271 1316.0,276 1311.0,281" fill="none" stroke="#E11D48" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="1307.0" y1="270" x2="1303.0" y2="282" stroke="#E11D48" stroke-width="2.2" stroke-linecap="round"/>
+  <text x="1305.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">App / Codebase</text>
+  <text x="1305.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Keine Tests, keine Dokumentation</text>
+  <rect x="50" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="414" width="734" height="344" rx="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.8"/>
+  <rect x="48" y="414" width="734" height="46" rx="16" fill="#059669"/>
+  <rect x="48" y="442" width="734" height="18" fill="#059669"/>
+  <text x="72" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">PROS — Was gut funktioniert</text>
+  <rect x="68" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="520" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="525.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Sofortige Ergebnisse in Minuten</text>
+  <text x="124" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Maximales Tempo beim ersten Entwurf ohne jegliche Vorarbeit.</text>
+  <rect x="68" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="608" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="613.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Null Prozess-Ballast</text>
+  <text x="124" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Keine Tickets, keine Regeln — volle kreative Freiheit.</text>
+  <rect x="68" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="696" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="701.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Perfekt für Wegwerf-Prototypen</text>
+  <text x="124" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ideal, um in 30 Minuten eine Idee oder ein kleines Skript zu testen.</text>
+  <rect x="820" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="818" y="414" width="734" height="344" rx="16" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.8"/>
+  <rect x="818" y="414" width="734" height="46" rx="16" fill="#E11D48"/>
+  <rect x="818" y="442" width="734" height="18" fill="#E11D48"/>
+  <text x="842" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">CONS — Wo die Grenzen liegen</text>
+  <rect x="838" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="520" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="525" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Stille Regressionen</text>
+  <text x="894" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Neuer Code zerstört unbemerkt bestehende Funktionen.</text>
+  <rect x="838" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="608" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="613" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Blind für eigene Fehler</text>
+  <text x="894" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Derselbe Chat hält seine Lösung fast immer für fehlerfrei.</text>
+  <rect x="838" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="696" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="701" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Kein Langzeitgedächtnis</text>
+  <text x="894" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Nach Chat-Ende sind alle Entscheidungen unwiederbringlich weg.</text>
+  <rect x="50" y="786" width="1504" height="82" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="782" width="1504" height="82" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="2.2"/>
+  <rect x="68" y="805" width="210" height="36" rx="18" fill="#2563EB"/>
+  <text x="173.0" y="828" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">WENDEPUNKT → STUFE 2</text>
+  <text x="300" y="829" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17.5" font-weight="600" fill="#1E40AF">Blindes Vertrauen in <tspan font-weight="700" fill="#1E40AF">einen</tspan> Agenten reicht nicht — wir brauchen eine <tspan font-weight="700" fill="#1E40AF">unabhängige Zweitmeinung</tspan>.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="03_stufe2_augenmass" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s03">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#2563EB"/>
+  <rect x="48" y="22" width="140" height="28" rx="14" fill="#2563EB"/>
+  <text x="117.9" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">STUFE 2 VON 5</text>
+  <text x="206" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Augenmaß — Mensch + gezielte Zweitmeinung</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Weiterhin ohne schweres Prozess-Gerüst — aber ein zweiter Agent kritisiert den ersten, bis das Gefühl stimmt</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 3 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="48" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="162.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 1. Vibe-Coding</text>
+  <line x1="280" y1="143" x2="299" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="303" y="124" width="228" height="38" rx="19" fill="#2563EB" stroke="#1E40AF" stroke-width="2"/>
+  <text x="417.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">2. Augenmaß</text>
+  <line x1="535" y1="143" x2="554" y2="143" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="558" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="672.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">3. Sorgfältig</text>
+  <line x1="790" y1="143" x2="809" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="813" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="927.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">4a. Höchstmaß</text>
+  <line x1="1045" y1="143" x2="1064" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1068" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1182.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">4b. Härtung</text>
+  <line x1="1300" y1="143" x2="1319" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1323" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1437.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">5. Schichtbetrieb</text>
+  <rect x="50" y="190" width="1504" height="206" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="186" width="1504" height="206" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6"/>
+  <text x="76" y="218" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#1E40AF">SO LÄUFT ES AB · VIER-AUGEN-PRINZIP AUF ZURUF</text>
+  <rect x="86" y="242" width="250" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="84" y="238" width="250" height="128" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <circle cx="209.0" cy="266" r="9.0" fill="#4338CA"/>
+  <path d="M 193.8 291.2 C 193.8 277.0, 224.2 277.0, 224.2 291.2 Z" fill="#4338CA"/>
+  <text x="209.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E3A8A">Mensch</text>
+  <text x="209.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Steuert &amp; entscheidet</text>
+  <line x1="334" y1="302" x2="424" y2="302" stroke="#2563EB" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="341.7" y="271.0" width="74.6" height="22" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="379.0" y="286.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#1E40AF">Auftrag</text>
+  <rect x="430" y="242" width="290" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="428" y="238" width="290" height="128" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <line x1="573.0" y1="256" x2="573.0" y2="263" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="573.0" cy="254" r="3" fill="#2563EB"/>
+  <rect x="557.0" y="263" width="32" height="24" rx="6" fill="#2563EB"/>
+  <circle cx="567.0" cy="274" r="3" fill="#FFFFFF"/>
+  <circle cx="579.0" cy="274" r="3" fill="#FFFFFF"/>
+  <rect x="567.0" y="280" width="12" height="2.6" rx="1.3" fill="#FFFFFF"/>
+  <text x="573.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E40AF">KI 1 · Umsetzer</text>
+  <text x="573.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Schreibt Code-Entwurf</text>
+  <line x1="718" y1="284" x2="868" y2="284" stroke="#D97706" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-amber)"/>
+  <rect x="740.1" y="253.0" width="105.8" height="22" rx="6" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1"/>
+  <text x="793.0" y="268.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#92400E">Prüf bitte!</text>
+  <line x1="868" y1="326" x2="718" y2="326" stroke="#E11D48" stroke-width="3.0" stroke-linecap="round" stroke-dasharray="7,5" marker-end="url(#arr-rose)"/>
+  <rect x="759.6" y="337.0" width="66.8" height="22" rx="6" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1"/>
+  <text x="793.0" y="352.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#9F1239">Kritik</text>
+  <rect x="874" y="242" width="300" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="872" y="238" width="300" height="128" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="2.6"/>
+  <path d="M 1022.0 260 L 1036.0 266 V 277 C 1036.0 286 1029.0 291 1022.0 294 C 1015.0 291 1008.0 286 1008.0 277 V 266 Z" fill="#D97706"/>
+  <polyline points="1017.0,277 1021.0,281 1028.0,272" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1022.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#92400E">KI 2 · Zweitmeinung</text>
+  <text x="1022.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Frischer, kritischer Blick</text>
+  <line x1="1172" y1="302" x2="1264" y2="302" stroke="#059669" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="1172.9" y="271.0" width="90.2" height="22" rx="6" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1"/>
+  <text x="1218.0" y="286.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#065F46">Gefühl ok</text>
+  <rect x="1270" y="242" width="248" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1268" y="238" width="248" height="128" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.8"/>
+  <circle cx="1392.0" cy="276" r="15" fill="#059669"/>
+  <polyline points="1385.0,277 1390.0,282 1400.0,270" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1392.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Übernahme</text>
+  <text x="1392.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Manuell in die App</text>
+  <rect x="50" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="414" width="734" height="344" rx="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.8"/>
+  <rect x="48" y="414" width="734" height="46" rx="16" fill="#059669"/>
+  <rect x="48" y="442" width="734" height="18" fill="#059669"/>
+  <text x="72" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">PROS — Was gut funktioniert</text>
+  <rect x="68" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="520" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="525.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Großer Qualitätssprung</text>
+  <text x="124" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ein zweiter Blick deckt grobe Logikfehler und Lücken sofort auf.</text>
+  <rect x="68" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="608" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="613.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Bricht die Ja-Sager-Spirale</text>
+  <text x="124" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Der Prüfer ist nicht in die Lösung des ersten Agenten verliebt.</text>
+  <rect x="68" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="696" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="701.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Weiterhin schnell &amp; schlank</text>
+  <text x="124" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Pragmatisch einsetzbar — ohne starres Formularwesen.</text>
+  <rect x="820" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="818" y="414" width="734" height="344" rx="16" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.8"/>
+  <rect x="818" y="414" width="734" height="46" rx="16" fill="#E11D48"/>
+  <rect x="818" y="442" width="734" height="18" fill="#E11D48"/>
+  <text x="842" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">CONS — Wo die Grenzen liegen</text>
+  <rect x="838" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="520" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="525" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Abhängig vom Bauchgefühl</text>
+  <text x="894" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ohne feste Kriterien werden Randfälle leicht übersehen.</text>
+  <rect x="838" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="608" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="613" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Keine niedergeschriebenen Ziele</text>
+  <text x="894" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ohne Anforderungen weiß auch KI 2 nicht, was zwingend gelten muss.</text>
+  <rect x="838" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="696" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="701" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Viel manuelle Handarbeit</text>
+  <text x="894" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Der Mensch kopiert und moderiert ständig zwischen beiden Chats.</text>
+  <rect x="50" y="786" width="1504" height="82" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="782" width="1504" height="82" rx="14" fill="#EEF2FF" stroke="#4338CA" stroke-width="2.2"/>
+  <rect x="68" y="805" width="210" height="36" rx="18" fill="#4338CA"/>
+  <text x="173.0" y="828" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">WENDEPUNKT → STUFE 3</text>
+  <text x="300" y="829" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17.5" font-weight="600" fill="#1E3A8A">Die App wächst — ohne <tspan font-weight="700" fill="#1E3A8A">klare Tickets, Anforderungen und Tests</tspan> verlieren wir den Überblick.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="04_stufe3_sorgfaeltig" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s04">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#4338CA"/>
+  <rect x="48" y="22" width="140" height="28" rx="14" fill="#4338CA"/>
+  <text x="117.9" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">STUFE 3 VON 5</text>
+  <text x="206" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Sorgfältig — Ticket für Ticket sauber getestet</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Juni – August 2026: Erste Anforderungsliste, Jira-Tickets und automatisierte Tests unter direkter menschlicher Führung</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 4 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="48" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="162.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 1. Vibe-Coding</text>
+  <line x1="280" y1="143" x2="299" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="303" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="417.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 2. Augenmaß</text>
+  <line x1="535" y1="143" x2="554" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="558" y="124" width="228" height="38" rx="19" fill="#4338CA" stroke="#1E3A8A" stroke-width="2"/>
+  <text x="672.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">3. Sorgfältig</text>
+  <line x1="790" y1="143" x2="809" y2="143" stroke="#4338CA" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-indigo)"/>
+  <rect x="813" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="927.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">4a. Höchstmaß</text>
+  <line x1="1045" y1="143" x2="1064" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1068" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1182.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">4b. Härtung</text>
+  <line x1="1300" y1="143" x2="1319" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1323" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1437.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">5. Schichtbetrieb</text>
+  <rect x="50" y="190" width="1504" height="206" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="186" width="1504" height="206" rx="16" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.6"/>
+  <text x="76" y="218" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#1E3A8A">SO LÄUFT ES AB · STRUKTURIERTE EINZELARBEIT (80 → 204 ANFORDERUNGEN)</text>
+  <rect x="86" y="242" width="270" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="84" y="238" width="270" height="128" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <circle cx="219.0" cy="266" r="9.0" fill="#4338CA"/>
+  <path d="M 203.8 291.2 C 203.8 277.0, 234.2 277.0, 234.2 291.2 Z" fill="#4338CA"/>
+  <text x="219.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E3A8A">1. Jira-Ticket</text>
+  <text x="219.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Klarer Einzelauftrag</text>
+  <line x1="354" y1="302" x2="434" y2="302" stroke="#4338CA" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-indigo)"/>
+  <rect x="440" y="242" width="320" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="438" y="238" width="320" height="128" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="2.6"/>
+  <line x1="598.0" y1="256" x2="598.0" y2="263" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="598.0" cy="254" r="3" fill="#2563EB"/>
+  <rect x="582.0" y="263" width="32" height="24" rx="6" fill="#2563EB"/>
+  <circle cx="592.0" cy="274" r="3" fill="#FFFFFF"/>
+  <circle cx="604.0" cy="274" r="3" fill="#FFFFFF"/>
+  <rect x="592.0" y="280" width="12" height="2.6" rx="1.3" fill="#FFFFFF"/>
+  <text x="598.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E40AF">2. Bauen + Testen</text>
+  <text x="598.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Code, Unit-Tests &amp; erste Doku</text>
+  <line x1="758" y1="302" x2="838" y2="302" stroke="#2563EB" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="844" y="242" width="300" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="842" y="238" width="300" height="128" rx="14" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <path d="M 992.0 260 L 1006.0 266 V 277 C 1006.0 286 999.0 291 992.0 294 C 985.0 291 978.0 286 978.0 277 V 266 Z" fill="#D97706"/>
+  <polyline points="987.0,277 991.0,281 998.0,272" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="992.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#92400E">3. Mensch prüft</text>
+  <text x="992.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Review &amp; Test am Gerät</text>
+  <line x1="1142" y1="302" x2="1222" y2="302" stroke="#059669" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="1228" y="242" width="290" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1226" y="238" width="290" height="128" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.8"/>
+  <circle cx="1371.0" cy="276" r="15" fill="#059669"/>
+  <polyline points="1364.0,277 1369.0,282 1379.0,270" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1371.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">4. Sauberer Stand</text>
+  <text x="1371.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Nächstes Ticket startet manuell</text>
+  <rect x="50" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="414" width="734" height="344" rx="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.8"/>
+  <rect x="48" y="414" width="734" height="46" rx="16" fill="#059669"/>
+  <rect x="48" y="442" width="734" height="18" fill="#059669"/>
+  <text x="72" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">PROS — Was gut funktioniert</text>
+  <rect x="68" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="520" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="525.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Verlässliche Einzelergebnisse</text>
+  <text x="124" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Jedes Ticket ist sauber getestet und nachvollziehbar dokumentiert.</text>
+  <rect x="68" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="608" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="613.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Erstes Gedächtnis im Projekt</text>
+  <text x="124" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Anforderungen und Tickets bleiben dauerhaft erhalten.</text>
+  <rect x="68" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="696" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="701.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Angenehmes, direktes Arbeiten</text>
+  <text x="124" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Für kleine Projekte oder 1–3 Tickets am Tag ideal.</text>
+  <rect x="820" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="818" y="414" width="734" height="344" rx="16" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.8"/>
+  <rect x="818" y="414" width="734" height="46" rx="16" fill="#E11D48"/>
+  <rect x="818" y="442" width="734" height="18" fill="#E11D48"/>
+  <text x="842" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">CONS — Wo die Grenzen liegen</text>
+  <rect x="838" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="520" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="525" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">KI codet oft noch zu früh los</text>
+  <text x="894" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ohne Planungs-Stopp werden bestehende Zusammenhänge übersehen.</text>
+  <rect x="838" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="608" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="613" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Mensch ist der Flaschenhals</text>
+  <text x="894" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ohne persönliche Präsenz steht die gesamte Entwicklung still.</text>
+  <rect x="838" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="696" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="701" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Große Backlogs dauern ewig</text>
+  <text x="894" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Hunderte Tickets einzeln von Hand zu steuern skaliert nicht.</text>
+  <rect x="50" y="786" width="1504" height="82" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="782" width="1504" height="82" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="2.2"/>
+  <rect x="68" y="805" width="219" height="36" rx="18" fill="#D97706"/>
+  <text x="177.5" y="828" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">WENDEPUNKT → STUFE 4a</text>
+  <text x="309" y="829" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17.5" font-weight="600" fill="#92400E">Für Tempo <tspan font-weight="700" fill="#92400E">und</tspan> Qualität braucht die KI <tspan font-weight="700" fill="#92400E">bewusste Stolpersteine (Gates)</tspan> und autonome Sprints.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="05_stufe4a_hoechstmass" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s05">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#D97706"/>
+  <rect x="48" y="22" width="148" height="28" rx="14" fill="#D97706"/>
+  <text x="122.2" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">STUFE 4a VON 5</text>
+  <text x="214" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Höchstmaß — Bewusste Stolpersteine &amp; Gates</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">September 2026: Erst verstehen, dann testen planen, dann architektonisch planen — Code erst nach Freigabe</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 5 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="48" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="162.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 1. Vibe-Coding</text>
+  <line x1="280" y1="143" x2="299" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="303" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="417.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 2. Augenmaß</text>
+  <line x1="535" y1="143" x2="554" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="558" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="672.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 3. Sorgfältig</text>
+  <line x1="790" y1="143" x2="809" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="813" y="124" width="228" height="38" rx="19" fill="#D97706" stroke="#92400E" stroke-width="2"/>
+  <text x="927.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">4a. Höchstmaß</text>
+  <line x1="1045" y1="143" x2="1064" y2="143" stroke="#D97706" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-amber)"/>
+  <rect x="1068" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1182.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">4b. Härtung</text>
+  <line x1="1300" y1="143" x2="1319" y2="143" stroke="#475569" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1323" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1437.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">5. Schichtbetrieb</text>
+  <rect x="50" y="190" width="1504" height="206" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="186" width="1504" height="206" rx="16" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <text x="76" y="218" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#92400E">SO LÄUFT ES AB · 5 FESTE STUFEN + VIER-AUGEN-PING-PONG (KI 1 BAUT ⇄ KI 2 PRÜFT JEDES GATE)</text>
+  <rect x="78" y="242" width="256" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="76" y="238" width="256" height="128" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <text x="204.0" y="298.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E40AF">1. Analyse</text>
+  <text x="204.0" y="322.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Ursache verstehen</text>
+  <line x1="336" y1="302" x2="370" y2="302" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="376" y="242" width="256" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="374" y="238" width="256" height="128" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <text x="502.0" y="298.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E40AF">2. Test-Spec</text>
+  <text x="502.0" y="322.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Soll-Zustand</text>
+  <line x1="634" y1="302" x2="668" y2="302" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="674" y="242" width="256" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="672" y="238" width="256" height="128" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="2.6"/>
+  <path d="M 792.0 273 V 267 A 8 8 0 0 1 808.0 267 V 273" fill="none" stroke="#D97706" stroke-width="3" stroke-linecap="round"/>
+  <rect x="788.0" y="273" width="24" height="18" rx="4" fill="#D97706"/>
+  <circle cx="800.0" cy="282" r="2.8" fill="#FFFFFF"/>
+  <text x="800.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#92400E">3. Plan</text>
+  <text x="800.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">CODE-STOPP!</text>
+  <line x1="932" y1="302" x2="966" y2="302" stroke="#D97706" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arr-amber)"/>
+  <rect x="972" y="242" width="256" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="970" y="238" width="256" height="128" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <text x="1098.0" y="298.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E40AF">4. Umsetzung</text>
+  <text x="1098.0" y="322.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Code + Tests</text>
+  <line x1="1230" y1="302" x2="1264" y2="302" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="1270" y="242" width="256" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1268" y="238" width="256" height="128" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.8"/>
+  <text x="1396.0" y="298.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">5. Nachweis</text>
+  <text x="1396.0" y="322.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Dokumentiert</text>
+  <rect x="50" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="414" width="734" height="344" rx="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.8"/>
+  <rect x="48" y="414" width="734" height="46" rx="16" fill="#059669"/>
+  <rect x="48" y="442" width="734" height="18" fill="#059669"/>
+  <text x="72" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">PROS — Was gut funktioniert</text>
+  <rect x="68" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="520" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="525.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Kein voreiliges Draufloscoden</text>
+  <text x="124" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Die Code-Sperre vor Schritt 4 schützt bestehende Architektur.</text>
+  <rect x="68" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="608" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="613.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">3× höherer Durchsatz (1.055 Commits)</text>
+  <text x="124" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ganze Sprints laufen über Nacht selbstständig durch.</text>
+  <rect x="68" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="696" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="701.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Unvergessliches Projektgedächtnis</text>
+  <text x="124" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Kurze Markdown-Artefakte überleben jedes volle Chatfenster.</text>
+  <rect x="820" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="818" y="414" width="734" height="344" rx="16" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.8"/>
+  <rect x="818" y="414" width="734" height="46" rx="16" fill="#E11D48"/>
+  <rect x="818" y="442" width="734" height="18" fill="#E11D48"/>
+  <text x="842" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">CONS — Wo die Grenzen liegen</text>
+  <rect x="838" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="520" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="525" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Regel-Wildwuchs (84+ Regeln)</text>
+  <text x="894" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Immer neue Retro-Regeln überlasteten lange Agenten-Kontexte.</text>
+  <rect x="838" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="608" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="613" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Nur eine Spur gleichzeitig</text>
+  <text x="894" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Ein großes Ticket blockierte alle anderen Themen im Sprint.</text>
+  <rect x="838" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="696" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="701" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Betriebsblindheit im selben Paar</text>
+  <text x="894" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Subtile Fehler rutschten gelegentlich bis zur Menschen-Abnahme.</text>
+  <rect x="50" y="786" width="1504" height="82" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="782" width="1504" height="82" rx="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="2.2"/>
+  <rect x="68" y="805" width="219" height="36" rx="18" fill="#E11D48"/>
+  <text x="177.5" y="828" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">WENDEPUNKT → STUFE 4b</text>
+  <text x="309" y="829" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17.5" font-weight="600" fill="#9F1239">Regeln radikal entschlacken, <tspan font-weight="700" fill="#9F1239">parallel arbeiten</tspan> und einen <tspan font-weight="700" fill="#9F1239">unabhängigen Kalt-Prüfer</tspan> einziehen.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="06_stufe4b_skalierung" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s06">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#E11D48"/>
+  <rect x="48" y="22" width="148" height="28" rx="14" fill="#E11D48"/>
+  <text x="122.2" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">STUFE 4b VON 5</text>
+  <text x="214" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Höchstmaß gehärtet — Parallelität &amp; Kalt-Review</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Oktober – Mitte Nov. 2026: Regeln verdichtet, parallele Arbeitsbereiche und ein frischer End-Prüfer ohne Vorwissen</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 6 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="48" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="162.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 1. Vibe-Coding</text>
+  <line x1="280" y1="143" x2="299" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="303" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="417.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 2. Augenmaß</text>
+  <line x1="535" y1="143" x2="554" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="558" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="672.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 3. Sorgfältig</text>
+  <line x1="790" y1="143" x2="809" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="813" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="927.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 4a. Höchstmaß</text>
+  <line x1="1045" y1="143" x2="1064" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="1068" y="124" width="228" height="38" rx="19" fill="#E11D48" stroke="#9F1239" stroke-width="2"/>
+  <text x="1182.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">4b. Härtung</text>
+  <line x1="1300" y1="143" x2="1319" y2="143" stroke="#E11D48" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-rose)"/>
+  <rect x="1323" y="124" width="228" height="38" rx="19" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text x="1437.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#64748B">5. Schichtbetrieb</text>
+  <rect x="50" y="190" width="1504" height="206" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="186" width="1504" height="206" rx="16" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.8"/>
+  <text x="76" y="218" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#9F1239">DIE 3 GROSSEN UPGRADES DIESER PHASE (2.077 COMMITS IM OKTOBER · 1.116 ANFORDERUNGEN)</text>
+  <rect x="86" y="242" width="430" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="84" y="238" width="430" height="128" rx="14" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <circle cx="299.0" cy="276" r="15" fill="#D97706"/>
+  <polyline points="292.0,277 297.0,282 307.0,270" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="299.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#92400E">9 Kernregeln statt 84+</text>
+  <text x="299.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Aufgeräumtes Regelwerk gegen Kontext-Ballast</text>
+  <line x1="514" y1="302" x2="578" y2="302" stroke="#475569" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="584" y="242" width="436" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="582" y="238" width="436" height="128" rx="14" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.8"/>
+  <rect x="783.0" y="262" width="34" height="28" rx="6" fill="none" stroke="#0D9488" stroke-width="2.6"/>
+  <polyline points="794.0,271 789.0,276 794.0,281" fill="none" stroke="#0D9488" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="806.0,271 811.0,276 806.0,281" fill="none" stroke="#0D9488" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="802.0" y1="270" x2="798.0" y2="282" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round"/>
+  <text x="800.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#115E59">Parallele Arbeitsspuren</text>
+  <text x="800.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Getrennte Arbeitskopien ohne Merge-Chaos</text>
+  <line x1="1018" y1="302" x2="1082" y2="302" stroke="#475569" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-slate)"/>
+  <rect x="1088" y="242" width="430" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1086" y="238" width="430" height="128" rx="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="2.6"/>
+  <path d="M 1301.0 260 L 1315.0 266 V 277 C 1315.0 286 1308.0 291 1301.0 294 C 1294.0 291 1287.0 286 1287.0 277 V 266 Z" fill="#E11D48"/>
+  <polyline points="1296.0,277 1300.0,281 1307.0,272" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1301.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Stufe 6: Kalt-Review</text>
+  <text x="1301.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Frische KI ohne Vorwissen prüft vor dem Menschen</text>
+  <rect x="50" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="414" width="734" height="344" rx="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.8"/>
+  <rect x="48" y="414" width="734" height="46" rx="16" fill="#059669"/>
+  <rect x="48" y="442" width="734" height="18" fill="#059669"/>
+  <text x="72" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">PROS — Was gut funktioniert</text>
+  <rect x="68" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="520" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="525.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Deutlich weniger Fehler beim Menschen</text>
+  <text x="124" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Der kalte End-Prüfer schickt Mängel automatisch zurück zum Heilen.</text>
+  <rect x="68" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="608" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="613.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Echte Parallelität ohne Konflikte</text>
+  <text x="124" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Mehrere Themen laufen gleichzeitig in isolierten Arbeitskopien.</text>
+  <rect x="68" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="696" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="701.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Privates Handy bleibt geschützt</text>
+  <text x="124" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Agenten testen strikt im eigenen Android-Emulator.</text>
+  <rect x="820" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="818" y="414" width="734" height="344" rx="16" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.8"/>
+  <rect x="818" y="414" width="734" height="46" rx="16" fill="#E11D48"/>
+  <rect x="818" y="442" width="734" height="18" fill="#E11D48"/>
+  <text x="842" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">CONS — Wo die Grenzen liegen</text>
+  <rect x="838" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="520" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="525" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Langsam &amp; teuer bei Routine</text>
+  <text x="894" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Zu viele Voll-Builds und große KI-Modelle bremsten einfache Tickets.</text>
+  <rect x="838" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="608" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="613" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Leerlauf zwischen den Sprints</text>
+  <text x="894" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Manuelle Übergaben und Pausen unterbrachen den Arbeitsfluss.</text>
+  <rect x="838" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="696" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="701" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Kalt-Review prüfte nur den Code-Text</text>
+  <text x="894" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Optische &amp; Laufzeit-Fehler in der App fielen noch nicht auf.</text>
+  <rect x="50" y="786" width="1504" height="82" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="782" width="1504" height="82" rx="14" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.2"/>
+  <rect x="68" y="805" width="210" height="36" rx="18" fill="#0D9488"/>
+  <text x="173.0" y="828" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">WENDEPUNKT → STUFE 5</text>
+  <text x="300" y="829" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17.5" font-weight="600" fill="#115E59">Jetzt fehlt nur noch der <tspan font-weight="700" fill="#115E59">nahtlose 24/7-Takt</tspan>, <tspan font-weight="700" fill="#115E59">Live-Tests im Emulator</tspan> und smarte Modellwahl.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="07_stufe5_schichtbetrieb" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s07">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#0D9488"/>
+  <rect x="48" y="22" width="209" height="28" rx="14" fill="#0D9488"/>
+  <text x="152.3" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">STUFE 5 VON 5 · AKTIV</text>
+  <text x="275" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Schichtbetrieb nach Höchstmaß — 24/7 im Takt</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Seit Mitte Nov. 2026: Volle Höchstmaß-Qualität rund um die Uhr auf 3 Spuren — schnell, wirtschaftlich &amp; kontrolliert</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 7 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="48" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="162.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 1. Vibe-Coding</text>
+  <line x1="280" y1="143" x2="299" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="303" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="417.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 2. Augenmaß</text>
+  <line x1="535" y1="143" x2="554" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="558" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="672.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 3. Sorgfältig</text>
+  <line x1="790" y1="143" x2="809" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="813" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="927.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 4a. Höchstmaß</text>
+  <line x1="1045" y1="143" x2="1064" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="1068" y="124" width="228" height="38" rx="19" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+  <text x="1182.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">✓ 4b. Härtung</text>
+  <line x1="1300" y1="143" x2="1319" y2="143" stroke="#059669" stroke-width="2.2" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="1323" y="124" width="228" height="38" rx="19" fill="#0D9488" stroke="#115E59" stroke-width="2"/>
+  <text x="1437.0" y="148" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">5. Schichtbetrieb</text>
+  <rect x="50" y="190" width="1504" height="206" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="186" width="1504" height="206" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.8"/>
+  <text x="76" y="218" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#115E59">SO LÄUFT ES HEUTE · SELBSTTRAGENDER 24/7-KREISLAUF MIT KLAREN MENSCHEN-GRENZEN</text>
+  <rect x="86" y="242" width="290" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="84" y="238" width="290" height="128" rx="14" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <circle cx="229.0" cy="266" r="9.0" fill="#4338CA"/>
+  <path d="M 213.8 291.2 C 213.8 277.0, 244.2 277.0, 244.2 291.2 Z" fill="#4338CA"/>
+  <text x="229.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#1E3A8A">Mensch gibt frei</text>
+  <text x="229.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Füllt geschützten Vorrat</text>
+  <line x1="374" y1="302" x2="444" y2="302" stroke="#4338CA" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-indigo)"/>
+  <rect x="450" y="242" width="320" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="448" y="238" width="320" height="128" rx="14" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.6"/>
+  <circle cx="608.0" cy="276" r="15" fill="none" stroke="#0D9488" stroke-width="2.8"/>
+  <polyline points="608.0,268 608.0,276 614.0,280" fill="none" stroke="#0D9488" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="608.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#115E59">3 Schichten · 3 Spuren</text>
+  <text x="608.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Früh · Spät · Nacht ohne Pause</text>
+  <line x1="768" y1="302" x2="838" y2="302" stroke="#0D9488" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-teal)"/>
+  <rect x="844" y="242" width="310" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="842" y="238" width="310" height="128" rx="14" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.8"/>
+  <path d="M 997.0 260 L 1011.0 266 V 277 C 1011.0 286 1004.0 291 997.0 294 C 990.0 291 983.0 286 983.0 277 V 266 Z" fill="#E11D48"/>
+  <polyline points="992.0,277 996.0,281 1003.0,272" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="997.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Live Kalt-Review</text>
+  <text x="997.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Startet App im Emulator + Fotos</text>
+  <line x1="1152" y1="302" x2="1222" y2="302" stroke="#059669" stroke-width="3.0" stroke-linecap="round" marker-end="url(#arr-emerald)"/>
+  <rect x="1228" y="242" width="290" height="128" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1226" y="238" width="290" height="128" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.8"/>
+  <circle cx="1371.0" cy="276" r="15" fill="#059669"/>
+  <polyline points="1364.0,277 1369.0,282 1379.0,270" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1371.0" y="320.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Mensch nimmt ab</text>
+  <text x="1371.0" y="344.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Exklusive End-Entscheidung</text>
+  <rect x="50" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="414" width="734" height="344" rx="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.8"/>
+  <rect x="48" y="414" width="734" height="46" rx="16" fill="#059669"/>
+  <rect x="48" y="442" width="734" height="18" fill="#059669"/>
+  <text x="72" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">PROS — Was gut funktioniert</text>
+  <rect x="68" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="520" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="525.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Kontinuierliche 24/7-Lieferung</text>
+  <text x="124" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Feste Schichtwechsel ohne Pause und ohne Kontext-Verlust.</text>
+  <rect x="68" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="608" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="613.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Schnell, günstig &amp; treffsicher</text>
+  <text x="124" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Kleine Modelle für Routine, starke Modelle nur für Komplexes &amp; UI.</text>
+  <rect x="68" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3"/>
+  <circle cx="96" cy="696" r="13" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="96" y="701.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">+</text>
+  <text x="124" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#065F46">Mensch frei — aber immer der Chef</text>
+  <text x="124" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Klare Eingangs- und Abnahme-Tore plus Wochen-Check mit 2 KI-Anbietern.</text>
+  <rect x="820" y="418" width="734" height="344" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="818" y="414" width="734" height="344" rx="16" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.8"/>
+  <rect x="818" y="414" width="734" height="46" rx="16" fill="#E11D48"/>
+  <rect x="818" y="442" width="734" height="18" fill="#E11D48"/>
+  <text x="842" y="444" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">CONS — Wo die Grenzen liegen</text>
+  <rect x="838" y="482" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="520" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="525" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="513" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Hohe Anfangsinvestition</text>
+  <text x="894" y="538" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Regelwerk, Skripte und Qualitäts-Automatik müssen aufgebaut werden.</text>
+  <rect x="838" y="570" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="608" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="613" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="601" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Überdimensioniert für Kleinkram</text>
+  <text x="894" y="626" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Für schnelle Prototypen oder Einmal-Skripte reichen Stufe 1–3.</text>
+  <rect x="838" y="658" width="694" height="76" rx="12" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.3"/>
+  <circle cx="866" cy="696" r="13" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="866" y="701" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">−</text>
+  <text x="894" y="689" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17" font-weight="800" fill="#9F1239">Laufende KI- &amp; Pflege-Kosten</text>
+  <text x="894" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Dauerbetrieb auf 3 Spuren erfordert Disziplin bei Kosten und Vorrat.</text>
+  <rect x="50" y="786" width="1504" height="82" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="782" width="1504" height="82" rx="14" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.2"/>
+  <rect x="68" y="805" width="175" height="36" rx="18" fill="#0D9488"/>
+  <text x="155.5" y="828" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">UNSER FAZIT</text>
+  <text x="265" y="829" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="17.5" font-weight="600" fill="#115E59">Die Kunst ist die richtige Stufe: <tspan font-weight="700" fill="#115E59">Stufe 1–3</tspan> für Kleines — <tspan font-weight="700" fill="#115E59">Stufe 5</tspan> für große, langlebige Produkte.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="08_heute_takt_und_rollen" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s08">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#0D9488"/>
+  <rect x="48" y="22" width="200" height="28" rx="14" fill="#0D9488"/>
+  <text x="148.0" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">HEUTE · ORGANISATION</text>
+  <text x="266" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Wie der Schichtbetrieb heute tickt: Takt &amp; Rollen</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Drei feste Schichten rund um die Uhr und eine glasklare Aufgabenteilung zwischen Mensch, Schichtführer und KI-Teams</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 8 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="50" y="138" width="1504" height="198" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="134" width="1504" height="198" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.8"/>
+  <text x="80" y="172" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#0F172A">Der 24-Stunden-Takt: 3 Schichten, 3 feste Übergaben, 0 Leerlauf</text>
+  <rect x="80" y="196" width="596" height="82" rx="12" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.4"/>
+  <text x="378.0" y="232" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="21" font-weight="800" fill="#115E59">Frühschicht</text>
+  <text x="378.0" y="259" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="600" fill="#334155">05:00 – 15:00 Uhr (10 h)</text>
+  <rect x="684" y="196" width="416" height="82" rx="12" fill="#EFF6FF" stroke="#2563EB" stroke-width="2.4"/>
+  <text x="892.0" y="232" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="21" font-weight="800" fill="#1E40AF">Spätschicht</text>
+  <text x="892.0" y="259" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="600" fill="#334155">15:00 – 22:00 Uhr (7 h)</text>
+  <rect x="1108" y="196" width="412" height="82" rx="12" fill="#EEF2FF" stroke="#4338CA" stroke-width="2.4"/>
+  <text x="1314.0" y="232" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="21" font-weight="800" fill="#1E3A8A">Nachtschicht</text>
+  <text x="1314.0" y="259" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="600" fill="#334155">22:00 – 05:00 Uhr (7 h)</text>
+  <circle cx="80" cy="278" r="8" fill="#D97706" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="80" y="305" text-anchor="start" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="800" fill="#92400E">05:00 Übergabe</text>
+  <circle cx="680" cy="278" r="8" fill="#D97706" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="680" y="305" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="800" fill="#92400E">15:00 Übergabe</text>
+  <circle cx="1104" cy="278" r="8" fill="#D97706" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="1104" y="305" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="800" fill="#92400E">22:00 Übergabe</text>
+  <circle cx="1520" cy="278" r="8" fill="#D97706" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="1520" y="305" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="800" fill="#92400E">05:00 Übergabe</text>
+  <rect x="50" y="364" width="480" height="400" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="360" width="480" height="400" rx="16" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <rect x="48" y="360" width="480" height="74" rx="16" fill="#EEF2FF"/>
+  <rect x="48" y="418" width="480" height="16" fill="#EEF2FF"/>
+  <circle cx="90" cy="387" r="9.0" fill="#4338CA"/>
+  <path d="M 74.8 412.2 C 74.8 398.0, 105.2 398.0, 105.2 412.2 Z" fill="#4338CA"/>
+  <text x="126" y="395" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#1E3A8A">1. Mensch (Product Owner)</text>
+  <text x="126" y="419" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="600" fill="#64748B">Strategie &amp; letzte Instanz</text>
+  <circle cx="82" cy="472" r="5.5" fill="#4338CA"/>
+  <text x="100" y="477" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Gibt Aufgaben frei</text>
+  <text x="100" y="502" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Wählt aus, was die KI bauen darf.</text>
+  <circle cx="82" cy="568" r="5.5" fill="#4338CA"/>
+  <text x="100" y="573" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Nimmt Ergebnisse ab</text>
+  <text x="100" y="598" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Nur der Mensch schließt Tickets final.</text>
+  <circle cx="82" cy="664" r="5.5" fill="#4338CA"/>
+  <text x="100" y="669" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Testet im echten Leben</text>
+  <text x="100" y="694" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Outdoor- &amp; Hardware-Tests am Smartphone.</text>
+  <rect x="562" y="364" width="480" height="400" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="560" y="360" width="480" height="400" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.8"/>
+  <rect x="560" y="360" width="480" height="74" rx="16" fill="#F0FDFA"/>
+  <rect x="560" y="418" width="480" height="16" fill="#F0FDFA"/>
+  <circle cx="602" cy="397" r="15" fill="none" stroke="#0D9488" stroke-width="2.8"/>
+  <polyline points="602,389 602,397 608,401" fill="none" stroke="#0D9488" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="638" y="395" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#115E59">2. Schichtführer (Koordinator)</text>
+  <text x="638" y="419" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="600" fill="#64748B">Taktgeber ohne Eigenbau</text>
+  <circle cx="594" cy="472" r="5.5" fill="#0D9488"/>
+  <text x="612" y="477" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Steuert 3 parallele Spuren</text>
+  <text x="612" y="502" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Verteilt getrennte Themen konfliktfrei.</text>
+  <circle cx="594" cy="568" r="5.5" fill="#0D9488"/>
+  <text x="612" y="573" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Sichert die Übergabe</text>
+  <text x="612" y="598" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Testet, protokolliert &amp; startet Folgeschicht.</text>
+  <circle cx="594" cy="664" r="5.5" fill="#0D9488"/>
+  <text x="612" y="669" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Darf nichts überstimmen</text>
+  <text x="612" y="694" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Qualitäts-Urteile sind unantastbar.</text>
+  <rect x="1074" y="364" width="480" height="400" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1072" y="360" width="480" height="400" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <rect x="1072" y="360" width="480" height="74" rx="16" fill="#EFF6FF"/>
+  <rect x="1072" y="418" width="480" height="16" fill="#EFF6FF"/>
+  <line x1="1114" y1="377" x2="1114" y2="384" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="1114" cy="375" r="3" fill="#2563EB"/>
+  <rect x="1098" y="384" width="32" height="24" rx="6" fill="#2563EB"/>
+  <circle cx="1108" cy="395" r="3" fill="#FFFFFF"/>
+  <circle cx="1120" cy="395" r="3" fill="#FFFFFF"/>
+  <rect x="1108" y="401" width="12" height="2.6" rx="1.3" fill="#FFFFFF"/>
+  <text x="1150" y="395" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#1E40AF">3. KI-Teams (Bauen ⇄ Prüfen)</text>
+  <text x="1150" y="419" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="600" fill="#64748B">Getrennte Rollen &amp; smarte Modelle</text>
+  <circle cx="1106" cy="472" r="5.5" fill="#2563EB"/>
+  <text x="1124" y="477" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Strikte Rollentrennung</text>
+  <text x="1124" y="502" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Niemand prüft seine eigene Arbeit.</text>
+  <circle cx="1106" cy="568" r="5.5" fill="#2563EB"/>
+  <text x="1124" y="573" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Gezielte Modellwahl</text>
+  <text x="1124" y="598" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Schnell für Routine, stark für Komplexes &amp; UI.</text>
+  <circle cx="1106" cy="664" r="5.5" fill="#2563EB"/>
+  <text x="1124" y="669" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Kein Festfahren</text>
+  <text x="1124" y="694" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Bei Unklarheit: Frage an Mensch &amp; weiter!</text>
+  <rect x="50" y="790" width="1504" height="78" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="786" width="1504" height="78" rx="14" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.2"/>
+  <text x="800" y="832" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18.5" font-weight="700" fill="#115E59">Kernprinzip beim Schichtwechsel: Jeder neue Schichtführer liest den echten Projektstand — niemals alte Chatverläufe.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="09_heute_weg_eines_tickets" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s09">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#2563EB"/>
+  <rect x="48" y="22" width="217" height="28" rx="14" fill="#2563EB"/>
+  <text x="156.6" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">HEUTE · QUALITÄTSFLUSS</text>
+  <text x="283" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Der Weg eines Tickets: 6 Stufen bis zum Menschen</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Jede Aufgabe durchläuft fünf geprüfte Arbeitsschritte plus einen kalten Live-Test — erst danach wird sie integriert</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 9 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="50" y="142" width="1504" height="424" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="138" width="1504" height="424" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
+  <text x="80" y="176" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#1E40AF">AUF EIGENEM ARBEITS-BRANCH — ERST NACH STUFE 6 „OK“ KOMMT DAS TICKET IN DIE SCHICHT</text>
+  <rect x="76" y="210" width="186" height="204" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="74" y="206" width="186" height="204" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6"/>
+  <circle cx="167.0" cy="248" r="24" fill="#2563EB"/>
+  <text x="167.0" y="256" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">1</text>
+  <text x="167.0" y="308" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#1E40AF">Verstehen</text>
+  <text x="167.0" y="340" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Ursache &amp;</text>
+  <text x="167.0" y="364" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Umfang</text>
+  <line x1="263" y1="308" x2="282" y2="308" stroke="#2563EB" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="287" y="210" width="186" height="204" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="285" y="206" width="186" height="204" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6"/>
+  <circle cx="378.0" cy="248" r="24" fill="#2563EB"/>
+  <text x="378.0" y="256" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">2</text>
+  <text x="378.0" y="308" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#1E40AF">Test-Ziel</text>
+  <text x="378.0" y="340" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Was muss</text>
+  <text x="378.0" y="364" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">gelten?</text>
+  <line x1="474" y1="308" x2="493" y2="308" stroke="#2563EB" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="498" y="210" width="186" height="204" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="496" y="206" width="186" height="204" rx="16" fill="#FFFBEB" stroke="#D97706" stroke-width="2.6"/>
+  <circle cx="589.0" cy="248" r="24" fill="#D97706"/>
+  <text x="589.0" y="256" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">3</text>
+  <text x="589.0" y="308" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#92400E">Planen</text>
+  <text x="589.0" y="340" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">CODE-STOPP!</text>
+  <text x="589.0" y="364" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Erst Freigabe</text>
+  <line x1="685" y1="308" x2="704" y2="308" stroke="#D97706" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-amber)"/>
+  <rect x="709" y="210" width="186" height="204" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="707" y="206" width="186" height="204" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6"/>
+  <circle cx="800.0" cy="248" r="24" fill="#2563EB"/>
+  <text x="800.0" y="256" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">4</text>
+  <text x="800.0" y="308" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#1E40AF">Bauen</text>
+  <text x="800.0" y="340" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Code &amp;</text>
+  <text x="800.0" y="364" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">schnelle Tests</text>
+  <line x1="896" y1="308" x2="915" y2="308" stroke="#2563EB" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="920" y="210" width="186" height="204" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="918" y="206" width="186" height="204" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6"/>
+  <circle cx="1011.0" cy="248" r="24" fill="#2563EB"/>
+  <text x="1011.0" y="256" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">5</text>
+  <text x="1011.0" y="308" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#1E40AF">Nachweis</text>
+  <text x="1011.0" y="340" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Doku &amp;</text>
+  <text x="1011.0" y="364" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Ergebnisse</text>
+  <line x1="1107" y1="308" x2="1126" y2="308" stroke="#2563EB" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-blue)"/>
+  <rect x="1131" y="210" width="186" height="204" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1129" y="206" width="186" height="204" rx="16" fill="#FFF1F2" stroke="#E11D48" stroke-width="2.6"/>
+  <circle cx="1222.0" cy="248" r="24" fill="#E11D48"/>
+  <text x="1222.0" y="256" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">6</text>
+  <text x="1222.0" y="308" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">Kalt-Check</text>
+  <text x="1222.0" y="340" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Live im</text>
+  <text x="1222.0" y="364" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Emulator!</text>
+  <line x1="1318" y1="308" x2="1337" y2="308" stroke="#E11D48" stroke-width="2.8" stroke-linecap="round" marker-end="url(#arr-rose)"/>
+  <rect x="1342" y="210" width="186" height="204" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1340" y="206" width="186" height="204" rx="16" fill="#ECFDF5" stroke="#059669" stroke-width="2.6"/>
+  <circle cx="1433.0" cy="248" r="24" fill="#059669"/>
+  <text x="1433.0" y="256" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="20" font-weight="800" fill="#FFFFFF">✓</text>
+  <text x="1433.0" y="308" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#065F46">Mensch</text>
+  <text x="1433.0" y="340" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Finale</text>
+  <text x="1433.0" y="364" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="600" fill="#334155">Abnahme</text>
+  <path d="M 1222 410 L 1222 486 L 800 486 L 800 416" fill="none" stroke="#E11D48" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-rose)"/>
+  <rect x="749.4" y="498.0" width="523.2" height="25" rx="7" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.2"/>
+  <text x="1011.0" y="515.0" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="700" fill="#9F1239">Fehler gefunden? → Bis zu 3× automatisch zurück zum Nachbessern!</text>
+  <rect x="50" y="592" width="480" height="170" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="588" width="480" height="170" rx="16" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <line x1="90" y1="616" x2="90" y2="623" stroke="#4338CA" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="90" cy="614" r="3" fill="#4338CA"/>
+  <rect x="74" y="623" width="32" height="24" rx="6" fill="#4338CA"/>
+  <circle cx="84" cy="634" r="3" fill="#FFFFFF"/>
+  <circle cx="96" cy="634" r="3" fill="#FFFFFF"/>
+  <rect x="84" y="640" width="12" height="2.6" rx="1.3" fill="#FFFFFF"/>
+  <text x="126" y="643" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#1E3A8A">Kein Eigen-Review</text>
+  <text x="76" y="694" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="500" fill="#334155">Umsetzer-KI und Prüfer-KI sind strikt getrennt — jede</text>
+  <text x="76" y="720" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="500" fill="#334155">der 5 Stufen hat ihr eigenes Gate.</text>
+  <rect x="562" y="592" width="480" height="170" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="560" y="588" width="480" height="170" rx="16" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <path d="M 594 633 V 627 A 8 8 0 0 1 610 627 V 633" fill="none" stroke="#D97706" stroke-width="3" stroke-linecap="round"/>
+  <rect x="590" y="633" width="24" height="18" rx="4" fill="#D97706"/>
+  <circle cx="602" cy="642" r="2.8" fill="#FFFFFF"/>
+  <text x="638" y="643" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#92400E">Code erst nach Plan-OK</text>
+  <text x="588" y="694" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="500" fill="#334155">Vor der ersten Zeile Produktivcode erzwingt</text>
+  <text x="588" y="720" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="500" fill="#334155">Stufe 3 eine harte Freigabe.</text>
+  <rect x="1074" y="592" width="480" height="170" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1072" y="588" width="480" height="170" rx="16" fill="#FFFFFF" stroke="#FDA4AF" stroke-width="1.8"/>
+  <path d="M 1114 620 L 1128 626 V 637 C 1128 646 1121 651 1114 654 C 1107 651 1100 646 1100 637 V 626 Z" fill="#E11D48"/>
+  <polyline points="1109,637 1113,641 1120,632" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1150" y="643" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#9F1239">Echter Live-Test vor Integration</text>
+  <text x="1100" y="694" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="500" fill="#334155">Stufe 6 startet die App im Emulator, prüft</text>
+  <text x="1100" y="720" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="500" fill="#334155">Screenshots und lässt nur Fehlerfreies durch.</text>
+  <rect x="50" y="790" width="1504" height="78" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="786" width="1504" height="78" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="2.2"/>
+  <text x="800" y="832" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18.5" font-weight="700" fill="#1E40AF">Ergebnis: Der Mensch bekommt in der Abnahme nur noch geprüfte, lauffähige und sauber dokumentierte Pakete.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="10_heute_sicherheitsnetz" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s10">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#7C3AED"/>
+  <rect x="48" y="22" width="226" height="28" rx="14" fill="#7C3AED"/>
+  <text x="160.9" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">HEUTE · SICHERHEITSNETZ</text>
+  <text x="292" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Unser 5-faches Sicherheitsnetz (Swiss-Cheese-Prinzip)</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Keine einzelne Prüfung ist perfekt — erst 5 unabhängige Barrieren mit verschiedenen Perspektiven stoppen Fehler sicher</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 10 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="50" y="142" width="1504" height="360" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="138" width="1504" height="360" rx="16" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.8"/>
+  <rect x="74" y="294" width="126" height="54" rx="10" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+  <text x="137" y="317" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="800" fill="#9F1239">Fehler /</text>
+  <text x="137" y="337" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="800" fill="#9F1239">Blindspot</text>
+  <line x1="202" y1="321" x2="778" y2="321" stroke="#E11D48" stroke-width="5" stroke-dasharray="10,7" stroke-linecap="round"/>
+  <circle cx="782" cy="321" r="10" fill="#E11D48"/>
+  <rect x="282" y="206" width="68" height="196" rx="12" fill="#EFF6FF" stroke="#2563EB" stroke-width="3"/>
+  <circle cx="316" cy="321" r="14" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.4"/>
+  <text x="316" y="186" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#1E40AF">Schicht 1</text>
+  <text x="316" y="432" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#1E40AF">Umsetzer-KI</text>
+  <text x="316" y="456" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Schnelle Tests</text>
+  <text x="316" y="476" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">&amp; Compiler</text>
+  <rect x="532" y="206" width="68" height="196" rx="12" fill="#FFFBEB" stroke="#D97706" stroke-width="3"/>
+  <circle cx="566" cy="321" r="14" fill="#FFFFFF" stroke="#D97706" stroke-width="2.4"/>
+  <text x="566" y="186" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#92400E">Schicht 2</text>
+  <text x="566" y="432" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#92400E">Gate-Prüfer</text>
+  <text x="566" y="456" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Prüft alle</text>
+  <text x="566" y="476" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">5 Stufen</text>
+  <rect x="782" y="206" width="68" height="196" rx="12" fill="#FFF1F2" stroke="#E11D48" stroke-width="3"/>
+  <circle cx="816" cy="252" r="14" fill="#FFFFFF" stroke="#E11D48" stroke-width="2.4"/>
+  <text x="816" y="186" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#9F1239">Schicht 3</text>
+  <text x="816" y="432" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#9F1239">Kalt-Review</text>
+  <text x="816" y="456" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Ohne Vorwissen</text>
+  <text x="816" y="476" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">+ App-Emulator</text>
+  <rect x="1032" y="206" width="68" height="196" rx="12" fill="#ECFDF5" stroke="#059669" stroke-width="3"/>
+  <circle cx="1066" cy="360" r="14" fill="#FFFFFF" stroke="#059669" stroke-width="2.4"/>
+  <text x="1066" y="186" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#065F46">Schicht 4</text>
+  <text x="1066" y="432" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#065F46">Schicht &amp; PO</text>
+  <text x="1066" y="456" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">3×/Tag Check</text>
+  <text x="1066" y="476" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">+ Mensch</text>
+  <rect x="1282" y="206" width="68" height="196" rx="12" fill="#F5F3FF" stroke="#7C3AED" stroke-width="3"/>
+  <circle cx="1316" cy="268" r="14" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2.4"/>
+  <text x="1316" y="186" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="800" fill="#5B21B6">Schicht 5</text>
+  <text x="1316" y="432" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18" font-weight="800" fill="#5B21B6">2 KI-Anbieter</text>
+  <text x="1316" y="456" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Gemini + Claude</text>
+  <text x="1316" y="476" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">1× pro Woche</text>
+  <rect x="634" y="258" width="128" height="32" rx="16" fill="#E11D48"/>
+  <text x="698" y="279" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="800" fill="#FFFFFF">GESTOPPT!</text>
+  <rect x="50" y="530" width="480" height="232" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="526" width="480" height="232" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.8"/>
+  <rect x="72" y="550" width="200" height="30" rx="15" fill="#EFF6FF" stroke="#93C5FD"/>
+  <text x="172.0" y="570" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="800" fill="#1E40AF">Im Ticket (~30 Sek.)</text>
+  <text x="72" y="622" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="21" font-weight="800" fill="#1E40AF">Gezielte schnelle Tests</text>
+  <text x="72" y="660" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Prüfen sofort nur das geänderte Thema — kein</text>
+  <text x="72" y="686" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Warten auf Riesen-Builds.</text>
+  <rect x="562" y="530" width="480" height="232" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="560" y="526" width="480" height="232" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.8"/>
+  <rect x="584" y="550" width="270" height="30" rx="15" fill="#F0FDFA" stroke="#5EEAD4"/>
+  <text x="719.2" y="570" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="800" fill="#115E59">Beim Schichtwechsel (3×/Tag)</text>
+  <text x="584" y="622" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="21" font-weight="800" fill="#115E59">Integrations-Prüfung</text>
+  <text x="584" y="660" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Prüft das Zusammenspiel der ganzen Schicht</text>
+  <text x="584" y="686" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">vor dem Zusammenführen.</text>
+  <rect x="1074" y="530" width="480" height="232" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1072" y="526" width="480" height="232" rx="16" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.8"/>
+  <rect x="1096" y="550" width="165" height="30" rx="15" fill="#F5F3FF" stroke="#C4B5FD"/>
+  <text x="1178.4" y="570" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="800" fill="#5B21B6">Einmal pro Woche</text>
+  <text x="1096" y="622" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="21" font-weight="800" fill="#5B21B6">Voll-Check mit 2 KI-Anbietern</text>
+  <text x="1096" y="660" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Alle Tests, Code-Qualität &amp; gemeinsamer</text>
+  <text x="1096" y="686" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="500" fill="#334155">Blick von Google Gemini &amp; Anthropic Claude.</text>
+  <rect x="50" y="790" width="1504" height="78" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="786" width="1504" height="78" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2.2"/>
+  <text x="800" y="832" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18.5" font-weight="700" fill="#5B21B6">Sicherheit durch Vielfalt: Verschiedene Rollen, frische Kontexte, echte App-Tests &amp; zwei KI-Anbieter.</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="11_lean_aaa_v2_ergebnisse" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s11">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#0D9488"/>
+  <rect x="48" y="22" width="226" height="28" rx="14" fill="#0D9488"/>
+  <text x="160.9" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">MESSWERTE · LEAN AAA v2</text>
+  <text x="292" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Zwei-Wochen-Experiment: Weniger Prosa, mehr Produktcode</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Gemessene Wirkung auf aTrainingTracker: KW47-Baseline (v2.0) vs. KW48–49 Lean AAA v2 (40 Schichten, 339 Tickets, 846 SP)</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 11 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="50" y="142" width="354" height="188" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="138" width="354" height="188" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="2.0"/>
+  <rect x="48" y="138" width="354" height="10" rx="5" fill="#0D9488"/>
+  <text x="72" y="212" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="40" font-weight="800" fill="#115E59">+11,1 Pp</text>
+  <text x="72" y="252" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#0F172A">Produktcode-Anteil</text>
+  <text x="72" y="286" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#64748B">18,6 % → 29,7 % (Code+Tests 55,7 %)</text>
+  <rect x="433" y="142" width="354" height="188" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="431" y="138" width="354" height="188" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="2.0"/>
+  <rect x="431" y="138" width="354" height="10" rx="5" fill="#2563EB"/>
+  <text x="455" y="212" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="40" font-weight="800" fill="#1E40AF">−66,8 %</text>
+  <text x="455" y="252" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#0F172A">Ticket-Prosa / Woche</text>
+  <text x="455" y="286" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#64748B">41.730 → 13.848 Zeilen · Specs −85,7 %</text>
+  <rect x="816" y="142" width="354" height="188" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="814" y="138" width="354" height="188" rx="16" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="2.0"/>
+  <rect x="814" y="138" width="354" height="10" rx="5" fill="#059669"/>
+  <text x="838" y="212" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="40" font-weight="800" fill="#065F46">+35,1 %</text>
+  <text x="838" y="252" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#0F172A">Story Points / Woche</text>
+  <text x="838" y="286" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#64748B">313 → 423 SP/Woche (22,8 min/SP stabil)</text>
+  <rect x="1199" y="142" width="354" height="188" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1197" y="138" width="354" height="188" rx="16" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="2.0"/>
+  <rect x="1197" y="138" width="354" height="10" rx="5" fill="#4338CA"/>
+  <text x="1221" y="212" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="40" font-weight="800" fill="#1E3A8A">0 Escapes</text>
+  <text x="1221" y="252" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="19" font-weight="800" fill="#0F172A">Nach Release (Field)</text>
+  <text x="1221" y="286" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#64748B">Process-Escapes 5 → 3 → 1 / Woche</text>
+  <rect x="50" y="358" width="736" height="402" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="354" width="736" height="402" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.8"/>
+  <text x="76" y="396" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#115E59">Welche Kontrollen wirklich Fehler abfangen</text>
+  <text x="76" y="434" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="700" fill="#0F172A">Abgeschaffte Prosa-Gates 1/2/4/5</text>
+  <text x="756" y="434" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#1E293B">6,16 % (Claude-Stichprobe 1,56 %)</text>
+  <rect x="76" y="444" width="680" height="22" rx="11" fill="#F1F5F9"/>
+  <rect x="76" y="444" width="42" height="22" rx="11" fill="#475569"/>
+  <text x="76" y="510" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="700" fill="#0F172A">Kalt-Review Stage 6 (alle Tiers)</text>
+  <text x="756" y="510" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#92400E">45,2 % (159 / 352 Tickets · 179 Bounces)</text>
+  <rect x="76" y="520" width="680" height="22" rx="11" fill="#FFFBEB"/>
+  <rect x="76" y="520" width="307" height="22" rx="11" fill="#D97706"/>
+  <text x="76" y="586" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="700" fill="#0F172A">Tier-A Gate 3 (Impl-Plan vor Code)</text>
+  <text x="756" y="586" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#115E59">71,5 % (98 / 137 Architektur-Treffer)</text>
+  <rect x="76" y="596" width="680" height="22" rx="11" fill="#F0FDFA"/>
+  <rect x="76" y="596" width="486" height="22" rx="11" fill="#0D9488"/>
+  <text x="76" y="662" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="700" fill="#0F172A">PO-Abnahme mit Review-Kommentar</text>
+  <text x="756" y="662" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#065F46">91,0 % (379 akzeptierte Tickets)</text>
+  <rect x="76" y="672" width="680" height="22" rx="11" fill="#ECFDF5"/>
+  <rect x="76" y="672" width="618" height="22" rx="11" fill="#059669"/>
+  <rect x="818" y="358" width="736" height="402" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="816" y="354" width="736" height="402" rx="16" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <text x="844" y="396" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#92400E">Ehrliche Überraschungen &amp; Adjustierungen</text>
+  <circle cx="854" cy="436" r="6" fill="#D97706"/>
+  <text x="872" y="442" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Risiko-Tiers A / B / C bewährt</text>
+  <text x="872" y="466" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">121 Tier-A · 163 Tier-B · 86 Tier-C · 0 stille Downgrades.</text>
+  <circle cx="854" cy="512" r="6" fill="#D97706"/>
+  <text x="872" y="518" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Artefakt-Bloat wanderte zweimal</text>
+  <text x="872" y="542" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">Weniger Prosa legte 8.010 rohe XMLs &amp; 84,7 MB PNGs offen → harte Limits.</text>
+  <circle cx="854" cy="588" r="6" fill="#D97706"/>
+  <text x="872" y="594" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">PO-Session-Reibung ehrlich geloggt</text>
+  <text x="872" y="618" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">KW48 NOT_PERFORMED ohne Schein-Freigabe → in Montags-Retro integriert.</text>
+  <circle cx="854" cy="664" r="6" fill="#D97706"/>
+  <text x="872" y="670" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16.5" font-weight="800" fill="#0F172A">Anbieter-Resilienz nötig</text>
+  <text x="872" y="694" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">4,5 Tage Claude-Sonnet-Ausfall drückte Tier-A-Quote auf 19,2 % → Opus-Fallback.</text>
+  <rect x="50" y="790" width="1504" height="78" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="786" width="1504" height="78" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="2.2"/>
+  <text x="800" y="832" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18.5" font-weight="700" fill="#065F46">PO-Entscheidung (06.12.2026 · ATT-9548): KEEP &amp; ADJUST — Lean AAA v2 ist dauerhafter Standard (Quelle: method_scorecard.jsonl).</text>
+</svg>
+
+</div>
+<div class="slide-panel" data-panel="12_dual_vendor_audit_profil" style="display:none">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s12">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#4338CA"/>
+  <rect x="48" y="22" width="277" height="28" rx="14" fill="#4338CA"/>
+  <text x="186.7" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">MESSWERTE · DUAL-VENDOR-AUDIT</text>
+  <text x="343" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Ehrliche Bilanz: Gemini vs. Claude &amp; ASPICE-Reifegrad</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Fallstudie blinder Dual-Vendor-Audits (21.11. &amp; 05.12.2026): Warum Selbstbewertung zu optimistisch ist und der strengere Prüfer gilt</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 12 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="50" y="142" width="796" height="618" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="138" width="796" height="618" rx="16" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <text x="76" y="182" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#92400E">Rating-Offset: Hersteller-KI vs. unabhängiger Prüfer</text>
+  <text x="76" y="208" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#64748B">Blinde PA-1.1-Bewertung desselben Stands (develop @ d5960809, ATT-9502)</text>
+  <rect x="76" y="228" width="740" height="40" rx="8" fill="#EEF2FF"/>
+  <text x="92" y="254" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#1E3A8A">Prozess</text>
+  <text x="228" y="254" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#1E40AF">Gemini</text>
+  <text x="342" y="254" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#9F1239">Claude</text>
+  <text x="412" y="254" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#1E3A8A">Grund der Abweichung</text>
+  <rect x="76" y="286" width="740" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="92" y="323" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SYS.2 / 3</text>
+  <text x="228" y="323" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">F</text>
+  <text x="342" y="323" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">L−</text>
+  <text x="412" y="323" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">White-Box-SYSREQs, kein Modusmodell / PO-Stempel</text>
+  <rect x="76" y="358" width="740" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="92" y="395" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SWE.2</text>
+  <text x="228" y="395" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">F</text>
+  <text x="342" y="395" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">L−</text>
+  <text x="412" y="395" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Architektur-Doku wich teils vom echten Code ab</text>
+  <rect x="76" y="430" width="740" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="92" y="467" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SWE.5</text>
+  <text x="228" y="467" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">L (CL 1)</text>
+  <text x="342" y="467" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">P+ (CL 0)</text>
+  <text x="412" y="467" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Re-Runs überschrieben fehlgeschlagene Tier-2-Logs</text>
+  <rect x="76" y="502" width="740" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="92" y="539" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SUP.1</text>
+  <text x="228" y="539" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">L− (CL 1)</text>
+  <text x="342" y="539" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">P (CL 0)</text>
+  <text x="412" y="539" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">QA über gleiches Agent2-Konto/Anbieter (SUP.1.BP1)</text>
+  <rect x="76" y="574" width="740" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="92" y="611" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">MAN.3</text>
+  <text x="228" y="611" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">L (CL 1)</text>
+  <text x="342" y="611" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">P+ (CL 0)</text>
+  <text x="412" y="611" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Fehlendes V5.0.0-Release-Datum &amp; Risiko-Rescoring</text>
+  <rect x="78" y="660" width="740" height="76" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="76" y="656" width="740" height="76" rx="12" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.6"/>
+  <text x="100" y="688" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">Befund: Keine einzige Claude-Note lag über Gemini.</text>
+  <text x="100" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Hersteller-gleiche Selbstbewertung zeigt messbaren Aufwärts-Bias.</text>
+  <rect x="878" y="142" width="676" height="300" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="876" y="138" width="676" height="300" rx="16" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.8"/>
+  <text x="904" y="182" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#5B21B6">Beide Anbieter fangen andere Fehler</text>
+  <rect x="906" y="208" width="620" height="96" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="904" y="204" width="620" height="96" rx="12" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
+  <text x="924" y="236" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#1E40AF">Google Gemini fand exklusiv:</text>
+  <text x="924" y="264" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• Echten App-Crash (8/12 FGS-Sweep-Fehler, M11)</text>
+  <text x="924" y="286" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• Provisorisches QA-Konto &amp; fehlende CLI-Provenienz (G49-01)</text>
+  <rect x="906" y="320" width="620" height="102" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="904" y="316" width="620" height="102" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4"/>
+  <text x="924" y="348" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#92400E">Anthropic Claude Opus fand exklusiv:</text>
+  <text x="924" y="376" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• Fail-Fast-Masking im Verifier &amp; stille REQ-Änderung (C49-01/02)</text>
+  <text x="924" y="398" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• NFR-Schönfärberei (C49-04) &amp; 32 banalservice/-Code-Findings</text>
+  <rect x="878" y="470" width="676" height="290" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="876" y="466" width="676" height="290" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="2.0"/>
+  <text x="904" y="510" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#115E59">Ehrlicher ASPICE-4.0-Stand (05.12.2026)</text>
+  <rect x="906" y="538" width="294" height="114" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="904" y="534" width="294" height="114" rx="12" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.0"/>
+  <text x="1051" y="586" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="36" font-weight="800" fill="#115E59">9 / 15</text>
+  <text x="1051" y="618" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#0F172A">Prozesse auf CL 1</text>
+  <text x="1051" y="638" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="12.5" font-weight="500" fill="#64748B">(+2 CL1-Kandidaten: SYS.4, SWE.5)</text>
+  <rect x="1232" y="538" width="294" height="114" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1230" y="534" width="294" height="114" rx="12" fill="#F1F5F9" stroke="#475569" stroke-width="2.0"/>
+  <text x="1377" y="586" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="36" font-weight="800" fill="#1E293B">0 / 15</text>
+  <text x="1377" y="618" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#0F172A">Prozesse auf CL 2</text>
+  <text x="1377" y="638" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="12.5" font-weight="500" fill="#64748B">wartet auf M4-Feldtest &amp; PO-Sign-off</text>
+  <text x="904" y="688" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Veröffentlichte Claim-Regel:</text>
+  <text x="904" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Es gilt immer das strengere unabhängige Claude-Urteil + PO-Freigabe.</text>
+  <text x="904" y="736" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="500" fill="#64748B">Quelle: 2026-12-04_dual_vendor_aspice_audit.md · ATT-10050 / ATT-9548</text>
+  <rect x="50" y="790" width="1504" height="78" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="786" width="1504" height="78" rx="14" fill="#EEF2FF" stroke="#4338CA" stroke-width="2.2"/>
+  <text x="800" y="832" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18.5" font-weight="700" fill="#1E3A8A">Kernerkenntnis: CL 1 ist mit KI schnell erreichbar — CL 2 hängt an echter Unabhängigkeit &amp; menschlicher Freigabe.</text>
+</svg>
+
+</div>
+      </div>
+      <div class="speaker-bar">
+        <div class="note" id="speaker-note"></div>
+        <div class="pager">
+          <button class="btn" id="btn-prev">← Zurück</button>
+          <span class="counter" id="counter">1 / 12</span>
+          <button class="btn btn-primary" id="btn-next">Weiter →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SLIDES = [{"id": "01_evolution_ueberblick", "group": "A", "short": "01 · Überblick", "title": "Unsere Reise in 5 Stufen (Juni – Nov. 2026)", "note": "Einstiegsfolie: Zeigt den gesamten Entwicklungsbogen in 5 Monaten und wie aus 80 Anforderungen 1.265 verifizierte Anforderungen wurden."}, {"id": "02_stufe1_vibe_coding", "group": "A", "short": "02 · Vibe-Coding", "title": "Stufe 1: Vibe-Coding — Einfach mal drauflos", "note": "Startpunkt ohne Prozess: Superschnell für Wegwerf-Prototypen, aber riskant für gewachsene Apps wegen stiller Regressionen und fehlendem Gedächtnis."}, {"id": "03_stufe2_augenmass", "group": "A", "short": "03 · Augenmaß", "title": "Stufe 2: Augenmaß — Mensch + Zweitmeinung", "note": "Der erste große Qualitätssprung: Ein zweiter, unabhängiger Agent kritisiert den ersten — aber ohne schriftliche Anforderungen bleibt es Bauchgefühl."}, {"id": "04_stufe3_sorgfaeltig", "group": "A", "short": "04 · Sorgfältig", "title": "Stufe 3: Sorgfältig — Ticket für Ticket getestet", "note": "Juni–August 2026: Mit Jira-Tickets, erster requirements.md und Tests entsteht sauberes Handwerk — aber der Mensch ist der zeitliche Flaschenhals."}, {"id": "05_stufe4a_hoechstmass", "group": "A", "short": "05 · Höchstmaß (4a)", "title": "Stufe 4a: Höchstmaß — Bewusste Stolpersteine & Gates", "note": "September 2026: Geburt von Agile Agentic ASPICE (AAA) mit 5 festen Stufen, Gate-3 Code-Stopp und Vier-Augen-Prinzip — 3× mehr Durchsatz."}, {"id": "06_stufe4b_skalierung", "group": "A", "short": "06 · Härtung (4b)", "title": "Stufe 4b: Höchstmaß gehärtet — Parallelität & Kalt-Review", "note": "Oktober–Mitte Nov. 2026: 9 Kernregeln statt 84+, parallele Arbeitskopien, eigener Android-Emulator und kalte End-Prüfung ohne Vorwissen."}, {"id": "07_stufe5_schichtbetrieb", "group": "A", "short": "07 · Schichtbetrieb", "title": "Stufe 5: Schichtbetrieb nach Höchstmaß (AKTIV)", "note": "Seit Mitte Nov. 2026: Nahtloser 24/7-Takt auf 3 Spuren, Live-Emulator-Prüfung, smarte Modellwahl (Flash vs. Pro/Neon) und ehrliche Abwägung der Trade-offs."}, {"id": "08_heute_takt_und_rollen", "group": "B", "short": "08 · Takt & Rollen", "title": "Heute im Betrieb: 3 Schichten & klare Rollen", "note": "Zeigt einfach und klar die 3 Schichten (05/15/22 Uhr) und die Aufgabenteilung zwischen Mensch (PO), Schichtführer und KI-Teams."}, {"id": "09_heute_weg_eines_tickets", "group": "B", "short": "09 · Weg des Tickets", "title": "Der Weg eines Tickets: 6 Stufen bis zum Menschen", "note": "Visualisiert die 6 klaren Schritte von der Analyse über den Code-Stopp bis zum kalten Live-Check inkl. automatischer Nachbesserungs-Schleife."}, {"id": "10_heute_sicherheitsnetz", "group": "B", "short": "10 · Sicherheitsnetz", "title": "Unser 5-faches Sicherheitsnetz (Swiss Cheese)", "note": "Erklärt das Swiss-Cheese-Prinzip mit 5 unabhängigen Prüfschichten sowie die 3 Test-Rhythmen (Ticket, Schichtwechsel, Wochen-Check mit Gemini & Claude)."}, {"id": "11_lean_aaa_v2_ergebnisse", "group": "C", "short": "11 · Lean AAA v2", "title": "Lean AAA v2 — Zwei Wochen im Praxistest (KW47 vs. KW48–49)", "note": "Empirische Auswertung nach 40 Schichten (339 Tickets, 846 SP): +11,1 Pp Produktcode, −66,8 % Ticket-Prosa, +35,1 % Story Points, 0 Field-Escapes — Entscheidung Keep & Adjust."}, {"id": "12_dual_vendor_audit_profil", "group": "C", "short": "12 · Dual-Vendor-Audit", "title": "Ehrliche Bilanz: Gemini vs. Claude & ASPICE-Reifegrad", "note": "Fallstudie blinder Dual-Vendor-Audits: systematischer Selbstbewertungs-Bias bei Gemini vs. Claude, orthogonale Funde beider Anbieter und ehrlicher Reifegrad (9/15 CL 1, 0/15 CL 2)."}];
+    let idx = 0;
+
+    function renderNav() {
+      const nav = document.getElementById('nav-strip');
+      nav.innerHTML = '';
+      let lastGrp = '';
+      SLIDES.forEach((s, i) => {
+        if (s.group !== lastGrp) {
+          const lbl = document.createElement('span');
+          lbl.className = 'sep';
+          lbl.textContent = s.group === 'A' ? 'Die Reise:' : s.group === 'B' ? '|  Heute:' : '|  Messwerte (v2):';
+          nav.appendChild(lbl);
+          lastGrp = s.group;
+        }
+        const b = document.createElement('button');
+        b.className = 'tab' + (i === idx ? ' active' : '');
+        b.textContent = s.short;
+        b.onclick = () => show(i);
+        nav.appendChild(b);
+      });
+    }
+
+    function show(newIdx) {
+      idx = (newIdx + SLIDES.length) % SLIDES.length;
+      const cur = SLIDES[idx];
+      document.querySelectorAll('.slide-panel').forEach((p) => {
+        p.style.display = p.dataset.panel === cur.id ? 'block' : 'none';
+      });
+      document.getElementById('counter').textContent = `${idx + 1} / ${SLIDES.length}`;
+      document.getElementById('speaker-note').innerHTML = `<strong>Sprecher-Notiz:</strong> ${cur.note}`;
+      renderNav();
+    }
+
+    document.getElementById('btn-prev').onclick = () => show(idx - 1);
+    document.getElementById('btn-next').onclick = () => show(idx + 1);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(idx + 1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); show(idx - 1); }
+    });
+
+    function activeSvgStr() {
+      const svg = document.querySelector(`.slide-panel[data-panel="${SLIDES[idx].id}"] svg`);
+      const clone = svg.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      return new XMLSerializer().serializeToString(clone);
+    }
+
+    document.getElementById('btn-svg').onclick = () => {
+      const blob = new Blob([activeSvgStr()], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `${SLIDES[idx].id}.svg`; a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    document.getElementById('btn-png').onclick = () => {
+      const img = new Image();
+      const blob = new Blob([activeSvgStr()], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = 2400; c.height = 1350;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#F8FAFC'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob((pb) => {
+          const pu = URL.createObjectURL(pb);
+          const a = document.createElement('a'); a.href = pu; a.download = `${SLIDES[idx].id}.png`; a.click();
+          URL.revokeObjectURL(pu);
+        }, 'image/png');
+      };
+      img.src = url;
+    };
+
+    show(0);
+  </script>
+</body>
+</html>

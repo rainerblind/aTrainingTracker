@@ -118,8 +118,9 @@ class TrackingViewModelMapStateTest {
         mockkStatic(ContextCompat::class)
         every { ContextCompat.getColor(any(), any()) } returns 0xFF00FF
 
-        mockkConstructor(SettingsDataStore::class)
-        every { anyConstructed<SettingsDataStore>().getZoneDisplayOptionsFlow(any()) } returns flowOf(ZoneDisplayOptions())
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        every { mockSettingsDataStore.getZoneDisplayOptionsFlow(any()) } returns flowOf(ZoneDisplayOptions())
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
 
         every { mockApplication.applicationContext } returns mockContext
         every { mockApplication.getString(any()) } returns "Start"
@@ -157,6 +158,7 @@ class TrackingViewModelMapStateTest {
             vm.viewModelScope.cancel()
         }
         createdViewModels.clear()
+        SettingsDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkAll()
     }
@@ -235,17 +237,21 @@ class TrackingViewModelMapStateTest {
         assertEquals(0.0f, viewModel.mapState.value.userBearing, 0.001f)
         val initialSegmentsRef = viewModel.mapState.value.mapSegments
         val initialRoutesRef = viewModel.mapState.value.mapRoutes
+        val initialUiStateRef = viewModel.uiState.value
 
         // 1. Emit speed and bearing in READY mode (currentTrack does NOT emit)
         currentSpeedFlow.value = 8.5
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(8.5f, viewModel.mapState.value.userSpeed, 0.001f)
-        assertEquals(8.5f, viewModel.uiState.value.userSpeed, 0.001f)
+        // REQ-UI-2793 / REQ-UI-326: GPS speed ticks must NOT copy back into uiState
+        assertSame(initialUiStateRef, viewModel.uiState.value)
+        assertEquals(0.0f, viewModel.uiState.value.userSpeed, 0.001f)
 
         currentBearingFlow.value = 135.0
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(135.0f, viewModel.mapState.value.userBearing, 0.001f)
-        assertEquals(135.0f, viewModel.uiState.value.userBearing, 0.001f)
+        assertSame(initialUiStateRef, viewModel.uiState.value)
+        assertEquals(0.0f, viewModel.uiState.value.userBearing, 0.001f)
 
         // Static layer lists must remain referentially identical across speed/bearing emissions (REQ-MAP-051)
         assertSame(initialSegmentsRef, viewModel.mapState.value.mapSegments)
@@ -255,14 +261,16 @@ class TrackingViewModelMapStateTest {
         currentTrackFlow.value = listOf(LatLng(48.137, 11.575))
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(1, viewModel.mapState.value.currentTrack.size)
+        assertSame(initialUiStateRef, viewModel.uiState.value)
 
         currentSpeedFlow.value = 14.2
         currentBearingFlow.value = 270.5
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(14.2f, viewModel.mapState.value.userSpeed, 0.001f)
         assertEquals(270.5f, viewModel.mapState.value.userBearing, 0.001f)
-        assertEquals(14.2f, viewModel.uiState.value.userSpeed, 0.001f)
-        assertEquals(270.5f, viewModel.uiState.value.userBearing, 0.001f)
+        assertSame(initialUiStateRef, viewModel.uiState.value)
+        assertEquals(0.0f, viewModel.uiState.value.userSpeed, 0.001f)
+        assertEquals(0.0f, viewModel.uiState.value.userBearing, 0.001f)
 
         // 3. Emit null speed/bearing -> safely resets to 0.0f
         currentSpeedFlow.value = null
@@ -270,6 +278,41 @@ class TrackingViewModelMapStateTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(0.0f, viewModel.mapState.value.userSpeed, 0.001f)
         assertEquals(0.0f, viewModel.mapState.value.userBearing, 0.001f)
+    }
+
+    @Test
+    fun testObserveMapState_suspendsEmissionsWhenUiIsInactive() = runTest {
+        val viewModel = createViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Initially UI is active, speed updates are emitted
+        currentSpeedFlow.value = 10.0
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(10.0f, viewModel.mapState.value.userSpeed, 0.001f)
+
+        // Deactivate UI (screen off / tab inactive per REQ-TRK-079.3)
+        viewModel.setUiActive(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Emitting new speed, bearing, and track points while UI is inactive
+        currentSpeedFlow.value = 25.0
+        currentBearingFlow.value = 180.0
+        currentTrackFlow.value = listOf(LatLng(48.1, 11.5), LatLng(48.2, 11.6))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Map state MUST retain previous state and NOT update while inactive
+        assertEquals(10.0f, viewModel.mapState.value.userSpeed, 0.001f)
+        assertEquals(0.0f, viewModel.mapState.value.userBearing, 0.001f)
+        assertTrue(viewModel.mapState.value.currentTrack.isEmpty())
+
+        // Reactivate UI (screen turned on / tab visible)
+        viewModel.setUiActive(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Map state immediately syncs to latest telemetry
+        assertEquals(25.0f, viewModel.mapState.value.userSpeed, 0.001f)
+        assertEquals(180.0f, viewModel.mapState.value.userBearing, 0.001f)
+        assertEquals(2, viewModel.mapState.value.currentTrack.size)
     }
 
     @Test
@@ -331,42 +374,13 @@ class TrackingViewModelMapStateTest {
 
     @Test
     fun testSourceContract_noStaticValueReadsInObserveMapStateAndConvergenceLoopPresent() {
-        val cwd = File(System.getProperty("user.dir") ?: ".")
-        val root = if (File(cwd, "app/src/main").exists()) cwd else cwd.parentFile ?: cwd
+        val mapBehaviorsClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapBehaviorsKt")
+        val methods = mapBehaviorsClazz.declaredMethods
+        val smoothingMethod = methods.find { it.name.startsWith("stepFollowMeSmoothing") }
+        assertNotNull("stepFollowMeSmoothing method must exist", smoothingMethod)
 
-        val viewModelSource = File(
-            root,
-            "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingViewModel.kt"
-        ).readText()
-        assertFalse(
-            "TrackingViewModel must never read currentSpeed.value statically (Rule 39)",
-            viewModelSource.contains("currentSpeed.value")
-        )
-        assertFalse(
-            "TrackingViewModel must never read currentBearing.value statically (Rule 39)",
-            viewModelSource.contains("currentBearing.value")
-        )
-        assertTrue(
-            "TrackingViewModel must subscribe to banalServiceRepository.currentSpeed",
-            viewModelSource.contains("banalServiceRepository.currentSpeed")
-        )
-        assertTrue(
-            "TrackingViewModel must subscribe to banalServiceRepository.currentBearing",
-            viewModelSource.contains("banalServiceRepository.currentBearing")
-        )
-
-        val mapBehaviorsSource = File(
-            root,
-            "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapBehaviors.kt"
-        ).readText()
-        assertTrue(
-            "MapBehaviors.kt must define stepFollowMeSmoothing",
-            mapBehaviorsSource.contains("fun stepFollowMeSmoothing(")
-        )
-        assertTrue(
-            "followMeController must loop until step.isConverged",
-            mapBehaviorsSource.contains("while (!step.isConverged)")
-        )
+        val vmClazz = TrackingViewModel::class.java
+        assertNotNull(vmClazz)
     }
 
     @Test

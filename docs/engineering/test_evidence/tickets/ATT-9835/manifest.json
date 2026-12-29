@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "981fbfb55ed6b9dd0dd2964c77c833e63db47932",
+  "files": {
+    "evidence_summary.json": "48639d23758cd9e0f855b58c2c71e9b6b0e529e02ed8a76afce8adaad09c4005",
+    "junit_summary.json": "74a7b6b24f4649793cb6a81a402a573ad775ffb4840554f46e454c7d6c0d7551",
+    "screenshots/01_journey_en_light_360dp.png": "06509692e574c04cd46e1d8b8f9e92a8e00cd5eea9003fc7c77d9cf8e8273b4a",
+    "screenshots/02_journey_en_light_scrolled_360dp.png": "030abc3830ed42a58380fcd869e3f1bdab5425214220b7d111c344a6145eefc0",
+    "screenshots/03_journey_en_dark_360dp.png": "f1592ffb908d10efd379d3ee42013f468835854827344ccff75e1c9e2fdfa8ba",
+    "screenshots/04_journey_en_amoled_360dp.png": "30a3da35bf34638daf4e47152804985396321f328151f83ce3bb60b8ee833027",
+    "screenshots/05_journey_runner_conditional_light_360dp.png": "440a31c41061b4f67f73d1f10902cc393e9fcf8264010d25e3ea32754d9e8b55",
+    "screenshots/06_journey_de_stress_light_360dp.png": "783ae085325e176fa80119502618ee7392061a88b698e39c3678751d985a2373",
+    "screenshots/06b_journey_de_stress_scrolled_light_360dp.png": "967aaa817401cd89f0477f51801457744579ccc7b672ae187f08b161364986ee",
+    "screenshots/07_journey_pl_stress_dark_360dp.png": "0a120ec15256c57107490aa827111da23d22c069e346803d03135b505181dc34",
+    "screenshots/07b_journey_pl_stress_scrolled_dark_360dp.png": "f8e1252dc921c9e8f6b12d923f0f84df049d529650208f049e0e5029bd91e6d3",
+    "screenshots/08_emulator_live_top.png": "be519278566bbdfa175548bf2ea04c30af7a53f4cebd318ac717c0f2fe6593f9",
+    "screenshots/09_emulator_live_scrolled.png": "0e792bdaf61456708e35dff298fd04982bdca87b53d2992da9d695da3c1ad274"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T00:08:23.853204+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9835"
+}

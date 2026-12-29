@@ -30,11 +30,17 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
+import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceSortOrder
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
+import com.atrainingtracker.trainingtracker.monetization.GarageLeague
+import com.atrainingtracker.trainingtracker.monetization.GarageNudgeCooldownState
+import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.monetization.SupporterTierOverride
 import com.atrainingtracker.trainingtracker.zones.ValidationResult
 import com.atrainingtracker.trainingtracker.zones.ZoneValidator
+import com.atrainingtracker.util.safeEnumValueOfOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,75 +50,26 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
-
-/**
- * Immutable in-memory snapshot of all zone thresholds, baselines, and display options.
- * Eagerly cached for instant O(1) non-blocking access (REQ-SET-079).
- */
-data class SettingsSnapshot(
-    val hrRunZoneMax: List<Int>,
-    val hrBikeZoneMax: List<Int>,
-    val pwrBikeZoneMax: List<Int>,
-    val ftp: Int?,
-    val athleteWeightKg: Float,
-    val cpWatts: Int?,
-    val wPrimeKj: Float?,
-    val hrRunDisplayOptions: ZoneDisplayOptions,
-    val hrBikeDisplayOptions: ZoneDisplayOptions,
-    val pwrBikeDisplayOptions: ZoneDisplayOptions
-) {
-    companion object {
-        val DEFAULT = SettingsSnapshot(
-            hrRunZoneMax = listOf(132, 145, 158, 171),
-            hrBikeZoneMax = listOf(127, 140, 153, 166),
-            pwrBikeZoneMax = listOf(149, 203, 243, 284, 324, 405),
-            ftp = null,
-            athleteWeightKg = SettingsDataStore.DEFAULT_ATHLETE_WEIGHT_KG,
-            cpWatts = null,
-            wPrimeKj = null,
-            hrRunDisplayOptions = ZoneDisplayOptions(),
-            hrBikeDisplayOptions = ZoneDisplayOptions(),
-            pwrBikeDisplayOptions = ZoneDisplayOptions()
-        )
-    }
-}
 
 // Create a single instance of DataStore for the entire app context
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_settings")
-
-internal class InMemoryPreferencesDataStore(
-    initialPreferences: Preferences = emptyPreferences()
-) : DataStore<Preferences> {
-    private val stateFlow = MutableStateFlow(initialPreferences)
-    override val data: Flow<Preferences> = stateFlow
-    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
-        val updated = transform(stateFlow.value)
-        stateFlow.value = updated
-        return updated
+private val Context.backingDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "user_settings",
+    scope = safeDataStoreScope(Dispatchers.IO, "SettingsDataStore"),
+    produceMigrations = { context ->
+        listOf(TuningPreferencesDataStore.createPreferencesMigration(context))
     }
-}
+)
 
-internal fun resolveDataStore(context: Context): DataStore<Preferences> {
-    return try {
-        val targetContext = context.applicationContext ?: context
-        val filesDir = targetContext.filesDir
-        if (filesDir != null && File(filesDir, "probe").path.isNotEmpty()) {
-            context.dataStore
-        } else {
-            InMemoryPreferencesDataStore()
-        }
-    } catch (_: Throwable) {
-        InMemoryPreferencesDataStore()
-    }
-}
+val Context.dataStore: DataStore<Preferences>
+    get() = resolveSafePreferencesDataStore(applicationContext ?: this) { it.backingDataStore }
 
-class SettingsDataStore(
-    private val context: Context,
-    private val dataStore: DataStore<Preferences> = resolveDataStore(context)
+class SettingsDataStore private constructor(
+    context: Context,
+    private val dataStore: DataStore<Preferences> = (context.applicationContext ?: context).dataStore,
+    private val appScope: CoroutineScope = safeDataStoreScope(Dispatchers.Default, "SettingsDataStore")
 ) {
 
-    // private val appContext = context.applicationContext // not really needed???
+    private val context: Context = context.applicationContext ?: context
 
     enum class ZoneType(val id: Int, val zoneCount: Int, val boundaryCount: Int) {
         HR_RUN(0, 5, 4),     // Heart Rate (5 zones, 4 upper boundaries)
@@ -136,14 +93,30 @@ class SettingsDataStore(
     // Define integer keys
     companion object {
 
+        internal val DEFAULT_HR_RUN_ZONES = listOf(132, 145, 158, 171)
+        internal val DEFAULT_HR_BIKE_ZONES = listOf(127, 140, 153, 166)
+        internal val DEFAULT_PWR_BIKE_ZONES = listOf(149, 203, 243, 284, 324, 405)
+
         @Volatile
         private var INSTANCE: SettingsDataStore? = null
 
         @JvmStatic
         fun getInstance(context: Context): SettingsDataStore {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: SettingsDataStore(context.applicationContext ?: context).also { INSTANCE = it }
+                INSTANCE ?: SettingsDataStore(context.applicationContext ?: context).also {
+                    INSTANCE = it
+                }
             }
+        }
+
+        @VisibleForTesting
+        internal fun createForTesting(
+            context: Context,
+            dataStore: DataStore<Preferences> = (context.applicationContext ?: context).dataStore,
+            testScope: CoroutineScope = safeDataStoreScope(Dispatchers.Default, "SettingsDataStore")
+        ): SettingsDataStore {
+            val appContext = context.applicationContext ?: context
+            return SettingsDataStore(appContext, dataStore, testScope)
         }
 
         @VisibleForTesting
@@ -178,18 +151,32 @@ class SettingsDataStore(
         private val HR_RUN_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("hr_run_zone_show_right_bar")
         private val HR_RUN_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("hr_run_zone_show_text_color")
         private val HR_RUN_ZONE_SHOW_GAUGE = booleanPreferencesKey("hr_run_zone_show_gauge")
+        private val HR_RUN_ZONE_SHOW_THRESHOLD_MARKERS = booleanPreferencesKey("hr_run_zone_show_threshold_markers")
 
         private val HR_BIKE_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("hr_bike_zone_show_background")
         private val HR_BIKE_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("hr_bike_zone_show_left_bar")
         private val HR_BIKE_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("hr_bike_zone_show_right_bar")
         private val HR_BIKE_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("hr_bike_zone_show_text_color")
         private val HR_BIKE_ZONE_SHOW_GAUGE = booleanPreferencesKey("hr_bike_zone_show_gauge")
+        private val HR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS = booleanPreferencesKey("hr_bike_zone_show_threshold_markers")
 
         private val PWR_BIKE_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("pwr_bike_zone_show_background")
         private val PWR_BIKE_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("pwr_bike_zone_show_left_bar")
         private val PWR_BIKE_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("pwr_bike_zone_show_right_bar")
         private val PWR_BIKE_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("pwr_bike_zone_show_text_color")
         private val PWR_BIKE_ZONE_SHOW_GAUGE = booleanPreferencesKey("pwr_bike_zone_show_gauge")
+        private val PWR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS = booleanPreferencesKey("pwr_bike_zone_show_threshold_markers")
+
+        private val HRV_DFA_A1_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("hrv_dfa_a1_zone_show_background")
+        private val HRV_DFA_A1_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("hrv_dfa_a1_zone_show_left_bar")
+        private val HRV_DFA_A1_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("hrv_dfa_a1_zone_show_right_bar")
+        private val HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("hrv_dfa_a1_zone_show_text_color")
+        private val HRV_DFA_A1_ZONE_SHOW_GAUGE = booleanPreferencesKey("hrv_dfa_a1_zone_show_gauge")
+
+        private val W_PRIME_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("w_prime_zone_show_background")
+        private val W_PRIME_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("w_prime_zone_show_left_bar")
+        private val W_PRIME_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("w_prime_zone_show_right_bar")
+        private val W_PRIME_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("w_prime_zone_show_text_color")
 
         // Automated Zone Calculation (ATT-3188, REQ-UI-373)
         const val CURRENT_ZONE_CALC_VERSION = 1
@@ -208,11 +195,51 @@ class SettingsDataStore(
         val KEY_IS_HR_ZONES_CONFIGURED = booleanPreferencesKey("is_hr_zones_configured")
         val KEY_IS_PWR_ZONES_CONFIGURED = booleanPreferencesKey("is_pwr_zones_configured")
 
-        // Athlete Baselines (ATT-1289, REQ-TRK-019, ATT-3704, REQ-UI-391, ATT-3862, REQ-UI-399)
+        // Monetization & Supporter Models (ATT-51, REQ-SET-085, REQ-SET-086, REQ-SET-087, ATT-2308, REQ-REV-004, ATT-1406, REQ-UI-445, ATT-5371)
+        val KEY_IS_PIONEER_EARLY_ADOPTER = booleanPreferencesKey("is_pioneer_early_adopter")
+        val KEY_PIONEER_SINCE_YEAR = intPreferencesKey("pioneer_since_year")
+        val KEY_SUPPORTER_TIER = stringPreferencesKey("supporter_tier")
+        val KEY_SUPPORTER_TIER_OVERRIDE = stringPreferencesKey("supporter_tier_override")
+        val KEY_HARDWARE_VOTE = stringPreferencesKey("hardware_vote")
+        val KEY_HAS_SHOWN_FIRST_JUBILEE_PROMPT = booleanPreferencesKey("has_shown_first_jubilee_prompt")
+        val KEY_HAS_SHOWN_GOLD_GARAGE_NUDGE = booleanPreferencesKey("has_shown_gold_garage_nudge")
+        val KEY_HAS_SHOWN_DIAMOND_GARAGE_NUDGE = booleanPreferencesKey("has_shown_diamond_garage_nudge")
+        val KEY_GOLD_GARAGE_NUDGE_COUNT = intPreferencesKey("gold_garage_nudge_count")
+        val KEY_LAST_GOLD_GARAGE_NUDGE_TIMESTAMP_MS = longPreferencesKey("last_gold_garage_nudge_timestamp_ms")
+        val KEY_LAST_GOLD_GARAGE_NUDGE_WORKOUT_COUNT = intPreferencesKey("last_gold_garage_nudge_workout_count")
+        val KEY_DIAMOND_GARAGE_NUDGE_COUNT = intPreferencesKey("diamond_garage_nudge_count")
+        val KEY_LAST_DIAMOND_GARAGE_NUDGE_TIMESTAMP_MS = longPreferencesKey("last_diamond_garage_nudge_timestamp_ms")
+        val KEY_LAST_DIAMOND_GARAGE_NUDGE_WORKOUT_COUNT = intPreferencesKey("last_diamond_garage_nudge_workout_count")
+
+        // Developer Overrides (ATT-7659, REQ-CON-030.8)
+        val KEY_RADAR_V1_ONLY_OVERRIDE = booleanPreferencesKey("radar_v1_only_override")
+
+        // Sensor List Sort Order (ATT-8101, REQ-UI-2806)
+        val KEY_DEVICE_SORT_ORDER = stringPreferencesKey("device_sort_order")
+
+        // Athlete Baselines & Sport-Specific Thresholds (ATT-1289, ATT-3704, ATT-3862, ATT-9628 / REQ-SET-135)
         val KEY_ATHLETE_WEIGHT_KG = floatPreferencesKey("athlete_weight_kg")
         val KEY_ATHLETE_METRICS_SEEDED = booleanPreferencesKey("athlete_metrics_seeded")
+        val KEY_SPORT_HR_MAX_SEEDED = booleanPreferencesKey("sport_hr_max_seeded")
+        // Historical MMP Power Peak Backfill Completion Flag (ATT-9720 / ATT-9911 / REQ-DAT-052.4)
+        val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1 = booleanPreferencesKey("historical_power_peak_backfill_v1")
+        val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2 = booleanPreferencesKey("historical_power_peak_backfill_v2")
+        // MMP 2D Power-Duration Density Heatmap Toggle (ATT-9819 / REQ-REV-024.3, shared with ATT-9821; default ON)
+        val KEY_MMP_DENSITY_HEATMAP_ENABLED = booleanPreferencesKey("mmp_density_heatmap_enabled")
+        val KEY_HRV_TREND_SHOW_RESTING_HR = booleanPreferencesKey("hrv_trend_show_resting_hr")
+        // PMC 28d Chronic-Load Overlay Toggle (ATT-10905 / REQ-UI-2814.2; default OFF)
+        val KEY_PMC_SHOW_CHRONIC_28D_OVERLAY = booleanPreferencesKey("pmc_show_chronic_28d_overlay")
+        // MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4; default ALL_TIME)
+        val KEY_MMP_PR_REFERENCE_WINDOW = stringPreferencesKey("mmp_pr_reference_window")
         val KEY_CYCLING_CP_WATTS = intPreferencesKey("cycling_cp_watts")
         val KEY_CYCLING_W_PRIME_KJ = floatPreferencesKey("cycling_w_prime_kj")
+        val KEY_HR_MAX_RUN = intPreferencesKey("hr_max_run")
+        val KEY_HR_MAX_BIKE = intPreferencesKey("hr_max_bike")
+        val KEY_LTHR_RUN = intPreferencesKey("lthr_run")
+        val KEY_LTHR_BIKE = intPreferencesKey("lthr_bike")
+        val KEY_LT1_HR_RUN = intPreferencesKey("lt1_hr_run")
+        val KEY_LT1_HR_BIKE = intPreferencesKey("lt1_hr_bike")
+        val KEY_LT1_PWR_BIKE = intPreferencesKey("lt1_pwr_bike")
         const val DEFAULT_ATHLETE_WEIGHT_KG = 0.0f
         const val MIN_ATHLETE_WEIGHT_KG = 30.0f
         const val MAX_ATHLETE_WEIGHT_KG = 300.0f
@@ -262,30 +289,9 @@ class SettingsDataStore(
     // --- HELPER: Get Good Default Values ---
     fun getDefaultValue(zoneType: ZoneType, zone: Zone): Int {
         return when (zoneType) {
-            // Heart Rate defaults
-            ZoneType.HR_RUN -> when (zone) {
-                Zone.ZONE_1 -> 132 // Recovery
-                Zone.ZONE_2 -> 145 // Aerobic
-                Zone.ZONE_3 -> 158 // Tempo
-                Zone.ZONE_4 -> 171 // Threshold
-                else -> 0
-            }
-            ZoneType.HR_BIKE -> when (zone) {
-                Zone.ZONE_1 -> 127 // Recovery
-                Zone.ZONE_2 -> 140 // Aerobic
-                Zone.ZONE_3 -> 153 // Tempo
-                Zone.ZONE_4 -> 166 // Threshold
-                else -> 0
-            }
-            // Power defaults (Watts)
-            ZoneType.PWR_BIKE -> when (zone) {
-                Zone.ZONE_1 -> 149 // Active Recovery
-                Zone.ZONE_2 -> 203 // Endurance
-                Zone.ZONE_3 -> 243 // Tempo
-                Zone.ZONE_4 -> 284 // Threshold (FTP)
-                Zone.ZONE_5 -> 324 // VO2 Max
-                Zone.ZONE_6 -> 405 // Anaerobic Capacity
-            }
+            ZoneType.HR_RUN -> DEFAULT_HR_RUN_ZONES.getOrElse(zone.index - 1) { 0 }
+            ZoneType.HR_BIKE -> DEFAULT_HR_BIKE_ZONES.getOrElse(zone.index - 1) { 0 }
+            ZoneType.PWR_BIKE -> DEFAULT_PWR_BIKE_ZONES.getOrElse(zone.index - 1) { 0 }
         }
     }
 
@@ -294,7 +300,7 @@ class SettingsDataStore(
      */
     fun calculateProportionalPowerDefaults(z4Max: Int): Pair<Int, Int> {
         if (z4Max <= 0) {
-            return Pair(324, 405)
+            return Pair(DEFAULT_PWR_BIKE_ZONES[4], DEFAULT_PWR_BIKE_ZONES[5])
         }
         val estimatedFtp = maxOf(50, kotlin.math.round(z4Max / 1.05).toInt())
         val defaultZ5 = maxOf(z4Max + 10, kotlin.math.round(estimatedFtp * 1.20).toInt())
@@ -323,7 +329,7 @@ class SettingsDataStore(
                 stored
             } else if (zoneType == ZoneType.PWR_BIKE && (zone == Zone.ZONE_5 || zone == Zone.ZONE_6) && prefs.contains(PWR_BIKE_ZONE4_MAX)) {
                 // Dynamic proportional migration from existing z4Max
-                val z4Max = prefs[PWR_BIKE_ZONE4_MAX] ?: 284
+                val z4Max = prefs[PWR_BIKE_ZONE4_MAX] ?: DEFAULT_PWR_BIKE_ZONES[3]
                 val (propZ5, propZ6) = calculateProportionalPowerDefaults(z4Max)
                 if (zone == Zone.ZONE_5) propZ5 else propZ6
             } else {
@@ -356,9 +362,27 @@ class SettingsDataStore(
         prefs[KEY_CYCLING_FTP_UPDATED_AT]?.takeIf { it > 0L }
     }
 
+    private fun resolveEffectiveHrMax(prefs: Preferences): Int? =
+        listOfNotNull(
+            prefs[KEY_HR_MAX_RUN]?.takeIf { it > 0 },
+            prefs[KEY_HR_MAX_BIKE]?.takeIf { it > 0 }
+        ).maxOrNull() ?: prefs[KEY_HR_MAX]?.takeIf { it > 0 }
+
     val hrMaxFlow: Flow<Int?> = dataStore.data.map { prefs ->
+        resolveEffectiveHrMax(prefs)
+    }
+
+    val legacyHrMaxRawFlow: Flow<Int?> = dataStore.data.map { prefs ->
         prefs[KEY_HR_MAX]?.takeIf { it > 0 }
     }
+
+    val hrMaxRunFlow: Flow<Int?> = dataStore.data.map { it[KEY_HR_MAX_RUN]?.takeIf { v -> v > 0 } }
+    val hrMaxBikeFlow: Flow<Int?> = dataStore.data.map { it[KEY_HR_MAX_BIKE]?.takeIf { v -> v > 0 } }
+    val lthrRunFlow: Flow<Int?> = dataStore.data.map { it[KEY_LTHR_RUN]?.takeIf { v -> v > 0 } }
+    val lthrBikeFlow: Flow<Int?> = dataStore.data.map { it[KEY_LTHR_BIKE]?.takeIf { v -> v > 0 } }
+    val lt1HrRunFlow: Flow<Int?> = dataStore.data.map { it[KEY_LT1_HR_RUN]?.takeIf { v -> v > 0 } }
+    val lt1HrBikeFlow: Flow<Int?> = dataStore.data.map { it[KEY_LT1_HR_BIKE]?.takeIf { v -> v > 0 } }
+    val lt1PwrBikeFlow: Flow<Int?> = dataStore.data.map { it[KEY_LT1_PWR_BIKE]?.takeIf { v -> v > 0 } }
 
     val hrRestFlow: Flow<Int?> = dataStore.data.map { prefs ->
         prefs[KEY_HR_REST]?.takeIf { it > 0 }
@@ -414,6 +438,68 @@ class SettingsDataStore(
             prefs[KEY_ATHLETE_METRICS_SEEDED] = seeded
         }
     }
+
+    val sportHrMaxSeededFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_SPORT_HR_MAX_SEEDED] ?: false
+    }
+
+    suspend fun setSportHrMaxSeeded(seeded: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SPORT_HR_MAX_SEEDED] = seeded
+        }
+    }
+
+    private suspend fun setBoundedIntPref(key: Preferences.Key<Int>, value: Int?, minVal: Int, maxVal: Int) {
+        dataStore.edit { prefs ->
+            if (value == null || value <= 0) prefs.remove(key) else prefs[key] = value.coerceIn(minVal, maxVal)
+        }
+    }
+
+    private suspend fun setSportHrMax(key: Preferences.Key<Int>, hrMax: Int?) {
+        dataStore.edit { prefs ->
+            if (hrMax == null || hrMax <= 0) {
+                prefs.remove(key)
+            } else {
+                prefs[key] = hrMax.coerceIn(
+                    com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MIN_HR_MAX,
+                    com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MAX_HR_MAX
+                )
+            }
+            val syncedMax = listOfNotNull(
+                prefs[KEY_HR_MAX_RUN]?.takeIf { it > 0 },
+                prefs[KEY_HR_MAX_BIKE]?.takeIf { it > 0 }
+            ).maxOrNull()
+            if (syncedMax != null) prefs[KEY_HR_MAX] = syncedMax else prefs.remove(KEY_HR_MAX)
+        }
+    }
+
+    suspend fun setHrMaxRun(hrMax: Int?) = setSportHrMax(KEY_HR_MAX_RUN, hrMax)
+    suspend fun setHrMaxBike(hrMax: Int?) = setSportHrMax(KEY_HR_MAX_BIKE, hrMax)
+    suspend fun setLthrRun(lthr: Int?) = setBoundedIntPref(
+        KEY_LTHR_RUN, lthr,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MIN_LTHR,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MAX_LTHR
+    )
+    suspend fun setLthrBike(lthr: Int?) = setBoundedIntPref(
+        KEY_LTHR_BIKE, lthr,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MIN_LTHR,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MAX_LTHR
+    )
+    suspend fun setLt1HrRun(lt1: Int?) = setBoundedIntPref(
+        KEY_LT1_HR_RUN, lt1,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MIN_LT1_HR,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MAX_LT1_HR
+    )
+    suspend fun setLt1HrBike(lt1: Int?) = setBoundedIntPref(
+        KEY_LT1_HR_BIKE, lt1,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MIN_LT1_HR,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MAX_LT1_HR
+    )
+    suspend fun setLt1PwrBike(lt1: Int?) = setBoundedIntPref(
+        KEY_LT1_PWR_BIKE, lt1,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MIN_LT1_PWR,
+        com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MAX_LT1_PWR
+    )
 
     /**
      * Unidirectionally updates or clears the athlete's Resting Heart Rate (`KEY_HR_REST`) in DataStore (`REQ-UI-391.3`).
@@ -500,7 +586,7 @@ class SettingsDataStore(
         if (explicit != null) {
             explicit
         } else {
-            val hrMax = prefs[KEY_HR_MAX]
+            val hrMax = resolveEffectiveHrMax(prefs)
             val hrRunCustomized = prefs[KEY_HR_RUN_ZONES_CUSTOMIZED] ?: false
             val hrBikeCustomized = prefs[KEY_HR_BIKE_ZONES_CUSTOMIZED] ?: false
             (hrMax != null && hrMax > 0) || hrRunCustomized || hrBikeCustomized
@@ -534,67 +620,309 @@ class SettingsDataStore(
         }
     }
 
+    // --- MONETIZATION & SUPPORTER ACCESSORS (ATT-51 / REQ-SET-085, REQ-SET-086, REQ-SET-087) ---
+
+    val isPioneerEarlyAdopter: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_IS_PIONEER_EARLY_ADOPTER] ?: false
+    }
+
+    suspend fun setIsPioneerEarlyAdopter(isPioneer: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_IS_PIONEER_EARLY_ADOPTER] = isPioneer
+        }
+    }
+
+    val pioneerSinceYear: Flow<Int?> = dataStore.data.map { prefs ->
+        prefs[KEY_PIONEER_SINCE_YEAR]
+    }
+
+    suspend fun setPioneerSinceYear(year: Int?) {
+        dataStore.edit { prefs ->
+            if (year != null) {
+                prefs[KEY_PIONEER_SINCE_YEAR] = year
+            } else {
+                prefs.remove(KEY_PIONEER_SINCE_YEAR)
+            }
+        }
+    }
+
+    val supporterTier: Flow<SupporterTier> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_SUPPORTER_TIER]
+        if (raw != null) {
+            try {
+                SupporterTier.valueOf(raw)
+            } catch (e: IllegalArgumentException) {
+                SupporterTier.FREE
+            }
+        } else {
+            SupporterTier.FREE
+        }
+    }
+
+    suspend fun setSupporterTier(tier: SupporterTier) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SUPPORTER_TIER] = tier.name
+        }
+    }
+
+    val supporterTierOverride: Flow<SupporterTierOverride> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_SUPPORTER_TIER_OVERRIDE]
+        if (raw != null) {
+            try {
+                SupporterTierOverride.valueOf(raw)
+            } catch (e: IllegalArgumentException) {
+                SupporterTierOverride.AUTO
+            }
+        } else {
+            SupporterTierOverride.AUTO
+        }
+    }
+
+    suspend fun setSupporterTierOverride(override: SupporterTierOverride) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SUPPORTER_TIER_OVERRIDE] = override.name
+        }
+    }
+
+    val hardwareVote: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[KEY_HARDWARE_VOTE]
+    }
+
+    suspend fun setHardwareVote(vote: String?) {
+        dataStore.edit { prefs ->
+            if (vote != null) {
+                prefs[KEY_HARDWARE_VOTE] = vote
+            } else {
+                prefs.remove(KEY_HARDWARE_VOTE)
+            }
+        }
+    }
+
+    val hasShownFirstJubileePrompt: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_HAS_SHOWN_FIRST_JUBILEE_PROMPT] ?: false
+    }
+
+    suspend fun setHasShownFirstJubileePrompt(hasShown: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAS_SHOWN_FIRST_JUBILEE_PROMPT] = hasShown
+        }
+    }
+
+    private data class GarageNudgeKeys(
+        val legacyKey: Preferences.Key<Boolean>,
+        val countKey: Preferences.Key<Int>,
+        val timestampKey: Preferences.Key<Long>,
+        val workoutCountKey: Preferences.Key<Int>
+    )
+
+    private fun nudgeKeysFor(league: GarageLeague): GarageNudgeKeys? = when (league) {
+        GarageLeague.GOLD -> GarageNudgeKeys(
+            legacyKey = KEY_HAS_SHOWN_GOLD_GARAGE_NUDGE,
+            countKey = KEY_GOLD_GARAGE_NUDGE_COUNT,
+            timestampKey = KEY_LAST_GOLD_GARAGE_NUDGE_TIMESTAMP_MS,
+            workoutCountKey = KEY_LAST_GOLD_GARAGE_NUDGE_WORKOUT_COUNT
+        )
+        GarageLeague.DIAMOND -> GarageNudgeKeys(
+            legacyKey = KEY_HAS_SHOWN_DIAMOND_GARAGE_NUDGE,
+            countKey = KEY_DIAMOND_GARAGE_NUDGE_COUNT,
+            timestampKey = KEY_LAST_DIAMOND_GARAGE_NUDGE_TIMESTAMP_MS,
+            workoutCountKey = KEY_LAST_DIAMOND_GARAGE_NUDGE_WORKOUT_COUNT
+        )
+        GarageLeague.NONE -> null
+    }
+
+    private fun readGarageNudgeState(prefs: Preferences, league: GarageLeague): GarageNudgeCooldownState {
+        val keys = nudgeKeysFor(league) ?: return GarageNudgeCooldownState()
+        return GarageNudgeCooldownState(
+            nudgeCount = prefs[keys.countKey] ?: 0,
+            lastNudgeTimestampMs = prefs[keys.timestampKey] ?: 0L,
+            lastNudgeWorkoutCount = prefs[keys.workoutCountKey] ?: 0,
+            legacyHasShown = prefs[keys.legacyKey] ?: false
+        )
+    }
+
+    val goldGarageNudgeState: Flow<GarageNudgeCooldownState> = dataStore.data.map { prefs ->
+        readGarageNudgeState(prefs, GarageLeague.GOLD)
+    }
+
+    val diamondGarageNudgeState: Flow<GarageNudgeCooldownState> = dataStore.data.map { prefs ->
+        readGarageNudgeState(prefs, GarageLeague.DIAMOND)
+    }
+
+    val hasShownGoldGarageNudge: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_HAS_SHOWN_GOLD_GARAGE_NUDGE] ?: false
+    }
+
+    suspend fun setHasShownGoldGarageNudge(hasShown: Boolean = true) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAS_SHOWN_GOLD_GARAGE_NUDGE] = hasShown
+        }
+    }
+
+    val hasShownDiamondGarageNudge: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_HAS_SHOWN_DIAMOND_GARAGE_NUDGE] ?: false
+    }
+
+    suspend fun setHasShownDiamondGarageNudge(hasShown: Boolean = true) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAS_SHOWN_DIAMOND_GARAGE_NUDGE] = hasShown
+        }
+    }
+
+    /**
+     * Records a presented N+1 garage nudge and updates cooldown baselines (REQ-SET-115.1).
+     */
+    suspend fun recordGarageNudgeShown(league: GarageLeague, timestampMs: Long, workoutCount: Int) {
+        val keys = nudgeKeysFor(league) ?: return
+        dataStore.edit { prefs ->
+            val currentCount = prefs[keys.countKey] ?: 0
+            val legacyCount = if (currentCount == 0 && (prefs[keys.legacyKey] == true)) 1 else currentCount
+            prefs[keys.legacyKey] = true
+            prefs[keys.countKey] = legacyCount + 1
+            prefs[keys.timestampKey] = timestampMs
+            prefs[keys.workoutCountKey] = workoutCount
+        }
+    }
+
+    /**
+     * Migrates a legacy single-shot `hasShown*` flag into cooldown state without immediately
+     * re-nudging (REQ-SET-115.1).
+     */
+    suspend fun seedLegacyGarageNudgeBaseline(league: GarageLeague, timestampMs: Long, workoutCount: Int) {
+        val keys = nudgeKeysFor(league) ?: return
+        dataStore.edit { prefs ->
+            if ((prefs[keys.countKey] ?: 0) == 0 && (prefs[keys.legacyKey] == true)) {
+                prefs[keys.countKey] = 1
+                prefs[keys.timestampKey] = timestampMs
+                prefs[keys.workoutCountKey] = workoutCount
+            }
+        }
+    }
+
+    /**
+     * Resets both legacy garage nudge flags and bounded seasonal cooldown counters/timestamps (REQ-SET-115.1).
+     */
+    suspend fun resetGarageNudgeFlags() {
+        dataStore.edit { prefs ->
+            for (league in listOf(GarageLeague.GOLD, GarageLeague.DIAMOND)) {
+                val keys = nudgeKeysFor(league) ?: continue
+                prefs[keys.legacyKey] = false
+                prefs[keys.countKey] = 0
+                prefs[keys.timestampKey] = 0L
+                prefs[keys.workoutCountKey] = 0
+            }
+        }
+    }
+
+    val isRadarV1OnlyOverrideEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_RADAR_V1_ONLY_OVERRIDE] ?: false
+    }
+
+    suspend fun setRadarV1OnlyOverride(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_RADAR_V1_ONLY_OVERRIDE] = enabled
+        }
+    }
+
+    /**
+     * Flow emitting the persisted sensor list [DeviceSortOrder] (`REQ-UI-2806.1`, `ATT-8101`).
+     * Falls back safely to [DeviceSortOrder.ALPHABETICAL] when unset or when an invalid token is stored.
+     */
+    val deviceSortOrderFlow: Flow<DeviceSortOrder> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs ->
+            safeEnumValueOfOrNull<DeviceSortOrder>(prefs[KEY_DEVICE_SORT_ORDER])
+                ?: DeviceSortOrder.ALPHABETICAL
+        }
+
+    /**
+     * Persists the selected sensor list [DeviceSortOrder] (`REQ-UI-2806.1`, `ATT-8101`).
+     */
+    suspend fun setDeviceSortOrder(order: DeviceSortOrder) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DEVICE_SORT_ORDER] = order.name
+        }
+    }
+
     // --- NON-BLOCKING IN-MEMORY SNAPSHOT & SYNCHRONOUS GETTERS (REQ-SET-079) ---
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Snapshot StateFlow and sync write helper use constructor-injected appScope (REQ-SET-128).
 
     private fun mapSettingsSnapshot(prefs: Preferences): SettingsSnapshot {
-        val hrRunZ1 = prefs[HR_RUN_ZONE1_MAX] ?: 132
-        val hrRunZ2 = prefs[HR_RUN_ZONE2_MAX] ?: 145
-        val hrRunZ3 = prefs[HR_RUN_ZONE3_MAX] ?: 158
-        val hrRunZ4 = prefs[HR_RUN_ZONE4_MAX] ?: 171
+        val hrRunZ1 = prefs[HR_RUN_ZONE1_MAX] ?: DEFAULT_HR_RUN_ZONES[0]
+        val hrRunZ2 = prefs[HR_RUN_ZONE2_MAX] ?: DEFAULT_HR_RUN_ZONES[1]
+        val hrRunZ3 = prefs[HR_RUN_ZONE3_MAX] ?: DEFAULT_HR_RUN_ZONES[2]
+        val hrRunZ4 = prefs[HR_RUN_ZONE4_MAX] ?: DEFAULT_HR_RUN_ZONES[3]
 
-        val hrBikeZ1 = prefs[HR_BIKE_ZONE1_MAX] ?: 127
-        val hrBikeZ2 = prefs[HR_BIKE_ZONE2_MAX] ?: 140
-        val hrBikeZ3 = prefs[HR_BIKE_ZONE3_MAX] ?: 153
-        val hrBikeZ4 = prefs[HR_BIKE_ZONE4_MAX] ?: 166
+        val hrBikeZ1 = prefs[HR_BIKE_ZONE1_MAX] ?: DEFAULT_HR_BIKE_ZONES[0]
+        val hrBikeZ2 = prefs[HR_BIKE_ZONE2_MAX] ?: DEFAULT_HR_BIKE_ZONES[1]
+        val hrBikeZ3 = prefs[HR_BIKE_ZONE3_MAX] ?: DEFAULT_HR_BIKE_ZONES[2]
+        val hrBikeZ4 = prefs[HR_BIKE_ZONE4_MAX] ?: DEFAULT_HR_BIKE_ZONES[3]
 
-        val pwrBikeZ1 = prefs[PWR_BIKE_ZONE1_MAX] ?: 149
-        val pwrBikeZ2 = prefs[PWR_BIKE_ZONE2_MAX] ?: 203
-        val pwrBikeZ3 = prefs[PWR_BIKE_ZONE3_MAX] ?: 243
-        val pwrBikeZ4 = prefs[PWR_BIKE_ZONE4_MAX] ?: 284
+        val pwrBikeZ1 = prefs[PWR_BIKE_ZONE1_MAX] ?: DEFAULT_PWR_BIKE_ZONES[0]
+        val pwrBikeZ2 = prefs[PWR_BIKE_ZONE2_MAX] ?: DEFAULT_PWR_BIKE_ZONES[1]
+        val pwrBikeZ3 = prefs[PWR_BIKE_ZONE3_MAX] ?: DEFAULT_PWR_BIKE_ZONES[2]
+        val pwrBikeZ4 = prefs[PWR_BIKE_ZONE4_MAX] ?: DEFAULT_PWR_BIKE_ZONES[3]
 
         val pwrBikeZ5 = if (prefs.contains(PWR_BIKE_ZONE5_MAX)) {
-            prefs[PWR_BIKE_ZONE5_MAX] ?: 324
+            prefs[PWR_BIKE_ZONE5_MAX] ?: DEFAULT_PWR_BIKE_ZONES[4]
         } else if (prefs.contains(PWR_BIKE_ZONE4_MAX)) {
             calculateProportionalPowerDefaults(pwrBikeZ4).first
         } else {
-            324
+            DEFAULT_PWR_BIKE_ZONES[4]
         }
 
         val pwrBikeZ6 = if (prefs.contains(PWR_BIKE_ZONE6_MAX)) {
-            prefs[PWR_BIKE_ZONE6_MAX] ?: 405
+            prefs[PWR_BIKE_ZONE6_MAX] ?: DEFAULT_PWR_BIKE_ZONES[5]
         } else if (prefs.contains(PWR_BIKE_ZONE4_MAX)) {
             calculateProportionalPowerDefaults(pwrBikeZ4).second
         } else {
-            405
+            DEFAULT_PWR_BIKE_ZONES[5]
         }
 
         val hrRunKeys = getZoneDisplayKeys(ZoneType.HR_RUN)
         val hrRunDisplay = ZoneDisplayOptions(
             showBackground = prefs[hrRunKeys.bgKey] ?: true,
             showLeftBar = prefs[hrRunKeys.leftBarKey] ?: true,
-            showRightBar = prefs[hrRunKeys.rightBarKey] ?: false,
+            showRightBar = prefs[hrRunKeys.rightBarKey] ?: true,
             showTextColor = prefs[hrRunKeys.textColorKey] ?: false,
-            showGauge = prefs[hrRunKeys.gaugeKey] ?: false
+            showGauge = prefs[hrRunKeys.gaugeKey] ?: false,
+            showThresholdMarkers = prefs[hrRunKeys.thresholdMarkersKey] ?: false
         )
 
         val hrBikeKeys = getZoneDisplayKeys(ZoneType.HR_BIKE)
         val hrBikeDisplay = ZoneDisplayOptions(
             showBackground = prefs[hrBikeKeys.bgKey] ?: true,
             showLeftBar = prefs[hrBikeKeys.leftBarKey] ?: true,
-            showRightBar = prefs[hrBikeKeys.rightBarKey] ?: false,
+            showRightBar = prefs[hrBikeKeys.rightBarKey] ?: true,
             showTextColor = prefs[hrBikeKeys.textColorKey] ?: false,
-            showGauge = prefs[hrBikeKeys.gaugeKey] ?: false
+            showGauge = prefs[hrBikeKeys.gaugeKey] ?: false,
+            showThresholdMarkers = prefs[hrBikeKeys.thresholdMarkersKey] ?: false
         )
 
         val pwrBikeKeys = getZoneDisplayKeys(ZoneType.PWR_BIKE)
         val pwrBikeDisplay = ZoneDisplayOptions(
             showBackground = prefs[pwrBikeKeys.bgKey] ?: true,
             showLeftBar = prefs[pwrBikeKeys.leftBarKey] ?: true,
-            showRightBar = prefs[pwrBikeKeys.rightBarKey] ?: false,
+            showRightBar = prefs[pwrBikeKeys.rightBarKey] ?: true,
             showTextColor = prefs[pwrBikeKeys.textColorKey] ?: false,
-            showGauge = prefs[pwrBikeKeys.gaugeKey] ?: false
+            showGauge = prefs[pwrBikeKeys.gaugeKey] ?: false,
+            showThresholdMarkers = prefs[pwrBikeKeys.thresholdMarkersKey] ?: false
+        )
+
+        val hrvDisplay = ZoneDisplayOptions(
+            showBackground = prefs[HRV_DFA_A1_ZONE_SHOW_BACKGROUND] ?: true,
+            showLeftBar = prefs[HRV_DFA_A1_ZONE_SHOW_LEFT_BAR] ?: true,
+            showRightBar = prefs[HRV_DFA_A1_ZONE_SHOW_RIGHT_BAR] ?: true,
+            showTextColor = prefs[HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR] ?: false,
+            showGauge = prefs[HRV_DFA_A1_ZONE_SHOW_GAUGE] ?: false
+        )
+
+        val wPrimeDisplay = ZoneDisplayOptions(
+            showBackground = prefs[W_PRIME_ZONE_SHOW_BACKGROUND] ?: true,
+            showLeftBar = prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] ?: true,
+            showRightBar = prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] ?: true,
+            showTextColor = prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] ?: false
         )
 
         return SettingsSnapshot(
@@ -607,7 +935,20 @@ class SettingsDataStore(
             wPrimeKj = prefs[KEY_CYCLING_W_PRIME_KJ]?.takeIf { it > 0.0f },
             hrRunDisplayOptions = hrRunDisplay,
             hrBikeDisplayOptions = hrBikeDisplay,
-            pwrBikeDisplayOptions = pwrBikeDisplay
+            pwrBikeDisplayOptions = pwrBikeDisplay,
+            hrvDisplayOptions = hrvDisplay,
+            wPrimeDisplayOptions = wPrimeDisplay,
+            isRadarV1OnlyOverrideEnabled = prefs[KEY_RADAR_V1_ONLY_OVERRIDE] ?: false,
+            hrRest = prefs[KEY_HR_REST]?.takeIf { it > 0 },
+            hrMax = resolveEffectiveHrMax(prefs),
+            hrMaxRun = prefs[KEY_HR_MAX_RUN]?.takeIf { it > 0 },
+            hrMaxBike = prefs[KEY_HR_MAX_BIKE]?.takeIf { it > 0 },
+            lthrRun = prefs[KEY_LTHR_RUN]?.takeIf { it > 0 },
+            lthrBike = prefs[KEY_LTHR_BIKE]?.takeIf { it > 0 },
+            lt1HrRun = prefs[KEY_LT1_HR_RUN]?.takeIf { it > 0 },
+            lt1HrBike = prefs[KEY_LT1_HR_BIKE]?.takeIf { it > 0 },
+            lt1PwrBike = prefs[KEY_LT1_PWR_BIKE]?.takeIf { it > 0 },
+            hasShownFirstJubileePrompt = prefs[KEY_HAS_SHOWN_FIRST_JUBILEE_PROMPT] ?: false
         )
     }
 
@@ -643,10 +984,29 @@ class SettingsDataStore(
         }
     }
 
+    fun getHrvZoneDisplayOptionsSync(): ZoneDisplayOptions {
+        return snapshotStateFlow.value.hrvDisplayOptions
+    }
+
+    fun getWPrimeZoneDisplayOptionsSync(): ZoneDisplayOptions {
+        return snapshotStateFlow.value.wPrimeDisplayOptions
+    }
+
     fun getFtpSync(): Int? = snapshotStateFlow.value.ftp
     fun getAthleteWeightKgSync(): Float = snapshotStateFlow.value.athleteWeightKg
     fun getCpWattsSync(): Int? = snapshotStateFlow.value.cpWatts
     fun getWPrimeKjSync(): Float? = snapshotStateFlow.value.wPrimeKj
+    fun getHrRestSync(): Int? = snapshotStateFlow.value.hrRest
+    fun getHrMaxSync(): Int? = snapshotStateFlow.value.hrMax
+    fun getHrMaxRunSync(): Int? = snapshotStateFlow.value.hrMaxRun
+    fun getHrMaxBikeSync(): Int? = snapshotStateFlow.value.hrMaxBike
+    fun getLthrRunSync(): Int? = snapshotStateFlow.value.lthrRun
+    fun getLthrBikeSync(): Int? = snapshotStateFlow.value.lthrBike
+    fun getLt1HrRunSync(): Int? = snapshotStateFlow.value.lt1HrRun
+    fun getLt1HrBikeSync(): Int? = snapshotStateFlow.value.lt1HrBike
+    fun getLt1PwrBikeSync(): Int? = snapshotStateFlow.value.lt1PwrBike
+    fun isRadarV1OnlyOverrideEnabledSync(): Boolean = snapshotStateFlow.value.isRadarV1OnlyOverrideEnabled
+    fun hasShownFirstJubileePromptSync(): Boolean = snapshotStateFlow.value.hasShownFirstJubileePrompt
 
     fun launchSetAthleteWeightKg(weightKg: Float) {
         appScope.launch {
@@ -705,6 +1065,7 @@ class SettingsDataStore(
             prefs[displayKeys.rightBarKey] = profile.displayOptions.showRightBar
             prefs[displayKeys.textColorKey] = profile.displayOptions.showTextColor
             prefs[displayKeys.gaugeKey] = profile.displayOptions.showGauge
+            prefs[displayKeys.thresholdMarkersKey] = profile.displayOptions.showThresholdMarkers
         }
     }
 
@@ -825,7 +1186,13 @@ class SettingsDataStore(
         }
 
         dataStore.edit { prefs ->
-            prefs[KEY_HR_MAX] = hrMax
+            val sportKey = if (zoneType == ZoneType.HR_RUN) KEY_HR_MAX_RUN else KEY_HR_MAX_BIKE
+            prefs[sportKey] = hrMax
+            val syncedMax = listOfNotNull(
+                prefs[KEY_HR_MAX_RUN]?.takeIf { it > 0 },
+                prefs[KEY_HR_MAX_BIKE]?.takeIf { it > 0 }
+            ).maxOrNull() ?: hrMax
+            prefs[KEY_HR_MAX] = syncedMax
             if (hrRest != null && hrRest > 0) {
                 prefs[KEY_HR_REST] = hrRest
             }
@@ -850,10 +1217,10 @@ class SettingsDataStore(
             val hasZ5 = prefs.contains(PWR_BIKE_ZONE5_MAX)
             val hasZ6 = prefs.contains(PWR_BIKE_ZONE6_MAX)
             if (!hasZ5 || !hasZ6) {
-                val z1 = prefs[PWR_BIKE_ZONE1_MAX] ?: 149
-                val z2 = prefs[PWR_BIKE_ZONE2_MAX] ?: 203
-                val z3 = prefs[PWR_BIKE_ZONE3_MAX] ?: 243
-                val z4 = prefs[PWR_BIKE_ZONE4_MAX] ?: 284
+                val z1 = prefs[PWR_BIKE_ZONE1_MAX] ?: DEFAULT_PWR_BIKE_ZONES[0]
+                val z2 = prefs[PWR_BIKE_ZONE2_MAX] ?: DEFAULT_PWR_BIKE_ZONES[1]
+                val z3 = prefs[PWR_BIKE_ZONE3_MAX] ?: DEFAULT_PWR_BIKE_ZONES[2]
+                val z4 = prefs[PWR_BIKE_ZONE4_MAX] ?: DEFAULT_PWR_BIKE_ZONES[3]
                 val (migratedZ5, migratedZ6) = calculateProportionalPowerDefaults(z4)
                 
                 // Sanity check: verify monotonic consistency
@@ -862,12 +1229,12 @@ class SettingsDataStore(
                     prefs[PWR_BIKE_ZONE6_MAX] = migratedZ6
                 } else {
                     // Fallback to canonical defaults if existing data was corrupt
-                    prefs[PWR_BIKE_ZONE1_MAX] = 149
-                    prefs[PWR_BIKE_ZONE2_MAX] = 203
-                    prefs[PWR_BIKE_ZONE3_MAX] = 243
-                    prefs[PWR_BIKE_ZONE4_MAX] = 284
-                    prefs[PWR_BIKE_ZONE5_MAX] = 324
-                    prefs[PWR_BIKE_ZONE6_MAX] = 405
+                    prefs[PWR_BIKE_ZONE1_MAX] = DEFAULT_PWR_BIKE_ZONES[0]
+                    prefs[PWR_BIKE_ZONE2_MAX] = DEFAULT_PWR_BIKE_ZONES[1]
+                    prefs[PWR_BIKE_ZONE3_MAX] = DEFAULT_PWR_BIKE_ZONES[2]
+                    prefs[PWR_BIKE_ZONE4_MAX] = DEFAULT_PWR_BIKE_ZONES[3]
+                    prefs[PWR_BIKE_ZONE5_MAX] = DEFAULT_PWR_BIKE_ZONES[4]
+                    prefs[PWR_BIKE_ZONE6_MAX] = DEFAULT_PWR_BIKE_ZONES[5]
                 }
             }
         }
@@ -881,24 +1248,24 @@ class SettingsDataStore(
             prefs[getCustomizedKey(zoneType)] = false
             when (zoneType) {
                 ZoneType.HR_RUN -> {
-                    prefs[HR_RUN_ZONE1_MAX] = 132
-                    prefs[HR_RUN_ZONE2_MAX] = 145
-                    prefs[HR_RUN_ZONE3_MAX] = 158
-                    prefs[HR_RUN_ZONE4_MAX] = 171
+                    prefs[HR_RUN_ZONE1_MAX] = DEFAULT_HR_RUN_ZONES[0]
+                    prefs[HR_RUN_ZONE2_MAX] = DEFAULT_HR_RUN_ZONES[1]
+                    prefs[HR_RUN_ZONE3_MAX] = DEFAULT_HR_RUN_ZONES[2]
+                    prefs[HR_RUN_ZONE4_MAX] = DEFAULT_HR_RUN_ZONES[3]
                 }
                 ZoneType.HR_BIKE -> {
-                    prefs[HR_BIKE_ZONE1_MAX] = 127
-                    prefs[HR_BIKE_ZONE2_MAX] = 140
-                    prefs[HR_BIKE_ZONE3_MAX] = 153
-                    prefs[HR_BIKE_ZONE4_MAX] = 166
+                    prefs[HR_BIKE_ZONE1_MAX] = DEFAULT_HR_BIKE_ZONES[0]
+                    prefs[HR_BIKE_ZONE2_MAX] = DEFAULT_HR_BIKE_ZONES[1]
+                    prefs[HR_BIKE_ZONE3_MAX] = DEFAULT_HR_BIKE_ZONES[2]
+                    prefs[HR_BIKE_ZONE4_MAX] = DEFAULT_HR_BIKE_ZONES[3]
                 }
                 ZoneType.PWR_BIKE -> {
-                    prefs[PWR_BIKE_ZONE1_MAX] = 149
-                    prefs[PWR_BIKE_ZONE2_MAX] = 203
-                    prefs[PWR_BIKE_ZONE3_MAX] = 243
-                    prefs[PWR_BIKE_ZONE4_MAX] = 284
-                    prefs[PWR_BIKE_ZONE5_MAX] = 324
-                    prefs[PWR_BIKE_ZONE6_MAX] = 405
+                    prefs[PWR_BIKE_ZONE1_MAX] = DEFAULT_PWR_BIKE_ZONES[0]
+                    prefs[PWR_BIKE_ZONE2_MAX] = DEFAULT_PWR_BIKE_ZONES[1]
+                    prefs[PWR_BIKE_ZONE3_MAX] = DEFAULT_PWR_BIKE_ZONES[2]
+                    prefs[PWR_BIKE_ZONE4_MAX] = DEFAULT_PWR_BIKE_ZONES[3]
+                    prefs[PWR_BIKE_ZONE5_MAX] = DEFAULT_PWR_BIKE_ZONES[4]
+                    prefs[PWR_BIKE_ZONE6_MAX] = DEFAULT_PWR_BIKE_ZONES[5]
                 }
             }
         }
@@ -909,7 +1276,8 @@ class SettingsDataStore(
         val leftBarKey: Preferences.Key<Boolean>,
         val rightBarKey: Preferences.Key<Boolean>,
         val textColorKey: Preferences.Key<Boolean>,
-        val gaugeKey: Preferences.Key<Boolean>
+        val gaugeKey: Preferences.Key<Boolean>,
+        val thresholdMarkersKey: Preferences.Key<Boolean>
     )
 
     private fun getZoneDisplayKeys(zoneType: ZoneType): ZoneDisplayKeys {
@@ -919,21 +1287,24 @@ class SettingsDataStore(
                 HR_RUN_ZONE_SHOW_LEFT_BAR,
                 HR_RUN_ZONE_SHOW_RIGHT_BAR,
                 HR_RUN_ZONE_SHOW_TEXT_COLOR,
-                HR_RUN_ZONE_SHOW_GAUGE
+                HR_RUN_ZONE_SHOW_GAUGE,
+                HR_RUN_ZONE_SHOW_THRESHOLD_MARKERS
             )
             ZoneType.HR_BIKE -> ZoneDisplayKeys(
                 HR_BIKE_ZONE_SHOW_BACKGROUND,
                 HR_BIKE_ZONE_SHOW_LEFT_BAR,
                 HR_BIKE_ZONE_SHOW_RIGHT_BAR,
                 HR_BIKE_ZONE_SHOW_TEXT_COLOR,
-                HR_BIKE_ZONE_SHOW_GAUGE
+                HR_BIKE_ZONE_SHOW_GAUGE,
+                HR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS
             )
             ZoneType.PWR_BIKE -> ZoneDisplayKeys(
                 PWR_BIKE_ZONE_SHOW_BACKGROUND,
                 PWR_BIKE_ZONE_SHOW_LEFT_BAR,
                 PWR_BIKE_ZONE_SHOW_RIGHT_BAR,
                 PWR_BIKE_ZONE_SHOW_TEXT_COLOR,
-                PWR_BIKE_ZONE_SHOW_GAUGE
+                PWR_BIKE_ZONE_SHOW_GAUGE,
+                PWR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS
             )
         }
     }
@@ -944,9 +1315,10 @@ class SettingsDataStore(
             ZoneDisplayOptions(
                 showBackground = prefs[keys.bgKey] ?: true,
                 showLeftBar = prefs[keys.leftBarKey] ?: true,
-                showRightBar = prefs[keys.rightBarKey] ?: false,
+                showRightBar = prefs[keys.rightBarKey] ?: true,
                 showTextColor = prefs[keys.textColorKey] ?: false,
-                showGauge = prefs[keys.gaugeKey] ?: false
+                showGauge = prefs[keys.gaugeKey] ?: false,
+                showThresholdMarkers = prefs[keys.thresholdMarkersKey] ?: false
             )
         }
     }
@@ -959,6 +1331,130 @@ class SettingsDataStore(
             prefs[keys.rightBarKey] = options.showRightBar
             prefs[keys.textColorKey] = options.showTextColor
             prefs[keys.gaugeKey] = options.showGauge
+            prefs[keys.thresholdMarkersKey] = options.showThresholdMarkers
         }
+    }
+
+    val hrvZoneDisplayOptionsFlow: Flow<ZoneDisplayOptions> = dataStore.data.map { prefs ->
+        ZoneDisplayOptions(
+            showBackground = prefs[HRV_DFA_A1_ZONE_SHOW_BACKGROUND] ?: true,
+            showLeftBar = prefs[HRV_DFA_A1_ZONE_SHOW_LEFT_BAR] ?: true,
+            showRightBar = prefs[HRV_DFA_A1_ZONE_SHOW_RIGHT_BAR] ?: true,
+            showTextColor = prefs[HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR] ?: false,
+            showGauge = prefs[HRV_DFA_A1_ZONE_SHOW_GAUGE] ?: false
+        )
+    }
+
+    suspend fun saveHrvZoneDisplayOptions(options: ZoneDisplayOptions) {
+        dataStore.edit { prefs ->
+            prefs[HRV_DFA_A1_ZONE_SHOW_BACKGROUND] = options.showBackground
+            prefs[HRV_DFA_A1_ZONE_SHOW_LEFT_BAR] = options.showLeftBar
+            prefs[HRV_DFA_A1_ZONE_SHOW_RIGHT_BAR] = options.showRightBar
+            prefs[HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR] = options.showTextColor
+            prefs[HRV_DFA_A1_ZONE_SHOW_GAUGE] = options.showGauge
+        }
+    }
+
+    val wPrimeZoneDisplayOptionsFlow: Flow<ZoneDisplayOptions> = dataStore.data.map { prefs ->
+        ZoneDisplayOptions(
+            showBackground = prefs[W_PRIME_ZONE_SHOW_BACKGROUND] ?: true,
+            showLeftBar = prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] ?: true,
+            showRightBar = prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] ?: true,
+            showTextColor = prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] ?: false
+        )
+    }
+
+    suspend fun saveWPrimeZoneDisplayOptions(options: ZoneDisplayOptions) {
+        dataStore.edit { prefs ->
+            prefs[W_PRIME_ZONE_SHOW_BACKGROUND] = options.showBackground
+            prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] = options.showLeftBar
+            prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] = options.showRightBar
+            prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] = options.showTextColor
+        }
+    }
+
+    /** Atomically persists [ZoneDisplayOptions] across all 5 zone profiles in one DataStore edit (`REQ-UI-2783`, `ATT-9727`). */
+    suspend fun saveAllZoneDisplayOptions(
+        hrRun: ZoneDisplayOptions,
+        hrBike: ZoneDisplayOptions,
+        pwrBike: ZoneDisplayOptions,
+        hrv: ZoneDisplayOptions,
+        wPrime: ZoneDisplayOptions = ZoneDisplayOptions(
+            showBackground = pwrBike.showBackground,
+            showLeftBar = pwrBike.showLeftBar,
+            showRightBar = pwrBike.showRightBar,
+            showTextColor = pwrBike.showTextColor
+        )
+    ) {
+        dataStore.edit { prefs ->
+            listOf(
+                ZoneType.HR_RUN to hrRun,
+                ZoneType.HR_BIKE to hrBike,
+                ZoneType.PWR_BIKE to pwrBike
+            ).forEach { (zoneType, options) ->
+                val keys = getZoneDisplayKeys(zoneType)
+                prefs[keys.bgKey] = options.showBackground
+                prefs[keys.leftBarKey] = options.showLeftBar
+                prefs[keys.rightBarKey] = options.showRightBar
+                prefs[keys.textColorKey] = options.showTextColor
+                prefs[keys.gaugeKey] = options.showGauge
+                prefs[keys.thresholdMarkersKey] = options.showThresholdMarkers
+            }
+            prefs[HRV_DFA_A1_ZONE_SHOW_BACKGROUND] = hrv.showBackground
+            prefs[HRV_DFA_A1_ZONE_SHOW_LEFT_BAR] = hrv.showLeftBar
+            prefs[HRV_DFA_A1_ZONE_SHOW_RIGHT_BAR] = hrv.showRightBar
+            prefs[HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR] = hrv.showTextColor
+            prefs[HRV_DFA_A1_ZONE_SHOW_GAUGE] = hrv.showGauge
+            prefs[W_PRIME_ZONE_SHOW_BACKGROUND] = wPrime.showBackground
+            prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] = wPrime.showLeftBar
+            prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] = wPrime.showRightBar
+            prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] = wPrime.showTextColor
+        }
+    }
+
+    /**
+     * Returns whether the one-time historical MMP power peak backfill (`REQ-DAT-052.4`, `ATT-9911`) has completed.
+     */
+    suspend fun isHistoricalPowerPeakBackfillCompleted(): Boolean {
+        return dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2] ?: false
+    }
+
+    /**
+     * Persists completion status of the one-time historical MMP power peak backfill (`REQ-DAT-052.4`, `ATT-9911`).
+     */
+    suspend fun setHistoricalPowerPeakBackfillCompleted(completed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2] = completed
+        }
+    }
+
+    /** Persisted 2D MMP Power-Duration Density Heatmap toggle (`REQ-REV-024.3`, default `true`). */
+    val mmpDensityHeatmapEnabledFlow: Flow<Boolean> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] ?: true }
+    suspend fun setMmpDensityHeatmapEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] = enabled }
+    }
+    /** Persisted Morning Resting HR overlay toggle on HRV Readiness Trend (`REQ-HRV-057`, default `false`). */
+    val hrvTrendShowRestingHrFlow: Flow<Boolean> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> prefs[KEY_HRV_TREND_SHOW_RESTING_HR] ?: false }
+    suspend fun setHrvTrendShowRestingHr(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_HRV_TREND_SHOW_RESTING_HR] = enabled }
+    }
+    /** Persisted PMC 28d chronic-load overlay toggle (`REQ-UI-2814.2`, `ATT-10905`, default `false`). */
+    val pmcShowChronic28dOverlayFlow: Flow<Boolean> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> prefs[KEY_PMC_SHOW_CHRONIC_28D_OVERLAY] ?: false }
+    suspend fun setPmcShowChronic28dOverlay(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_PMC_SHOW_CHRONIC_28D_OVERLAY] = enabled }
+    }
+    val mmpPrReferenceWindowFlow: Flow<MmpPrReferenceWindow> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> MmpPrReferenceWindow.fromStoredName(prefs[KEY_MMP_PR_REFERENCE_WINDOW]) }
+    suspend fun setMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
+        dataStore.edit { prefs -> prefs[KEY_MMP_PR_REFERENCE_WINDOW] = window.name }
     }
 }

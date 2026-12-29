@@ -26,11 +26,23 @@ import com.atrainingtracker.banalservice.devices.MyDevice;
 
 public class ProxySensor<T> extends MySensor<T> {
     protected volatile MySensor<T> mSourceSensor;
+    private volatile boolean mAccumulatorBacked;
     private final String TAG = "ProxySensor";
 
     public ProxySensor(MyDevice myDevice, SensorType sensorType, MySensor<T> sourceSensor) {
         super(myDevice, sensorType);
         mSourceSensor = sourceSensor;
+        mAccumulatorBacked = sourceSensor instanceof MyAccumulatorSensor;
+    }
+
+    @Override
+    public void deactivateSensor() {
+        // Preserve lock discipline and accumulator safety during MySensorManager.shutDown() (REQ-FIL-038.1).
+        mActivated = false;
+    }
+
+    public boolean isAccumulatorBacked() {
+        return mAccumulatorBacked;
     }
 
     @Override
@@ -66,14 +78,44 @@ public class ProxySensor<T> extends MySensor<T> {
         return new SensorData<>(getSensorType(), value, stringValue, getDeviceName(), timestamp);
     }
 
+    private static final int MAX_LISTENER_ATTACH_RETRIES = 4;
     private final Object mSourceLock = new Object();
 
     @Override
     public void addSensorListener(SensorListener sensorListener) {
-        super.addSensorListener(sensorListener);
-        final MySensor<T> source = mSourceSensor;
-        if (source != null) {
-            source.addSensorListener(sensorListener);   // also add this sensor listener to the source device
+        if (sensorListener == null) {
+            return;
+        }
+        for (int attempt = 0; attempt < MAX_LISTENER_ATTACH_RETRIES; attempt++) {
+            final MySensor<T> source;
+            final boolean activated;
+            synchronized (mSourceLock) {
+                mSensorListeners.addIfAbsent(sensorListener);
+                source = mSourceSensor;
+                activated = mActivated;
+            }
+            if (source == null) {
+                if (activated) {
+                    sensorListener.newValue(null);
+                }
+                return;
+            }
+            // Attach strictly outside mSourceLock (REQ-SEN-021.2) and re-check for concurrent source swaps (REQ-UI-2800.3).
+            source.addSensorListener(sensorListener);
+            final boolean stillRegistered;
+            final MySensor<T> latestSource;
+            synchronized (mSourceLock) {
+                stillRegistered = mSensorListeners.contains(sensorListener);
+                latestSource = mSourceSensor;
+            }
+            if (!stillRegistered) {
+                source.removeSensorListener(sensorListener);
+                return;
+            }
+            if (latestSource == source) {
+                return;
+            }
+            source.removeSensorListener(sensorListener);
         }
     }
 
@@ -129,17 +171,25 @@ public class ProxySensor<T> extends MySensor<T> {
                 return;
             }
             mSourceSensor = sourceSensor;
+            if (sourceSensor instanceof MyAccumulatorSensor) {
+                mAccumulatorBacked = true;
+            }
             listenersSnapshot = new java.util.ArrayList<>(mSensorListeners);
         }
 
         // Migrate all SensorListeners to the new source sensor strictly outside mSourceLock
         // to prevent lock-order inversions during initial newValue callbacks (REQ-SEN-021.2).
+        final boolean notifyDisconnectNull = sourceSensor == null
+                && previousSource != null
+                && !(previousSource instanceof MyAccumulatorSensor);
         for (SensorListener sensorListener : listenersSnapshot) {
             if (previousSource != null) {
                 previousSource.removeSensorListener(sensorListener);
             }
             if (sourceSensor != null) {
                 sourceSensor.addSensorListener(sensorListener);
+            } else if (notifyDisconnectNull) {
+                sensorListener.newValue(null);
             }
         }
     }

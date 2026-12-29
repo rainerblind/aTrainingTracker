@@ -36,7 +36,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 class WorkoutDeletionNotificationManager @VisibleForTesting constructor(
     private val context: Context,
     private val notificationManager: NotificationManagerCompat,
-    @VisibleForTesting
+    @get:VisibleForTesting
     internal var notificationFactory: ((NotificationCompat.Builder) -> Notification)? = null
 ) {
 
@@ -52,6 +52,7 @@ class WorkoutDeletionNotificationManager @VisibleForTesting constructor(
     /**
      * Posts or updates an ongoing progress notification while deleting workout records.
      */
+    @android.annotation.SuppressLint("MissingPermission")
     fun showProgressNotification(current: Int, total: Int, workoutName: String) {
         if (!hasNotificationPermission()) return
 
@@ -59,7 +60,7 @@ class WorkoutDeletionNotificationManager @VisibleForTesting constructor(
         val content = context.getString(R.string.deleting_workout, workoutName) + " ($current/$total)"
 
         val builder = NotificationCompat.Builder(context, TrainingApplication.NOTIFICATION_CHANNEL__EXPORT)
-            .setSmallIcon(R.drawable.logo)
+            .setSmallIcon(R.drawable.ic_stat_notify_logo)
             .setContentTitle(title)
             .setContentText(content)
             .setProgress(total, current, false)
@@ -74,6 +75,7 @@ class WorkoutDeletionNotificationManager @VisibleForTesting constructor(
     /**
      * Posts or updates an indeterminate progress notification while resynchronizing caches.
      */
+    @android.annotation.SuppressLint("MissingPermission")
     fun showResyncNotification() {
         if (!hasNotificationPermission()) return
 
@@ -81,7 +83,7 @@ class WorkoutDeletionNotificationManager @VisibleForTesting constructor(
         val content = context.getString(R.string.please_wait)
 
         val builder = NotificationCompat.Builder(context, TrainingApplication.NOTIFICATION_CHANNEL__EXPORT)
-            .setSmallIcon(R.drawable.logo)
+            .setSmallIcon(R.drawable.ic_stat_notify_logo)
             .setContentTitle(title)
             .setContentText(content)
             .setProgress(0, 0, true)

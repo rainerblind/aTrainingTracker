@@ -18,12 +18,10 @@
 
 package com.atrainingtracker.banalservice.devices.ant_plus;
 
-import android.app.AlertDialog;
 import android.content.Context;
-import android.content.DialogInterface;
-import android.content.DialogInterface.OnClickListener;
 import android.content.Intent;
-import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import com.atrainingtracker.banalservice.BANALService;
@@ -62,26 +60,11 @@ public abstract class MyANTDevice extends MyRemoteDevice {
      **/
     protected volatile DeviceState mDeviceState = null;  // TODO: rename to mANTDeviceState
     private final String TAG = "MyANTDevice";
+    private final Object mPccLock = new Object();
+    private volatile boolean mIsShutDown = false;
     private AntPlusLegacyCommonPcc mLegacyCommonPcc = null;
     private AntPlusCommonPcc mCommonPcc = null;
     private PccReleaseHandle pccReleaseHandle = null;
-
-
-    // not really interesting
-//    /** will be learned by listening to the ANT+ Data **/
-//    protected long          mSerialNumber;
-//    protected int           mSoftwareVersion; // or Software Revision
-//    protected int           mModelNumber;
-//    protected int           mHardwareVersion;
-//    protected int           mHardwareRevision;
-//    protected long          mCumulativeOperatingTime;
-//	// protected BigDecimal    mBatteryVoltage;
-//	// protected BatteryStatus mBatteryStatus; 
-//	// protected int           mCumulativeOperatingTimeResolution;
-//	protected int           mSoftwareRevision;
-
-    // TODO: flags to indicate what is supported???
-
 
     /**
      * constructor
@@ -104,44 +87,88 @@ public abstract class MyANTDevice extends MyRemoteDevice {
     }
 
     /**
-     * Initiates search for the ANT+ device.
-     * Safely releases any active {@link PccReleaseHandle} before invoking {@link #requestAccess()}
-     * to eliminate DEVICE_ALREADY_IN_USE conflicts across repeated search cycles (REQ-CON-020.4).
+     * Initiates search for the ANT+ device on a Looper thread (re-dispatching to the Main Looper
+     * when invoked off-Looper, {@code REQ-CON-075.3}), safely releasing any prior {@link PccReleaseHandle}
+     * before {@link #requestAccess()} ({@code REQ-CON-020.4}).
      */
     @Override
     public void startSearching() {
+        if (mIsShutDown) return;
+        Looper mainLooper = resolveMainLooperIfOffLooper();
+        if (mainLooper != null) {
+            new Handler(mainLooper).post(() -> { if (!mIsShutDown) startSearching(); });
+            return;
+        }
+        if (AntAdapterAvailabilityTracker.isAdapterAbsent()) {
+            myLog("startSearching() suppressed: ANT+ adapter absent in current session");
+            releaseAccess();
+            notifySearchResult(false);
+            return;
+        }
         myLog("startSearching()");
         super.notifyStartSearching();
 
-        if (pccReleaseHandle != null) {
-            releaseAccess();
+        releaseAccess();
+        if (mIsShutDown) {
+            notifyStopSearching(false);
+            return;
         }
-        pccReleaseHandle = requestAccess();
+        PccReleaseHandle newHandle = requestAccess();
+        boolean closeLateHandle = false;
+        synchronized (mPccLock) {
+            if (mIsShutDown) {
+                closeLateHandle = (newHandle != null);
+            } else {
+                pccReleaseHandle = newHandle;
+            }
+        }
+        if (closeLateHandle) {
+            closePccReleaseHandleSafely(newHandle);
+        }
+    }
+
+    private static Looper resolveMainLooperIfOffLooper() {
+        try { return Looper.myLooper() == null ? Looper.getMainLooper() : null; } catch (RuntimeException ignored) { return null; }
     }
 
     @Override
     public boolean isReceivingData() {
-        return mDeviceState == DeviceState.TRACKING;
+        return mDeviceState == DeviceState.TRACKING || mDeviceState == DeviceState.PROCESSING_REQUEST;
     }
+
+    /** Transient link loss ({@code SEARCHING}/{@code CLOSED}): abort pending commands, keep PCC ({@code REQ-CON-083.1}). */
+    protected void onAntLinkTemporarilyLost() {}
+
+    /** Permanent link release ({@code DEAD}/{@code releaseAccess}/{@code shutDown}): clear PCC ({@code REQ-CON-083.1}). */
+    protected void onAntLinkLostOrReleased() {}
+
+    /** Link restored ({@code TRACKING}): re-attach retained PCC for outbound commands ({@code REQ-CON-083.1}). */
+    protected void onAntLinkRestored() {}
 
     protected int getANTDeviceNumber() {
         return mAntDeviceNumber;
     }
 
-
     @Override
     public void shutDown() {
+        synchronized (mPccLock) {
+            mIsShutDown = true;
+        }
         releaseAccess();
         super.shutDown();
     }
 
     protected void onDeviceStateChangeHandler(DeviceState newDeviceState) {
         myLog("onDeviceStateChangedHandler: " + newDeviceState);
+        if (mIsShutDown) {
+            mDeviceState = newDeviceState;
+            return;
+        }
 
         if (isSearching() && newDeviceState != DeviceState.SEARCHING) {
             if (DEBUG) Log.i(TAG, "stopped searching");
-            boolean success = newDeviceState == DeviceState.TRACKING;
-            notifyStopSearching(success);  // WTF might be called several times?
+            boolean success = newDeviceState == DeviceState.TRACKING || newDeviceState == DeviceState.PROCESSING_REQUEST;
+            notifyStopSearching(success);
         } else if (!isSearching() && newDeviceState == DeviceState.SEARCHING) {
             notifyStartSearching();
         }
@@ -150,36 +177,36 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 
         switch (newDeviceState) {
             case CLOSED: // The device is not connected and not trying to connect but will still respond to commands.
+                onAntLinkTemporarilyLost();
                 unregisterSensors();
-                //TODO: something else?
                 break;
 
             case DEAD: //  The device is no longer usable and will not respond to commands.
                 unregisterSensors();
                 releaseAccess();
-                notifyStopSearching(false);
                 break;
 
             case PROCESSING_REQUEST: //  The plugin is currently processing a command request from a client.
-                // TODO
+                // Keep sensors registered and connection alive during outbound PCC command execution (REQ-CON-083.1).
                 break;
 
             case SEARCHING: // The device is attempting to establish a connection.
+                onAntLinkTemporarilyLost();
                 unregisterSensors();
-                // TODO: something else?
                 break;
 
             case TRACKING: // The device has an open connection, and can receive and transmit data.
+                markConnectedInSession();
                 setLastActive();
 
                 registerSensors();
+                onAntLinkRestored();
                 break;
 
             default:
                 myLog("onDeviceStateChangedHandler: unknown case");
         }
     }
-
 
 //    protected void onResultReceivedHandler(RequestAccessResult resultCode, DeviceState initialDeviceState)
 //    {
@@ -228,11 +255,24 @@ public abstract class MyANTDevice extends MyRemoteDevice {
         mContext.sendBroadcast(intent);
     }
 
-
     protected void onNewLegacyCommonPccFound(final AntPlusLegacyCommonPcc legacyCommonPcc) {
+        if (legacyCommonPcc == null) return;
         myLog("onNewLegacyCommonPccFound() " + legacyCommonPcc.getDeviceName());
 
-        mLegacyCommonPcc = legacyCommonPcc;
+        final AntPlusLegacyCommonPcc toRelease;
+        final boolean aborted;
+        synchronized (mPccLock) {
+            if (mIsShutDown) {
+                aborted = true;
+                toRelease = legacyCommonPcc;
+            } else {
+                aborted = false;
+                toRelease = (mLegacyCommonPcc != legacyCommonPcc) ? mLegacyCommonPcc : null;
+                mLegacyCommonPcc = legacyCommonPcc;
+            }
+        }
+        if (toRelease != null) releasePluginPccSafely(toRelease, "mLegacyCommonPcc");
+        if (aborted) return;
 
 //    	myLog("before subscribeCumulativeOperatingTimeEvent");
 //    	legacyCommonPcc.subscribeCumulativeOperatingTimeEvent(new ICumulativeOperatingTimeReceiver(){
@@ -280,6 +320,7 @@ public abstract class MyANTDevice extends MyRemoteDevice {
     protected void onNewBikeSpdCadCommonPccFound(AntPlusBikeSpdCadCommonPcc bikeSpdCadCommonPcc) {
         // first of all, handle super class
         onNewLegacyCommonPccFound(bikeSpdCadCommonPcc);
+        if (mIsShutDown || bikeSpdCadCommonPcc == null) return;
 
         bikeSpdCadCommonPcc.subscribeBatteryStatusEvent(new AntPlusBikeSpdCadCommonPcc.IBatteryStatusReceiver() {
 
@@ -293,9 +334,23 @@ public abstract class MyANTDevice extends MyRemoteDevice {
     }
 
     protected void onNewCommonPccFound(final AntPlusCommonPcc commonPcc) {
+        if (commonPcc == null) return;
         myLog("onNewCommonPccFound() " + commonPcc.getDeviceName() + "class: " + commonPcc.getClass().getName());
 
-        mCommonPcc = commonPcc;
+        final AntPlusCommonPcc toRelease;
+        final boolean aborted;
+        synchronized (mPccLock) {
+            if (mIsShutDown) {
+                aborted = true;
+                toRelease = commonPcc;
+            } else {
+                aborted = false;
+                toRelease = (mCommonPcc != commonPcc) ? mCommonPcc : null;
+                mCommonPcc = commonPcc;
+            }
+        }
+        if (toRelease != null) releasePluginPccSafely(toRelease, "mCommonPcc");
+        if (aborted) return;
 
         if (getManufacturerName() == null) {
             commonPcc.subscribeManufacturerIdentificationEvent(new IManufacturerIdentificationReceiver() {
@@ -339,7 +394,6 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 //            }});
     }
 
-
     /**
      * will be called when a new Pcc is found
      */
@@ -358,9 +412,7 @@ public abstract class MyANTDevice extends MyRemoteDevice {
     abstract protected void setSpecificPcc(AntPluginPcc antPluginPcc);
 
     abstract protected void subscribeSpecificEvents();
-
     abstract protected void subscribeCommonEvents();
-
 
     /**
      * start searching for this Device
@@ -369,41 +421,39 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 
     protected void releaseAccess() {
         myLog("releaseAccess()");
+        onAntLinkLostOrReleased();
 
-        if (pccReleaseHandle != null) {
-            try {
-                pccReleaseHandle.close();
-            } catch (Exception e) {
-                Log.w(TAG, "Error closing pccReleaseHandle", e);
-            }
+        final PccReleaseHandle handleToClose;
+        final AntPlusLegacyCommonPcc legacyToRelease;
+        final AntPlusCommonPcc commonToRelease;
+        synchronized (mPccLock) {
+            handleToClose = pccReleaseHandle;
             pccReleaseHandle = null;
-        }
-        if (mLegacyCommonPcc != null) {
-            try {
-                mLegacyCommonPcc.releaseAccess();
-            } catch (Exception e) {
-                Log.w(TAG, "Error releasing mLegacyCommonPcc", e);
-            }
+            legacyToRelease = mLegacyCommonPcc;
             mLegacyCommonPcc = null;
-        }
-        if (mCommonPcc != null) {
-            try {
-                mCommonPcc.releaseAccess();
-            } catch (Exception e) {
-                Log.w(TAG, "Error releasing mCommonPcc", e);
-            }
+            commonToRelease = mCommonPcc;
             mCommonPcc = null;
         }
+        if (handleToClose != null) closePccReleaseHandleSafely(handleToClose);
+        if (legacyToRelease != null) releasePluginPccSafely(legacyToRelease, "mLegacyCommonPcc");
+        if (commonToRelease != null) releasePluginPccSafely(commonToRelease, "mCommonPcc");
+    }
+
+    private void closePccReleaseHandleSafely(PccReleaseHandle handle) {
+        try { handle.close(); } catch (Exception e) { Log.w(TAG, "Error closing pccReleaseHandle", e); }
+    }
+
+    private void releasePluginPccSafely(AntPluginPcc pcc, String label) {
+        try { pcc.releaseAccess(); } catch (Exception e) { Log.w(TAG, "Error releasing " + label, e); }
     }
 
     PccReleaseHandle getPccReleaseHandle() {
-        return pccReleaseHandle;
+        synchronized (mPccLock) { return pccReleaseHandle; }
     }
 
     void setPccReleaseHandleForTesting(PccReleaseHandle handle) {
-        this.pccReleaseHandle = handle;
+        synchronized (mPccLock) { this.pccReleaseHandle = handle; }
     }
-
 
     protected class MyDeviceStateChangeReceiver implements IDeviceStateChangeReceiver {
         @Override
@@ -414,12 +464,22 @@ public abstract class MyANTDevice extends MyRemoteDevice {
         }
     }
 
-
     protected class MyResultReceiver<T extends AntPluginPcc> implements IPluginAccessResultReceiver<T> {
         //Handle the result, connecting to events on success or reporting failure to user.
         @Override
         public void onResultReceived(T pluginPcc, RequestAccessResult resultCode, DeviceState initialDeviceState) {
             myLog("onResultReceived: resultCode=" + resultCode + ", initialDeviceState=" + initialDeviceState);
+            if (mIsShutDown) {
+                if (pluginPcc != null) releasePluginPccSafely(pluginPcc, "late post-shutdown pluginPcc");
+                return;
+            }
+
+            boolean shouldBroadcastAdapterNotDetected = false;
+            if (resultCode == RequestAccessResult.ADAPTER_NOT_DETECTED) {
+                shouldBroadcastAdapterNotDetected = AntAdapterAvailabilityTracker.onAdapterNotDetected();
+            } else if (resultCode == RequestAccessResult.SUCCESS) {
+                AntAdapterAvailabilityTracker.onAdapterAvailable();
+            }
 
             onDeviceStateChangeHandler(initialDeviceState);  // TODO: correct to do this at the beginning?
 
@@ -439,7 +499,9 @@ public abstract class MyANTDevice extends MyRemoteDevice {
                 case USER_CANCELLED:
                     break;
                 case ADAPTER_NOT_DETECTED:
-                    sendBroadcast("com.atrainingtracker.ADAPTER_NOT_DETECTED");
+                    if (shouldBroadcastAdapterNotDetected) {
+                        sendBroadcast("com.atrainingtracker.ADAPTER_NOT_DETECTED");
+                    }
                     break;
                 case ALREADY_SUBSCRIBED:
                     break;

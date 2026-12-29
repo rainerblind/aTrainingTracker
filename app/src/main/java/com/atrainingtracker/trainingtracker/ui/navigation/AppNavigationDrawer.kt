@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.navigation
 
 import android.content.res.Resources
 import android.util.Log
+import com.atrainingtracker.BuildConfig
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
@@ -69,10 +73,15 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
@@ -161,8 +170,8 @@ fun isDrawerItemSelected(itemId: Int, selectedItemId: Int): Boolean = when (item
     R.id.drawer_equipment -> selectedItemId == R.id.drawer_equipment ||
         selectedItemId == R.id.drawer_bikes ||
         selectedItemId == R.id.drawer_shoes
-    R.id.drawer_athlete_profile -> selectedItemId == R.id.drawer_athlete_profile ||
-        selectedItemId == R.id.drawer_training_zones
+    R.id.drawer_backup_restore -> selectedItemId == R.id.drawer_backup_restore ||
+        selectedItemId == R.id.drawer_export
     else -> itemId == selectedItemId
 }
 
@@ -179,7 +188,10 @@ fun isDrawerGroupInitiallyExpanded(group: DrawerGroup, selectedItemId: Int): Boo
  * Creates the list of [DrawerGroup] objects defining the drawer layout and items (REQ-UI-397, REQ-UI-405, REQ-UI-422).
  */
 @VisibleForTesting
-fun createDrawerGroups(startTrackingTitleRes: Int): List<DrawerGroup> {
+fun createDrawerGroups(
+    startTrackingTitleRes: Int,
+    isDebug: Boolean = BuildConfig.DEBUG
+): List<DrawerGroup> {
     return listOf(
         DrawerGroup(
             titleRes = R.string.drawer__training,
@@ -188,7 +200,8 @@ fun createDrawerGroups(startTrackingTitleRes: Int): List<DrawerGroup> {
                 DrawerItemConfig(R.id.drawer_start_tracking, R.drawable.control_start, startTrackingTitleRes),
                 DrawerItemConfig(R.id.drawer_workouts, R.drawable.workout_list, R.string.tab_workouts),
                 DrawerItemConfig(R.id.drawer_periods, R.drawable.ic_calendar_month, R.string.workout_periods__periods),
-                DrawerItemConfig(R.id.drawer_athlete_profile, R.drawable.ic_athlete_profile, R.string.drawer_athlete_profile)
+                DrawerItemConfig(R.id.drawer_athlete_profile, R.drawable.ic_athlete_profile, R.string.drawer_athlete_profile),
+                DrawerItemConfig(R.id.drawer_races_epics, R.drawable.ic_races_epics, R.string.drawer_races_epics)
             )
         ),
         DrawerGroup(
@@ -213,26 +226,68 @@ fun createDrawerGroups(startTrackingTitleRes: Int): List<DrawerGroup> {
         DrawerGroup(
             titleRes = R.string.prefsOnlineCommunities,
             collapsible = true,
-            items = listOf(
-                DrawerItemConfig(R.id.drawer_strava, R.drawable.logo_square_strava, R.string.Strava, tintIcon = false),
-                DrawerItemConfig(R.id.drawer_dropbox, R.drawable.dropbox_logo_blue, R.string.Dropbox, tintIcon = false),
-                DrawerItemConfig(R.id.drawer_google_drive, R.drawable.ic_google_drive, R.string.google_drive, tintIcon = false),
-                DrawerItemConfig(R.id.drawer_export, R.drawable.ic_upload, R.string.prefsExportTitle)
-            )
+            items = buildList {
+                add(
+                    DrawerItemConfig(
+                        R.id.drawer_strava,
+                        R.drawable.logo_square_strava,
+                        R.string.Strava,
+                        tintIcon = false
+                    )
+                )
+                add(
+                    DrawerItemConfig(
+                        R.id.drawer_dropbox,
+                        R.drawable.dropbox_logo_blue,
+                        R.string.Dropbox,
+                        tintIcon = false
+                    )
+                )
+                if (GoogleDriveAuthManager.isSupported) {
+                    add(
+                        DrawerItemConfig(
+                            R.id.drawer_google_drive,
+                            R.drawable.ic_google_drive,
+                            R.string.google_drive,
+                            tintIcon = false
+                        )
+                    )
+                }
+                add(
+                    DrawerItemConfig(
+                        R.id.drawer_health_connect,
+                        R.drawable.ic_health_connect,
+                        R.string.health_connect_title,
+                        tintIcon = false
+                    )
+                )
+                add(DrawerItemConfig(R.id.drawer_backup_restore, R.drawable.ic_save_to_disc, R.string.import_backup))
+            }
         ),
         DrawerGroup(
             titleRes = R.string.drawer__settings,
             collapsible = true,
+            items = buildList {
+                add(DrawerItemConfig(R.id.drawer_training_zones, R.drawable.ic_speed, R.string.prefs_training_zones))
+                add(DrawerItemConfig(R.id.drawer_sport_types, R.drawable.ic_sports_combined, R.string.sport_types))
+                add(DrawerItemConfig(R.id.drawer_tracking_layouts, R.drawable.ic_table_edit, R.string.prefsConfigureDisplaysTitle))
+                add(DrawerItemConfig(R.id.drawer_display_settings, R.drawable.ic_display_settings, R.string.Display))
+                add(DrawerItemConfig(R.id.drawer_offline_maps, R.drawable.ic_map, R.string.offline_maps_title))
+                add(DrawerItemConfig(R.id.drawer_auto_pause, R.drawable.ic_pause_circle, R.string.auto_pause_title))
+                add(DrawerItemConfig(R.id.drawer_units, R.drawable.ic_square_foot, R.string.prefsUnitsTitle))
+                add(DrawerItemConfig(R.id.drawer_advanced_tuning, R.drawable.ic_tune, R.string.advanced_tuning_title))
+                if (isDebug) {
+                    add(DrawerItemConfig(R.id.drawer_developer_menu, R.drawable.ic_settings_24, R.string.developer_menu_title))
+                }
+            }
+        ),
+        DrawerGroup(
+            titleRes = R.string.drawer__info_support,
+            collapsible = true,
             items = listOf(
-                DrawerItemConfig(R.id.drawer_units, R.drawable.ic_square_foot, R.string.prefsUnitsTitle),
-                DrawerItemConfig(R.id.drawer_display_settings, R.drawable.ic_display_settings, R.string.Display),
-                DrawerItemConfig(R.id.drawer_tracking_layouts, R.drawable.ic_table_edit, R.string.prefsConfigureDisplaysTitle),
-                DrawerItemConfig(R.id.drawer_sport_types, R.drawable.ic_sports_combined, R.string.sport_types),
-                DrawerItemConfig(R.id.drawer_auto_pause, R.drawable.ic_pause_circle, R.string.auto_pause_title),
-                DrawerItemConfig(R.id.drawer_backup_restore, R.drawable.ic_save_to_disc, R.string.import_backup),
+                DrawerItemConfig(R.id.drawer_supporter, R.drawable.ic_crown, R.string.drawer_supporter),
                 DrawerItemConfig(R.id.drawer_tips_guide, R.drawable.ic_tips_and_updates, R.string.drawer_tips_guide),
-                DrawerItemConfig(R.id.drawer_privacy_policy, R.drawable.ic_privacy, R.string.privacy_policy),
-                DrawerItemConfig(R.id.drawer_advanced_tuning, R.drawable.ic_tune, R.string.advanced_tuning_title)
+                DrawerItemConfig(R.id.drawer_privacy_policy, R.drawable.ic_privacy, R.string.privacy_policy)
             )
         )
     )
@@ -298,7 +353,7 @@ fun DrawerHeader() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp + statusBarHeight)
+            .height(76.dp + statusBarHeight)
     ) {
         val context = LocalContext.current
         val headerDrawable = remember(context) {
@@ -325,22 +380,47 @@ fun DrawerHeader() {
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             )
         }
+        val proFeatureManager = remember(context) { ProFeatureManager.getInstance(context.applicationContext) }
+        val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
+        val activeVariant = LauncherIconVariant.fromTier(effectiveTier)
+
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 16.dp, end = 16.dp, top = statusBarHeight + 2.dp, bottom = 14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = statusBarHeight, bottom = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
-            Image(
-                painter = safePainterResource(
-                    id = R.drawable.logo_512,
-                    fallback = Icons.AutoMirrored.Filled.DirectionsRun
-                ),
-                contentDescription = null,
+            Box(
                 modifier = Modifier.size(46.dp),
-                contentScale = ContentScale.Fit
-            )
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = if (activeVariant == LauncherIconVariant.STANDARD) {
+                        safePainterResource(
+                            id = R.drawable.logo_512,
+                            fallback = Icons.AutoMirrored.Filled.DirectionsRun
+                        )
+                    } else {
+                        safePainterResource(
+                            id = activeVariant.foregroundRes,
+                            fallback = Icons.AutoMirrored.Filled.DirectionsRun
+                        )
+                    },
+                    contentDescription = null,
+                    modifier = if (activeVariant == LauncherIconVariant.STANDARD) {
+                        Modifier.size(46.dp)
+                    } else {
+                        Modifier
+                            .size(46.dp)
+                            .graphicsLayer {
+                                scaleX = 1.81f
+                                scaleY = 1.81f
+                            }
+                    },
+                    contentScale = ContentScale.Fit
+                )
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = stringResource(id = R.string.TrainingTracker),
@@ -472,7 +552,9 @@ fun DrawerItemView(
             text = stringResource(id = item.titleRes),
             fontSize = 14.sp,
             color = contentColor,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.zones
 
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -73,14 +74,30 @@ class ZoneValidatorTest {
     }
 
     @Test
-    fun validatePowerZoneStack_exceedsPhysicalCeiling2500W_throws() {
-        val ceilingStack = listOf(138, 188, 225, 263, 300, 2501)
+    @Tst("TST-UI-336.3", "TST-SET-136.2")
+    fun validatePowerZoneStack_atOrAbovePhysicalCeiling2500W_throws() {
+        val exactCeilingStack = listOf(138, 188, 225, 263, 300, 2500)
         try {
-            ZoneValidator.validatePowerZoneStack(ceilingStack)
+            ZoneValidator.validatePowerZoneStack(exactCeilingStack)
+            fail("Expected IllegalArgumentException for cutoff == 2500W")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("exceeds physical maximum") == true)
+        }
+
+        val aboveCeilingStack = listOf(138, 188, 225, 263, 300, 2501)
+        try {
+            ZoneValidator.validatePowerZoneStack(aboveCeilingStack)
             fail("Expected IllegalArgumentException for cutoff > 2500W")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message?.contains("exceeds physical maximum") == true)
         }
+    }
+
+    @Test
+    @Tst("TST-UI-336.3", "TST-SET-136.2")
+    fun validatePowerZoneStack_justBelowPhysicalCeiling2499W_succeeds() {
+        val validCeilingStack = listOf(138, 188, 225, 263, 300, 2499)
+        ZoneValidator.validatePowerZoneStack(validCeilingStack)
     }
 
     @Test
@@ -152,5 +169,25 @@ class ZoneValidatorTest {
     fun validateHrBaselines_hrReserveTooLow_returnsSpecificError() {
         val res = ZoneValidator.validateHrBaselines(hrMax = 95, hrRest = 80)
         assertEquals(ValidationResult.Invalid(R.string.zone_calc_error_karvonen_delta), res)
+    }
+
+    @Test
+    @Tst("TST-SET-136.2")
+    fun validateHeartRateThresholds_enforcesKarvonenReserve20Bpm() {
+        val belowReserve = ZoneValidator.validateHeartRateThresholds(
+            hrMax = 95,
+            hrRest = 80,
+            lthr = 90,
+            lt1Hr = 85
+        )
+        assertEquals(ValidationResult.Invalid(R.string.zone_calc_error_karvonen_delta), belowReserve)
+
+        val exactReserve = ZoneValidator.validateHeartRateThresholds(
+            hrMax = 100,
+            hrRest = 80,
+            lthr = 94,
+            lt1Hr = 88
+        )
+        assertEquals(ValidationResult.Valid, exactReserve)
     }
 }

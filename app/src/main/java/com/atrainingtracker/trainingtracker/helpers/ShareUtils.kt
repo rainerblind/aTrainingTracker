@@ -29,10 +29,14 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.Matrix
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -125,7 +129,8 @@ suspend fun combineWorkoutAndShare(
     map: Bitmap,
     elevation: Bitmap?,
     analytics: Bitmap? = null,
-    isDark: Boolean = ShareThemeResolver.isNightMode(context)
+    isDark: Boolean = ShareThemeResolver.isNightMode(context),
+    shareText: String? = null
 ) = withContext(Dispatchers.Default) {
     val colors = ShareThemeResolver.resolveColors(isDark)
     val sHeader = header?.let { ensureSoftwareBitmap(it) }
@@ -188,18 +193,44 @@ suspend fun combineWorkoutAndShare(
     // 5. Branding
     drawFooter(context, canvas, totalWidth, currentY, footerHeight, colors)
 
-    saveAndShare(context, combined, "workout_summary.png")
+    saveAndShare(context, combined, "workout_summary.png", shareText)
 }
 
-// --- PRIVATE HELPERS ---
+// --- INTERNAL HELPERS ---
 
-private fun ensureSoftwareBitmap(bitmap: Bitmap): Bitmap {
+internal fun ensureSoftwareBitmap(bitmap: Bitmap): Bitmap {
     return if (bitmap.config == Bitmap.Config.HARDWARE) {
         bitmap.copy(Bitmap.Config.ARGB_8888, false)
     } else bitmap
 }
 
-private fun drawFooter(
+internal fun calculateAvailableWatermarkWidth(
+    totalWidth: Int,
+    margin: Float = 24f,
+    logoSize: Int = 80,
+    hasEmblem: Boolean = false,
+    emblemSize: Int = 56
+): Float {
+    val textStartX = margin + logoSize + 20f
+    val textEndX = if (hasEmblem) (totalWidth.toFloat() - margin - emblemSize - 16f) else (totalWidth.toFloat() - margin)
+    return (textEndX - textStartX).coerceAtLeast(0f)
+}
+
+internal fun calculateWatermarkScaledTextSize(
+    measuredWidth: Float,
+    availableWidth: Float,
+    baseTextSize: Float = 38f,
+    minTextSize: Float = 18f
+): Float {
+    return if (measuredWidth > availableWidth && measuredWidth > 0f) {
+        val scaleFactor = availableWidth / measuredWidth
+        (baseTextSize * scaleFactor).coerceAtLeast(minTextSize)
+    } else {
+        baseTextSize
+    }
+}
+
+internal fun drawFooter(
     context: Context,
     canvas: Canvas,
     width: Int,
@@ -214,29 +245,99 @@ private fun drawFooter(
     }
     canvas.drawRect(0f, top, width.toFloat(), top + height, bgPaint)
 
-    // Logo
-    val logo = BitmapFactory.decodeResource(context.resources, R.drawable.logo_512)
-    val logoSize = 80
-    val scaledLogo = logo.scale(logoSize, logoSize)
     val margin = 24f
-    canvas.drawBitmap(scaledLogo, margin, top + (height - logoSize) / 2f, null)
+    val logoSize = 80
+    val emblemSize = 56
 
-    // Text
+    val (effectiveTier, variant) = try {
+        val proFeatureManager = ProFeatureManager.getInstance(context)
+        val tier = proFeatureManager.effectiveTier.value
+        tier to LauncherIconVariant.fromTier(tier)
+    } catch (_: Throwable) {
+        SupporterTier.FREE to LauncherIconVariant.STANDARD
+    }
+
+    // 1. Logo / Tier-Matched Icon on the left
+    val logoTop = (top + (height - logoSize) / 2f).toInt()
+    val logoLeft = margin.toInt()
+    val logoRight = logoLeft + logoSize
+    val logoBottom = logoTop + logoSize
+
+    val logoDrawable = try {
+        ContextCompat.getDrawable(context, variant.iconRes)
+    } catch (_: Throwable) {
+        null
+    } ?: try {
+        ContextCompat.getDrawable(context, R.drawable.logo_512)
+    } catch (_: Throwable) {
+        null
+    }
+
+    if (logoDrawable != null) {
+        logoDrawable.setBounds(logoLeft, logoTop, logoRight, logoBottom)
+        logoDrawable.draw(canvas)
+    } else {
+        try {
+            val fallbackLogo = BitmapFactory.decodeResource(context.resources, R.drawable.logo_512)
+            fallbackLogo?.let {
+                val scaledLogo = it.scale(logoSize, logoSize)
+                canvas.drawBitmap(scaledLogo, margin, top + (height - logoSize) / 2f, null)
+            }
+        } catch (_: Throwable) {
+            // Defensive fallback
+        }
+    }
+
+    // 2. Supporter Tier Emblem on the right (REQ-UI-447.4 / ATT-5472)
+    val emblemRes = variant.emblemRes
+    val hasEmblem = effectiveTier.isPro && emblemRes != null
+    if (hasEmblem) {
+        try {
+            val emblemDrawable = ContextCompat.getDrawable(context, emblemRes)
+            if (emblemDrawable != null) {
+                val emblemRight = (width - margin).toInt()
+                val emblemLeft = emblemRight - emblemSize
+                val emblemTop = (top + (height - emblemSize) / 2f).toInt()
+                val emblemBottom = emblemTop + emblemSize
+                emblemDrawable.setBounds(emblemLeft, emblemTop, emblemRight, emblemBottom)
+                emblemDrawable.draw(canvas)
+            }
+        } catch (_: Throwable) {
+            // Defensive fallback
+        }
+    }
+
+    // 3. Watermark Text: Tracked with aTrainingTracker (Auto-Scaling to prevent collision)
+    val availableWidth = calculateAvailableWatermarkWidth(
+        totalWidth = width,
+        margin = margin,
+        logoSize = logoSize,
+        hasEmblem = hasEmblem,
+        emblemSize = emblemSize
+    )
+
     val textPaint = Paint().apply {
         color = colors.footerTextColor
-        textSize = 42f
+        textSize = 38f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         isAntiAlias = true
     }
-    val appName = "aTrainingTracker"
-    val textBounds = android.graphics.Rect()
-    textPaint.getTextBounds(appName, 0, appName.length, textBounds)
-    val textY = top + (height / 2f) + (textBounds.height() / 2f)
+    val trackedWith = context.getString(R.string.share_watermark_tracked_with)
+    val measuredWidth = textPaint.measureText(trackedWith)
+    textPaint.textSize = calculateWatermarkScaledTextSize(measuredWidth, availableWidth)
 
-    canvas.drawText(appName, margin + logoSize + 20f, textY, textPaint)
+    val textBounds = android.graphics.Rect()
+    textPaint.getTextBounds(trackedWith, 0, trackedWith.length, textBounds)
+    val textY = top + (height / 2f) + (textBounds.height() / 2f)
+    canvas.drawText(trackedWith, margin + logoSize + 20f, textY, textPaint)
 }
 
-private suspend fun saveAndShare(context: Context, bitmap: Bitmap, fileName: String) = withContext(Dispatchers.IO) {
+internal suspend fun saveAndShare(
+    context: Context,
+    bitmap: Bitmap,
+    fileName: String,
+    shareText: String? = null
+) = withContext(Dispatchers.IO) {
     val imagesFolder = File(context.cacheDir, "images")
     if (!imagesFolder.exists()) imagesFolder.mkdirs()
 
@@ -247,6 +348,9 @@ private suspend fun saveAndShare(context: Context, bitmap: Bitmap, fileName: Str
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
+        if (!shareText.isNullOrBlank()) {
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
         clipData = ClipData.newRawUri("Summary", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }

@@ -1,0 +1,106 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "103 Android unit tests passed (7 JUnit XML, 1 batch(es), 1 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 103,
+    "reused_xml_count": 1
+  },
+  "checks": [
+    {
+      "details": "Android: 103 Android unit tests passed (7 JUnit XML, 1 batch(es), 1 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 11 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (6 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19112 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "3fa8ee30635af493d4a6917d394a51ef46b76cc3",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 11 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvActionComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckPreviews.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvExtensionCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvHeaderComponents.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAdaptiveExtensionUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAdaptiveExtensionViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvAutoSaveAndWellnessDecouplingTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModelHelpers.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/hrv/MorningHrvCheckViewModelTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 7,
+    "suites": 7,
+    "tests": 103,
+    "time_seconds": 78.27
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-03T07:10:53.311622+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_robolectric_extending_pacing_de.png",
+    "screenshots/02_robolectric_extending_pinned_de.png",
+    "screenshots/03_live_morning_hrv_de_light.png",
+    "screenshots/04_live_morning_hrv_de_dark.png"
+  ],
+  "ticket_key": "ATT-10004",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

@@ -27,6 +27,7 @@ import java.io.File
  * Structural contract test verifying that [KnownLocationCard] isolates the altitude metric
  * and places Starts and Strecken badges on their own dedicated row with compact sizing (REQ-UI-195, TST-UI-149.1).
  */
+// Linked test specs: TST-UI-161, TST-UI-171, TST-UI-203, TST-UI-465
 class KnownLocationCardLayoutTest {
 
     private fun loadScreenSource(): String {
@@ -47,93 +48,196 @@ class KnownLocationCardLayoutTest {
         // Verify altitude metric comment / structure exists
         assertTrue(
             "KnownLocationCard must contain dedicated altitude metric section",
-            content.contains("// Prominent Altitude Metric")
+            content.contains("// Altitude Metric")
         )
 
-        // Verify dedicated badges row comment exists
+        // Verify dedicated starts section exists
         assertTrue(
-            "KnownLocationCard must contain dedicated badges row",
-            content.contains("// Dedicated Badges Row (Starts and Routes, REQ-UI-195)")
+            "KnownLocationCard must contain dedicated starts section",
+            content.contains("// Number of Starts")
         )
 
-        // Verify altitude metric appears BEFORE the dedicated badges row
-        val altitudeIndex = content.indexOf("// Prominent Altitude Metric")
-        val badgesIndex = content.indexOf("// Dedicated Badges Row (Starts and Routes, REQ-UI-195)")
+        // Verify altitude metric appears BEFORE the starts metric
+        val altitudeIndex = content.indexOf("// Altitude Metric")
+        val startsIndex = content.indexOf("// Number of Starts")
         assertTrue(
-            "Altitude metric must appear before dedicated badges row",
-            altitudeIndex in 0 until badgesIndex
+            "Altitude metric must appear before starts metric",
+            altitudeIndex in 0 until startsIndex
+        )
+
+        // REQ-UI-465.2: Verify semantic Terrain icon and elimination of ic_ascent
+        assertTrue(
+            "KnownLocationCard must use Icons.Default.Terrain for altitude metric",
+            content.contains("imageVector = Icons.Default.Terrain")
+        )
+        assertFalse(
+            "KnownLocationCard must eliminate misleading ic_ascent arrow",
+            content.contains("R.drawable.ic_ascent")
         )
     }
 
+    /**
+     * REQ-UI-469.1 / TST-UI-469.1: Harmonized bottom-anchored column architecture with IntrinsicSize.Min.
+     */
     @Test
-    fun testCompactBadgeDimensionsAndStyling() {
+    fun testHarmonizedBottomAnchoredColumnArchitecture() {
         val content = loadScreenSource()
 
-        // Badges must use RoundedCornerShape(8.dp) rather than 12.dp
+        // Row container must enforce height(IntrinsicSize.Min) and bottom alignment
         assertTrue(
-            "Badges must use compact RoundedCornerShape(8.dp)",
-            content.contains("shape = RoundedCornerShape(8.dp)")
+            "KnownLocationCard row must enforce height(IntrinsicSize.Min)",
+            content.contains(".height(IntrinsicSize.Min)")
+        )
+        assertTrue(
+            "KnownLocationCard row must align to bottom",
+            content.contains("verticalAlignment = Alignment.Bottom")
         )
 
-        // Badges must use compact internal padding (8.dp horizontal, 4.dp vertical)
+        // Left metadata column must use fillMaxHeight() and vertical spring spacer
         assertTrue(
-            "Badges must use compact padding (horizontal = 8.dp, vertical = 4.dp)",
-            content.contains("padding(horizontal = 8.dp, vertical = 4.dp)")
+            "Metadata column must use fillMaxHeight()",
+            content.contains(".fillMaxHeight()")
+        )
+        assertTrue(
+            "Metadata column must contain vertical spring Spacer(modifier = Modifier.weight(1f))",
+            content.contains("Spacer(modifier = Modifier.weight(1f))")
+        )
+    }
+
+    /**
+     * REQ-UI-469.2 / TST-UI-469.1: Unboxed primary starts metric with DirectionsRun icon and bold primary typography.
+     */
+    @Test
+    fun testUnboxedPrimaryStartsMetric() {
+        val content = loadScreenSource()
+
+        // Starts metric must use DirectionsRun icon
+        assertTrue(
+            "Starts metric must use Icons.AutoMirrored.Filled.DirectionsRun",
+            content.contains("Icons.AutoMirrored.Filled.DirectionsRun")
         )
 
-        // Badges must NOT enforce defaultMinSize(minHeight = 48.dp) on their visual surface container
-        assertFalse(
-            "Badges must not force 48dp minimum container height",
-            content.contains("defaultMinSize(minHeight = 48.dp)")
+        // Starts metric must use bold primary blue typography
+        assertTrue(
+            "Starts metric must use bodyMedium typography",
+            content.contains("style = MaterialTheme.typography.bodyMedium")
+        )
+        assertTrue(
+            "Starts metric must use FontWeight.Bold",
+            content.contains("fontWeight = FontWeight.Bold")
+        )
+        assertTrue(
+            "Starts metric must use colorScheme.primary",
+            content.contains("color = MaterialTheme.colorScheme.primary")
         )
 
-        // Both test tags must be preserved
+        // Starts metric click target tag must be preserved
         assertTrue(
-            "Starts badge test tag must be preserved",
+            "Starts test tag must be preserved",
             content.contains("location_starts_badge_\${item.id}")
         )
+    }
+
+    /**
+     * REQ-UI-470.6 / TST-UI-470.7b: Dynamic sport breakdown in canonical order [Bike, Run, Other]
+     * using authentic multi-color vector drawables with Color.Unspecified.
+     */
+    @Test
+    fun testSportTypeStartsBreakdownInCanonicalOrder() {
+        val content = loadScreenSource()
+
+        // Must define SportStartsItem composable with Color.Unspecified to protect multi-color vectors
         assertTrue(
-            "Routes badge test tag must be preserved",
+            "Must define SportStartsItem composable",
+            content.contains("private fun SportStartsItem(")
+        )
+        assertTrue(
+            "SportStartsItem must render with tint = Color.Unspecified",
+            content.contains("tint = Color.Unspecified")
+        )
+
+        // Must reference authentic sport vector drawables
+        assertTrue(
+            "Starts breakdown must reference R.drawable.bsport_bike",
+            content.contains("R.drawable.bsport_bike")
+        )
+        assertTrue(
+            "Starts breakdown must reference R.drawable.bsport_run",
+            content.contains("R.drawable.bsport_run")
+        )
+        assertTrue(
+            "Starts breakdown must reference R.drawable.bsport_other",
+            content.contains("R.drawable.bsport_other")
+        )
+
+        // Canonical ordering [Bike -> Run -> Other] in layout source
+        val bikeIdx = content.indexOf("R.drawable.bsport_bike")
+        val runIdx = content.indexOf("R.drawable.bsport_run")
+        val otherIdx = content.indexOf("R.drawable.bsport_other")
+        assertTrue("Bike must precede Run in canonical layout order", bikeIdx in 0 until runIdx)
+        assertTrue("Run must precede Other in canonical layout order", runIdx in 0 until otherIdx)
+    }
+
+    /**
+     * REQ-UI-469.3 / TST-UI-469.1: Unboxed secondary routes cross-link with ic_favorite_route.
+     */
+    @Test
+    fun testUnboxedSecondaryRoutesCrossLink() {
+        val content = loadScreenSource()
+
+        // Routes cross-link must use ic_favorite_route
+        assertTrue(
+            "Routes cross-link must use ic_favorite_route",
+            content.contains("R.drawable.ic_favorite_route")
+        )
+
+        // Routes cross-link must use bodySmall and primary color
+        assertTrue(
+            "Routes cross-link must use bodySmall typography",
+            content.contains("style = MaterialTheme.typography.bodySmall")
+        )
+        assertTrue(
+            "Routes cross-link must use colorScheme.primary",
+            content.contains("color = MaterialTheme.colorScheme.primary")
+        )
+
+        // Routes test tag must be preserved
+        assertTrue(
+            "Routes test tag must be preserved",
             content.contains("location_routes_badge_\${item.id}")
         )
     }
 
+    /**
+     * REQ-UI-469 / TST-UI-469.1: Boxed/bordered Surface pill badges must be eliminated from metadata column.
+     */
     @Test
-    fun testSubtleGhostBadgeStylingAndTokens() {
+    fun testEliminationOfBoxedPillContainersInMetadataColumn() {
         val content = loadScreenSource()
 
-        // Saturated primaryContainer pill background must be eliminated (REQ-UI-207)
+        val cardIndex = content.indexOf("private fun KnownLocationCard(")
+        val cardContent = if (cardIndex != -1) content.substring(cardIndex) else content
+
+        // Saturated or tinted pill backgrounds must be eliminated
         assertFalse(
-            "Badges must not use saturated primaryContainer background",
-            content.contains("primaryContainer.copy(alpha = 0.5f)")
+            "Card must eliminate secondaryContainer pill background",
+            cardContent.contains("secondaryContainer")
+        )
+        assertFalse(
+            "Card must eliminate surfaceVariant pill background",
+            cardContent.contains("surfaceVariant.copy(alpha = 0.35f)")
         )
 
-        // Badges must use subtle ghost container background
-        assertTrue(
-            "Badges must use subtle surfaceVariant background",
-            content.contains("color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)")
+        // BorderStroke on badges must be eliminated
+        assertFalse(
+            "Card must eliminate BorderStroke pill borders",
+            cardContent.contains("BorderStroke(")
         )
 
-        // Badges must use onSurfaceVariant for contentColor
-        assertTrue(
-            "Badges must use onSurfaceVariant for contentColor",
-            content.contains("contentColor = MaterialTheme.colorScheme.onSurfaceVariant")
-        )
-
-        // Badges must use subtle outline border
-        assertTrue(
-            "Badges must use subtle outlineVariant border stroke",
-            content.contains("border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))")
-        )
-
-        // Badges must use labelMedium typography and medium font weight
-        assertTrue(
-            "Badges must use labelMedium typography",
-            content.contains("style = MaterialTheme.typography.labelMedium")
-        )
-        assertTrue(
-            "Badges must use FontWeight.Medium",
-            content.contains("fontWeight = FontWeight.Medium")
+        // Arrow chevrons on badges must be eliminated
+        assertFalse(
+            "Card must eliminate ArrowForward chevrons on badges",
+            cardContent.contains("Icons.AutoMirrored.Filled.ArrowForward")
         )
     }
 
@@ -167,8 +271,9 @@ class KnownLocationCardLayoutTest {
     }
 
     /**
-     * REQ-UI-217 / REQ-UI-244: Verify that KnownLocationCard contains a compact 100dp map preview
-     * thumbnail in Google Maps lite mode on the right side, wired to onShowOnMap with offline inspection safety.
+     * REQ-UI-217 / REQ-UI-244 / REQ-UI-465.3 / REQ-UI-2785.1 (TST-UI-2785.2): Verify that KnownLocationCard contains a compact
+     * 175x120dp landscape map preview thumbnail in Google Maps lite mode on the right side,
+     * wired to onShowOnMap with offline inspection safety.
      */
     @Test
     fun testMapPreviewThumbnailLayoutAndLiteMode() {
@@ -186,10 +291,10 @@ class KnownLocationCardLayoutTest {
             content.contains("location_map_preview_\${item.id}")
         )
 
-        // Map preview thumbnail must use 100dp square dimensions (REQ-UI-244)
+        // Map preview thumbnail must use 175x120dp landscape dimensions (REQ-UI-2785.1)
         assertTrue(
-            "Map preview thumbnail must be 100.dp",
-            content.contains(".size(100.dp)")
+            "Map preview thumbnail must be 175.dp width by 120.dp height",
+            content.contains(".size(width = 175.dp, height = 120.dp)")
         )
 
         // Map preview thumbnail must use 12dp rounded corner shape

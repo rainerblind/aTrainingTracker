@@ -22,6 +22,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +39,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TuningPreferencesDataStoreOnboardingTest {
+
+    @After
+    fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+    }
 
     @Test
     fun defaultConstants_matchSpecification() {
@@ -86,5 +92,35 @@ class TuningPreferencesDataStoreOnboardingTest {
             "Onboarding completion state must reflect false after reset",
             dataStore.hasCompletedPermissionOnboardingFlow.first()
         )
+    }
+
+    @Test
+    fun backgroundReliabilityPromptDismissal_defaultsToFalse_inAllKeys_andPersists() = runBlocking {
+        assertFalse(
+            "Post-workout reliability prompt dismissal default must be false per REQ-PRI-007",
+            TuningPreferencesDefaults.DEFAULT_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT
+        )
+        assertEquals(
+            "tuning_has_dismissed_background_reliability_prompt",
+            TuningPreferencesDataStore.KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT.name
+        )
+        assertTrue(
+            "KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT must be registered in ALL_KEYS",
+            TuningPreferencesDataStore.ALL_KEYS.contains(
+                TuningPreferencesDataStore.KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT
+            )
+        )
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dataStore = TuningPreferencesDataStore.getInstance(context)
+
+        dataStore.setHasDismissedBackgroundReliabilityPrompt(false)
+        assertFalse(dataStore.hasDismissedBackgroundReliabilityPromptFlow.first())
+
+        dataStore.setHasDismissedBackgroundReliabilityPrompt(true)
+        assertTrue(dataStore.hasDismissedBackgroundReliabilityPromptFlow.first())
+
+        dataStore.resetToDefaults()
+        assertFalse(dataStore.hasDismissedBackgroundReliabilityPromptFlow.first())
     }
 }

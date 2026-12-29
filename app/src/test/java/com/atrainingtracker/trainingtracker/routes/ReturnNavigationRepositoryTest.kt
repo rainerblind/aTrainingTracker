@@ -29,14 +29,22 @@ import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -63,6 +71,7 @@ class ReturnNavigationRepositoryTest {
     private val fakeActiveRouteIdFlow = MutableStateFlow<Long?>(null)
     private val fakeAllRoutesFlow = MutableStateFlow<List<RouteWithPath>>(emptyList())
     private val fakeCurrentLocationFlow = MutableStateFlow<LatLng?>(null)
+    private val fakeCurrentAltitudeFlow = MutableStateFlow<Double?>(null)
     private val fakeCurrentSpeedFlow = MutableStateFlow<Double?>(5.5) // ~20 km/h
     private val fakeSportTypeFlow = MutableStateFlow(BSportType.BIKE)
 
@@ -95,6 +104,7 @@ class ReturnNavigationRepositoryTest {
         every { mockRoutesRepository.activeNavigatedRouteId } returns fakeActiveRouteIdFlow
         every { mockRoutesRepository.allRoutes } returns fakeAllRoutesFlow
         every { mockBanalRepository.currentLocation } returns fakeCurrentLocationFlow
+        every { mockBanalRepository.currentAltitude } returns fakeCurrentAltitudeFlow
         every { mockBanalRepository.currentSpeed } returns fakeCurrentSpeedFlow
         every { mockBanalRepository.bSportType } returns fakeSportTypeFlow
 
@@ -111,12 +121,20 @@ class ReturnNavigationRepositoryTest {
         clearAllMocks()
     }
 
-    private fun createRepository(scope: CoroutineScope): ReturnNavigationRepository {
+    private fun createRepository(
+        scope: CoroutineScope,
+        ioDispatcher: CoroutineDispatcher? = null,
+        computationDispatcher: CoroutineDispatcher? = null
+    ): ReturnNavigationRepository {
+        val defaultDispatcher =
+            scope.coroutineContext[kotlin.coroutines.ContinuationInterceptor] as? CoroutineDispatcher ?: testDispatcher
         return ReturnNavigationRepository(
             context = mockContext,
             routesRepository = mockRoutesRepository,
             banalRepository = mockBanalRepository,
             knownLocationsManager = mockKnownLocationsManager,
+            ioDispatcher = ioDispatcher ?: defaultDispatcher,
+            computationDispatcher = computationDispatcher ?: defaultDispatcher,
             scope = scope
         )
     }
@@ -149,7 +167,7 @@ class ReturnNavigationRepositoryTest {
         fakeAllRoutesFlow.value = listOf(route)
         fakeActiveRouteIdFlow.value = 1L
         fakeCurrentLocationFlow.value = LatLng(48.03, 9.0)
-        testScheduler.advanceUntilIdle()
+        runCurrent()
 
         // Then ReturnNavigationState must remain completely inactive (REQ-MAP-039.1)
         val state = repo.navigationState.value
@@ -165,11 +183,11 @@ class ReturnNavigationRepositoryTest {
         fakeAllRoutesFlow.value = listOf(route)
         fakeActiveRouteIdFlow.value = 1L
         fakeCurrentLocationFlow.value = LatLng(48.02, 9.0)
-        testScheduler.advanceUntilIdle()
+        runCurrent()
 
         // When athlete explicitly activates Take Me Home
         repo.startTakeMeHome()
-        testScheduler.advanceUntilIdle()
+        runCurrent()
 
         // Then ReturnNavigationState becomes active and resolves Home Destination (REQ-MAP-039.1, REQ-MAP-039.2)
         val state = repo.navigationState.value
@@ -189,12 +207,12 @@ class ReturnNavigationRepositoryTest {
         fakeActiveRouteIdFlow.value = 1L
         fakeCurrentLocationFlow.value = LatLng(48.02, 9.0)
         repo.startTakeMeHome()
-        testScheduler.advanceUntilIdle()
+        runCurrent()
         assertTrue(repo.navigationState.value.isActive)
 
         // When athlete stops Take Me Home
         repo.stopTakeMeHome()
-        testScheduler.advanceUntilIdle()
+        runCurrent()
 
         // Then state is immediately reset to inactive default (REQ-MAP-039.3)
         val state = repo.navigationState.value
@@ -210,14 +228,209 @@ class ReturnNavigationRepositoryTest {
         fakeAllRoutesFlow.value = listOf(route)
         fakeActiveRouteIdFlow.value = 1L
         repo.setReverseReturn(true)
-        testScheduler.advanceUntilIdle()
+        runCurrent()
 
         // When route is deselected / cleared
         fakeActiveRouteIdFlow.value = null
-        testScheduler.advanceUntilIdle()
+        runCurrent()
 
         // Then state is inactive and reverse return is reset
         val state = repo.navigationState.value
         assertFalse("ReturnNavigationState must be inactive when route is cleared and not in Take Me Home", state.isActive)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.1")
+    fun inactiveMode_1HzLocationUpdates_skipSqliteHomeLookup() = runTest(testDispatcher) {
+        every { mockKnownLocationsManager.allLocations } returns emptyList()
+        val repo = createRepository(backgroundScope)
+
+        fakeCurrentLocationFlow.value = LatLng(48.03, 9.0)
+        runCurrent()
+        fakeCurrentLocationFlow.value = LatLng(48.04, 9.0)
+        runCurrent()
+
+        verify(exactly = 0) { mockKnownLocationsManager.allLocations }
+        assertFalse(repo.navigationState.value.isActive)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.1")
+    fun startTakeMeHome_offloadsHomeLookupToIoDispatcher() = runTest(testDispatcher) {
+        val callerThreadName = Thread.currentThread().name
+        val dbThreadName = AtomicReference<String?>()
+        val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "return-nav-io-test") }
+        val ioDispatcher = ioExecutor.asCoroutineDispatcher()
+        val dbCalled = CountDownLatch(1)
+
+        every { mockKnownLocationsManager.allLocations } answers {
+            dbThreadName.set(Thread.currentThread().name)
+            dbCalled.countDown()
+            listOf(
+                MyLocation(42L, 48.0, 9.0, "Zu Hause", 300.0, 50, 10, true, ElevationSource.MANUAL_USER, true)
+            )
+        }
+
+        try {
+            val repo = createRepository(backgroundScope, ioDispatcher = ioDispatcher, computationDispatcher = testDispatcher)
+            fakeCurrentLocationFlow.value = LatLng(48.05, 9.0)
+            fakeCurrentAltitudeFlow.value = 800.0
+            testScheduler.advanceUntilIdle()
+
+            repo.startTakeMeHome()
+            testScheduler.runCurrent()
+
+            assertTrue("Home lookup must execute on ioDispatcher", dbCalled.await(5, TimeUnit.SECONDS))
+            assertTrue(
+                "Expected io thread prefix 'return-nav-io-test', got '${dbThreadName.get()}'",
+                dbThreadName.get()?.startsWith("return-nav-io-test") == true
+            )
+            assertNotEquals("Home lookup must not execute on caller thread", callerThreadName, dbThreadName.get())
+        } finally {
+            ioExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    @Tst("TST-MAP-086.1")
+    fun geodesicFallback_usesLiveAltitudeAndEliminatesPhantomClimb() = runTest(testDispatcher) {
+        val repo = createRepository(backgroundScope)
+        fakeAllRoutesFlow.value = emptyList()
+        fakeActiveRouteIdFlow.value = null
+        fakeCurrentLocationFlow.value = LatLng(48.05, 9.0)
+
+        // Downhill ride: athlete at 800 m heading toward Home at 300 m -> 0 m climb (NOT +300 m phantom climb)
+        fakeCurrentAltitudeFlow.value = 800.0
+        repo.startTakeMeHome()
+        runCurrent()
+
+        val downhillState = repo.navigationState.value
+        assertTrue(downhillState.isActive)
+        assertTrue(downhillState.isHomeDestination)
+        assertEquals(0.0, downhillState.remainingElevationGainMeters, 0.01)
+
+        // Missing live altitude (null) -> 0 m climb (no sea-level 0.0 fabrication)
+        fakeCurrentAltitudeFlow.value = null
+        fakeCurrentLocationFlow.value = LatLng(48.04, 9.0)
+        runCurrent()
+        assertEquals(0.0, repo.navigationState.value.remainingElevationGainMeters, 0.01)
+
+        // Uphill ride: athlete at 200 m heading toward Home at 300 m -> +100 m climb
+        fakeCurrentAltitudeFlow.value = 200.0
+        fakeCurrentLocationFlow.value = LatLng(48.03, 9.0)
+        runCurrent()
+        assertEquals(100.0, repo.navigationState.value.remainingElevationGainMeters, 0.01)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.1")
+    fun stopTakeMeHomeDuringInFlightHomeLookup_preventsStaleReactivation() {
+        val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "return-nav-race-io") }
+        val compExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "return-nav-race-comp") }
+        val dbEntered = CountDownLatch(1)
+        val allowDbFinish = CountDownLatch(1)
+
+        every { mockKnownLocationsManager.allLocations } answers {
+            dbEntered.countDown()
+            allowDbFinish.await(5, TimeUnit.SECONDS)
+            listOf(
+                MyLocation(42L, 48.0, 9.0, "Zu Hause", 300.0, 50, 10, true, ElevationSource.MANUAL_USER, true)
+            )
+        }
+
+        val repo = ReturnNavigationRepository(
+            context = mockContext,
+            routesRepository = mockRoutesRepository,
+            banalRepository = mockBanalRepository,
+            knownLocationsManager = mockKnownLocationsManager,
+            ioDispatcher = ioExecutor.asCoroutineDispatcher(),
+            computationDispatcher = compExecutor.asCoroutineDispatcher()
+        )
+        try {
+            fakeCurrentLocationFlow.value = LatLng(48.05, 9.0)
+            fakeCurrentAltitudeFlow.value = 500.0
+            repo.startTakeMeHome()
+            assertTrue(dbEntered.await(5, TimeUnit.SECONDS))
+
+            // Stop while DB lookup is still in flight
+            repo.stopTakeMeHome()
+            allowDbFinish.countDown()
+
+            // Wait for computation thread to drain any pending work
+            val drained = CountDownLatch(1)
+            compExecutor.execute { drained.countDown() }
+            assertTrue(drained.await(5, TimeUnit.SECONDS))
+
+            assertFalse("Stale DB completion must not resurrect active return state", repo.navigationState.value.isActive)
+        } finally {
+            repo.release()
+            ioExecutor.shutdownNow()
+            compExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    @Tst("TST-MAP-086.1")
+    fun dismissHudDuringInFlightStartTakeMeHome_preservesDismissedFlag() {
+        val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "return-nav-dismiss-io") }
+        val compExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "return-nav-dismiss-comp") }
+        val dbEntered = CountDownLatch(1)
+        val allowDbFinish = CountDownLatch(1)
+
+        every { mockKnownLocationsManager.allLocations } answers {
+            dbEntered.countDown()
+            allowDbFinish.await(5, TimeUnit.SECONDS)
+            listOf(
+                MyLocation(42L, 48.0, 9.0, "Zu Hause", 300.0, 50, 10, true, ElevationSource.MANUAL_USER, true)
+            )
+        }
+
+        val repo = ReturnNavigationRepository(
+            context = mockContext,
+            routesRepository = mockRoutesRepository,
+            banalRepository = mockBanalRepository,
+            knownLocationsManager = mockKnownLocationsManager,
+            ioDispatcher = ioExecutor.asCoroutineDispatcher(),
+            computationDispatcher = compExecutor.asCoroutineDispatcher()
+        )
+        try {
+            fakeCurrentLocationFlow.value = LatLng(48.05, 9.0)
+            fakeCurrentAltitudeFlow.value = 500.0
+            repo.startTakeMeHome()
+            assertTrue(dbEntered.await(5, TimeUnit.SECONDS))
+
+            repo.dismissHud()
+            allowDbFinish.countDown()
+
+            val deadline = System.currentTimeMillis() + 3000L
+            while (!repo.navigationState.value.isActive && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+
+            assertTrue("Take Me Home remains active", repo.navigationState.value.isActive)
+            assertTrue("Concurrent dismissHud() must not be clobbered", repo.navigationState.value.isDismissed)
+            assertFalse("HUD visibility must stay suppressed", repo.navigationState.value.hasRemainingMetrics)
+        } finally {
+            repo.release()
+            ioExecutor.shutdownNow()
+            compExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    @Tst("TST-MAP-086.1")
+    fun resolverException_isContainedWithoutCrashingAndEmitsInactive() = runTest(testDispatcher) {
+        val calls = AtomicInteger(0)
+        every { mockKnownLocationsManager.allLocations } answers {
+            calls.incrementAndGet()
+            throw IllegalStateException("Simulated SQLite read failure")
+        }
+        val repo = createRepository(backgroundScope)
+        fakeCurrentLocationFlow.value = LatLng(48.05, 9.0)
+        repo.startTakeMeHome()
+        runCurrent()
+
+        assertTrue(calls.get() >= 1)
+        assertFalse(repo.navigationState.value.isActive)
     }
 }

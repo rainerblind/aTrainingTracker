@@ -149,7 +149,7 @@ class SportTypeDatabaseUpgradeTest {
     @Test
     fun testCleanV1ToV3UpgradePreservesCustomSports() {
         val helper = SportTypeDatabaseManager.SportTypeDbHelper(mockContext)
-        assertEquals("DB_VERSION must be 3 for ATT-3993", 3, SportTypeDatabaseManager.SportTypeDbHelper.DB_VERSION)
+        assertEquals("DB_VERSION must be 6 for ATT-10080", 6, SportTypeDatabaseManager.SportTypeDbHelper.DB_VERSION)
 
         // Mock PRAGMA table_info returning v1 columns (without is_placeholder)
         val pragmaCursor = MockCursorFactory.create(
@@ -320,7 +320,7 @@ class SportTypeDatabaseUpgradeTest {
     @Test
     fun testActivePickerFiltersPlaceholdersAndAllowsClaiming() {
         val manager = object : SportTypeDatabaseManager(mockContext) {
-            override fun getDatabase(): SQLiteDatabase = mockDb
+            override val database: SQLiteDatabase get() = mockDb
         }
 
         // Mock cursor returning only non-placeholders (1, 2, 3, 4, 5, 7) - placeholder 6 excluded
@@ -486,7 +486,7 @@ class SportTypeDatabaseUpgradeTest {
     @Test
     fun testIsPlaceholderHelper() {
         val manager = object : SportTypeDatabaseManager(mockContext) {
-            override fun getDatabase(): SQLiteDatabase = mockDb
+            override val database: SQLiteDatabase get() = mockDb
         }
 
         // Mock ID 6 is placeholder (1)
@@ -626,6 +626,31 @@ class SportTypeDatabaseUpgradeTest {
         assertEquals(1, pruned)
         verify(exactly = 1) { BackupManager.acquireLock(mockContext) }
         verify(exactly = 1) { mockLock.close() }
+    }
+
+    /**
+     * TST-SET-142.2 (REQ-SET-142.1): Unified resolveSpeedBand falls back to canonical Gravel/Hike
+     * defaults whenever user speed bounds are inverted, negative, equal, or non-finite.
+     */
+    @Test
+    fun testResolveSpeedBand_guardsInvertedNegativeAndNonFiniteBounds_TST_SET_142_2() {
+        val validGravel = SportTypeDatabaseManager.SportTypeDbHelper.resolveSpeedBand(4.75, 8.75, 4.75, 8.75)
+        assertArrayEquals(doubleArrayOf(4.75, 8.75), validGravel, 1e-6)
+
+        val invertedGravel = SportTypeDatabaseManager.SportTypeDbHelper.resolveSpeedBand(9.0, 5.0, 4.75, 8.75)
+        assertArrayEquals(doubleArrayOf(4.75, 8.75), invertedGravel, 1e-6)
+
+        val equalHike = SportTypeDatabaseManager.SportTypeDbHelper.resolveSpeedBand(2.0, 2.0, 0.1, 2.0)
+        assertArrayEquals(doubleArrayOf(0.1, 2.0), equalHike, 1e-6)
+
+        val negativeHike = SportTypeDatabaseManager.SportTypeDbHelper.resolveSpeedBand(-0.5, 2.0, 0.1, 2.0)
+        assertArrayEquals(doubleArrayOf(0.1, 2.0), negativeHike, 1e-6)
+
+        val nanGravel = SportTypeDatabaseManager.SportTypeDbHelper.resolveSpeedBand(Double.NaN, 8.0, 4.75, 8.75)
+        assertArrayEquals(doubleArrayOf(4.75, 8.75), nanGravel, 1e-6)
+
+        val infHike = SportTypeDatabaseManager.SportTypeDbHelper.resolveSpeedBand(0.1, Double.POSITIVE_INFINITY, 0.1, 2.0)
+        assertArrayEquals(doubleArrayOf(0.1, 2.0), infHike, 1e-6)
     }
 }
 

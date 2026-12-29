@@ -28,7 +28,6 @@ import androidx.annotation.NonNull;
 import com.atrainingtracker.R;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 
-import org.jetbrains.annotations.Contract;
 
 import java.text.NumberFormat;
 import java.util.Locale;
@@ -143,45 +142,48 @@ public class MyHelper {
         };
     }
 
+    /**
+     * Resolves the Running Dynamics vertical oscillation unit resource ID (`cm` Metric / `in` Imperial, REQ-EXP-054.1).
+     */
+    public static int getVerticalOscillationUnitNameId() {
+        return switch (TrainingApplication.getUnit()) {
+            case METRIC -> R.string.units_cm;
+            case IMPERIAL -> R.string.units_inch;
+        };
+    }
+
     public static String getDistanceUnitName(Context context) {
         return context.getString(getDistanceUnitNameId());
     }
 
+    /**
+     * Resolves the full display unit string resource ID for the given {@link SensorType}
+     * according to the active {@link MyUnits} system (REQ-TRK-088, REQ-EXP-054.1).
+     */
     public static int getUnitsId(@NonNull SensorType sensorType) {
         return switch (sensorType) {
-            case SPEED_mps -> getSpeedUnitNameId();
+            case SPEED_mps, RADAR_APPROACH_SPEED_mps -> getSpeedUnitNameId();
             case PACE_spm -> getPaceUnitNameId();
             case DISTANCE_m, DISTANCE_m_LAP, LINE_DISTANCE_m -> getDistanceUnitNameId();
-            case ALTITUDE, ASCENT, DESCENT -> getAltitudeUnitNameId();
+            case ALTITUDE, ASCENT, DESCENT, STEP_LENGTH -> getAltitudeUnitNameId();
+            case VERTICAL_OSCILLATION -> getVerticalOscillationUnitNameId();
             default -> sensorType.getUnitId();
         };
     }
 
+    /**
+     * Resolves the compact display unit string resource ID for the given {@link SensorType}
+     * according to the active {@link MyUnits} system (REQ-TRK-088, REQ-EXP-054.1).
+     */
     public static int getShortUnitsId(@NonNull SensorType sensorType) {
         return switch (sensorType) {
-            case SPEED_mps -> getShortSpeedUnitNameId();
+            case SPEED_mps, RADAR_APPROACH_SPEED_mps -> getShortSpeedUnitNameId();
             case PACE_spm -> getShortPaceUnitNameId();
             case DISTANCE_m, DISTANCE_m_LAP, LINE_DISTANCE_m ->
                     getDistanceUnitNameId();  // TODO: also short version?
-            case ALTITUDE, ASCENT, DESCENT -> getShortAltitudeUnitNameId();
+            case ALTITUDE, ASCENT, DESCENT, STEP_LENGTH -> getShortAltitudeUnitNameId();
+            case VERTICAL_OSCILLATION -> getVerticalOscillationUnitNameId();
             default -> sensorType.getUnitId();  // TODO: also short version?
         };
-    }
-
-    @NonNull
-    @Contract(pure = true)
-    public static String formatRank(int i) {
-        int j = i % 10,
-                k = i % 100;
-        if (j == 1 && k != 11) {
-            return i + "st";
-        }
-        if (j == 2 && k != 12) {
-            return i + "nd";
-        }
-        if (j == 3 && k != 13) {
-            return i + "rd";
-        }
-        return i + "th";
     }
 }

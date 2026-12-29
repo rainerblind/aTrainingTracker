@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1c98d77d0a4cde82b5be93d4e878d7b767ceae11",
+  "files": {
+    "evidence_summary.json": "0e1d07ae50d2add56ebef4e62c8d928c7fd57b2b2eb55723d108baf88af0f9eb",
+    "junit_summary.json": "2d63a3a905281895bfc63676b433bc721cd3d2277947b1a31c7aea614bb5e0a5",
+    "screenshots/01_telemetry_light_en_360dp.png": "f45713e75d729c279d9cd02a904a6418048e4424f2738b52e26f938d19d12c4d",
+    "screenshots/02_physiology_light_en_360dp.png": "b65b923627d16a808cd7a670a30a995380acd257b7aa25c382abe70aad0c1a4d",
+    "screenshots/03_telemetry_dark_en_360dp.png": "13a5f2b6cbb1c645a33c472535aa6f51c8ea06fe59e0e79dfa109cb432cd2903",
+    "screenshots/04_physiology_dark_en_360dp.png": "d1b242aed74ef249c882d5776d94b814c54de6e50a4a8f06aeb7c91721b8aa2b",
+    "screenshots/05_telemetry_amoled_imperial_360dp.png": "931eadc6cd4344511892633676423ecd092f7eef6cb31890c9629346c0b24278",
+    "screenshots/06_physiology_amoled_imperial_360dp.png": "d1607ba98a1c59dd38563397dd117cfb48f51be3914e0a3e490d1ab863568157",
+    "screenshots/07_telemetry_de_130_360dp.png": "06a8e4dc50b7ab2af9e89edaf26631a95a39f342a18acf362915ab2029c265cb",
+    "screenshots/08_physiology_de_130_360dp.png": "e07ee816817ac83003b39fb79d141b642d7d5fd7a27141a10e75283cde5add32",
+    "screenshots/09_telemetry_pl_130_360dp.png": "e72aa3e3d651f8d569fc9e238df6a9fc4820f04ecbd6ec9dd84af96e5ab6e94c",
+    "screenshots/10_physiology_pl_130_360dp.png": "a503c4b29a6894f3aecdc05d49df25e7f58bf02aeab283402f6a7199ad8604d2"
+  },
+  "generated_by": {
+    "script_sha256": "380986d19430b0918f5cc83667581d9bd394c376ab0533945be5822870709c63",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T09:56:45.558559+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10077"
+}

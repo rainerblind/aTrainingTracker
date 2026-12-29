@@ -37,6 +37,7 @@ data class TrackingMapState(
     val zoomFocus: MapZoomFocus = MapZoomFocus.TRACK_AND_MARKERS,
     val userBearing: Float = 0f,
     val userSpeed: Float = 0f,
+    val sportTypeId: Long? = null,
     val bSportType: BSportType = BSportType.UNKNOWN,
     val currentTrack: List<LatLng> = emptyList(),
     val mapTracks: List<MapTrack> = emptyList(),

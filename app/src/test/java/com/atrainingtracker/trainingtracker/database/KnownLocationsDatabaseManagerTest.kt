@@ -44,6 +44,7 @@ import java.lang.reflect.Field
  * - REQ-DAT-008: Atomic Database Upgrades.
  * - REQ-DAT-014: Internet Digital Elevation Model (DEM) Reference Altitude Retrieval, Spatial Caching & Legacy Location Healing.
  * - REQ-DAT-007: Automated Altitude Reference Discovery & Stable Reference Elevation Preservation.
+ * - TST-DAT-001: Automated Altitude Discovery.
  * - TST-DAT-008: Tests 2, 6, 7, 8.
  * - TST-DAT-009: Tests 1, 2, 3.
  */
@@ -102,9 +103,7 @@ class KnownLocationsDatabaseManagerTest {
     }
 
     private fun injectMockDatabase(manager: KnownLocationsDatabaseManager, db: SQLiteDatabase) {
-        val dbField: Field = KnownLocationsDatabaseManager::class.java.getDeclaredField("mDatabase")
-        dbField.isAccessible = true
-        dbField.set(manager, db)
+        manager.setDatabaseForTesting(db)
     }
 
     private fun setupMockCursorColumns(cursor: Cursor) {
@@ -138,6 +137,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getInt(6) } returns 200 // radius
@@ -215,6 +215,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getInt(6) } returns 200 // radius
@@ -258,9 +259,11 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         // 2 unlocked legacy rows
-        every { mockCursor.moveToNext() } returns true andThen true andThen false
+        every { mockCursor.moveToFirst() } returns true
+        every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getLong(0) } returns 1L andThen 2L
         every { mockCursor.getString(1) } returns "Start A" andThen "Start B"
         every { mockCursor.getDouble(3) } returns 500.0 andThen 400.0
@@ -282,6 +285,32 @@ class KnownLocationsDatabaseManagerTest {
                 null
             )
         } returns mockCursor
+
+        // TOCTOU re-read inside write transaction (REQ-STB-048.2)
+        val reReadCursor = mockk<Cursor>(relaxed = true)
+        setupMockCursorColumns(reReadCursor)
+        every { reReadCursor.moveToFirst() } returns true
+        every { reReadCursor.getLong(0) } returns 1L andThen 2L
+        every { reReadCursor.getString(1) } returns "Start A" andThen "Start B"
+        every { reReadCursor.getDouble(3) } returns 500.0 andThen 400.0
+        every { reReadCursor.getDouble(4) } returns 11.0 andThen 11.1
+        every { reReadCursor.getDouble(5) } returns 48.0 andThen 48.1
+        every { reReadCursor.getInt(6) } returns 200
+        every { reReadCursor.getInt(7) } returns 1
+        every { reReadCursor.getInt(8) } returns 0
+        every { reReadCursor.getString(9) } returns "LEGACY_RAW"
+        every {
+            mockDb.query(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                null,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                any(),
+                null,
+                null,
+                null,
+                null
+            )
+        } returns reReadCursor
 
         val mockElevationService = mockk<ElevationService>()
         every { mockElevationService.fetchBatchElevations(any()) } returns ElevationResult.BatchSuccess(
@@ -379,9 +408,18 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         val totalLocations = 65
         var currentIdx = 0
+        every { mockCursor.moveToFirst() } answers {
+            if (totalLocations > 0) {
+                currentIdx = 1
+                true
+            } else {
+                false
+            }
+        }
         every { mockCursor.moveToNext() } answers {
             if (currentIdx < totalLocations) {
                 currentIdx++
@@ -411,6 +449,32 @@ class KnownLocationsDatabaseManagerTest {
                 null
             )
         } returns mockCursor
+
+        // TOCTOU re-read inside write transaction (REQ-STB-048.2)
+        val reReadCursor = mockk<Cursor>(relaxed = true)
+        setupMockCursorColumns(reReadCursor)
+        every { reReadCursor.moveToFirst() } returns true
+        every { reReadCursor.getLong(0) } returns 1L
+        every { reReadCursor.getString(1) } returns "Location"
+        every { reReadCursor.getDouble(3) } returns 300.0
+        every { reReadCursor.getDouble(4) } returns 11.0
+        every { reReadCursor.getDouble(5) } returns 48.0
+        every { reReadCursor.getInt(6) } returns 200
+        every { reReadCursor.getInt(7) } returns 1
+        every { reReadCursor.getInt(8) } returns 0
+        every { reReadCursor.getString(9) } returns "LEGACY_RAW"
+        every {
+            mockDb.query(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                null,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                any(),
+                null,
+                null,
+                null,
+                null
+            )
+        } returns reReadCursor
 
         val mockElevationService = mockk<ElevationService>()
         every { mockElevationService.fetchBatchElevations(match { it.size == 50 }) } returns ElevationResult.BatchSuccess(
@@ -448,6 +512,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getInt(6) } returns 200 // radius
@@ -495,6 +560,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getInt(6) } returns 200 // radius
@@ -537,6 +603,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns false
         every { mockDb.query(KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, null, null, null, null, null, null) } returns mockCursor
@@ -590,6 +657,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getInt(6) } returns 200 // radius
@@ -637,6 +705,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getInt(6) } returns 200 // radius
@@ -684,6 +753,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns false
         every { mockDb.query(KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, null, null, null, null, null, null) } returns mockCursor
@@ -783,9 +853,11 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         // Location: id=42, Home, radius=200m, lat=48.0, lng=11.0, bloated hitCount=625
-        every { mockCursor.moveToNext() } returns true andThen false
+        every { mockCursor.moveToFirst() } returns true
+        every { mockCursor.moveToNext() } returns false
         every { mockCursor.getLong(0) } returns 42L
         every { mockCursor.getString(1) } returns "Home"
         every { mockCursor.getDouble(3) } returns 520.0
@@ -843,6 +915,7 @@ class KnownLocationsDatabaseManagerTest {
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
 
         every { mockCursor.moveToNext() } returns true andThen false
         every { mockCursor.getLong(0) } returns 42L
@@ -883,6 +956,223 @@ class KnownLocationsDatabaseManagerTest {
         verify(exactly = 1) {
             anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.ALTITUDE, 520.0)
             anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.SOURCE, "INTERNET_DEM")
+        }
+    }
+
+    /**
+     * TST-SET-095.2: Atomic SQLite Location Merge Test.
+     * Verifies that mergeLocations updates target's coordinates, radius, altitude,
+     * lock flag, source, and isHome, and deletes source within a single transaction.
+     */
+    @Test
+    fun testMergeLocations_atomicTransactionUpdatesTargetAndDeletesSource() {
+        resetSingleton()
+        val manager = KnownLocationsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+
+        every {
+            mockDb.update(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                any<ContentValues>(),
+                eq("${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?"),
+                eq(arrayOf("101"))
+            )
+        } returns 1
+
+        every {
+            mockDb.delete(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                eq("${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?"),
+                eq(arrayOf("102"))
+            )
+        } returns 1
+
+        manager.mergeLocations(
+            101L,
+            102L,
+            48.138,
+            11.577,
+            350,
+            520.0,
+            true,
+            ElevationSource.MANUAL_USER,
+            true
+        )
+
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 1) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
+
+        verify(exactly = 1) {
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.LATITUDE, 48.138)
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.LONGITUDE, 11.577)
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.RADIUS, 350)
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.ALTITUDE, 520.0)
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_LOCKED, 1)
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.SOURCE, "MANUAL_USER")
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME, 1)
+        }
+
+        verify(exactly = 1) {
+            mockDb.delete(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                arrayOf("102")
+            )
+        }
+    }
+
+    @Test
+    fun testReconcileHitCountsWithRouteStarts_prunesOrphansAndPreservesProtectedAndRouteAnchors() {
+        resetSingleton()
+        val manager = KnownLocationsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+
+        val mockCursor = mockk<Cursor>(relaxed = true)
+        setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
+
+        // 5 locations all with 0 workout starts:
+        // 1: non-manual, unlocked, non-home, NO nearby route -> PRUNE
+        // 2: non-manual, unlocked, non-home, WITH nearby route (d <= 200m) -> PRESERVE (hitCount=0)
+        // 3: MANUAL_USER, locked, non-home, no nearby route -> PRESERVE
+        // 4: non-manual, unlocked, isHome=true, no nearby route -> PRESERVE
+        // 5: non-manual, isLocked=true, non-home, no nearby route -> PRESERVE
+        val ids = longArrayOf(10L, 20L, 30L, 40L, 50L)
+        val names = arrayOf("Orphan Road", "Route Anchor", "Manual Pin", "Home Base", "Locked Spot")
+        val lats = doubleArrayOf(48.1000, 48.2000, 48.3000, 48.4000, 48.5000)
+        val lngs = doubleArrayOf(11.1000, 11.2000, 11.3000, 11.4000, 11.5000)
+        val hits = intArrayOf(0, 1, 0, 0, 0)
+        val locked = intArrayOf(0, 0, 1, 0, 1)
+        val sources = arrayOf("INTERNET_DEM", "LEGACY_RAW", "MANUAL_USER", "AUTO_LEARNED", "INTERNET_DEM")
+        val homes = intArrayOf(0, 0, 0, 1, 0)
+
+        var idx = -1
+        every { mockCursor.moveToFirst() } answers {
+            idx = 0
+            true
+        }
+        every { mockCursor.moveToNext() } answers {
+            idx++
+            idx < ids.size
+        }
+        every { mockCursor.getLong(0) } answers { ids[idx] }
+        every { mockCursor.getString(1) } answers { names[idx] }
+        every { mockCursor.getDouble(3) } returns 500.0
+        every { mockCursor.getDouble(4) } answers { lngs[idx] }
+        every { mockCursor.getDouble(5) } answers { lats[idx] }
+        every { mockCursor.getInt(6) } returns 200
+        every { mockCursor.getInt(7) } answers { hits[idx] }
+        every { mockCursor.getInt(8) } answers { locked[idx] }
+        every { mockCursor.getString(9) } answers { sources[idx] }
+        every { mockCursor.getInt(10) } answers { homes[idx] }
+
+        every {
+            mockDb.query(KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, null, null, null, null, null, any())
+        } returns mockCursor
+        every { mockDb.delete(KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, any(), any()) } returns 1
+        every { mockDb.update(KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, any(), any(), any()) } returns 1
+
+        val routeStarts = listOf(LatLng(48.2005, 11.2005)) // ~70m from id=20L
+        val reconciled = manager.reconcileHitCountsWithWorkoutSummaries(emptyList(), routeStarts)
+
+        // id=10L deleted (1) + id=20L hitCount reconciled 1->0 (1) = 2
+        assertEquals(2, reconciled)
+        verify(exactly = 1) {
+            mockDb.delete(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                arrayOf("10")
+            )
+        }
+        verify(exactly = 0) {
+            mockDb.delete(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                arrayOf("20")
+            )
+        }
+        verify(exactly = 0) {
+            mockDb.delete(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                arrayOf("30")
+            )
+        }
+        verify(exactly = 0) {
+            mockDb.delete(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                arrayOf("40")
+            )
+        }
+        verify(exactly = 0) {
+            mockDb.delete(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                arrayOf("50")
+            )
+        }
+    }
+
+    @Test
+    fun testReconcileHitCounts_failSafeWhenRouteOrWorkoutStartsNull_prunesZeroRows() {
+        resetSingleton()
+        val manager = KnownLocationsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+
+        val mockCursor = mockk<Cursor>(relaxed = true)
+        setupMockCursorColumns(mockCursor)
+        every { mockCursor.getColumnIndex(KnownLocationsDatabaseManager.KnownLocationsDbHelper.IS_HOME) } returns 10
+        every { mockCursor.moveToFirst() } returns true
+        every { mockCursor.moveToNext() } returns false
+        every { mockCursor.getLong(0) } returns 10L
+        every { mockCursor.getString(1) } returns "Orphan Road"
+        every { mockCursor.getDouble(3) } returns 451.0
+        every { mockCursor.getDouble(4) } returns 9.01
+        every { mockCursor.getDouble(5) } returns 48.68
+        every { mockCursor.getInt(6) } returns 200
+        every { mockCursor.getInt(7) } returns 0
+        every { mockCursor.getInt(8) } returns 0
+        every { mockCursor.getString(9) } returns "INTERNET_DEM"
+        every { mockCursor.getInt(10) } returns 0
+        every {
+            mockDb.query(KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, null, null, null, null, null, any())
+        } returns mockCursor
+
+        // 1. Null routeStartLocations (fail-safe): 0 deletions
+        assertEquals(0, manager.reconcileHitCountsWithWorkoutSummaries(emptyList(), null))
+        assertEquals(0, manager.reconcileHitCountsWithWorkoutSummaries(emptyList()))
+        // 2. Null startLocations (fail-safe): 0 deletions
+        assertEquals(0, manager.reconcileHitCountsWithWorkoutSummaries(null, emptyList()))
+        verify(exactly = 0) { mockDb.delete(any(), any(), any()) }
+    }
+
+    @Test
+    fun testAddNewLocation_manualUserInitializesAtZero_autoLearnedInitializesAtOne() {
+        resetSingleton()
+        val manager = KnownLocationsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+        every { mockDb.insert(KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, null, any()) } returns 11L
+
+        val manual = manager.addNewLocation(
+            "Manual Spot", 500.0, 200, 48.1, 11.5,
+            ExtremaType.START, true, ElevationSource.MANUAL_USER
+        )
+        assertNotNull(manual)
+        assertEquals(0, manual!!.hitCount)
+        verify(exactly = 1) {
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.HIT_COUNT, 0)
+        }
+
+        val auto = manager.addNewLocation(
+            "Auto Spot", 500.0, 200, 48.2, 11.6,
+            ExtremaType.START, false, ElevationSource.AUTO_LEARNED
+        )
+        assertNotNull(auto)
+        assertEquals(1, auto!!.hitCount)
+        verify(exactly = 1) {
+            anyConstructed<ContentValues>().put(KnownLocationsDatabaseManager.KnownLocationsDbHelper.HIT_COUNT, 1)
         }
     }
 }

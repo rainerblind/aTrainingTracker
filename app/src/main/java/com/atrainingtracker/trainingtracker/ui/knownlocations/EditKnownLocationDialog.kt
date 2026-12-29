@@ -19,6 +19,9 @@
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import androidx.compose.foundation.BorderStroke
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +38,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,21 +74,22 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
+import com.atrainingtracker.trainingtracker.location.LocationNameResolver
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
-import com.atrainingtracker.trainingtracker.ui.map.createHeartPinMarker
+import com.atrainingtracker.trainingtracker.ui.map.createCenteredHeartGlyphMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
@@ -127,18 +133,29 @@ fun EditKnownLocationDialog(
     var isHome by remember { mutableStateOf(location.isHome) }
     var isAltitudeError by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val unitSuffix = if (isMetric) "m" else "ft"
 
     AppModalBottomSheet(
-        title = stringResource(id = R.string.known_location_edit_title),
+        title = if (location.id == 0L) {
+            stringResource(id = R.string.known_locations_new_location)
+        } else {
+            stringResource(id = R.string.known_location_edit_title)
+        },
         onDismissRequest = onDismiss,
-        icon = Icons.Default.Edit,
+        icon = if (location.id == 0L) Icons.Default.Add else Icons.Default.Edit,
         actions = {
             AppDialogActions.SaveCancel(
                 onSave = {
                     val parsed = KnownLocationsUnitConversions.parseInputToMeters(altitudeText, isMetric)
                     if (parsed != null) {
-                        val finalName = if (name.isNotBlank()) name.trim() else location.name
+                        val finalName = if (name.isNotBlank()) {
+                            name.trim()
+                        } else if (location.name.isNotBlank()) {
+                            location.name
+                        } else {
+                            LocationNameResolver.formatFallback(context, location.latLng.latitude, location.latLng.longitude)
+                        }
                         onConfirm(location.id, finalName, parsed, radiusMeters.roundToInt(), currentSource, isHome)
                     } else {
                         isAltitudeError = true
@@ -171,8 +188,10 @@ fun EditKnownLocationDialog(
             OutlinedTextField(
                 value = altitudeText,
                 onValueChange = {
-                    altitudeText = it
-                    currentSource = ElevationSource.MANUAL_USER
+                    if (it != altitudeText) {
+                        altitudeText = it
+                        currentSource = ElevationSource.MANUAL_USER
+                    }
                     isAltitudeError = false
                 },
                 label = { Text("${stringResource(R.string.altitude)} ($unitSuffix)") },
@@ -222,7 +241,7 @@ fun EditKnownLocationDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = stringResource(R.string.known_locations_set_home),
+                            text = stringResource(R.string.known_locations_home_base_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -339,18 +358,29 @@ fun EditKnownLocationSheetContent(
     var isHome by remember { mutableStateOf(location.isHome) }
     var isAltitudeError by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val unitSuffix = if (isMetric) "m" else "ft"
 
     AppBottomSheetContent(
-        title = stringResource(id = R.string.known_location_edit_title),
+        title = if (location.id == 0L) {
+            stringResource(id = R.string.known_locations_new_location)
+        } else {
+            stringResource(id = R.string.known_location_edit_title)
+        },
         onDismissRequest = onDismiss,
-        icon = Icons.Default.Edit,
+        icon = if (location.id == 0L) Icons.Default.Add else Icons.Default.Edit,
         actions = {
             AppDialogActions.SaveCancel(
                 onSave = {
                     val parsed = KnownLocationsUnitConversions.parseInputToMeters(altitudeText, isMetric)
                     if (parsed != null) {
-                        val finalName = if (name.isNotBlank()) name.trim() else location.name
+                        val finalName = if (name.isNotBlank()) {
+                            name.trim()
+                        } else if (location.name.isNotBlank()) {
+                            location.name
+                        } else {
+                            LocationNameResolver.formatFallback(context, location.latLng.latitude, location.latLng.longitude)
+                        }
                         onConfirm(location.id, finalName, parsed, radiusMeters.roundToInt(), currentSource, isHome)
                     } else {
                         isAltitudeError = true
@@ -384,8 +414,10 @@ fun EditKnownLocationSheetContent(
             OutlinedTextField(
                 value = altitudeText,
                 onValueChange = {
-                    altitudeText = it
-                    currentSource = ElevationSource.MANUAL_USER
+                    if (it != altitudeText) {
+                        altitudeText = it
+                        currentSource = ElevationSource.MANUAL_USER
+                    }
                     isAltitudeError = false
                 },
                 label = { Text("${stringResource(R.string.altitude)} ($unitSuffix)") },
@@ -435,7 +467,7 @@ fun EditKnownLocationSheetContent(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = stringResource(R.string.known_locations_set_home),
+                            text = stringResource(R.string.known_locations_home_base_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -536,7 +568,13 @@ fun LocationMiniMap(
     radius: Double,
     modifier: Modifier = Modifier
 ) {
-    if (LocalInspectionMode.current) {
+    val isInspection = LocalInspectionMode.current
+    val mapsReadinessState = if (isInspection) {
+        MapsReadinessState.UNAVAILABLE
+    } else {
+        rememberGoogleMapsReadinessState()
+    }
+    if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
         // Visual schematic map representation for Compose Previews
         Box(
             modifier = modifier
@@ -563,10 +601,10 @@ fun LocationMiniMap(
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.my_locations),
+                    imageVector = Icons.Default.Favorite,
                     contentDescription = null,
-                    modifier = Modifier.size(32.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    modifier = Modifier.size(24.dp),
+                    tint = TTColor.GeofencePin
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -579,30 +617,37 @@ fun LocationMiniMap(
         return
     }
 
+    val context = LocalContext.current
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(latLng, 15f)
     }
-    val context = LocalContext.current
-    val heartMarkerIcon = remember {
-        createHeartPinMarker(
+    val heartMarkerIcon = remember(context) {
+        createCenteredHeartGlyphMarker(
             context = context,
-            pinColor = TTColor.GeofencePin,
-            heartColor = Color.White
+            heartColor = TTColor.GeofencePin,
+            outlineColor = Color.White,
+            alpha = 0.85f
         )
     }
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val mapProperties = remember(isDark, context) {
-        DarkMapStyle.resolveMapProperties(isDark, context)
-    }
+    val offlineBaseMapState = rememberOfflineBaseMapState(
+        isDark = isDark,
+        targetPoints = remember(latLng) { listOf(latLng) },
+        checkTargetCoverage = true,
+        coveredWhenNoTargetGeometry = false
+    )
 
     var isMapLoaded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier) {
         GoogleMap(
-            modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (isDark) TTColor.DarkMapCanvas else Color.White),
             cameraPositionState = cameraPositionState,
-            properties = mapProperties,
+            mapViewFactory = ::CleanupMapView,
+            properties = offlineBaseMapState.mapProperties,
             onMapLoaded = { isMapLoaded = true },
             uiSettings = MapUiSettings(
                 zoomControlsEnabled = false,
@@ -611,9 +656,11 @@ fun LocationMiniMap(
                 mapToolbarEnabled = false
             )
         ) {
+            OfflineBaseTileOverlay(offlineBaseMapState)
             Marker(
-                state = MarkerState(position = latLng),
-                icon = heartMarkerIcon
+                state = remember(latLng) { MarkerState(position = latLng) },
+                icon = heartMarkerIcon,
+                anchor = Offset(0.5f, 0.5f)
             )
             Circle(
                 center = latLng,
@@ -624,6 +671,7 @@ fun LocationMiniMap(
             )
         }
         DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
+        OfflineOsmAttributionOverlay(offlineBaseMapState)
     }
 }
 

@@ -1,0 +1,202 @@
+{
+  "commit_sha": "ba2c75b57a49a98868722be58c6366c39aa48431",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T00:45:07.144442+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.DeviceManagerRrSourceTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.DeviceManagerRrSourceTest.xml",
+      "source_xml_sha256": "3715b3b1a54f7adf1a7339b3ec2cd7ddfbdb9a8766fbfe1ee8e8314e86ab7162",
+      "tests": 4,
+      "time": 10.751
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.DeviceManagerTeardownTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.DeviceManagerTeardownTest.xml",
+      "source_xml_sha256": "cbc551b0d1a1a03916de647bbe9422ae1b79123ad3d730625f3e9024d01f05e1",
+      "tests": 6,
+      "time": 14.628
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEHeartRateDeviceTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEHeartRateDeviceTest.xml",
+      "source_xml_sha256": "ebe5d8deb4a6bc5e825125291b7223fe420f5ca08b06f42cde0c0da6dfb40981",
+      "tests": 20,
+      "time": 17.9
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisReconnectBackfillHelperTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisReconnectBackfillHelperTest.xml",
+      "source_xml_sha256": "1a2a8b4173d3e4a5f35d954ed9cb2930c03705fa19fddaa4c4c684b478416c4e",
+      "tests": 4,
+      "time": 4.452
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineControllerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineControllerTest.xml",
+      "source_xml_sha256": "e7ee7df251d42a44fc604cae990a8629253c8132c52616bd58dca4bc93b200b1",
+      "tests": 27,
+      "time": 34.558
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStoreTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStoreTest.xml",
+      "source_xml_sha256": "23ded8a6d18f10ab6cda5607dd2ce1db35d07ee601ebd057697600a04b099e10",
+      "tests": 9,
+      "time": 7.402
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOnlineStreamingBridgeTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOnlineStreamingBridgeTest.xml",
+      "source_xml_sha256": "3ca9bf4b1f93259bbe760109fb37185fb24169dd12a85107a5d760bf17b0fc23",
+      "tests": 66,
+      "time": 10.854
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarPmdStreamCoordinatorTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarPmdStreamCoordinatorTest.xml",
+      "source_xml_sha256": "5d5977d5d260497763f0f280a7d7e0c15cecfb839db03cc2f4858b7b6675c3c0",
+      "tests": 16,
+      "time": 2.181
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorderTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorderTest.xml",
+      "source_xml_sha256": "65703d757bb0ff26aed21f22a02ab607a0280b69c0df77c7fbf7c8b60ef7e165",
+      "tests": 15,
+      "time": 1.176
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarSessionBatteryCacheTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarSessionBatteryCacheTest.xml",
+      "source_xml_sha256": "b029ad97cec4e06f3ce77b4384d5942444d51499c4c7940bdc03962c0ecb034c",
+      "tests": 2,
+      "time": 0.023
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.bluetooth_le.search_new.BTSearchForNewDevicesEngineTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.search_new.BTSearchForNewDevicesEngineTest.xml",
+      "source_xml_sha256": "9c1c1dfc513102b9936e5a3a9a1e761477c4d0591eba68ef9487b74d6ba458d7",
+      "tests": 22,
+      "time": 31.72
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.sensor.MySensorManagerCadenceArbitrationTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.sensor.MySensorManagerCadenceArbitrationTest.xml",
+      "source_xml_sha256": "1c35d61751ce4213a624dfdd4e9e746e2963e704fe50db92fb02818c86549201",
+      "tests": 3,
+      "time": 0.39
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepositoryPolarPairingTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepositoryPolarPairingTest.xml",
+      "source_xml_sha256": "f720e78a50c5a54f38cfaea0aef0713c10f52563bff4805667dea331f7752246",
+      "tests": 7,
+      "time": 0.592
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.ui.devices.editdevice.EditDevicePolarLiveImuTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.ui.devices.editdevice.EditDevicePolarLiveImuTest.xml",
+      "source_xml_sha256": "0aa6405d51dcd3cc7b5e064de7f06d08e9c9e7667b6e8f67fa1bd88411fdc424",
+      "tests": 12,
+      "time": 14.704
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml",
+      "source_xml_sha256": "ecff83abe824eba3f414c523fd3792318559f8f79b4377bf9d75c21cd4f647a0",
+      "tests": 2,
+      "time": 0.13
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+      "source_xml_sha256": "235c95289549bfc3f3bdb85171606d62f66ddce5f7b05e368ad1b3176e70d815",
+      "tests": 14,
+      "time": 5.65
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+      "source_xml_sha256": "adbec12effc932a7d5a8bcee776e9fda9a012c036ca8680259f21ed3a5ad2ae7",
+      "tests": 3,
+      "time": 0.471
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+      "source_xml_sha256": "dc690e5c7defdc45fb91ec06dc427cd3dde0a74510c156e0dfdb518d5c6754e9",
+      "tests": 3,
+      "time": 0.307
+    }
+  ],
+  "ticket_key": "ATT-10014",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 18,
+    "suites": 18,
+    "tests": 235,
+    "time_seconds": 157.889
+  }
+}

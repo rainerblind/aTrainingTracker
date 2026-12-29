@@ -174,7 +174,12 @@ class EquipmentDbHelperStravaEnrichmentTest {
         } returns 0
 
         every {
-            mockDb.insert(EquipmentDbHelper.EQUIPMENT, null, capture(capturedValues))
+            mockDb.insertWithOnConflict(
+                EquipmentDbHelper.EQUIPMENT,
+                null,
+                capture(capturedValues),
+                SQLiteDatabase.CONFLICT_IGNORE
+            )
         } returns 100L
 
         val id = testHelper.addOrUpdateStravaGear("b999", "My Old Bike", 1, BSportType.BIKE.name, true)

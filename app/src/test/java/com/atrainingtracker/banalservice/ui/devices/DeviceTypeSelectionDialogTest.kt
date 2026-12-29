@@ -18,58 +18,86 @@
 
 package com.atrainingtracker.banalservice.ui.devices
 
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.helpers.UIHelper
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and contract tests for DeviceTypeSelectionDialog (REQ-UI-290, TST-UI-250, ATT-2625).
- * Verifies that the dialog defaults to omitting the "Alle" button (showAllOption = false)
- * during sensor pairing flows while preserving targeted device profile resolution.
+ * Behavioral Compose UI and domain tests for DeviceTypeSelectionDialog (REQ-UI-290, TST-UI-250, ATT-2625).
+ * Verifies that the dialog defaults to omitting the "All" button (showAllOption = false)
+ * during sensor pairing flows while preserving targeted device profile resolution and optional All selection.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DeviceTypeSelectionDialogTest {
 
-    private val sourceFile: File by lazy {
-        listOf(
-            File("src/main/java/com/atrainingtracker/banalservice/ui/devices/DeviceTypeSelectionDialog.kt"),
-            File("app/src/main/java/com/atrainingtracker/banalservice/ui/devices/DeviceTypeSelectionDialog.kt"),
-            File("../app/src/main/java/com/atrainingtracker/banalservice/ui/devices/DeviceTypeSelectionDialog.kt")
-        ).firstOrNull { it.exists() } ?: File("app/src/main/java/com/atrainingtracker/banalservice/ui/devices/DeviceTypeSelectionDialog.kt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun testDeviceTypeSelectionDialog_omitsAllOptionByDefaultAndSelectsRemoteType() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var selectedType: DeviceType? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DeviceTypeSelectionDialog(
+                    protocol = Protocol.BLUETOOTH_LE,
+                    onSelected = { selectedType = it },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.select_device_type)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_all)).assertDoesNotExist()
+
+        val hrmLabel = context.getString(UIHelper.getNameId(DeviceType.HRM))
+        composeTestRule.onNodeWithText(hrmLabel)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(DeviceType.HRM, selectedType)
     }
 
     @Test
-    fun testSourceFileExists() {
-        assertTrue("DeviceTypeSelectionDialog.kt source file must exist", sourceFile.exists())
-    }
+    fun testDeviceTypeSelectionDialog_showsAllOptionWhenEnabledAndInvokesCallback() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var selectedType: DeviceType? = null
 
-    @Test
-    fun testDeviceTypeSelectionDialog_hasShowAllOptionDefaultParameter() {
-        val content = sourceFile.readText()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DeviceTypeSelectionDialog(
+                    protocol = Protocol.ANT_PLUS,
+                    onSelected = { selectedType = it },
+                    onDismiss = {},
+                    showAllOption = true
+                )
+            }
+        }
 
-        // 1. Must define showAllOption parameter with default false
-        assertTrue(
-            "DeviceTypeSelectionDialog must declare optional parameter showAllOption: Boolean = false",
-            content.contains("showAllOption: Boolean = false")
-        )
-    }
-
-    @Test
-    fun testDeviceTypeSelectionDialog_conditionallyRendersActionsSlot() {
-        val content = sourceFile.readText()
-
-        // 2. Must conditionally pass actions slot based on showAllOption
-        assertTrue(
-            "DeviceTypeSelectionDialog must branch actions slot on showAllOption",
-            content.contains("actions = if (showAllOption)")
-        )
-        assertTrue(
-            "DeviceTypeSelectionDialog must pass null actions when showAllOption is false",
-            content.contains("else null")
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_all))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(DeviceType.ALL, selectedType)
     }
 
     @Test

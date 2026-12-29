@@ -1,0 +1,199 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "cache_reused_xml_count": 43,
+    "details": "546 Android unit tests passed (77 JUnit XML, 1 batch(es), 76 reused (43 from ticket/SHA cache), 1 stale re-run).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 546,
+    "reused_xml_count": 76,
+    "stale_reasons": {
+      "com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterBottomSheetClusterRemovalTest": "missing JUnit XML",
+      "com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterBottomSheetLocationStartsTest": "missing JUnit XML",
+      "com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterEquipmentPartitioningTest": "missing JUnit XML",
+      "com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModelFilterTest": "prior failing/error JUnit XML"
+    },
+    "stale_xml_rejected_count": 1
+  },
+  "checks": [
+    {
+      "details": "Jira risk-tier cross-check skipped (offline/no Jira config).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 546 Android unit tests passed (77 JUnit XML, 1 batch(es), 76 reused (43 from ticket/SHA cache), 1 stale re-run). | Python: No Python tests selected. | Suite cap: 80 (T0=17, T1=11, T2=52; deferred direct/hub=0, deferred transitive=28)",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (18 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (12666 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "0 governed PNG(s) in diff.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "92a4e0e1a19a93827184a6e8e10cfa7e61984d43",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [
+    "com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsFilterUiTest",
+    "com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest",
+    "com.atrainingtracker.trainingtracker.ui.map.TelemetryChartOrderAndSheetTest",
+    "com.atrainingtracker.trainingtracker.ui.map.TelemetryChartStackVisibilityTest",
+    "com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModelFallbackTest",
+    "com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModelTest",
+    "com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest",
+    "com.atrainingtracker.trainingtracker.ui.map.TrackOnMapViewModelTelemetryTest",
+    "com.atrainingtracker.trainingtracker.ui.map.WorkoutMapLayerPreferencesTest",
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineHillshadingTest",
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest",
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest",
+    "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest",
+    "com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest",
+    "com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelTest",
+    "com.atrainingtracker.trainingtracker.ui.segments.segmentlist.SegmentListViewModelTest",
+    "com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest",
+    "com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningScreenTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingDeadPairingRemovalTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridLandscapeLayoutTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsBackNavigationTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsFallbackAndPurityUiTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsLandscapeLayoutTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsRadarSmartOverlayUiTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsScreenLayoutTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsScreenWakeupIsolationTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelTest"
+  ],
+  "deferred_transitive_suite_count": 28,
+  "deferred_transitive_suites_count": 28,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/ActiveFilterChipsRow.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterCriteria.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/RemovableFilterChip.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/ATrainingTrackerApp.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyHomeTurfSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyInsightModels.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyPolarRadarCanvas.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneySpatialQueries.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterCriteriaClusterTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutSummariesViewModelFilterTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/PolarRadarMultiWorkoutDrillDownUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyInsightsRepositoryTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 36,
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "30884b800493470b10b6691594c8016064974df7",
+  "integrated_source_tree_sha": "727bf23bfe9ce8590ba42d39db9a22c285f1d08fd47d53d15b36341d05611a9c",
+  "integrated_sprint": "sprint/2026-12-16_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 77,
+    "suites": 77,
+    "tests": 546,
+    "time_seconds": 398.704
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "92a4e0e1a19a93827184a6e8e10cfa7e61984d43",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-16T06:39:41.861354+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_polar_radar_multi_readout_en_light_360dp.png",
+    "screenshots/02_filtered_workouts_en_light_360dp.png",
+    "screenshots/03_filtered_workouts_en_dark_360dp.png",
+    "screenshots/04_filtered_workouts_en_amoled_360dp.png",
+    "screenshots/05_filtered_workouts_de_130pct_360dp.png",
+    "screenshots/06_filtered_workouts_pl_130pct_360dp.png"
+  ],
+  "suites_capped": true,
+  "ticket_key": "ATT-10558",
+  "tier0_count": 17,
+  "tier1_count": 11,
+  "tier2_selected_count": 52,
+  "transitive_only_candidates_count": 72,
+  "transitive_suites_capped": true,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

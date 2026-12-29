@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1f5f0719537e688cb2cf02082541a02608aefc50",
+  "files": {
+    "evidence_summary.json": "bc89ff0c133dcf7e61d6a253d1d4a990d76f2508e4017a2f99163d819c6a4747",
+    "junit_summary.json": "d5f12a4b454ec33b08f6702eba1633fa4a43c40cd33a7e3d45fe579458d28381",
+    "screenshots/ATT-10148_altitude_calibration_de.png": "4397aba03b4b74d236d7b2d5198037cef33f3d2a5c5d07760797d2c4f7f669d3",
+    "screenshots/ATT-10148_configure_filter_de.png": "572370215a31a298031fa91c26c7e71569be0e757a9644ca81141001db36831d",
+    "screenshots/ATT-10148_emulator_live.png": "d25d6267d6ff91ae967e9b2b8c17c3c6a7d90ad79a0fa117fee6b805bfeab0f1"
+  },
+  "generated_by": {
+    "script_sha256": "489c822b8f7e65cacfe67bb5f1a254befbaa438b79b498e2ce8201a73e6af324",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T20:03:35.399038+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10148"
+}

@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b35e48483d84be109d9e8ad28f68fcfe184649b6",
+  "files": {
+    "evidence_summary.json": "ed2b260ae5515ff2199003651d422c3c4e8752a10a07622d33c0bac8d447640f",
+    "legacy_junit_summary.json": "f2d69438e729f2d539a9ba0c1e32f31f4777b1372eb326fa336946112009fde3",
+    "screenshots/ATT-9796_de_dark_alcohol_portions.png": "e9caef24d37f3d94f436ddf94588846282eff80f1b7037556c4e21f05a608b63",
+    "screenshots/ATT-9796_de_dark_history.png": "be75154d37f091a5602c452734947db4fc1bad6a27c94605b618610707dcc1e8",
+    "screenshots/ATT-9796_en_light_alcohol_portions.png": "9bd6f06925d82f6b4b10b9010b147064e897a13b2acb967ad63f22fa275d571d",
+    "screenshots/ATT-9796_en_light_history.png": "1f79781015b85e2b733ff8abddb343d0930cd3b9c3cda6823b29549be8a48fa1"
+  },
+  "run_started_utc": "2026-11-27T10:50:51.556102+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9796"
+}

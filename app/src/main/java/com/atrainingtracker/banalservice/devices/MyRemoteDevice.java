@@ -25,7 +25,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import com.atrainingtracker.trainingtracker.TrackingMode;
 import com.atrainingtracker.util.LifecycleUtils;
 
 import com.atrainingtracker.banalservice.BANALService;
@@ -51,7 +54,9 @@ public abstract class MyRemoteDevice extends MyDevice {
             }
         }
     };
+    private final Object mSearchingLock = new Object();
     private volatile boolean mSearching = false;
+    private volatile boolean mEverConnectedInSession = false;
 
     public MyRemoteDevice(Context context, MySensorManager mySensorManager, DeviceType deviceType, long deviceId) {
         super(context, mySensorManager, deviceType);
@@ -75,7 +80,9 @@ public abstract class MyRemoteDevice extends MyDevice {
 
     protected void notifyStartSearching() {
         myLog("notifyStartSearching()");
-        mSearching = true;
+        synchronized (mSearchingLock) {
+            mSearching = true;
+        }
         mContext.sendBroadcast(addSearchDetails(
                 new Intent(BANALService.SEARCHING_STARTED_FOR_ONE_INTENT)
                 .setPackage(mContext.getPackageName())));
@@ -83,15 +90,63 @@ public abstract class MyRemoteDevice extends MyDevice {
 
     protected void notifyStopSearching(boolean success) {
         myLog("notifyStopSearching(" + success + ")");
-        mSearching = false;
+        if (success) {
+            mEverConnectedInSession = true;
+        }
+        final boolean wasSearching;
+        synchronized (mSearchingLock) {
+            wasSearching = mSearching;
+            mSearching = false;
+        }
+        if (!wasSearching) {
+            return;
+        }
         mContext.sendBroadcast(addSearchDetails(new Intent(BANALService.SEARCHING_STOPPED_FOR_ONE_INTENT))
                 .putExtra(BANALService.SEARCHING_FINISHED_SUCCESS, success)
                 .setPackage(mContext.getPackageName()));
-        // .putExtra(BANALService.DEVICE_ID, getDeviceId()));
+    }
+
+    /** Emits {@code SEARCHING_STOPPED_FOR_ONE_INTENT} when {@link #startSearching()} short-circuits without entering {@code mSearching}. */
+    protected void notifySearchResult(boolean success) {
+        if (success) mEverConnectedInSession = true;
+        synchronized (mSearchingLock) { mSearching = false; }
+        mContext.sendBroadcast(addSearchDetails(new Intent(BANALService.SEARCHING_STOPPED_FOR_ONE_INTENT))
+                .putExtra(BANALService.SEARCHING_FINISHED_SUCCESS, success)
+                .setPackage(mContext.getPackageName()));
     }
 
     public boolean isSearching() {
         return mSearching;
+    }
+
+    /**
+     * Returns {@code true} if this sensor has connected at least once during the current session
+     * and is therefore eligible for lost/MIA periodic re-search ({@code REQ-CON-052.2}).
+     */
+    public boolean hasConnectedInSession() {
+        return mEverConnectedInSession;
+    }
+
+    protected void markConnectedInSession() {
+        mEverConnectedInSession = true;
+    }
+
+    /**
+     * Clears disconnected session-connected tracking and cancels background reconnect timers on
+     * workout end while preserving actively connected devices ({@code REQ-CON-052.2}).
+     */
+    public void resetSessionConnectionState() {
+        if (!isReceivingData()) {
+            mEverConnectedInSession = false;
+        }
+    }
+
+    /**
+     * Returns {@code true} if this device should stay alive for decoupled background reconnection
+     * when its sequential queue search tries expire ({@code REQ-CON-051.2}).
+     */
+    public boolean shouldKeepAliveOnSearchTimeout() {
+        return false;
     }
 
     private Intent addSearchDetails(Intent intent) {
@@ -108,9 +163,21 @@ public abstract class MyRemoteDevice extends MyDevice {
     @Override
     public void shutDown() {
         if (DEBUG) Log.i(TAG, "shutDown()");
+        mEverConnectedInSession = false;
 
         LifecycleUtils.safeUnregisterReceiver(mContext, mCalibrationFactorChangedReceiver, TAG);
         super.shutDown();
+    }
+
+    /**
+     * Shuts down this device and invokes {@code onTeardownComplete} once any asynchronous hardware
+     * teardown (such as Bluetooth GATT disconnect/close) has finished ({@code REQ-CON-050.1}).
+     */
+    public void shutDown(@Nullable Runnable onTeardownComplete) {
+        shutDown();
+        if (onTeardownComplete != null) {
+            onTeardownComplete.run();
+        }
     }
 
     abstract public boolean isReceivingData();
@@ -123,6 +190,10 @@ public abstract class MyRemoteDevice extends MyDevice {
     }
 
     protected void onStopSearching() {
+    }
+
+    /** Notifies remote devices of workout tracking/pause mode transitions ({@code REQ-CON-030.4.6}). */
+    public void onTrackingModeChanged(@NonNull TrackingMode mode, boolean isAutoPaused) {
     }
 
 

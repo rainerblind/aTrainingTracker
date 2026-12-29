@@ -1,0 +1,97 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 0,
+    "batches_total": 0,
+    "details": "39 Android unit tests passed (4 JUnit XML, 0 batch(es), 4 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 39,
+    "reused_xml_count": 4
+  },
+  "checks": [
+    {
+      "details": "Android: 39 Android unit tests passed (4 JUnit XML, 0 batch(es), 4 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 2 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (1 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18812 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "67776fae93414126d2116d4bcb85288e284a0efa",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 2 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDetailTabsConfigSheet.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDetailTabsConfigRenameUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 4,
+    "suites": 4,
+    "tests": 39,
+    "time_seconds": 41.556
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-01T10:05:58.106784+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_tabs_config_renamed_live_en.png",
+    "screenshots/02_workout_detail_renamed_tab_en.png",
+    "screenshots/03_tabs_config_renamed_live_de.png",
+    "screenshots/04_tabs_config_bottom_de.png"
+  ],
+  "ticket_key": "ATT-9981",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

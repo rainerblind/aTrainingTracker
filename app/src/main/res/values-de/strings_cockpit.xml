@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <!-- Cockpit MMP and Duration Power Metrics (REQ-TRK-058) -->
+    <string name="power_5s">Leistung (5s)</string>
+    <string name="power_5s_short">5s W</string>
+    <string name="power_1m">Leistung (1m)</string>
+    <string name="power_1m_short">1m W</string>
+    <string name="power_5m">Leistung (5m)</string>
+    <string name="power_5m_short">5m W</string>
+    <string name="power_20m">Leistung (20m)</string>
+    <string name="power_20m_short">20m W</string>
+
+    <string name="power_peak_5s">Spitzenleistung (5s)</string>
+    <string name="power_peak_5s_short">Pk 5s</string>
+    <string name="power_peak_1m">Spitzenleistung (1m)</string>
+    <string name="power_peak_1m_short">Pk 1m</string>
+    <string name="power_peak_5m">Spitzenleistung (5m)</string>
+    <string name="power_peak_5m_short">Pk 5m</string>
+    <string name="power_peak_20m">Spitzenleistung (20m)</string>
+    <string name="power_peak_20m_short">Pk 20m</string>
+
+    <string name="mmp_curve">Mean-Maximal-Power-Kurve</string>
+    <string name="mmp_curve_short">MMP</string>
+    <string name="config_tracking__show_mmp_curve">MMP-Kurve</string>
+    <string name="mmp_breakthrough_pr">PR!</string>
+
+    <!-- Cockpit Live Sparkline Graph & Time Horizon (REQ-TRK-059, ATT-1294) -->
+    <string name="sensor_field_show_graph">Diagramm</string>
+    <string name="sensor_field_graph_horizon">Zeithorizont</string>
+    <string name="graph_horizon_1m">1 Min.</string>
+    <string name="graph_horizon_2m">2 Min.</string>
+    <string name="graph_horizon_5m">5 Min.</string>
+    <string name="graph_horizon_10m">10 Min.</string>
+    <string name="graph_horizon_20m">20 Min.</string>
+    <string name="graph_horizon_1h">1 Stunde</string>
+    <string name="graph_horizon_full">Gesamtes Training</string>
+    <string name="sparkline_axis_now">Jetzt</string>
+
+    <!-- 2-Level Sensor Taxonomy & SensorSubCategory (REQ-TRK-070, ATT-6726) -->
+    <string name="sensor_category_elevation">Höhe</string>
+    <string name="sensor_sub_category_power_load">Leistungslast &amp; Arbeit</string>
+    <string name="sensor_sub_category_power_rolling">Gleitende Durchschnitte</string>
+    <string name="sensor_sub_category_power_peak">Spitzenleistung</string>
+    <string name="sensor_sub_category_pedaling_dynamics">Tritteffizienz &amp; Dynamik</string>
+    <string name="sensor_sub_category_hrv_and_drift">HRV &amp; aerober Drift</string>
+    <string name="sensor_sub_category_lap_metrics">Rundenmetriken</string>
+    <string name="sensor_sub_category_radar_safety">Radar-Sicherheit</string>
+    <string name="sensor_sub_category_ambient_temperature">Umgebungstemperatur</string>
+    <string name="sensor_sub_category_phone_battery">Smartphone-Akku</string>
+    <string name="sensor_sub_category_running_dynamics">Laufeffizienz</string>
+    <string name="sensor_capability_bar">Balken</string>
+    <string name="sensor_capability_graph">Diagramm</string>
+
+    <!-- Cockpit Live Sparkline Graph Color Customization (REQ-TRK-081, ATT-7760) -->
+    <string name="cockpit_graph_color_title">Diagrammfarbe</string>
+    <string name="cockpit_graph_color_this_tile">Diese Kachel</string>
+    <string name="cockpit_graph_color_all_metric">Alle %1$s</string>
+    <string name="cockpit_graph_color_theme_default">Theme-Standard</string>
+    <string name="cockpit_graph_color_dynamic_zone">Dynamische Zone</string>
+    <!-- Multisport Automatic Named Laps (REQ-FIL-031.4, ATT-8917) -->
+    <string name="lap_name_bike">Rad</string>
+    <string name="lap_name_transition">Wechsel</string>
+    <string name="lap_name_run">Laufen</string>
+    <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
+    <string name="config_tracking__mmp_pr_window_title">PR-Vergleichszeitraum</string>
+    <string name="live_mmp_ref_window_badge">%1$s PR</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">Autofahrt-Erinnerung</string>
+    <string name="vehicle_driving_channel_description">Wichtige Hinweise, wenn während eines aktiven Trainings eine Autofahrt erkannt wird.</string>
+    <string name="vehicle_driving_alert_title">Autofahrt erkannt?</string>
+    <string name="vehicle_driving_alert_body">Die Trainingsaufzeichnung läuft noch. Stoppe das Tracking oder blende den Hinweis aus.</string>
+    <string name="vehicle_driving_action_stop_tracking">Tracking stoppen</string>
+    <string name="vehicle_driving_action_not_driving">Ich fahre nicht</string>
+    <string name="vehicle_driving_tts_prompt">Autofahrt erkannt. Die Trainingsaufzeichnung läuft noch.</string>
+    <string name="tuning_car_driving_reminder_title">Autofahrt-Erinnerung</string>
+    <string name="tuning_car_driving_reminder_desc">Warnt per Benachrichtigung, Ton, Sprachhinweis und Cockpit-Banner bei erkannter Autofahrt während der Aufzeichnung.</string>
+    <string name="tuning_car_driving_reminder_audio_title">Ton- &amp; Sprachhinweis</string>
+    <!-- One-Tap Stop & Trim Car-Driving Tail (REQ-WKO-041 / ATT-9837) -->
+    <string name="vehicle_driving_action_stop_and_trim">Stoppen &amp; Kürzen</string>
+    <string name="vehicle_driving_action_stop_only">Nur stoppen</string>
+    <string name="vehicle_driving_trim_applied_feedback">Autofahrt gekürzt: %1$s (%2$s) entfernt</string>
+    <string name="vehicle_driving_trim_fallback_feedback">Training ohne Kürzen gespeichert</string>
+    <!-- Cockpit Tab Delete & Localization Parity (REQ-UI-2810 / ATT-10151) -->
+    <string name="cockpit_loading_tabs">Tabs werden geladen…</string>
+    <string name="delete_tab_dialog_title">Tab löschen?</string>
+    <string name="delete_tab_dialog_message">Tab „%1$s“ und seine Layout-Konfiguration löschen?</string>
+    <string name="cockpit_weight_unit_kg">kg</string>
+    <string name="cockpit_weight_unit_lbs">lbs</string>
+    <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
+    <!-- Running Dynamics Cockpit Form & Symmetry Indicators (REQ-TRK-103 / ATT-8194) -->
+    <string name="running_form_band_1_short">Top</string>
+    <string name="running_form_band_2_short">Gut</string>
+    <string name="running_form_band_3_short">Mittel</string>
+    <string name="running_form_band_4_short">Mäßig</string>
+    <string name="running_form_band_5_short">Hoch</string>
+    <string name="gct_balance_status_balanced">Ausgeglichen</string>
+    <string name="gct_balance_status_moderate">Leicht</string>
+    <string name="gct_balance_status_severe">Asymmetrisch</string>
+    <string name="sport_type_lock_tap_to_auto_cd">Manuelle Sportauswahl aktiv. Erneut tippen für automatische Erkennung.</string>
+    <string name="sport_type_sub_locked_tap_to_clear_cd">Detaillierte Sportart ausgewählt und gesperrt. Erneut tippen für Automatik.</string>
+    <string name="sport_type_sub_auto_detected_cd">Automatisch über verbundenen Sensor erkannt.</string>
+    <string name="sport_type_open_sub_sports_cd">Sportart oder Unterart wählen</string>
+    <string name="saving_workout">Training wird gespeichert…</string>
+    <string name="saving_workout_tab">Speichern…</string>
+</resources>

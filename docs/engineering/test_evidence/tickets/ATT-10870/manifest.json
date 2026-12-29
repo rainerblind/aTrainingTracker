@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9673f1913c570f9c7e44efcdb2d706a26cb17fac",
+  "files": {
+    "evidence_summary.json": "814c344f06a641db5c86c562b176073a5f7506971158322d1169401c69ea982f",
+    "junit_summary.json": "e1b489298f6191fe15eaedfbe5ba0ab028db386bbb33b45665be9504937f33d8",
+    "screenshots/01_emu_pmc_acwr_light_de_28d_off.png": "64559f7746cd6da6b999985de4c1fe672bfa817e9c4c1a4c79dcc0fc26af2dc3",
+    "screenshots/02_emu_pmc_acwr_light_de_28d_on.png": "c9fdd40a3efdcfa133e6db055ab149f5b29a0dabb37fdbb66c187511987ae15a",
+    "screenshots/03_emu_pmc_acwr_dark_de_28d_on.png": "20a6b736ae1d25858f6fdae5e835d3fdabe28904581046b85586b1c9ca2562c0",
+    "screenshots/04_emu_pmc_info_dialog_light_de.png": "3be7108aadb059a3654b7469e901dc50ef63dd34f705ea90d8de9f54adf586f0",
+    "screenshots/ATT-10870_pmc_acwr_light_dark.png": "bf129496b201b7cd6fb117eda2ac0d7a00097fc344b69361d37f29510a1a14b1",
+    "screenshots/ATT-10870_pmc_info_sheet_light_dark.png": "b7e752a0d8e4143a8aa3a6dc12ba56d889d2e1ffc22eb5c56df6472517db7a60"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "e20266389ed8f0f9d7e291ba3a259307177f7dff",
+  "integrated_source_tree_sha": "a1d030d6dd5e4268c65300befd0e48ddeccf65560827fc2011c3c45684c42e9d",
+  "integrated_sprint": "sprint/2026-12-23_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "9673f1913c570f9c7e44efcdb2d706a26cb17fac",
+  "run_started_utc": "2026-12-23T18:51:12.347206+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10870"
+}

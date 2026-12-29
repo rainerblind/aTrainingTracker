@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3042612835ffd761c34349d95feb043da40a311c",
+  "files": {
+    "evidence_summary.json": "0bb5f45eeb7691b68f54a741deb2dcea5ee5cb164f7c69fc236c0e8cccf4e309",
+    "legacy_junit_summary.json": "513cfa626d0d7160260458e65cfb219797642d5cb3abcbcb3be5661d10c52cb2",
+    "screenshots/ATT-9819_density_de_dark_scrub_preview.png": "bceeb971495a3d6546795873b71103a900f40f58880e9af13185bcc9547e72cf",
+    "screenshots/ATT-9819_density_light_amoled_preview.png": "74228dc6ed740ae9790ab685802aa3fbd7b0668c3dd53555904b089838973fa2",
+    "screenshots/ATT-9819_emulator_dark_density_on.png": "d88bd6b9add2e4b335f8ebabd1c43f6948b7a2d857ae075d2bca04ff5536d699",
+    "screenshots/ATT-9819_emulator_light_density_off.png": "b5f6a6e6d39e499383ce9463c92652236dbee5382fbe7d8fce610544bb24171d",
+    "screenshots/ATT-9819_emulator_light_density_on.png": "8a8a4b876ee02e25651557f5107db4287596c3fe263e0d4a1d83ad76e4e102da",
+    "screenshots/ATT-9819_emulator_light_scrub.png": "9f6f1af8e34db424b35cbe7661ae12a24950b056f4b6e1b1be82f80e12bba96c"
+  },
+  "run_started_utc": "2026-11-28T06:17:18.202485+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9819"
+}

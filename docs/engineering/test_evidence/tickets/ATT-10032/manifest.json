@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "705bc91e9704e1c8f7600f7bf54e1828d8558859",
+  "files": {
+    "evidence_summary.json": "9dbcd05fd0aff034e46900846ec7e39a3e8e6ea9b699881e8545b9df7267e224",
+    "junit_summary.json": "0ef70f561b6bf7d4e83ce4c2ccda8848a484443731ec9395f573129342d5e135",
+    "screenshots/ATT-10032_01_triathlon_en_light_dark.png": "170e1458e527f4665ccd0a9e8863e2dbbdd5313c3435fca7763fd60a69a04b9d",
+    "screenshots/ATT-10032_02_triathlon_de_360_130_amoled.png": "c965bc7b4f3fc14f460ce6ca1cb99bf133055189c4bb3b657c0b6680b5b1df68",
+    "screenshots/ATT-10032_03_triathlon_pl_360_130_light.png": "01fee9fc128a2769104ca5bbdf4f85dec0ececb97001f1251d85cdb1ce0f8477",
+    "screenshots/ATT-10032_04_triathlon_cards_de_360_130_light.png": "7be6f7398682303f29904eeef87d3d2f6e3748cfbf049b1a83fd344387f46a3f",
+    "screenshots/ATT-10032_05_emu_en_light_manual_top.png": "6f2e5c3768478291b82cf02580fb2f65e3683ad9f46d94fb9826c7646e2b553b",
+    "screenshots/ATT-10032_06_emu_en_light_manual_splits.png": "d5bf01fec2ebf4acf82648258a3a485f3d198b5a179b4fe72d7a3abacdf8f530",
+    "screenshots/ATT-10032_07_emu_en_light_standalone_card.png": "4280a8c7d444e3327cb168349a882dc3e5d8ac8143c3dfbec5bb4d815e2ed4c9",
+    "screenshots/ATT-10032_08_emu_en_light_history_trends.png": "91e01ed8a239e7945c911d13d9f4a0f29ff6f0811c2aecbe220e07bfd4189025",
+    "screenshots/ATT-10032_09_emu_de_dark_standalone_card.png": "f43bf77bc2ea0ee7333ac4750982fb8208518b454a6aff540399da4be97b288d",
+    "screenshots/ATT-10032_10_emu_de_dark_history_trends.png": "b2e58aec67053a2ce817c4a30d030b21a7f139fc7312befeea7d51e231b04b5a",
+    "screenshots/ATT-10032_11_emu_de_dark_manual_splits.png": "4cb98c92f0cdb81badd9bf64cad3423a612883704b99e18c8dc1c2d47295c74f"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T23:22:44.017662+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10032"
+}

@@ -23,7 +23,7 @@
     <string name="filter_instantaneous">keine Glättung</string>
     <string name="filter_average">Durchschnitt (gesamte Einheit)</string>
     <string name="filter_exponential_smoothing">Exponentielle Glättung</string>
-    <string name="filter_moving_average">Gleitender Durchschnitt</string>
+    <string name="filter_moving_average">gleitender Durchschnitt</string>
     <string name="filter_exponential_smoothing_format">Exponentielle Glättung (α=%1$1.2f)</string>
     <string name="filter_exponential_smoothing_short_format">Exp α=%1$1.1f</string>
     <string name="filter_max">Max</string>
@@ -51,4 +51,25 @@
     <string name="filter_mode_presets">Schnellauswahl</string>
     <string name="filter_mode_custom">Manuell / Experte</string>
 
+    <!-- Imperial Filter Intervals (ATT-6168 / REQ-UI-508) -->
+    <string name="filter_min_distance_format_mi">&gt; %1$s mi</string>
+    <string name="filter_max_distance_format_mi">&lt; %1$s mi</string>
+    <string name="filter_distance_interval_format_mi">%1$s - %2$s mi</string>
+    <string name="filter_min_elevation_format_ft">&gt; %1$s ft</string>
+    <string name="filter_max_elevation_format_ft">&lt; %1$s ft</string>
+    <string name="filter_elevation_interval_format_ft">%1$s - %2$s ft</string>
+
+    <!-- Filter Unit Labels (REQ-UI-2810 / ATT-10151) -->
+    <string name="filter_unit_sec">Sek.</string>
+    <string name="filter_unit_min">Min.</string>
+    <string name="filter_unit_samples">Messwerte</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Mindestanzahl Starts</string>
+    <string name="tuning_known_locations_min_starts_helper">Gilt für Hauptkarte, Lieblingsorte &amp; Filter-Chips (1 = alle anzeigen · höher = nur häufige). Zuhause &amp; manuelle Orte bleiben immer sichtbar.</string>
+
+    <!-- Favorite Locations Manual Filter Toggle (REQ-UI-466 / ATT-10333) -->
+    <string name="filter_always_show_manual_locations">Manuell hinzugefügte Orte immer anzeigen</string>
+    <string name="filter_always_show_manual_locations_desc">Zeigt manuelle Orte auch unterhalb der Mindestanzahl Starts</string>
+    <string name="filter_always_show_manual_chip">Manuelle immer anzeigen</string>
 </resources>

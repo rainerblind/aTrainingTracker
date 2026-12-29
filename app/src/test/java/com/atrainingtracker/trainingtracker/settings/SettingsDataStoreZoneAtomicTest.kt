@@ -24,11 +24,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
-import com.atrainingtracker.trainingtracker.activities.ZonesSettingsViewModel
+import com.atrainingtracker.trainingtracker.ui.settings.zones.ZonesSettingsViewModel
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore.ZoneType
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -69,12 +71,16 @@ class SettingsDataStoreZoneAtomicTest {
             produceFile = { testFile }
         )
         val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
         app = mockk<Application>(relaxed = true)
-        dataStore = SettingsDataStore(context, rawDataStore)
+        every { app.applicationContext } returns app
+        dataStore = SettingsDataStore.createForTesting(context, rawDataStore)
+        SettingsDataStore.setInstanceForTesting(dataStore)
     }
 
     @After
     fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
     }
 
@@ -267,5 +273,157 @@ class SettingsDataStoreZoneAtomicTest {
 
         val invertedPwr = ZoneProfileState(ZoneType.PWR_BIKE, 100, 150, 200, 250, 400, 300)
         assertFalse(invertedPwr.isMonotonic())
+    }
+
+    /**
+     * TST-UI-124.2: DataStore defaults rightBar to true when unconfigured.
+     */
+    @Test
+    fun dataStore_defaultsRightBarToTrue_whenUnconfigured() = runTest(testDispatcher) {
+        val options = dataStore.getZoneDisplayOptionsFlow(ZoneType.HR_RUN).first()
+        assertTrue("showBackground must default to true", options.showBackground)
+        assertTrue("showLeftBar must default to true", options.showLeftBar)
+        assertTrue("showRightBar must default to true", options.showRightBar)
+        assertFalse("showTextColor must default to false", options.showTextColor)
+
+        val hrvOptions = dataStore.hrvZoneDisplayOptionsFlow.first()
+        assertTrue("HRV showBackground must default to true", hrvOptions.showBackground)
+        assertTrue("HRV showLeftBar must default to true", hrvOptions.showLeftBar)
+        assertTrue("HRV showRightBar must default to true", hrvOptions.showRightBar)
+        assertFalse("HRV showTextColor must default to false", hrvOptions.showTextColor)
+    }
+
+    /**
+     * TST-UI-124.2: Explicit false preference for rightBar is strictly preserved.
+     */
+    @Test
+    fun dataStore_preservesExplicitFalseRightBar() = runTest(testDispatcher) {
+        dataStore.saveZoneDisplayOptions(
+            ZoneType.HR_RUN,
+            ZoneDisplayOptions(showRightBar = false)
+        )
+        advanceUntilIdle()
+
+        val loaded = dataStore.getZoneDisplayOptionsFlow(ZoneType.HR_RUN).first()
+        assertFalse("Explicit false rightBar must be preserved", loaded.showRightBar)
+
+        dataStore.saveHrvZoneDisplayOptions(
+            ZoneDisplayOptions(showRightBar = false)
+        )
+        advanceUntilIdle()
+
+        val loadedHrv = dataStore.hrvZoneDisplayOptionsFlow.first()
+        assertFalse("Explicit false rightBar for HRV must be preserved", loadedHrv.showRightBar)
+        val snapshot = dataStore.snapshotFlow.first { !it.hrvDisplayOptions.showRightBar }
+        assertFalse("Snapshot hrvDisplayOptions must reflect explicit false rightBar", snapshot.hrvDisplayOptions.showRightBar)
+    }
+
+    /**
+     * TST-UI-124.2: Dedicated HRV ZoneDisplayOptions persists independently from other zone types.
+     */
+    @Test
+    fun dataStore_hrvZoneDisplayOptions_persistsIndependently() = runTest(testDispatcher) {
+        val customHrv = ZoneDisplayOptions(
+            showBackground = false,
+            showLeftBar = true,
+            showRightBar = true,
+            showTextColor = true,
+            showGauge = false
+        )
+        dataStore.saveHrvZoneDisplayOptions(customHrv)
+        advanceUntilIdle()
+
+        val loadedHrv = dataStore.hrvZoneDisplayOptionsFlow.first()
+        assertEquals(customHrv, loadedHrv)
+        val snapshot = dataStore.snapshotFlow.first { it.hrvDisplayOptions == customHrv }
+        assertEquals(customHrv, snapshot.hrvDisplayOptions)
+
+        // Ensure other zone types are not affected
+        val hrRun = dataStore.getZoneDisplayOptionsFlow(ZoneType.HR_RUN).first()
+        assertTrue("HR_RUN background must remain untouched", hrRun.showBackground)
+    }
+
+    /**
+     * TST-UI-2783 / ATT-9727: Dedicated W'bal ZoneDisplayOptions defaults, independent persistence,
+     * and atomic 5-profile saveAllZoneDisplayOptions sync (both to and from W_PRIME_BAL).
+     */
+    @Test
+    fun dataStore_wPrimeZoneDisplayOptions_defaultsPersistsAndSyncsAtomically_ATT_9727() = runTest(testDispatcher) {
+        val defaultWPrime = dataStore.wPrimeZoneDisplayOptionsFlow.first()
+        assertTrue("W'bal showBackground must default to true", defaultWPrime.showBackground)
+        assertTrue("W'bal showLeftBar must default to true", defaultWPrime.showLeftBar)
+        assertTrue("W'bal showRightBar must default to true", defaultWPrime.showRightBar)
+        assertFalse("W'bal showTextColor must default to false", defaultWPrime.showTextColor)
+        assertFalse("W'bal showGauge must default to false", defaultWPrime.showGauge)
+        assertFalse("W'bal showThresholdMarkers must default to false", defaultWPrime.showThresholdMarkers)
+
+        val customWPrime = ZoneDisplayOptions(
+            showBackground = false,
+            showLeftBar = true,
+            showRightBar = false,
+            showTextColor = true
+        )
+        dataStore.saveWPrimeZoneDisplayOptions(customWPrime)
+        advanceUntilIdle()
+
+        val loadedWPrime = dataStore.wPrimeZoneDisplayOptionsFlow.first()
+        assertEquals(customWPrime, loadedWPrime)
+        val snapAfterSingle = dataStore.snapshotFlow.first { it.wPrimeDisplayOptions == customWPrime }
+        assertEquals(customWPrime, snapAfterSingle.wPrimeDisplayOptions)
+        assertTrue("PWR_BIKE must remain untouched on W'bal save", snapAfterSingle.pwrBikeDisplayOptions.showBackground)
+
+        // Apply-to-all FROM W_PRIME_BAL syncs all 5 profiles while preserving HRV.showGauge and HR/Power showThresholdMarkers
+        dataStore.saveZoneDisplayOptions(ZoneType.PWR_BIKE, ZoneDisplayOptions(showThresholdMarkers = true))
+        dataStore.saveHrvZoneDisplayOptions(ZoneDisplayOptions(showGauge = true))
+        advanceUntilIdle()
+        val beforeApply = dataStore.snapshotFlow.first { it.pwrBikeDisplayOptions.showThresholdMarkers && it.hrvDisplayOptions.showGauge }
+
+        val syncedFromWPrime = com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsDraft
+            .fromSnapshot(beforeApply)
+            .applyToAllFrom(com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget.W_PRIME_BAL)
+        syncedFromWPrime.persistTo(dataStore)
+        advanceUntilIdle()
+
+        val afterApply = dataStore.snapshotFlow.first { it.hrRunDisplayOptions.showTextColor && !it.hrRunDisplayOptions.showBackground }
+        assertFalse(afterApply.hrRunDisplayOptions.showBackground)
+        assertTrue(afterApply.hrRunDisplayOptions.showLeftBar)
+        assertFalse(afterApply.hrRunDisplayOptions.showRightBar)
+        assertTrue(afterApply.hrRunDisplayOptions.showTextColor)
+        assertFalse(afterApply.hrBikeDisplayOptions.showBackground)
+        assertTrue(afterApply.pwrBikeDisplayOptions.showTextColor)
+        assertTrue("PWR_BIKE showThresholdMarkers must be preserved when applying from W_PRIME_BAL", afterApply.pwrBikeDisplayOptions.showThresholdMarkers)
+        assertTrue(afterApply.hrvDisplayOptions.showTextColor)
+        assertTrue("HRV showGauge must be preserved when applying from W_PRIME_BAL", afterApply.hrvDisplayOptions.showGauge)
+        assertEquals(customWPrime, afterApply.wPrimeDisplayOptions)
+    }
+
+    /**
+     * TST-SET-123.2: Verifies centralized SettingsDataStore default zone constants match
+     * SettingsSnapshot.DEFAULT, getDefaultValue, and resetToDefaults across HR_RUN, HR_BIKE, PWR_BIKE.
+     */
+    // Linked test specs: TST-SET-123, TST-SET-123.2
+    @Test
+    fun dataStore_centralizedZoneDefaults_matchAllReadAndResetPaths_TST_SET_123_2() = runTest(testDispatcher) {
+        assertEquals(listOf(132, 145, 158, 171), SettingsDataStore.DEFAULT_HR_RUN_ZONES)
+        assertEquals(listOf(127, 140, 153, 166), SettingsDataStore.DEFAULT_HR_BIKE_ZONES)
+        assertEquals(listOf(149, 203, 243, 284, 324, 405), SettingsDataStore.DEFAULT_PWR_BIKE_ZONES)
+
+        assertEquals(SettingsDataStore.DEFAULT_HR_RUN_ZONES, SettingsSnapshot.DEFAULT.hrRunZoneMax)
+        assertEquals(SettingsDataStore.DEFAULT_HR_BIKE_ZONES, SettingsSnapshot.DEFAULT.hrBikeZoneMax)
+        assertEquals(SettingsDataStore.DEFAULT_PWR_BIKE_ZONES, SettingsSnapshot.DEFAULT.pwrBikeZoneMax)
+
+        assertEquals(Pair(324, 405), dataStore.calculateProportionalPowerDefaults(0))
+
+        // Mutate then resetToDefaults and verify snapshot matches centralized defaults
+        dataStore.saveCalculatedPowerZones(350, listOf(190, 260, 315, 368, 420, 525))
+        dataStore.resetToDefaults(ZoneType.PWR_BIKE)
+        dataStore.resetToDefaults(ZoneType.HR_RUN)
+        dataStore.resetToDefaults(ZoneType.HR_BIKE)
+        advanceUntilIdle()
+
+        val snapshot = dataStore.snapshotFlow.first { it.pwrBikeZoneMax == SettingsDataStore.DEFAULT_PWR_BIKE_ZONES }
+        assertEquals(SettingsDataStore.DEFAULT_HR_RUN_ZONES, snapshot.hrRunZoneMax)
+        assertEquals(SettingsDataStore.DEFAULT_HR_BIKE_ZONES, snapshot.hrBikeZoneMax)
+        assertEquals(SettingsDataStore.DEFAULT_PWR_BIKE_ZONES, snapshot.pwrBikeZoneMax)
     }
 }

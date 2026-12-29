@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4408b532d5d3d942b1a5e9b5d42228f5d34a1703",
+  "files": {
+    "evidence_summary.json": "9d27c3101416242709ae80700b52bab0ee6cf7d63dffabb7ed343b9c3d38742c",
+    "legacy_junit_summary.json": "cfa65bdfb29cfb5a5eecba221edcf82abe05482af027a44c56f96706c0288248",
+    "screenshots/att8125_edit_device_and_filter_light_dark.png": "42197d01d1df5ed0a5512627335c50d1350b12fb7fe7da52104caf195dfe1ea5",
+    "screenshots/att8125_emu_settings_sheet.png": "dd0f64df0b84ee88e0bd4b1b4f5ae5f2e70951620146f8239bbada647585e899"
+  },
+  "run_started_utc": "2026-11-22T11:55:46.264215+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8125"
+}

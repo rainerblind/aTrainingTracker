@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b17e2804d3a2d95a9d252b3860f0d2d20fe5c7ef",
+  "files": {
+    "evidence_summary.json": "e26058adc50da872aea002bee4ef6ab94a7ee4032c689c8e5070bad56f291c34",
+    "legacy_junit_summary.json": "eae3b7cf138ae5f9fcd328163f2b1aeddf5d5e35a9093ae3644cf6fd390a54d7",
+    "screenshots/ATT-9607_emulator_smoke.png": "51c18cbbb0edb964e84e1d06601fa0e37daa2f0b47363aa53edfaae1a8652e2f"
+  },
+  "run_started_utc": "2026-11-23T20:57:57Z",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9607"
+}

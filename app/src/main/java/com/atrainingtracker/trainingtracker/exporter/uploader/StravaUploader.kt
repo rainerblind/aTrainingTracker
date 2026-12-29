@@ -18,24 +18,28 @@
 
 package com.atrainingtracker.trainingtracker.exporter.uploader
 
-import android.content.ContentValues
 import android.content.Context
-import android.database.Cursor
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.util.safeEnumValueOfOrNull
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummaryFormatter
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSummaryUpdateData
+import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 import com.atrainingtracker.trainingtracker.exporter.BaseExporter
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
-import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
-import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaPhotoPreferences
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivity
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityParser
-import okhttp3.FormBody
+import com.atrainingtracker.trainingtracker.ui.aftermath.toJson
+import com.atrainingtracker.trainingtracker.util.AppHttpClient
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -47,7 +51,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
-open class StravaUploader @JvmOverloads constructor(context: Context, internal var client: OkHttpClient = OkHttpClient()) : BaseExporter(context) {
+open class StravaUploader @JvmOverloads constructor(
+    context: Context,
+    internal var client: OkHttpClient = AppHttpClient.shared
+) : BaseExporter(context) {
 
     internal var sleepStrategy: (Long) -> Unit = { millis ->
         try {
@@ -56,6 +63,10 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
             Thread.currentThread().interrupt()
             Log.w(TAG, "sleepStrategy interrupted during backoff sleep; thread interrupt flag restored", e)
         }
+    }
+
+    private fun isExportCancelledOrInterrupted(): Boolean {
+        return isCancelled() || Thread.currentThread().isInterrupted
     }
 
     companion object {
@@ -77,81 +88,21 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
         private const val ERROR = "error"
         private const val STATUS = "status"
         private const val DATA_TYPE = "data_type"
+        private const val FIT = "fit"
         private const val TCX = "tcx"
+        private const val LEGACY_TCX_EXTENSION = ".tcx"
         private const val FILE = "file"
 
         // Update fields
         private const val NAME = "name"
         private const val TYPE = "type"
-        private const val GEAR_ID = "gear_id"
-        private const val DESCRIPTION = "description"
-        private const val COMMUTE = "commute"
-        private const val TRAINER = "trainer"
         private const val SPORT_TYPE = "sport_type"
-        private const val WORKOUT_TYPE = "workout_type"
 
         // Strava Status messages
         private const val STATUS_PROCESSING = "Your activity is still being processed."
         private const val STATUS_DELETED = "The created activity has been deleted."
         private const val STATUS_ERROR = "There was an error processing your activity."
         private const val STATUS_READY = "Your activity is ready."
-
-        // ATT-1105 / REQ-EXP-008: Strava default name patterns across all supported languages
-        private val EMOJI_CLEANUP_REGEX = """[\p{So}\p{Sk}\u2600-\u27BF\uFE00-\uFE0F]|\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDE4F]|\uD83E[\uDD00-\uDFFF]""".toRegex()
-
-        // German
-        private const val GERMAN_SPORTS = "(?:Radfahrt|Fahrt|Ausfahrt|Rennradfahrt|Mountainbike-Fahrt|Gravel-Fahrt|E-Bike-Fahrt|Lauf|Dauerlauf|Wanderung|Spaziergang|Training|Schwimmen|Workout|Aktivität|Krafttraining|Yoga|Rollerski)"
-        private const val GERMAN_TIME_OF_DAY = "(?:am\\s+(?:Morgen|Vormittag|Mittag|Nachmittag|Abend)|in\\s+der\\s+Nacht|nachts)"
-        private val GERMAN_DEFAULT_PATTERN_1 = "^$GERMAN_SPORTS\\s+$GERMAN_TIME_OF_DAY$".toRegex(RegexOption.IGNORE_CASE)
-
-        private const val GERMAN_TIME_PREFIX = "(?:Morgen|Vormittags?|Mittags?|Nachmittags?|Abend|Nacht)"
-        private val GERMAN_DEFAULT_PATTERN_2 = "^$GERMAN_TIME_PREFIX(?:-|\\s+)$GERMAN_SPORTS$".toRegex(RegexOption.IGNORE_CASE)
-
-        // English
-        private const val ENGLISH_TIME_PREFIX = "(?:Morning|Lunch|Afternoon|Evening|Night)"
-        private const val ENGLISH_SPORTS = "(?:Ride|Run|Walk|Hike|Swim|Workout|Activity|Weight\\s+Training|Weight\\s+Session|Gravel\\s+Ride|Mountain\\s+Bike\\s+Ride|E-Bike\\s+Ride|Virtual\\s+Ride|Virtual\\s+Run|Row|Rowing|Paddle|Yoga)"
-        private val ENGLISH_DEFAULT_PATTERN = "^$ENGLISH_TIME_PREFIX\\s+$ENGLISH_SPORTS$".toRegex(RegexOption.IGNORE_CASE)
-
-        // French
-        private const val FRENCH_SPORTS = "(?:Sortie\\s+vélo|Course\\s+à\\s+pied|Course|Marche|Randonnée|Natation|Entraînement|Activité)"
-        private const val FRENCH_TIME = "(?:le\\s+matin|en\\s+matinée|à\\s+midi|l'après-midi|en\\s+soirée|le\\s+soir|la\\s+nuit)"
-        private val FRENCH_DEFAULT_PATTERN = "^$FRENCH_SPORTS\\s+$FRENCH_TIME$".toRegex(RegexOption.IGNORE_CASE)
-
-        // Spanish
-        private const val SPANISH_SPORTS = "(?:Salida\\s+(?:en\\s+)?(?:bicicleta|bici)|Carrera|Paseo|Caminata|Ruta\\s+a\\s+pie|Ruta\\s+en\\s+(?:bici|bicicleta)|Natación|Entrenamiento|Actividad)"
-        private const val SPANISH_TIME = "(?:por\\s+la\\s+(?:mañana|tarde|noche)|al\\s+mediodía|del\\s+mediodía)"
-        private val SPANISH_DEFAULT_PATTERN_1 = "^$SPANISH_SPORTS\\s+$SPANISH_TIME$".toRegex(RegexOption.IGNORE_CASE)
-        private const val SPANISH_ADJECTIVE = "(?:matutin[ao]|vespertin[ao]|nocturn[ao])"
-        private val SPANISH_DEFAULT_PATTERN_2 = "^(?:Salida|Carrera|Paseo|Caminata|Ruta|Natación|Entrenamiento|Actividad)\\s+$SPANISH_ADJECTIVE$".toRegex(RegexOption.IGNORE_CASE)
-
-        // Italian
-        private const val ITALIAN_SPORTS = "(?:Giro|Corsa|Camminata|Nuotata|Passeggiata|Escursione|Attività|Allenamento)"
-        private const val ITALIAN_ADJECTIVES = "(?:mattutin[oa]|pomeridian[oa]|serale|notturn[oa])"
-        private val ITALIAN_DEFAULT_PATTERN_1 = "^$ITALIAN_SPORTS\\s+$ITALIAN_ADJECTIVES$".toRegex(RegexOption.IGNORE_CASE)
-        private const val ITALIAN_TIME = "(?:del\\s+mattino|del\\s+pomeriggio|della\\s+sera|di\\s+notte|a\\s+pranzo|di\\s+mezzogiorno)"
-        private val ITALIAN_DEFAULT_PATTERN_2 = "^$ITALIAN_SPORTS\\s+$ITALIAN_TIME$".toRegex(RegexOption.IGNORE_CASE)
-
-        // Portuguese
-        private const val PORTUGUESE_SPORTS = "(?:Pedalada|Corrida|Caminhada|Trilha|Natação|Treino|Atividade)"
-        private const val PORTUGUESE_ADJECTIVES = "(?:matinal|vespertin[ao]|noturn[ao])"
-        private val PORTUGUESE_DEFAULT_PATTERN_1 = "^$PORTUGUESE_SPORTS\\s+$PORTUGUESE_ADJECTIVES$".toRegex(RegexOption.IGNORE_CASE)
-        private const val PORTUGUESE_TIME = "(?:de\\s+manhã|à\\s+tarde|ao\\s+meio-dia|à\\s+noite)"
-        private val PORTUGUESE_DEFAULT_PATTERN_2 = "^$PORTUGUESE_SPORTS\\s+$PORTUGUESE_TIME$".toRegex(RegexOption.IGNORE_CASE)
-
-        // Dutch
-        private const val DUTCH_TIME_PREFIX = "(?:Ochtend|Middag|Namiddag|Avond|Nacht|Lunch)"
-        private const val DUTCH_SPORTS = "(?:rit|fietstocht|loop|hardloopsessie|wandeling|zwemsessie|training|workout|activiteit)"
-        private val DUTCH_DEFAULT_PATTERN = "^$DUTCH_TIME_PREFIX(?:-|\\s+)?$DUTCH_SPORTS$".toRegex(RegexOption.IGNORE_CASE)
-
-        // Polish
-        private const val POLISH_ADJECTIVES = "(?:Porann[ay]|Popołudniow[ay]|Wieczorn[ay]|Nocn[ay]|Południow[ay])"
-        private const val POLISH_SPORTS = "(?:jazda(?:\\s+na\\s+rowerze)?|bieg|spacer|wędrówka|trening|pływanie|aktywność)"
-        private val POLISH_DEFAULT_PATTERN = "^$POLISH_ADJECTIVES\\s+$POLISH_SPORTS$".toRegex(RegexOption.IGNORE_CASE)
-
-        // Japanese
-        private const val JAPANESE_TIME_PREFIX = "(?:朝|午前|昼|午後|夕方|夜|ナイト)"
-        private const val JAPANESE_SPORTS = "(?:サイクリング|ライド|ラン|ウォーク|ウォーキング|ハイキング|スイム|ワークアウト|アクティビティ|トレーニング)"
-        private val JAPANESE_DEFAULT_PATTERN = "^$JAPANESE_TIME_PREFIX(?:の)?$JAPANESE_SPORTS$".toRegex(RegexOption.IGNORE_CASE)
 
         /**
          * Determines whether a given Strava activity name corresponds to an auto-generated
@@ -161,51 +112,77 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
          * @param name The activity name returned from Strava.
          * @return True if the name matches a known Strava auto-generated default template, false if custom.
          */
-        fun isDefaultStravaName(name: String?): Boolean {
-            if (name.isNullOrBlank()) return false
-            val cleaned = name.replace(EMOJI_CLEANUP_REGEX, "").trim()
-            return GERMAN_DEFAULT_PATTERN_1.matches(cleaned) ||
-                   GERMAN_DEFAULT_PATTERN_2.matches(cleaned) ||
-                   ENGLISH_DEFAULT_PATTERN.matches(cleaned) ||
-                   FRENCH_DEFAULT_PATTERN.matches(cleaned) ||
-                   SPANISH_DEFAULT_PATTERN_1.matches(cleaned) ||
-                   SPANISH_DEFAULT_PATTERN_2.matches(cleaned) ||
-                   ITALIAN_DEFAULT_PATTERN_1.matches(cleaned) ||
-                   ITALIAN_DEFAULT_PATTERN_2.matches(cleaned) ||
-                   PORTUGUESE_DEFAULT_PATTERN_1.matches(cleaned) ||
-                   PORTUGUESE_DEFAULT_PATTERN_2.matches(cleaned) ||
-                   DUTCH_DEFAULT_PATTERN.matches(cleaned) ||
-                   POLISH_DEFAULT_PATTERN.matches(cleaned) ||
-                   JAPANESE_DEFAULT_PATTERN.matches(cleaned)
+        fun isDefaultStravaName(name: String?): Boolean = StravaApiHttpSupport.isDefaultStravaName(name)
+    }
+
+    /**
+     * Resolves the upload payload file for [exportInfo]. Prefers the primary `.fit` file
+     * (`exportInfo.shortPath`) when present and non-empty, falling back to an existing non-empty
+     * legacy `Strava/<fileBaseName>.tcx` file for pre-upgrade offline queues (REQ-EXP-051.4).
+     */
+    internal fun resolveUploadFile(exportInfo: ExportInfo, baseDir: File = getBaseDirFile(mContext)): File {
+        val primaryFile = File(baseDir, exportInfo.shortPath)
+        if (primaryFile.exists() && primaryFile.length() > 0L) {
+            return primaryFile
         }
+        if (exportInfo.fileFormat == FileFormat.STRAVA) {
+            val legacyTcx = File(
+                baseDir,
+                "${exportInfo.fileFormat.dirName}${File.separator}${exportInfo.fileBaseName}$LEGACY_TCX_EXTENSION"
+            )
+            if (legacyTcx.exists() && legacyTcx.length() > 0L) {
+                Log.i(TAG, "Using legacy queued TCX file for Strava upload: ${legacyTcx.name}")
+                return legacyTcx
+            }
+        }
+        return primaryFile
+    }
+
+    internal fun resolveDataType(file: File): String {
+        return if (file.name.endsWith(LEGACY_TCX_EXTENSION, ignoreCase = true)) TCX else FIT
     }
 
     override fun doExport(exportInfo: ExportInfo): ExportResult {
         Log.i(TAG, "doExport: fileBaseName=${exportInfo.fileBaseName}, shortPath=${exportInfo.shortPath}")
 
-        val file = File(getBaseDirFile(mContext), exportInfo.shortPath)
+        if (isExportCancelledOrInterrupted()) {
+            Log.i(TAG, "doExport cancelled before start for ${exportInfo.fileBaseName}")
+            return ExportResult(false, false, "Export cancelled")
+        }
+
+        val file = resolveUploadFile(exportInfo)
         val accessToken = StravaHelper.getRefreshedAccessToken()
 
-        if (accessToken.isNullOrEmpty()) {
+        if (accessToken.isNullOrBlank()) {
             Log.e(TAG, "doExport failed: Strava access token is missing or refresh failed.")
             return ExportResult(false, false, "Could not refresh Strava Access Token. Please log in again.")
         }
         Log.i(TAG, "Strava access token verified.")
 
-        // ATT-1105 / REQ-EXP-008: Check if activity is already recorded in local Strava DB
-        val stravaUploadDbHelper = StravaUploadDbHelper.getInstance(mContext)
-        val existingDbActivityId = stravaUploadDbHelper.getActivityId(exportInfo.fileBaseName)
+        // ATT-1105 / REQ-EXP-008 / REQ-EXP-055.1: Check if activity is already recorded in local Strava DB
+        val exportStatusRepo = ExportStatusRepository.getInstance(mContext)
+        val existingDbActivityId = exportStatusRepo.getStravaActivityId(exportInfo.fileBaseName)
         if (!existingDbActivityId.isNullOrEmpty()) {
             Log.i(TAG, "Activity already tracked locally as Strava ID $existingDbActivityId. Testing update.")
-            val updateResult = doUpdate(exportInfo, isDuplicate = true)
-            if (updateResult.success()) {
+            val updateOutcome = doUpdateWithOutcome(exportInfo, isDuplicate = true)
+            if (updateOutcome.exportResult.success()) {
                 Log.i(TAG, "Local Strava activity $existingDbActivityId updated successfully.")
-                return updateResult
+                return updateOutcome.exportResult
             }
-            // If updating failed (e.g. deleted activity on Strava returning 404),
-            // the locally cached activityId is stale. Clear stale record and fall through to pre-upload duplicate discovery!
-            Log.w(TAG, "Local Strava activity $existingDbActivityId could not be updated (${updateResult.answer()}). Clearing stale record and searching Strava.")
-            stravaUploadDbHelper.deleteWorkout(exportInfo.fileBaseName)
+            if (!updateOutcome.isConfirmedNotFound) {
+                val reason = updateOutcome.exportResult.answer()
+                Log.w(TAG, "Local Strava $existingDbActivityId update failed without 404 ($reason); preserving.")
+                return updateOutcome.exportResult
+            }
+            // Only confirmed HTTP 404 clears the stale local activityId and falls through to recovery.
+            val notFoundReason = updateOutcome.exportResult.answer()
+            Log.w(TAG, "Local Strava $existingDbActivityId returned 404 ($notFoundReason); clearing stale record.")
+            exportStatusRepo.deleteStravaWorkout(exportInfo.fileBaseName)
+        }
+
+        if (isExportCancelledOrInterrupted()) {
+            Log.i(TAG, "doExport cancelled before duplicate discovery for ${exportInfo.fileBaseName}")
+            return ExportResult(false, false, "Export cancelled")
         }
 
         // ATT-1105 / REQ-EXP-008: Pre-upload duplicate discovery
@@ -214,13 +191,14 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
         if (existingStravaActivity != null) {
             val activityId = existingStravaActivity.optString(ID).ifBlank { existingStravaActivity.optString("id") }
             if (activityId.isNotBlank()) {
-                Log.i(TAG, "Found pre-existing Strava activity $activityId ('${existingStravaActivity.optString(NAME)}') for ${exportInfo.fileBaseName}. Bypassing TCX upload.")
-                StravaUploadDbHelper.getInstance(mContext).updateAll(
+                Log.i(TAG, "Found pre-existing Strava activity $activityId ('${existingStravaActivity.optString(NAME)}') for ${exportInfo.fileBaseName}. Bypassing file upload.")
+                val minimizedActivity = StravaActivityParser.minimize(existingStravaActivity)
+                exportStatusRepo.updateStravaAll(
                     exportInfo.fileBaseName,
                     activityId,
                     activityId,
                     "Pre-existing activity found on Strava",
-                    existingStravaActivity.toString()
+                    minimizedActivity
                 )
                 return doUpdate(exportInfo, isDuplicate = true)
             }
@@ -230,17 +208,22 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
     }
 
     internal open fun uploadToStrava(exportInfo: ExportInfo, file: File, accessToken: String): ExportResult {
+        if (isExportCancelledOrInterrupted()) {
+            Log.i(TAG, "uploadToStrava cancelled before upload for ${exportInfo.fileBaseName}")
+            return ExportResult(false, false, "Export cancelled")
+        }
         if (!file.exists() || file.length() == 0L) {
             Log.e(TAG, "File to upload does not exist or is empty: ${file.absolutePath} (exists=${file.exists()}, length=${file.length()})")
             return ExportResult(false, false, "File to upload does not exist or is empty: ${file.name}")
         }
 
-        Log.i(TAG, "Starting to upload to Strava: ${file.name} (${file.length()} bytes)")
+        val dataType = resolveDataType(file)
+        Log.i(TAG, "Starting to upload to Strava: ${file.name} (${file.length()} bytes, data_type=$dataType)")
 
         // 1. Build Multipart Request
         val requestBody = MultipartBody.Builder()
             .setType(MultipartBody.Companion.FORM)
-            .addFormDataPart(DATA_TYPE, TCX)
+            .addFormDataPart(DATA_TYPE, dataType)
             .addFormDataPart(
                 FILE,
                 file.name,
@@ -304,25 +287,38 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
             return ExportResult(false, false, uploadResponseJson.getString(ERROR))  // probably something strange -> do not retry
         } else if (uploadResponseJson.has(ID)) {
             val uploadId = uploadResponseJson.getString(ID)
-            val stravaUploadDbHelper = StravaUploadDbHelper.getInstance(mContext)
+            val exportStatusRepo = ExportStatusRepository.getInstance(mContext)
 
-            stravaUploadDbHelper.updateUploadId(exportInfo.fileBaseName, uploadId)
-            stravaUploadDbHelper.updateStatus(exportInfo.fileBaseName, "Uploaded to STRAVA, checking result")
+            exportStatusRepo.updateStravaUploadId(exportInfo.fileBaseName, uploadId)
+            exportStatusRepo.updateStravaStatus(exportInfo.fileBaseName, "Uploaded to STRAVA, checking result")
 
-            // 5. Poll for processing status (REQ-EXP-021: fault-tolerant polling)
+            // 5. Poll for processing status (REQ-EXP-021 / REQ-EXP-055.2: fault-tolerant & cancellable polling)
             var exportResult: ExportResult? = null
             var waitingTime = INITIAL_WAITING_TIME
 
             for (attempt in 1..MAX_REQUESTS) {
                 if (exportResult != null) break
+                if (isExportCancelledOrInterrupted()) {
+                    Log.i(TAG, "Upload polling cancelled before sleep on attempt $attempt for uploadId=$uploadId")
+                    return ExportResult(false, false, "Export cancelled")
+                }
                 sleepStrategy(waitingTime)
                 waitingTime = (waitingTime * INCREASE_WAITING_TIME_MULT).toLong()
+                if (isExportCancelledOrInterrupted()) {
+                    Log.i(TAG, "Upload polling interrupted after sleep on attempt $attempt for $uploadId")
+                    return ExportResult(false, false, "Export cancelled")
+                }
 
-                val uploadStatusJsonAnswer = getStravaUploadStatus(uploadId)
-                if (uploadStatusJsonAnswer == null) {
-                    Log.w(TAG, "Attempt $attempt: getStravaUploadStatus returned null for uploadId=$uploadId; continuing...")
-                    // Resilient polling: transient null does not terminate the loop early
-                    continue
+                val uploadStatusJsonAnswer = when (val statusResult = getStravaUploadStatusResult(uploadId)) {
+                    is StravaApiResult.Success -> statusResult.data
+                    is StravaApiResult.Cancelled -> return ExportResult(false, false, statusResult.message)
+                    is StravaApiResult.AuthError -> return ExportResult(false, false, statusResult.message)
+                    is StravaApiResult.NotFound -> return ExportResult(false, false, statusResult.message)
+                    is StravaApiResult.ClientError -> return ExportResult(false, false, statusResult.message)
+                    is StravaApiResult.TransientError -> {
+                        Log.w(TAG, "Attempt $attempt transient error for $uploadId (${statusResult.message})")
+                        continue
+                    }
                 }
 
                 // Check for duplicate response across error or status fields first
@@ -342,7 +338,7 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
                     Log.i(TAG, "Polling attempt $attempt for uploadId=$uploadId: status='$status'")
 
                     // when the upload was successful, update status in DB
-                    stravaUploadDbHelper.updateStatus(exportInfo.fileBaseName, status)
+                    exportStatusRepo.updateStravaStatus(exportInfo.fileBaseName, status)
 
                     when (status) {
                         STATUS_PROCESSING -> { /* continue waiting */ }
@@ -359,7 +355,7 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
                             val activityId = uploadStatusJsonAnswer.optString(ACTIVITY_ID)
                             Log.i(TAG, "Strava activity is ready! uploadId=$uploadId, activityId=$activityId")
                             if (!activityId.isNullOrEmpty()) {
-                                stravaUploadDbHelper.updateActivityId(exportInfo.fileBaseName, activityId)
+                                exportStatusRepo.updateStravaActivityId(exportInfo.fileBaseName, activityId)
                                 exportResult = doUpdate(exportInfo, isDuplicate = false)
                             } else {
                                 Log.e(TAG, "Status ready but no activity_id?")
@@ -396,12 +392,13 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
 
             Log.i(TAG, "checkAndUpdateDuplicate: Found duplicate of activityId=$activityId, combinedText='$combinedText'")
 
-            StravaUploadDbHelper.getInstance(mContext).updateAll(
+            val minimizedDuplicate = activityId.toLongOrNull()?.let { StravaActivity(id = it).toJson(version = 2) }
+            ExportStatusRepository.getInstance(mContext).updateStravaAll(
                 exportInfo.fileBaseName,
                 id,
                 activityId,
                 errorOrStatus,
-                stravaJson.toString()
+                minimizedDuplicate
             )
 
             return doUpdate(exportInfo, isDuplicate = true)
@@ -411,242 +408,354 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
     }
 
     internal open fun doUpdate(exportInfo: ExportInfo, isDuplicate: Boolean = false): ExportResult {
+        return doUpdateWithOutcome(exportInfo, isDuplicate).exportResult
+    }
+
+    internal open fun doUpdateWithOutcome(
+        exportInfo: ExportInfo,
+        isDuplicate: Boolean = false
+    ): UpdateOutcome {
         Log.i(TAG, "doUpdate: fileBaseName=${exportInfo.fileBaseName}, isDuplicate=$isDuplicate")
-
-        val activityId = StravaUploadDbHelper.getInstance(mContext).getActivityId(exportInfo.fileBaseName)
-        if (activityId.isNullOrEmpty()) {
-            Log.w(TAG, "doUpdate skipped: No Activity ID for ${exportInfo.fileBaseName}")
-            return ExportResult(true, false, "Update skipped: No Activity ID")  // no retry
+        val cancelled = isExportCancelledOrInterrupted()
+        val activityId = if (cancelled) {
+            null
+        } else {
+            ExportStatusRepository.getInstance(mContext).getStravaActivityId(exportInfo.fileBaseName)
         }
-
-        // Get Summary from DB
-        val dbManager = WorkoutSummariesDatabaseManager.getInstance(mContext)
-        val db = dbManager.database
-        val cursor = db.query(
-            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null,
-            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME}=?",
-            arrayOf(exportInfo.fileBaseName), null, null, null
+        val summaryData = if (activityId.isNullOrEmpty()) {
+            null
+        } else {
+            WorkoutRepository.getInstance(mContext).getWorkoutSummaryUpdateData(exportInfo.fileBaseName)
+        }
+        val sportName = summaryData?.let {
+            SportTypesRepository.getInstance(mContext).getStravaName(it.sportId)
+        }
+        val preconditionFailure = StravaApiHttpSupport.resolveUpdatePreconditionFailure(
+            isCancelled = cancelled,
+            activityId = activityId,
+            summaryData = summaryData,
+            sportName = sportName
         )
+        return preconditionFailure ?: executeActivityUpdate(
+            exportInfo = exportInfo,
+            activityId = activityId!!,
+            summaryData = summaryData!!,
+            sportName = sportName!!,
+            isDuplicate = isDuplicate
+        )
+    }
 
-        if (!cursor.moveToFirst()) {
-            Log.w(TAG, "doUpdate failed: Could not find workout summary for ${exportInfo.fileBaseName}")
-            cursor.close()
-            return ExportResult(false, false, "Could not find workout summary")  // not retry
+    private data class ActivityFetchOutcome(
+        val activityJson: JSONObject? = null,
+        val failure: UpdateOutcome? = null
+    )
+
+    private fun executeActivityUpdate(
+        exportInfo: ExportInfo,
+        activityId: String,
+        summaryData: WorkoutSummaryUpdateData,
+        sportName: String,
+        isDuplicate: Boolean
+    ): UpdateOutcome {
+        val fetchOutcome = fetchUpdatedActivityJson(activityId, sportName, isDuplicate)
+        if (fetchOutcome.failure != null || fetchOutcome.activityJson == null) {
+            return fetchOutcome.failure
+                ?: UpdateOutcome(ExportResult(false, false, "Missing Strava activity payload"))
         }
-
-        val sportId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID))
-        val sportName = SportTypeDatabaseManager.getInstance(mContext).getStravaName(sportId)
-        
-        if (sportName == null) {
-            Log.i(TAG, "doUpdate skipped: Sport mapping set to 'No upload' (sportId=$sportId)")
-            cursor.close()
-            return ExportResult(true, false, "Update skipped: Sport mapping set to 'No upload'")
-        }
-
-        val name = myGetStringFromCursor(cursor, WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME)
-        val description = myGetStringFromCursor(cursor, WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCRIPTION)
-        val trainer = myGetBooleanFromCursor(cursor, WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER)
-        val commute = myGetBooleanFromCursor(cursor, WorkoutSummariesDatabaseManager.WorkoutSummaries.COMMUTE)
-        val race = myGetBooleanFromCursor(cursor, WorkoutSummariesDatabaseManager.WorkoutSummaries.RACE)
-        val bSportString = myGetStringFromCursor(cursor, WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT)
-        val bSportType = safeEnumValueOfOrNull<BSportType>(bSportString, TAG)
-            ?: SportTypeDatabaseManager.getInstance(mContext).getBSportType(sportId)
-
-        val eqIndex = cursor.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID)
-        val gearId: String? = if (!cursor.isNull(eqIndex)) {
-            val eqId = cursor.getLong(eqIndex)
-            getGearId(eqId)
-        } else null
-
-        cursor.close()
-
-
-        // First of all, we have to update the sport type.  Thereby, query Strava several times to make sure that the sport type is correct.
-        // In the past, we had problems when updating the sport type and the gear in one step.
-        // Modern Strava API uses sport_type, though type still works for some legacy types. We send both for maximum compatibility.
-        // For duplicates, we preserve Strava's authoritative sport type and cloud metadata.
-        if (!isDuplicate) {
-            updateStravaActivity(activityId, FormBody.Builder()
-                .add(TYPE, sportName)
-                .add(SPORT_TYPE, sportName)
-                .build())
-        }
-        var activityJSON: JSONObject? = getStravaActivity(activityId) ?: return ExportResult(false, false,"updating Strava failed (get)")  // no retry
-
-        if (!isDuplicate) {
-            var waitingTime = INITIAL_WAITING_TIME
-            for (attempt in 1..MAX_REQUESTS) {
-                // Check both type and sport_type in the response
-                if (activityJSON != null && (
-                    sportName.equals(activityJSON.optString(TYPE), ignoreCase = true) ||
-                    sportName.equals(activityJSON.optString(SPORT_TYPE), ignoreCase = true)
-                )) {
-                    break
-                }
-
-                waitingTime = (waitingTime * INCREASE_WAITING_TIME_MULT).toLong()
-                sleepStrategy(waitingTime)
-                activityJSON = getStravaActivity(activityId)
-            }
-        }
+        val activityJSON = fetchOutcome.activityJson
         if (DEBUG) Log.i(TAG, "doUpdate: activityJSON=$activityJSON")
 
-        // SAVE STRAVA ACTIVITY DATA (REQ-EXP-013: minimize to athlete achievements)
-        val minimizedData = StravaActivityParser.minimize(activityJSON)
-        StravaUploadDbHelper.getInstance(mContext).updateStravaActivityData(exportInfo.fileBaseName, minimizedData)
+        // REQ-EXP-013 / REQ-EXP-055.2: minimize to athlete achievements, never overwrite with null.
+        StravaActivityParser.minimize(activityJSON)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { minimized ->
+                ExportStatusRepository.getInstance(mContext)
+                    .updateStravaActivityData(exportInfo.fileBaseName, minimized)
+            }
 
-        // ATT-912 / REQ-EXP-010: Ingest Strava segment feedback to update local PRs:
         processSegmentEffortsForPrs(activityJSON)
+        downloadAndImportStravaPhotos(exportInfo.fileBaseName, activityId, activityJSON)
+        if (isDuplicate) {
+            enrichDuplicateMetadata(exportInfo.fileBaseName, activityJSON)
+        }
 
-        // ATT-902 / ATT-1105 / ATT-1114: If duplicate, reconcile with Strava metadata:
-        if (isDuplicate && activityJSON != null) {
-            val updateValues = ContentValues()
+        return submitFinalMetadataUpdate(exportInfo, activityId, summaryData, isDuplicate, activityJSON)
+    }
 
-            // 1. Name evaluation (ATT-902 / ATT-1105 / REQ-EXP-008):
-            // - If Strava title is a default auto-generated name (e.g. "Radfahrt am Morgen", "Lauf am Abend ⛅"):
-            //   Keep the local name generated by the app (cluster name or TCX name); do not overwrite.
-            // - If Strava title is a custom name (not a Strava default):
-            //   Enrich local database with the custom Strava title.
-            val stravaName = activityJSON.optString(NAME)
-            if (!stravaName.isNullOrBlank() && !isDefaultStravaName(stravaName)) {
-                updateValues.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, stravaName)
-                if (DEBUG) Log.i(TAG, "Enriched local workout name from custom Strava title: '$stravaName'")
-            } else if (isDefaultStravaName(stravaName)) {
-                if (DEBUG) Log.i(TAG, "Preserving local app workout name because Strava title is default: '$stravaName'")
-            }
-
-            // 2. Equipment evaluation (ATT-1114 / REQ-EXP-009):
-            val stravaGearId = activityJSON.optString(GEAR_ID).takeIf { it.isNotBlank() && it != "null" }
-                ?: activityJSON.optJSONObject("gear")?.optString("id")?.takeIf { it.isNotBlank() && it != "null" }
-            if (stravaGearId != null) {
-                val equipmentDb = EquipmentDbHelper.getInstance(mContext)
-                var localEquipmentId = equipmentDb.getIdFromStravaId(stravaGearId)
-                if (localEquipmentId <= 0) {
-                    val gearJson = getStravaGear(stravaGearId)
-                    if (gearJson != null) {
-                        val gearName = gearJson.optString(NAME).takeIf { it.isNotBlank() } ?: stravaGearId
-                        val frameType = gearJson.optInt("frame_type", 0)
-                        val retired = gearJson.optBoolean("retired", false)
-                        val sportType = if (stravaGearId.startsWith("b", ignoreCase = true)) {
-                            BSportType.BIKE.name
-                        } else {
-                            BSportType.RUN.name
-                        }
-                        localEquipmentId = equipmentDb.addOrUpdateStravaGear(
-                            stravaGearId,
-                            gearName,
-                            frameType,
-                            sportType,
-                            retired
-                        )
-                    }
-                }
-                if (localEquipmentId > 0) {
-                    updateValues.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID, localEquipmentId)
-                    if (DEBUG) Log.i(TAG, "Enriched local workout equipmentId: $localEquipmentId from Strava gear: $stravaGearId")
-                }
-            }
-
-            // 3. Sport type evaluation (ATT-1114 / REQ-EXP-009):
-            val stravaSportType = activityJSON.optString(SPORT_TYPE).takeIf { it.isNotBlank() && it != "null" }
-                ?: activityJSON.optString(TYPE).takeIf { it.isNotBlank() && it != "null" }
-            if (stravaSportType != null) {
-                val sportTypeDb = SportTypeDatabaseManager.getInstance(mContext)
-                val localSportId = sportTypeDb.getSportTypeIdFromStravaName(stravaSportType)
-                if (localSportId > 0) {
-                    updateValues.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, localSportId)
-                    if (DEBUG) Log.i(TAG, "Enriched local workout sportId: $localSportId from Strava sportType: $stravaSportType")
-                }
-            }
-
-            if (updateValues.size() > 0) {
-                db.update(
-                    WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
-                    updateValues,
-                    "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME}=?",
-                    arrayOf(exportInfo.fileBaseName)
+    private fun fetchUpdatedActivityJson(
+        activityId: String,
+        sportName: String,
+        isDuplicate: Boolean
+    ): ActivityFetchOutcome {
+        if (!isDuplicate) {
+            val putResult = updateStravaActivityResult(
+                activityId,
+                StravaApiHttpSupport.buildSportTypeFormBody(sportName)
+            )
+            if (putResult !is StravaApiResult.Success) {
+                return ActivityFetchOutcome(
+                    failure = StravaApiHttpSupport.toFailureUpdateOutcome(putResult)
                 )
             }
         }
-
-        // Now, that we are pretty sure that the sport type is correct, we can continue to update all other fields.
-        // Prepare Form Body for metadata update
-        val formBuilder = FormBody.Builder()
-
-        // ATT-902 / REQ-EXP-008: Smart Asymmetric Strategy:
-        // - If duplicate: NEVER send name (preserve Strava title as authoritative).
-        // - If fresh upload: only send name if it is meaningful (not blank and not equal to raw fileBaseName).
-        if (!isDuplicate && !name.isNullOrBlank() && name != exportInfo.fileBaseName) {
-            formBuilder.add(NAME, name)
-        }
-        if (!isDuplicate && !gearId.isNullOrEmpty()) {
-            formBuilder.add(GEAR_ID, gearId)
-        }
-        if (!description.isNullOrEmpty()) {
-            formBuilder.add(DESCRIPTION, description)
-        }
-        formBuilder.add(TRAINER, trainer.toString())
-        formBuilder.add(COMMUTE, commute.toString())
-        if (race) {
-            val workoutType = when (bSportType) {
-                BSportType.BIKE -> "11" // Strava Race Ride
-                BSportType.RUN -> "1"   // Strava Race Run
-                else -> null
+        return when (val initialGet = getStravaActivityResult(activityId)) {
+            is StravaApiResult.Success -> if (isDuplicate) {
+                ActivityFetchOutcome(activityJson = initialGet.data)
+            } else {
+                pollUntilSportTypeUpdated(activityId, sportName, initialGet.data)
             }
-            workoutType?.let { formBuilder.add(WORKOUT_TYPE, it) }
+            else -> ActivityFetchOutcome(
+                failure = StravaApiHttpSupport.toFailureUpdateOutcome(initialGet)
+            )
         }
+    }
 
-        // update the activity
-        activityJSON = updateStravaActivity(activityId, formBuilder.build())
-            ?: return ExportResult(false, false,"Update request failed") // no retry
+    private fun pollUntilSportTypeUpdated(
+        activityId: String,
+        sportName: String,
+        initialActivityJson: JSONObject
+    ): ActivityFetchOutcome {
+        var latestJson = initialActivityJson
+        var failure: UpdateOutcome? = null
+        var waitingTime = INITIAL_WAITING_TIME
+        var attempt = 1
+        while (attempt <= MAX_REQUESTS && failure == null && !matchesSportType(latestJson, sportName)) {
+            if (isExportCancelledOrInterrupted()) {
+                Log.i(TAG, "Sport-type polling cancelled on attempt $attempt for $activityId")
+                failure = UpdateOutcome(ExportResult(false, false, "Export cancelled"))
+            } else {
+                waitingTime = (waitingTime * INCREASE_WAITING_TIME_MULT).toLong()
+                sleepStrategy(waitingTime)
+                failure = executeSportTypePollStep(activityId, attempt) { latestJson = it }
+            }
+            attempt++
+        }
+        return ActivityFetchOutcome(activityJson = latestJson, failure = failure)
+    }
 
-        if (DEBUG) Log.d(TAG, "doUpdate Result for $activityId: success=${activityJSON != null}")
+    private fun matchesSportType(activityJson: JSONObject, sportName: String): Boolean =
+        sportName.equals(activityJson.optString(TYPE), ignoreCase = true) ||
+            sportName.equals(activityJson.optString(SPORT_TYPE), ignoreCase = true)
 
-        // Final feedback check: Is the activity flagged?
-        val isFlagged = activityJSON.optBoolean("flagged", false)
-        val message = if (isFlagged) {
+    private fun executeSportTypePollStep(
+        activityId: String,
+        attempt: Int,
+        onSuccess: (JSONObject) -> Unit
+    ): UpdateOutcome? = if (isExportCancelledOrInterrupted()) {
+        Log.i(TAG, "Sport-type polling interrupted after sleep on attempt $attempt for $activityId")
+        UpdateOutcome(ExportResult(false, false, "Export cancelled"))
+    } else {
+        when (val pollResult = getStravaActivityResult(activityId)) {
+            is StravaApiResult.Success -> {
+                onSuccess(pollResult.data)
+                null
+            }
+            is StravaApiResult.NotFound,
+            is StravaApiResult.AuthError,
+            is StravaApiResult.Cancelled -> StravaApiHttpSupport.toFailureUpdateOutcome(pollResult)
+            is StravaApiResult.TransientError -> {
+                Log.w(TAG, "Sport-type poll attempt $attempt transient error (${pollResult.message})")
+                null
+            }
+            is StravaApiResult.ClientError -> {
+                Log.w(TAG, "Sport-type poll attempt $attempt client error (${pollResult.message})")
+                null
+            }
+        }
+    }
+
+    private fun submitFinalMetadataUpdate(
+        exportInfo: ExportInfo,
+        activityId: String,
+        summaryData: WorkoutSummaryUpdateData,
+        isDuplicate: Boolean,
+        activityJSON: JSONObject
+    ): UpdateOutcome {
+        val gearId: String? = summaryData.equipmentId?.let { getGearId(it) }
+        val finalDescription = resolveDescriptionWithRadarSummary(
+            exportInfo.fileBaseName,
+            summaryData.description
+        )
+        val formBody = StravaApiHttpSupport.buildMetadataFormBody(
+            exportInfo = exportInfo,
+            summaryData = summaryData,
+            isDuplicate = isDuplicate,
+            gearId = gearId,
+            finalDescription = finalDescription
+        )
+        val finalActivityJson = if (isDuplicate && formBody.size == 0) {
+            activityJSON
+        } else {
+            when (val updateRes = updateStravaActivityResult(activityId, formBody)) {
+                is StravaApiResult.Success -> updateRes.data
+                else -> return StravaApiHttpSupport.toFailureUpdateOutcome(updateRes)
+            }
+        }
+        if (DEBUG) Log.d(TAG, "doUpdate Result for $activityId: success=true")
+        val message = if (finalActivityJson.optBoolean("flagged", false)) {
             "successfully updated (Note: Activity is FLAGGED on Strava)"
         } else {
             "successfully updated"
         }
-
-        return ExportResult(true, false, message)  // success -> no retry necessary
-
-        // TODO: Verify???
+        return UpdateOutcome(ExportResult(true, false, message))
     }
 
-    internal open fun updateStravaActivity(stravaActivityId: String, requestBody: RequestBody): JSONObject? {
-        Log.i(TAG, "updateStravaActivity $stravaActivityId")
-        val token = StravaHelper.getRefreshedAccessToken()
-        if (token.isNullOrBlank()) {
-            Log.e(TAG, "Cannot update activity $stravaActivityId: missing valid access token")
-            return null
-        }
+    private fun resolveDescriptionWithRadarSummary(fileBaseName: String, description: String?): String? {
+        if (!TrainingApplication.uploadStravaRadarSummary()) return description
+        val radarSummary = WorkoutRepository.getInstance(mContext).getRadarTrafficSummary(fileBaseName)
+        val formattedRadar = RadarTrafficSummaryFormatter.format(radarSummary, mContext)
+        return StravaApiHttpSupport.appendRadarSummary(description, formattedRadar)
+    }
 
-        val request = Request.Builder()
-            .url(URL_STRAVA_ACTIVITY + stravaActivityId)
-            .put(requestBody)
-            .addHeader("Authorization", "Bearer $token")
-            .build()
+    private fun enrichDuplicateMetadata(fileBaseName: String, activityJSON: JSONObject) {
+        val updateName = resolveEnrichedWorkoutName(activityJSON)
+        val updateEquipmentId = resolveEnrichedEquipmentId(activityJSON)
+        val updateSportId = resolveEnrichedSportId(activityJSON)
+        WorkoutRepository.getInstance(mContext).enrichWorkoutFromStrava(
+            fileBaseName,
+            updateName,
+            updateEquipmentId,
+            updateSportId
+        )
+    }
 
-        return try {
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string()?.takeIf { it.isNotBlank() }
-                if (response.isSuccessful && bodyStr != null) {
-                    JSONObject(bodyStr)
-                } else {
-                    Log.e(TAG, "Update failed: ${response.code} ${response.message}")
-                    null
-                }
+    private fun resolveEnrichedWorkoutName(activityJSON: JSONObject): String? {
+        val stravaName = activityJSON.optString(NAME)
+        return if (!stravaName.isNullOrBlank() && !isDefaultStravaName(stravaName)) {
+            if (DEBUG) Log.i(TAG, "Enriched local workout name from custom Strava title: '$stravaName'")
+            stravaName
+        } else {
+            if (DEBUG && isDefaultStravaName(stravaName)) {
+                Log.i(TAG, "Preserving local app name for Strava default title: '$stravaName'")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error updating activity", e)
             null
         }
     }
 
+    private fun resolveEnrichedEquipmentId(activityJSON: JSONObject): Long? {
+        val stravaGearId = StravaApiHttpSupport.resolveStravaGearId(activityJSON) ?: return null
+        val equipmentDb = EquipmentRepository.getInstance(mContext)
+        var localEquipmentId = equipmentDb.getIdFromStravaId(stravaGearId)
+        if (localEquipmentId <= 0) {
+            localEquipmentId = fetchAndPersistStravaGear(equipmentDb, stravaGearId)
+        }
+        return localEquipmentId.takeIf { it > 0 }?.also {
+            if (DEBUG) Log.i(TAG, "Enriched local equipmentId=$it from Strava gear=$stravaGearId")
+        }
+    }
+
+    private fun fetchAndPersistStravaGear(
+        equipmentDb: EquipmentRepository,
+        stravaGearId: String
+    ): Long {
+        val gearJson = getStravaGear(stravaGearId) ?: return 0L
+        val gearName = gearJson.optString(NAME).takeIf { it.isNotBlank() } ?: stravaGearId
+        val frameType = gearJson.optInt("frame_type", 0)
+        val retired = gearJson.optBoolean("retired", false)
+        val sportType = if (stravaGearId.startsWith("b", ignoreCase = true)) {
+            BSportType.BIKE.name
+        } else {
+            BSportType.RUN.name
+        }
+        return equipmentDb.addOrUpdateStravaGear(
+            stravaGearId,
+            gearName,
+            frameType,
+            sportType,
+            retired
+        )
+    }
+
+    private fun resolveEnrichedSportId(activityJSON: JSONObject): Long? {
+        val stravaSportType = StravaApiHttpSupport.resolveStravaSportType(activityJSON) ?: return null
+        val localSportId = SportTypesRepository.getInstance(mContext)
+            .getSportTypeIdFromStravaName(stravaSportType)
+        return localSportId.takeIf { it > 0 }?.also {
+            if (DEBUG) Log.i(TAG, "Enriched local sportId=$it from Strava sportType=$stravaSportType")
+        }
+    }
+
+    internal open fun updateStravaActivity(stravaActivityId: String, requestBody: RequestBody): JSONObject? {
+        return (updateStravaActivityResult(stravaActivityId, requestBody) as? StravaApiResult.Success)?.data
+    }
+
+    internal open fun updateStravaActivityResult(
+        stravaActivityId: String,
+        requestBody: RequestBody
+    ): StravaApiResult<JSONObject> {
+        Log.i(TAG, "updateStravaActivity $stravaActivityId")
+        val cancelled = isExportCancelledOrInterrupted()
+        val token = if (cancelled) null else StravaHelper.getRefreshedAccessToken()
+        return when {
+            cancelled -> StravaApiResult.Cancelled()
+            token.isNullOrBlank() -> {
+                Log.e(TAG, "Cannot update activity $stravaActivityId: missing valid access token")
+                StravaApiResult.AuthError(null, "Missing valid Strava access token")
+            }
+            else -> {
+                val request = Request.Builder()
+                    .url(URL_STRAVA_ACTIVITY + stravaActivityId)
+                    .put(requestBody)
+                    .addHeader("Authorization", "Bearer $token")
+                    .build()
+                StravaApiHttpSupport.executeJsonRequest(client, request, "updating activity $stravaActivityId")
+            }
+        }
+    }
+
     internal open fun getStravaActivity(stravaActivityId: String): JSONObject? {
-        return getStravaJson(URL_STRAVA_ACTIVITY + stravaActivityId)
+        return (getStravaActivityResult(stravaActivityId) as? StravaApiResult.Success)?.data
+    }
+
+    internal open fun getStravaActivityResult(stravaActivityId: String): StravaApiResult<JSONObject> {
+        return getStravaJsonResult(URL_STRAVA_ACTIVITY + stravaActivityId)
+    }
+
+    internal open fun getStravaActivityPhotos(stravaActivityId: String): JSONArray? {
+        return getStravaJsonArray("${URL_STRAVA_ACTIVITY}${stravaActivityId}/photos?size=2048&photo_sources=true")
+    }
+
+    /**
+     * Fetches and imports Strava activity photos into [WorkoutPhotoManager] when
+     * [StravaPhotoPreferences.isDownloadEnabled] is enabled (REQ-EXP-050).
+     * Non-fatal: errors are logged without failing activity upload/sync.
+     */
+    internal open fun downloadAndImportStravaPhotos(
+        fileBaseName: String,
+        activityId: String,
+        activityJson: JSONObject?
+    ) {
+        if (!StravaPhotoPreferences.isDownloadEnabled(mContext)) {
+            return
+        }
+        try {
+            val workoutId = WorkoutRepository.getInstance(mContext).getWorkoutIdByBaseFileName(fileBaseName)
+            if (workoutId <= 0L) {
+                Log.w(TAG, "downloadAndImportStravaPhotos skipped: no local workoutId for $fileBaseName")
+                return
+            }
+
+            if (StravaActivityParser.hasZeroPhotosHint(activityJson)) {
+                if (DEBUG) Log.d(TAG, "downloadAndImportStravaPhotos: activity $activityId reports zero photos, skipping API fetch")
+                return
+            }
+
+            val photosArray = getStravaActivityPhotos(activityId)
+            val photos = if (photosArray != null) {
+                StravaActivityParser.parseActivityPhotos(photosArray)
+            } else {
+                StravaActivityParser.parsePhotosSummary(activityJson)
+            }
+
+            if (photos.isEmpty()) {
+                return
+            }
+
+            val imported = WorkoutPhotoManager.importStravaPhotos(mContext, workoutId, photos, client)
+            if (DEBUG) Log.i(TAG, "downloadAndImportStravaPhotos: imported $imported/${photos.size} photo(s) for workoutId=$workoutId (Strava activity $activityId)")
+        } catch (e: Exception) {
+            Log.w(TAG, "Non-fatal error downloading Strava photos for activity $activityId ($fileBaseName)", e)
+        }
     }
 
     internal open fun getStravaGear(gearId: String): JSONObject? {
@@ -654,38 +763,34 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
     }
 
     internal open fun getGearId(eqId: Long): String? {
-        return if (eqId > 0) EquipmentDbHelper.getInstance(mContext).getStravaIdFromId(eqId) else null
+        return if (eqId > 0) EquipmentRepository.getInstance(mContext).getStravaIdFromId(eqId) else null
     }
 
-    private fun getStravaUploadStatus(uploadId: String): JSONObject? {
-        return getStravaJson("$URL_STRAVA_UPLOAD/$uploadId")
+    internal open fun getStravaUploadStatusResult(uploadId: String): StravaApiResult<JSONObject> {
+        return getStravaJsonResult("$URL_STRAVA_UPLOAD/$uploadId")
     }
 
     private fun getStravaJson(url: String): JSONObject? {
-        val token = StravaHelper.getRefreshedAccessToken()
-        if (token.isNullOrBlank()) {
-            Log.w(TAG, "Cannot fetch JSON from $url: missing valid access token")
-            return null
-        }
+        return (getStravaJsonResult(url) as? StravaApiResult.Success)?.data
+    }
 
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .addHeader("Authorization", "Bearer $token")
-            .build()
-
-        return try {
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string()?.takeIf { it.isNotBlank() }
-                if (response.isSuccessful && bodyStr != null) {
-                    JSONObject(bodyStr)
-                } else {
-                    null
-                }
+    private fun getStravaJsonResult(url: String): StravaApiResult<JSONObject> {
+        val cancelled = isExportCancelledOrInterrupted()
+        val token = if (cancelled) null else StravaHelper.getRefreshedAccessToken()
+        return when {
+            cancelled -> StravaApiResult.Cancelled()
+            token.isNullOrBlank() -> {
+                Log.w(TAG, "Cannot fetch JSON from $url: missing valid access token")
+                StravaApiResult.AuthError(null, "Missing valid Strava access token")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error fetching JSON from $url", e)
-            null
+            else -> {
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .addHeader("Authorization", "Bearer $token")
+                    .build()
+                StravaApiHttpSupport.executeJsonRequest(client, request, "fetching JSON from $url")
+            }
         }
     }
 
@@ -739,149 +844,27 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
     )
 
     internal open fun getWorkoutMetadataForDuplicateCheck(fileBaseName: String): WorkoutDuplicateCheckMetadata {
-        val dbManager = WorkoutSummariesDatabaseManager.getInstance(mContext)
-        return try {
-            val projection = arrayOf(
-                WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START,
-                WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT,
-                WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID,
-                WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s,
-                WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s
-            )
-            val cursor = dbManager.database.query(
-                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
-                projection,
-                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME}=?",
-                arrayOf(fileBaseName),
-                null, null, null
-            )
-            var timeStartStr: String? = null
-            var bSportType: BSportType? = null
-            var durationSeconds: Long? = null
-
-            cursor.use {
-                if (it.moveToFirst()) {
-                    val startIdx = it.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START)
-                    if (startIdx != -1 && !it.isNull(startIdx)) {
-                        timeStartStr = it.getString(startIdx)
-                    }
-
-                    val sportIdx = it.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT)
-                    val sportStr = if (sportIdx != -1 && !it.isNull(sportIdx)) it.getString(sportIdx) else null
-                    val sportIdIdx = it.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID)
-                    val sportId = if (sportIdIdx != -1 && !it.isNull(sportIdIdx)) it.getLong(sportIdIdx) else null
-
-                    bSportType = safeEnumValueOfOrNull<BSportType>(sportStr, TAG)
-                        ?: if (sportId != null) SportTypeDatabaseManager.getInstance(mContext).getBSportType(sportId) else null
-
-                    val totalTimeIdx = it.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s)
-                    val activeTimeIdx = it.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s)
-                    val totalTime = if (totalTimeIdx != -1 && !it.isNull(totalTimeIdx)) it.getLong(totalTimeIdx) else null
-                    val activeTime = if (activeTimeIdx != -1 && !it.isNull(activeTimeIdx)) it.getLong(activeTimeIdx) else null
-
-                    durationSeconds = when {
-                        totalTime != null && totalTime > 0L -> totalTime
-                        activeTime != null && activeTime > 0L -> activeTime
-                        else -> null
-                    }
-                }
-            }
-
-            val startEpoch = parseTimeToEpochSeconds(timeStartStr ?: fileBaseName)
-            WorkoutDuplicateCheckMetadata(startEpoch, bSportType, durationSeconds)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to query workout metadata for duplicate check for $fileBaseName", e)
-            val startEpoch = parseTimeToEpochSeconds(fileBaseName)
-            WorkoutDuplicateCheckMetadata(startEpoch, null, null)
-        }
+        val meta = WorkoutRepository.getInstance(mContext).getWorkoutDuplicateCheckMetadata(fileBaseName)
+        val startEpoch = meta.startEpochSeconds ?: parseTimeToEpochSeconds(meta.timeStartStr ?: fileBaseName)
+        return WorkoutDuplicateCheckMetadata(
+            startEpochSeconds = startEpoch,
+            bSportType = meta.bSportType,
+            durationSeconds = meta.durationSeconds
+        )
     }
 
     internal open fun getWorkoutStartEpochSeconds(fileBaseName: String): Long? {
         return getWorkoutMetadataForDuplicateCheck(fileBaseName).startEpochSeconds
     }
 
-    internal open fun parseTimeToEpochSeconds(timeStr: String): Long? {
-        if (timeStr.isBlank()) {
-            Log.w(TAG, "Cannot parse blank timeStr to epoch seconds")
-            return null
-        }
-        // Try ISO 8601 (e.g. "2024-05-12T10:15:30Z")
-        try {
-            return java.time.Instant.parse(timeStr).epochSecond
-        } catch (e: java.time.format.DateTimeParseException) {
-            // Fall through to SQLite format
-        }
+    internal open fun parseTimeToEpochSeconds(timeStr: String): Long? =
+        StravaApiHttpSupport.parseTimeToEpochSeconds(timeStr)
 
-        // Try SQLite format (e.g. "2024-05-12 10:15:30")
-        try {
-            val dbFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-                isLenient = false
-            }
-            val parsed = dbFormat.parse(timeStr)?.time?.div(1000)
-            if (parsed != null) return parsed
-        } catch (e: java.text.ParseException) {
-            // Fall through to fileBaseName format
-        }
+    internal open fun isSportCompatible(localSport: BSportType?, stravaType: String?): Boolean =
+        StravaApiHttpSupport.isSportCompatible(localSport, stravaType)
 
-        // Try standard fileBaseName format without inner hyphens (e.g. "2024-05-12_101530")
-        try {
-            val fileFormat1 = java.text.SimpleDateFormat("yyyy-MM-dd_HHmmss", java.util.Locale.ROOT).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-                isLenient = false
-            }
-            val parsed = fileFormat1.parse(timeStr)?.time?.div(1000)
-            if (parsed != null) return parsed
-        } catch (e: java.text.ParseException) {
-            // Fall through to hyphenated fileBaseName format
-        }
-
-        // Try fileBaseName format with hyphens (e.g. "2024-05-12_10-15-30")
-        try {
-            val fileFormat2 = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.ROOT).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-                isLenient = false
-            }
-            val parsed = fileFormat2.parse(timeStr)?.time?.div(1000)
-            if (parsed != null) return parsed
-        } catch (e: java.text.ParseException) {
-            // Exhausted all formats
-        }
-
-        Log.w(TAG, "Failed to parse time string '$timeStr' with any supported date format; returning null")
-        return null
-    }
-
-    internal open fun isSportCompatible(localSport: BSportType?, stravaType: String?): Boolean {
-        if (localSport == null || localSport == BSportType.UNKNOWN || localSport == BSportType.CONFLICT) {
-            return true
-        }
-        if (stravaType.isNullOrBlank()) {
-            return true
-        }
-        val typeLower = stravaType.trim().lowercase(java.util.Locale.ROOT)
-        return when (localSport) {
-            BSportType.BIKE -> typeLower in setOf(
-                "ride", "mountainbikeride", "gravelride", "virtualride", "ebikeride", "handcycle", "velomobile"
-            )
-            BSportType.RUN -> typeLower in setOf(
-                "run", "trailrun", "virtualrun"
-            )
-            else -> true
-        }
-    }
-
-    internal open fun isDurationCompatible(localDurationSec: Long?, stravaElapsedSec: Long?): Boolean {
-        if (localDurationSec == null || localDurationSec <= 0L) {
-            return true
-        }
-        if (stravaElapsedSec == null || stravaElapsedSec <= 0L) {
-            return true
-        }
-        val diff = Math.abs(stravaElapsedSec - localDurationSec)
-        val maxAllowedDiff = Math.max(900L, (localDurationSec * 0.25).toLong())
-        return diff <= maxAllowedDiff
-    }
+    internal open fun isDurationCompatible(localDurationSec: Long?, stravaElapsedSec: Long?): Boolean =
+        StravaApiHttpSupport.isDurationCompatible(localDurationSec, stravaElapsedSec)
 
     @JvmOverloads
     internal open fun findExistingStravaActivity(
@@ -945,72 +928,22 @@ open class StravaUploader @JvmOverloads constructor(context: Context, internal v
         return closestActivity
     }
 
-    // Helper to replace "myGetStringFromCursor"
-    override fun myGetStringFromCursor(cursor: Cursor, columnName: String): String? {
-        val index = cursor.getColumnIndex(columnName)
-        return if (index != -1 && !cursor.isNull(index)) cursor.getString(index) else null
-    }
-
-    // Helper to replace "myGetBooleanFromCursor"
-    override fun myGetBooleanFromCursor(cursor: Cursor, columnName: String): Boolean {
-        val index = cursor.getColumnIndex(columnName)
-        return if (index != -1 && !cursor.isNull(index)) cursor.getInt(index) == 1 else false
-    }
-
     /**
      * Inspects segment efforts in Strava activity JSON feedback and updates personal best (PR)
-     * times in [SegmentsDatabaseManager] and [SegmentsRepository] for any achieved PR or KOM.
+     * times in [SegmentsRepository] for any achieved PR or KOM.
      *
      * @param activityJson The detailed activity JSON returned by Strava.
      */
     internal open fun processSegmentEffortsForPrs(activityJson: JSONObject?) {
-        if (activityJson == null) return
-        val segmentEffortsArray = activityJson.optJSONArray("segment_efforts") ?: return
-        val segmentsDb = SegmentsDatabaseManager.getInstance(mContext)
+        val prUpdates = StravaApiHttpSupport.extractSegmentPrUpdates(activityJson)
+        if (prUpdates.isEmpty()) return
         val segmentsRepo = SegmentsRepository.getInstance(mContext)
-
-        for (i in 0 until segmentEffortsArray.length()) {
-            val effort = segmentEffortsArray.optJSONObject(i) ?: continue
-            val elapsedTime = effort.optInt("elapsed_time", 0)
-            if (elapsedTime <= 0) continue
-
-            val segmentObj = effort.optJSONObject("segment")
-            val segmentId = if (segmentObj != null && segmentObj.has("id") && !segmentObj.isNull("id")) {
-                segmentObj.optLong("id")
-            } else if (effort.has("segment_id") && !effort.isNull("segment_id")) {
-                effort.optLong("segment_id")
-            } else {
-                0L
+        for ((segmentId, elapsedTime) in prUpdates) {
+            val updated = kotlinx.coroutines.runBlocking {
+                segmentsRepo.updateSegmentPrTime(segmentId, elapsedTime)
             }
-            if (segmentId <= 0L) continue
-
-            var isNewPr = false
-            val prRank = if (effort.has("pr_rank") && !effort.isNull("pr_rank")) effort.optInt("pr_rank") else null
-            val komRank = if (effort.has("kom_rank") && !effort.isNull("kom_rank")) effort.optInt("kom_rank") else null
-
-            if (prRank == 1 || komRank == 1) {
-                isNewPr = true
-            } else {
-                effort.optJSONArray("achievements")?.let { achArray ->
-                    for (a in 0 until achArray.length()) {
-                        val ach = achArray.optJSONObject(a) ?: continue
-                        val type = ach.optString("type")
-                        val typeId = ach.optInt("type_id", -1)
-                        val rank = if (ach.has("rank") && !ach.isNull("rank")) ach.optInt("rank") else 1
-                        if (rank == 1 && (type.equals("pr", ignoreCase = true) || type.equals("kom", ignoreCase = true) || type.equals("overall", ignoreCase = true) || typeId == 2 || typeId == 3)) {
-                            isNewPr = true
-                            break
-                        }
-                    }
-                }
-            }
-
-            if (isNewPr) {
-                val updated = segmentsDb.updateSegmentPrTime(segmentId, elapsedTime)
-                if (updated) {
-                    segmentsRepo.updateSegmentPr(segmentId, elapsedTime)
-                    if (DEBUG) Log.i(TAG, "processSegmentEffortsForPrs: Updated PR for segment $segmentId to ${elapsedTime}s")
-                }
+            if (updated && DEBUG) {
+                Log.i(TAG, "processSegmentEffortsForPrs: Updated PR for segment $segmentId to ${elapsedTime}s")
             }
         }
     }

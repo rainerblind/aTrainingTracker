@@ -1,0 +1,24 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "5443958aa893bb8e3e4ce6dd896b1acc5df8b543",
+  "files": {
+    "evidence_summary.json": "e1875df0214f7c3dffe0715278527c89fe4c6750d3999edada8b2abb641fedc0",
+    "junit_summary.json": "56fc33620808b0916bc8aa7c18be3c660a30f866592bd0d35c667224cc7b150f",
+    "screenshots/ATT-9858_robo_de_light_pioneer_360dp.png": "7b69736a2b5b6fcaa71cf1b2106dcac881e0fd3aa8656d1be678db36a351b4f2",
+    "screenshots/ATT-9858_robo_en_dark_free_trials_360dp.png": "a366b25a06b6be44e2377f75abb4240d80b3a10770ece8d351363a175ea24884",
+    "screenshots/ATT-9858_robo_pl_light_130pct_360dp.png": "ebdc71498945a0d570ee67001186bee761aa01ec5677546d30a446d8b8d28458"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "10158fc45b90c7ea5bc15a3f24671ef570e6341f",
+  "integrated_source_tree_sha": "ff2b2cfc907ba707ad645c5ecfa4a6149998bb114ed810711d80dc302ff80562",
+  "integrated_sprint": "sprint/2026-12-16_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "5443958aa893bb8e3e4ce6dd896b1acc5df8b543",
+  "run_started_utc": "2026-12-16T05:41:04.762177+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10564"
+}

@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "c89792a0275d5c665cd00bdbde0a882be3435f96",
+  "files": {
+    "evidence_summary.json": "613e8f839ca686416cf9b51ec10dfd61f434e4b3e0a2799eaf760b48112d6790",
+    "junit_summary.json": "dfe6fb8220439074baa8fa6123f49c5312029ae5720f2bcd42c4311c30eac8e8",
+    "screenshots/ATT-10031_add_race_bike_de.png": "4d55a58684b13e3f741241790a9d1d292c4749d16c8e17e7d2e501a3b68f973b",
+    "screenshots/ATT-10031_add_race_bike_en.png": "d506fdda2321f7f6b8bedfe212866300e601ac7393e2d942a6a64dcb4a3b65f7",
+    "screenshots/ATT-10031_add_race_bike_scrolled_de.png": "b42778058d70454796d481595674ac3a7b52eb5ce20e3696ee7aa60f19797409",
+    "screenshots/ATT-10031_add_race_bike_scrolled_en.png": "66027aef30b635534c76f306226acfed7d04485f6a2213c606f1fdf8334c2a4e",
+    "screenshots/ATT-10031_add_race_run_de.png": "e165a9d4882762fa966c2dad823a2bd5385171d0db8a3efaba2a8b2d876e88e5",
+    "screenshots/ATT-10031_add_race_run_en.png": "4fdec7f3369d38e19d5834d1e15ce5e583ec6c985194113d04e51cfecb93cf74",
+    "screenshots/ATT-10031_edit_workout_bike_de.png": "dd16d3f00c3db9f4fd35d5bff118d47199bf9a11b85abf407448d4bef5f3ab1e",
+    "screenshots/ATT-10031_edit_workout_bike_en.png": "794406cc6d7ab247dcce74610269511fba63381e4e5af61ef98bf55aae7aff42",
+    "screenshots/ATT-10031_edit_workout_run_de.png": "4c3dc684d3155cf90e2452d53d96618a6b76035edaa17b9fda7e0001e53c7c45",
+    "screenshots/ATT-10031_edit_workout_run_en.png": "771dc51752dc3abb031587ec93ef3d4d6d6497a4e0b71b4503ee276f7ed15422"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T17:18:43.428988+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10031"
+}

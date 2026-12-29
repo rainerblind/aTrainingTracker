@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "43ac52c8758155f4b57d1609c22de4dd81f71061",
+  "files": {
+    "evidence_summary.json": "0268ac27b6dcaba8ebb22c153cd38120fe3ca66379d2d4b9905eb14452cddf67",
+    "legacy_junit_summary.json": "8d4f97eb9c95f02e9b9cbf0c7e8c14b61cb28798f379d2efd3a19920d00091f7",
+    "screenshots/att9794_wprime_zone_display_dark.png": "af5c04809cccff88a339399697d6e1ada76d712cc4bd5377f8a8edec0d90c073",
+    "screenshots/att9794_wprime_zone_display_light.png": "5ec8c2edc04938f7a25c80954dd0b331aec7b6ea38ed7cfcef30ca38ab3fd090"
+  },
+  "run_started_utc": "2026-11-27T23:07:51.363279+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9794"
+}

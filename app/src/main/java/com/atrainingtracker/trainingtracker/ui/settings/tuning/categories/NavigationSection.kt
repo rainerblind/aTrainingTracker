@@ -27,10 +27,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.trainingtracker.climbs.ClimbScoringFormula
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -48,7 +49,9 @@ fun NavigationSection(
     autoFollowUniqueRouteEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_AUTO_FOLLOW_UNIQUE_ROUTE_ENABLED,
     onAutoFollowUniqueRouteEnabledChange: (Boolean) -> Unit = {},
     turnCueCountdownDistanceMeters: Float = TuningPreferencesDefaults.TURN_CUE_COUNTDOWN_DISTANCE_METERS,
-    onTurnCueCountdownDistanceChange: (Float) -> Unit = {}
+    onTurnCueCountdownDistanceChange: (Float) -> Unit = {},
+    climbScoringFormula: ClimbScoringFormula = TuningPreferencesDefaults.DEFAULT_CLIMB_SCORING_FORMULA,
+    onClimbScoringFormulaChange: (ClimbScoringFormula) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -122,6 +125,21 @@ fun NavigationSection(
             isChecked = autoFollowUniqueRouteEnabled,
             onCheckedChange = onAutoFollowUniqueRouteEnabledChange,
             summary = stringResource(R.string.tuning_auto_follow_unique_route_desc)
+        )
+
+        // Climb Categorization Formula (REQ-CLM-010 / ATT-7162, ATT-7539)
+        TuningSegmentedButtonRow(
+            title = stringResource(R.string.tuning_climb_formula_title),
+            options = listOf(ClimbScoringFormula.FIETS, ClimbScoringFormula.STRAVA_GARMIN),
+            selectedOption = climbScoringFormula,
+            onOptionSelected = onClimbScoringFormulaChange,
+            labelProvider = { formula ->
+                when (formula) {
+                    ClimbScoringFormula.FIETS -> stringResource(R.string.tuning_climb_formula_fiets)
+                    ClimbScoringFormula.STRAVA_GARMIN -> stringResource(R.string.tuning_climb_formula_strava_garmin)
+                }
+            },
+            helperText = stringResource(R.string.tuning_climb_formula_desc)
         )
     }
 }

@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "31bc666c843819f1e054a0098ea80dbd69736150",
+  "files": {
+    "evidence_summary.json": "bc8ee8a3ba0a2047f4ed2f7f7dd39376f732e730d3c1389221e2447eab8e3890",
+    "junit_summary.json": "8b7ba0991ce1ff7cf6adcf1f899aaf7b801580af9c6c887c871f2e2f5b1a277c",
+    "screenshots/ATT-9941_diagnostic_sheet.png": "a1962a958a4d3e7c463ff3a03a6d6e3a2d8a5eb430372eee747c4653f4f0519d"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-11-30T20:43:56.459905+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9941"
+}

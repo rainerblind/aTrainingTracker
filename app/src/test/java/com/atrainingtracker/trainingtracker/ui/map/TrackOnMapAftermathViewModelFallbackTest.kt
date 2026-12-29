@@ -67,6 +67,7 @@ class TrackOnMapAftermathViewModelFallbackTest {
         coEvery { mockWorkoutRepo.getHeartRateZoneDistribution(any(), any()) } returns null
         coEvery { mockWorkoutRepo.getPowerZoneDistribution(any()) } returns null
         coEvery { mockWorkoutRepo.getWorkoutTelemetryPoints(any()) } returns emptyList()
+        coEvery { mockWorkoutRepo.loadTracklessWorkoutTelemetry(any()) } returns (emptyList<PathPoint>() to emptyMap())
 
         mockkObject(SegmentsRepository.Companion)
         val mockSegmentsRepo = mockk<SegmentsRepository>(relaxed = true)
@@ -78,12 +79,14 @@ class TrackOnMapAftermathViewModelFallbackTest {
         every { RoutesRepository.getInstance(any()) } returns mockRoutesRepo
         every { mockRoutesRepo.allRoutes } returns MutableStateFlow(emptyList())
 
-        mockkConstructor(MyPreferenceManager::class)
-        every { anyConstructed<MyPreferenceManager>().enabledTrackTypesFlow } returns MutableStateFlow(emptySet())
+        val mockPrefManager = mockk<MyPreferenceManager>(relaxed = true)
+        every { mockPrefManager.enabledTrackTypesFlow } returns MutableStateFlow(emptySet())
+        MyPreferenceManager.setInstanceForTesting(mockPrefManager)
     }
 
     @After
     fun tearDown() {
+        MyPreferenceManager.setInstanceForTesting(null)
         Dispatchers.resetMain()
         ArchTaskExecutor.getInstance().setDelegate(null)
         unmockkAll()

@@ -1,0 +1,16 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2c5ba0d98a462227b235e0f9271be8b701f8d4cc",
+  "files": {
+    "evidence_summary.json": "c9d34dbfae946f9dd4ba405bd66212a37fc56fbc72bb0b9efc0950888526165e",
+    "legacy_junit_summary.json": "8404c3bd940cf6aa08fbfe90bb12297873cd0eb2c4300c66458bbee1134d56eb",
+    "screenshots/ATT-9837_banner_trim_de_360dp.png": "466d3b345e311df5d9668490617c88b587e34a9ea32ad8ea8e58d4508a9a5cd9",
+    "screenshots/ATT-9837_banner_trim_pl_360dp.png": "be73a2acd17edeca86ba3a48c606117511d440e5176cb61f375e7ebb5d92a3bf",
+    "screenshots/ATT-9837_banner_trim_themes.png": "20c1f38d808507df9c401238ad53933ba4c07366a3c9f2a493560929bfb1b5d7",
+    "screenshots/ATT-9837_emulator_after_trim.png": "f2cbbd4137489a4947671c20289b9efad4f18cc9b12b67981d3a450096146c51",
+    "screenshots/ATT-9837_emulator_stop_trim_live.png": "b98adbe91386fba950b1d45ecf17e72e4eab6377a704e7b2379da181d2920ac7"
+  },
+  "run_started_utc": "2026-11-29T23:56:44.773466+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9837"
+}

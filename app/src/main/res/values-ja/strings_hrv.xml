@@ -1,0 +1,516 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="hrv_rmssd">rMSSD</string>
+    <string name="hrv_rmssd_short">rMSSD</string>
+    <string name="hrv_dfa_a1">DFA α1</string>
+    <string name="hrv_dfa_a1_short">α1</string>
+    <string name="hrv_artifact_rate">アーチファクト率</string>
+    <string name="hrv_artifact_rate_short">Art. %</string>
+    <string name="hrv_sdnn">SDNN</string>
+    <string name="hrv_sdnn_short">SDNN</string>
+
+    <!-- Training Zones Tab (ATT-7317 / REQ-TRK-061.4) -->
+    <string name="tab_hrv_dfa_a1">HRV (DFA α1)</string>
+    <string name="hrv_zone_aerobic_base_label">有酸素ベース</string>
+    <string name="hrv_zone_threshold_transition_label">閾値移行</string>
+    <string name="hrv_zone_anaerobic_label">高強度 / 無酸素</string>
+    <string name="hrv_t1_aerobic_threshold_label">有酸素閾値 T1 (HRVT1)</string>
+    <string name="hrv_t2_anaerobic_threshold_label">無酸素閾値 T2 (HRVT2)</string>
+    <string name="hrv_zone_aerobic_base_desc">有酸素ベースの持久力ペース、自律神経ストレス低</string>
+    <string name="hrv_zone_threshold_transition_desc">有酸素から無酸素への閾値移行、中等度の疲労</string>
+    <string name="hrv_zone_anaerobic_desc">無酸素 / 高強度、急速な自律神経消耗</string>
+    <string name="hrv_t1_aerobic_threshold_desc">有酸素閾値（デフォルト 0.75）。不変条件：T1 \u2265 T2 + 0.05</string>
+    <string name="hrv_t2_anaerobic_threshold_desc">無酸素閾値（デフォルト 0.50）。不変条件：T2 \u2264 T1 - 0.05</string>
+    <string name="hrv_start_guided_ramp_test">ガイド付き閾値テストを開始</string>
+    <string name="hrv_preview_pill_aerobic">有酸素</string>
+    <string name="hrv_preview_pill_transition">移行</string>
+    <string name="hrv_preview_pill_anaerobic">無酸素</string>
+    <string name="hrv_zones_guidance_desc">HRV DFA α1の閾値は有酸素ペースと強度をガイドします。値が高いほどフラクタル変動性（有酸素）が高いことを示します。ゾーン2は緑（&gt; T1）、ゾーン3はオレンジ（T2..T1）、ゾーン4は赤（&lt; T2）です。</string>
+
+    <string name="hrv_info_title">心拍変動（HRV）と有酸素閾値</string>
+    <string name="hrv_info_trailing_lag_title">ローリングウィンドウとペーシング遅延</string>
+    <string name="hrv_info_trailing_lag_desc">リアルタイムDFA α1は2分間のローリングウィンドウ（5秒毎更新）、rMSSDは60秒間で計算されます。ペース変化が自律神経テレメトリに反映されるまで1〜2分かかります。</string>
+    <string name="hrv_info_sensor_recommendation_title">推奨センサー</string>
+    <string name="hrv_info_sensor_recommendation_desc">正確な拍動間RR間隔の測定には、平滑化されていないECG心拍計チェストストラップ（Polar H10、Polar H9、Garmin HRM-Dual、HRM-Pro、HRM-Pro Plusなど）が必要です。光学式手首心拍計やファームウェアで平滑化を行う安価なチェストストラップ（Magene、CooSpoなど）は間隔を歪めるためDFA α1には適していません。</string>
+    <string name="hrv_info_smoothed_warning_title">平滑化されたRRストリームを検出</string>
+    <string name="hrv_info_smoothed_warning_desc">接続中のセンサーがファームウェアによるRR間隔の平滑化または合成ステップを行っています。リアルタイムのDFA α1および有酸素閾値ガイダンスは不正確です。</string>
+    <string name="hrv_info_zones_title">有酸素閾値ゾーン</string>
+    <string name="hrv_info_zones_desc">DFA α1 &gt; 0.75は有酸素持久力ペース（ゾーン2）を示します。0.75〜0.50は閾値移行期（ゾーン3）を反映します。0.50未満は高強度の無酸素運動（ゾーン4）を示します。</string>
+    <string name="hrv_info_disclaimer_title">医療上の免責事項</string>
+    <string name="hrv_info_disclaimer_desc">aTrainingTrackerにおける自律神経HRVメトリクスはアスリートのトレーニング管理を目的としており、医師の診断に代わるものではありません。不整脈や期外収縮は推定値に影響を与える場合があります。</string>
+
+    <!-- Morning Resting HRV Check (ATT-3556 / REQ-PER-032) -->
+    <string name="morning_hrv_title">朝のHRVチェック</string>
+    <string name="morning_hrv_subtitle">起床直後の安静時測定</string>
+    <string name="morning_hrv_posture_label">姿勢</string>
+    <string name="morning_hrv_posture_supine">仰向け</string>
+    <string name="morning_hrv_posture_seated">座位</string>
+    <string name="morning_hrv_posture_standing">立位</string>
+    <string name="morning_hrv_posture_overnight_wearable">夜間ウェアラブル</string>
+    <string name="morning_hrv_duration_label">測定時間</string>
+    <string name="morning_hrv_duration_60s">60秒（標準）</string>
+    <string name="morning_hrv_duration_120s">120秒（延長）</string>
+    <string name="morning_hrv_state_ready">測定準備完了</string>
+    <string name="morning_hrv_state_no_sensor">心拍センサー未接続</string>
+    <string name="morning_hrv_no_sensor_hint">HRV測定を開始するには、対応する心拍センサー（ECG胸部ストラップまたは光学式PPIセンサー）を接続してください。</string>
+    <string name="morning_hrv_state_no_rr">RR/PPI信号なし</string>
+    <string name="morning_hrv_rr_waiting_short">拍動間隔（RR/PPI）を待機中…</string>
+    <string name="morning_hrv_no_rr_hint">心拍センサーは接続されていますが、RR/PPI拍動間隔が受信されていません。光学/ECGロックを待つか、装着状態を確認するか、HRV対応センサーを使用してください。</string>
+    <string name="morning_hrv_rr_dropout_title">RR/PPI間隔を受信できません</string>
+    <string name="morning_hrv_rr_dropout_hint">拍動間隔が途絶えています。静止してセンサーの密着を確認するか、キャンセルして安定したHRV信号を待ってください。</string>
+    <string name="morning_hrv_state_completed">測定完了</string>
+    <string name="morning_hrv_result_title">測定結果</string>
+    <string name="morning_hrv_btn_start">測定を開始</string>
+    <string name="morning_hrv_btn_cancel">キャンセル</string>
+    <string name="morning_hrv_btn_save">保存</string>
+    <string name="morning_hrv_btn_discard">破棄</string>
+    <string name="morning_hrv_instructions_title">標準測定プロトコル</string>
+    <string name="morning_hrv_instructions_desc">起床後、安静にして測定してください。会話を控え、静かに自然な呼吸を保ちます。正確なSWC比較のため常に同じ姿勢を維持してください。</string>
+    <string name="morning_hrv_artifact_warning_title">高いアーチファクト率</string>
+    <string name="morning_hrv_artifact_warning_desc">アーチファクト率が5%%を超えています（%1$.1f%%）。胸部心拍ストラップの電極を十分に湿らせ、しっかりと装着してください。</string>
+    <string name="morning_hrv_smoothed_warning_title">平滑化されたRRストリームを検出</string>
+    <string name="morning_hrv_smoothed_warning_desc">このセンサーでファームウェアによる平滑化が検出されました。拍動間の変動が人工的に抑制されています（rMSSDが極端に低値になります）。レディネスのベースラインを歪めないよう、この測定値は保存しないことを推奨します。</string>
+    <string name="morning_hrv_summary_rmssd">rMSSD: %1$.1f ms</string>
+    <string name="morning_hrv_summary_ln_rmssd">ln(rMSSD): %1$.2f</string>
+    <string name="morning_hrv_summary_resting_hr">安静時心拍数: %1$d bpm</string>
+    <string name="morning_hrv_summary_sdnn">SDNN: %1$.1f ms</string>
+    <string name="morning_hrv_summary_artifact_rate">アーティファクト率: %1$.1f%%</string>
+    <string name="morning_hrv_saved_toast">朝のHRV測定値を保存しました</string>
+    <string name="morning_hrv_auto_saved_toast">朝のHRV測定値を自動保存しました</string>
+    <string name="morning_hrv_error_no_rr">RR間隔が記録されていません。心拍数センサーの接続を確認してください。</string>
+    <string name="morning_hrv_beat_count">%1$d 拍</string>
+    <string name="morning_hrv_status_optimal">最適な自律神経準備状態</string>
+    <string name="morning_hrv_status_fatigued_low">低い準備状態（自律神経の疲労）</string>
+    <string name="morning_hrv_status_elevated">副交感神経活動の上昇</string>
+    <string name="morning_hrv_calibration_baseline_progress">ベースライン調整 %1$d日目 / %2$d日</string>
+    <string name="morning_hrv_calibration_weekly_progress">週間測定 %1$d日目 / %2$d日</string>
+    <string name="morning_hrv_calibration_complete">調整完了</string>
+    <string name="morning_hrv_btn_saved">保存済み</string>
+    <string name="morning_hrv_auto_saved_indicator">自動保存済み</string>
+
+    <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
+    <string name="hrv_readiness_trend_title">HRV回復トレンド</string>
+    <string name="hrv_readiness_trend_title_with_rhr">HRV・安静時心拍数トレンド</string>
+    <string name="hrv_readiness_trend_subtitle">7日間移動平均と60日間SWCコリドー</string>
+    <string name="hrv_readiness_metric_ln_rmssd">ln(rMSSD)</string>
+    <string name="hrv_readiness_metric_rmssd">rMSSD (ms)</string>
+    <string name="hrv_readiness_toggle_training_load">トレーニング負荷</string>
+    <string name="hrv_readiness_toggle_resting_hr">安静時心拍数 (bpm)</string>
+    <string name="hrv_readiness_rhr_axis_unit">bpm</string>
+    <string name="hrv_readiness_no_entries_posture">%1$sの姿勢の記録はありません</string>
+    <string name="hrv_readiness_swc_baseline_label">60日間SWCベースライン</string>
+    <string name="hrv_readiness_rolling_avg_label">7日間移動平均</string>
+
+    <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
+    <string name="hrv_scatter_card_title">DFA α1 有酸素閾値ダイナミクス</string>
+    <string name="hrv_scatter_card_subtitle">α1 vs 心拍数・サイクリングパワー</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs 心拍数・ペース</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs 心拍数・パワー・ペース</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs 心拍数</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs パワー・ペース</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs サイクリングパワー</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs ペース</string>
+    <string name="hrv_scatter_aerobic_threshold">有酸素閾値 (α1 = 0.75)</string>
+    <string name="hrv_scatter_anaerobic_threshold">無酸素閾値 (α1 = 0.50)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">有酸素閾値\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">無酸素閾値\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_toggle_hr">心拍数</string>
+    <string name="hrv_scatter_toggle_power">パワー</string>
+    <string name="hrv_scatter_toggle_pace">ペース</string>
+    <string name="hrv_scatter_smoothed_warning_title">平滑化されたセンサーストリーム</string>
+    <string name="hrv_scatter_smoothed_warning_desc">記録されたRR間隔にファームウェアによる平滑化または合成量子化が確認されました。有酸素閾値の推定値（α1 = 0.75 / 0.50）が歪んでいる可能性があります。</string>
+    <string name="hrv_scatter_artifact_suppressed">アーティファクト率5%超の区間を除外</string>
+    <string name="hrv_scatter_no_data">このトレーニングのHRVデータはありません</string>
+    <string name="hrv_chart_artifact_gap_label">アーティファクトギャップ</string>
+
+    <!-- DFA α1 Threshold Tuning & Dynamic Zones (ATT-6715 / REQ-TRK-061) -->
+    <string name="tuning_dfa_a1_t1_title">DFA α1 有酸素閾値 (T1)</string>
+    <string name="tuning_dfa_a1_t1_desc">有酸素ベース（ゾーン2）と移行期（ゾーン3）を分ける閾値。高いほどフラクタル／有酸素。</string>
+    <string name="tuning_dfa_a1_t2_title">DFA α1 無酸素閾値 (T2)</string>
+    <string name="tuning_dfa_a1_t2_desc">移行期（ゾーン3）と高強度無酸素（ゾーン4）を分ける閾値。高いほどフラクタル／有酸素。</string>
+    <string name="tuning_dfa_a1_default">デフォルト: %1$.2f (不変条件: T1 \u2265 T2 + 0.05)</string>
+    <string name="hrv_info_zones_desc_fmt">DFA α1 &gt; %1$.2fは有酸素持久力ペース（ゾーン2）を示します。%1$.2f〜%2$.2fは閾値移行期（ゾーン3）を反映します。%2$.2f未満は高強度の無酸素運動（ゾーン4）を示します。</string>
+
+    <!-- Configurable Artifact Gate Threshold (ATT-6714 / REQ-TRK-060.4) -->
+    <string name="tuning_hrv_artifact_gate_title">HRVアーティファクト閾値</string>
+    <string name="tuning_hrv_artifact_gate_desc" formatted="false">DFA α1の計算を抑制するウィンドウ内の最大アーティファクト率。範囲：3.0%〜5.0%。</string>
+    <string name="tuning_hrv_artifact_gate_default">デフォルト：%1$.1f%%</string>
+
+    <!-- Morning HRV CTA & Onboarding in Fitness & Physiology (ATT-6720 / REQ-UI-513) -->
+    <string name="hrv_measure_morning_cta">朝のHRVを測定</string>
+    <string name="hrv_empty_onboarding_title">朝のHRVで回復状態を把握</string>
+    <string name="hrv_empty_onboarding_desc">心拍ベルトを使用して60〜120秒の簡単な測定を行い、自律神経ベースラインとレディネスコリドーを構築します。</string>
+    <string name="hrv_delete_entry_title">HRV測定値を削除</string>
+    <string name="hrv_delete_entry_confirm">この朝のHRV測定値を削除してもよろしいですか？</string>
+    <string name="hrv_history_title">朝のHRV履歴</string>
+
+    <!-- Lag-Aligned, Confidence-Gated HRVT1/HRVT2 Thresholds (ATT-3554 / REQ-PER-036) -->
+    <string name="hrv_threshold_card_title">DFA α1閾値推定（HRVT1 / HRVT2）</string>
+    <string name="hrv_threshold_card_subtitle">遅延補正・信頼性検証済み生理的閾値</string>
+    <string name="hrv_threshold_hrvt1_label">有酸素性作業閾値（HRVT1）</string>
+    <string name="hrv_threshold_hrvt2_label">無酸素性作業閾値（HRVT2）</string>
+    <string name="hrv_threshold_power_t1_label">有酸素パワー（T1）</string>
+    <string name="hrv_threshold_power_t2_label">無酸素パワー（T2）</string>
+    <string name="hrv_threshold_pace_t1_label">有酸素ペース（T1）</string>
+    <string name="hrv_threshold_pace_t2_label">無酸素ペース（T2）</string>
+    <string name="hrv_threshold_confidence_high">高い信頼性</string>
+    <string name="hrv_threshold_confidence_medium">中程度の信頼性</string>
+    <string name="hrv_threshold_confidence_low">低い信頼性</string>
+    <string name="hrv_threshold_insufficient_span">スパン不足</string>
+    <string name="hrv_threshold_provenance_free">自由トレーニング（10〜60分フレッシュ区間）</string>
+    <string name="hrv_threshold_provenance_step">ガイド付きステップテスト</string>
+    <string name="hrv_threshold_provenance_ramp">ガイド付き連続ランプ（MRT補正済み）</string>
+    <string name="hrv_threshold_stat_r2">R²: %1$.2f</string>
+    <string name="hrv_threshold_stat_neff">N: %1$d分</string>
+    <string name="hrv_threshold_stat_neff_steps">N: %1$dステップ</string>
+    <string name="hrv_threshold_stat_artifact">平均アーティファクト率: %1$.1f%%</string>
+    <string name="hrv_threshold_diag_steady">一定の持久運動: DFA α1が閾値範囲を上回り続けました</string>
+    <string name="hrv_threshold_diag_high_artifact">高いRRアーティファクト率（%1$.1f%% &gt; 5.0%%）</string>
+    <string name="hrv_threshold_diag_short_duration">遷移時間が不十分です（N = %1$d &lt; %2$d）</string>
+    <string name="hrv_threshold_diag_low_r2">低い線形相関（R² = %1$.2f &lt; %2$.2f）</string>
+    <string name="hrv_threshold_no_estimate">--</string>
+    <string name="hrv_threshold_informative_only">参考情報のみ；ゾーン更新から除外されます</string>
+
+    <!-- Guided DFA α1 Ramp/Step Test Screen (ATT-4969 / REQ-TRK-071) -->
+    <string name="hrv_test_title">ガイド付きDFA α1閾値テスト</string>
+    <string name="hrv_test_subtitle">有酸素・無酸素閾値プロトコル</string>
+    <string name="hrv_test_protocol_label">プロトコル種別</string>
+    <string name="hrv_test_protocol_step">漸進的ステップテスト</string>
+    <string name="hrv_test_protocol_ramp">連続ランプテスト</string>
+    <string name="hrv_test_sport_label">スポーツ</string>
+    <string name="hrv_test_sport_cycling">サイクリング（ワット）</string>
+    <string name="hrv_test_sport_running">ランニング（速度／ペース）</string>
+    <string name="hrv_test_step_duration_label">ステップ時間</string>
+    <string name="hrv_test_step_duration_4min">4分（推奨）</string>
+    <string name="hrv_test_step_duration_3min">3分（最小）</string>
+    <string name="hrv_test_start_load_label">初期負荷</string>
+    <string name="hrv_test_increment_label">ステップ増分</string>
+    <string name="hrv_test_warmup_label">ウォームアップ時間</string>
+    <string name="hrv_test_warmup_desc">プロトコルステップ前の10分間の安定したウォームアップ</string>
+    <string name="hrv_test_preflight_title">センサーと信号の状態</string>
+    <string name="hrv_test_preflight_checking">ECG RRストリームと信号品質を確認中…</string>
+    <string name="hrv_test_preflight_pass" formatted="false">センサー品質高（アーティファクト ≤ 3.0%）</string>
+    <string name="hrv_test_preflight_warning" formatted="false">センサー品質中程度（アーティファクト 3.0〜5.0%）</string>
+    <string name="hrv_test_preflight_fail" formatted="false">センサー不適合（アーティファクト &gt; 5.0%またはRRデータなし）</string>
+    <string name="hrv_test_preflight_no_sensor">心拍センサーが接続されていません。ECG胸部ストラップを接続してください。</string>
+    <string name="hrv_test_phase_warmup">ウォームアップ</string>
+    <string name="hrv_test_phase_step">ステップ %1$d</string>
+    <string name="hrv_test_phase_ramp">ランプ</string>
+    <string name="hrv_test_phase_cooldown">クールダウン</string>
+    <string name="hrv_test_target_power">目標: %1$d W</string>
+    <string name="hrv_test_target_pace">目標: %1$s</string>
+    <string name="hrv_test_time_remaining">残り時間: %1$s</string>
+    <string name="hrv_test_live_a1">ライブα1: %1$.2f</string>
+    <string name="hrv_test_live_artifacts">アーティファクト: %1$.1f%%</string>
+    <string name="hrv_test_early_complete_title">閾値を検出しました！</string>
+    <string name="hrv_test_early_complete_desc">DFA α1が0.45未満に低下しました。HRVT1とHRVT2の両方がキャプチャされました。疲労困憊まで追い込むことなくクールダウンに移行できます。</string>
+    <string name="hrv_test_btn_start">テスト開始</string>
+    <string name="hrv_test_btn_finish">テスト終了</string>
+    <string name="hrv_test_btn_cooldown">クールダウン開始</string>
+    <string name="hrv_test_btn_cancel">テストをキャンセル</string>
+    <string name="hrv_workout_name_step">HRVステップテスト (DFA α1)</string>
+    <string name="hrv_workout_name_ramp">HRVランプテスト (DFA α1)</string>
+
+    <!-- Active Pacing Guidance (ATT-7529) -->
+    <string name="hrv_test_pacing_target_header">目標</string>
+    <string name="hrv_test_pacing_actual_header">現在（実測）</string>
+    <string name="hrv_test_live_power_fmt">パワー：%1$d W</string>
+    <string name="hrv_test_live_speed_fmt">速度：%1$.1f km/h</string>
+    <string name="hrv_test_live_hr_fmt">心拍数：%1$d bpm</string>
+
+    <!-- Protocol Info & Pros/Cons (ATT-7529) -->
+    <string name="hrv_test_info_procedure_label">手順と実施</string>
+    <string name="hrv_test_title_step_fmt">漸増ステップテスト（%1$d分）</string>
+    <string name="hrv_test_title_ramp">連続ランプテスト</string>
+    <string name="hrv_test_badge_step_4min">推奨 · 高精度</string>
+    <string name="hrv_test_badge_step_3min">コンパクト · ステップテスト</string>
+    <string name="hrv_test_badge_ramp">時間効率的 · MRT補正</string>
+    <string name="hrv_test_step1_warmup_cycling" formatted="false">ウォーミングアップ（10分）：100 W（約45% FTP）で軽く一定に走行。</string>
+    <string name="hrv_test_step1_warmup_running">ウォーミングアップ（10分）：8.0 km/h（7:30 min/km）で軽くジョグ。</string>
+    <string name="hrv_test_step2_step_cycling_fmt">ステップ（%1$d分ごとに+20 W）：各ステップでパワーを一定に維持。最後の2分間が評価されます。</string>
+    <string name="hrv_test_step2_step_running_fmt">ステップ（%1$d分ごとに+0.5 km/h）：各ステップでペースを一定に維持（平坦路またはトレッドミル推奨）。</string>
+    <string name="hrv_test_step2_ramp_cycling">ランプ（+15 W/分）：連続的かつ直線的なパワー上昇（スマートトレーナーのERGモード推奨）。</string>
+    <string name="hrv_test_step2_ramp_running">ランプ（1分あたり+0.25 km/h）：連続的かつ直線的な速度上昇。</string>
+    <string name="hrv_test_step3_completion">サブマックス終了：DFA α1が60秒間0.45を下回るとHRVT1とHRVT2が記録されます（限界まで追い込む必要なし）。</string>
+    <string name="hrv_test_pro_label">メリット：</string>
+    <string name="hrv_test_con_label">デメリット：</string>
+    <string name="hrv_test_pro_step_4min">最高の生理学的精度：2分間の過渡適応後、安定した定常状態の2分間ウィンドウを評価。</string>
+    <string name="hrv_test_con_step_4min">テスト所要時間が長め（ウォームアップを含め約30〜38分）。</string>
+    <string name="hrv_test_pro_step_3min">本格的なステッププロトコルでありながら短縮された所要時間（約25〜30分）。</string>
+    <string name="hrv_test_con_step_3min">4分プロトコルに比べ120秒の評価ウィンドウ前の過渡適応時間（60秒）が短い。</string>
+    <string name="hrv_test_pro_ramp">所要時間が短い（約20〜25分）。段差のない滑らかで連続的な負荷移行。</string>
+    <string name="hrv_test_con_ramp">心拍数/HRVはパワーに対して約45秒遅延（平均応答時間）し、計算上補正されます（+15 W/分で-11 W）。</string>
+
+    <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
+    <string name="hrv_zone_comparison_title">トレーニングゾーン比較</string>
+    <string name="hrv_zone_comparison_subtitle">設定されたコガンパワーおよび心拍ゾーンとの比較</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">設定された心拍ゾーンとの比較</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">設定されたコガンパワーゾーンとの比較</string>
+    <string name="hrv_zone_comparison_power_header">サイクリングパワー (コガン)</string>
+    <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs. Z2最大 (%1$s W)</string>
+    <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs. FTP (%1$s W)</string>
+    <string name="hrv_zone_comparison_configured_ftp">設定されたFTP: %1$d W</string>
+    <string name="hrv_zone_comparison_hr_header">心拍数ゾーン</string>
+    <string name="hrv_zone_comparison_hrvt1_hr_delta">HRVT1 vs. Z2最大 (%1$s bpm)</string>
+    <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs. Z4最大 (%1$s bpm)</string>
+    <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1: %1$d%% 最大心拍数</string>
+    <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2: %1$d%% 最大心拍数</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">設定の心拍ゾーンは既定で最大心拍数に基づいており、有酸素閾値HRVT1は通常最大心拍数の75〜82%で発生します。コンセンサスが解除されると、「心拍ゾーンを更新」から検証済みのHRVT1/HRVT2アンカーを適用できます。</string>
+    <string name="hrv_consensus_badge_unlocked">合意ロック解除</string>
+    <string name="hrv_consensus_badge_locked">合意ロック中</string>
+    <string name="hrv_consensus_reason_guided_high">高信頼度のガイド付きテストプロトコルが検証されました。</string>
+    <string name="hrv_consensus_reason_multi_session">複数セッションの合意が検証されました (±10 W以内のセッション %1$d 回)。</string>
+    <string name="hrv_consensus_reason_insufficient_sessions">高信頼度のガイド付きテスト、または30日以内に3回以上の一致するセッションが必要です。</string>
+    <string name="hrv_consensus_reason_spread_too_high">最近のセッション推定値の差が±10 Wを超えています。</string>
+    <string name="hrv_zone_comparison_btn_update_power">パワーゾーンを更新</string>
+    <string name="hrv_zone_comparison_dialog_title">パワーゾーン (FTP) の更新</string>
+    <string name="hrv_zone_comparison_dialog_body">設定されたFTPを %1$d W から %2$d W に更新しますか？\n\nプロトコル: %3$s\n補正: %4$s\n\n注意: ランプテストで測定された場合、DFA α1閾値 (HRVT2/RCP) は60分MLSSより3〜5%%高く出ることがあります。</string>
+    <string name="hrv_zone_comparison_dialog_confirm">FTPを更新</string>
+    <string name="hrv_zone_comparison_dialog_cancel">キャンセル</string>
+    <string name="hrv_zone_comparison_forward_mader">代謝モデルを較正</string>
+    <string name="hrv_hr_consensus_reason_guided_high">高信頼度のガイド付きテストプロトコルが確認されました。</string>
+    <string name="hrv_hr_consensus_reason_multi_session">複数セッションの心拍数コンセンサスが確認されました（±6 bpm以内で%1$dセッション）。</string>
+    <string name="hrv_hr_consensus_reason_insufficient_sessions">高信頼度のガイドテストまたは30日以内に3回以上の一致するセッションが必要です。</string>
+    <string name="hrv_hr_consensus_reason_spread_too_high">最近の心拍数推定値の差が±6 bpmを超えています。</string>
+    <string name="hrv_zone_comparison_btn_update_hr">心拍ゾーンを更新</string>
+    <string name="hrv_zone_comparison_dialog_hr_title">心拍トレーニングゾーンの更新</string>
+    <string name="hrv_zone_comparison_dialog_hr_body">生理的閾値にアンカーされた心拍トレーニングゾーンを更新しますか？\n\n• ゾーン2（有酸素上限）: %1$d bpm（旧: %2$d bpm）\n• ゾーン4（無酸素 / LTHR）: %3$d bpm（旧: %4$d bpm）\n• プロトコル: %5$s\n\n注: 生理学的アンカーを適用するとHRVT1/HRVT2に基づいてゾーンが再計算されます。ゾーン設定で手動調整することも可能です。</string>
+    <string name="hrv_zone_comparison_dialog_hr_confirm">心拍ゾーンを更新</string>
+    <string name="hrv_zone_comparison_dialog_hr_cancel">キャンセル</string>
+
+    <!-- Autonomic Durability & Drift (ATT-4970 / REQ-PER-038) -->
+    <string name="hrv_durability_title">自律神経耐久性</string>
+    <string name="hrv_durability_subtitle">DFA α1ドリフトと有酸素耐久性 (Rogers et al. 2021)</string>
+    <string name="hrv_durability_fresh_baseline">フレッシュベースライン (15–45分)</string>
+    <string name="hrv_durability_late_mean">終盤セグメント (>60分)</string>
+    <string name="hrv_durability_drift">自律神経ドリフト (Δα1)</string>
+    <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
+    <string name="hrv_durability_insufficient_data">一致強度のデータ不足 (&lt;10分)</string>
+    <string name="hrv_durability_fresh_window_fmt">序盤 (%1$d–%2$d分)</string>
+    <string name="hrv_durability_late_window_range_fmt">終盤 (%1$d–%2$d分)</string>
+    <string name="hrv_durability_late_window_gt_fmt">終盤 (&gt;%1$d分)</string>
+    <string name="hrv_durability_drift_short">ドリフト (Δα1)</string>
+    <string name="hrv_durability_badge_stable">安定 (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">中程度のドリフト (10–20%)</string>
+    <string name="hrv_durability_badge_high">高いドリフト (&gt;20%)</string>
+    <string name="hrv_durability_matched_intensity">一致強度: %1$d W (±10%%)</string>
+    <string name="hrv_durability_matched_pace">一致ペース: %1$s (±10%%)</string>
+    <string name="hrv_durability_trajectory_title">15分スライス軌跡</string>
+    <string name="hrv_durability_slice_label">%1$d–%2$d分</string>
+    <string name="hrv_durability_description">フレッシュベースライン (15–45分) と終盤セグメント (&gt;60分) のDFA α1を同等強度で比較し、自律神経の疲労および迷走神経活動の維持度を定量化します。</string>
+    <string name="hrv_durability_description_range_fmt">序盤区間 (%1$d–%2$d分) と終盤区間 (%3$d–%4$d分) のDFA α1を同等強度で比較し、自律神経の疲労および迷走神経活動の維持度を定量化します。</string>
+
+    <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
+    <string name="tuning_morning_sleep_wellness_title">朝の睡眠とウェルネス記録</string>
+    <string name="tuning_morning_sleep_wellness_desc">胸部ストラップによるHR測定の有無にかかわらず、睡眠時間、睡眠の質、エネルギーを記録します</string>
+    <string name="tuning_morning_sleep_wellness_short">睡眠とウェルネス</string>
+    <string name="tuning_morning_sleep_duration_quality_title">睡眠時間と質 (1–5)</string>
+    <string name="tuning_morning_energy_title">朝のエネルギー / 気分 (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">筋肉の調子 (筋肉痛, 1–5)</string>
+    <string name="tuning_morning_context_tags_title">コンテキストタグ (体調不良、ケガ、飲酒、移動、休養)</string>
+
+    <string name="morning_hrv_wellness_title">朝の睡眠とウェルネス</string>
+    <string name="morning_hrv_wellness_subtitle">主観的な睡眠とコンディションの記録</string>
+    <string name="morning_hrv_wellness_empty_hint">詳細設定でウェルネス項目が有効になっていません。</string>
+    <string name="morning_hrv_sleep_duration_label">睡眠時間: %s</string>
+    <string name="morning_hrv_sleep_quality_label">睡眠の質: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">悪い</string>
+    <string name="morning_hrv_sleep_quality_high">とても良い</string>
+    <string name="morning_hrv_morning_energy_label">朝のエネルギー: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">ぐったり</string>
+    <string name="morning_hrv_morning_energy_high">絶好調</string>
+    <string name="morning_hrv_muscle_soreness_label">筋肉の調子: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">強い筋肉痛</string>
+    <string name="morning_hrv_muscle_feel_high">軽快</string>
+    <string name="morning_hrv_context_tags_label">コンテキストタグ</string>
+    <string name="morning_hrv_tag_sick">体調不良</string>
+    <string name="morning_hrv_tag_alcohol">飲酒</string>
+    <string name="morning_hrv_tag_alcohol_with_portions">飲酒 (%1$s)</string>
+    <string name="morning_hrv_alcohol_portions_label">飲酒量（杯）</string>
+    <string name="morning_hrv_tag_travel">移動</string>
+    <string name="morning_hrv_tag_rest">休養</string>
+    <string name="morning_hrv_btn_save_wellness">朝のウェルネスを保存</string>
+    <string name="morning_hrv_wellness_saved_toast">朝のウェルネスが保存されました</string>
+
+    <!-- Morning HRV Check on Start Screen (ATT-7532 / REQ-UI-525) -->
+    <string name="hrv_morning_check_start_button">モーニングチェック</string>
+    <string name="tuning_show_morning_check_on_start_screen_title">スタート画面の朝のHRVチェック</string>
+    <string name="tuning_show_morning_check_on_start_screen_desc">心拍センサーがペアリングされている場合、ワークアウト前にスタート画面に朝のHRVチェックを開始するボタンを表示します。</string>
+    <string name="tuning_morning_check_cutoff_hour_title">モーニングチェック終了時刻</string>
+    <string name="tuning_morning_check_cutoff_hour_desc">スタート画面に %d:00 まで表示されます。</string>
+    <string name="tuning_cat_morning_check">朝のチェックとウェルネス</string>
+    <string name="tuning_morning_check_start_short">スタート画面 (%02d:00まで)</string>
+    <string name="tuning_morning_check_none_enabled">無効</string>
+
+    <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
+    <string name="morning_hrv_optical_guidance_title">光学PPI (Verity Sense)</string>
+    <string name="morning_hrv_optical_guidance_desc">アームバンドを肌に密着させ、完全に静止してください。心電図チェストストラップの基準線を乱さないよう独立した光学ベースラインに保存されます。</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">アームバンドを肌に密着させ、完全に静止してください。</string>
+    <string name="morning_hrv_optical_artifact_warning_desc">光学センサーの接触不良または体動によるアーティファクト率が5%%を超えています (%1$.1f%%)。腕を動かさずアームバンドの密着を確認してください。</string>
+    <string name="hrv_modality_ecg_short">ECG</string>
+    <string name="hrv_modality_optical_ppi_short">光学 (PPI)</string>
+    <string name="hrv_modality_optical_ppi_badge">光学PPI</string>
+
+    <!-- Morning Check Bedtime & Wake-up Sleep Input (ATT-9971 / REQ-HRV-055) -->
+    <string name="tuning_morning_sleep_input_mode_title">睡眠入力モード</string>
+    <string name="tuning_morning_sleep_input_mode_bedtime">就寝・起床時刻</string>
+    <string name="tuning_morning_sleep_input_mode_slider">時間スライダー</string>
+    <string name="morning_hrv_sleep_bedtime_label">就寝時刻</string>
+    <string name="morning_hrv_sleep_wakeup_label">起床時刻</string>
+    <string name="morning_hrv_sleep_step_minus_5m">-5m</string>
+    <string name="morning_hrv_sleep_step_plus_5m">+5m</string>
+    <string name="morning_hrv_sleep_picker_bedtime_title">就寝時刻を選択</string>
+    <string name="morning_hrv_sleep_picker_wakeup_title">起床時刻を選択</string>
+    <string name="morning_hrv_sleep_summary_with_range">睡眠: %1$s (%2$s – %3$s)</string>
+    <string name="morning_hrv_sleep_summary_duration_only">睡眠: %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">ウェルネス</string>
+    <string name="wellness_log_morning_cta">朝のウェルネスを記録</string>
+    <string name="wellness_trend_title">朝のウェルネス</string>
+    <string name="wellness_trend_subtitle">睡眠・朝の体調・コンテキストタグ</string>
+    <string name="wellness_range_7d">7日間</string>
+    <string name="wellness_range_14d">14日間</string>
+    <string name="wellness_range_28d">4週間</string>
+    <string name="wellness_lane_sleep">睡眠 (時間)</string>
+    <string name="wellness_lane_ratings">評価 (1–5)</string>
+    <string name="wellness_lane_tags">タグ</string>
+    <string name="wellness_legend_sleep_duration">睡眠</string>
+    <string name="wellness_legend_sleep_target">目標 7.5h</string>
+    <string name="wellness_legend_sleep_quality">睡眠の質</string>
+    <string name="wellness_legend_morning_feeling">朝の体調</string>
+    <string name="wellness_legend_muscle_soreness">筋肉の調子</string>
+    <string name="wellness_legend_alcohol_scale">飲酒 (1–4+)</string>
+    <string name="wellness_readout_no_entry">記録なし</string>
+    <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">タップまたはドラッグで日別表示</string>
+    <string name="wellness_empty_onboarding_title">朝のウェルネスを記録</string>
+    <string name="wellness_empty_onboarding_desc">モーニングチェックで睡眠時間、朝の体調、筋肉の調子、コンテキストタグを記録できます（HRVセンサー不要）。</string>
+    <string name="wellness_empty_window_title">この期間の記録はありません</string>
+    <string name="wellness_empty_window_desc">より長い期間に切り替えるか、新しいモーニングチェックを記録してください。</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">朝のHRV測定プロトコル</string>
+    <string name="hrv_info_morning_protocol_desc">起床直後に安静状態で測定してください。動かず自然な呼吸を保ち会話せず、毎日同じ姿勢（仰向け・座位・立位）で測定することで、7日移動平均と60日SWC基準帯の精度を保てます。</string>
+    <string name="hrv_info_wellness_title">朝の睡眠とウェルネス</string>
+    <string name="hrv_info_wellness_desc">睡眠時間と質、朝のエネルギー、筋肉の調子、コンテキストタグ（体調不良・アルコール・移動・休養）をHRVと一緒または単独で記録します。主観的な体調記録は安静時HRVやSWC推移の重要な文脈となり、トレーニング疲労と睡眠不足・移動・体調変化を見分けるのに役立ち、カウントダウン中にも入力できます。</string>
+    <string name="morning_hrv_protocol_hint_compact">起床直後に安静状態で測定</string>
+    <string name="morning_hrv_protocol_expand_cd">測定プロトコルの詳細を開閉</string>
+    <string name="morning_hrv_protocol_dismiss_cd">プロトコルのヒントを閉じる</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d 秒</string>
+    <string name="morning_hrv_posture_duration_expand_cd">姿勢または測定時間を変更</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">安定化中</string>
+    <string name="morning_hrv_pinned_phase_measuring">測定中</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">朝のHRVとウェルネスを自動保存しました</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">睡眠とウェルネスを保存しました</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">安定した信号のため延長中… (+%1$d秒)</string>
+    <string name="morning_hrv_extending_artifact_rate">ノイズ率: %1$.1f%% · %2$d回</string>
+    <string name="morning_hrv_pinned_artifact_rate">ノイズ率: %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">今すぐ終了</string>
+    <string name="morning_hrv_extension_aborted_dropout">延長中にセンサー信号が途切れました。心拍センサーの装着状態を確認して、もう一度お試しください。</string>
+
+    <!-- Fixed-Height Pinned Live Bar In-Place Overrides & Locked Posture Summary (ATT-10165 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_extending">延長中</string>
+    <string name="morning_hrv_pinned_phase_high_artifacts">高ノイズ</string>
+    <string name="morning_hrv_pinned_phase_signal_lost">信号途絶</string>
+    <string name="morning_hrv_pinned_artifact_strap_hint">%1$.1f%% · ベルト確認</string>
+    <string name="morning_hrv_pinned_artifact_optical_hint">%1$.1f%% · 静止してください</string>
+    <string name="morning_hrv_posture_duration_locked_cd">測定中は姿勢と測定時間が固定されます</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">朝のチェックを編集</string>
+    <string name="hrv_history_edit_measured_readonly_hint">計測されたHRV値は読み取り専用です</string>
+    <string name="hrv_history_edit_no_hrv_badge">ウェルネスのみ</string>
+    <string name="hrv_history_edit_entry_cd">朝のチェックの手動入力値を編集</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">ケガ</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">程度</string>
+    <string name="morning_hrv_tag_severity_mild">軽度</string>
+    <string name="morning_hrv_tag_severity_moderate">中度</string>
+    <string name="morning_hrv_tag_severity_severe">重度</string>
+    <string name="morning_hrv_injured_details_title">ケガの詳細</string>
+    <string name="morning_hrv_injured_regions_label">部位</string>
+    <string name="morning_hrv_injured_region_knee">膝</string>
+    <string name="morning_hrv_injured_region_calf">ふくらはぎ</string>
+    <string name="morning_hrv_injured_region_achilles">アキレス腱</string>
+    <string name="morning_hrv_injured_region_foot_ankle">足・足首</string>
+    <string name="morning_hrv_injured_region_hamstring">ハムストリング</string>
+    <string name="morning_hrv_injured_region_quad">大腿四頭筋</string>
+    <string name="morning_hrv_injured_region_hip_glute">股関節・臀部</string>
+    <string name="morning_hrv_injured_region_back">背中・腰</string>
+    <string name="morning_hrv_injured_region_shoulder">肩</string>
+    <string name="morning_hrv_sick_details_title">体調不良の詳細</string>
+    <string name="morning_hrv_sick_symptoms_label">症状</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">風邪・呼吸器</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">のどの痛み</string>
+    <string name="morning_hrv_sick_symptom_fever">発熱</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">胃腸</string>
+    <string name="morning_hrv_sick_symptom_headache">頭痛</string>
+    <string name="morning_hrv_sick_symptom_fatigue">倦怠感</string>
+    <string name="morning_hrv_tag_detail_other">その他</string>
+    <string name="morning_hrv_tag_note_label">メモ (任意)</string>
+    <string name="morning_hrv_injured_note_placeholder">例: 左膝の外側</string>
+    <string name="morning_hrv_sick_note_placeholder">例: 軽い悪寒</string>
+    <string name="hrv_zone_comparison_adjustment_ramp">MRT補正 (-45秒)</string>
+    <string name="hrv_zone_comparison_adjustment_step">ステップ定常状態</string>
+    <string name="hrv_zone_comparison_adjustment_free">コンセンサス中央値</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">安静安定化中</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">静止して自然に呼吸してください。姿勢と測定時間は上で変更できます。</string>
+    <string name="morning_hrv_active_slot_measuring_title">安定測定中</string>
+    <string name="morning_hrv_active_slot_measuring_body">静止して自然に呼吸してください。待機中に下の睡眠・体調を入力できます。</string>
+    <string name="morning_hrv_active_slot_optical_body">腕を動かさず密着させてください。独立した光学ベースラインに保存されます。</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">腕を動かさず密着させてください。</string>
+    <string name="morning_hrv_active_slot_extending_title">高精度信号のため延長中</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">アーチファクト4%未満まで静止するか、「今すぐ終了」を押してください。</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">アーチファクト %1$.1f%% (&gt;5%%)。電極を湿らせ胸部ストラップの密着を確認してください。</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">アーチファクト %1$.1f%% (&gt;5%%)。腕を完全に静止させアームバンドの密着を確認してください。</string>
+    <string name="morning_hrv_active_slot_dropout_title">RR/PPI信号が一時停止</string>
+    <string name="morning_hrv_active_slot_dropout_body">静止してセンサーの密着を確認するか、キャンセルして安定した信号を待ってください。</string>
+    <string name="morning_hrv_active_slot_error_title">測定エラー</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">準備完了</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">RR待機中…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">センサーなし</string>
+    <string name="morning_hrv_pinned_btn_start">開始</string>
+    <string name="morning_hrv_pinned_btn_done">完了</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">心拍を接続</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">心拍のみ</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR準備OK</string>
+    <string name="morning_hrv_pinned_status_optimal">最適</string>
+    <string name="morning_hrv_pinned_status_low">低め</string>
+    <string name="morning_hrv_pinned_status_elevated">高め</string>
+    <string name="morning_hrv_pinned_status_calibrating">較正中</string>
+    <string name="morning_hrv_pinned_status_completed">完了</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">自動保存</string>
+    <string name="morning_hrv_pinned_review_quality">品質確認</string>
+    <string name="morning_hrv_pinned_not_saved">未保存</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">心拍センサー未接続</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">HRV測定にはECG胸バンドまたは光学PPIセンサーを接続してください。下のウェルネスは記録できます。</string>
+    <string name="morning_hrv_active_slot_no_rr_body">心拍センサー接続済み。RR/PPI間隔の受信を待っています。装着状態を確認してください。</string>
+    <string name="morning_hrv_active_slot_ready_body">HRV信号を受信中です。静止して上の開始を押すか、下で睡眠・ウェルネスを記録できます。</string>
+</resources>

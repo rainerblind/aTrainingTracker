@@ -1,0 +1,112 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 3,
+    "batches_total": 3,
+    "details": "976 Android unit tests passed (128 JUnit XML, 3 batch(es), 37 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 976,
+    "reused_xml_count": 37
+  },
+  "checks": [
+    {
+      "details": "Android: 976 Android unit tests passed (128 JUnit XML, 3 batch(es), 37 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (8 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19249 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "0ef4a76709034d95b16f0af87dc117110c742e65",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/settings/SettingsDataStore.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendCanvas.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendChart.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendMath.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/MorningHrvHistoryEditDialog.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendCardTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendCardUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendMathTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileViewModelHrvTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 128,
+    "suites": 128,
+    "tests": 976,
+    "time_seconds": 1053.835
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-04T06:11:49.521912+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10042_en_light_360dp_1_3x_rhr_active.png",
+    "screenshots/ATT-10042_de_light_360dp_1_3x_rhr_off.png",
+    "screenshots/ATT-10042_de_light_360dp_1_3x_rhr_active.png",
+    "screenshots/ATT-10042_pl_light_360dp_1_3x_rhr_active.png",
+    "screenshots/ATT-10042_de_dark_360dp_1_3x_rhr_active.png",
+    "screenshots/ATT-10042_de_amoled_360dp_1_3x_rhr_active.png",
+    "screenshots/ATT-10042_emu_live_rhr_off.png",
+    "screenshots/ATT-10042_emu_live_rhr_on.png",
+    "screenshots/ATT-10042_emu_live_rhr_persisted.png"
+  ],
+  "ticket_key": "ATT-10042",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

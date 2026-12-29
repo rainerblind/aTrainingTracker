@@ -26,12 +26,18 @@ import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.Executors
 
 /**
  * Unit tests for [StravaEquipmentSyncWorker] verifying automated periodic sync scheduling,
@@ -233,6 +239,106 @@ class StravaEquipmentSyncWorkerTest {
         every { anyConstructed<StravaEquipmentSynchronizeThread>().run() } throws RuntimeException("Network crash")
 
         val worker = StravaEquipmentSyncWorker(mockContext, mockk<WorkerParameters>(relaxed = true))
+        val result = worker.doWork()
+
+        assertEquals(Result.retry(), result)
+    }
+
+    @Test
+    @Tst("TST-EXP-055.5")
+    fun testDoWorkExecutesTokenRefreshInsideIoDispatcher() = runBlocking {
+        val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "test-strava-io-thread") }
+        val testIoDispatcher = ioExecutor.asCoroutineDispatcher()
+        try {
+            var tokenRefreshThreadName: String? = null
+            every { StravaHelper.getRefreshedAccessToken() } answers {
+                tokenRefreshThreadName = Thread.currentThread().name
+                "valid_refreshed_token"
+            }
+            every { anyConstructed<StravaEquipmentSynchronizeThread>().lastOutcome } returns StravaEquipmentSynchronizeThread.SyncOutcome.SUCCESS
+
+            val worker = StravaEquipmentSyncWorker(mockContext, mockk<WorkerParameters>(relaxed = true)).apply {
+                ioDispatcher = testIoDispatcher
+            }
+            val result = worker.doWork()
+
+            assertEquals(Result.success(), result)
+            assertTrue(
+                "Token refresh MUST run on ioDispatcher, was: $tokenRefreshThreadName",
+                tokenRefreshThreadName?.startsWith("test-strava-io-thread") == true
+            )
+        } finally {
+            testIoDispatcher.close()
+            ioExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-055.5")
+    fun testDoWorkWhenBlankTokenSkipsWithoutNetworkCalls() = runBlocking {
+        every { TrainingApplication.getStravaAccessToken() } returns "   "
+
+        val worker = StravaEquipmentSyncWorker(mockContext, mockk<WorkerParameters>(relaxed = true))
+        val result = worker.doWork()
+
+        assertEquals(Result.success(), result)
+        verify(exactly = 0) { StravaHelper.getRefreshedAccessToken() }
+    }
+
+    @Test
+    @Tst("TST-EXP-055.5")
+    fun testDoWorkRetryCapAndPermanentFailureClassification() = runBlocking {
+        // 1. RETRYABLE_FAILURE below cap -> Result.retry()
+        val paramsUnderCap = mockk<WorkerParameters>(relaxed = true)
+        every { paramsUnderCap.runAttemptCount } returns 2
+        every { anyConstructed<StravaEquipmentSynchronizeThread>().lastOutcome } returns StravaEquipmentSynchronizeThread.SyncOutcome.RETRYABLE_FAILURE
+
+        val workerUnderCap = StravaEquipmentSyncWorker(mockContext, paramsUnderCap)
+        assertEquals(Result.retry(), workerUnderCap.doWork())
+
+        // 2. RETRYABLE_FAILURE at cap (3) -> Result.failure()
+        val paramsAtCap = mockk<WorkerParameters>(relaxed = true)
+        every { paramsAtCap.runAttemptCount } returns 3
+        val workerAtCap = StravaEquipmentSyncWorker(mockContext, paramsAtCap)
+        assertEquals(Result.failure(), workerAtCap.doWork())
+
+        // 3. PERMANENT_FAILURE even at attempt 0 -> Result.failure() immediately
+        val paramsPerm = mockk<WorkerParameters>(relaxed = true)
+        every { paramsPerm.runAttemptCount } returns 0
+        every { anyConstructed<StravaEquipmentSynchronizeThread>().lastOutcome } returns StravaEquipmentSynchronizeThread.SyncOutcome.PERMANENT_FAILURE
+        val workerPerm = StravaEquipmentSyncWorker(mockContext, paramsPerm)
+        assertEquals(Result.failure(), workerPerm.doWork())
+    }
+
+    @Test
+    @Tst("TST-EXP-055.5")
+    fun testDoWorkPropagatesCancellationExceptionWithoutSwallowing() = runBlocking {
+        every { anyConstructed<StravaEquipmentSynchronizeThread>().run() } throws CancellationException("Worker cancelled")
+
+        val worker = StravaEquipmentSyncWorker(mockContext, mockk<WorkerParameters>(relaxed = true))
+        try {
+            worker.doWork()
+            fail("CancellationException MUST be rethrown, not swallowed into Result.retry()")
+        } catch (expected: CancellationException) {
+            assertTrue(expected.message?.contains("Worker cancelled") == true)
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-055.5")
+    fun testDoWorkWhenRealSyncThreadCatchesThrowable_returnsRetryInsteadOfStaleTimestampSuccess() = runBlocking {
+        unmockkConstructor(StravaEquipmentSynchronizeThread::class)
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetSyncingForTesting()
+        every { TrainingApplication.getLastUpdateTimeOfStravaEquipment() } returns "14.10.2026 14:00:00"
+        var callCount = 0
+        every { StravaHelper.getRefreshedAccessToken() } answers {
+            callCount++
+            if (callCount == 1) "valid_refreshed_token" else throw OutOfMemoryError("Simulated OOM in sync thread")
+        }
+
+        val params = mockk<WorkerParameters>(relaxed = true)
+        every { params.runAttemptCount } returns 0
+        val worker = StravaEquipmentSyncWorker(mockContext, params)
         val result = worker.doWork()
 
         assertEquals(Result.retry(), result)

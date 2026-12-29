@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "dceb2ddaa01ddafe135e14231b686c14f0f217b4",
+  "files": {
+    "evidence_summary.json": "9ccc9f98d0ab2b25eaaa0dd2e30e67cd680bc0f7be9bda9d75d527ce0dc895bf",
+    "legacy_junit_summary.json": "9e4a577fe7a5a61300b9cf40e54fa2557fbddf46e48ddea0a55538a57475c425",
+    "screenshots/ATT-9019_import_backup_screen.png": "facaaa11d042a3fbdbc38264dafa90b43e236a665029ddc3c9046f41f32ce8a4"
+  },
+  "run_started_utc": "2026-11-25T02:31:49.998562+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9019"
+}

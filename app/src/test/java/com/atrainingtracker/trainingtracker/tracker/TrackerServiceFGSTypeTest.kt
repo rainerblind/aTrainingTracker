@@ -18,10 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.tracker
 
-import android.app.Notification
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
@@ -31,25 +31,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.lang.reflect.Field
-import java.lang.reflect.Modifier
 
 /**
- * Unit tests verifying permission-gated Foreground Service types derivation in TrackerService
- * (REQ-TRK-015, REQ-TRK-022, TST-TRK-007, TST-TRK-014, ATT-2972, ATT-3567).
+ * Unit tests verifying minimal single-type (`location`) Foreground Service type derivation in
+ * TrackerService across Android API levels (REQ-TRK-015, REQ-TRK-022, TST-TRK-014.2, ATT-10168).
  */
 class TrackerServiceFGSTypeTest {
 
     private class TestableTrackerService : TrackerService() {
-        var healthGranted = false
         var fgLocationGranted = true
         var testSdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
         override fun getBuildVersionSdkInt(): Int = testSdkInt
-        override fun hasHealthPermission(): Boolean = healthGranted
         override fun hasLocationPermission(): Boolean = fgLocationGranted
 
-        // Expose protected methods for testing
         public override fun determineForegroundServiceType(): Int = super.determineForegroundServiceType()
     }
 
@@ -71,51 +66,28 @@ class TrackerServiceFGSTypeTest {
         unmockkAll()
     }
 
+    @Tst("TST-TRK-014.2")
     @Test
-    fun testDetermineForegroundServiceType_WithoutHealth_ReturnsLocationOnly() {
-        service.healthGranted = false
-
-        val fgsType = service.determineForegroundServiceType()
-
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, fgsType)
-        assertTrue(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION != 0)
-        assertFalse(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE != 0)
-        assertFalse(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH != 0)
+    fun testDetermineForegroundServiceType_returnsLocationOnlyAcrossApiLevels() {
+        for (api in listOf(
+            Build.VERSION_CODES.O,
+            Build.VERSION_CODES.TIRAMISU,
+            Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            37
+        )) {
+            service.testSdkInt = api
+            val fgsType = service.determineForegroundServiceType()
+            assertEquals("API $api must return strictly FOREGROUND_SERVICE_TYPE_LOCATION", ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, fgsType)
+            assertTrue(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION != 0)
+            assertFalse(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH != 0)
+            assertFalse(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE != 0)
+        }
     }
 
+    @Tst("TST-TRK-014.2")
     @Test
-    fun testDetermineForegroundServiceType_WithHealth_ReturnsLocationAndHealth() {
-        service.healthGranted = true
-
-        val fgsType = service.determineForegroundServiceType()
-
-        val expected = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-        assertEquals(expected, fgsType)
-        assertTrue(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION != 0)
-        assertTrue(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH != 0)
-        assertFalse(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE != 0)
-    }
-
-    @Test
-    fun testDetermineForegroundServiceType_NeverIncludesConnectedDevice() {
-        service.healthGranted = false
-        var fgsType = service.determineForegroundServiceType()
-        assertEquals(0, fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-
-        service.healthGranted = true
-        fgsType = service.determineForegroundServiceType()
-        assertEquals(0, fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-    }
-
-    @Test
-    fun testDetermineForegroundServiceType_PreApi34_ReturnsLocationOnlyRegardlessOfHealth() {
-        service.testSdkInt = Build.VERSION_CODES.TIRAMISU
-        service.healthGranted = true
-
-        val fgsType = service.determineForegroundServiceType()
-
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, fgsType)
-        assertFalse(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH != 0)
-        assertFalse(fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE != 0)
+    fun testTrackerService_deadHasHealthPermissionHelperRemoved() {
+        val hasHealthMethod = TrackerService::class.java.declaredMethods.any { it.name == "hasHealthPermission" }
+        assertFalse("Unreachable TrackerService.hasHealthPermission() must be removed (REQ-TRK-022.3)", hasHealthMethod)
     }
 }

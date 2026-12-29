@@ -21,6 +21,9 @@ package com.atrainingtracker.trainingtracker.ui.map
 import android.app.Application
 import android.content.SharedPreferences
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
@@ -29,6 +32,7 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.clearAllMocks
 import io.mockk.coVerify
@@ -73,14 +77,18 @@ class MapFragmentWithTrackViewModelTest {
     private lateinit var mockSegmentsRepository: SegmentsRepository
     private lateinit var mockRoutesRepository: RoutesRepository
     private lateinit var mockWorkoutClusterRepository: WorkoutClusterRepository
+    private lateinit var mockLiveClimbsRepo: LiveClimbsRepository
 
     private val fakeLocationsFlow = MutableStateFlow<List<KnownLocationItem>>(emptyList())
     private val fakeSportTypeFlow = MutableStateFlow(BSportType.UNKNOWN)
     private val fakeCurrentTrackFlow = MutableStateFlow<List<LatLng>>(emptyList())
+    private val fakeSegmentsFlow = MutableStateFlow<List<com.atrainingtracker.trainingtracker.segments.SegmentWithPath>>(emptyList())
     private val fakeRoutesFlow = MutableStateFlow<List<com.atrainingtracker.trainingtracker.database.RouteWithPath>>(emptyList())
     private val fakeActiveNavigatedRouteIdFlow = MutableStateFlow<Long?>(null)
     private val fakeClustersFlow = MutableStateFlow<List<WorkoutCluster>>(emptyList())
     private val fakeClusterStatsFlow = MutableStateFlow<Map<Long, WorkoutClusterStats>>(emptyMap())
+    private val fakeStoredClimbsFlow = MutableStateFlow<List<Climb>>(emptyList())
+    private val fakeMinStartsFlow = MutableStateFlow(5)
 
     @Before
     fun setUp() {
@@ -91,16 +99,18 @@ class MapFragmentWithTrackViewModelTest {
         mockSegmentsRepository = mockk(relaxed = true)
         mockRoutesRepository = mockk(relaxed = true)
         mockWorkoutClusterRepository = mockk(relaxed = true)
+        mockLiveClimbsRepo = mockk(relaxed = true)
 
         every { mockKnownLocationsRepository.locationsFlow } returns fakeLocationsFlow
         every { mockBanalRepository.bSportType } returns fakeSportTypeFlow
         every { mockBanalRepository.currentTrack } returns fakeCurrentTrackFlow
         every { mockBanalRepository.currentLocation } returns MutableStateFlow(null)
-        every { mockSegmentsRepository.allSegmentsWithPath } returns MutableStateFlow(emptyList())
+        every { mockSegmentsRepository.allSegmentsWithPath } returns fakeSegmentsFlow
         every { mockRoutesRepository.allRoutes } returns fakeRoutesFlow
         every { mockRoutesRepository.activeNavigatedRouteId } returns fakeActiveNavigatedRouteIdFlow
         every { mockWorkoutClusterRepository.allClusters } returns fakeClustersFlow
         every { mockWorkoutClusterRepository.clusterStats } returns fakeClusterStatsFlow
+        every { mockLiveClimbsRepo.allStoredClimbs } returns fakeStoredClimbsFlow
     }
 
     @After
@@ -109,7 +119,11 @@ class MapFragmentWithTrackViewModelTest {
         clearAllMocks()
     }
 
-    private fun createViewModel(prefs: SharedPreferences? = null): MapFragmentWithTrackViewModel {
+    private fun createViewModel(
+        prefs: SharedPreferences? = null,
+        liveClimbsRepo: LiveClimbsRepository? = mockLiveClimbsRepo,
+        minStartsFlow: MutableStateFlow<Int> = fakeMinStartsFlow
+    ): MapFragmentWithTrackViewModel {
         return MapFragmentWithTrackViewModel(
             application = mockApplication,
             knownLocationsRepository = mockKnownLocationsRepository,
@@ -117,8 +131,10 @@ class MapFragmentWithTrackViewModelTest {
             segmentsRepo = mockSegmentsRepository,
             routesRepo = mockRoutesRepository,
             workoutClusterRepo = mockWorkoutClusterRepository,
+            liveClimbsRepo = liveClimbsRepo,
             prefs = prefs,
-            defaultDispatcher = testDispatcher
+            defaultDispatcher = testDispatcher,
+            knownLocationsMinStartsFlow = minStartsFlow
         )
     }
 
@@ -160,6 +176,115 @@ class MapFragmentWithTrackViewModelTest {
         assertEquals(200, viewModel.uiState.value.knownLocations[0].radius)
         assertEquals("Park", viewModel.uiState.value.knownLocations[1].name)
         assertEquals(150, viewModel.uiState.value.knownLocations[1].radius)
+    }
+
+    @Test
+    fun testUiState_combinesClimbsFlow() = runTest {
+        val sampleClimbs = listOf(
+            Climb(
+                id = 101L,
+                name = "Col du Galibier",
+                startLat = 45.06,
+                startLng = 6.40,
+                endLat = 45.06,
+                endLng = 6.41,
+                distanceMeters = 8500.0,
+                elevationGainMeters = 585.0,
+                avgGradePercent = 6.9,
+                maxGradePercent = 10.1,
+                category = ClimbCategory.CAT_1
+            )
+        )
+        fakeStoredClimbsFlow.value = sampleClimbs
+
+        val mockPrefs = mockk<SharedPreferences>(relaxed = true)
+        every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns setOf("CLIMBS")
+
+        val viewModel = createViewModel(prefs = mockPrefs, liveClimbsRepo = mockLiveClimbsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.climbs.size)
+        assertEquals("Col du Galibier", viewModel.uiState.value.climbs[0].name)
+    }
+
+    @Test
+    fun testUiState_climbsFlowUpdatesReactively_whenAllStoredClimbsChanges() = runTest {
+        val climb1 = Climb(
+            id = 101L,
+            name = "Col du Galibier",
+            startLat = 45.06,
+            startLng = 6.40,
+            endLat = 45.06,
+            endLng = 6.41,
+            distanceMeters = 8500.0,
+            elevationGainMeters = 585.0,
+            avgGradePercent = 6.9,
+            maxGradePercent = 10.1,
+            category = ClimbCategory.CAT_1
+        )
+        fakeStoredClimbsFlow.value = listOf(climb1)
+
+        val mockPrefs = mockk<SharedPreferences>(relaxed = true)
+        every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns setOf("CLIMBS")
+
+        val viewModel = createViewModel(prefs = mockPrefs, liveClimbsRepo = mockLiveClimbsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.climbs.size)
+
+        // Dynamically emit new distinct climb into LiveClimbsRepository.allStoredClimbs
+        val climb2 = climb1.copy(
+            id = 102L,
+            name = "Alpe d'Huez",
+            startLat = 45.10,
+            startLng = 6.50,
+            endLat = 45.12,
+            endLng = 6.52
+        )
+        fakeStoredClimbsFlow.value = listOf(climb1, climb2)
+
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("uiState.climbs must update reactively without layer toggling (REQ-MAP-067.2)", 2, viewModel.uiState.value.climbs.size)
+        assertEquals("Alpe d'Huez", viewModel.uiState.value.climbs[1].name)
+    }
+
+    @Test
+    fun testUiState_climbsFlowStreamsPreDeduplicatedStoredClimbsDirectly() = runTest {
+        // REQ-CLM-011.3 / TST-CLM-011.3: Direct single-tier pass-through of pre-deduplicated stored climbs
+        val climb1 = Climb(
+            id = 101L,
+            name = "Col du Galibier",
+            startLat = 45.06,
+            startLng = 6.40,
+            endLat = 45.06,
+            endLng = 6.41,
+            distanceMeters = 8500.0,
+            elevationGainMeters = 585.0,
+            avgGradePercent = 6.9,
+            maxGradePercent = 10.1,
+            category = ClimbCategory.CAT_1
+        )
+        fakeStoredClimbsFlow.value = listOf(climb1)
+
+        val mockPrefs = mockk<SharedPreferences>(relaxed = true)
+        every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns setOf("CLIMBS")
+
+        val viewModel = createViewModel(prefs = mockPrefs, liveClimbsRepo = mockLiveClimbsRepo)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("uiState.climbs must emit pre-deduplicated stored climbs directly without secondary duplicate pass (REQ-CLM-011.3)", 1, viewModel.uiState.value.climbs.size)
+        assertEquals("Col du Galibier", viewModel.uiState.value.climbs[0].name)
     }
 
     @Test
@@ -299,5 +424,183 @@ class MapFragmentWithTrackViewModelTest {
         assertEquals(stats, clusters[0].stats)
         assertEquals(900L, clusters[0].stats?.bestDurationSec)
         assertEquals(30L, clusters[0].stats?.avgAscentMeters)
+    }
+
+    /**
+     * TST-UI-279 (REQ-UI-319, ATT-10019): General Map emits Strava segments configured for the
+     * two-layer X-Ray z-index sandwich (`baseZIndex = 4f`, `overlayZIndex = 30f`, `isDashed = true`)
+     * regardless of layer toggles and preserves exact `uiState.segments` list identity across 1-Hz
+     * live tracking ticks with zero geometry matching overhead.
+     */
+    @Tst("TST-UI-279")
+    @Test
+    fun testUiState_segmentsUseTwoLayerXRaySandwichAndPreserveListIdentityAcrossLiveTicks() = runTest {
+        val routePts = (0..12).map { i -> LatLng(48.1370, 11.5700 + i * 0.0005) }
+        val standalonePts = (0..6).map { i -> LatLng(48.1700, 11.6100 + i * 0.0005) }
+
+        fun makeSeg(id: Long, pts: List<LatLng>) = com.atrainingtracker.trainingtracker.segments.SegmentWithPath(
+            summary = com.atrainingtracker.trainingtracker.segments.SegmentSummary(
+                stravaId = id, name = "Seg $id", bSportType = BSportType.BIKE,
+                climbCategory_raw = 0, climbCategory = "", prTime_raw = 60, prTime = "1:00",
+                city = "Munich", distance = "0.3 km", distance_raw = 300.0, averageGrade_raw = 2.0,
+                averageGrade = "2.0%", maxGrade = "4.0%", elevationGain_raw = 10.0, elevationGain = "10 m",
+                elevationMin = "500 m", elevationMax = "510 m", map_polyline = ""
+            ),
+            path = pts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 500.0) },
+            latLngs = pts
+        )
+
+        fakeSegmentsFlow.value = listOf(
+            makeSeg(1L, routePts.subList(2, 10)),
+            makeSeg(2L, standalonePts)
+        )
+        fakeRoutesFlow.value = listOf(
+            RouteWithPath(
+                summary = RouteSummary(
+                    id = 10L, externalId = "r10", name = "Route 10", description = "",
+                    isSelected = true, distance = 500.0, elevationGain = 20.0,
+                    bSportType = BSportType.BIKE, source = RouteSource.LOCAL_GPX
+                ),
+                path = routePts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 500.0) },
+                latLngs = routePts
+            )
+        )
+
+        val mockPrefs = mockk<SharedPreferences>(relaxed = true)
+        every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns null
+        val viewModel = createViewModel(prefs = mockPrefs)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val initialSegments = viewModel.uiState.value.segments
+        assertEquals(2, initialSegments.size)
+        initialSegments.forEach { seg ->
+            assertTrue("Segment ${seg.stravaId} must enable two-layer X-Ray sandwich", seg.isDashed)
+            assertEquals(MapVisualization.SEGMENT_BASE_Z_INDEX, seg.zIndex, 0.001f)
+            assertEquals(MapVisualization.SEGMENT_Z_INDEX, seg.overlayZIndex ?: -1f, 0.001f)
+            assertEquals(MapVisualization.SEGMENT_DASH_PATTERN, seg.pattern)
+        }
+
+        // 1-Hz live tracking updates (both off-segment and on-segment) preserve exact segments list reference
+        fakeCurrentTrackFlow.value = listOf(LatLng(48.1000, 11.5000), LatLng(48.1001, 11.5001))
+        testDispatcher.scheduler.advanceUntilIdle()
+        org.junit.Assert.assertSame(
+            "1-Hz live track update must preserve exact uiState.segments list identity",
+            initialSegments,
+            viewModel.uiState.value.segments
+        )
+
+        fakeCurrentTrackFlow.value = routePts
+        testDispatcher.scheduler.advanceUntilIdle()
+        org.junit.Assert.assertSame(
+            "Overlapping 1-Hz live track update must still preserve exact uiState.segments list identity",
+            initialSegments,
+            viewModel.uiState.value.segments
+        )
+    }
+
+    @Tst("TST-UI-466")
+    @Test
+    fun testUiState_filtersInfrequentAutoLearnedLocationsWhilePreservingHomeManualAndFocused() = runTest {
+        val frequentAuto = KnownLocationItem(
+            id = 1L, name = "Frequent Trailhead", altitude = 500.0, radius = 200,
+            latLng = LatLng(48.10, 11.50), hitCount = 6, isLocked = false,
+            source = ElevationSource.INTERNET_DEM, isHome = false
+        )
+        val infrequentAuto = KnownLocationItem(
+            id = 2L, name = "One-Off Cafe", altitude = 505.0, radius = 200,
+            latLng = LatLng(48.11, 11.51), hitCount = 2, isLocked = false,
+            source = ElevationSource.GPS_FALLBACK, isHome = false
+        )
+        val homeLowHits = KnownLocationItem(
+            id = 3L, name = "Home Base", altitude = 510.0, radius = 200,
+            latLng = LatLng(48.12, 11.52), hitCount = 2, isLocked = false,
+            source = ElevationSource.GPS_FALLBACK, isHome = true
+        )
+        val manualZeroHits = KnownLocationItem(
+            id = 4L, name = "Manual Pin", altitude = 520.0, radius = 200,
+            latLng = LatLng(48.13, 11.53), hitCount = 0, isLocked = true,
+            source = ElevationSource.MANUAL_USER, isHome = false
+        )
+        val manualLowHits = KnownLocationItem(
+            id = 5L, name = "Manual Edited", altitude = 525.0, radius = 200,
+            latLng = LatLng(48.14, 11.54), hitCount = 3, isLocked = true,
+            source = ElevationSource.MANUAL_USER, isHome = false
+        )
+        val nonManualZeroDem = KnownLocationItem(
+            id = 6L, name = "L1185, Böblingen", altitude = 451.0, radius = 200,
+            latLng = LatLng(48.68, 9.01), hitCount = 0, isLocked = false,
+            source = ElevationSource.INTERNET_DEM, isHome = false
+        )
+        val nonManualZeroRouteAnchor = KnownLocationItem(
+            id = 7L, name = "Route Anchor", altitude = 460.0, radius = 200,
+            latLng = LatLng(48.69, 9.02), hitCount = 0, isLocked = false,
+            source = ElevationSource.LEGACY_RAW, isHome = false
+        )
+        fakeLocationsFlow.value = listOf(
+            frequentAuto, infrequentAuto, homeLowHits, manualZeroHits, manualLowHits,
+            nonManualZeroDem, nonManualZeroRouteAnchor
+        )
+        fakeMinStartsFlow.value = 5
+
+        val viewModel = createViewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // AC-1 & AC-2: non-manual hitCount=0 & hitCount=2 are hidden; >=5, Home, and MANUAL_USER (including 0-start) are shown
+        assertEquals(
+            setOf(1L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Focusing nonManualZeroDem via "Show on Map" temporarily includes it
+        viewModel.setFocusedLocationId(6L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 3L, 4L, 5L, 6L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Focusing infrequentAuto via "Show on Map" temporarily includes it and hides unfocused 6L
+        viewModel.setFocusedLocationId(2L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 2L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Clearing focus hides infrequentAuto and non-manual 0-start locations again
+        viewModel.setFocusedLocationId(null)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Raising threshold to 8 and 20 hides frequentAuto while retaining Home & MANUAL_USER (and keeping non-manual 0-start hidden)
+        fakeMinStartsFlow.value = 8
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+        fakeMinStartsFlow.value = 20
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Lowering threshold to 1 shows >=1 locations while non-manual 0-start locations remain hidden (AC-1)
+        fakeMinStartsFlow.value = 1
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 2L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
     }
 }

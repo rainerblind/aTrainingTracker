@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
@@ -46,13 +47,14 @@ object LapSegmentUtils {
         var found = false
 
         for (lap in laps) {
+            val safeDist = if (lap.distanceTotalM.isFinite()) lap.distanceTotalM.coerceAtLeast(0.0) else 0.0
             if (lap.lapNr == targetLapNr) {
                 startDist = cumulativeDist
-                endDist = cumulativeDist + lap.distanceTotalM.coerceAtLeast(0.0)
+                endDist = cumulativeDist + safeDist
                 found = true
                 break
             }
-            cumulativeDist += lap.distanceTotalM.coerceAtLeast(0.0)
+            cumulativeDist += safeDist
         }
 
         return if (found) Pair(startDist, endDist) else Pair(0.0, 0.0)
@@ -71,13 +73,20 @@ object LapSegmentUtils {
      * @param endDistM The ending distance of the lap segment in meters.
      * @return A list of [LatLng] coordinates representing the lap segment.
      */
+    private const val SINGLE_POINT_BOUNDS_PAD_DEG = 0.001
+    private const val MAX_LAT_DEG = 90.0
+    private const val HALF_CIRCLE_DEG = 180.0
+    private const val FULL_CIRCLE_DEG = 360.0
+
     fun sliceLapSegment(
         points: List<LatLng>,
         dists: List<Double>,
         startDistM: Double,
         endDistM: Double
     ): List<LatLng> {
-        if (points.isEmpty() || dists.isEmpty() || startDistM > endDistM) {
+        val hasPoints = points.isNotEmpty() && dists.isNotEmpty()
+        val hasValidRange = startDistM.isFinite() && endDistM.isFinite() && startDistM <= endDistM
+        if (!hasPoints || !hasValidRange) {
             return emptyList()
         }
 
@@ -87,6 +96,7 @@ object LapSegmentUtils {
 
         for (i in 0 until size) {
             val d = dists[i]
+            if (!d.isFinite()) continue
             if (d >= startDistM && firstIdx == -1) {
                 firstIdx = i
             }
@@ -122,25 +132,38 @@ object LapSegmentUtils {
      * @return A valid [LatLngBounds], or `null` if the point list is empty.
      */
     fun calculateLapBounds(points: List<LatLng>): LatLngBounds? {
-        if (points.isEmpty()) return null
-
         val builder = LatLngBounds.Builder()
+        var validCount = 0
         for (p in points) {
-            builder.include(p)
+            if (GeoUtils.isValidGpsCoordinate(p.latitude, p.longitude)) {
+                builder.include(p)
+                validCount++
+            }
         }
+        if (validCount == 0) return null
         val bounds = builder.build()
 
-        // Guard against zero-area bounding boxes (e.g. single coordinate)
+        // Guard against zero-area bounding boxes (e.g. single coordinate) with polar & antimeridian safety
         return if (bounds.northeast.latitude == bounds.southwest.latitude &&
             bounds.northeast.longitude == bounds.southwest.longitude
         ) {
-            LatLngBounds(
-                LatLng(bounds.southwest.latitude - 0.001, bounds.southwest.longitude - 0.001),
-                LatLng(bounds.northeast.latitude + 0.001, bounds.northeast.longitude + 0.001)
-            )
+            val lat = bounds.southwest.latitude
+            val lng = bounds.southwest.longitude
+            val swLat = (lat - SINGLE_POINT_BOUNDS_PAD_DEG).coerceIn(-MAX_LAT_DEG, MAX_LAT_DEG)
+            val neLat = (lat + SINGLE_POINT_BOUNDS_PAD_DEG).coerceIn(swLat, MAX_LAT_DEG)
+            val swLng = normalizeLongitude(lng - SINGLE_POINT_BOUNDS_PAD_DEG)
+            val neLng = normalizeLongitude(lng + SINGLE_POINT_BOUNDS_PAD_DEG)
+            LatLngBounds(LatLng(swLat, swLng), LatLng(neLat, neLng))
         } else {
             bounds
         }
+    }
+
+    private fun normalizeLongitude(lng: Double): Double {
+        var wrapped = ((lng + HALF_CIRCLE_DEG) % FULL_CIRCLE_DEG + FULL_CIRCLE_DEG) %
+            FULL_CIRCLE_DEG - HALF_CIRCLE_DEG
+        if (wrapped == -HALF_CIRCLE_DEG && lng > 0.0) wrapped = HALF_CIRCLE_DEG
+        return wrapped
     }
 
     /**

@@ -18,12 +18,18 @@
 
 package com.atrainingtracker.trainingtracker.ui.components
 
+import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollbar
+import com.atrainingtracker.trainingtracker.ui.components.core.calculateAccumulatedProgress
+import com.atrainingtracker.trainingtracker.ui.components.core.calculateScrollProgress
+import com.atrainingtracker.trainingtracker.ui.components.core.calculateTargetIndex
+import com.atrainingtracker.trainingtracker.ui.components.core.calculateTargetIndexFromProgress
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
  * Unit tests verifying [FastScrollbar] scroll calculations and index targeting (ATT-861, REQ-UI-139, TST-UI-092).
  */
+// Linked test specs: TST-UI-093
 class FastScrollbarTest {
 
     @Test

@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d1f39e0213aabb8c00c234e0899132b297610d1e",
+  "files": {
+    "evidence_summary.json": "45f57b61670b76a10baf7b5e6f88facd0c7a1de432a6cbb59e26b67c943dd225",
+    "junit_summary.json": "7edc10eef63007dd8b7d1f087f52c578cf3c9af4aa96ecc3d7af78d0945cfa58",
+    "screenshots/ATT-9813_bonding_prompt_de_360dp.png": "576ffda2ecfb50069897a4f569b0816dab9c4b2a4c4eb38e15a74f8bfdb1a638",
+    "screenshots/ATT-9813_bonding_prompt_light_dark_amoled.png": "fef5cac18776dcbe336747ef708a398ea87c26030163f4a5bdf8fba3d5909ecd",
+    "screenshots/ATT-9813_emulator_tracking_dark.png": "2807a0f968b1f0c6dac970032fd0f47b1b57342b0cc33e9c7a441193d97ea03c",
+    "screenshots/ATT-9813_emulator_tracking_light.png": "59481abcd8aa4ee92db2d5271ae0dc016049114e3d7f78bc979ed2bccfb6b9c1"
+  },
+  "generated_by": {
+    "script_sha256": "6eaf2bd764d2826b633a03609e124254335c54081834f115e7d0667c4745f3b5",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-10T05:50:37.468231+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9813"
+}

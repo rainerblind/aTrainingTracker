@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "94f9b6fde12a988003cc8ae93bf0358f267258a4",
+  "files": {
+    "evidence_summary.json": "2f643be39c31dc4a98785b07bcdf3dda24d783b99004f6d0ef7707d3d615f549",
+    "junit_summary.json": "3ba7a7b249a335acbba575cd1ad3e704088299a70aa0b6a7c3f7abfd8fb255ca",
+    "screenshots/ATT-9862_drawer_selected_de_dark.png": "c00dd51baf6ed9799a7f40e6316c5b4b00ebf568eb52d338a9eaf3b02a8a9c71",
+    "screenshots/ATT-9862_drawer_settings_de_light.png": "ed19e72059af9aefcfc6ba7f5943cdd79415c7fd9fcb9eb122c2adabdaee979f",
+    "screenshots/ATT-9862_offline_maps_drawer_de_light.png": "0684c2f914bc5a7e05c6ce16913516e3d52e0f28986e07ac4947b06a57f0665a",
+    "screenshots/ATT-9862_offline_maps_pushed_de_dark.png": "7ef3108f2f9f130db35ac3ca6658c9c6c0b1afa39321f18979b77e76bfa0794c",
+    "screenshots/ATT-9862_tuning_navigation_de_light.png": "e31db770b4d5e18643cad03276e82e27c80a9a2a6b40e6b177bc426c69e6a1a2"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T23:18:49.532025+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9862"
+}

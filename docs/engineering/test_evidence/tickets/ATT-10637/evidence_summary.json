@@ -1,0 +1,165 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "cache_reused_xml_count": 0,
+    "details": "199 Android unit tests passed (30 JUnit XML, 2 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 199,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "author_conv_id": "d9099717-93af-44d9-9ea6-a47f7386bb9e",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Android: 199 Android unit tests passed (30 JUnit XML, 2 batch(es)). | Python: 10 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (3 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13685 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "4 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "be1186cc8e8ec7a6232c0e60295a2587b32b50dc",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/migration/StravaBulkExportBrowserLauncher.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/migration/StravaBulkExportGuideBottomSheet.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/migration/StravaBulkExportGuideUiAndLauncherTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 27,
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "85250093862116d091f6f56f1c928d5d5977e3ef",
+  "integrated_source_tree_sha": "87cdc160ce9b216415a63f4d1f91fdc9d0e8b20f2d8626272f14e52bea71579e",
+  "integrated_sprint": "sprint/2026-12-23_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 30,
+    "suites": 30,
+    "tests": 199,
+    "time_seconds": 97.641
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "be1186cc8e8ec7a6232c0e60295a2587b32b50dc",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "10 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 10,
+    "ran": 10,
+    "skipped": 0,
+    "time_seconds": 16.588748
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 10,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 10,
+    "time_seconds": 16.540258
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-23T08:00:55.067148+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_strava_guide_en_light_360dp.png",
+    "screenshots/02_strava_guide_de_stress_130_360dp.png",
+    "screenshots/03_emulator_import_card.png",
+    "screenshots/04_emulator_guide_sheet.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10637",
+  "tier0_count": 11,
+  "tier1_count": 15,
+  "tier2_selected_count": 4,
+  "transitive_only_candidates_count": 3,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

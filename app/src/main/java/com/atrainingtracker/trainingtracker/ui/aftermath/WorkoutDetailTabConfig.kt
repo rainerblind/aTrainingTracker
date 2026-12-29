@@ -21,50 +21,69 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 import androidx.annotation.StringRes
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 /**
- * Enumeration of all 10 assignable sections in the multi-tab Workout Details screen (`REQ-UI-408.1` / `ATT-3920`).
+ * Enumeration of all 18 assignable sections in the multi-tab Workout Details screen
+ * (`REQ-UI-408.1` / `ATT-3920`, `REQ-REV-023` / `ATT-9765`, `REQ-WKO-043` / `ATT-9904`, `REQ-REV-029` / `ATT-8194`).
  *
- * Note: [WorkoutSectionType] (9 values) remains unchanged for the Workout Summary list card (`WorkoutSummary.kt`),
- * where `WorkoutDetails` is permanently anchored above the dynamic section loop.
+ * Note: [WorkoutSectionType] (14 values) remains unchanged for the Workout Summary list card (`WorkoutSummary.kt`),
+ * where detail-only sections (`RUNNING_DYNAMICS`, `ACTIVITY_CARRIAGE_BAR`, `POWER_CURVE`, `PAUSES`) return `null` from [toWorkoutSectionTypeOrNull].
  */
 enum class WorkoutDetailSectionType(@StringRes val labelRes: Int) {
+    RPE_AND_FEEL(R.string.settings_workout_card_rpe_feel),
     DETAILS(R.string.workout_detail_section_details),
+    RUNNING_DYNAMICS(R.string.workout_detail_section_running_dynamics),
     DESCRIPTION(R.string.settings_workout_card_description),
     EXTREMA(R.string.settings_workout_card_extrema),
     MAP(R.string.settings_workout_card_map),
+    ACTIVITY_CARRIAGE_BAR(R.string.workout_detail_section_activity_carriage_bar),
     ELEVATION(R.string.settings_workout_card_elevation),
     CHARTS(R.string.settings_workout_card_charts),
     ZONES(R.string.settings_workout_card_zones),
+    GRADE_DISTRIBUTION(R.string.settings_workout_card_grade_distribution),
+    POWER_CURVE(R.string.workout_mmp_card_title),
+    HRV(R.string.settings_workout_card_hrv),
     LAPS(R.string.settings_workout_card_laps),
     STRAVA(R.string.settings_workout_card_strava),
-    EXPORT_STATUS(R.string.export_status);
+    PAUSES(R.string.workout_detail_section_pauses),
+    EXPORT_STATUS(R.string.export_status),
+    PHOTOS(R.string.settings_workout_card_photos);
 
     /**
-     * Maps this [WorkoutDetailSectionType] to its corresponding 9-item [WorkoutSectionType],
-     * or returns `null` for [DETAILS] (which is permanently anchored at the top of `WorkoutSummary`).
+     * Maps this [WorkoutDetailSectionType] to its corresponding [WorkoutSectionType] (REQ-UI-499.1 / ATT-6213).
      */
     fun toWorkoutSectionTypeOrNull(): WorkoutSectionType? = when (this) {
-        DETAILS -> null
+        RPE_AND_FEEL -> WorkoutSectionType.RPE_AND_FEEL
+        DETAILS -> WorkoutSectionType.DETAILS
+        RUNNING_DYNAMICS -> null
         DESCRIPTION -> WorkoutSectionType.DESCRIPTION
         EXTREMA -> WorkoutSectionType.EXTREMA
         MAP -> WorkoutSectionType.MAP
+        ACTIVITY_CARRIAGE_BAR -> null
         ELEVATION -> WorkoutSectionType.ELEVATION
         CHARTS -> WorkoutSectionType.CHARTS
         ZONES -> WorkoutSectionType.ZONES
+        GRADE_DISTRIBUTION -> WorkoutSectionType.GRADE_DISTRIBUTION
+        POWER_CURVE -> null
+        HRV -> WorkoutSectionType.HRV
         LAPS -> WorkoutSectionType.LAPS
         STRAVA -> WorkoutSectionType.STRAVA
+        PAUSES -> null
         EXPORT_STATUS -> WorkoutSectionType.EXPORT_STATUS
+        PHOTOS -> WorkoutSectionType.PHOTOS
     }
 }
 
 /**
- * Maps a 9-item [WorkoutSectionType] to its corresponding 10-item [WorkoutDetailSectionType].
+ * Maps a [WorkoutSectionType] to its corresponding [WorkoutDetailSectionType] (REQ-UI-499.1 / ATT-6213).
  */
 fun WorkoutSectionType.toWorkoutDetailSectionType(): WorkoutDetailSectionType = when (this) {
+    WorkoutSectionType.RPE_AND_FEEL -> WorkoutDetailSectionType.RPE_AND_FEEL
+    WorkoutSectionType.DETAILS -> WorkoutDetailSectionType.DETAILS
     WorkoutSectionType.DESCRIPTION -> WorkoutDetailSectionType.DESCRIPTION
     WorkoutSectionType.EXTREMA -> WorkoutDetailSectionType.EXTREMA
     WorkoutSectionType.LAPS -> WorkoutDetailSectionType.LAPS
@@ -73,7 +92,10 @@ fun WorkoutSectionType.toWorkoutDetailSectionType(): WorkoutDetailSectionType = 
     WorkoutSectionType.ELEVATION -> WorkoutDetailSectionType.ELEVATION
     WorkoutSectionType.CHARTS -> WorkoutDetailSectionType.CHARTS
     WorkoutSectionType.ZONES -> WorkoutDetailSectionType.ZONES
+    WorkoutSectionType.GRADE_DISTRIBUTION -> WorkoutDetailSectionType.GRADE_DISTRIBUTION
+    WorkoutSectionType.HRV -> WorkoutDetailSectionType.HRV
     WorkoutSectionType.EXPORT_STATUS -> WorkoutDetailSectionType.EXPORT_STATUS
+    WorkoutSectionType.PHOTOS -> WorkoutDetailSectionType.PHOTOS
 }
 
 /**
@@ -100,7 +122,10 @@ enum class WorkoutDetailTabPreset(@StringRes val defaultTitleRes: Int) {
     OVERVIEW(R.string.workout_detail_tab_overview),
     MAP_AND_GRAPHS(R.string.workout_detail_tab_map_graphs),
     ZONES(R.string.workout_detail_tab_zones),
+    POWER_CURVE(R.string.workout_detail_tab_power_curve),
+    HRV(R.string.workout_detail_tab_hrv),
     LAPS_AND_SEGMENTS(R.string.workout_detail_tab_laps_segments),
+    PAUSES(R.string.workout_detail_tab_pauses),
     CUSTOM(R.string.workout_detail_tab_custom_default)
 }
 
@@ -120,16 +145,24 @@ enum class WorkoutDetailTabLayoutMode {
  * Per-workout data availability flags used to auto-hide empty tabs and evaluate gesture isolation (`REQ-UI-408.4`).
  */
 data class WorkoutDetailSectionAvailability(
+    val hasRpeAndFeel: Boolean = false,
     val hasDetails: Boolean = true,
+    val hasRunningDynamics: Boolean = false,
     val hasDescription: Boolean = false,
     val hasExtrema: Boolean = false,
     val hasMap: Boolean = false,
+    val hasActivityCarriageBar: Boolean = false,
     val hasElevation: Boolean = false,
     val hasCharts: Boolean = false,
     val hasZones: Boolean = false,
+    val hasGradeDistribution: Boolean = false,
+    val hasPowerCurve: Boolean = false,
+    val hasHrv: Boolean = false,
     val hasLaps: Boolean = false,
     val hasStrava: Boolean = false,
-    val hasExportStatus: Boolean = false
+    val hasPauses: Boolean = false,
+    val hasExportStatus: Boolean = false,
+    val hasPhotos: Boolean = false
 ) {
     /**
      * Returns whether [section] has non-empty data for the current workout (`REQ-UI-414.1`).
@@ -140,22 +173,31 @@ data class WorkoutDetailSectionAvailability(
         section: WorkoutDetailSectionType,
         @Suppress("UNUSED_PARAMETER") detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences()
     ): Boolean = when (section) {
+        WorkoutDetailSectionType.RPE_AND_FEEL -> hasRpeAndFeel
         WorkoutDetailSectionType.DETAILS -> hasDetails
+        WorkoutDetailSectionType.RUNNING_DYNAMICS -> hasRunningDynamics
         WorkoutDetailSectionType.DESCRIPTION -> hasDescription
         WorkoutDetailSectionType.EXTREMA -> hasExtrema
         WorkoutDetailSectionType.MAP -> hasMap
+        WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR -> hasActivityCarriageBar
         WorkoutDetailSectionType.ELEVATION -> hasElevation
         WorkoutDetailSectionType.CHARTS -> hasCharts
         WorkoutDetailSectionType.ZONES -> hasZones
+        WorkoutDetailSectionType.GRADE_DISTRIBUTION -> hasGradeDistribution
+        WorkoutDetailSectionType.POWER_CURVE -> hasPowerCurve
+        WorkoutDetailSectionType.HRV -> hasHrv
         WorkoutDetailSectionType.LAPS -> hasLaps
         WorkoutDetailSectionType.STRAVA -> hasStrava
+        WorkoutDetailSectionType.PAUSES -> hasPauses
         WorkoutDetailSectionType.EXPORT_STATUS -> hasExportStatus
+        WorkoutDetailSectionType.PHOTOS -> hasPhotos
     }
 
     companion object {
         /**
          * Computes [WorkoutDetailSectionAvailability] from workout domain data and computed telemetry flags (`REQ-UI-408.4`).
          */
+        @Suppress("LongParameterList")
         fun fromWorkoutState(
             workoutData: WorkoutData,
             showMap: Boolean,
@@ -164,23 +206,50 @@ data class WorkoutDetailSectionAvailability(
             hasAltitudeData: Boolean,
             hasTelemetrySeries: Boolean,
             hasZonesData: Boolean,
-            hasLapsData: Boolean
+            hasLapsData: Boolean,
+            hasPhotos: Boolean = true,
+            hasGradeDistribution: Boolean = false,
+            hasPowerCurve: Boolean = false,
+            hasHrvData: Boolean = false,
+            hasActivityCarriageBar: Boolean = false,
+            hasPauses: Boolean = false,
+            tuningConfig: TuningConfig? = null,
+            hasRunningDynamics: Boolean = workoutData.bSportType != com.atrainingtracker.banalservice.BSportType.BIKE &&
+                (if (tuningConfig != null) {
+                    workoutData.runningDynamicsSummary?.filterVisible(tuningConfig)
+                } else {
+                    workoutData.runningDynamicsSummary
+                })?.hasAnyMetric == true
         ): WorkoutDetailSectionAvailability {
             val desc = workoutData.descriptionData
             val hasDescriptionContent = !desc.description.isNullOrBlank() ||
                 !desc.goal.isNullOrBlank() ||
                 !desc.method.isNullOrBlank()
+            val visibleExtrema = if (tuningConfig != null) {
+                workoutData.extremaData.filterVisibleRunningDynamics(tuningConfig)
+            } else {
+                workoutData.extremaData
+            }
             return WorkoutDetailSectionAvailability(
+                hasRpeAndFeel = workoutData.rpe != null || workoutData.feel != null,
                 hasDetails = true,
+                hasRunningDynamics = workoutData.bSportType != com.atrainingtracker.banalservice.BSportType.BIKE &&
+                    hasRunningDynamics,
                 hasDescription = hasDescriptionContent,
-                hasExtrema = workoutData.extremaData.dataRows.isNotEmpty(),
+                hasExtrema = visibleExtrema.dataRows.isNotEmpty(),
                 hasMap = showMap && hasGpsTrack,
+                hasActivityCarriageBar = hasActivityCarriageBar,
                 hasElevation = (hasGpsTrack || hasTracklessAltitude) && hasAltitudeData,
                 hasCharts = hasTelemetrySeries,
                 hasZones = hasZonesData,
+                hasGradeDistribution = hasGradeDistribution,
+                hasPowerCurve = hasPowerCurve,
+                hasHrv = hasHrvData,
                 hasLaps = hasLapsData,
                 hasStrava = !workoutData.stravaActivityData.isNullOrBlank(),
-                hasExportStatus = workoutData.exportStatuses.any { it.hasContent }
+                hasPauses = hasPauses,
+                hasExportStatus = workoutData.exportStatuses.any { it.hasContent },
+                hasPhotos = hasPhotos
             )
         }
     }
@@ -240,7 +309,7 @@ data class WorkoutDetailTabConfig(
         isTouchingInteractiveCanvas: Boolean = true,
         touchXDp: Float? = null,
         screenWidthDp: Float? = null,
-        edgeSwipeGutterDp: Float = 24f
+        edgeSwipeGutterDp: Float = 32f
     ): Boolean {
         if (touchXDp != null && screenWidthDp != null && screenWidthDp > edgeSwipeGutterDp * 2f) {
             if (touchXDp <= edgeSwipeGutterDp || touchXDp >= screenWidthDp - edgeSwipeGutterDp) {
@@ -253,20 +322,48 @@ data class WorkoutDetailTabConfig(
         val activeSections = normalizedSections.filter { availability.isSectionActive(it, detailPreferences) }
         return activeSections.any {
             it == WorkoutDetailSectionType.MAP ||
+                it == WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR ||
                 it == WorkoutDetailSectionType.ELEVATION ||
                 it == WorkoutDetailSectionType.CHARTS
         }
     }
 
     companion object {
-        private const val SCHEMA_PREFIX = "v1|"
+        private const val SCHEMA_PREFIX = "v7|"
+        private const val SCHEMA_PREFIX_V6 = "v6|"
+        private const val SCHEMA_PREFIX_V5 = "v5|"
+        private const val SCHEMA_PREFIX_V4 = "v4|"
+        private const val SCHEMA_PREFIX_V3 = "v3|"
+        private const val SCHEMA_PREFIX_V2 = "v2|"
+        private const val SCHEMA_PREFIX_V1 = "v1|"
 
         /**
-         * Canonical 4-tab default configuration (`REQ-UI-408.1`):
-         * 1. Overview: `[DETAILS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`
-         * 2. Map & Graphs: `[MAP, ELEVATION, CHARTS]`
-         * 3. Zones: `[ZONES]`
-         * 4. Laps & Segments: `[LAPS, STRAVA]`
+         * Returns `true` if any tab in [tabs] contains [WorkoutDetailSectionType.ZONES]
+         * or [WorkoutDetailSectionType.GRADE_DISTRIBUTION] (`REQ-UI-2787.4`).
+         */
+        fun hasAnyZoneOrGradeSection(tabs: List<WorkoutDetailTabConfig>): Boolean =
+            tabs.any { tab ->
+                tab.normalizedSections.any {
+                    it == WorkoutDetailSectionType.ZONES || it == WorkoutDetailSectionType.GRADE_DISTRIBUTION
+                }
+            }
+
+        /**
+         * Returns the number of distinct [WorkoutDetailSectionType]s configured across [tabs] (`REQ-UI-2787.4`).
+         */
+        fun countDistinctSections(tabs: List<WorkoutDetailTabConfig>): Int =
+            tabs.flatMap { it.normalizedSections }.distinct().size
+
+        /**
+         * Canonical 7-tab default configuration (`REQ-UI-408.1` / `ATT-5655` / `REQ-UI-527.1` / `ATT-7756`
+         * / `REQ-REV-023` / `ATT-9765` / `REQ-WKO-043` / `ATT-9904`):
+         * 1. Overview: `[RPE_AND_FEEL, DETAILS, RUNNING_DYNAMICS, PHOTOS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`
+         * 2. Map & Graphs: `[MAP, ACTIVITY_CARRIAGE_BAR, ELEVATION, CHARTS]`
+         * 3. Zones: `[ZONES, GRADE_DISTRIBUTION]`
+         * 4. Power Curve: `[POWER_CURVE]`
+         * 5. HRV: `[HRV]`
+         * 6. Laps & Segments: `[LAPS, STRAVA]`
+         * 7. Pauses: `[PAUSES]`
          */
         val DEFAULT_TABS: List<WorkoutDetailTabConfig> = listOf(
             WorkoutDetailTabConfig(
@@ -274,7 +371,10 @@ data class WorkoutDetailTabConfig(
                 preset = WorkoutDetailTabPreset.OVERVIEW,
                 customTitle = "",
                 sections = listOf(
+                    WorkoutDetailSectionType.RPE_AND_FEEL,
                     WorkoutDetailSectionType.DETAILS,
+                    WorkoutDetailSectionType.RUNNING_DYNAMICS,
+                    WorkoutDetailSectionType.PHOTOS,
                     WorkoutDetailSectionType.DESCRIPTION,
                     WorkoutDetailSectionType.EXTREMA,
                     WorkoutDetailSectionType.EXPORT_STATUS
@@ -286,6 +386,7 @@ data class WorkoutDetailTabConfig(
                 customTitle = "",
                 sections = listOf(
                     WorkoutDetailSectionType.MAP,
+                    WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR,
                     WorkoutDetailSectionType.ELEVATION,
                     WorkoutDetailSectionType.CHARTS
                 )
@@ -295,7 +396,24 @@ data class WorkoutDetailTabConfig(
                 preset = WorkoutDetailTabPreset.ZONES,
                 customTitle = "",
                 sections = listOf(
-                    WorkoutDetailSectionType.ZONES
+                    WorkoutDetailSectionType.ZONES,
+                    WorkoutDetailSectionType.GRADE_DISTRIBUTION
+                )
+            ),
+            WorkoutDetailTabConfig(
+                id = "tab_power_curve",
+                preset = WorkoutDetailTabPreset.POWER_CURVE,
+                customTitle = "",
+                sections = listOf(
+                    WorkoutDetailSectionType.POWER_CURVE
+                )
+            ),
+            WorkoutDetailTabConfig(
+                id = "tab_hrv",
+                preset = WorkoutDetailTabPreset.HRV,
+                customTitle = "",
+                sections = listOf(
+                    WorkoutDetailSectionType.HRV
                 )
             ),
             WorkoutDetailTabConfig(
@@ -305,6 +423,14 @@ data class WorkoutDetailTabConfig(
                 sections = listOf(
                     WorkoutDetailSectionType.LAPS,
                     WorkoutDetailSectionType.STRAVA
+                )
+            ),
+            WorkoutDetailTabConfig(
+                id = "tab_pauses",
+                preset = WorkoutDetailTabPreset.PAUSES,
+                customTitle = "",
+                sections = listOf(
+                    WorkoutDetailSectionType.PAUSES
                 )
             )
         )
@@ -362,6 +488,44 @@ data class WorkoutDetailTabConfig(
         }
 
         /**
+         * Resolves the index in [visibleTabs] of the first tab whose [normalizedSections] contains
+         * [targetSection], or `null` if [targetSection] is `null`, absent from all tabs (deleted),
+         * or inactive in [availability] (`REQ-UI-2805.2`).
+         *
+         * Matches strictly by section membership — never by tab index, preset, or custom title —
+         * so user tab renaming, reordering, and deletion remain fully resilient.
+         */
+        fun resolveTabIndexForSectionOrNull(
+            visibleTabs: List<WorkoutDetailTabConfig>,
+            targetSection: WorkoutDetailSectionType?,
+            availability: WorkoutDetailSectionAvailability? = null,
+            detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences()
+        ): Int? {
+            if (targetSection == null || visibleTabs.isEmpty()) return null
+            if (availability != null && !availability.isSectionActive(targetSection, detailPreferences)) {
+                return null
+            }
+            val index = visibleTabs.indexOfFirst { tab -> targetSection in tab.normalizedSections }
+            return index.takeIf { it >= 0 }
+        }
+
+        /**
+         * Resolves the target tab index in [visibleTabs] for [targetSection], falling back safely
+         * to `0` when no visible tab contains [targetSection] or it is unavailable (`REQ-UI-2805.2`).
+         */
+        fun resolveTabIndexForSection(
+            visibleTabs: List<WorkoutDetailTabConfig>,
+            targetSection: WorkoutDetailSectionType?,
+            availability: WorkoutDetailSectionAvailability? = null,
+            detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences()
+        ): Int = resolveTabIndexForSectionOrNull(
+            visibleTabs = visibleTabs,
+            targetSection = targetSection,
+            availability = availability,
+            detailPreferences = detailPreferences
+        ) ?: 0
+
+        /**
          * Serializes [tabs] into a versioned wire string (`v1|<id>:<preset>:<urlEncodedTitle>:<sec1,sec2>;...`).
          */
         fun serializeTabs(tabs: List<WorkoutDetailTabConfig>): String {
@@ -382,14 +546,33 @@ data class WorkoutDetailTabConfig(
         /**
          * Deserializes a versioned wire string into a list of [WorkoutDetailTabConfig]s.
          * Safely recovers to [DEFAULT_TABS] on null, blank, truncated, or corrupted inputs (`REQ-UI-408.2`).
+         * For legacy `v1|` payloads lacking [WorkoutDetailSectionType.PHOTOS], automatically migrates
+         * `PHOTOS` into `tab_overview` directly following `DETAILS` (ATT-5655).
          */
         fun deserializeTabs(raw: String?): List<WorkoutDetailTabConfig> {
             if (raw.isNullOrBlank()) return DEFAULT_TABS
             return runCatching {
-                val payload = if (raw.startsWith(SCHEMA_PREFIX)) {
-                    raw.removePrefix(SCHEMA_PREFIX)
-                } else {
-                    raw
+                val isV7 = raw.startsWith(SCHEMA_PREFIX)
+                val isV6 = raw.startsWith(SCHEMA_PREFIX_V6)
+                val isV5 = raw.startsWith(SCHEMA_PREFIX_V5)
+                val isV4 = raw.startsWith(SCHEMA_PREFIX_V4)
+                val isV3 = raw.startsWith(SCHEMA_PREFIX_V3)
+                val isV2 = raw.startsWith(SCHEMA_PREFIX_V2)
+                val isV1 = raw.startsWith(SCHEMA_PREFIX_V1) || (!isV7 && !isV6 && !isV5 && !isV4 && !isV3 && !isV2)
+                val isLegacyPreV3 = !isV7 && !isV6 && !isV5 && !isV4 && !isV3
+                val isLegacyPreV4 = !isV7 && !isV6 && !isV5 && !isV4
+                val isLegacyPreV5 = !isV7 && !isV6 && !isV5
+                val isLegacyPreV6 = !isV7 && !isV6
+                val isLegacyPreV7 = !isV7
+                val payload = when {
+                    isV7 -> raw.removePrefix(SCHEMA_PREFIX)
+                    isV6 -> raw.removePrefix(SCHEMA_PREFIX_V6)
+                    isV5 -> raw.removePrefix(SCHEMA_PREFIX_V5)
+                    isV4 -> raw.removePrefix(SCHEMA_PREFIX_V4)
+                    isV3 -> raw.removePrefix(SCHEMA_PREFIX_V3)
+                    isV2 -> raw.removePrefix(SCHEMA_PREFIX_V2)
+                    raw.startsWith(SCHEMA_PREFIX_V1) -> raw.removePrefix(SCHEMA_PREFIX_V1)
+                    else -> raw
                 }
                 if (payload.isBlank()) return DEFAULT_TABS
 
@@ -416,8 +599,200 @@ data class WorkoutDetailTabConfig(
                             sections = normalized
                         )
                     }
-                parsedTabs.ifEmpty { DEFAULT_TABS }
+                val validTabs = parsedTabs.ifEmpty { DEFAULT_TABS }
+
+                // ATT-5655: If legacy v1 (or unversioned) format and PHOTOS is not present in ANY tab,
+                // auto-migrate PHOTOS into tab_overview directly after DETAILS.
+                val withPhotos = if (isV1) {
+                    val hasPhotosAnywhere = validTabs.any { tab -> WorkoutDetailSectionType.PHOTOS in tab.sections }
+                    if (!hasPhotosAnywhere) {
+                        validTabs.map { tab ->
+                            if (tab.id == "tab_overview" || tab.preset == WorkoutDetailTabPreset.OVERVIEW) {
+                                val currentSections = tab.sections.toMutableList()
+                                val detailsIndex = currentSections.indexOf(WorkoutDetailSectionType.DETAILS)
+                                if (detailsIndex >= 0) {
+                                    currentSections.add(detailsIndex + 1, WorkoutDetailSectionType.PHOTOS)
+                                } else {
+                                    currentSections.add(0, WorkoutDetailSectionType.PHOTOS)
+                                }
+                                tab.copy(sections = normalizeTabSections(currentSections))
+                            } else {
+                                tab
+                            }
+                        }
+                    } else {
+                        validTabs
+                    }
+                } else {
+                    validTabs
+                }
+
+                // ATT-5654 / REQ-UI-2787.1: For legacy pre-v3 payloads only, if GRADE_DISTRIBUTION is missing,
+                // auto-migrate GRADE_DISTRIBUTION into tab_zones directly after ZONES.
+                val withGrade = if (isLegacyPreV3 && withPhotos.none { tab -> WorkoutDetailSectionType.GRADE_DISTRIBUTION in tab.sections }) {
+                    withPhotos.map { tab ->
+                        if (tab.id == "tab_zones" || tab.preset == WorkoutDetailTabPreset.ZONES) {
+                            val currentSections = tab.sections.toMutableList()
+                            val zonesIndex = currentSections.indexOf(WorkoutDetailSectionType.ZONES)
+                            if (zonesIndex >= 0) {
+                                currentSections.add(zonesIndex + 1, WorkoutDetailSectionType.GRADE_DISTRIBUTION)
+                            } else {
+                                currentSections.add(WorkoutDetailSectionType.GRADE_DISTRIBUTION)
+                            }
+                            tab.copy(sections = normalizeTabSections(currentSections))
+                        } else {
+                            tab
+                        }
+                    }
+                } else {
+                    withPhotos
+                }
+
+                // ATT-7320 / REQ-UI-2787.1: For legacy pre-v3 payloads only, if RPE_AND_FEEL is missing,
+                // auto-migrate RPE_AND_FEEL into tab_overview at index 0.
+                val withRpe = if (isLegacyPreV3 && withGrade.none { tab -> WorkoutDetailSectionType.RPE_AND_FEEL in tab.sections }) {
+                    withGrade.map { tab ->
+                        if (tab.id == "tab_overview" || tab.preset == WorkoutDetailTabPreset.OVERVIEW) {
+                            val currentSections = tab.sections.toMutableList()
+                            currentSections.add(0, WorkoutDetailSectionType.RPE_AND_FEEL)
+                            tab.copy(sections = normalizeTabSections(currentSections))
+                        } else {
+                            tab
+                        }
+                    }
+                } else {
+                    withGrade
+                }
+
+                // ATT-7756 / REQ-UI-527.2 / REQ-UI-2787.1: For legacy pre-v3 payloads only, if HRV is missing,
+                // auto-migrate tab_hrv directly after tab_zones (or before tab_laps_segments).
+                val withHrv = if (isLegacyPreV3 && withRpe.none { tab -> WorkoutDetailSectionType.HRV in tab.sections }) {
+                    val mutable = withRpe.toMutableList()
+                    val zonesIndex = mutable.indexOfFirst { it.id == "tab_zones" || it.preset == WorkoutDetailTabPreset.ZONES }
+                    val newTab = WorkoutDetailTabConfig(
+                        id = "tab_hrv",
+                        preset = WorkoutDetailTabPreset.HRV,
+                        customTitle = "",
+                        sections = listOf(WorkoutDetailSectionType.HRV)
+                    )
+                    if (zonesIndex >= 0) {
+                        mutable.add(zonesIndex + 1, newTab)
+                    } else {
+                        val lapsIndex = mutable.indexOfFirst { it.id == "tab_laps_segments" || it.preset == WorkoutDetailTabPreset.LAPS_AND_SEGMENTS }
+                        if (lapsIndex >= 0) {
+                            mutable.add(lapsIndex, newTab)
+                        }
+                    }
+                    mutable
+                } else {
+                    withRpe
+                }
+                // ATT-9172 / REQ-UI-2796: For legacy pre-v4 payloads only, if ACTIVITY_CARRIAGE_BAR is missing,
+                // auto-migrate ACTIVITY_CARRIAGE_BAR into tab_map_graphs directly after MAP.
+                val withCarriageBar = if (isLegacyPreV4 && withHrv.none { tab -> WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR in tab.sections }) {
+                    withHrv.map { tab ->
+                        if (tab.id == "tab_map_graphs" || tab.preset == WorkoutDetailTabPreset.MAP_AND_GRAPHS) {
+                            val currentSections = tab.sections.toMutableList()
+                            val mapIndex = currentSections.indexOf(WorkoutDetailSectionType.MAP)
+                            if (mapIndex >= 0) {
+                                currentSections.add(mapIndex + 1, WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR)
+                            } else {
+                                currentSections.add(0, WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR)
+                            }
+                            tab.copy(sections = normalizeTabSections(currentSections))
+                        } else {
+                            tab
+                        }
+                    }
+                } else {
+                    withHrv
+                }
+                // ATT-9765 / REQ-REV-023: For legacy pre-v5 payloads only, if POWER_CURVE is missing,
+                // auto-migrate dedicated tab_power_curve right after tab_zones (or before tab_laps_segments,
+                // or appended at the end for custom user layouts without either preset).
+                val withPowerCurve = if (isLegacyPreV5 && withCarriageBar.none { tab -> WorkoutDetailSectionType.POWER_CURVE in tab.sections }) {
+                    val mutable = withCarriageBar.toMutableList()
+                    val zonesIndex = mutable.indexOfFirst { it.id == "tab_zones" || it.preset == WorkoutDetailTabPreset.ZONES }
+                    val newTab = WorkoutDetailTabConfig(
+                        id = "tab_power_curve",
+                        preset = WorkoutDetailTabPreset.POWER_CURVE,
+                        customTitle = "",
+                        sections = listOf(WorkoutDetailSectionType.POWER_CURVE)
+                    )
+                    if (zonesIndex >= 0) {
+                        mutable.add(zonesIndex + 1, newTab)
+                    } else {
+                        val lapsIndex = mutable.indexOfFirst { it.id == "tab_laps_segments" || it.preset == WorkoutDetailTabPreset.LAPS_AND_SEGMENTS }
+                        if (lapsIndex >= 0) {
+                            mutable.add(lapsIndex, newTab)
+                        } else {
+                            mutable.add(newTab)
+                        }
+                    }
+                    mutable
+                } else {
+                    withCarriageBar
+                }
+                val withPauses = migrateLegacyPausesTab(withPowerCurve, isLegacyPreV6)
+                migrateLegacyRunningDynamicsSection(withPauses, isLegacyPreV7)
             }.getOrElse { DEFAULT_TABS }
+        }
+
+        /**
+         * ATT-8194 / REQ-REV-029.2: For legacy pre-v7 payloads lacking [WorkoutDetailSectionType.RUNNING_DYNAMICS],
+         * inserts `RUNNING_DYNAMICS` into `tab_overview` directly after `DETAILS`, preserving 100% of custom layouts.
+         */
+        private fun migrateLegacyRunningDynamicsSection(
+            tabs: List<WorkoutDetailTabConfig>,
+            isLegacyPreV7: Boolean
+        ): List<WorkoutDetailTabConfig> {
+            if (!isLegacyPreV7 || tabs.any { WorkoutDetailSectionType.RUNNING_DYNAMICS in it.sections }) {
+                return tabs
+            }
+            return tabs.map { tab ->
+                if (tab.id == "tab_overview" || tab.preset == WorkoutDetailTabPreset.OVERVIEW) {
+                    val currentSections = tab.sections.toMutableList()
+                    val detailsIndex = currentSections.indexOf(WorkoutDetailSectionType.DETAILS)
+                    if (detailsIndex >= 0) {
+                        currentSections.add(detailsIndex + 1, WorkoutDetailSectionType.RUNNING_DYNAMICS)
+                    } else {
+                        currentSections.add(0, WorkoutDetailSectionType.RUNNING_DYNAMICS)
+                    }
+                    tab.copy(sections = normalizeTabSections(currentSections))
+                } else {
+                    tab
+                }
+            }
+        }
+
+        /**
+         * ATT-9904 / REQ-WKO-043.2: For legacy pre-v6 payloads lacking [WorkoutDetailSectionType.PAUSES],
+         * inserts dedicated `tab_pauses` right after `tab_laps_segments` (or appends at the end for custom
+         * layouts without `tab_laps_segments`), preserving 100% of existing custom tabs.
+         */
+        private fun migrateLegacyPausesTab(
+            tabs: List<WorkoutDetailTabConfig>,
+            isLegacyPreV6: Boolean
+        ): List<WorkoutDetailTabConfig> {
+            if (!isLegacyPreV6 || tabs.any { WorkoutDetailSectionType.PAUSES in it.sections }) {
+                return tabs
+            }
+            val mutable = tabs.toMutableList()
+            val lapsIndex = mutable.indexOfFirst {
+                it.id == "tab_laps_segments" || it.preset == WorkoutDetailTabPreset.LAPS_AND_SEGMENTS
+            }
+            val newTab = WorkoutDetailTabConfig(
+                id = "tab_pauses",
+                preset = WorkoutDetailTabPreset.PAUSES,
+                customTitle = "",
+                sections = listOf(WorkoutDetailSectionType.PAUSES)
+            )
+            if (lapsIndex >= 0) {
+                mutable.add(lapsIndex + 1, newTab)
+            } else {
+                mutable.add(newTab)
+            }
+            return mutable
         }
 
         /**

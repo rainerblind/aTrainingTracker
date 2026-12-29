@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACWR Trend Chart, 28d Toggle & Training Load / ACWR Info Dialog (ATT-10870 / REQ-UI-2814) -->
+    <string name="athlete_profile_acwr_trend_title">Rapporto carico (7g/28g)</string>
+    <string name="athlete_profile_acwr_28d_toggle">28g</string>
+    <string name="athlete_profile_acwr_28d_toggle_cd">Mostra o nascondi la curva cronica a 28 giorni nel grafico principale</string>
+    <string name="pmc_info_dialog_title">Guida carico e ACWR</string>
+    <string name="pmc_info_core_title">Fitness, fatica e forma</string>
+    <string name="pmc_info_fitness_desc">Fitness (42g): Media mobile esponenziale a 42 giorni del tuo carico di allenamento giornaliero.</string>
+    <string name="pmc_info_fatigue_desc">Fatica (7g): Media ponderata a 7 giorni che misura lo sforzo acuto recente.</string>
+    <string name="pmc_info_form_desc">Forma (Bilancio): Fitness meno fatica. Valori positivi indicano freschezza; valori negativi riflettono costruzione produttiva o affaticamento.</string>
+    <string name="pmc_info_acwr_title">Rapporto carico (ACWR = 7g / 28g)</string>
+    <string name="pmc_info_acwr_desc">Confronta il carico acuto di 7 giorni con la base cronica di 28 giorni. Attiva il pulsante 28g per sovrapporre la curva tratteggiata nel grafico sopra.</string>
+    <string name="pmc_info_acwr_zone_under_desc">&lt; 0,80 · Scarico — carico recente ridotto o fase di recupero.</string>
+    <string name="pmc_info_acwr_zone_sweet_desc">0,80 – 1,30 · Zona ottimale — progressione produttiva e sostenibile.</string>
+    <string name="pmc_info_acwr_zone_caution_desc">1,30 – 1,50 · Carico elevato — impegno alto; cura il recupero.</string>
+    <string name="pmc_info_acwr_zone_danger_desc">&gt; 1,50 · Zona di rischio — picco rapido con maggior rischio di sovraccarico.</string>
+    <string name="pmc_info_building_base_title">Costruzione base (28g &lt; 20)</string>
+    <string name="pmc_info_building_base_desc">Finché la base cronica a 28 giorni è inferiore a 20, gli avvisi ACWR restano in pausa (\u2014) e il trend appare come linea tratteggiata discreta per evitare falsi allarmi.</string>
+    <string name="pmc_info_ramp_title">Crescita 7g</string>
+    <string name="pmc_info_ramp_desc">Variazione settimanale del Fitness (42g) negli ultimi 7 giorni. Incrementi oltre +8,0/sett. segnalano un aumento aggressivo.</string>
+</resources>

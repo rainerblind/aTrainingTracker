@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.crop
 import android.app.Application
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,20 +32,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import kotlin.math.roundToInt
 
 /**
@@ -81,6 +87,14 @@ fun CropWorkoutScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showConfirmDialog by remember { mutableStateOf(false) }
 
+    // Reload fresh sample points on every reopen and mark stale on dismiss (REQ-STB-039.1)
+    LaunchedEffect(workoutId, viewModel) {
+        viewModel.reloadIfStale()
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.markStale() }
+    }
+
     // Intercept back button during active cropping operation
     BackHandler(enabled = uiState.isCropping) {
         // Ignored while cropping to prevent transaction corruption
@@ -102,15 +116,30 @@ fun CropWorkoutScreen(
                     onClick = onDismiss,
                     enabled = !uiState.isCropping
                 ) {
-                    Text(stringResource(R.string.cancel))
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Button(
+                val cropEnabled = uiState.isValid && !uiState.isCropping && !uiState.isLoading
+                OutlinedButton(
                     onClick = { showConfirmDialog = true },
-                    enabled = uiState.isValid && !uiState.isCropping && !uiState.isLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    )
+                    enabled = cropEnabled,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (cropEnabled) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Subtle)
+                        }
+                    ),
+                    modifier = Modifier.testTag("crop_workout_action_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.ContentCut,
@@ -118,7 +147,12 @@ fun CropWorkoutScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.crop_workout_action))
+                    Text(
+                        text = stringResource(R.string.crop_workout_action),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -165,14 +199,16 @@ fun CropWorkoutScreen(
             // 1. Map preview of cropped segment (REQ-MAP-051.4: Pre-extract once and downsample to <= 500 points)
             val preExtractedPathPoints = remember(uiState.points) {
                 uiState.points.map { pt ->
-                    pt.latLng?.let { ll ->
-                        PathPoint(
-                            distance = pt.distanceTotalM,
-                            latLng = ll,
-                            altitude = pt.altitude ?: 0.0,
-                            timeSec = pt.timeTotalS
-                        )
-                    }
+                    pt.latLng
+                        ?.takeIf(WorkoutCropExtremaRecomputer::isValidRetainedCoordinate)
+                        ?.let { ll ->
+                            PathPoint(
+                                distance = pt.distanceTotalM,
+                                latLng = ll,
+                                altitude = pt.altitude ?: 0.0,
+                                timeSec = pt.timeTotalS
+                            )
+                        }
                 }
             }
 
@@ -190,12 +226,11 @@ fun CropWorkoutScreen(
             }
 
             if (pathPoints.isNotEmpty()) {
-                val mapTrack = remember(pathPoints) {
-                    MapTrack(
-                        id = workoutId,
-                        type = TrackType.GPS,
-                        bSportType = BSportType.BIKE,
-                        path = pathPoints
+                val mapTrack = remember(workoutId, uiState.bSportType, pathPoints) {
+                    CropWorkoutPreviewMath.buildPreviewMapTrack(
+                        workoutId = workoutId,
+                        bSportType = uiState.bSportType,
+                        pathPoints = pathPoints
                     )
                 }
 
@@ -208,9 +243,13 @@ fun CropWorkoutScreen(
                 ) {
                     PathPreviewMap(
                         path = mapTrack,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("crop_workout_map_preview"),
                         start = pathPoints.firstOrNull()?.latLng,
-                        end = pathPoints.lastOrNull()?.latLng
+                        end = pathPoints.lastOrNull()?.latLng,
+                        sportTypeId = uiState.sportTypeId,
+                        bSportType = uiState.bSportType
                     )
                 }
             }
@@ -341,6 +380,8 @@ fun CropWorkoutScreen(
             onDismissRequest = {
                 if (!uiState.isCropping) showConfirmDialog = false
             },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             icon = {
                 Icon(
                     imageVector = Icons.Default.Warning,
@@ -355,7 +396,7 @@ fun CropWorkoutScreen(
                 Text(stringResource(R.string.crop_workout_confirm_message))
             },
             confirmButton = {
-                Button(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         showConfirmDialog = false
                         viewModel.executeCrop(
@@ -363,13 +404,10 @@ fun CropWorkoutScreen(
                             onError = { /* errorMessage handled in state */ }
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    ),
-                    enabled = !uiState.isCropping
-                ) {
-                    Text(stringResource(R.string.crop_workout_confirm_action))
-                }
+                    text = stringResource(R.string.crop_workout_confirm_action),
+                    enabled = !uiState.isCropping,
+                    maxLines = 2
+                )
             },
             dismissButton = {
                 TextButton(
@@ -390,6 +428,21 @@ fun CropWorkoutScreen(
  */
 object CropWorkoutPreviewMath {
     const val MAX_PREVIEW_POINTS = 500
+
+    /**
+     * Builds the preview [MapTrack] for [CropWorkoutScreen] using [TrackType.BEST]
+     * so the cropped workout track renders in the app's canonical blue/cyan primary track style.
+     */
+    fun buildPreviewMapTrack(
+        workoutId: Long,
+        bSportType: BSportType,
+        pathPoints: List<PathPoint>
+    ): MapTrack = MapTrack(
+        id = workoutId,
+        type = TrackType.BEST,
+        bSportType = bSportType,
+        path = pathPoints
+    )
 
     /**
      * Downsamples [points] to at most [maxPoints] evenly spaced samples across the list,

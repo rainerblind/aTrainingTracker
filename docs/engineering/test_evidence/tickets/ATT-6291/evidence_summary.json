@@ -1,0 +1,107 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 80,
+    "batches_executed": 3,
+    "batches_total": 3,
+    "details": "1458 Android unit tests passed (218 JUnit XML, 3 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1458,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 1458 Android unit tests passed (218 JUnit XML, 3 batch(es)). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (14 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19338 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "8cb24a1d3d0ea996c03622202ea22a9edc4e96c7",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/monetization/SupporterBillingClient.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/monetization/SupporterPurchaseProcessor.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/monetization/SupporterTier.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterScreen.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManagerPioneerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/monetization/SupporterBillingClientTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/monetization/SupporterPurchaseProcessorTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterCopyContractTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterPlanCardHierarchyTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterTrialUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 218,
+    "suites": 218,
+    "tests": 1458,
+    "time_seconds": 1425.42
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-04T18:44:38.878984+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-6291_supporter_en_top.png",
+    "screenshots/ATT-6291_supporter_en_bottom.png",
+    "screenshots/ATT-6291_supporter_de_top.png",
+    "screenshots/ATT-6291_supporter_de_bottom.png"
+  ],
+  "ticket_key": "ATT-6291",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

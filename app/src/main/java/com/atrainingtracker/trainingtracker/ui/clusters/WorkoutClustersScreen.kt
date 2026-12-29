@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +36,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,12 +54,18 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.toWorkoutDetailSectionType
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelFactory
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutList
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutListActions
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
 import com.atrainingtracker.trainingtracker.ui.map.toMapTrack
 
@@ -72,6 +79,9 @@ fun WorkoutClustersScreen(
     summariesViewModel: WorkoutSummariesViewModel = viewModel(),
     trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(),
     initialClusterId: Long? = null,
+    isPushed: Boolean = false,
+    onMenuClick: (() -> Unit)? = null,
+    onBackClick: (() -> Unit)? = null,
     onBackToNav: (() -> Unit)? = null,
     onNavigateToAdvancedSettings: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -83,9 +93,34 @@ fun WorkoutClustersScreen(
     }
 
     val selectedCluster by viewModel.selectedCluster.collectAsState()
+    val allClusters by viewModel.allClusters.collectAsStateWithLifecycle()
+    val currentClusterWorkouts by viewModel.clusterWorkouts.collectAsStateWithLifecycle()
     var viewingWorkoutsForCluster by remember { mutableStateOf<WorkoutCluster?>(null) }
     var inspectedWorkout by remember { mutableStateOf<WorkoutData?>(null) }
     var editedWorkoutId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var autoShareSnapshotOnOpen by remember { mutableStateOf(false) }
+    var initialDetailSection by rememberSaveable { mutableStateOf<WorkoutDetailSectionType?>(null) }
+
+    val allWorkouts by summariesViewModel.workouts.collectAsStateWithLifecycle()
+
+    LaunchedEffect(allWorkouts, currentClusterWorkouts, inspectedWorkout?.id) {
+        val currentId = inspectedWorkout?.id ?: return@LaunchedEffect
+        val updated = currentClusterWorkouts.find { it.id == currentId }
+            ?: allWorkouts.find { it.id == currentId }
+        if (updated != null && updated != inspectedWorkout) {
+            inspectedWorkout = updated
+        }
+    }
+
+    LaunchedEffect(allClusters, viewingWorkoutsForCluster?.id) {
+        val activeId = viewingWorkoutsForCluster?.id ?: return@LaunchedEffect
+        val updated = allClusters.find { it.id == activeId }
+        if (updated == null) {
+            viewingWorkoutsForCluster = null
+        } else if (updated != viewingWorkoutsForCluster) {
+            viewingWorkoutsForCluster = updated
+        }
+    }
 
     var isAdding by remember { mutableStateOf(false) }
 
@@ -128,10 +163,13 @@ fun WorkoutClustersScreen(
             BackHandler {
                 viewModel.clearPeekSelection()
                 inspectedWorkout = null
+                autoShareSnapshotOnOpen = false
+                initialDetailSection = null
             }
 
             val initialTrack = remember(workout) { workout.toMapTrack() }
 
+            CompositionLocalProvider(LocalSingleSourceNames provides aftermathUIState.singleSourceNames) {
             TrackOnMapScreen(
                 workoutData = workout,
                 tracks = aftermathUIState.tracks.ifEmpty { listOf(initialTrack) },
@@ -139,23 +177,50 @@ fun WorkoutClustersScreen(
                 segments = aftermathUIState.segments,
                 routes = aftermathUIState.routes,
                 markers = aftermathUIState.markers,
+                climbs = aftermathUIState.climbs,
+                knownLocations = aftermathUIState.knownLocations,
                 enabledTrackTypes = enabledTrackTypes,
                 onToggleTrackType = { trackOnMapViewModel.toggleTrackTypeEnabled(it) },
                 showTechnicalTracks = true,
+                initialAutoShareSnapshot = autoShareSnapshotOnOpen,
+                onSnapshotComplete = {
+                    if (autoShareSnapshotOnOpen) {
+                        viewModel.clearPeekSelection()
+                        inspectedWorkout = null
+                        autoShareSnapshotOnOpen = false
+                        initialDetailSection = null
+                    }
+                },
                 onClusterClick = { clusterId ->
                     viewModel.selectClusterById(clusterId)
                     inspectedWorkout = null
+                    initialDetailSection = null
                 },
-                headerActions = {
-                    IconButton(onClick = { workoutToCluster = workout }) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = stringResource(R.string.cluster_move_workout_title)
-                        )
-                    }
-                },
-                onEditWorkout = { id -> editedWorkoutId = id }
+                onChangeCluster = { workoutToCluster = workout },
+                onEditWorkout = { id -> editedWorkoutId = id },
+                hrZoneDistribution = aftermathUIState.hrZoneDistribution,
+                powerZoneDistribution = aftermathUIState.powerZoneDistribution,
+                gradeZoneDistribution = aftermathUIState.gradeZoneDistribution,
+                workoutMmpSnapshot = aftermathUIState.workoutMmpSnapshot,
+                athleteWeightKg = aftermathUIState.athleteWeightKg,
+                onToggleExcludeFromPrs = trackOnMapViewModel::toggleExcludeFromPrs,
+                onDismissSoftPowerAnomaly = trackOnMapViewModel::dismissSoftPowerAnomaly,
+                hrZoneThresholds = aftermathUIState.hrThresholds,
+                powerZoneThresholds = aftermathUIState.powerThresholds,
+                recentSessions = aftermathUIState.recentSessions,
+                isSmoothedStream = aftermathUIState.isSmoothedHrvStream,
+                onUpdateFtp = { trackOnMapViewModel.updateFtp(it) },
+                onUpdatePowerThresholds = { ftp, lt1 -> trackOnMapViewModel.updateFtp(ftp, lt1PowerWatts = lt1) },
+                onUpdateHrZones = { t1, t2 -> trackOnMapViewModel.updateHrZones(t1, t2) },
+                telemetryPath = aftermathUIState.telemetryPath,
+                hrvTelemetryPath = aftermathUIState.hrvTelemetryPath,
+                hrvDurabilityResult = aftermathUIState.hrvDurabilityResult,
+                multiSensorOverlays = aftermathUIState.multiSensorOverlays,
+                activityCarriageTimeline = aftermathUIState.activityCarriageTimeline,
+                initialSection = initialDetailSection,
+                isAftermathLoading = aftermathUIState.isLoading
             )
+            }
 
             if (workoutToCluster != null) {
                 val candidates = remember(workoutToCluster) { viewModel.getCandidateClustersForWorkout(workoutToCluster!!) }
@@ -170,7 +235,23 @@ fun WorkoutClustersScreen(
                     },
                     onDismiss = { workoutToCluster = null },
                     sportNameResolver = { viewModel.getSportName(it) },
-                    bSportTypeResolver = { viewModel.getBSportType(it) }
+                    bSportTypeResolver = { viewModel.getBSportType(it) },
+                    onCreateNew = if (workoutToCluster!!.startLatLng != null && workoutToCluster!!.endLatLng != null) {
+                        {
+                            viewModel.createNewClusterFromWorkout(workoutToCluster!!)
+                            workoutToCluster = null
+                            inspectedWorkout = null
+                            viewModel.clearPeekSelection()
+                        }
+                    } else null,
+                    onUnassign = if (workoutToCluster!!.clusterId > 0) {
+                        {
+                            viewModel.unassignWorkout(workoutToCluster!!)
+                            workoutToCluster = null
+                            inspectedWorkout = null
+                            viewModel.clearPeekSelection()
+                        }
+                    } else null
                 )
             }
         }
@@ -211,7 +292,7 @@ fun WorkoutClustersScreen(
                     summariesViewModel.getFilteredWorkouts(clusterId = cluster.id)
                 }
                 val clusterWorkouts by clusterWorkoutsFlow.collectAsStateWithLifecycle(initialValue = emptyList<WorkoutData>())
-                val isPlayAvailable = remember { true }
+                val isPlayAvailable = rememberGoogleMapsReadinessState() != MapsReadinessState.UNAVAILABLE
 
                 Box(modifier = Modifier.padding(padding)) {
                     WorkoutList(
@@ -224,6 +305,18 @@ fun WorkoutClustersScreen(
                         onEditWorkout = { id -> editedWorkoutId = id },
                         onMapClick = { data ->
                             inspectedWorkout = data
+                            initialDetailSection = null
+                            autoShareSnapshotOnOpen = false
+                        },
+                        onSectionClick = { data, sectionType ->
+                            inspectedWorkout = data
+                            initialDetailSection = sectionType.toWorkoutDetailSectionType()
+                            autoShareSnapshotOnOpen = false
+                        },
+                        onShareMapSnapshot = { data ->
+                            inspectedWorkout = data
+                            initialDetailSection = null
+                            autoShareSnapshotOnOpen = true
                         },
                         isCompactView = isCompactView,
                         appBarOffsetPx = 0,
@@ -256,11 +349,19 @@ fun WorkoutClustersScreen(
                     }
                 },
                 onHitCountClick = { viewingWorkoutsForCluster = it },
-                onEditWorkout = { id -> editedWorkoutId = id }
+                onEditWorkout = { id -> editedWorkoutId = id },
+                trackOnMapViewModel = trackOnMapViewModel
             )
         }
         else -> {
+            if (isPushed && onBackClick != null) {
+                BackHandler {
+                    onBackClick()
+                }
+            }
             var workoutToCluster by remember { mutableStateOf<WorkoutData?>(null) }
+            var clusterToMerge by remember { mutableStateOf<WorkoutCluster?>(null) }
+            var pendingMergePair by remember { mutableStateOf<Pair<WorkoutCluster, WorkoutCluster>?>(null) }
             val migrationStatus by viewModel.migrationStatus.collectAsStateWithLifecycle()
 
             WorkoutClustersTabsScreen(
@@ -277,8 +378,69 @@ fun WorkoutClustersScreen(
                 onAddClick = { isAdding = true },
                 onDeleteRequest = { clusterToDelete = it },
                 migrationStatus = migrationStatus,
-                onNavigateToAdvancedSettings = onNavigateToAdvancedSettings
+                onNavigateToAdvancedSettings = onNavigateToAdvancedSettings,
+                onMergeRequest = { clusterToMerge = it },
+                onMenuClick = if (isPushed) null else onMenuClick,
+                onBackClick = if (isPushed) onBackClick else null
             )
+
+            if (clusterToMerge != null && pendingMergePair == null) {
+                val source = clusterToMerge!!
+                val candidates = remember(clusterToMerge) {
+                    viewModel.getCandidateClustersForCluster(source)
+                }
+                WorkoutClusterSelectionDialog(
+                    title = stringResource(R.string.cluster_menu_merge),
+                    candidates = candidates,
+                    onSelect = { target ->
+                        pendingMergePair = source to target
+                    },
+                    onDismiss = { clusterToMerge = null },
+                    sportNameResolver = { viewModel.getSportName(it) },
+                    bSportTypeResolver = { viewModel.getBSportType(it) }
+                )
+            }
+
+            if (pendingMergePair != null) {
+                val (source, target) = pendingMergePair!!
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = {
+                        pendingMergePair = null
+                    },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    title = { Text(stringResource(R.string.cluster_merge_dialog_title)) },
+                    text = {
+                        Text(
+                            stringResource(
+                                R.string.cluster_merge_dialog_message,
+                                source.name,
+                                source.hitCount,
+                                target.name
+                            )
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                viewModel.mergeClusters(source, target)
+                                pendingMergePair = null
+                            }
+                        ) {
+                            Text(stringResource(R.string.cluster_merge_action))
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                pendingMergePair = null
+                            }
+                        ) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
+            }
 
             if (workoutToCluster != null) {
                 val candidates = remember(workoutToCluster) { viewModel.getCandidateClustersForWorkout(workoutToCluster!!) }
@@ -287,11 +449,35 @@ fun WorkoutClustersScreen(
                     candidates = candidates,
                     onSelect = { target ->
                         viewModel.moveWorkout(workoutToCluster!!, target.id)
+                        if (inspectedWorkout?.id == workoutToCluster!!.id) {
+                            inspectedWorkout = inspectedWorkout?.copy(
+                                clusterId = target.id,
+                                clusterName = target.name
+                            )
+                        }
                         workoutToCluster = null
                     },
                     onDismiss = { workoutToCluster = null },
                     sportNameResolver = { viewModel.getSportName(it) },
-                    bSportTypeResolver = { viewModel.getBSportType(it) }
+                    bSportTypeResolver = { viewModel.getBSportType(it) },
+                    onCreateNew = if (workoutToCluster!!.startLatLng != null && workoutToCluster!!.endLatLng != null) {
+                        {
+                            viewModel.createNewClusterFromWorkout(workoutToCluster!!)
+                            workoutToCluster = null
+                        }
+                    } else null,
+                    onUnassign = if (workoutToCluster!!.clusterId > 0) {
+                        {
+                            viewModel.unassignWorkout(workoutToCluster!!)
+                            if (inspectedWorkout?.id == workoutToCluster!!.id) {
+                                inspectedWorkout = inspectedWorkout?.copy(
+                                    clusterId = -1L,
+                                    clusterName = null
+                                )
+                            }
+                            workoutToCluster = null
+                        }
+                    } else null
                 )
             }
         }
@@ -310,6 +496,10 @@ fun WorkoutClustersScreen(
                 val id = editedWorkoutId
                 editedWorkoutId = null
                 if (id != null) {
+                    val updated = WorkoutRepository.getInstance(context).allWorkouts.value.find { it.id == id }
+                    if (updated != null && inspectedWorkout?.id == id) {
+                        inspectedWorkout = updated
+                    }
                     viewModel.selectWorkoutForPeek(id)
                 }
             }
@@ -324,15 +514,13 @@ fun WorkoutClustersScreen(
             title = { Text(stringResource(R.string.cluster_delete_title)) },
             text = { Text(stringResource(R.string.cluster_delete_message)) },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         viewModel.deleteCluster(clusterToDelete!!)
                         clusterToDelete = null
                     },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
+                    text = stringResource(R.string.delete)
+                )
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { clusterToDelete = null }) {

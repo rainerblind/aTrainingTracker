@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "075cd35cb9c04a90865e28fa9b6736d012eb2d03",
+  "files": {
+    "evidence_summary.json": "f26c94d08f1eabcad887d602a45868157083877215c3aa91befc48b37314ba9c",
+    "junit_summary.json": "05455271cf139c9f11ac83473c7e2f4ae5db3b8b2b181331c2e8c35d204817f7",
+    "screenshots/Pixel_5_Android_12_en.png": "1788cef7b5ca0e22e9fccb2bd04038354d0d03e3c616f43038fb18f5b1583c09",
+    "screenshots/Pixel_7_Android_36_fr.png": "e99465f7ac1c68e75072bc3b12e353405e843b9468cbba848a8c1274f53b3a1a",
+    "screenshots/Pixel_8_Android_15_de.png": "86ee6dcde709e177adb8942e54c637d02ca870d91ee5603e3b1f8fcd9920306a",
+    "screenshots/Pixel_8_Android_15_loc_de.png": "f19f7939dc2d54ac79c26dc74861b903742af8c6c22ace726e55867c8533b5e7",
+    "screenshots/Pixel_8_Android_15_loc_en.png": "171e76343afcf33d5c67cb86c692c86f564450ccd260084e0a305f6fe7827bee",
+    "screenshots/Pixel_8_Android_15_loc_es.png": "fa9931ae22a548482c163be62dfdbaa50b4292a7ca4d141b548551e65c358106",
+    "screenshots/Pixel_8_Android_15_loc_fr.png": "5794301773da74fc6410afe4f93d9c1d437b13118e26a7a8ad2b0a836d64307f",
+    "screenshots/Pixel_8_Android_15_loc_it.png": "433b9c3212438e67e2560bea7e9486dc618ac42044d27d7017c525bd2ae6c867",
+    "screenshots/Pixel_8_Android_15_loc_ja.png": "6e3ad2746bf2332843c648c9d9effb51fff0c684f36a619cd8ff4200357a1436",
+    "screenshots/Pixel_8_Android_15_loc_nl.png": "a8bd30c0b30fb6414b73499323d472a17846205b080f022d9549a8f80680a8cc",
+    "screenshots/Pixel_8_Android_15_loc_pl.png": "7a0bc98e1fd38a7da94a1995839e912a94afdce06f84ff8e2987663bd58ff91b",
+    "screenshots/Pixel_8_Android_15_loc_pt.png": "41094c1f864e1239e7af2751f3f4a71b8840f11aca3f122a9a551d40b7aa122e"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T11:15:24.054650+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10084"
+}

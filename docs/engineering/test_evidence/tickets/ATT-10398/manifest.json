@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2bf03b9dc11042610fbc40181a73d9c2adb6641b",
+  "files": {
+    "android_test_junit_summary.json": "13f2e90f94f4a5026d8056a5e1a42b87b349ba50a4d062d7246a371386eac50c",
+    "evidence_summary.json": "d3f2289e4438efbe3067a95e7ce6084887dda7004c59b82d1ae8a5ac9265b0b8",
+    "junit_summary.json": "ee6543749b59b17bc403f32154da2e22b62d4475a3611cb41895f5e74f88b897",
+    "screenshots/Pixel_5_Android_12_en.png": "403e064baddd5a085d7fcc120937173fa925341598d557e830f2446aa0bce66c",
+    "screenshots/Pixel_7_Android_36_fr.png": "def6f5453da59478ea305d48305865346d3f7c7d0d3ec582d86dd7cd9f1e5c16",
+    "screenshots/Pixel_8_Android_15_stress_de_dark_start.png": "46927a737b809dc0159f548d3fcd772f58af741425fce3112259ec71da772424",
+    "screenshots/Pixel_8_Android_15_stress_de_zones.png": "12a0ff0604fc377fb4adf6ee82a6db1f9b285af77037471dd7e56885a609021a",
+    "screenshots/Pixel_8_Android_15_stress_pl_drawer.png": "f33b591338fb1081e622db75aa57f3cc7536f2a8ca9ad3ff79f17b3006017069"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-13T07:57:51.323048+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10398"
+}

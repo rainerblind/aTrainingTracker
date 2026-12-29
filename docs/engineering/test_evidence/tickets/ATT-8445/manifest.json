@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "aa2bfa7066b2379e07972785e93cd94a1c65f3e5",
+  "files": {
+    "evidence_summary.json": "31411df21087b12c48e0202518dff13884d1bcbd6c2845231491af8ad2eb194e",
+    "legacy_junit_summary.json": "5692bfa467f100f643e21a13a21c8c073aec3da76258306513cd25facb9b3128",
+    "screenshots/ATT-8445_sport_types_after.png": "7556bc8fb1d8cba39abe51ed179d646bb591bb780a36e1c6832da179af053a76",
+    "screenshots/ATT-8445_sport_types_before.png": "e87881ff657f755da4a97ffa7e7fc5ff08724923550f867edcaad762c71f0512"
+  },
+  "run_started_utc": "2026-11-25T03:49:57.836949+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8445"
+}

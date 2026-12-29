@@ -34,10 +34,10 @@ import javax.xml.parsers.DocumentBuilderFactory
  * string array depth consistency, and resource hierarchy hygiene across all 9 supported locales
  * pursuant to REQ-LOC-001 and REQ-UI-122.
  */
+// Linked test specs: TST-LOC-001, TST-STR-013, TST-STR-014, TST-STR-016
 class TranslationParityTest {
 
     private val locales = listOf("de", "es", "fr", "it", "ja", "nl", "pl", "pt")
-    private val resXmlFiles = listOf("strings.xml", "strings_devices.xml", "strings_filters.xml", "arrays.xml")
 
     private val formatSpecifierPattern = Pattern.compile("%(\\d+\\\$)?([-#+ 0,(\\<]*)?(\\d+)?(\\.\\d+)?([tT])?([a-zA-Z%])")
 
@@ -47,6 +47,7 @@ class TranslationParityTest {
         val name: String,
         val text: String,
         val isTranslatable: Boolean,
+        val isFormatted: Boolean = true,
         val sourceFile: String
     )
 
@@ -63,6 +64,13 @@ class TranslationParityTest {
         val sourceFile: String
     )
 
+    private fun getXmlFiles(dir: File, prefix: String): List<File> {
+        if (!dir.exists() || !dir.isDirectory) return emptyList()
+        return dir.listFiles { file ->
+            file.isFile && file.name.endsWith(".xml") && file.name.startsWith(prefix)
+        }?.sortedBy { it.name } ?: emptyList()
+    }
+
     @Before
     fun setUp() {
         resDir = File("src/main/res").takeIf { it.exists() }
@@ -75,11 +83,10 @@ class TranslationParityTest {
     private fun parseStrings(dir: File): Map<String, StringResource> {
         val result = mutableMapOf<String, StringResource>()
         val docBuilder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        val xmlFiles = getXmlFiles(dir, "strings") + getXmlFiles(dir, "arrays")
 
-        for (fileName in resXmlFiles) {
-            val file = File(dir, fileName)
-            if (!file.exists()) continue
-
+        for (file in xmlFiles) {
+            val fileName = file.name
             val doc = docBuilder.parse(file)
             val stringNodes = doc.getElementsByTagName("string")
             for (i in 0 until stringNodes.length) {
@@ -89,8 +96,10 @@ class TranslationParityTest {
                     val name = elem.getAttribute("name")
                     val translatableAttr = elem.getAttribute("translatable")
                     val isTranslatable = translatableAttr != "false"
+                    val formattedAttr = elem.getAttribute("formatted")
+                    val isFormatted = formattedAttr != "false"
                     val text = elem.textContent
-                    result[name] = StringResource(name, text, isTranslatable, fileName)
+                    result[name] = StringResource(name, text, isTranslatable, isFormatted, fileName)
                 }
             }
         }
@@ -100,11 +109,10 @@ class TranslationParityTest {
     private fun parseArrays(dir: File): Map<String, ArrayResource> {
         val result = mutableMapOf<String, ArrayResource>()
         val docBuilder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        val xmlFiles = getXmlFiles(dir, "arrays") + getXmlFiles(dir, "strings")
 
-        for (fileName in resXmlFiles) {
-            val file = File(dir, fileName)
-            if (!file.exists()) continue
-
+        for (file in xmlFiles) {
+            val fileName = file.name
             val doc = docBuilder.parse(file)
             val arrayNodes = doc.getElementsByTagName("string-array")
             for (i in 0 until arrayNodes.length) {
@@ -126,11 +134,10 @@ class TranslationParityTest {
     private fun parsePlurals(dir: File): Map<String, PluralResource> {
         val result = mutableMapOf<String, PluralResource>()
         val docBuilder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        val xmlFiles = getXmlFiles(dir, "strings") + getXmlFiles(dir, "plurals")
 
-        for (fileName in resXmlFiles) {
-            val file = File(dir, fileName)
-            if (!file.exists()) continue
-
+        for (file in xmlFiles) {
+            val fileName = file.name
             val doc = docBuilder.parse(file)
             val pluralNodes = doc.getElementsByTagName("plurals")
             for (i in 0 until pluralNodes.length) {
@@ -188,7 +195,7 @@ class TranslationParityTest {
             val localeStrings = parseStrings(File(resDir, "values-$locale"))
 
             for ((key, baseRes) in baseStrings) {
-                if (!baseRes.isTranslatable) continue
+                if (!baseRes.isTranslatable || !baseRes.isFormatted) continue
                 val locRes = localeStrings[key] ?: continue
 
                 val baseSpecs = extractSpecifiers(baseRes.text)
@@ -368,8 +375,15 @@ class TranslationParityTest {
         // 1. German translations
         val deStrings = parseStrings(File(resDir, "values-de"))
         assertEquals("Integrierte Pebble-App", deStrings["pebble_build_in"]?.text)
-        assertEquals("Trainingsbelastungs-Score (TSS)", deStrings["tss"]?.text)
+        assertEquals("Trainingsbelastung", deStrings["tss"]?.text)
         assertEquals("Pedal-Leistungsbalance", deStrings["pedal_power_balance"]?.text)
+        assertEquals("Zone 1 (Regeneration)", deStrings["zone_1_label"]?.text)
+        assertEquals("Zone 2 (Aerob)", deStrings["zone_2_label"]?.text)
+        assertEquals("Zone 3 (Tempo)", deStrings["zone_3_label"]?.text)
+        assertEquals("Zone 4 (Schwelle)", deStrings["zone_4_label"]?.text)
+        assertEquals("Zone 5 (Anaerob)", deStrings["zone_5_label"]?.text)
+        assertEquals("Zone 6 (Anaerobe Kapazität)", deStrings["zone_6_label"]?.text)
+        assertEquals("Zone 7 (Neuromuskuläre Leistung)", deStrings["zone_7_label"]?.text)
 
         // 2. Dutch translations
         val nlStrings = parseStrings(File(resDir, "values-nl"))
@@ -421,6 +435,162 @@ class TranslationParityTest {
                 presentForbidden.isEmpty()
             )
         }
+    }
+
+    /**
+     * TST-PRO-041.3 (REQ-PRO-041.3): Verify that partitioned string files (strings*.xml)
+     * are dynamically discovered without hardcoded filename lists, and all discovered domain shards
+     * are present and checked across all locales.
+     */
+    @Test
+    fun testDynamicStringsDiscovery_detectsAllDomainShardedFiles() {
+        val baseStringFiles = getXmlFiles(File(resDir, "values"), "strings")
+        assertTrue("Base values directory must contain at least strings.xml", baseStringFiles.any { it.name == "strings.xml" })
+        assertTrue("Base values directory must contain strings_devices.xml", baseStringFiles.any { it.name == "strings_devices.xml" })
+        assertTrue("Base values directory must contain strings_filters.xml", baseStringFiles.any { it.name == "strings_filters.xml" })
+
+        val discoveredFileNames = baseStringFiles.map { it.name }.toSet()
+        for (locale in locales) {
+            val locFiles = getXmlFiles(File(resDir, "values-$locale"), "strings").map { it.name }.toSet()
+            for (shard in discoveredFileNames) {
+                assertTrue("Locale '$locale' must contain domain shard '$shard'", locFiles.contains(shard))
+            }
+        }
+    }
+
+    /**
+     * TST-PER-040.6 (REQ-PER-032.6): Verify that morning_hrv_instructions_desc in strings_hrv.xml
+     * exists in base and all 8 non-default locales, contains zero crude clinical bladder voiding
+     * references, and contains rest-oriented morning waking instructions across all 9 locales.
+     */
+    @Test
+    fun testMorningHrvInstructionsDesc_noBladderPhrasingAcrossAllLocales_TST_PER_040_6() {
+        val allLocaleDirs = listOf(File(resDir, "values")) + locales.map { File(resDir, "values-$it") }
+        val forbiddenSubstrings = listOf(
+            "blase", "bladder", "vejiga", "vessie", "vescica", "排尿", "blaas", "pęcherz", "bexiga"
+        )
+        val expectedRestPhrasings = mapOf(
+            "values" to "at rest",
+            "values-de" to "Ruhe",
+            "values-es" to "en reposo",
+            "values-fr" to "au repos",
+            "values-it" to "a riposo",
+            "values-ja" to "安静",
+            "values-nl" to "in rust",
+            "values-pl" to "w spoczynku",
+            "values-pt" to "em repouso"
+        )
+
+        for (dir in allLocaleDirs) {
+            val stringsMap = parseStrings(dir)
+            val res = stringsMap["morning_hrv_instructions_desc"]
+            assertNotNull("morning_hrv_instructions_desc missing in ${dir.name}", res)
+            val text = res!!.text
+
+            // 1. Forbidden terms check
+            val lowerText = text.lowercase()
+            for (forbidden in forbiddenSubstrings) {
+                assertTrue(
+                    "morning_hrv_instructions_desc in ${dir.name} must not contain '$forbidden', but was: '$text'",
+                    !lowerText.contains(forbidden)
+                )
+            }
+
+            // 2. Positive rest phrasing check
+            val expectedPhrase = expectedRestPhrasings[dir.name]
+            assertNotNull("No expected rest phrase configured for ${dir.name}", expectedPhrase)
+            assertTrue(
+                "morning_hrv_instructions_desc in ${dir.name} must contain '$expectedPhrase', but was: '$text'",
+                text.contains(expectedPhrase!!)
+            )
+        }
+    }
+
+    /**
+     * TST-PER-017 (REQ-UI-125): Verify no_periods_available and no_periods_available_hint
+     * exist, are non-blank, and avoid XML line-break corruption across all 9 supported locales.
+     */
+    @Test
+    fun testPeriodEmptyStateStrings_presentAcrossAllLocales_TST_PER_017() {
+        val allLocaleDirs = listOf(File(resDir, "values")) + locales.map { File(resDir, "values-$it") }
+        val requiredKeys = listOf("no_periods_available", "no_periods_available_hint")
+
+        for (dir in allLocaleDirs) {
+            val stringsMap = parseStrings(dir)
+            for (key in requiredKeys) {
+                val res = stringsMap[key]
+                assertNotNull("$key missing in ${dir.name}", res)
+                assertTrue(
+                    "$key in ${dir.name} must be non-blank",
+                    res!!.text.trim().isNotEmpty()
+                )
+            }
+        }
+    }
+
+    /**
+     * TST-LOC-003.1 (REQ-LOC-003.1, REQ-LOC-003.4): Verify 100% parity between
+     * res/xml/locales_config.xml, AndroidManifest.xml android:localeConfig, and the 9 supported
+     * values* locale directories.
+     */
+    @Test
+    fun testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1() {
+        val localesConfigFile = File(resDir, "xml/locales_config.xml")
+        assertTrue("res/xml/locales_config.xml must exist", localesConfigFile.exists())
+
+        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val builder = factory.newDocumentBuilder()
+
+        // 1. Verify AndroidManifest.xml references @xml/locales_config on <application>
+        val manifestFile = File(resDir.parentFile, "AndroidManifest.xml")
+        assertTrue("AndroidManifest.xml must exist at ${manifestFile.path}", manifestFile.exists())
+        val manifestDoc = builder.parse(manifestFile)
+        val appNodes = manifestDoc.getElementsByTagName("application")
+        assertTrue("<application> must exist in AndroidManifest.xml", appNodes.length > 0)
+        val appElem = appNodes.item(0) as Element
+        assertEquals(
+            "AndroidManifest.xml <application> must declare android:localeConfig=\"@xml/locales_config\"",
+            "@xml/locales_config",
+            appElem.getAttributeNS("http://schemas.android.com/apk/res/android", "localeConfig")
+        )
+
+        // 2. Parse <locale android:name="..."/> entries from res/xml/locales_config.xml
+        val configDoc = builder.parse(localesConfigFile)
+        val localeNodes = configDoc.getElementsByTagName("locale")
+        val declaredLocales = mutableListOf<String>()
+        for (i in 0 until localeNodes.length) {
+            val elem = localeNodes.item(i) as Element
+            val name = elem.getAttributeNS("http://schemas.android.com/apk/res/android", "name")
+            assertTrue("locale entry must have non-empty android:name", name.isNotBlank())
+            declaredLocales.add(name)
+        }
+        assertEquals(
+            "locales_config.xml must not contain duplicate locale entries",
+            declaredLocales.size,
+            declaredLocales.toSet().size
+        )
+
+        // 3. Compare with supported values* locale directories (values -> en, values-<loc> -> <loc>)
+        val expectedLocales = (listOf("en") + locales).toSet()
+        val discoveredStringLocaleDirs = resDir.listFiles { dir ->
+            dir.isDirectory &&
+                dir.name.startsWith("values") &&
+                dir.name != "values-night" &&
+                getXmlFiles(dir, "strings").isNotEmpty()
+        }?.map { dir ->
+            if (dir.name == "values") "en" else dir.name.removePrefix("values-")
+        }?.toSet() ?: emptySet()
+
+        assertEquals(
+            "values* locale directories must match expected 9 supported locales",
+            expectedLocales,
+            discoveredStringLocaleDirs
+        )
+        assertEquals(
+            "locales_config.xml must declare strictly the 9 supported locales",
+            expectedLocales,
+            declaredLocales.toSet()
+        )
     }
 }
 

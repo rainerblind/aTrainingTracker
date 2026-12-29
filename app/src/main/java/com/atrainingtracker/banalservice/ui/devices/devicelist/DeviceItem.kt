@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.res.stringResource
@@ -182,6 +183,18 @@ fun DeviceItem(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+
+                            // Row 2b: Active Fused Capability Summary (ATT-Fused smartphone card, REQ-FIL-066.1)
+                            if (!device.capabilitySubtitle.isNullOrBlank()) {
+                                Text(
+                                    text = device.capabilitySubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("device_item_capability_subtitle")
+                                )
+                            }
                         }
                     }
 

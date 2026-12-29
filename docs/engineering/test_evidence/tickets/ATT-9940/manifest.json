@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "06318ed3838a83c6a092fdeda2eee0557e66a804",
+  "files": {
+    "evidence_summary.json": "68a1c96859b5f13f98f8d4a33a8bf545b903fa3e64abbe3de0cea8c7e206e82f",
+    "junit_summary.json": "95bbfaf7dd25fd7ed6edad99265acb688385f8c7dee6a0e883397000fb3168e9",
+    "screenshots/ATT-9940_emulator_smoke.png": "e010477bd0fecd560c7acdbf4b218e52707707ad057a2a409cd9828ec0d1b4b6"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T00:11:52.600263+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9940"
+}

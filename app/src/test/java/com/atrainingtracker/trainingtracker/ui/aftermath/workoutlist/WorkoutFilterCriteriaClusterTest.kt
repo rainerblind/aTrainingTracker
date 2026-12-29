@@ -143,5 +143,37 @@ class WorkoutFilterCriteriaClusterTest {
         assertEquals(2024, deserialized.year)
         assertNull(deserialized.clusterId)
         assertNull(deserialized.clusterName)
+        assertNull(deserialized.workoutIds)
+        assertNull(deserialized.workoutIdsLabel)
+    }
+
+    @Test
+    fun testWorkoutIdsFilter_matchesCountAndJsonRoundTrip() {
+        val w1 = createWorkoutWithCluster(clusterId = -1L).copy(id = 101L)
+        val w2 = createWorkoutWithCluster(clusterId = -1L).copy(id = 202L)
+        val w3 = createWorkoutWithCluster(clusterId = -1L).copy(id = 303L)
+
+        val criteria = WorkoutFilterCriteria(
+            workoutIds = setOf(101L, 303L),
+            workoutIdsLabel = "Sella Ronda Epic"
+        )
+        assertEquals(1, criteria.activeFilterCount)
+        assertTrue(criteria.isNotEmpty)
+        assertTrue(criteria.matches(w1))
+        assertFalse(criteria.matches(w2))
+        assertTrue(criteria.matches(w3))
+
+        val roundTripped = WorkoutFilterCriteria.fromJson(criteria.toJson())
+        assertEquals(criteria, roundTripped)
+        assertEquals(setOf(101L, 303L), roundTripped.workoutIds)
+        assertEquals("Sella Ronda Epic", roundTripped.workoutIdsLabel)
+
+        val emptyIdsCriteria = WorkoutFilterCriteria(workoutIds = emptySet(), workoutIdsLabel = "Ignored")
+        assertEquals(0, emptyIdsCriteria.activeFilterCount)
+        assertTrue(emptyIdsCriteria.isEmpty)
+        assertTrue(emptyIdsCriteria.matches(w2))
+        val emptyRoundTripped = WorkoutFilterCriteria.fromJson(emptyIdsCriteria.toJson())
+        assertNull(emptyRoundTripped.workoutIds)
+        assertNull(emptyRoundTripped.workoutIdsLabel)
     }
 }

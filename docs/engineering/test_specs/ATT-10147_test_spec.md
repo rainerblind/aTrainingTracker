@@ -1,0 +1,56 @@
+# Stage 2: Requirement & Test Specification - ATT-10147: ui/tracking/ Snapshot-State Purity, Non-Blocking Fallback Recovery & Numerical/Concurrency Hardening
+
+**Ticket**: `ATT-10147` (`3 SP`, `Bug`, `tier-a`, `severity-critical`) | **Parent Epic**: `ATT-235` | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-07_01_Früh` (Sprint 516) | **Branch**: `feature/ATT-10147` (base `d202c297`)  
+**Requirement Mapping**: `REQ-STB-041` (`REQ-STB-041.1`–`.4`) | **Test Spec ID**: `TST-STB-041` (`TST-STB-041.1`–`.4`)  
+**Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-07
+
+---
+
+## 1. Requirement Specification (`REQ-STB-041`)
+
+### 1.1 Attributes
+* **Priority**: Critical | **Type**: Non-Functional | **Verification Method**: Unit, Integration, On-Device Manual
+* **System Requirement(s)**: Derived (SW-only) — Eliminates Compose snapshot-state composition corruption, broken standalone crash recovery, and numerical/narrow-width/deadlock crash risks in `ui/tracking/` (`SYSREQ-TRK-001`, `SYSREQ-TRK-006`) without altering external sensor/RF/HAL/cloud contracts.
+* **Implementation**: `TrackingTabsScreen.kt`, `TrackingTabsPageResolver.kt`, `ControlTrackingViewModel.kt`, `ZoneGaugeBar.kt`, `PedalPowerBalanceBar.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `LocationCalibrationBadge.kt`, `LiveSparklineBuffer.kt`
+* **Localization Parity**: `N/A - 0 UI string changes (existing 9-language resources preserved untouched)`
+
+### 1.2 Normative Clauses
+1. **Snapshot-State Composition Purity in `TrackingTabsScreen` (`REQ-STB-041.1`, `§1.10`)**:
+   * `TrackingTabsScreen` **SHALL** eliminate all Compose `MutableState` writes inside `remember {}` (specifically `lastKnownPage`, `previousScreenMode`, and `previousActivityType`).
+   * Initial pager page resolution across `(activityType, trackingViews.size, screenMode)` transitions **MUST** read from a non-Compose plain state holder (`PagerTransitionHolder` in `TrackingTabsPageResolver.kt`) purely inside `remember(...)` and commit key transitions strictly post-composition via `SideEffect`, while preserving all `REQ-UI-435` page-mapping contracts (`TRACKING`/`CONFIGURATION`/`PREVIEW`, sport switches, `LaunchedEffect(pagerState.currentPage)` updates, and `navigateToPagerTarget` updates).
+2. **Non-Blocking, Context-Safe Fallback Recovery Dialog (`REQ-STB-041.2`, `REQ-UI-2801.3`, `REQ-STB-012`)**:
+   * When `ControlNavigation.ShowRecoveryDialog` fires in a non-`MainActivityWithNavigation` host (`mainActivity == null`), `TrackingTabsScreen` **SHALL** resolve `ProcessExitReasonHelper.KillDiagnosis` asynchronously off `Dispatchers.Main` via `ControlTrackingViewModel.loadFallbackRecoveryDiagnosis()` (`ioDispatcher`)—never synchronously in composition—cancelling any in-flight load on dismiss (`clearFallbackRecoveryDiagnosis()`) and falling back to `KillReason.GENERIC_UNFINISHED` on non-cancellation errors so the dialog is never permanently blocked.
+   * Fallback `StartOrResumeAlertDialog` `onStartNew` and `onResume` callbacks **MUST** dispatch context-safe recovery actions (`ControlTrackingViewModel.chooseStartRecovery()` / `chooseResumeRecovery()`) matching `MainActivityWithNavigation.chooseStart()` / `chooseResume()` parity: cancelling `TrackerService.TRACKING_INTERRUPTED_NOTIFICATION_ID`, setting `TrainingApplication.setResumeFromCrash(false)` + offloading `workoutRepository.discardOrFinishUnfinishedWorkout()` on `ioDispatcher` for Start New, and guarding `TrainingApplication.isTracking()` + verifying `workoutRepository.hasUnfinishedWorkout()` on `ioDispatcher` before setting `TrainingApplication.setResumeFromCrash(true)` + dispatching package-scoped `TrainingApplication.REQUEST_START_TRACKING` on Main for Resume.
+3. **Narrow-Width & Non-Finite (`NaN`/`±Infinity`) Guards in Gauges, Radar & Calibration Badge (`REQ-STB-041.3`)**:
+   * `ZoneGaugeBar` and `PedalPowerBalanceBar` **SHALL** compute needle width via `LocalDensity.current` (replacing `4.dp.value * (totalHeightPx / totalBarHeight.value)` / `3.dp.value * ...`), guard `totalWidthPx <= 0f`, unbounded constraints, and narrow widths (`totalWidthPx < needleWidthPx`) via safe needle-width & center clamping (`calculateClampedNeedleCenterX`) without throwing `IllegalArgumentException`, and treat non-finite (`NaN`/`±Infinity`) `needleFraction`/`indicatorFraction` as stale while guarding non-finite `segmentWeights` (fallback `1f`) and `thresholdMarkers` fractions (skip non-finite) in `ZoneGaugeBar`.
+   * `RadarEdgeOverlay` (`RadarOverlayMath.normalizeRadarRange`, `resolveRailMaxRange`, `resolveLatchedRailMaxRange`, `calculateHorizontalOffsetDp`, `calculateFullScreenHorizontalFraction`, `calculateSmartOverlayHorizontalOffsetPx`, `calculateSmartOverlayVerticalOffsetPx`, `RadarFullScreenVehicleMarker`, `RadarVerticalRail`), `RadarTopDownVehicleMarker`, and `LocationCalibrationBadge` **MUST** guard all `Float`/`Double` inputs (`rangeMeters`, `maxRangeMeters`, `lateralOffsetMeters`, `perspectiveScale`, viewport dimensions, `referenceAltitude`) with `isFinite()` before arithmetic, clamping, or `roundToInt()`; `LocationCalibrationBadge` **SHALL** guard `status.referenceAltitude.isFinite()` before formatting and fall back cleanly to `"--"` on non-finite altitude (preserving `ATT-10151` calibrated-format parity).
+4. **Non-Finite Sample Rejection & Deadlock-Free `LiveSparklineBuffer.transferFrom()` (`REQ-STB-041.4`, `REQ-TRK-059`)**:
+   * `LiveSparklineBuffer.addSample(value)` **SHALL** reject non-finite (`NaN`/`±Infinity`) values without mutating buffers or `totalElapsedSeconds`; `backfillHistoricalSamples(samples)` **SHALL** filter out non-finite entries before insertion/decimation; `decimateFullWorkout()` **MUST** average pairs in `Double` precision before narrowing to `Float` so finite large values never overflow to `Infinity`.
+   * `LiveSparklineBuffer.transferFrom(previous)` **MUST** guard `if (previous === this) return`, filter non-finite samples defensively, and acquire dual locks in strict total order of a per-instance monotonic `AtomicLong` `instanceId` (eliminating `System.identityHashCode` 32-bit hash-collision AB-BA deadlocks).
+
+---
+
+## 2. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Preserves `[Verified]` `REQ-UI-435`, `REQ-UI-2801.3`, `REQ-STB-012`, `REQ-UI-376`, `REQ-UI-377`, `REQ-UI-436`, `REQ-SET-137`, `REQ-TRK-059`, `REQ-TRK-062`, `REQ-TRK-073`, `REQ-TRK-089`, `REQ-TRK-098`, `REQ-UI-183`; adds net-new `REQ-STB-041` (`.1`–`.4`).
+2. **Historical Origin & Commit Trace**: `ATT-4838`, `ATT-8129`, `ATT-4928`, `ATT-9626`, `ATT-7314`, `ATT-7877`, `ATT-9815`, `ATT-8959`, `ATT-10151`.
+3. **Root Reason for Existing Formulation**: Prior implementations used `MutableState` inside `remember {}` for convenience, relied on `mainActivity?.chooseStart/Resume` in a fallback branch where `mainActivity` is guaranteed null, estimated px from `totalHeightPx / totalBarHeight.value`, and used `identityHashCode` for lock ordering.
+4. **Preservation of Core Invariants**: `REQ-UI-435` mode-transition page mapping, `MainActivityWithNavigation` recovery semantics, `REQ-UI-436` gauge height invariance, radar 1D/2D kinematics & 140m/175m latching, sparkline fixed/full-workout span & decimation, `TrackingTabsScreen.kt <= 1,500` LoC ceiling, and 9-language strings remain 100% intact.
+
+---
+
+## 3. Acceptance Criteria (Given-When-Then)
+* **AC-1 (`REQ-STB-041.1`)**: *Given* `TrackingTabsScreen` composes and transitions across `TRACKING`/`CONFIGURATION`/`PREVIEW`, tab counts, and `activityType` changes, *When* composition executes, *Then* zero Compose `MutableState` snapshot writes occur inside `remember {}` or composition, and every `REQ-UI-435` initial-page mapping matches prior behavior.
+* **AC-2 (`REQ-STB-041.2`)**: *Given* `TrackingTabsScreen` hosted without `MainActivityWithNavigation` (`mainActivity == null`) and an unfinished workout exists, *When* `ControlNavigation.ShowRecoveryDialog` fires, *Then* `ProcessExitReasonHelper.resolveKillReason` runs on `ioDispatcher` (zero Main-thread composition calls), tapping Start New calls `chooseStartRecovery()` (discards unfinished workout off-Main, sets `resumeFromCrash=false`), and tapping Resume calls `chooseResumeRecovery()` (verifies unfinished workout off-Main, sets `resumeFromCrash=true`, sends package-scoped `REQUEST_START_TRACKING`).
+* **AC-3 (`REQ-STB-041.3`)**: *Given* `ZoneGaugeBar`, `PedalPowerBalanceBar`, `RadarEdgeOverlay`, `RadarTopDownVehicleMarker`, and `LocationCalibrationBadge`, *When* rendered at `0.dp`/`1.dp`/`2.dp` width or fed `NaN`/`+Infinity`/`-Infinity` values in fractions, weights, markers, ranges, lateral offsets, or reference altitudes, *Then* zero exceptions are thrown, gauges use `LocalDensity`, and `LocationCalibrationBadge` falls back cleanly to detected format on non-finite altitude.
+* **AC-4 (`REQ-STB-041.4`)**: *Given* `LiveSparklineBuffer` instances in fixed and full-workout modes, *When* fed `NaN`/`±Infinity` via `addSample()` or `backfillHistoricalSamples()`, decimated with `Float.MAX_VALUE`, self-transferred (`b.transferFrom(b)`), or concurrently transferred bidirectionally (`a.transferFrom(b)` & `b.transferFrom(a)` across threads), *Then* non-finite samples are rejected without altering span, decimation stays finite, self-transfer is a safe no-op, and concurrent bidirectional transfers complete with zero deadlock.
+
+---
+
+## 4. Test Specification & Traceability Matrix (`TST-STB-041`)
+| Test Case | Scope & Concrete Assertions | Target Test Suite(s) | Requirement | Status |
+| :--- | :--- | :--- | :---: | :---: |
+| `TST-STB-041.1` | `PagerTransitionHolder` mode/sport/tab-count transition matrix + Robolectric `Snapshot.observe(writeObserver = ...)` proving 0 snapshot writes during composition of `resolveInitialPage` + `SideEffect` commit | `TrackingTabsPageResolverTest`, `TrackingTabsFallbackAndPurityUiTest` (new) | `REQ-STB-041.1` | Verified |
+| `TST-STB-041.2` | `ControlTrackingViewModel` off-Main `loadFallbackRecoveryDiagnosis()` (cancellation + error fallback), `chooseStartRecovery()`, `chooseResumeRecovery()` (`isTracking`/no-unfinished guards + broadcast) + Robolectric Compose `mainActivity == null` fallback dialog button execution | `ControlTrackingViewModelTest`, `TrackingTabsFallbackAndPurityUiTest` (new) | `REQ-STB-041.2` | Verified |
+| `TST-STB-041.3` | Pure math + Robolectric `createComposeRule()` narrow width (`0.dp`/`1.dp`/`2.dp`, high density) & `NaN`/`±Infinity` rendering across `ZoneGaugeBar`, `PedalPowerBalanceBar`, `RadarEdgeOverlay` (Compact + Smart + TopDown), `RadarTopDownVehicleMarker`, and `LocationCalibrationBadge` | `ZoneGaugeAndPedalBalanceResilienceUiTest` (new), `RadarEdgeOverlayTest`, `RadarTopDownVehicleMarkerTest`, `LocationCalibrationBadgeUiTest` (new) | `REQ-STB-041.3` | Verified |
+| `TST-STB-041.4` | `LiveSparklineBuffer` `NaN`/`±Infinity` rejection in `addSample()` & `backfillHistoricalSamples()`, `Float.MAX_VALUE` overflow-free `decimateFullWorkout()`, `b.transferFrom(b)` self-transfer no-op, and multi-threaded concurrent bidirectional `a.transferFrom(b)` / `b.transferFrom(a)` deadlock-freedom stress test | `LiveSparklineBufferTest`, `LiveSparklineBufferSpanTest` | `REQ-STB-041.4` | Verified |

@@ -37,9 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +66,7 @@ fun TelemetryHistogramChart(
     unit: String,
     modifier: Modifier = Modifier
 ) {
+    val currentLocale = LocalConfiguration.current.locales[0]
     if (histogram == null || histogram.bins.isEmpty()) {
         Box(
             modifier = modifier
@@ -124,7 +125,7 @@ fun TelemetryHistogramChart(
 
                 if (selectedBin != null) {
                     val durationFormatted = ZoneDistributionChartMath.formatZoneDuration(selectedBin.durationSec)
-                    val pctFormatted = String.format(Locale.getDefault(), "%.1f", selectedBin.percentage)
+                    val pctFormatted = String.format(currentLocale, "%.1f", selectedBin.percentage)
                     val readoutColor = if (selectedBin.color == TTColor.Zone7) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
@@ -292,6 +293,7 @@ fun TelemetryHistogramChart(
         }
 
         val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
+        val selectedBarStrokeColor = MaterialTheme.colorScheme.onSurface
 
         // Discrete Histogram Bars Canvas with Touch/Drag Scrubbing
         Canvas(
@@ -403,7 +405,7 @@ fun TelemetryHistogramChart(
 
                     if (isSelected) {
                         drawRoundRect(
-                            color = Color.White,
+                            color = selectedBarStrokeColor,
                             topLeft = Offset(left - 0.5f, top - 1f),
                             size = Size(barWidthPx + 1f, barHeightPx + 1f),
                             cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),

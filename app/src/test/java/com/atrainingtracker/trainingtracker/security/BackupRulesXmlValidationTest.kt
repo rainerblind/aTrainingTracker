@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.security
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.DeviceLocalPermissionPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,5 +113,77 @@ class BackupRulesXmlValidationTest {
             content.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""))
         assertTrue("Manifest must configure android:fullBackupContent=\"@xml/full_backup_content\"",
             content.contains("android:fullBackupContent=\"@xml/full_backup_content\""))
+    }
+
+    // Linked test specs: TST-STB-022.4
+    @Test
+    fun testBackupRules_excludeDebugHeapAndHprofDirectories() {
+        val rulesFile = File("src/main/res/xml/data_extraction_rules.xml").let {
+            if (it.exists()) it else File("app/src/main/res/xml/data_extraction_rules.xml")
+        }
+        val root = loadXml(rulesFile)
+        for (sectionName in listOf("cloud-backup", "device-transfer")) {
+            val section = root.getElementsByTagName(sectionName).item(0) as Element
+            val excludes = section.getElementsByTagName("exclude")
+            val excludedFilePaths = (0 until excludes.length)
+                .map { excludes.item(it) as Element }
+                .filter { it.getAttribute("domain") == "file" }
+                .map { it.getAttribute("path") }
+                .toSet()
+            assertTrue("$sectionName must exclude debug_heap", excludedFilePaths.contains("debug_heap"))
+            assertTrue("$sectionName must exclude debug_hprof", excludedFilePaths.contains("debug_hprof"))
+            assertTrue("$sectionName must exclude raw_sensor (REQ-EXP-045.4)", excludedFilePaths.contains("raw_sensor"))
+        }
+
+        val backupFile = File("src/main/res/xml/full_backup_content.xml").let {
+            if (it.exists()) it else File("app/src/main/res/xml/full_backup_content.xml")
+        }
+        val fullBackupRoot = loadXml(backupFile)
+        val fullExcludes = fullBackupRoot.getElementsByTagName("exclude")
+        val fullFilePaths = (0 until fullExcludes.length)
+            .map { fullExcludes.item(it) as Element }
+            .filter { it.getAttribute("domain") == "file" }
+            .map { it.getAttribute("path") }
+            .toSet()
+        assertTrue("full_backup_content.xml must exclude debug_heap", fullFilePaths.contains("debug_heap"))
+        assertTrue("full_backup_content.xml must exclude debug_hprof", fullFilePaths.contains("debug_hprof"))
+        assertTrue("full_backup_content.xml must exclude raw_sensor (REQ-EXP-045.4)", fullFilePaths.contains("raw_sensor"))
+    }
+
+    @Test
+    @Tst("TST-STB-055.3")
+    fun testDataExtractionRulesAndFullBackup_excludeDeviceLocalPermissionState() {
+        val rulesFile = File("src/main/res/xml/data_extraction_rules.xml").let {
+            if (it.exists()) it else File("app/src/main/res/xml/data_extraction_rules.xml")
+        }
+        val rulesRoot = loadXml(rulesFile)
+        for (sectionName in listOf("cloud-backup", "device-transfer")) {
+            val section = rulesRoot.getElementsByTagName(sectionName).item(0) as Element
+            val excludes = section.getElementsByTagName("exclude")
+            val excludedPrefs = (0 until excludes.length)
+                .map { excludes.item(it) as Element }
+                .filter { it.getAttribute("domain") == "sharedpref" }
+                .map { it.getAttribute("path") }
+                .toSet()
+            assertTrue(
+                "$sectionName must exclude ${DeviceLocalPermissionPrefs.PREFS_FILE_NAME} (REQ-STB-055.3)",
+                excludedPrefs.contains(DeviceLocalPermissionPrefs.PREFS_FILE_NAME)
+            )
+        }
+
+        val fullBackupFile = File("src/main/res/xml/full_backup_content.xml").let {
+            if (it.exists()) it else File("app/src/main/res/xml/full_backup_content.xml")
+        }
+        val fullRoot = loadXml(fullBackupFile)
+        val fullExcludes = fullRoot.getElementsByTagName("exclude")
+        val fullPrefs = (0 until fullExcludes.length)
+            .map { fullExcludes.item(it) as Element }
+            .filter { it.getAttribute("domain") == "sharedpref" }
+            .map { it.getAttribute("path") }
+            .toSet()
+        assertTrue(
+            "full_backup_content.xml must exclude ${DeviceLocalPermissionPrefs.PREFS_FILE_NAME} (REQ-STB-055.3)",
+            fullPrefs.contains(DeviceLocalPermissionPrefs.PREFS_FILE_NAME)
+        )
     }
 }

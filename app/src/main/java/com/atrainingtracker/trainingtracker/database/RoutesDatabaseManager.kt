@@ -22,7 +22,11 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import com.atrainingtracker.database.inTransaction
+import com.atrainingtracker.database.mapRows
+import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
+import com.atrainingtracker.database.SqliteSchemaUtils
+import com.atrainingtracker.database.TrackingSQLiteOpenHelper
 import android.util.Log
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
@@ -84,6 +88,7 @@ data class RouteWithPath(
 class RoutesDatabaseManager private constructor(context: Context) {
 
     private val dbHelper = RoutesDbHelper(context)
+    @Volatile
     private var mDatabase: SQLiteDatabase? = null
 
     /**
@@ -139,20 +144,18 @@ class RoutesDatabaseManager private constructor(context: Context) {
         path: List<PathPoint>,
         waypoints: List<RouteWaypoint> = emptyList()
     ): Long {
-        val db = getDatabase()
-        db.beginTransaction()
-        return try {
-            // 1. Calculate Bounds if missing (ATT-352)
+        return getDatabase().inTransaction { db ->
+            // 1. Calculate Bounds if missing (ATT-352, REQ-DAT-047.4)
             var minLat = summary.minLat; var maxLat = summary.maxLat
             var minLng = summary.minLng; var maxLng = summary.maxLng
-            
+
             if (minLat == null && path.isNotEmpty()) {
-                minLat = 90.0; maxLat = -90.0; minLng = 180.0; maxLng = -180.0
-                path.forEach { p ->
-                    if (p.latLng.latitude < minLat!!) minLat = p.latLng.latitude
-                    if (p.latLng.latitude > maxLat!!) maxLat = p.latLng.latitude
-                    if (p.latLng.longitude < minLng!!) minLng = p.latLng.longitude
-                    if (p.latLng.longitude > maxLng!!) maxLng = p.latLng.longitude
+                val bounds = StreamSummaryCalculator.computeBounds(path.map { it.latLng })
+                if (bounds != null) {
+                    minLat = bounds.minLat
+                    maxLat = bounds.maxLat
+                    minLng = bounds.minLng
+                    maxLng = bounds.maxLng
                 }
             }
 
@@ -240,11 +243,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
 
             // 4. Insert the route waypoints (REQ-MAP-026)
             insertWaypointsInternal(db, routeId, waypoints)
-
-            db.setTransactionSuccessful()
             routeId
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -253,13 +252,8 @@ class RoutesDatabaseManager private constructor(context: Context) {
      */
     fun insertWaypoints(routeId: Long, waypoints: List<RouteWaypoint>) {
         if (waypoints.isEmpty()) return
-        val db = getDatabase()
-        db.beginTransaction()
-        try {
+        getDatabase().inTransaction { db ->
             insertWaypointsInternal(db, routeId, waypoints)
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -335,6 +329,24 @@ class RoutesDatabaseManager private constructor(context: Context) {
     }
 
     /**
+     * Lightweight metadata-only rename for any route linked to [clusterId] (REQ-GEO-003, ATT-8133).
+     * Updates only `routes.name` without loading or rewriting `route_points` or `route_waypoints`.
+     */
+    fun updateRouteNameByClusterId(clusterId: Long, newName: String): Int {
+        if (clusterId == -1L || newName.isBlank()) return 0
+        val db = getDatabase()
+        val values = ContentValues().apply {
+            put(RouteContract.COLUMN_NAME, newName)
+        }
+        return db.update(
+            RouteContract.TABLE_ROUTES,
+            values,
+            "${RouteContract.COLUMN_CLUSTER_ID} = ? AND ${RouteContract.COLUMN_NAME} != ?",
+            arrayOf(clusterId.toString(), newName)
+        )
+    }
+
+    /**
      * Retrieves all route summaries without loading heavy path points or waypoint geometries (REQ-DAT-034, ATT-4008).
      * Eliminates N+1 query amplification for metadata-only consumers.
      */
@@ -351,6 +363,42 @@ class RoutesDatabaseManager private constructor(context: Context) {
         ).use { cursor ->
             return mapCursorToRouteSummaries(cursor)
         }
+    }
+
+    /**
+     * Returns the initial start coordinate (`MIN(id)` in `route_points`) for every stored route
+     * in `Routes.db` without loading full path geometries (`REQ-DAT-016.3`, `ATT-10487`).
+     */
+    fun getAllRouteStartLocations(): List<LatLng> {
+        val db = getDatabase()
+        val sql = """
+            SELECT rp.${RouteContract.COLUMN_LAT}, rp.${RouteContract.COLUMN_LNG}
+            FROM ${RouteContract.TABLE_ROUTE_POINTS} rp
+            INNER JOIN (
+                SELECT rp2.${RouteContract.COLUMN_ROUTE_ID_FK}, MIN(rp2.${RouteContract.COLUMN_POINT_ID}) AS min_id
+                FROM ${RouteContract.TABLE_ROUTE_POINTS} rp2
+                INNER JOIN ${RouteContract.TABLE_ROUTES} r
+                    ON r.${RouteContract.COLUMN_ID} = rp2.${RouteContract.COLUMN_ROUTE_ID_FK}
+                GROUP BY rp2.${RouteContract.COLUMN_ROUTE_ID_FK}
+            ) first_pts
+                ON rp.${RouteContract.COLUMN_ROUTE_ID_FK} = first_pts.${RouteContract.COLUMN_ROUTE_ID_FK}
+                AND rp.${RouteContract.COLUMN_POINT_ID} = first_pts.min_id
+            WHERE rp.${RouteContract.COLUMN_LAT} IS NOT NULL
+                AND rp.${RouteContract.COLUMN_LNG} IS NOT NULL
+            ORDER BY rp.${RouteContract.COLUMN_ROUTE_ID_FK} ASC
+        """.trimIndent()
+        val starts = ArrayList<LatLng>()
+        db.rawQuery(sql, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.isNull(0) || cursor.isNull(1)) continue
+                val lat = cursor.getDouble(0)
+                val lng = cursor.getDouble(1)
+                if (lat.isFinite() && lng.isFinite()) {
+                    starts.add(LatLng(lat, lng))
+                }
+            }
+        }
+        return starts
     }
 
     /**
@@ -455,24 +503,18 @@ class RoutesDatabaseManager private constructor(context: Context) {
      */
     fun pruneExpiredStravaRoutes(maxAgeMs: Long = 7 * 24 * 60 * 60 * 1000L): Int {
         val cutoff = System.currentTimeMillis() - maxAgeMs
-        val db = getDatabase()
-        db.beginTransaction()
-        return try {
-            val expiredIds = mutableListOf<Long>()
+        return getDatabase().inTransaction { db ->
             val selection = "${RouteContract.COLUMN_SOURCE} = ? AND ${RouteContract.COLUMN_SYNCED_AT} > 0 AND ${RouteContract.COLUMN_SYNCED_AT} < ?"
             val selectionArgs = arrayOf(RouteSource.STRAVA.name, cutoff.toString())
 
-            db.query(
+            val expiredIds = db.query(
                 RouteContract.TABLE_ROUTES,
                 arrayOf(RouteContract.COLUMN_ID),
                 selection,
                 selectionArgs,
                 null, null, null
-            ).use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow(RouteContract.COLUMN_ID)
-                while (cursor.moveToNext()) {
-                    expiredIds.add(cursor.getLong(idIdx))
-                }
+            ).mapRows { cursor ->
+                cursor.getLong(cursor.getColumnIndexOrThrow(RouteContract.COLUMN_ID))
             }
 
             for (id in expiredIds) {
@@ -481,10 +523,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
                 db.delete(RouteContract.TABLE_ROUTES, "${RouteContract.COLUMN_ID} = ?", arrayOf(id.toString()))
             }
 
-            db.setTransactionSuccessful()
             expiredIds.size
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -493,9 +532,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
      * (e.g. unstarred or deleted on Strava).
      */
     fun pruneOrphanStravaRoutes(activeStravaIds: Set<String>): Int {
-        val db = getDatabase()
-        db.beginTransaction()
-        return try {
+        return getDatabase().inTransaction { db ->
             val orphanIds = mutableListOf<Long>()
             db.query(
                 RouteContract.TABLE_ROUTES,
@@ -521,10 +558,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
                 db.delete(RouteContract.TABLE_ROUTES, "${RouteContract.COLUMN_ID} = ?", arrayOf(id.toString()))
             }
 
-            db.setTransactionSuccessful()
             orphanIds.size
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -534,8 +568,6 @@ class RoutesDatabaseManager private constructor(context: Context) {
      */
     fun duplicateRouteAsLocal(routeId: Long): Long {
         val route = getRouteById(routeId) ?: return -1L
-        val path = getRoutePath(routeId)
-        val waypoints = getWaypointsForRoute(routeId)
         val duplicatedSummary = route.summary.copy(
             id = 0L,
             externalId = "",
@@ -543,7 +575,128 @@ class RoutesDatabaseManager private constructor(context: Context) {
             source = RouteSource.LOCAL_GPX,
             syncedAt = 0L
         )
-        return insertRoute(duplicatedSummary, path, waypoints)
+        return insertRoute(duplicatedSummary, route.path, route.waypoints)
+    }
+
+    /**
+     * Returns the set of all distinct cluster IDs linked to at least one route in a single SQL query
+     * (`REQ-STB-046.4`), eliminating N+1 `getRouteByClusterId` lookups during cluster refresh.
+     */
+    fun getLinkedClusterIds(): Set<Long> {
+        val linked = HashSet<Long>()
+        val db = getDatabase()
+        db.query(
+            true,
+            RouteContract.TABLE_ROUTES,
+            arrayOf(RouteContract.COLUMN_CLUSTER_ID),
+            "${RouteContract.COLUMN_CLUSTER_ID} IS NOT NULL AND ${RouteContract.COLUMN_CLUSTER_ID} != -1",
+            null,
+            null,
+            null,
+            null,
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (!cursor.isNull(0)) {
+                    linked.add(cursor.getLong(0))
+                }
+            }
+        }
+        return linked
+    }
+
+    /**
+     * Batch-loads ordered route path points for [clusterIds] in chunked (`<= 500` args) SQL queries,
+     * skipping waypoint tables (`REQ-STB-046.4`). When multiple routes share a cluster ID, the first
+     * route encountered per cluster ID is selected consistently with [getRouteByClusterId].
+     */
+    fun getRoutePathsForClusterIds(clusterIds: Collection<Long>): Map<Long, List<PathPoint>> {
+        val db = getDatabase()
+        val routeIdToClusterId = loadFirstRouteIdPerCluster(db, clusterIds)
+        if (routeIdToClusterId.isEmpty()) return emptyMap()
+        return loadRoutePathsByRouteIds(db, routeIdToClusterId)
+    }
+
+    private fun loadFirstRouteIdPerCluster(
+        db: SQLiteDatabase,
+        clusterIds: Collection<Long>
+    ): Map<Long, Long> {
+        val routeIdToClusterId = LinkedHashMap<Long, Long>()
+        val seenClusterIds = HashSet<Long>()
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(clusterIds)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            val selection = "${RouteContract.COLUMN_CLUSTER_ID} IN ($placeholders)"
+            db.query(
+                RouteContract.TABLE_ROUTES,
+                arrayOf(RouteContract.COLUMN_ID, RouteContract.COLUMN_CLUSTER_ID),
+                selection,
+                chunkArgs,
+                null,
+                null,
+                null
+            ).use { cursor ->
+                collectFirstRouteIdPerCluster(cursor, seenClusterIds, routeIdToClusterId)
+            }
+        }
+        return routeIdToClusterId
+    }
+
+    private fun collectFirstRouteIdPerCluster(
+        cursor: android.database.Cursor,
+        seenClusterIds: MutableSet<Long>,
+        routeIdToClusterId: MutableMap<Long, Long>
+    ) {
+        while (cursor.moveToNext()) {
+            val routeId = cursor.getLong(0)
+            val clusterId = cursor.getLong(1)
+            if (seenClusterIds.add(clusterId)) {
+                routeIdToClusterId[routeId] = clusterId
+            }
+        }
+    }
+
+    private fun loadRoutePathsByRouteIds(
+        db: SQLiteDatabase,
+        routeIdToClusterId: Map<Long, Long>
+    ): Map<Long, List<PathPoint>> {
+        val pathsByCluster = LinkedHashMap<Long, MutableList<PathPoint>>(routeIdToClusterId.size)
+        val projection = arrayOf(
+            RouteContract.COLUMN_ROUTE_ID_FK,
+            RouteContract.COLUMN_LAT,
+            RouteContract.COLUMN_LNG,
+            RouteContract.COLUMN_DIST_FROM_START,
+            RouteContract.COLUMN_ALTITUDE
+        )
+        val orderBy = "${RouteContract.COLUMN_ROUTE_ID_FK} ASC, ${RouteContract.COLUMN_POINT_ID} ASC"
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(routeIdToClusterId.keys)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            val selection = "${RouteContract.COLUMN_ROUTE_ID_FK} IN ($placeholders)"
+            db.query(
+                RouteContract.TABLE_ROUTE_POINTS,
+                projection,
+                selection,
+                chunkArgs,
+                null,
+                null,
+                orderBy
+            ).use { cursor ->
+                collectRoutePathPointsByCluster(cursor, routeIdToClusterId, pathsByCluster)
+            }
+        }
+        return pathsByCluster
+    }
+
+    private fun collectRoutePathPointsByCluster(
+        cursor: android.database.Cursor,
+        routeIdToClusterId: Map<Long, Long>,
+        pathsByCluster: MutableMap<Long, MutableList<PathPoint>>
+    ) {
+        val routeFkIdx = cursor.getColumnIndexOrThrow(RouteContract.COLUMN_ROUTE_ID_FK)
+        val indices = PathPointIndices(cursor)
+        while (cursor.moveToNext()) {
+            val clusterId = routeIdToClusterId[cursor.getLong(routeFkIdx)] ?: continue
+            pathsByCluster.getOrPut(clusterId) { ArrayList() }.add(mapCursorToPathPoint(cursor, indices))
+        }
     }
 
     /**
@@ -691,7 +844,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
                 cursor.getDouble(indices.lngIdx)
             ),
             distance = cursor.getDouble(indices.distIdx),
-            altitude = cursor.getDouble(indices.altIdx)
+            altitude = if (cursor.isNull(indices.altIdx)) null else cursor.getDouble(indices.altIdx)
         )
     }
 
@@ -769,19 +922,38 @@ class RoutesDatabaseManager private constructor(context: Context) {
     }
 
     /**
+     * Reassigns all routes linked to source cluster ID to target cluster ID (ATT-5666 / REQ-SET-089).
+     */
+    fun reassignClusterRoutes(sourceId: Long, targetId: Long): Int {
+        val db = getDatabase()
+        val values = ContentValues().apply {
+            put(RouteContract.COLUMN_CLUSTER_ID, targetId)
+        }
+        return db.update(
+            RouteContract.TABLE_ROUTES,
+            values,
+            "${RouteContract.COLUMN_CLUSTER_ID} = ?",
+            arrayOf(sourceId.toString())
+        )
+    }
+
+    /**
      * Deletes a route by its internal database ID.
      */
     fun deleteRoute(routeId: Long): Int {
         val db = getDatabase()
-        db.delete(
-            RouteContract.TABLE_ROUTE_WAYPOINTS,
-            "${RouteContract.COLUMN_WAYPOINT_ROUTE_ID_FK} = ?",
-            arrayOf(routeId.toString())
-        )
-        return db.delete(RouteContract.TABLE_ROUTES,
-            "${RouteContract.COLUMN_ID} = ?",
-            arrayOf(routeId.toString())
-        )
+        return db.inTransaction {
+            db.delete(
+                RouteContract.TABLE_ROUTE_WAYPOINTS,
+                "${RouteContract.COLUMN_WAYPOINT_ROUTE_ID_FK} = ?",
+                arrayOf(routeId.toString())
+            )
+            db.delete(
+                RouteContract.TABLE_ROUTES,
+                "${RouteContract.COLUMN_ID} = ?",
+                arrayOf(routeId.toString())
+            )
+        }
     }
 
     /**
@@ -844,7 +1016,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
         const val COLUMN_WAYPOINT_TYPE = "type"
 
         const val CREATE_TABLE_ROUTES = """
-        CREATE TABLE $TABLE_ROUTES (
+        CREATE TABLE IF NOT EXISTS $TABLE_ROUTES (
             $COLUMN_ID INTEGER PRIMARY KEY AUTOINCREMENT,
             $COLUMN_EXTERNAL_ID TEXT,
             $COLUMN_NAME TEXT,
@@ -854,7 +1026,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
             $COLUMN_SPORT_TYPE TEXT,
             $COLUMN_SOURCE TEXT,
             $COLUMN_IS_SELECTED INTEGER,
-            $COLUMN_CLUSTER_ID INTEGER,
+            $COLUMN_CLUSTER_ID INTEGER DEFAULT -1,
             $COLUMN_BOUND_MIN_LAT REAL,
             $COLUMN_BOUND_MIN_LNG REAL,
             $COLUMN_BOUND_MAX_LAT REAL,
@@ -864,7 +1036,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
     """
 
         const val CREATE_TABLE_ROUTE_POINTS = """
-        CREATE TABLE $TABLE_ROUTE_POINTS (
+        CREATE TABLE IF NOT EXISTS $TABLE_ROUTE_POINTS (
             $COLUMN_POINT_ID INTEGER PRIMARY KEY AUTOINCREMENT,
             $COLUMN_ROUTE_ID_FK INTEGER,
             $COLUMN_LAT REAL,
@@ -876,7 +1048,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
     """
 
         const val CREATE_TABLE_ROUTE_WAYPOINTS = """
-        CREATE TABLE $TABLE_ROUTE_WAYPOINTS (
+        CREATE TABLE IF NOT EXISTS $TABLE_ROUTE_WAYPOINTS (
             $COLUMN_WAYPOINT_ID INTEGER PRIMARY KEY AUTOINCREMENT,
             $COLUMN_WAYPOINT_ROUTE_ID_FK INTEGER,
             $COLUMN_WAYPOINT_NAME TEXT,
@@ -899,7 +1071,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
     """
     }
 
-    class RoutesDbHelper(context: Context) : SQLiteOpenHelper(
+    class RoutesDbHelper(context: Context) : TrackingSQLiteOpenHelper(
         context,
         DB_NAME,
         null,
@@ -916,6 +1088,8 @@ class RoutesDatabaseManager private constructor(context: Context) {
             // const val DB_VERSION = 9    // Ensure valid synced_at timestamp for existing Strava routes
             // const val DB_VERSION = 10   // Added route_waypoints table (REQ-MAP-026, ATT-58)
             const val DB_VERSION = 11   // Added idx_route_points_route_id on route_points(route_id_fk) (REQ-DAT-034, ATT-4008)
+            private const val VERSION_INCOMPATIBLE_CUTOFF = 3
+            private const val VERSION_CLUSTER_ID = 6
 
             private const val TAG = "RoutesDbHelper"
             private val DEBUG = TrainingApplication.getDebug(true)
@@ -939,65 +1113,68 @@ class RoutesDatabaseManager private constructor(context: Context) {
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             Log.i(TAG, "Upgrading Routes database from $oldVersion to $newVersion")
 
-            if (oldVersion < 5) {
+            if (oldVersion < VERSION_INCOMPATIBLE_CUTOFF) {
                 db.execSQL("DROP TABLE IF EXISTS ${RouteContract.TABLE_ROUTE_WAYPOINTS}")
                 db.execSQL("DROP TABLE IF EXISTS ${RouteContract.TABLE_ROUTE_POINTS}")
                 db.execSQL("DROP TABLE IF EXISTS ${RouteContract.TABLE_ROUTES}")
                 onCreate(db)
+                return
             }
 
-            if (oldVersion == 5) {
-                db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_CLUSTER_ID} INTEGER DEFAULT -1")
+            if (oldVersion < 5) {
+                SqliteSchemaUtils.addColumnIfNotExists(
+                    db, RouteContract.TABLE_ROUTES, RouteContract.COLUMN_DESCRIPTION, "TEXT"
+                )
+                db.execSQL(RouteContract.CREATE_TABLE_ROUTE_POINTS)
+            }
+
+            if (oldVersion < VERSION_CLUSTER_ID) {
+                SqliteSchemaUtils.addColumnIfNotExists(
+                    db, RouteContract.TABLE_ROUTES, RouteContract.COLUMN_CLUSTER_ID, "INTEGER", "-1"
+                )
             }
 
             if (oldVersion < 7) {
-                try {
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MIN_LAT} REAL")
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MIN_LNG} REAL")
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MAX_LAT} REAL")
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MAX_LNG} REAL")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Bounds columns might already exist: ${e.message}")
-                }
+                addBoundsColumns(db)
                 migrateRouteBounds(db)
             }
 
             if (oldVersion < 8) {
                 Log.i(TAG, "Upgrading Routes DB to Version 8 (Adding synced_at timestamp)")
-                try {
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_SYNCED_AT} INTEGER DEFAULT 0")
-                } catch (e: Exception) {
-                    Log.w(TAG, "synced_at column might already exist: ${e.message}")
-                }
+                SqliteSchemaUtils.addColumnIfNotExists(
+                    db, RouteContract.TABLE_ROUTES, RouteContract.COLUMN_SYNCED_AT, "INTEGER", "0"
+                )
             }
 
             if (oldVersion < 9) {
                 Log.i(TAG, "Upgrading Routes DB to Version 9 (Ensuring valid synced_at timestamp for Strava routes)")
-                try {
-                    val now = System.currentTimeMillis()
-                    db.execSQL("UPDATE ${RouteContract.TABLE_ROUTES} SET ${RouteContract.COLUMN_SYNCED_AT} = $now WHERE ${RouteContract.COLUMN_SOURCE} = '${RouteSource.STRAVA.name}' AND (${RouteContract.COLUMN_SYNCED_AT} IS NULL OR ${RouteContract.COLUMN_SYNCED_AT} <= 0)")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error updating synced_at timestamp: ${e.message}")
-                }
+                val now = System.currentTimeMillis()
+                db.execSQL(
+                    "UPDATE ${RouteContract.TABLE_ROUTES} SET ${RouteContract.COLUMN_SYNCED_AT} = ? " +
+                        "WHERE ${RouteContract.COLUMN_SOURCE} = ? " +
+                        "AND (${RouteContract.COLUMN_SYNCED_AT} IS NULL OR ${RouteContract.COLUMN_SYNCED_AT} <= 0)",
+                    arrayOf<Any>(now, RouteSource.STRAVA.name)
+                )
             }
 
             if (oldVersion < 10) {
                 Log.i(TAG, "Upgrading Routes DB to Version 10 (Adding route_waypoints table)")
-                try {
-                    db.execSQL(RouteContract.CREATE_TABLE_ROUTE_WAYPOINTS)
-                    db.execSQL(RouteContract.CREATE_INDEX_ROUTE_WAYPOINTS)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error creating route_waypoints table: ${e.message}")
-                }
+                db.execSQL(RouteContract.CREATE_TABLE_ROUTE_WAYPOINTS)
+                db.execSQL(RouteContract.CREATE_INDEX_ROUTE_WAYPOINTS)
             }
 
             if (oldVersion < 11) {
                 Log.i(TAG, "Upgrading Routes DB to Version 11 (Adding idx_route_points_route_id)")
-                try {
-                    db.execSQL(RouteContract.CREATE_INDEX_ROUTE_POINTS)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error creating idx_route_points_route_id index: ${e.message}")
-                }
+                db.execSQL(RouteContract.CREATE_INDEX_ROUTE_POINTS)
+            }
+        }
+
+        private fun addBoundsColumns(db: SQLiteDatabase) {
+            for (col in arrayOf(
+                RouteContract.COLUMN_BOUND_MIN_LAT, RouteContract.COLUMN_BOUND_MIN_LNG,
+                RouteContract.COLUMN_BOUND_MAX_LAT, RouteContract.COLUMN_BOUND_MAX_LNG
+            )) {
+                SqliteSchemaUtils.addColumnIfNotExists(db, RouteContract.TABLE_ROUTES, col, "REAL")
             }
         }
 
@@ -1006,30 +1183,24 @@ class RoutesDatabaseManager private constructor(context: Context) {
             db.query(RouteContract.TABLE_ROUTES, arrayOf(RouteContract.COLUMN_ID), null, null, null, null, null).use { cursor ->
                 while (cursor.moveToNext()) {
                     val routeId = cursor.getLong(0)
-                    db.query(RouteContract.TABLE_ROUTE_POINTS, 
-                        arrayOf(RouteContract.COLUMN_LAT, RouteContract.COLUMN_LNG), 
-                        "${RouteContract.COLUMN_ROUTE_ID_FK} = ?", 
-                        arrayOf(routeId.toString()), null, null, null).use { pointCursor ->
-                        
-                        if (pointCursor.moveToFirst()) {
-                            var minLat = 90.0; var maxLat = -90.0; var minLng = 180.0; var maxLng = -180.0
-                            do {
-                                val lat = pointCursor.getDouble(0)
-                                val lng = pointCursor.getDouble(1)
-                                if (lat < minLat) minLat = lat
-                                if (lat > maxLat) maxLat = lat
-                                if (lng < minLng) minLng = lng
-                                if (lng > maxLng) maxLng = lng
-                            } while (pointCursor.moveToNext())
-                            
-                            val cv = ContentValues().apply {
-                                put(RouteContract.COLUMN_BOUND_MIN_LAT, minLat)
-                                put(RouteContract.COLUMN_BOUND_MIN_LNG, minLng)
-                                put(RouteContract.COLUMN_BOUND_MAX_LAT, maxLat)
-                                put(RouteContract.COLUMN_BOUND_MAX_LNG, maxLng)
-                            }
-                            db.update(RouteContract.TABLE_ROUTES, cv, "${RouteContract.COLUMN_ID} = ?", arrayOf(routeId.toString()))
+                    val points = db.query(
+                        RouteContract.TABLE_ROUTE_POINTS,
+                        arrayOf(RouteContract.COLUMN_LAT, RouteContract.COLUMN_LNG),
+                        "${RouteContract.COLUMN_ROUTE_ID_FK} = ?",
+                        arrayOf(routeId.toString()), null, null, null
+                    ).mapRows { pointCursor ->
+                        LatLng(pointCursor.getDouble(0), pointCursor.getDouble(1))
+                    }
+
+                    val bounds = StreamSummaryCalculator.computeBounds(points)
+                    if (bounds != null) {
+                        val cv = ContentValues().apply {
+                            put(RouteContract.COLUMN_BOUND_MIN_LAT, bounds.minLat)
+                            put(RouteContract.COLUMN_BOUND_MIN_LNG, bounds.minLng)
+                            put(RouteContract.COLUMN_BOUND_MAX_LAT, bounds.maxLat)
+                            put(RouteContract.COLUMN_BOUND_MAX_LNG, bounds.maxLng)
                         }
+                        db.update(RouteContract.TABLE_ROUTES, cv, "${RouteContract.COLUMN_ID} = ?", arrayOf(routeId.toString()))
                     }
                 }
             }

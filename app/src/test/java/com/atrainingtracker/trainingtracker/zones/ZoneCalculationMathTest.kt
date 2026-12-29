@@ -173,4 +173,128 @@ class ZoneCalculationMathTest {
             assertTrue(e.message?.contains("at least 20") == true)
         }
     }
+
+    @Test
+    fun calculateThresholdAnchoredHeartRateZones_withRestingHr_calculatesStrictAscendingBoundaries() {
+        val thresholds = ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(
+            hrvt1 = 145,
+            hrvt2 = 172,
+            hrMax = 195,
+            hrRest = 50
+        )
+
+        // z1 = round(50 + 0.70 * (145 - 50)) = round(116.5) = 117
+        assertEquals(117, thresholds.z1Max)
+        // z2 = hrvt1
+        assertEquals(145, thresholds.z2Max)
+        // z3 = round((145 + 172) / 2.0) = 159
+        assertEquals(159, thresholds.z3Max)
+        // z4 = hrvt2
+        assertEquals(172, thresholds.z4Max)
+
+        assertTrue(thresholds.z1Max < thresholds.z2Max)
+        assertTrue(thresholds.z2Max < thresholds.z3Max)
+        assertTrue(thresholds.z3Max < thresholds.z4Max)
+        assertTrue(thresholds.z4Max < 195)
+    }
+
+    @Test
+    fun calculateThresholdAnchoredHeartRateZones_withoutRestingHr_usesPercentageFallback() {
+        val thresholds = ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(
+            hrvt1 = 140,
+            hrvt2 = 168,
+            hrMax = 190,
+            hrRest = null
+        )
+
+        // z1 = round(0.85 * 140) = 119
+        assertEquals(119, thresholds.z1Max)
+        assertEquals(140, thresholds.z2Max)
+        // z3 = round((140 + 168) / 2.0) = 154
+        assertEquals(154, thresholds.z3Max)
+        assertEquals(168, thresholds.z4Max)
+
+        assertTrue(thresholds.z1Max < thresholds.z2Max)
+        assertTrue(thresholds.z2Max < thresholds.z3Max)
+        assertTrue(thresholds.z3Max < thresholds.z4Max)
+        assertTrue(thresholds.z4Max < 190)
+    }
+
+    @Test
+    fun calculateThresholdAnchoredHeartRateZones_invalidInputs_throws() {
+        // hrvt2 <= hrvt1
+        try {
+            ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(hrvt1 = 150, hrvt2 = 150)
+            fail("Expected IllegalArgumentException for hrvt2 <= hrvt1")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("strictly greater than HRVT1") == true)
+        }
+
+        // hrMax <= hrvt2
+        try {
+            ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(hrvt1 = 140, hrvt2 = 175, hrMax = 170)
+            fail("Expected IllegalArgumentException for hrMax <= hrvt2")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("strictly greater than HRVT2") == true)
+        }
+
+        // adjacent hrvt2 - hrvt1 == 1 must throw so z2 < z3 < z4 stays strictly monotonic (ATT-9627)
+        try {
+            ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(hrvt1 = 170, hrvt2 = 171, hrMax = 185)
+            fail("Expected IllegalArgumentException for hrvt2 - hrvt1 < 2")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("strictly greater than HRVT1") == true)
+        }
+
+        // out of bounds hrvt1
+        try {
+            ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(hrvt1 = 50, hrvt2 = 160)
+            fail("Expected IllegalArgumentException for hrvt1 < MIN_HR_MAX")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("HRVT1") == true)
+        }
+    }
+
+    @Test
+    fun calculateLthrAnchoredHeartRateZones_validInputs_computesStrictAscendingFrielCutoffs_TST_SET_136_3() {
+        val t = ZoneCalculationMath.calculateLthrAnchoredHeartRateZones(lthr = 170, hrMax = 192, hrRest = 50)
+        assertEquals(138, t.z1Max)
+        assertEquals(151, t.z2Max)
+        assertEquals(158, t.z3Max)
+        assertEquals(170, t.z4Max)
+        assertTrue(t.z1Max < t.z2Max && t.z2Max < t.z3Max && t.z3Max < t.z4Max && t.z4Max < 192)
+    }
+
+    @Test
+    fun calculateLthrAnchoredHeartRateZones_invalidInputs_throws_TST_SET_136_3() {
+        try {
+            ZoneCalculationMath.calculateLthrAnchoredHeartRateZones(lthr = 180, hrMax = 180)
+            fail("Expected IllegalArgumentException when hrMax <= lthr")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("strictly greater than LTHR") == true)
+        }
+        try {
+            ZoneCalculationMath.calculateLthrAnchoredHeartRateZones(lthr = 70)
+            fail("Expected IllegalArgumentException when lthr < MIN_LTHR")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("LTHR") == true)
+        }
+    }
+
+    @Test
+    fun zoneValidator_enforcesCrossFieldPhysiologicalInvariants_TST_SET_136_2() {
+        assertEquals(ValidationResult.Valid, ZoneValidator.validatePowerThresholds(ftp = 280, cp = 270, wPrimeKj = 18.5, lt1Power = 210))
+        // Canonical AthleteMetricType bounds: CP up to 1000W, W' in [5.0, 60.0] kJ, LT1_W in [30, 500] W
+        assertEquals(ValidationResult.Valid, ZoneValidator.validatePowerThresholds(ftp = 550, cp = 850, wPrimeKj = 5.0, lt1Power = 500))
+        assertTrue(ZoneValidator.validatePowerThresholds(cp = 1001) is ValidationResult.Invalid)
+        assertTrue(ZoneValidator.validatePowerThresholds(wPrimeKj = 4.9) is ValidationResult.Invalid)
+        assertTrue(ZoneValidator.validatePowerThresholds(lt1Power = 501) is ValidationResult.Invalid)
+        assertTrue(ZoneValidator.validatePowerThresholds(ftp = 280, lt1Power = 280) is ValidationResult.Invalid)
+        assertTrue(ZoneValidator.validatePowerThresholds(ftp = 280, lt1Power = 295) is ValidationResult.Invalid)
+
+        assertEquals(ValidationResult.Valid, ZoneValidator.validateHeartRateThresholds(hrMax = 192, hrRest = 50, lthr = 172, lt1Hr = 148))
+        assertTrue(ZoneValidator.validateHeartRateThresholds(hrMax = 192, hrRest = 50, lthr = 172, lt1Hr = 172) is ValidationResult.Invalid)
+        assertTrue(ZoneValidator.validateHeartRateThresholds(hrMax = 170, hrRest = 50, lthr = 172, lt1Hr = 148) is ValidationResult.Invalid)
+        assertTrue(ZoneValidator.validateHeartRateThresholds(hrMax = 192, hrRest = 150, lthr = 172, lt1Hr = 148) is ValidationResult.Invalid)
+    }
 }

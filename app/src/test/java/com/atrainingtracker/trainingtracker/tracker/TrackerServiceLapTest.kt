@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm
 import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.*
@@ -45,6 +46,10 @@ class TrackerServiceLapTest {
 
     private class TestableLapTrackerService : TrackerService() {
         val savedLaps = mutableListOf<SavedLapRecord>()
+
+        override fun saveLap(workoutId: Long, lapNr: Long, lapTime: Int, lapDistance: Double, averageSpeed: Double) {
+            savedLaps.add(SavedLapRecord(lapNr, lapTime, lapDistance, averageSpeed))
+        }
 
         override fun saveLap(lapNr: Long, lapTime: Int, lapDistance: Double, averageSpeed: Double) {
             savedLaps.add(SavedLapRecord(lapNr, lapTime, lapDistance, averageSpeed))
@@ -69,12 +74,40 @@ class TrackerServiceLapTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
         service = TestableLapTrackerService()
         mockBanalService = mockk<BANALServiceComm>(relaxed = true)
         service.mBanalService = mockBanalService
         mockContext = mockk<Context>(relaxed = true)
+
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockRepo.saveLap(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            service.savedLaps.add(
+                SavedLapRecord(
+                    lapNr = secondArg(),
+                    lapTime = arg(3),
+                    lapDistance = arg(4),
+                    averageSpeed = arg(5)
+                )
+            )
+        }
+        TrackerService::class.java.getDeclaredField("mWorkoutRepository").apply {
+            isAccessible = true
+            set(service, mockRepo)
+        }
+        TrackerService::class.java.getDeclaredField("mWorkoutID").apply {
+            isAccessible = true
+            setLong(service, 1L)
+        }
+        val directExecutor = mockk<java.util.concurrent.ExecutorService>(relaxed = true)
+        every { directExecutor.execute(any()) } answers { firstArg<Runnable>().run() }
+        TrackerService::class.java.getDeclaredField("mDbExecutor").apply {
+            isAccessible = true
+            set(service, directExecutor)
+        }
     }
 
     @After
@@ -171,5 +204,25 @@ class TrackerServiceLapTest {
         assertEquals("Lap with NaN speed must be safely saved", 1, service.savedLaps.size)
         val lap = service.savedLaps[0]
         assertEquals(4.0, lap.averageSpeed, 0.001) // 2000m / 500s = 4.0 m/s
+    }
+
+    // REQ-TRK-090 / TST-TRK-090
+    @Test
+    fun testTrackerServiceSaveLap_forwardsUtcStartTimestampFromCoordinator_tstTrk090_2() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        val realService = TrackerService()
+        val repoField = TrackerService::class.java.getDeclaredField("mWorkoutRepository")
+        repoField.isAccessible = true
+        repoField.set(realService, mockRepo)
+
+        // 2026-10-01 08:00:00 UTC
+        val startMs = 1_790_841_600_000L
+        realService.mMultisportLapCoordinator.resetForSession(startMs, 0, 0, 0.0)
+
+        realService.saveLap(77L, 1L, 600, 2400.0, 4.0)
+
+        verify(exactly = 1) {
+            mockRepo.saveLap(77L, 1L, "2026-10-01 08:00:00", 600, 2400.0, 4.0, null, null)
+        }
     }
 }

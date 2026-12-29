@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "664e7438485c2d70b4996afb309f4eed82ba3170",
+  "files": {
+    "evidence_summary.json": "c2eed756fc473111732363aa3aedc4b2e53e957f340f214004720c6dab40c8f1",
+    "junit_summary.json": "d573fbcca8c9bed08aa3461bad49c77f09a23c434e91fcc5e312a07a32e0b3e3",
+    "screenshots/01_expert_settings_morning_check_de_light.png": "aa74d5f5973bd2e26db94223e236d2e40b09a65d929643ff19820d6725704173",
+    "screenshots/02_wellness_trend_muscle_feel_de_light.png": "c284934f7149aadae5f8d8099ef25952ede9c0d09bf1a2856f9d156ba867c1aa",
+    "screenshots/03_morning_check_anchors_de_light.png": "183e6823f26a9228de4eed6e06ea93d3a0dd248109150782816f156216e1e4ab",
+    "screenshots/04_morning_check_anchors_de_dark.png": "8416db5a392b1ecb012a77d13f483c358a5472bdc1f5e3d783319f82cab32eee",
+    "screenshots/05_wellness_trend_muscle_feel_de_dark.png": "c8725313d9502d64d6d4dab4902a56b8124530d06ad40bc409cb0cc073b013ff",
+    "screenshots/06_hrv_edit_dialog_anchors_de_dark.png": "ce756fa065c863c5df7d7df38943979939b486946500b50f7a671a6190bc0d53"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T11:13:49.656172+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10009"
+}

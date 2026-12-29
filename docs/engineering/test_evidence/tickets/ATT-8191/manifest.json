@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "aaf21e2cd47801d0537737c4ff2aa6f093a9310e",
+  "files": {
+    "evidence_summary.json": "4c722ec947a6e2d58a0714c6b533dfb4c702fedefdb2501235c8219a25343430",
+    "junit_summary.json": "bb599b3e5cc1cdcaf593f604b133672a55f8bb2f3e7fce468bb8a07267924ed2",
+    "screenshots/ATT-8191_emulator_smoke.png": "9b43d7a8d01c6276a375171e0c94eaf277bc70fed97a56998e9060c140ae27c5"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T19:47:45.193666+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-8191"
+}

@@ -60,6 +60,22 @@ data class ZoneTimeEntry(
     val zoneLabelResId: Int,
     val durationSec: Long,
     val percentage: Float,
+    val color: Color,
+    val customBadgeLabel: String? = null
+) {
+    val badgeLabel: String
+        get() = customBadgeLabel ?: "Z$zoneIndex"
+}
+
+/**
+ * Individual frequency bin for uniform linear marginal histograms on non-zoned telemetry and elevation graphs (REQ-UI-446).
+ */
+data class LinearHistogramBin(
+    val binIndex: Int,
+    val rangeMin: Double,
+    val rangeMax: Double,
+    val durationSec: Long,
+    val percentage: Float,
     val color: Color
 )
 

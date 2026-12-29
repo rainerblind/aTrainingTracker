@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -26,31 +27,54 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
+import com.atrainingtracker.banalservice.devices.radar.RadarBluetoothBondingHelper
+import com.atrainingtracker.banalservice.devices.radar.RadarBondActionResult
+import com.atrainingtracker.banalservice.devices.radar.RadarHardwareCapabilityStore
+import com.atrainingtracker.banalservice.devices.radar.RadarLightController
+import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.ui.devices.DeviceStatusRow
+import com.atrainingtracker.banalservice.ui.devices.devicedata.BikePowerFeatures
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.banalservice.ui.devices.devicedata.PowerFeatureDisplay
+import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
+import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
+import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.components.radar.RadarLightModeGrid
+import com.atrainingtracker.trainingtracker.ui.equipment.WheelPositionSelectionDialog
+import com.atrainingtracker.trainingtracker.ui.equipment.WheelSensorGuidanceDialog
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
 /**
@@ -64,8 +88,13 @@ fun EditDeviceDialog(
     viewModel: EditDeviceViewModel = viewModel()
 ) {
     val snapshot by viewModel.deviceSnapshot.collectAsStateWithLifecycle()
+    val persistedIdentity by viewModel.persistedDeviceIdentity.collectAsStateWithLifecycle()
     val liveData by viewModel.deviceLiveData.collectAsStateWithLifecycle(initialValue = null)
+    val wheelCircumferenceHistory by viewModel.wheelCircumferenceHistory.collectAsStateWithLifecycle()
+    val footPodCalibrationHistory by viewModel.footPodCalibrationHistory.collectAsStateWithLifecycle()
+    val footPodScope by viewModel.footPodScope.collectAsStateWithLifecycle()
     val deviceNotFound by viewModel.deviceNotFound.collectAsStateWithLifecycle()
+    var showWheelGuidanceDialog by remember { mutableStateOf(false) }
 
     // Initialize data only once
     LaunchedEffect(deviceId) {
@@ -78,9 +107,18 @@ fun EditDeviceDialog(
         }
     }
 
+    if (showWheelGuidanceDialog) {
+        WheelSensorGuidanceDialog(onDismiss = { showWheelGuidanceDialog = false })
+    }
+
+    val handleDismiss: () -> Unit = {
+        viewModel.discardDraft()
+        onDismiss()
+    }
+
     snapshot?.let { data ->
         AppModalBottomSheet(
-            onDismissRequest = onDismiss,
+            onDismissRequest = handleDismiss,
             title = data.deviceName,
             iconPainter = painterResource(id = data.deviceTypeIconRes),
             iconTint = if (data.protocol == Protocol.SMARTPHONE)
@@ -93,7 +131,7 @@ fun EditDeviceDialog(
                         viewModel.saveChanges()
                         onDismiss()
                     },
-                    onCancel = onDismiss,
+                    onCancel = handleDismiss,
                     saveText = stringResource(R.string.save)
                 )
             }
@@ -104,9 +142,11 @@ fun EditDeviceDialog(
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Technical Status LED & Protocol details
+                val currentDevice = liveData ?: data
+                val isConnected = currentDevice.isConnected
+
+                // Technical Status LED & Protocol details (Synchronized - REQ-UI-492.4)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val isConnected = liveData?.isConnected ?: data.isConnected
                     Box(
                         modifier = Modifier.size(18.dp),
                         contentAlignment = Alignment.Center
@@ -120,15 +160,16 @@ fun EditDeviceDialog(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     DeviceStatusRow(
-                        device = data,
+                        device = currentDevice,
                         alpha = TTAlpha.Medium,
-                        textStyle = MaterialTheme.typography.bodySmall
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        isConnected = isConnected
                     )
                 }
 
-                if (data.manufacturer.isNotBlank()) {
+                if (currentDevice.manufacturer.isNotBlank()) {
                     Text(
-                        text = data.manufacturer,
+                        text = currentDevice.manufacturer,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
                     )
@@ -151,23 +192,104 @@ fun EditDeviceDialog(
                     )
                 }
 
-                // 2. Equipment Linking
-                EquipmentSection(data, viewModel)
+                // 2. Equipment Linking (hidden for built-in Smartphone sensors and body-worn HR straps, REQ-UI-2808)
+                if (DeviceDataRepository.supportsEquipmentLinking(data.protocol, data.deviceType)) {
+                    EquipmentSection(data, viewModel)
+                }
 
                 // 3. Specialized Calibration
-                CalibrationSection(data, viewModel)
+                CalibrationSection(data, wheelCircumferenceHistory, footPodCalibrationHistory, footPodScope, viewModel)
 
-                // 4. Power Meter Features
+                // 4. Power Meter Calibration, Conditional Crank Length & Features (REQ-UI-2813.1, ATT-10992)
                 if (data.deviceType == DeviceType.BIKE_POWER) {
+                    val powerMeterControl by viewModel.powerMeterControlState.collectAsStateWithLifecycle()
+                    PowerMeterCalibrationSection(
+                        isConnected = isConnected,
+                        snapshot = resolvePowerMeterControlSnapshot(
+                            data = data,
+                            isConnected = isConnected,
+                            liveSnapshot = powerMeterControl
+                        ),
+                        persistedCrankLengthMm = data.crankLengthMm,
+                        onCalibrateClick = { viewModel.calibratePowerMeter() },
+                        onApplyCrankLength = { viewModel.applyPowerMeterCrankLength(it) },
+                        protocol = data.protocol
+                    )
                     PowerMeterSection(data, viewModel)
                 }
-
-                // 5. Specialized Altitude Explanations (ATT-5073, REQ-SEN-026)
-                if (data.deviceType == DeviceType.ALTITUDE_FROM_PRESSURE || data.deviceType == DeviceType.ALTITUDE_FROM_POSITION) {
-                    AltitudeExplanationSection(data.deviceType)
+                // 5. Unified ATT-Fused 3D Configuration (Position & Speed + Altitude & Slope, REQ-FIL-066, ATT-9861)
+                if (data.deviceType.canonical() == DeviceType.ATT_FUSED) {
+                    AttFusedUnifiedConfigSection(viewModel = viewModel)
                 }
 
-                // 6. Live Data Preview
+                // 7. Post-Workout ERTS Smoothing Toggle for ATT Fused Sensors (ATT-8113, REQ-FIL-017.5, REQ-UI-2799.2)
+                if (shouldShowPostWorkoutErtsToggle(data.deviceType)) {
+                    PostWorkoutErtsSmoothingSection(viewModel = viewModel)
+                }
+
+                // 8. Radar V2 Bonding Hint & Tail Light Mode Control (ATT-8450, ATT-10606)
+                if (data.deviceType == DeviceType.BIKE_RADAR) {
+                    val radarIdentity = persistedIdentity ?: data
+                    val radarMac = remember(radarIdentity.id, data.protocol) {
+                        if (data.protocol == Protocol.BLUETOOTH_LE) {
+                            runCatching { viewModel.getBluetoothMacAddress(radarIdentity.id) }.getOrNull()
+                        } else {
+                            null
+                        }
+                    }
+                    if (data.protocol == Protocol.BLUETOOTH_LE) {
+                        val bondingContext = LocalContext.current
+                        val bondingStatus by remember { RadarStateRepository.observeV2BondingStatus() }
+                            .collectAsStateWithLifecycle(initialValue = RadarStateRepository.getV2BondingStatus())
+                        val showHint = shouldShowRadarV2BondingHint(
+                            data.deviceType, data.protocol, bondingStatus.isRequired,
+                            bondingStatus.deviceAddress, radarMac, bondingStatus.hasBondingFailed
+                        )
+                        var bondActionResult by remember(radarIdentity.id, showHint) {
+                            mutableStateOf<RadarBondActionResult?>(null)
+                        }
+                        if (showHint) {
+                            val targetMac = bondingStatus.deviceAddress ?: radarMac
+                            RadarV2BondingHintCard(
+                                actionResult = bondActionResult,
+                                hasBondingFailed = bondingStatus.hasBondingFailed,
+                                onPairClick = {
+                                    RadarStateRepository.clearV2BondingFailureForRetry(targetMac)
+                                    bondActionResult = RadarBluetoothBondingHelper.requestBondOrOpenSettings(
+                                        bondingContext, targetMac
+                                    )
+                                },
+                                onOpenSettingsClick = {
+                                    RadarStateRepository.dismissV2BondingFailure(targetMac)
+                                    RadarBluetoothBondingHelper.openBluetoothSettings(bondingContext)
+                                }
+                            )
+                        }
+                    }
+                    RadarLightControlSection(
+                        isConnected = isConnected,
+                        protocol = data.protocol,
+                        persistedDeviceName = radarIdentity.deviceName,
+                        radarMac = radarMac,
+                        viewModel = viewModel
+                    )
+                }
+
+                // 9. Wheel Sensor Guidance (ATT-7752, REQ-SEN-029.4)
+                if (shouldShowWheelSensorGuidance(data.deviceType)) {
+                    WheelSensorGuidanceCard(onShowGuidance = { showWheelGuidanceDialog = true })
+                }
+
+                // 10. Polar H10 & Verity Sense Internal Backup Recording (ATT-7762, ATT-7923, ATT-8949, REQ-SET-104, REQ-SET-108, REQ-CON-049.4)
+                if (data.deviceType == DeviceType.HRM && data.protocol == Protocol.BLUETOOTH_LE) {
+                    PolarOfflineDeviceSection(
+                        data = data,
+                        persistedIdentity = persistedIdentity ?: data,
+                        viewModel = viewModel
+                    )
+                }
+
+                // 11. Live Data Preview
                 liveData?.let { live ->
                     LivePreviewSection(live)
                 }
@@ -175,6 +297,36 @@ fun EditDeviceDialog(
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+}
+
+/**
+ * Resolves the effective [PowerMeterControlSnapshot] for [PowerMeterCalibrationSection]
+ * (`REQ-UI-2813.1`, `ATT-10992`).
+ *
+ * When connected with a live driver snapshot, trusts the live snapshot exclusively so BLE power meters
+ * without confirmed `0x2A65` Bit 9 / Bit 19 never render zero-offset calibration. When disconnected or
+ * before a live snapshot arrives, checks persisted [DeviceUiData.powerFeatures] (or ANT+ protocol)
+ * instead of hardcoding `offsetCompensationSupported = isConnected`.
+ */
+internal fun resolvePowerMeterControlSnapshot(
+    data: DeviceUiData,
+    isConnected: Boolean,
+    liveSnapshot: PowerMeterControlSnapshot?
+): PowerMeterControlSnapshot {
+    val persistedOffsetSupported =
+        data.powerFeatures?.offsetCompensationSupported == true ||
+            data.powerFeatures?.enhancedOffsetCompensationSupported == true
+    val fallbackOffsetSupported = persistedOffsetSupported || data.protocol == Protocol.ANT_PLUS
+    return when {
+        liveSnapshot == null -> PowerMeterControlSnapshot(
+            deviceId = data.id,
+            isConnected = isConnected,
+            offsetCompensationSupported = fallbackOffsetSupported
+        )
+        !liveSnapshot.isConnected && !liveSnapshot.offsetCompensationSupported && fallbackOffsetSupported ->
+            liveSnapshot.copy(offsetCompensationSupported = true)
+        else -> liveSnapshot
     }
 }
 
@@ -195,32 +347,102 @@ private fun ReadOnlyField(label: String, value: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EquipmentSection(data: DeviceUiData, viewModel: EditDeviceViewModel) {
-    var showDialog by remember { mutableStateOf(false) }
+    EquipmentSectionContent(
+        data = data,
+        onEquipmentChanged = viewModel::onEquipmentChanged
+    )
+}
 
-    Column {
-        Text(
-            text = stringResource(data.onEquipmentResId),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+/**
+ * Formats the equipment summary field text, appending localized [WheelPosition] labels
+ * for wheel speed sensors (`REQ-SEN-031.1`) while preserving plain names for other sensors.
+ */
+internal fun formatEquipmentSummaryText(
+    linkedEquipment: List<String>,
+    linkedWheelPositions: Map<String, WheelPosition>,
+    isWheelSensor: Boolean,
+    frontLabel: String,
+    rearLabel: String,
+    unspecifiedLabel: String,
+    noneLabel: String
+): String {
+    if (linkedEquipment.isEmpty()) return noneLabel
+    if (!isWheelSensor) return linkedEquipment.joinToString(", ")
+    return linkedEquipment.joinToString(", ") { bike ->
+        val label = when (linkedWheelPositions[bike] ?: WheelPosition.UNSPECIFIED) {
+            WheelPosition.FRONT -> frontLabel
+            WheelPosition.REAR -> rearLabel
+            WheelPosition.UNSPECIFIED -> unspecifiedLabel
+        }
+        "$bike ($label)"
+    }
+}
+
+@Composable
+private fun wheelPositionLabel(position: WheelPosition): String = when (position) {
+    WheelPosition.FRONT -> stringResource(R.string.equipment_wheel_position_front)
+    WheelPosition.REAR -> stringResource(R.string.equipment_wheel_position_rear)
+    WheelPosition.UNSPECIFIED -> stringResource(R.string.equipment_wheel_position_unspecified)
+}
+
+/**
+ * Stateless Compose section for equipment summary and bike-linking bottom sheet (`REQ-SEN-031`).
+ * For [DeviceType.BIKE_SPEED] and [DeviceType.BIKE_SPEED_AND_CADENCE], displays per-bike
+ * [WheelPosition] and opens [WheelPositionSelectionDialog] to stage draft positions until Save.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EquipmentSectionContent(
+    data: DeviceUiData,
+    onEquipmentChanged: (List<String>, Map<String, WheelPosition>) -> Unit,
+    initialShowSheet: Boolean = false
+) {
+    if (!DeviceDataRepository.supportsEquipmentLinking(data.protocol, data.deviceType)) {
+        return
+    }
+    var showDialog by remember(initialShowSheet) { mutableStateOf(initialShowSheet) }
+    val isWheelSensor = isWheelSpeedSensor(data.deviceType)
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val displayText = formatEquipmentSummaryText(
+            linkedEquipment = data.linkedEquipment,
+            linkedWheelPositions = data.linkedWheelPositions,
+            isWheelSensor = isWheelSensor,
+            frontLabel = stringResource(R.string.equipment_wheel_position_front),
+            rearLabel = stringResource(R.string.equipment_wheel_position_rear),
+            unspecifiedLabel = stringResource(R.string.equipment_wheel_position_unspecified),
+            noneLabel = stringResource(R.string.devices_equipment_none)
         )
-        TextButton(
-            onClick = { showDialog = true },
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(0.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("equipment_summary_trigger")
+                .clickable { showDialog = true }
         ) {
-            Text(
-                text = if (data.linkedEquipment.isEmpty()) {
-                    stringResource(R.string.devices_equipment_none)
-                } else {
-                    data.linkedEquipment.joinToString(", ")
+            OutlinedTextField(
+                value = displayText,
+                onValueChange = {},
+                readOnly = true,
+                enabled = false,
+                label = { Text(stringResource(data.onEquipmentResId)) },
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = null
+                    )
                 },
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Start
+                colors = OutlinedTextFieldDefaults.colors(
+                    disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                    disabledBorderColor = MaterialTheme.colorScheme.outline,
+                    disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("equipment_summary_field")
             )
         }
 
@@ -230,229 +452,308 @@ private fun EquipmentSection(data: DeviceUiData, viewModel: EditDeviceViewModel)
                 text = "→ ${data.linkedSportTypes.joinToString(", ")}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
-                modifier = Modifier.padding(start = 12.dp) // Align slightly with text inside button
+                modifier = Modifier.padding(start = 12.dp)
             )
         }
     }
 
     if (showDialog) {
-        val selectedItems = remember { data.linkedEquipment.toMutableStateList() }
+        val selectedItems = remember(showDialog) { data.linkedEquipment.toMutableStateList() }
+        val draftPositions = remember(showDialog) {
+            mutableStateMapOf<String, WheelPosition>().apply {
+                putAll(data.linkedWheelPositions)
+            }
+        }
+        var wheelDialogBike by remember { mutableStateOf<String?>(null) }
+
         AppModalBottomSheet(
-            onDismissRequest = { showDialog = false },
+            onDismissRequest = {
+                wheelDialogBike = null
+                showDialog = false
+            },
             title = stringResource(data.onEquipmentResId),
             actions = {
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = { showDialog = false }) {
+                TextButton(
+                    onClick = {
+                        wheelDialogBike = null
+                        showDialog = false
+                    },
+                    modifier = Modifier.testTag("equipment_sheet_cancel")
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
-                Button(onClick = {
-                    viewModel.onEquipmentChanged(selectedItems.toList())
-                    showDialog = false
-                }) {
+                Button(
+                    onClick = {
+                        onEquipmentChanged(selectedItems.toList(), draftPositions.toMap())
+                        wheelDialogBike = null
+                        showDialog = false
+                    },
+                    modifier = Modifier.testTag("equipment_sheet_ok")
+                ) {
                     Text(stringResource(R.string.OK))
                 }
             }
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                data.availableEquipment.filter { it.isNotBlank() }.forEach { equipment ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (selectedItems.contains(equipment)) selectedItems.remove(equipment)
-                                else selectedItems.add(equipment)
-                            }
-                    ) {
-                        Checkbox(
-                            checked = selectedItems.contains(equipment),
-                            onCheckedChange = null
-                        )
-                        Text(
-                            text = equipment,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                    }
+            EquipmentSheetListContent(
+                availableEquipment = data.availableEquipment,
+                selectedItems = selectedItems,
+                draftPositions = draftPositions,
+                isWheelSensor = isWheelSensor,
+                onSimpleToggle = { equipment ->
+                    if (selectedItems.contains(equipment)) selectedItems.remove(equipment)
+                    else selectedItems.add(equipment)
+                },
+                onWheelBikeClick = { equipment ->
+                    wheelDialogBike = equipment
                 }
-                Spacer(Modifier.height(8.dp))
-            }
+            )
+        }
+
+        wheelDialogBike?.let { bike ->
+            WheelPositionSelectionDialog(
+                equipmentName = bike,
+                sensorName = data.deviceName,
+                currentPosition = draftPositions[bike] ?: WheelPosition.UNSPECIFIED,
+                isLinked = selectedItems.contains(bike),
+                conflictHints = data.wheelPositionConflicts[bike].orEmpty(),
+                onSelectPosition = { position ->
+                    if (!selectedItems.contains(bike)) {
+                        selectedItems.add(bike)
+                    }
+                    draftPositions[bike] = position
+                    wheelDialogBike = null
+                },
+                onUnlink = {
+                    selectedItems.remove(bike)
+                    draftPositions.remove(bike)
+                    wheelDialogBike = null
+                },
+                onDismiss = {
+                    wheelDialogBike = null
+                }
+            )
         }
     }
 }
 
+/**
+ * Renders the selectable equipment rows inside the Equipment bottom sheet (`REQ-SEN-031`).
+ * Wheel speed sensors display mounting position and prompt via [WheelPositionSelectionDialog];
+ * non-wheel sensors preserve simple checkbox toggling.
+ */
 @Composable
-private fun CalibrationSection(data: DeviceUiData, viewModel: EditDeviceViewModel) {
+internal fun EquipmentSheetListContent(
+    availableEquipment: List<String>,
+    selectedItems: List<String>,
+    draftPositions: Map<String, WheelPosition>,
+    isWheelSensor: Boolean,
+    onSimpleToggle: (String) -> Unit,
+    onWheelBikeClick: (String) -> Unit
+) {
+    // Keep already-linked retired equipment visible & uncheckable for the open sheet session (`REQ-UI-158.15`).
+    val retainedLinkedExtras = remember(availableEquipment) { linkedSetOf<String>() }
+    SideEffect {
+        selectedItems.filterTo(retainedLinkedExtras) { it.isNotBlank() && it !in availableEquipment }
+    }
+    val displayedEquipment = (availableEquipment + selectedItems + retainedLinkedExtras)
+        .filter { it.isNotBlank() }
+        .distinct()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        displayedEquipment.forEach { equipment ->
+            val isLinked = selectedItems.contains(equipment)
+            if (isWheelSensor) {
+                val position = draftPositions[equipment] ?: WheelPosition.UNSPECIFIED
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("equipment_sheet_row_$equipment")
+                        .clickable { onWheelBikeClick(equipment) }
+                        .padding(vertical = 4.dp)
+                ) {
+                    Checkbox(
+                        checked = isLinked,
+                        onCheckedChange = null
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 8.dp, end = 8.dp)
+                    ) {
+                        Text(
+                            text = equipment,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isLinked) {
+                            Text(
+                                text = wheelPositionLabel(position),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (position == WheelPosition.UNSPECIFIED) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+                    }
+                    if (isLinked && (position == WheelPosition.FRONT || position == WheelPosition.REAR)) {
+                        val badgeRes = if (position == WheelPosition.FRONT) {
+                            R.string.equipment_wheel_position_front_badge
+                        } else {
+                            R.string.equipment_wheel_position_rear_badge
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = stringResource(badgeRes),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("equipment_sheet_row_$equipment")
+                        .clickable { onSimpleToggle(equipment) }
+                ) {
+                    Checkbox(
+                        checked = isLinked,
+                        onCheckedChange = null
+                    )
+                    Text(
+                        text = equipment,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun CalibrationSection(
+    data: DeviceUiData,
+    wheelCircumferenceHistory: List<WheelCircumferenceRecord>,
+    footPodCalibrationHistory: List<FootPodCalibrationRecord>,
+    footPodScope: FootPodScopeUiState,
+    viewModel: EditDeviceViewModel
+) {
     when (data.deviceType) {
         DeviceType.BIKE_SPEED, DeviceType.BIKE_SPEED_AND_CADENCE -> {
-            WheelCircumferenceSelector(data, viewModel)
+            WheelCircumferenceSection(
+                wheelCircumferenceMm = data.wheelCircumference,
+                baselineCircumferenceMeters = data.baselineCircumference,
+                wheelSizeNames = viewModel.wheelSizeNames,
+                wheelSizeValues = viewModel.wheelSizeValues,
+                historyRecords = wheelCircumferenceHistory,
+                onWheelCircumferenceChanged = viewModel::onWheelCircumferenceChanged,
+                onResetBaseline = viewModel::resetTirePressureBaseline
+            )
         }
         DeviceType.RUN_SPEED -> {
-            RunCalibrationFactorSelector(data, viewModel)
+            RunCalibrationFactorContent(
+                calibrationFactor = data.calibrationFactor,
+                onCalibrationFactorChanged = viewModel::onCalibrationFactorChanged,
+                autoCalibrateEnabled = data.footPodAutoCalibrate,
+                activeShoeName = footPodScope.activeShoeName,
+                linkedRunShoeCount = footPodScope.linkedRunShoeCount,
+                historyRecords = footPodCalibrationHistory,
+                onAutoCalibrateChanged = viewModel::onFootPodAutoCalibrateChanged,
+                onResetFactor = viewModel::resetFootPodCalibrationFactor
+            )
         }
         DeviceType.BIKE_POWER -> {
             // Power meters might support wheel data
             if (data.powerFeatures?.wheelRevolutionDataSupported == true ||
                 data.powerFeatures?.wheelSpeedDataSupported == true ||
                 data.powerFeatures?.wheelDistanceDataSupported == true) {
-                WheelCircumferenceSelector(data, viewModel)
+                WheelCircumferenceSection(
+                    wheelCircumferenceMm = data.wheelCircumference,
+                    baselineCircumferenceMeters = data.baselineCircumference,
+                    wheelSizeNames = viewModel.wheelSizeNames,
+                    wheelSizeValues = viewModel.wheelSizeValues,
+                    historyRecords = wheelCircumferenceHistory,
+                    onWheelCircumferenceChanged = viewModel::onWheelCircumferenceChanged,
+                    onResetBaseline = viewModel::resetTirePressureBaseline
+                )
             }
         }
         else -> {}
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WheelCircumferenceSelector(data: DeviceUiData, viewModel: EditDeviceViewModel) {
-    var showCorrectDialog by remember { mutableStateOf(false) }
-    var expanded by remember { mutableStateOf(false) }
-    
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.devices_wheel_circumference),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = it },
-                modifier = Modifier.weight(1f)
-            ) {
-                OutlinedTextField(
-                    value = (data.wheelCircumference ?: 0).toString(),
-                    onValueChange = { 
-                        it.toIntOrNull()?.let { valInt -> viewModel.onWheelCircumferenceChanged(valInt) }
-                    },
-                    modifier = Modifier.menuAnchor().fillMaxWidth(),
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-                    },
-                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
-                )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    viewModel.wheelSizeNames.forEachIndexed { index, name ->
-                        DropdownMenuItem(
-                            text = { Text("$name (${viewModel.wheelSizeValues[index]} mm)") },
-                            onClick = {
-                                viewModel.getWheelCircumferenceForPosition(index)?.let {
-                                    viewModel.onWheelCircumferenceChanged(it)
-                                }
-                                expanded = false
-                            },
-                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
-                        )
-                    }
-                }
-            }
-            
-            Spacer(modifier = Modifier.width(8.dp))
-            
-            IconButton(onClick = { showCorrectDialog = true }) {
-                Icon(
-                    imageVector = Icons.Default.Calculate,
-                    contentDescription = stringResource(R.string.edit_calibration_factor),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        val baselineMm = data.baselineCircumference?.let { (it * 1000).toInt() }
-        if (baselineMm != null && baselineMm > 0) {
-            Text(
-                text = "Baseline: $baselineMm mm",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        OutlinedButton(
-            onClick = { viewModel.resetTirePressureBaseline() },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.devices_reset_tire_pressure_baseline),
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-    }
-
-    if (showCorrectDialog) {
-        CorrectCalibrationDialog(
-            title = stringResource(R.string.devices_correct_calibration_factor_title_bike),
-            explanation = stringResource(R.string.devices_correct_calibration_explanation_bike),
-            fieldName = stringResource(R.string.devices_wheel_circumference),
-            originalFactor = (data.wheelCircumference ?: 2096).toDouble(),
-            roundToInt = true,
-            onFactorCalculated = { viewModel.onWheelCircumferenceChanged(it.toInt()) },
-            onDismiss = { showCorrectDialog = false }
-        )
-    }
+/**
+ * Parses a decimal string accepting both dot (`.`) and comma (`,`) decimal separators
+ * regardless of active device locale (`REQ-UI-2799.2`, `ATT-8125`).
+ */
+internal fun parseLocaleDecimal(input: String): Double? {
+    val normalized = input.trim().replace(',', '.')
+    if (normalized.isEmpty()) return null
+    val parsed = normalized.toDoubleOrNull() ?: return null
+    return parsed.takeIf { it.isFinite() }
 }
 
+/**
+ * Formats a calibration factor with 4 decimal places for the active [locale] (`REQ-UI-2799.2`).
+ */
+internal fun formatCalibrationFactor(
+    value: Double?,
+    locale: java.util.Locale = java.util.Locale.getDefault()
+): String = String.format(locale, "%.4f", value ?: 1.0)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RunCalibrationFactorSelector(data: DeviceUiData, viewModel: EditDeviceViewModel) {
+internal fun RunCalibrationFactorContent(
+    calibrationFactor: Double?,
+    onCalibrationFactorChanged: (Double) -> Unit,
+    autoCalibrateEnabled: Boolean = true,
+    activeShoeName: String? = null,
+    linkedRunShoeCount: Int = 0,
+    historyRecords: List<FootPodCalibrationRecord> = emptyList(),
+    onAutoCalibrateChanged: (Boolean) -> Unit = {},
+    onResetFactor: () -> Unit = { onCalibrationFactorChanged(1.0) }
+) {
     var showCorrectDialog by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.devices_calibration_factor),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val formattedValue = remember(data.calibrationFactor) {
-                String.format(java.util.Locale.getDefault(), "%.4f", data.calibrationFactor ?: 1.0)
-            }
-            OutlinedTextField(
-                value = formattedValue,
-                onValueChange = { 
-                    it.toDoubleOrNull()?.let { valDbl -> viewModel.onCalibrationFactorChanged(valDbl) }
-                },
-                modifier = Modifier.weight(1f)
-            )
-            
-            Spacer(modifier = Modifier.width(8.dp))
-            
-            IconButton(onClick = { showCorrectDialog = true }) {
-                Icon(
-                    imageVector = Icons.Default.Calculate,
-                    contentDescription = stringResource(R.string.edit_calibration_factor),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
+    FootPodCalibrationSection(
+        calibrationFactor = calibrationFactor,
+        autoCalibrateEnabled = autoCalibrateEnabled,
+        activeShoeName = activeShoeName,
+        linkedRunShoeCount = linkedRunShoeCount,
+        historyRecords = historyRecords,
+        onAutoCalibrateChanged = onAutoCalibrateChanged,
+        onCalibrationFactorChanged = onCalibrationFactorChanged,
+        onResetFactor = onResetFactor,
+        onOpenCalculator = { showCorrectDialog = true }
+    )
 
     if (showCorrectDialog) {
         CorrectCalibrationDialog(
             title = stringResource(R.string.devices_correct_calibration_factor_title_run),
             explanation = stringResource(R.string.devices_correct_calibration_explanation_run),
             fieldName = stringResource(R.string.devices_calibration_factor),
-            originalFactor = data.calibrationFactor ?: 1.0,
+            originalFactor = calibrationFactor ?: 1.0,
             roundToInt = false,
-            onFactorCalculated = { viewModel.onCalibrationFactorChanged(it) },
+            onFactorCalculated = onCalibrationFactorChanged,
             onDismiss = { showCorrectDialog = false }
         )
     }
@@ -469,13 +770,13 @@ private fun CorrectCalibrationDialog(
     onFactorCalculated: (Double) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var measuredDist by remember { mutableStateOf("10.0") }
-    var correctDist by remember { mutableStateOf("10.0") }
-    
+    var measuredDist by remember { mutableStateOf(String.format(java.util.Locale.getDefault(), "%.1f", 10.0)) }
+    var correctDist by remember { mutableStateOf(String.format(java.util.Locale.getDefault(), "%.1f", 10.0)) }
+
     val newFactor = remember(measuredDist, correctDist) {
-        val m = measuredDist.toDoubleOrNull() ?: 1.0
-        val c = correctDist.toDoubleOrNull() ?: 1.0
-        if (m > 0) originalFactor * (c / m) else originalFactor
+        val m = parseLocaleDecimal(measuredDist) ?: 1.0
+        val c = parseLocaleDecimal(correctDist) ?: 1.0
+        if (m > 0.0) originalFactor * (c / m) else originalFactor
     }
 
     AppModalBottomSheet(
@@ -522,7 +823,7 @@ private fun CorrectCalibrationDialog(
             
             ReadOnlyField(
                 label = "New $fieldName",
-                value = if (roundToInt) newFactor.toInt().toString() else String.format("%.4f", newFactor)
+                value = if (roundToInt) newFactor.toInt().toString() else formatCalibrationFactor(newFactor)
             )
 
             Spacer(Modifier.height(8.dp))
@@ -533,28 +834,56 @@ private fun CorrectCalibrationDialog(
 @Composable
 private fun PowerMeterSection(data: DeviceUiData, viewModel: EditDeviceViewModel) {
     data.powerFeatures?.let { features ->
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PowerMeterSectionContent(
+            protocol = data.protocol,
+            features = features,
+            displayFeatures = viewModel.getPowerFeaturesForDisplay(features),
+            onPowerBalanceScaleModeSelected = viewModel::onPowerBalanceScaleModeChanged
+        )
+    }
+}
+
+/**
+ * Stateless content for [PowerMeterSection] (`REQ-CON-084.5`).
+ * Renders supported hardware capabilities and, strictly for BLE power meters supporting pedal
+ * power balance, the Material 3 [PowerMeterBalanceScaleSection] segmented selector.
+ */
+@Composable
+internal fun PowerMeterSectionContent(
+    protocol: Protocol,
+    features: BikePowerFeatures,
+    displayFeatures: List<PowerFeatureDisplay>,
+    onPowerBalanceScaleModeSelected: (BlePowerBalanceScaleMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.bike_power__features),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // List of supported features
+        displayFeatures.forEach { feature ->
             Text(
-                text = stringResource(R.string.bike_power__features),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = feature.name,
+                style = if (feature.isDeemphasized)
+                    MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic)
+                else
+                    MaterialTheme.typography.bodyMedium,
+                color = if (feature.isDeemphasized)
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                else
+                    MaterialTheme.colorScheme.onSurface
             )
-            
-            // List of supported features
-            viewModel.getPowerFeaturesForDisplay(features).forEach { feature ->
-                Text(
-                    text = feature.name,
-                    style = if (feature.isDeemphasized) 
-                        MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic)
-                    else 
-                        MaterialTheme.typography.bodyMedium,
-                    color = if (feature.isDeemphasized) 
-                        MaterialTheme.colorScheme.onSurfaceVariant 
-                    else 
-                        MaterialTheme.colorScheme.onSurface
-                )
-            }
+        }
+
+        if (protocol == Protocol.BLUETOOTH_LE && features.pedalPowerBalanceSupported) {
+            PowerMeterBalanceScaleSection(
+                selectedMode = features.powerBalanceScaleMode,
+                onModeSelected = onPowerBalanceScaleModeSelected
+            )
         }
     }
 }
@@ -595,25 +924,225 @@ private fun LivePreviewSection(data: DeviceUiData) {
 }
 
 /**
- * Educational information card detailing the operational principles and trade-offs (pros & cons)
- * of specialized altitude devices (ALTITUDE_FROM_PRESSURE and ALTITUDE_FROM_POSITION) (REQ-SEN-026.3, ATT-5073).
+ * Returns `true` when [deviceName] explicitly identifies a radar-only unit without tail light hardware
+ * (such as Garmin Varia RVR315) (`REQ-CON-048.1`, `ATT-8450`).
+ */
+internal fun isKnownRadarWithoutLight(deviceName: String?): Boolean {
+    if (deviceName.isNullOrBlank()) return false
+    val upper = deviceName.uppercase(java.util.Locale.US)
+    return upper.contains("RVR315") || upper.contains("RVR 315")
+}
+
+/**
+ * Determines whether [RadarLightControlSection] should be visible for a [DeviceType.BIKE_RADAR] device
+ * (`REQ-CON-048.1`, `ATT-8450`).
+ */
+internal fun shouldShowRadarLightControlSection(
+    isConnected: Boolean,
+    isLightControlAvailable: Boolean,
+    deviceName: String?
+): Boolean {
+    if (isConnected) return isLightControlAvailable
+    return !isKnownRadarWithoutLight(deviceName)
+}
+
+/**
+ * Tail light mode selector for radar devices (`REQ-CON-031.5`, `REQ-CON-048`, `REQ-UI-2799.2`,
+ * `ATT-7540`, `ATT-8450`, `ATT-8125`).
+ *
+ * Remains visible and interactive offline (unless known radar-only such as RVR315 or connected without
+ * light support), hydrating persisted mode preferences on cold start and staging edits inside
+ * [EditDeviceViewModel] until Save (discarded on Cancel with zero DataStore/controller mutation).
  */
 @Composable
-private fun AltitudeExplanationSection(deviceType: DeviceType) {
-    val (howItWorksRes, prosConsRes) = when (deviceType) {
-        DeviceType.ALTITUDE_FROM_PRESSURE -> Pair(
-            R.string.device_altitude_pressure_how_it_works,
-            R.string.device_altitude_pressure_pros_cons
-        )
-        DeviceType.ALTITUDE_FROM_POSITION -> Pair(
-            R.string.device_altitude_position_how_it_works,
-            R.string.device_altitude_position_pros_cons
-        )
-        else -> return
-    }
+private fun RadarLightControlSection(
+    isConnected: Boolean,
+    protocol: Protocol,
+    persistedDeviceName: String?,
+    radarMac: String?,
+    viewModel: EditDeviceViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { RadarLightController.hydrateFromPreferencesAsync(context) }
 
+    val isLightControlAvailable by RadarLightController.isLightControlAvailable.collectAsStateWithLifecycle()
+    if (!shouldShowRadarLightControlSection(isConnected, isLightControlAvailable, persistedDeviceName)) return
+
+    val isAutoMode by RadarLightController.isAutoMode.collectAsStateWithLifecycle()
+    val currentMode by RadarLightController.currentMode.collectAsStateWithLifecycle()
+    val preferredMode by RadarLightController.preferredMode.collectAsStateWithLifecycle()
+    val isStvzo by RadarLightController.isStvzo.collectAsStateWithLifecycle()
+    val liveSupportsThreatFlash by RadarLightController.supportsHardwareThreatFlash.collectAsStateWithLifecycle()
+    val radarDraft by viewModel.radarLightDraft.collectAsStateWithLifecycle()
+    val persistedThreatFlash by viewModel.radarThreatFlashPersisted.collectAsStateWithLifecycle()
+    val threatFlashDraft by viewModel.radarThreatFlashDraft.collectAsStateWithLifecycle()
+    val cachedCapability = remember(radarMac) { RadarHardwareCapabilityStore.lookup(context, radarMac) }
+    val showHardwareThreatFlash = shouldShowHardwareThreatFlashControls(
+        protocol, isConnected, liveSupportsThreatFlash, isStvzo, persistedDeviceName, cachedCapability
+    )
+    val isOffline = !isConnected
+    val displayedIsAutoMode = radarDraft?.isAutoMode ?: isAutoMode
+    val displayedEffectiveMode = radarDraft?.mode ?: if (isOffline) preferredMode else currentMode
+    val displayedThreatFlash = threatFlashDraft ?: persistedThreatFlash
+
+    RadarLightControlSectionContent(
+        isOffline = isOffline,
+        isAutoMode = displayedIsAutoMode,
+        effectiveMode = displayedEffectiveMode,
+        isStvzo = isStvzo,
+        onSelectAuto = { viewModel.onRadarLightSelectionChanged(isAutoMode = true, mode = displayedEffectiveMode) },
+        onSelectMode = { mode -> viewModel.onRadarLightSelectionChanged(isAutoMode = false, mode = mode) },
+        showHardwareThreatFlash = showHardwareThreatFlash,
+        threatFlashPolicy = displayedThreatFlash,
+        onThreatFlashInOffChanged = { v -> viewModel.onRadarThreatFlashPolicyChanged { it.copy(inOff = v) } },
+        onThreatFlashInAutoChanged = { v -> viewModel.onRadarThreatFlashPolicyChanged { it.copy(inAuto = v) } },
+        onThreatFlashInFixedChanged = { v -> viewModel.onRadarThreatFlashPolicyChanged { it.copy(inFixed = v) } },
+        modifier = modifier
+    )
+}
+
+/**
+ * Stateless UI content for [RadarLightControlSection] (`REQ-CON-048`, `REQ-CON-047.2`, `REQ-CON-077.4`).
+ */
+@Composable
+internal fun RadarLightControlSectionContent(
+    isOffline: Boolean,
+    isAutoMode: Boolean,
+    effectiveMode: RadarLightMode,
+    isStvzo: Boolean,
+    onSelectAuto: () -> Unit,
+    onSelectMode: (RadarLightMode) -> Unit,
+    modifier: Modifier = Modifier,
+    showHardwareThreatFlash: Boolean = false,
+    threatFlashPolicy: RadarHardwareThreatFlashDraft = RadarHardwareThreatFlashDraft(),
+    onThreatFlashInOffChanged: (Boolean) -> Unit = {},
+    onThreatFlashInAutoChanged: (Boolean) -> Unit = {},
+    onThreatFlashInFixedChanged: (Boolean) -> Unit = {}
+) {
+    val availableModes = remember(isStvzo) { RadarLightMode.getAvailableModes(isStvzo) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("RadarLightControlSection"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.radar_light_sheet_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (isOffline) {
+            RadarLightOfflineHintBanner()
+        }
+
+        RadarLightModeGrid(
+            currentMode = effectiveMode,
+            availableModes = availableModes,
+            isStvzo = isStvzo,
+            isAutoMode = isAutoMode,
+            showActiveModeSubtitle = !isOffline,
+            onModeSelected = onSelectMode,
+            onAutoSelected = onSelectAuto
+        )
+        RadarLightAutomationInfoCard()
+        if (showHardwareThreatFlash) {
+            RadarHardwareThreatFlashCard(
+                inOff = threatFlashPolicy.inOff,
+                inAuto = threatFlashPolicy.inAuto,
+                inFixed = threatFlashPolicy.inFixed,
+                onInOffChanged = onThreatFlashInOffChanged,
+                onInAutoChanged = onThreatFlashInAutoChanged,
+                onInFixedChanged = onThreatFlashInFixedChanged
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Offline Multi-Mode Light")
+@Composable
+private fun RadarLightControlSectionOfflineMultiModeLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+            RadarLightControlSectionContent(
+                isOffline = true,
+                isAutoMode = false,
+                effectiveMode = RadarLightMode.SOLID,
+                isStvzo = false,
+                onSelectAuto = {},
+                onSelectMode = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Offline Multi-Mode Dark")
+@Composable
+private fun RadarLightControlSectionOfflineMultiModeDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+            RadarLightControlSectionContent(
+                isOffline = true,
+                isAutoMode = true,
+                effectiveMode = RadarLightMode.DAY_FLASH,
+                isStvzo = false,
+                onSelectAuto = {},
+                onSelectMode = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Offline StVZO Light")
+@Composable
+private fun RadarLightControlSectionOfflineStvzoLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+            RadarLightControlSectionContent(
+                isOffline = true,
+                isAutoMode = false,
+                effectiveMode = RadarLightMode.SOLID,
+                isStvzo = true,
+                onSelectAuto = {},
+                onSelectMode = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Offline StVZO Dark")
+@Composable
+private fun RadarLightControlSectionOfflineStvzoDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+            RadarLightControlSectionContent(
+                isOffline = true,
+                isAutoMode = true,
+                effectiveMode = RadarLightMode.OFF,
+                isStvzo = true,
+                onSelectAuto = {},
+                onSelectMode = {}
+            )
+        }
+    }
+}
+
+/**
+ * In-app educational guidance card for wheel speed sensors and fused odometry (REQ-SEN-029.4, ATT-7752).
+ */
+@Composable
+internal fun WheelSensorGuidanceCard(
+    onShowGuidance: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
+        onClick = onShowGuidance,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("edit_device_wheel_guidance_card"),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.outlinedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -621,8 +1150,10 @@ private fun AltitudeExplanationSection(deviceType: DeviceType) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -635,42 +1166,117 @@ private fun AltitudeExplanationSection(deviceType: DeviceType) {
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = stringResource(R.string.device_altitude_explanation_title),
+                    text = stringResource(R.string.equipment_guidance_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onShowGuidance,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .testTag("edit_device_wheel_guidance_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = stringResource(R.string.equipment_guidance_title),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.device_altitude_how_it_works_header),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stringResource(howItWorksRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.device_altitude_pros_cons_header),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stringResource(prosConsRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = stringResource(R.string.equipment_guidance_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
+
+/**
+ * Determines whether the wheel sensor guidance entry point should be displayed for the given [deviceType]
+ * (REQ-SEN-029.4, ATT-7752).
+ */
+fun shouldShowWheelSensorGuidance(deviceType: DeviceType): Boolean =
+    deviceType == DeviceType.BIKE_SPEED ||
+    deviceType == DeviceType.BIKE_SPEED_AND_CADENCE ||
+    deviceType == DeviceType.ATT_FUSED ||
+    deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED
+
+@Preview(name = "Wheel Position Equipment Light", showBackground = true)
+@Composable
+private fun WheelPositionEquipmentLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        WheelPositionEquipmentPreviewContent()
+    }
+}
+
+@Preview(
+    name = "Wheel Position Equipment Dark",
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
+@Composable
+private fun WheelPositionEquipmentDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        WheelPositionEquipmentPreviewContent()
+    }
+}
+
+@Composable
+private fun WheelPositionEquipmentPreviewContent() {
+    Surface {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            EquipmentSectionContent(
+                data = previewWheelSensorUiData(),
+                onEquipmentChanged = { _, _ -> }
+            )
+            EquipmentSheetListContent(
+                availableEquipment = listOf("Gravel Bike", "Road Bike", "Winter Bike"),
+                selectedItems = listOf("Gravel Bike", "Road Bike"),
+                draftPositions = mapOf(
+                    "Gravel Bike" to WheelPosition.FRONT,
+                    "Road Bike" to WheelPosition.REAR
+                ),
+                isWheelSensor = true,
+                onSimpleToggle = {},
+                onWheelBikeClick = {}
+            )
+        }
+    }
+}
+
+private fun previewWheelSensorUiData(): DeviceUiData = DeviceUiData(
+    id = 42L,
+    protocol = Protocol.BLUETOOTH_LE,
+    deviceType = DeviceType.BIKE_SPEED,
+    lastSeen = "Now",
+    manufacturer = "Garmin",
+    deviceName = "Speed Sensor 2",
+    isPaired = true,
+    linkedEquipment = listOf("Gravel Bike", "Road Bike"),
+    availableEquipment = listOf("Gravel Bike", "Road Bike", "Winter Bike"),
+    powerFeaturesFlags = null,
+    batteryPercentage = 95,
+    linkedSportTypes = listOf("Cycling"),
+    deviceTypeIconRes = R.drawable.bt_bike_spd,
+    batteryStatusIconRes = R.drawable.ic_battery_full,
+    onEquipmentResId = R.string.devices_on_bikes_text,
+    wheelCircumference = 2105,
+    calibrationFactor = null,
+    powerFeatures = null,
+    isConnected = false,
+    mainValue = null,
+    allValues = null,
+    linkedWheelPositions = mapOf(
+        "Gravel Bike" to WheelPosition.FRONT,
+        "Road Bike" to WheelPosition.REAR
+    )
+)
+
+

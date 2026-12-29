@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 598" width="1080" height="598" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="arrowDark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arrowCore" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#1e40af"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrowIndigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#4f46e5"/>
+    </marker>
+    <marker id="arrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Card Background -->
+  <rect width="1080" height="598" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="540" y="34" text-anchor="middle" font-size="19" font-weight="bold" fill="#0f172a">
+    Höchstmaß — Cascaded Feedback Architecture (ASPICE → AAA+)
+  </text>
+  <text x="540" y="55" text-anchor="middle" font-size="12" fill="#475569">
+    Built from the inside out as nested multi-rate feedback loops: each layer compares expected vs. observed outcomes
+  </text>
+
+  <!-- ==================== NESTED LAYER FRAMES (Restrained Violet -> Indigo -> Blue Palette) ==================== -->
+
+  <!-- Layer 4: Automatic (AAA+ · Schichtbetrieb) — Soft Violet -->
+  <rect x="132" y="74" width="816" height="486" rx="12" fill="#faf8ff" stroke="#7c3aed" stroke-width="1.6"/>
+  <text x="146" y="95" font-size="12" font-weight="bold" fill="#5b21b6">4. AUTOMATIC (AAA+ · Schichtbetrieb)</text>
+  <rect x="814" y="80" width="122" height="20" rx="10" fill="#f3eefe" stroke="#8b5cf6" stroke-width="1"/>
+  <text x="875" y="94" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#5b21b6">24/7 · Continuous</text>
+
+  <!-- Layer 3: Agile (AAA · Sprints) — Soft Indigo -->
+  <rect x="300" y="108" width="620" height="384" rx="11" fill="#f4f5ff" stroke="#4f46e5" stroke-width="1.6"/>
+  <text x="314" y="129" font-size="12" font-weight="bold" fill="#3730a3">3. AGILE (AAA · Sprints)</text>
+  <rect x="780" y="114" width="128" height="20" rx="10" fill="#e8ebff" stroke="#6366f1" stroke-width="1"/>
+  <text x="844" y="128" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#3730a3">Half-Day / Schicht</text>
+
+  <!-- Layer 2: Agentic ASPICE — Soft Royal Blue -->
+  <rect x="468" y="142" width="424" height="282" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/>
+  <text x="482" y="163" font-size="12" font-weight="bold" fill="#1d4ed8">2. AGENTIC ASPICE</text>
+  <rect x="750" y="148" width="130" height="20" rx="10" fill="#e0edff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="815" y="162" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1d4ed8">Per Ticket (Min–Hr)</text>
+
+  <!-- Layer 1: ASPICE Core — Crisp Deep Blue -->
+  <rect x="636" y="176" width="228" height="180" rx="9" fill="#e5effd" stroke="#1e40af" stroke-width="1.8"/>
+  <text x="650" y="197" font-size="12" font-weight="bold" fill="#1e3a8a">1. ASPICE CORE</text>
+  <rect x="776" y="182" width="78" height="20" rx="10" fill="#d4e4fc" stroke="#1e40af" stroke-width="1"/>
+  <text x="815" y="196" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e3a8a">Sec – Min</text>
+
+  <!-- ==================== INPUT & OUTPUT ==================== -->
+
+  <!-- Left Input Box: Human Priorities & Backlog -->
+  <rect x="16" y="208" width="96" height="64" rx="9" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+  <text x="64" y="229" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0f172a">Human</text>
+  <text x="64" y="245" text-anchor="middle" font-size="10.5" fill="#334155">Priorities &amp;</text>
+  <text x="64" y="260" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0f172a">Backlog</text>
+
+  <!-- Right Output Box: Verified Software -->
+  <rect x="968" y="208" width="96" height="64" rx="9" fill="#0f172a" stroke="#0f172a" stroke-width="2"/>
+  <text x="1016" y="229" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#ffffff">Verified,</text>
+  <text x="1016" y="245" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#ffffff">Auditable</text>
+  <text x="1016" y="260" text-anchor="middle" font-size="10.5" fill="#cbd5e1">Software</text>
+
+  <!-- ==================== FORWARD PATH BLOCKS (y = 240) ==================== -->
+
+  <!-- Input -> C4 -->
+  <line x1="112" y1="240" x2="152" y2="240" stroke="#334155" stroke-width="2" marker-end="url(#arrowDark)"/>
+
+  <!-- C4: Schicht Orchestrator -->
+  <rect x="156" y="212" width="124" height="56" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6"/>
+  <text x="218" y="231" text-anchor="middle" font-size="11" font-weight="bold" fill="#4c1d95">Schicht</text>
+  <text x="218" y="245" text-anchor="middle" font-size="11" font-weight="bold" fill="#4c1d95">Orchestrator</text>
+  <text x="218" y="259" text-anchor="middle" font-size="9.2" fill="#6d28d9">fresh context · lanes</text>
+
+  <!-- C4 -> C3 -->
+  <line x1="280" y1="240" x2="320" y2="240" stroke="#334155" stroke-width="2" marker-end="url(#arrowDark)"/>
+
+  <!-- C3: Sprint Cadence / Rules & Skills -->
+  <rect x="324" y="212" width="124" height="56" rx="8" fill="#ffffff" stroke="#4f46e5" stroke-width="1.6"/>
+  <text x="386" y="231" text-anchor="middle" font-size="11" font-weight="bold" fill="#312e81">Sprint Cadence</text>
+  <text x="386" y="245" text-anchor="middle" font-size="11" font-weight="bold" fill="#312e81">Rules &amp; Skills</text>
+  <text x="386" y="259" text-anchor="middle" font-size="9.2" fill="#4338ca">self-improving process</text>
+
+  <!-- C3 -> C2 -->
+  <line x1="448" y1="240" x2="488" y2="240" stroke="#334155" stroke-width="2" marker-end="url(#arrowDark)"/>
+
+  <!-- C2: AI Author -->
+  <rect x="492" y="212" width="124" height="56" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+  <text x="554" y="231" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e40af">AI Author</text>
+  <text x="554" y="245" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e40af">Spec → Plan</text>
+  <text x="554" y="259" text-anchor="middle" font-size="9.2" fill="#2563eb">living specs on disk</text>
+
+  <!-- C2 -> P1 -->
+  <line x1="616" y1="240" x2="656" y2="240" stroke="#334155" stroke-width="2" marker-end="url(#arrowDark)"/>
+
+  <!-- P1: Code & Verify -->
+  <rect x="660" y="212" width="166" height="56" rx="8" fill="#ffffff" stroke="#1e40af" stroke-width="2"/>
+  <text x="743" y="231" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e3a8a">Code &amp; Verify</text>
+  <text x="743" y="246" text-anchor="middle" font-size="11" font-weight="bold" fill="#1d4ed8">REQ ↔ TST</text>
+  <text x="743" y="260" text-anchor="middle" font-size="9.2" fill="#1e40af">plan before code</text>
+
+  <!-- Output Spine: P1 -> Output Box -->
+  <line x1="826" y1="240" x2="964" y2="240" stroke="#334155" stroke-width="2.2" marker-end="url(#arrowDark)"/>
+
+  <!-- ==================== FEEDBACK LOOPS (COMPARE EXPECTED VS. OBSERVED -> FEEDBACK) ==================== -->
+
+  <!-- Feedback Loop 1: Build, Tests & REQ <-> TST (y = 322) -->
+  <circle cx="846" cy="240" r="4" fill="#1e40af"/>
+  <path d="M 846 240 L 846 322 L 830 322" fill="none" stroke="#1e40af" stroke-width="1.8" marker-end="url(#arrowCore)"/>
+  <rect x="660" y="302" width="166" height="40" rx="8" fill="#d4e4fc" stroke="#1e40af" stroke-width="1.5"/>
+  <text x="743" y="319" text-anchor="middle" font-size="9.8" font-weight="bold" fill="#1e3a8a">Build, Tests &amp; REQ ↔ TST</text>
+  <text x="743" y="333" text-anchor="middle" font-size="8.4" fill="#1e40af">expected spec vs. observed behavior</text>
+  <line x1="743" y1="302" x2="743" y2="272" stroke="#1e40af" stroke-width="1.8" marker-end="url(#arrowCore)"/>
+  <text x="751" y="290" font-size="9.2" font-style="italic" font-weight="bold" fill="#1e3a8a">fix / retry</text>
+
+  <!-- Feedback Loop 2: Independent Adversarial Review (y = 390) -->
+  <circle cx="878" cy="240" r="4" fill="#2563eb"/>
+  <path d="M 878 240 L 878 390 L 830 390" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrowBlue)"/>
+  <rect x="542" y="370" width="284" height="40" rx="8" fill="#e0edff" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="684" y="387" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e40af">Independent Adversarial Review (Agent 2)</text>
+  <text x="684" y="401" text-anchor="middle" font-size="9.1" fill="#1d4ed8">expected plan vs. observed diff · PASS or BOUNCE</text>
+  <path d="M 542 390 L 516 390 L 516 272" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrowBlue)"/>
+  <text x="524" y="290" font-size="9.2" font-style="italic" font-weight="bold" fill="#1d4ed8">bounce / rework</text>
+
+  <!-- Feedback Loop 3: Retrospective — Adaptive Rule & Skill Tuning (y = 458) -->
+  <circle cx="906" cy="240" r="4" fill="#4f46e5"/>
+  <path d="M 906 240 L 906 458 L 830 458" fill="none" stroke="#4f46e5" stroke-width="1.7" marker-end="url(#arrowIndigo)"/>
+  <rect x="374" y="438" width="452" height="40" rx="8" fill="#e8ebff" stroke="#4f46e5" stroke-width="1.4"/>
+  <text x="600" y="455" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#312e81">Retrospective (Human + Agents)</text>
+  <text x="600" y="469" text-anchor="middle" font-size="9.3" fill="#4338ca">expected process vs. observed friction · turns escapes into updated rules &amp; skills</text>
+  <path d="M 374 458 L 348 458 L 348 272" fill="none" stroke="#4f46e5" stroke-width="1.7" marker-end="url(#arrowIndigo)"/>
+  <text x="356" y="290" font-size="9.2" font-style="italic" font-weight="bold" fill="#3730a3">tune rules</text>
+
+  <!-- Feedback Loop 4: Schichtbuch & Human Final Acceptance (y = 526) -->
+  <circle cx="934" cy="240" r="4" fill="#7c3aed"/>
+  <path d="M 934 240 L 934 526 L 830 526" fill="none" stroke="#7c3aed" stroke-width="1.7" marker-end="url(#arrowViolet)"/>
+  <rect x="206" y="506" width="620" height="40" rx="8" fill="#f3eefe" stroke="#7c3aed" stroke-width="1.4"/>
+  <text x="516" y="523" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#4c1d95">Schichtbuch &amp; Human Final Acceptance Queue</text>
+  <text x="516" y="537" text-anchor="middle" font-size="9.3" fill="#6d28d9">expected outcome vs. delivered increment · accept, reject, reprioritize &amp; authorize releases</text>
+  <path d="M 206 526 L 180 526 L 180 272" fill="none" stroke="#7c3aed" stroke-width="1.7" marker-end="url(#arrowViolet)"/>
+  <text x="188" y="290" font-size="9.2" font-style="italic" font-weight="bold" fill="#5b21b6">steer / requeue</text>
+
+  <!-- Footer Note -->
+  <text x="540" y="582" text-anchor="middle" font-size="11" font-style="italic" fill="#475569">
+    Time-scale separation (inner loops ≫ faster than outer loops) keeps autonomous execution stable while keeping the human in final command.
+  </text>
+</svg>

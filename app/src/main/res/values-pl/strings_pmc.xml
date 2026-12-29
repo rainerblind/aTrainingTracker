@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACWR Trend Chart, 28d Toggle & Training Load / ACWR Info Dialog (ATT-10870 / REQ-UI-2814) -->
+    <string name="athlete_profile_acwr_trend_title">Wskaźnik obciążenia (7d/28d)</string>
+    <string name="athlete_profile_acwr_28d_toggle">28d</string>
+    <string name="athlete_profile_acwr_28d_toggle_cd">Przełącz 28-dniową krzywą obciążenia przewlekłego na wykresie głównym</string>
+    <string name="pmc_info_dialog_title">Obciążenie treningowe i ACWR</string>
+    <string name="pmc_info_core_title">Kondycja, zmęczenie i forma</string>
+    <string name="pmc_info_fitness_desc">Kondycja (42d): Długoterminowa 42-dniowa wykładnicza średnia dziennego obciążenia treningowego.</string>
+    <string name="pmc_info_fatigue_desc">Zmęczenie (7d): Krótkoterminowa 7-dniowa średnia odzwierciedlająca ostre obciążenie.</string>
+    <string name="pmc_info_form_desc">Forma (Bilans): Kondycja minus zmęczenie. Wartości dodatnie oznaczają świeżość, a ujemne produktywną budowę formy lub zmęczenie.</string>
+    <string name="pmc_info_acwr_title">Wskaźnik obciążenia (ACWR = 7d / 28d)</string>
+    <string name="pmc_info_acwr_desc">Porównuje 7-dniowe obciążenie ostre z 28-dniową bazą przewlekłą. Włącz przycisk 28d, aby nałożyć przerywaną krzywą 28-dniową na wykres powyżej.</string>
+    <string name="pmc_info_acwr_zone_under_desc">&lt; 0,80 · Tapering — niższe obciążenie lub faza regeneracji.</string>
+    <string name="pmc_info_acwr_zone_sweet_desc">0,80 – 1,30 · Sweet Spot — optymalny, bezpieczny rozwój formy.</string>
+    <string name="pmc_info_acwr_zone_caution_desc">1,30 – 1,50 · Wysokie obciążenie — wzmożony wysiłek; dbaj o regenerację.</string>
+    <string name="pmc_info_acwr_zone_danger_desc">&gt; 1,50 · Strefa ryzyka — gwałtowny skok obciążenia i wyższe ryzyko przeciążenia.</string>
+    <string name="pmc_info_building_base_title">Budowanie bazy (28d &lt; 20)</string>
+    <string name="pmc_info_building_base_desc">Gdy 28-dniowa baza przewlekła jest poniżej 20, alerty ACWR są wstrzymane (\u2014), a trend rysuje się stonowaną linią przerywaną, aby uniknąć fałszywych alarmów.</string>
+    <string name="pmc_info_ramp_title">Przyrost 7d</string>
+    <string name="pmc_info_ramp_desc">Tygodniowa zmiana Kondycji (42d) z ostatnich 7 dni. Wzrost powyżej +8,0/tydz. uruchamia ostrzeżenie o zbyt szybkim przyroście.</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android Health Connect Integration (ATT-3052 / REQ-SET-100..103) -->
+    <string name="health_connect_title">Health Connect</string>
+    <string name="health_connect_sync_title">Sync with Health Connect</string>
+    <string name="health_connect_sync_summary">Automatically export completed workouts and telemetry series to Android Health Connect</string>
+    <string name="health_connect_not_available">Health Connect is not available on this device</string>
+    <string name="health_connect_update_required">Health Connect update is required</string>
+    <string name="health_connect_sync_manual">Sync to Health Connect</string>
+    <string name="health_connect_sync_success">Workout synced to Health Connect</string>
+    <string name="health_connect_permissions_needed">Health Connect write permissions are required to sync workout data</string>
+    <string name="health_connect_hrv_import_title">Import Resting HRV from Health Connect</string>
+    <string name="health_connect_hrv_import_summary">Import nocturnal resting HRV and resting heart rate data from wearable devices</string>
+    <string name="health_connect_hrv_permissions_needed">Health Connect read permissions are required to import nocturnal HRV data</string>
+    <string name="health_connect_morning_check_export_title">Export Morning Check to Health Connect</string>
+    <string name="health_connect_morning_check_export_summary">Automatically publish Morning Check HRV, resting heart rate, and sleep to Health Connect</string>
+    <string name="health_connect_morning_check_permissions_needed">Health Connect write permissions for HRV, resting heart rate, and sleep are needed to export all Morning Check values</string>
+    <string name="health_connect_grant_permissions_cta">Grant permissions</string>
+
+    <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
+    <string name="health_connect_rationale_title">Health Connect Privacy</string>
+    <string name="health_connect_rationale_intro">aTrainingTracker is a local-first training app. Health Connect access is optional and used strictly for the features you enable.</string>
+    <string name="health_connect_rationale_write_heading">Workout &amp; Telemetry Export (Write)</string>
+    <string name="health_connect_rationale_write_body">When workout or Morning Check export is enabled, aTrainingTracker writes completed exercise sessions, GPS routes, heart rate, power, speed, distance, elevation gained, calories burned, cadence, and Morning Check HRV, resting heart rate, and sleep to Health Connect.</string>
+    <string name="health_connect_rationale_read_heading">Recovery &amp; Readiness Import (Read)</string>
+    <string name="health_connect_rationale_read_body">When recovery import is enabled, aTrainingTracker reads resting HRV, resting heart rate, and sleep sessions to compute local readiness trends on your device.</string>
+    <string name="health_connect_rationale_limited_use_heading">Local-First &amp; Limited Use</string>
+    <string name="health_connect_rationale_limited_use_body">Data received from Health Connect stays strictly on your device, is never sold or used for advertising, and adheres to the Health Connect Permissions policy, including the Limited Use requirements.</string>
+    <string name="health_connect_rationale_open_privacy_policy">Open Privacy Policy</string>
+    <string name="health_connect_privacy_info_cta">Privacy &amp; Data Usage</string>
+</resources>

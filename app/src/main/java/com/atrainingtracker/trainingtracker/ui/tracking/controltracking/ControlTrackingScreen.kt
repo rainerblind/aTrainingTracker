@@ -21,7 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.tracking.controltracking
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -29,9 +29,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
@@ -58,27 +61,48 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.monetization.findActivity
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.DeviceLocalPermissionPrefs
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkoutReliabilityBannerHost
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.openAppPermissionSettings
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ControlTrackingScreen(
     trackingMode: TrackingMode,
+    isStopping: Boolean = false,
     searchingFor: String?,
     devices: List<RemoteDeviceUIData>,
     currentSport: BSportType,
+    isUserSportLocked: Boolean = false,
+    subSports: List<SimpleSportTypeInfo> = emptyList(),
+    subSportsByBaseSport: Map<BSportType, List<SimpleSportTypeInfo>> = emptyMap(),
+    activeSportTypeId: Long? = null,
+    explicitUserSportTypeId: Long? = null,
     onSearch: () -> Unit,
     onDeviceClick: (RemoteDeviceUIData) -> Unit,
     onSportSelected: (BSportType) -> Unit,
+    onDetailedSportSelected: (Long) -> Unit = {},
     onStart: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
     showResearchButton: Boolean = true,
     hasPairedBluetoothSensors: Boolean = false,
+    hasActiveLocationSensor: Boolean = true,
+    finishedWorkoutCount: Int = 0,
+    hasDismissedBackgroundReliabilityPrompt: Boolean? = null,
+    onDismissBackgroundReliabilityPrompt: () -> Unit = {},
+    isExternalModalActive: Boolean = false,
     locationCalibrationStatus: com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus? = null,
     modifier: Modifier = Modifier,
     onPairSensor: () -> Unit = {},
+    onLocationPermissionGranted: () -> Unit = {},
     bottomContent: @Composable ColumnScope.() -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -135,17 +159,6 @@ fun ControlTrackingScreen(
         }
     }
 
-    val checkHasBackgroundLocation = {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
     val checkIsIgnoringBatteryOptimizations = {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
             val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
@@ -170,16 +183,10 @@ fun ControlTrackingScreen(
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(checkIsIgnoringBatteryOptimizations())
     }
-    var isBatteryBannerDismissed by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(false)
-    }
     var isNotificationDismissed by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(false)
     }
     var isBluetoothDismissed by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(false)
-    }
-    var pendingStartAfterBatteryExemption by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(false)
     }
 
@@ -189,50 +196,62 @@ fun ControlTrackingScreen(
     var isPermanentlyDenied by remember { mutableStateOf(false) }
 
     val proceedAfterPermissions: () -> Unit = {
-        if (!checkHasNotification() && !isNotificationDismissed) {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.NOTIFICATION
-        } else if (hasPairedBluetoothSensors && !checkHasBluetoothConnect() && !isBluetoothDismissed) {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.BLUETOOTH
-        } else if (!checkHasBackgroundLocation()) {
-            val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            val hasRequestedBg = prefs.getBoolean("pref_has_requested_bg_perms", false)
-            val activity = context as? android.app.Activity
-            if (activity != null && hasRequestedBg) {
-                val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                )
-                isPermanentlyDenied = !showRationale && !checkHasBackgroundLocation()
-            } else {
-                isPermanentlyDenied = false
+        val nextStep = resolveNextStartPermissionStep(
+            hasActiveLocationSensor = hasActiveLocationSensor,
+            hasFineLocation = checkHasLocation(),
+            hasNotification = checkHasNotification(),
+            isNotificationDismissed = isNotificationDismissed,
+            hasPairedBluetoothSensors = hasPairedBluetoothSensors,
+            hasBluetoothConnect = checkHasBluetoothConnect(),
+            isBluetoothDismissed = isBluetoothDismissed
+        )
+        when (nextStep) {
+            RationaleStep.FOREGROUND -> {
+                val hasRequestedForeground = DeviceLocalPermissionPrefs.hasRequestedForegroundLocation(context)
+                val activity = context.findActivity()
+                isCoarseOnly = checkIsCoarseOnly()
+                if (activity != null && hasRequestedForeground) {
+                    val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                        activity,
+                        android.Manifest.permission.ACCESS_FINE_LOCATION
+                    )
+                    isPermanentlyDenied = !showRationale && !hasLocationPermission
+                } else {
+                    isPermanentlyDenied = false
+                }
+                rationaleStep = RationaleStep.FOREGROUND
             }
-            rationaleStep = RationaleStep.BACKGROUND_LOCATION
-        } else if (!checkIsIgnoringBatteryOptimizations()) {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.BATTERY_OPTIMIZATION
-        } else {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.NONE
-            onStart()
+            RationaleStep.NOTIFICATION -> {
+                isPermanentlyDenied = false
+                rationaleStep = RationaleStep.NOTIFICATION
+            }
+            RationaleStep.BLUETOOTH -> {
+                isPermanentlyDenied = false
+                rationaleStep = RationaleStep.BLUETOOTH
+            }
+            RationaleStep.NONE,
+            RationaleStep.BACKGROUND_LOCATION,
+            RationaleStep.BATTERY_OPTIMIZATION -> {
+                isPermanentlyDenied = false
+                rationaleStep = RationaleStep.NONE
+                onStart()
+            }
         }
     }
 
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-        prefs.edit().putBoolean("pref_has_requested_foreground_perms", true).apply()
+        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
         val fineGranted = results[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
         hasLocationPermission = fineGranted
         isCoarseOnly = checkIsCoarseOnly()
         if (fineGranted) {
             isPermanentlyDenied = false
-            com.atrainingtracker.banalservice.BANALService.checkOrInitializeLocationDevices()
+            onLocationPermissionGranted()
             proceedAfterPermissions()
         } else {
-            val activity = context as? android.app.Activity
+            val activity = context.findActivity()
             if (activity != null) {
                 val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
                     activity,
@@ -246,14 +265,22 @@ fun ControlTrackingScreen(
     val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasNotificationPermission = granted || checkHasNotification()
+        val hasNotif = granted || checkHasNotification()
+        hasNotificationPermission = hasNotif
+        if (!hasNotif) {
+            isNotificationDismissed = true
+        }
         proceedAfterPermissions()
     }
 
     val bluetoothPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        hasBluetoothPermission = checkHasBluetoothConnect()
+        val hasBt = (results[android.Manifest.permission.BLUETOOTH_CONNECT] == true) || checkHasBluetoothConnect()
+        hasBluetoothPermission = hasBt
+        if (!hasBt) {
+            isBluetoothDismissed = true
+        }
         proceedAfterPermissions()
     }
 
@@ -267,6 +294,7 @@ fun ControlTrackingScreen(
 
     val handleSearchClick = {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !checkHasBluetoothScan()) {
+            LauncherIconManager.notifyExternalNavigationLaunched()
             bluetoothScanPermissionLauncher.launch(
                 arrayOf(
                     android.Manifest.permission.BLUETOOTH_CONNECT,
@@ -275,31 +303,6 @@ fun ControlTrackingScreen(
             )
         } else {
             onSearch()
-        }
-    }
-
-    val bgLocationLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-        prefs.edit().putBoolean("pref_has_requested_bg_perms", true).apply()
-        if (granted || checkHasBackgroundLocation()) {
-            isPermanentlyDenied = false
-            if (!checkIsIgnoringBatteryOptimizations()) {
-                rationaleStep = RationaleStep.BATTERY_OPTIMIZATION
-            } else {
-                rationaleStep = RationaleStep.NONE
-                onStart()
-            }
-        } else {
-            val activity = context as? android.app.Activity
-            if (activity != null) {
-                val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                )
-                isPermanentlyDenied = !showRationale
-            }
         }
     }
 
@@ -312,10 +315,9 @@ fun ControlTrackingScreen(
                 isCoarseOnly = checkIsCoarseOnly()
                 hasNotificationPermission = checkHasNotification()
                 hasBluetoothPermission = checkHasBluetoothConnect()
-                val batteryExempt = checkIsIgnoringBatteryOptimizations()
-                isIgnoringBatteryOptimizations = batteryExempt
+                isIgnoringBatteryOptimizations = checkIsIgnoringBatteryOptimizations()
                 if (permitted) {
-                    com.atrainingtracker.banalservice.BANALService.checkOrInitializeLocationDevices()
+                    onLocationPermissionGranted()
                 }
                 if (permitted && rationaleStep == RationaleStep.FOREGROUND) {
                     isPermanentlyDenied = false
@@ -326,13 +328,6 @@ fun ControlTrackingScreen(
                 } else if (hasBluetoothPermission && rationaleStep == RationaleStep.BLUETOOTH) {
                     isPermanentlyDenied = false
                     proceedAfterPermissions()
-                } else if (checkHasBackgroundLocation() && rationaleStep == RationaleStep.BACKGROUND_LOCATION) {
-                    isPermanentlyDenied = false
-                    proceedAfterPermissions()
-                } else if (batteryExempt && (rationaleStep == RationaleStep.BATTERY_OPTIMIZATION || pendingStartAfterBatteryExemption)) {
-                    pendingStartAfterBatteryExemption = false
-                    rationaleStep = RationaleStep.NONE
-                    onStart()
                 }
             }
         }
@@ -343,148 +338,168 @@ fun ControlTrackingScreen(
     }
 
     val handleStartClick = {
-        if (!checkHasLocation()) {
-            val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            val hasRequestedForeground = prefs.getBoolean("pref_has_requested_foreground_perms", false)
-            val activity = context as? android.app.Activity
-            isCoarseOnly = checkIsCoarseOnly()
-            if (activity != null && hasRequestedForeground) {
-                val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    android.Manifest.permission.ACCESS_FINE_LOCATION
-                )
-                isPermanentlyDenied = !showRationale && !hasLocationPermission
-            } else {
-                isPermanentlyDenied = false
-            }
-            rationaleStep = RationaleStep.FOREGROUND
-        } else {
-            proceedAfterPermissions()
-        }
+        proceedAfterPermissions()
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    // Scrollable container with min-height matching viewport prevents bottomContent (RouteSelectionButton)
+    // and SportTypeSelector from being crushed to zero-height (0, 0, 0, 0) bounds when stacked banners
+    // or compact viewports exceed available height (ATT-9364), while preserving centered layout when space allows.
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize()
     ) {
-        LocationCalibrationBadge(
-            status = locationCalibrationStatus,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-
-        BatteryOptimizationWarningBanner(
-            visible = !isIgnoringBatteryOptimizations && !isBatteryBannerDismissed,
-            onFixClick = { launchBatteryOptimizationIntent(context) },
-            onDismissClick = { isBatteryBannerDismissed = true },
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-
-        // Status banner when actively searching for sensors (REQ-UI-301, ATT-2479)
-        SearchArea(
-            searchingFor = searchingFor
-        )
-
-        // Sensor header section: RemoteDevices and ResearchButton with symmetrical centering (REQ-UI-301, REQ-UI-313, ATT-2791)
-        if (devices.isNotEmpty()) {
-            Row(
+        val viewportHeight = maxHeight
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .heightIn(min = viewportHeight)
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                if (showResearchButton) {
-                    ResearchButton(
-                        isEnabled = searchingFor == null,
-                        onClick = handleSearchClick
+                // Top section: calibration badge, battery warning, search area, sensor header
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    LocationCalibrationBadge(
+                        status = locationCalibrationStatus,
+                        modifier = if (locationCalibrationStatus != null) Modifier.padding(bottom = 8.dp) else Modifier
                     )
-                }
-                RemoteDevices(
-                    devices = devices,
-                    onDeviceClick = onDeviceClick,
-                    modifier = Modifier.weight(1f)
-                )
-                if (showResearchButton) {
-                    // Symmetrical balancing anchor matching ResearchButton width to mathematically center RemoteDevices (REQ-UI-313)
-                    Box(
-                        modifier = Modifier
-                            .alpha(0f)
-                            .clearAndSetSemantics { }
-                    ) {
-                        ResearchButton(
-                            isEnabled = false,
-                            onClick = {}
-                        )
+
+                    PostWorkoutReliabilityBannerHost(
+                        finishedWorkoutCount = finishedWorkoutCount,
+                        hasDismissedPrompt = hasDismissedBackgroundReliabilityPrompt,
+                        isExternalModalActive = isExternalModalActive,
+                        onDismissPersist = onDismissBackgroundReliabilityPrompt,
+                        visibleBottomSpacing = 8.dp
+                    )
+
+                    // Status banner when actively searching for sensors (REQ-UI-301, ATT-2479)
+                    SearchArea(
+                        searchingFor = searchingFor
+                    )
+
+                    // Sensor header section: RemoteDevices and ResearchButton with symmetrical centering (REQ-UI-301, REQ-UI-313, ATT-2791)
+                    if (devices.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (showResearchButton) {
+                                ResearchButton(
+                                    isEnabled = searchingFor == null,
+                                    onClick = handleSearchClick
+                                )
+                            }
+                            RemoteDevices(
+                                devices = devices,
+                                onDeviceClick = onDeviceClick,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (showResearchButton) {
+                                // Symmetrical balancing anchor matching ResearchButton width to mathematically center RemoteDevices (REQ-UI-313)
+                                Box(
+                                    modifier = Modifier
+                                        .alpha(0f)
+                                        .clearAndSetSemantics { }
+                                ) {
+                                    ResearchButton(
+                                        isEnabled = false,
+                                        onClick = {}
+                                    )
+                                }
+                            }
+                        }
+                    } else if (showResearchButton) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ResearchButton(
+                                isEnabled = searchingFor == null,
+                                onClick = handleSearchClick
+                            )
+                        }
+                    } else if (searchingFor == null) {
+                        // Onboarding button when 0 sensors paired and not searching (REQ-SEN-020, ATT-4051)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = onPairSensor,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(text = stringResource(R.string.onboarding_pair_sensor_action))
+                            }
+                        }
                     }
                 }
-            }
-        } else if (showResearchButton) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ResearchButton(
-                    isEnabled = searchingFor == null,
-                    onClick = handleSearchClick
-                )
-            }
-        } else if (searchingFor == null) {
-            // Onboarding button when 0 sensors paired and not searching (REQ-SEN-020, ATT-4051)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onPairSensor,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+
+                // Center section: Large Control Buttons (Start/Pause/Stop) + Sport Selection
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                    ControlTrackingButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        mode = trackingMode,
+                        isStopping = isStopping,
+                        enabled = true,
+                        hasPermissionWarning = (hasActiveLocationSensor && !hasLocationPermission) ||
+                            (hasPairedBluetoothSensors && !hasBluetoothPermission) ||
+                            (finishedWorkoutCount >= 1 && !isIgnoringBatteryOptimizations),
+                        onStart = handleStartClick,
+                        onPause = onPause,
+                        onResume = onResume,
+                        onStop = onStop
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.onboarding_pair_sensor_action))
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Sport Selection
+                    SportTypeSelector(
+                        currentSport = currentSport,
+                        isUserSportLocked = isUserSportLocked,
+                        subSports = subSports,
+                        subSportsByBaseSport = subSportsByBaseSport,
+                        activeSportTypeId = activeSportTypeId,
+                        explicitUserSportTypeId = explicitUserSportTypeId,
+                        onSportSelected = onSportSelected,
+                        onDetailedSportSelected = onDetailedSportSelected
+                    )
+                }
+
+                // Bottom section: Flexible bottom content slot (e.g. Route Selection in ATT-2458)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    bottomContent()
                 }
             }
         }
-
-        // Pushes the main control buttons to the center
-        Spacer(modifier = Modifier.weight(1f))
-
-        // Large Control Buttons (Start/Pause/Stop)
-        ControlTrackingButton(
-            modifier = Modifier.fillMaxWidth(),
-            mode = trackingMode,
-            enabled = true,
-            hasPermissionWarning = !hasLocationPermission || !isIgnoringBatteryOptimizations ||
-                                   (hasPairedBluetoothSensors && !hasBluetoothPermission),
-            onStart = handleStartClick,
-            onPause = onPause,
-            onResume = onResume,
-            onStop = onStop
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Sport Selection
-        SportTypeSelector(
-            currentSport = currentSport,
-            onSportSelected = onSportSelected
-        )
-
-        // Pushes the main control buttons to the center
-        Spacer(modifier = Modifier.weight(1f))
-
-        // Flexible bottom content slot (e.g. Route Selection in ATT-2458)
-        bottomContent()
     }
 
     // Material 3 Permission Rationale Sheet (REQ-PRI-003, ATT-2075)
@@ -506,10 +521,7 @@ fun ControlTrackingScreen(
         }
 
         val openSettingsAction = {
-            val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = android.net.Uri.fromParts("package", context.packageName, null)
-            }
-            context.startActivity(intent)
+            openAppPermissionSettings(context)
             rationaleStep = RationaleStep.NONE
         }
 
@@ -517,15 +529,17 @@ fun ControlTrackingScreen(
             rationaleType = rationaleType,
             isPermanentlyDenied = isPermanentlyDenied,
             isCoarseOnly = isCoarseOnly,
+            showBluetoothRationaleCard = hasPairedBluetoothSensors,
             onContinue = {
                 when (rationaleStep) {
                     RationaleStep.FOREGROUND -> {
-                        val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-                        prefs.edit().putBoolean("pref_has_requested_foreground_perms", true).apply()
+                        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
+                        LauncherIconManager.notifyExternalNavigationLaunched()
                         permissionLauncher.launch(permissionsToRequest)
                     }
                     RationaleStep.NOTIFICATION -> {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             proceedAfterPermissions()
@@ -533,6 +547,7 @@ fun ControlTrackingScreen(
                     }
                     RationaleStep.BLUETOOTH -> {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             bluetoothPermissionLauncher.launch(
                                 arrayOf(
                                     android.Manifest.permission.BLUETOOTH_CONNECT,
@@ -543,25 +558,10 @@ fun ControlTrackingScreen(
                             proceedAfterPermissions()
                         }
                     }
-                    RationaleStep.BACKGROUND_LOCATION -> {
-                        if (isPermanentlyDenied) {
-                            openSettingsAction()
-                        } else {
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                                val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-                                prefs.edit().putBoolean("pref_has_requested_bg_perms", true).apply()
-                                bgLocationLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                            } else {
-                                proceedAfterPermissions()
-                            }
-                        }
-                    }
-                    RationaleStep.BATTERY_OPTIMIZATION -> {
-                        pendingStartAfterBatteryExemption = true
-                        launchBatteryOptimizationIntent(context)
+                    else -> {
                         rationaleStep = RationaleStep.NONE
+                        onStart()
                     }
-                    RationaleStep.NONE -> {}
                 }
             },
             onOpenSettings = openSettingsAction,
@@ -578,22 +578,9 @@ fun ControlTrackingScreen(
                         isBluetoothDismissed = true
                         proceedAfterPermissions()
                     }
-                    RationaleStep.BACKGROUND_LOCATION -> {
-                        // User chose "Not now" for background location; proceed gracefully
-                        if (!checkIsIgnoringBatteryOptimizations()) {
-                            rationaleStep = RationaleStep.BATTERY_OPTIMIZATION
-                        } else {
-                            rationaleStep = RationaleStep.NONE
-                            onStart()
-                        }
-                    }
-                    RationaleStep.BATTERY_OPTIMIZATION -> {
-                        // User chose "Not now" for battery optimization; start tracking
-                        pendingStartAfterBatteryExemption = false
+                    else -> {
                         rationaleStep = RationaleStep.NONE
-                        onStart()
                     }
-                    RationaleStep.NONE -> {}
                 }
             }
         )
@@ -616,6 +603,7 @@ enum class RationaleStep {
  * Fail-safe battery optimization intent launcher with 3-tier fallback cascading (ATT-2075).
  */
 fun launchBatteryOptimizationIntent(context: android.content.Context) {
+    LauncherIconManager.notifyExternalNavigationLaunched()
     try {
         val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = android.net.Uri.parse("package:${context.packageName}")
@@ -632,7 +620,7 @@ fun launchBatteryOptimizationIntent(context: android.content.Context) {
                 }
                 context.startActivity(details)
             } catch (e3: Exception) {
-                // Safeguard against extreme OEM ROM restrictions
+                LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
             }
         }
     }

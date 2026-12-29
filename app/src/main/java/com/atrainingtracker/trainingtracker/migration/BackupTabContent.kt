@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 /**
  * Composable rendering the Backup tab of [ImportBackupTabsScreen].
@@ -92,24 +93,14 @@ internal fun BackupTabContentLayout(
         )
     }
 
-    val cloudButtonTextRes = when {
-        isDropboxConnected && isGoogleDriveConnected -> R.string.create_and_upload_to_both
-        isDropboxConnected -> R.string.create_and_upload_to_dropbox
-        isGoogleDriveConnected -> R.string.create_and_upload_to_google_drive
-        else -> R.string.create_and_upload_to_cloud
-    }
-
-    val automatedBackupSummaryRes = when {
-        isDropboxConnected && isGoogleDriveConnected -> R.string.automated_backups_summary_both
-        isDropboxConnected -> R.string.automated_backups_summary
-        isGoogleDriveConnected -> R.string.automated_backups_summary_google_drive
-        else -> R.string.automated_backups_summary_local_only
-    }
+    val cloudButtonTextRes = resolveCloudButtonTextRes(isDropboxConnected, isGoogleDriveConnected)
+    val automatedBackupSummaryRes = resolveAutomatedBackupSummaryRes(isDropboxConnected, isGoogleDriveConnected)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -133,7 +124,7 @@ internal fun BackupTabContentLayout(
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.create_backup))
+                    Text(stringResource(R.string.backup_now))
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
@@ -159,31 +150,28 @@ internal fun BackupTabContentLayout(
             elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stringResource(R.string.automated_backups),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.automated_backups))
-                        Text(
-                            text = stringResource(automatedBackupSummaryRes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.automated_backups),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                     Switch(
                         checked = automatedBackupsEnabled,
                         onCheckedChange = onUpdateAutomatedBackupsEnabled,
                         modifier = Modifier.scale(0.8f)
                     )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(automatedBackupSummaryRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 if (automatedBackupsEnabled) {
                     Spacer(modifier = Modifier.height(16.dp))
@@ -209,7 +197,9 @@ internal fun BackupTabContentLayout(
                             onValueChange = {},
                             readOnly = true,
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth(),
+                            modifier = Modifier
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
                             colors = ExposedDropdownMenuDefaults.textFieldColors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                                 unfocusedContainerColor = MaterialTheme.colorScheme.surface
@@ -233,7 +223,11 @@ internal fun BackupTabContentLayout(
 
                     lastBackupInfo?.let { info ->
                         Spacer(modifier = Modifier.height(12.dp))
-                        val dateStr = DateFormat.getDateTimeInstance().format(Date(info.timestamp))
+                        val dateStr = if (info.timestamp > 0L) {
+                            DateFormat.getDateTimeInstance().format(Date(info.timestamp))
+                        } else {
+                            stringResource(R.string.unknown)
+                        }
                         val (statusText, statusColor) = when (info.status) {
                             "SUCCESS" -> stringResource(R.string.last_backup, dateStr) to MaterialTheme.colorScheme.primary
                             "LOCAL_SUCCESS" -> stringResource(R.string.last_backup_local_success, dateStr) to MaterialTheme.colorScheme.primary
@@ -260,7 +254,7 @@ internal fun BackupTabContentLayout(
                                         "local" -> stringResource(R.string.backup_target_local)
                                         "dropbox" -> stringResource(R.string.backup_target_dropbox)
                                         "google_drive" -> stringResource(R.string.backup_target_google_drive)
-                                        else -> targetKey.replaceFirstChar { it.uppercase() }
+                                        else -> targetKey.replaceFirstChar { it.uppercase(Locale.ROOT) }
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
@@ -292,6 +286,20 @@ internal fun BackupTabContentLayout(
             }
         }
     }
+}
+
+fun resolveCloudButtonTextRes(isDropboxConnected: Boolean, isGoogleDriveConnected: Boolean): Int = when {
+    isDropboxConnected && isGoogleDriveConnected -> R.string.create_and_upload_to_both
+    isDropboxConnected -> R.string.create_and_upload_to_dropbox
+    isGoogleDriveConnected -> R.string.create_and_upload_to_google_drive
+    else -> R.string.create_and_upload_to_cloud
+}
+
+fun resolveAutomatedBackupSummaryRes(isDropboxConnected: Boolean, isGoogleDriveConnected: Boolean): Int = when {
+    isDropboxConnected && isGoogleDriveConnected -> R.string.automated_backups_summary_both
+    isDropboxConnected -> R.string.automated_backups_summary
+    isGoogleDriveConnected -> R.string.automated_backups_summary_google_drive
+    else -> R.string.automated_backups_summary_local_only
 }
 
 @Preview(name = "Both Cloud Providers Connected", showBackground = true)

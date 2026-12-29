@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "fa3245a3ad9e98f9b45a4120be744fbf6e7d6275",
+  "files": {
+    "evidence_summary.json": "64d9971a97b6455b38590ea7815331bfddc1e898b9fbf624b9a0e8387921ab58",
+    "junit_summary.json": "61cf19f625feccacaceddd58fba023709cc0a87e5e6a2a9205f8b9c8b790a092",
+    "python_junit_summary.json": "a06e4833f5c013f7890967ebb892b9a74e1757e7a54f9ddbcb7f33d04bf7b535",
+    "screenshots/ATT-10991_de_dark_battery_status.png": "b0c80e94cf2b5aea0688b6f0db764a6c6bfdf29dcbb464522c553e9e1a8ce2e2",
+    "screenshots/ATT-10991_emulator_all_sensors.png": "3b08c5ecaabebd72da514190e1f292dd1c1464f9ca308a76d37fc36040866aba",
+    "screenshots/ATT-10991_en_light_battery_status.png": "9372c4e36fc7d62ddf9516bb5b7415aae6ed25627ad64e7148ae77634aeb4050"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "bc3544e203629d95eb57b810ce751ca929ad789e",
+  "integrated_source_tree_sha": "2ac8a3d5ff9635e233e1f749283fcd1c5bb308b5afc6ba69099b981e14db8daa",
+  "integrated_sprint": "sprint/2026-12-28_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "fa3245a3ad9e98f9b45a4120be744fbf6e7d6275",
+  "run_started_utc": "2026-12-28T08:09:42.832962+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10991"
+}

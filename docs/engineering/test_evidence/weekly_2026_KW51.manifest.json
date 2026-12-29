@@ -1,0 +1,39 @@
+{
+  "commit_metadata": {
+    "branch": "feature/ATT-10755",
+    "clean_tree": true,
+    "commit": "b6bfbe6ad9e05465d16888517d2799efecc7626c",
+    "dirty_paths_count": 0,
+    "head_commit": "b6bfbe6ad9e05465d16888517d2799efecc7626c",
+    "in_git_worktree": true,
+    "integrated_commit": "922d6e2c7f41e58856c3911a17dabee76bf47f42",
+    "integrated_sprint": "sprint/2026-12-20_01_Fr\u00fch",
+    "is_detached": false,
+    "is_reachable_on_branch": true,
+    "non_baseline_dirty_tree": false,
+    "reachable_branches": [
+      "feature/ATT-10755",
+      "sprint/2026-12-20_01_Fr\u00fch"
+    ]
+  },
+  "commit_sha": "b6bfbe6ad9e05465d16888517d2799efecc7626c",
+  "files": {
+    "weekly_2026_KW51.json": "b3d337afb0db5a74a1ee0601c3ec77e40ea52f619d2c12d6d92458592f3db853",
+    "weekly_2026_KW51.md": "fdfa235d159b5ae8a23835328fed6f0f3f9ba1a382cfbf0e1786410aaa0e40b0"
+  },
+  "generated_by": {
+    "script_sha256": "b5cd5ec430b49bb7ce22d77a1725f4abb96ab769db72fd5afcd8e5230bbd5e8a",
+    "tool": "tools/generate_test_evidence.py"
+  },
+  "integrated_commit": "922d6e2c7f41e58856c3911a17dabee76bf47f42",
+  "integrated_source_tree_sha": "336f74a74577701a3807856baea29cbec54c4e56576436f258996f5aea202be9",
+  "integrated_sprint": "sprint/2026-12-20_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "non_baseline_dirty_tree": false,
+  "overall_result": "PASS (reconciled)",
+  "pre_squash_commit": "b6bfbe6ad9e05465d16888517d2799efecc7626c",
+  "schema_version": "1.0.0",
+  "target": "weekly_2026_KW51",
+  "timestamp_utc": "2026-12-20T10:47:39.761399+00:00",
+  "type": "generic"
+}

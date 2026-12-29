@@ -1,0 +1,42 @@
+# Stage 2 Requirement & Test Specification: ATT-10294 — ATT Fused Live EKF Post-Stop Heading Unlock & Canopy Position Recovery
+
+**Ticket**: [ATT-10294](https://atrainingtracker.atlassian.net/browse/ATT-10294) | **Parent Epic**: [ATT-166](https://atrainingtracker.atlassian.net/browse/ATT-166) | **Target Release**: `V5.0.0` | **Risk Tier**: `tier-a`  
+**Reserved IDs**: `REQ-FIL-078` (`.1`–`.3`), `TST-FIL-078` (`.1`–`.3`) | **Localization Parity**: `N/A - 0 string changes` | **Revision**: `Rev 1` (Gate 3 `ATT-10345`)  
+**Author**: AI Agent 1 (Lane 3 Author) | **Date**: 2026-12-09
+
+---
+
+## 1. Formal Requirement Specification (`REQ-FIL-078`)
+- **Title**: ATT Fused Live EKF Post-Stop Heading Covariance Unlock & Cadence-Backed Canopy Position/Heading Recovery (`ATT-10294`) `[Planned]`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`
+- **Priority**: High | **Type**: Functional | **Verification Method**: Unit
+- **Implementation**: `CanopyHeadingRecoveryHelper.kt`, `AttFusedTimestampNormalizer.kt`, `UnicycleOdometryEkf.kt`, `AttFusedHorizontalController.kt`, `AttFusedDevice.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `SpeedAndLocationDevice_GoogleFused.java`, `BANALService.java`, `OfflineTelemetryReplayHarness.kt`, `OfflineReplayModels.kt`
+
+### Normative Clauses
+1. **Post-Stop & Pocket-Shift EKF Heading Covariance Unlock (`REQ-FIL-078.1`)**:
+   - `UnicycleOdometryEkf` SHALL provide `@JvmOverloads fun unlockHeadingCovariance(headingVarRad2: Double = PAUSE_RESUME_HEADING_VAR_RAD2, timestampMs: Long = currentTimestampMs)` sanitizing non-finite/`<= 0` `headingVarRad2` to `2.5 rad²`, inflating `p[3][3] = max(p[3][3], headVar)`, zeroing all `p[i][3] = p[3][i] = 0.0` (`i != 3`, incl. `p[3][4]`/`p[4][3]` gyro bias), arming `postPauseDecoupleRemainingFixes >= POST_PAUSE_DECOUPLE_FIXES`, and symmetrizing `p` without altering `p[0..1]`.
+   - Leaf-locked zero-alloc `CanopyHeadingRecoveryHelper` SHALL own `@Synchronized observeCarriageMode(mode)` (called via one wrapper across all `7` `updateCarriageClassification()` sites) and `recordRotationVectorAndCheckShift()` (called in both `ingestRotationVector()` & `ingestImuMeasurement()`), unlocking heading strictly outside leaf lock on `STATIONARY`/`WALKING_TRANSITION -> RUN_*`/`BIKE_*` or sustained `>= 60°` 3/4-elem antipodal-safe `ROTVEC` shifts (`normSq > 1e-12`, `[800..1500] ms` & `[1700..2600] ms` windows, `>= 3 s` debounce, clearing on oscillating modes `{BIKE_FRONT_POCKET, RUN_BICEP_ARM, RUN_HANDHELD}` / `> 3 s` gap / `ts <= lastTs`).
+2. **Two-Tier Cadence-Backed Canopy Fallback, Non-Clamping Clock & Measured-ENU Chord Recovery (`REQ-FIL-078.2`)**:
+   - `UnicycleOdometryEkf.updateGnssPosition()` SHALL append `@JvmOverloads` `maxAccuracyMeters: Double = MAX_GNSS_ACCURACY_METERS` (`20.0 m`) clamped to `50.0 m` strictly when `!isStationary` and guard `!eastMeters.isFinite() || !northMeters.isFinite() || !accuracyMeters.isFinite() || accuracyMeters <= 0.0 || accuracyMeters > accCap` (stationary always `<= 20.0 m`).
+   - `AttFusedTimestampNormalizer` SHALL provide side-effect-free, non-clamping `resolveExternalLocationTimestampMs()` so stale `GNSS_FUSED` fixes cannot clamp to `age = 0 ms` or mutate primary GPS clock state.
+   - `CanopyHeadingRecoveryHelper` SHALL activate canopy fallback strictly on `!isStationary && !isStationaryByClassifier && !isIndoorMode && !isWheelStationary && !isAccelAtRest && activeMode.isRunningMode() && (imuCadence >= 65.0 || hasActiveRunFootstrike)` and `>= 3` degraded raw fixes (`acc > 20 m`): Tier 1 fresh `GNSS_FUSED` (`0 <= dt <= 2_500 ms`, `acc in (0, 10] m`, forwarded outside locks via `BANALService.forwardGoogleFusedLocationToAttFused()` reading `cDeviceManager`) with `effAcc = max(12.0, 2*acc)` propagated into `fusedAccuracy = max(effAcc, sqrt(fusedPosVar))` and speed (`var = 1.0`); Tier 2 raw GPS `acc in (20, 50] m` (`R = acc²`).
+   - `CanopyHeadingRecoveryHelper` SHALL absorb `AttFusedHorizontalController`'s clean-sky chord state (`<= 835 / 850` LoC) and ingest **measured ENU `(effEastM, effNorthM)`** pre-EKF into a `16`-slot canopy chord ring (clearing on `dt > 5 s`, `ts <= lastTs`, stationary/indoor/unlock, pruning `> 12 s`), feeding `seedHeadingRad` (`0.25`) & Tier-2 `canopySpeedMps` into `runEkfLocationStep()` and applying anchored `updateHeadingRad` post-step.
+3. **Offline Replay Parity, Zero Indoor-Stop Regression & Architecture Hygiene (`REQ-FIL-078.3`)**:
+   - `OfflineTelemetryReplayHarness` SHALL reuse production `CanopyHeadingRecoveryHelper`, evaluating `evaluateCanopyFallback()` **before** `effAcc <= config.gnssMaxAccuracyM` (so `56.6 m` raw GPS ticks still accept Tier-1 `GNSS_FUSED`), preserving open-sky `AUTO == GPS` parity & `OneHzReplayRow.CSV_HEADER` `17`-col format.
+
+### Chesterton's Fence (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Net-new `REQ-FIL-078` refining `REQ-FIL-009`, `REQ-FIL-023.1`, `REQ-FIL-036.2`, `REQ-FIL-064.1`, `REQ-FIL-071.1`/`.2`, `REQ-SEN-028`.
+2. **Historical Origin & Commit Trace**: `ATT-131`, `ATT-8576`, `ATT-9158`, `ATT-9859`, `ATT-9956`, `ATT-10010`.
+3. **Root Reason for Existing Formulation**: `20.0 m` hard gate prevented indoor/stationary GPS spiderwebs; standstill resume fired once on `STATIONARY -> moving` assuming heading stayed fixed afterward.
+4. **Preservation of Core Invariants**: Stationary/indoor/walking/non-running fixes keep strict `20.0 m` gate & `0.0 m` indoor pinning; default `updateGnssPosition()` & primary GPS clock monotonicity unchanged; `KinematicDistanceIntegrator` `<= 10 m` `dLong` reservoir untouched; `0` extra `LocationManager` listeners; `0` UI/string/DB edits.
+
+## 2. Acceptance Criteria (Given-When-Then)
+- **AC-1 (`REQ-FIL-078.1`, `REQ-FIL-078.2`)**: *Given* `2026-12-07_173436.phone_raw.csv.gz` across the map-check stop and ~`150°` SE turn (`t = 2212..2316 s`), *When* replayed through `AttFusedHorizontalController` / `OfflineTelemetryReplayHarness` (both `AUTO` and pure `GPS`), *Then* live EKF speed remains strictly `> 1.0 m/s` throughout `t = 2270..2308 s` (zero `0.00 m/s` stall), EKF position re-aligns onto the SE trail with `ekfStepJumpM <= 25 m` at `t = 2306..2308 s`, and `2026-12-07_173436.truth.json` outputs `GROUND TRUTH: PASS`.
+- **AC-2 (`REQ-FIL-078.2`, `REQ-FIL-078.3`)**: *Given* archived indoor-stop errands `2026-12-05_090645` and `2026-12-06_094746` plus all existing `UnicycleOdometryEkfTest`, `AttFusedTimestampNormalizerTest`, `SpeedAndLocationDevice_ATTFusedTest`, `AttFusedDeviceTest`, and `OfflineTelemetryReplayHarnessTest` suites, *When* executed post-change, *Then* canopy fallback stays strictly inactive during all indoor/stationary/non-running segments, both indoor captures pass `GROUND TRUTH: PASS`, and `100%` of regression tests pass.
+
+## 3. Test Specification & Traceability Matrix (`TST-FIL-078`)
+| Test ID | Target Suite (`app/src/test/...`) | Verification Scope (`10` `@Tst` Methods) | Maps To |
+| :--- | :--- | :--- | :--- |
+| `TST-FIL-078.1` | `UnicycleOdometryEkfTest.kt`, `CanopyHeadingRecoveryHelperTest.kt` | `unlockHeadingCovariance()` (`NaN`/`<= 0` guard, `p[3][3] >= 2.5`, all `p[i][3]` incl. `p[3][4]` zeroed, `p[0..1]` preserved, velocity decoupled); `observeCarriageMode()` transitions & 3/4-elem antipodal-safe timestamp-window `ROTVEC` shifts (`>= 60°`, oscillating/gap/backward clear, `3 s` debounce, `reset()`). | `REQ-FIL-078.1` |
+| `TST-FIL-078.2` | `UnicycleOdometryEkfTest.kt`, `AttFusedTimestampNormalizerTest.kt`, `CanopyHeadingRecoveryHelperTest.kt`, `SpeedAndLocationDevice_ATTFusedTest.kt`, `AttFusedDeviceTest.kt` | EKF `NaN`/`<= 0` & relaxed moving `<= 50 m` vs stationary/default `<= 20 m`; non-clamping `resolveExternalLocationTimestampMs()`; pre-EKF measured-ENU canopy chord + Tier 1 (`effAcc >= 12 m`, incl. `56.6 m` raw spike) / Tier 2 fallback; live `SpeedAndLocationDevice_ATTFused` & `AttFusedDevice` (`BANALService.forwardGoogleFusedLocationToAttFused()` + `ingestImuMeasurement()`) post-stop `150°` turn with zero stall/snap. | `REQ-FIL-078.2` |
+| `TST-FIL-078.3` | `OfflineTelemetryReplayHarnessTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `InterfaceSignatureDriftContractTest.kt` | Synthetic `AUTO` & pure-`GPS` `50 s` canopy turn replay (incl. `56.6 m` raw spike, `v > 1.0 m/s`, `ekfStepJumpM <= 25 m`, `AUTO == GPS` open-sky parity, `CSV_HEADER` `17` cols); conditional archived `2026-12-07_173436`, `2026-12-05_090645`, `2026-12-06_094746` `GROUND TRUTH: PASS`; LoC/ABI/SWE.3 parity. | `REQ-FIL-078.3` |

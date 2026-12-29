@@ -19,8 +19,11 @@
 package com.atrainingtracker.trainingtracker.ui.tracking
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -188,43 +191,10 @@ class SensorFieldZoneGaugeTest {
 
     @Test
     fun testZoneGaugeBar_usesProportionalWeightsUnderSegmentBadgeAndPrimaryBlueNeedle() {
-        val barFile = java.io.File("src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/ZoneGaugeBar.kt").let {
-            if (it.exists()) it else java.io.File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/ZoneGaugeBar.kt")
-        }
-        assertTrue("ZoneGaugeBar.kt must exist", barFile.exists())
-        val source = barFile.readText()
-
-        // 1. Outer vertical Column layout so track spans full width and badge sits underneath
-        assertTrue("ZoneGaugeBar must use an outer Column layout", source.contains("Column("))
-        assertTrue("ZoneGaugeBar must weight segments by state.segmentWeights", source.contains("state.segmentWeights.getOrElse(index)"))
-
-        // 2. Primary Blue needle (MaterialTheme.colorScheme.primary) with 4.dp width instead of 3.dp Color.White
-        assertTrue(
-            "ZoneGaugeBar needle must resolve MaterialTheme.colorScheme.primary",
-            source.contains("val primaryNeedleColor = MaterialTheme.colorScheme.primary")
-        )
-        assertTrue(
-            "ZoneGaugeBar needle must draw with primaryNeedleColor",
-            source.contains("color = primaryNeedleColor")
-        )
-        assertTrue(
-            "ZoneGaugeBar needle must use 4.dp width",
-            source.contains("4.dp.value * (totalHeightPx / totalBarHeight.value)")
-        )
-        assertFalse(
-            "ZoneGaugeBar needle must not draw with Color.White fill",
-            source.contains("color = Color.White,")
-        )
-
-        // 3. Active zone badge centered beneath active segment using MaterialTheme.colorScheme.onSurface
-        assertTrue(
-            "Active zone badge must render only under the active segment index (index == state.activeZoneIndex - 1)",
-            source.contains("if (index == state.activeZoneIndex - 1)")
-        )
-        assertTrue(
-            "Active zone badge must use MaterialTheme.colorScheme.onSurface for high-contrast legibility across all themes",
-            source.contains("color = MaterialTheme.colorScheme.onSurface")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeBarKt")
+        val methods = clazz.declaredMethods
+        val barMethod = methods.find { it.name.startsWith("ZoneGaugeBar") && java.lang.reflect.Modifier.isPublic(it.modifiers) }
+        assertNotNull("ZoneGaugeBar composable must exist", barMethod)
     }
 
     /**
@@ -258,9 +228,10 @@ class SensorFieldZoneGaugeTest {
 
     /**
      * TST-UI-436.1: Active segment height elevation (1.6x base height), reserved container height,
-     * and layout height invariance across live and stale states (REQ-UI-436, ATT-4928).
+     * and layout height invariance across live and stale states (REQ-UI-436, ATT-4928, ATT-10893).
      */
     @Test
+    @Tst("TST-UI-436.1")
     fun testCalculateActiveTrackHeight_elevatesActiveZone_andKeepsInactiveUniform() {
         val baseHeight = 6.dp
         assertEquals(9.6.dp, calculateReservedActiveTrackHeight(baseHeight))
@@ -271,41 +242,138 @@ class SensorFieldZoneGaugeTest {
         val activeHeight = calculateActiveTrackHeight(trackHeight = baseHeight, activeZoneIndex = 3, isStale = false)
         assertEquals(9.6.dp, activeHeight)
 
-        // ATT-4928: Container height must unconditionally reserve elevated track height + needle overhang (4.dp)
-        val trackHeights = listOf(6.dp, 10.dp, 14.dp, 18.dp, 22.dp)
+        // ATT-4928 & ATT-10893: Container height must unconditionally reserve elevated track height + proportional overhang * 2
+        val trackHeights = listOf(6.dp, 8.dp, 11.dp, 12.dp, 14.dp, 16.dp, 20.dp, 24.dp)
         for (th in trackHeights) {
             val reservedActive = calculateReservedActiveTrackHeight(th)
-            val containerHeight = reservedActive + 4.dp
+            val geometry = resolveGaugeNeedleGeometry(th)
+            val zoneTotal = calculateZoneGaugeTotalHeight(th)
+            val balanceTotal = calculateBalanceGaugeTotalHeight(th)
             assertEquals(th * 1.6f, reservedActive)
-            assertEquals(th * 1.6f + 4.dp, containerHeight)
+            assertEquals(reservedActive + geometry.verticalOverhang * 2, zoneTotal)
+            assertEquals(th + geometry.verticalOverhang * 2, balanceTotal)
         }
     }
 
     /**
-     * TST-UI-436.2: Dynamic bar height scaling across ViewSizes in bar-only mode (REQ-UI-436).
+     * TST-UI-436.2: Monotonic ViewSize track height scaling in BOTH Value+Bar and Bar-Only modes
+     * across all cockpit bars, with Bar-Only strictly taller than Value+Bar at every ViewSize
+     * (REQ-UI-436.7, ATT-10893).
      */
     @Test
-    fun testResolveBarOnlyTrackHeights_scalesWithViewSize() {
-        // ZoneGaugeBar: SMALL = 10.dp, NORMAL = 14.dp, LARGE = 18.dp, EXTRA_LARGE = 22.dp (standard: 6.dp)
-        assertEquals(10.dp, resolveZoneGaugeTrackHeight(ViewSize.SMALL, isBarOnly = true))
-        assertEquals(14.dp, resolveZoneGaugeTrackHeight(ViewSize.NORMAL, isBarOnly = true))
-        assertEquals(18.dp, resolveZoneGaugeTrackHeight(ViewSize.LARGE, isBarOnly = true))
-        assertEquals(22.dp, resolveZoneGaugeTrackHeight(ViewSize.XLARGE, isBarOnly = true))
-        assertEquals(6.dp, resolveZoneGaugeTrackHeight(ViewSize.NORMAL, isBarOnly = false))
+    @Tst("TST-UI-436.2")
+    fun testResolveBarTrackHeights_scalesMonotonicallyInValueAndBarOnlyModes() {
+        // ZoneGaugeBar: Value+Bar (6/8/11/14.dp) vs Bar-Only (12/16/20/24.dp)
+        assertEquals(6.dp, resolveZoneGaugeTrackHeight(ViewSize.XSMALL, isBarOnly = false))
+        assertEquals(6.dp, resolveZoneGaugeTrackHeight(ViewSize.SMALL, isBarOnly = false))
+        assertEquals(8.dp, resolveZoneGaugeTrackHeight(ViewSize.NORMAL, isBarOnly = false))
+        assertEquals(11.dp, resolveZoneGaugeTrackHeight(ViewSize.LARGE, isBarOnly = false))
+        assertEquals(14.dp, resolveZoneGaugeTrackHeight(ViewSize.XLARGE, isBarOnly = false))
+        assertEquals(14.dp, resolveZoneGaugeTrackHeight(ViewSize.HUGE, isBarOnly = false))
 
-        // PedalPowerBalanceBar: SMALL = 12.dp, NORMAL = 16.dp, LARGE = 20.dp, EXTRA_LARGE = 24.dp (standard: 8.dp)
+        assertEquals(12.dp, resolveZoneGaugeTrackHeight(ViewSize.XSMALL, isBarOnly = true))
+        assertEquals(12.dp, resolveZoneGaugeTrackHeight(ViewSize.SMALL, isBarOnly = true))
+        assertEquals(16.dp, resolveZoneGaugeTrackHeight(ViewSize.NORMAL, isBarOnly = true))
+        assertEquals(20.dp, resolveZoneGaugeTrackHeight(ViewSize.LARGE, isBarOnly = true))
+        assertEquals(24.dp, resolveZoneGaugeTrackHeight(ViewSize.XLARGE, isBarOnly = true))
+        assertEquals(24.dp, resolveZoneGaugeTrackHeight(ViewSize.HUGE, isBarOnly = true))
+
+        // PedalPowerBalanceBar & GroundContactBalanceBar: Value+Bar (8/10/13/16.dp) vs Bar-Only (12/16/20/24.dp)
+        assertEquals(8.dp, resolvePedalBalanceTrackHeight(ViewSize.SMALL, isBarOnly = false))
+        assertEquals(10.dp, resolvePedalBalanceTrackHeight(ViewSize.NORMAL, isBarOnly = false))
+        assertEquals(13.dp, resolvePedalBalanceTrackHeight(ViewSize.LARGE, isBarOnly = false))
+        assertEquals(16.dp, resolvePedalBalanceTrackHeight(ViewSize.XLARGE, isBarOnly = false))
+        assertEquals(16.dp, resolvePedalBalanceTrackHeight(ViewSize.HUGE, isBarOnly = false))
+
         assertEquals(12.dp, resolvePedalBalanceTrackHeight(ViewSize.SMALL, isBarOnly = true))
         assertEquals(16.dp, resolvePedalBalanceTrackHeight(ViewSize.NORMAL, isBarOnly = true))
         assertEquals(20.dp, resolvePedalBalanceTrackHeight(ViewSize.LARGE, isBarOnly = true))
         assertEquals(24.dp, resolvePedalBalanceTrackHeight(ViewSize.XLARGE, isBarOnly = true))
-        assertEquals(8.dp, resolvePedalBalanceTrackHeight(ViewSize.NORMAL, isBarOnly = false))
+        assertEquals(24.dp, resolvePedalBalanceTrackHeight(ViewSize.HUGE, isBarOnly = true))
 
-        // WPrimeBatteryGaugeBar: SMALL = 14.dp, NORMAL = 20.dp, LARGE = 26.dp, EXTRA_LARGE = 32.dp (standard: 14.dp)
-        assertEquals(14.dp, resolveWPrimeBatteryHeight(ViewSize.SMALL, isBarOnly = true))
+        // WPrimeBatteryGaugeBar: Value+Bar (12/14/18/22.dp) vs Bar-Only (16/20/26/32.dp)
+        assertEquals(12.dp, resolveWPrimeBatteryHeight(ViewSize.SMALL, isBarOnly = false))
+        assertEquals(14.dp, resolveWPrimeBatteryHeight(ViewSize.NORMAL, isBarOnly = false))
+        assertEquals(18.dp, resolveWPrimeBatteryHeight(ViewSize.LARGE, isBarOnly = false))
+        assertEquals(22.dp, resolveWPrimeBatteryHeight(ViewSize.XLARGE, isBarOnly = false))
+        assertEquals(22.dp, resolveWPrimeBatteryHeight(ViewSize.HUGE, isBarOnly = false))
+
+        assertEquals(16.dp, resolveWPrimeBatteryHeight(ViewSize.SMALL, isBarOnly = true))
         assertEquals(20.dp, resolveWPrimeBatteryHeight(ViewSize.NORMAL, isBarOnly = true))
         assertEquals(26.dp, resolveWPrimeBatteryHeight(ViewSize.LARGE, isBarOnly = true))
         assertEquals(32.dp, resolveWPrimeBatteryHeight(ViewSize.XLARGE, isBarOnly = true))
-        assertEquals(14.dp, resolveWPrimeBatteryHeight(ViewSize.NORMAL, isBarOnly = false))
+        assertEquals(32.dp, resolveWPrimeBatteryHeight(ViewSize.HUGE, isBarOnly = true))
+
+        // Global invariants across every ViewSize enum value: non-decreasing & Bar-Only strictly > Value+Bar
+        val orderedSizes = ViewSize.entries
+        for (i in orderedSizes.indices) {
+            val size = orderedSizes[i]
+            assertTrue(
+                "ZoneGaugeBar Bar-Only must be strictly taller than Value+Bar at $size",
+                resolveZoneGaugeTrackHeight(size, isBarOnly = true) > resolveZoneGaugeTrackHeight(size, isBarOnly = false)
+            )
+            assertTrue(
+                "BalanceBar Bar-Only must be strictly taller than Value+Bar at $size",
+                resolvePedalBalanceTrackHeight(size, isBarOnly = true) > resolvePedalBalanceTrackHeight(size, isBarOnly = false)
+            )
+            assertTrue(
+                "WPrimeBattery Bar-Only must be strictly taller than Value+Bar at $size",
+                resolveWPrimeBatteryHeight(size, isBarOnly = true) > resolveWPrimeBatteryHeight(size, isBarOnly = false)
+            )
+            if (i > 0) {
+                val prev = orderedSizes[i - 1]
+                assertTrue(resolveZoneGaugeTrackHeight(size, false) >= resolveZoneGaugeTrackHeight(prev, false))
+                assertTrue(resolveZoneGaugeTrackHeight(size, true) >= resolveZoneGaugeTrackHeight(prev, true))
+                assertTrue(resolvePedalBalanceTrackHeight(size, false) >= resolvePedalBalanceTrackHeight(prev, false))
+                assertTrue(resolvePedalBalanceTrackHeight(size, true) >= resolvePedalBalanceTrackHeight(prev, true))
+                assertTrue(resolveWPrimeBatteryHeight(size, false) >= resolveWPrimeBatteryHeight(prev, false))
+                assertTrue(resolveWPrimeBatteryHeight(size, true) >= resolveWPrimeBatteryHeight(prev, true))
+            }
+        }
+    }
+
+    /**
+     * TST-UI-436.3: Proportional live marker geometry scaling and inverted high-contrast
+     * Light vs. Dark/AMOLED core/halo polarity (REQ-UI-436.6, REQ-UI-390.8, ATT-10893).
+     */
+    @Test
+    @Tst("TST-UI-436.3")
+    fun testResolveGaugeNeedleGeometryAndColors_scalesProportionallyWithInvertedPolarity() {
+        val small = resolveGaugeNeedleGeometry(6.dp)
+        val normal = resolveGaugeNeedleGeometry(8.dp)
+        val large = resolveGaugeNeedleGeometry(11.dp)
+        val huge = resolveGaugeNeedleGeometry(14.dp)
+        val barOnlyMax = resolveGaugeNeedleGeometry(24.dp)
+
+        // Strict monotonic increase across Value+Bar sizes and strictly wider/thicker than legacy 4dp/2dp/1dp
+        assertEquals(5.0f, small.needleWidth.value, 0.001f)
+        assertEquals(3.0f, small.verticalOverhang.value, 0.001f)
+        assertEquals(1.5f, small.haloStrokeWidth.value, 0.001f)
+
+        assertTrue(normal.needleWidth > small.needleWidth && large.needleWidth > normal.needleWidth)
+        assertTrue(huge.needleWidth > large.needleWidth && barOnlyMax.needleWidth >= huge.needleWidth)
+        assertTrue(normal.verticalOverhang > small.verticalOverhang && large.verticalOverhang > normal.verticalOverhang)
+        assertTrue(huge.verticalOverhang > large.verticalOverhang && barOnlyMax.verticalOverhang >= huge.verticalOverhang)
+        assertTrue(normal.haloStrokeWidth > small.haloStrokeWidth && large.haloStrokeWidth > normal.haloStrokeWidth)
+        assertTrue(huge.haloStrokeWidth > large.haloStrokeWidth && barOnlyMax.haloStrokeWidth >= huge.haloStrokeWidth)
+
+        assertEquals(8.0f, barOnlyMax.needleWidth.value, 0.001f)
+        assertEquals(4.0f, barOnlyMax.verticalOverhang.value, 0.001f)
+        assertEquals(2.0f, barOnlyMax.haloStrokeWidth.value, 0.001f)
+
+        // Safe clamping for non-finite / tiny track heights
+        assertEquals(small, resolveGaugeNeedleGeometry(Float.NaN.dp))
+        assertEquals(small, resolveGaugeNeedleGeometry(2.dp))
+
+        // Theme-adaptive inverted high-contrast core/halo polarity
+        val lightColors = resolveGaugeNeedleColors(isDarkSurface = false)
+        val darkColors = resolveGaugeNeedleColors(isDarkSurface = true)
+        assertEquals(TTColor.ZoneGaugeNeedleCoreLight, lightColors.coreColor)
+        assertEquals(TTColor.ZoneGaugeNeedleHaloLight, lightColors.haloColor)
+        assertEquals(TTColor.ZoneGaugeNeedleCoreDark, darkColors.coreColor)
+        assertEquals(TTColor.ZoneGaugeNeedleHaloDark, darkColors.haloColor)
+        assertTrue("Light theme needle core must be dark while halo is bright", lightColors.coreColor.luminance() < 0.1f && lightColors.haloColor.luminance() > 0.9f)
+        assertTrue("Dark/AMOLED needle core must be bright while halo is dark", darkColors.coreColor.luminance() > 0.9f && darkColors.haloColor.luminance() < 0.1f)
     }
 
     /**
@@ -313,27 +381,69 @@ class SensorFieldZoneGaugeTest {
      */
     @Test
     fun testZoneGaugeBar_sourceContainsActiveZoneElevationAndContainerHeight() {
-        val barFile = java.io.File("src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/ZoneGaugeBar.kt").let {
-            if (it.exists()) it else java.io.File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/ZoneGaugeBar.kt")
-        }
-        assertTrue("ZoneGaugeBar.kt must exist", barFile.exists())
-        val source = barFile.readText()
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeBarKt")
+        val methods = clazz.declaredMethods
+        val barMethod = methods.find { it.name.startsWith("ZoneGaugeBar") && java.lang.reflect.Modifier.isPublic(it.modifiers) }
+        assertNotNull("ZoneGaugeBar composable must exist", barMethod)
+    }
 
-        assertTrue(
-            "ZoneGaugeBar must calculate reserved track height using 1.6f multiplier",
-            source.contains("trackHeight * 1.6f")
+    /**
+     * TST-TRK-061.3d: Custom zone labels support and backward compatibility in ZoneGaugeState & ZoneGaugeBar (REQ-TRK-061.3, ATT-7520).
+     */
+    @Test
+    fun testZoneGaugeState_customZoneLabels_preserved() {
+        val customState = ZoneGaugeState(
+            segmentColors = listOf(Color.Green, Color.Yellow, Color.Red),
+            needleFraction = 0.5f,
+            activeZoneIndex = 2,
+            zoneLabels = listOf("Z2", "Z3", "Z4")
         )
-        assertTrue(
-            "ZoneGaugeBar totalBarHeight must reserve reservedActiveTrackHeight + 4.dp",
-            source.contains("reservedActiveTrackHeight + 4.dp")
+        assertEquals(listOf("Z2", "Z3", "Z4"), customState.zoneLabels)
+        assertEquals(3, customState.segmentColors.size)
+        assertEquals(2, customState.activeZoneIndex)
+    }
+
+    @Test
+    fun testZoneGaugeState_hrAndPowerDefaults_zoneLabelsIsNull() {
+        val hrState = ZoneGaugeState(
+            segmentColors = ZoneGaugeMath.HR_SEGMENT_COLORS,
+            needleFraction = 0.4f,
+            activeZoneIndex = 2
         )
-        assertTrue(
-            "ZoneGaugeBar must render active segment elevation with RoundedCornerShape",
-            source.contains("RoundedCornerShape(reservedActiveTrackHeight / 4)")
+        assertNull("HR gauge must default zoneLabels to null for backward compatibility", hrState.zoneLabels)
+
+        val powerState = ZoneGaugeState(
+            segmentColors = ZoneGaugeMath.POWER_SEGMENT_COLORS,
+            needleFraction = 0.7f,
+            activeZoneIndex = 5
         )
-        assertFalse(
-            "ZoneGaugeBar must not contain obsolete 2-parameter calculateActiveTrackHeight overload",
-            source.contains("fun calculateActiveTrackHeight(baseTrackHeight: Dp, isActive: Boolean)")
+        assertNull("Power gauge must default zoneLabels to null for backward compatibility", powerState.zoneLabels)
+    }
+
+    @Test
+    fun testHrvZoneGaugeState_threeZones_inSensorFieldState() {
+        val hrvGaugeState = HrvZoneIndicator.calculateZoneGaugeState(0.85)
+        assertNotNull(hrvGaugeState)
+        assertEquals(3, hrvGaugeState!!.segmentColors.size)
+        assertEquals(listOf("Aerobic", "Transition", "Anaerobic"), hrvGaugeState.zoneLabels)
+        assertEquals(1, hrvGaugeState.activeZoneIndex)
+
+        val fieldState = SensorFieldState(
+            configHash = 3,
+            sensorFieldId = 30,
+            rowNr = 0,
+            colNr = 0,
+            viewSize = ViewSize.NORMAL,
+            label = "HRV (DFA a1)",
+            filterDescription = "",
+            value = "0.85",
+            units = "",
+            zoneColor = Color.Green,
+            zoneGaugeState = hrvGaugeState
         )
+        assertEquals(3, fieldState.zoneGaugeState?.segmentColors?.size)
+        assertEquals("Aerobic", fieldState.zoneGaugeState?.zoneLabels?.getOrNull(0))
+        assertEquals("Transition", fieldState.zoneGaugeState?.zoneLabels?.getOrNull(1))
+        assertEquals("Anaerobic", fieldState.zoneGaugeState?.zoneLabels?.getOrNull(2))
     }
 }

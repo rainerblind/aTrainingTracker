@@ -1,0 +1,516 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="hrv_rmssd">rMSSD</string>
+    <string name="hrv_rmssd_short">rMSSD</string>
+    <string name="hrv_dfa_a1">DFA α1</string>
+    <string name="hrv_dfa_a1_short">α1</string>
+    <string name="hrv_artifact_rate">Artefactpercentage</string>
+    <string name="hrv_artifact_rate_short">Art. %</string>
+    <string name="hrv_sdnn">SDNN</string>
+    <string name="hrv_sdnn_short">SDNN</string>
+
+    <!-- Training Zones Tab (ATT-7317 / REQ-TRK-061.4) -->
+    <string name="tab_hrv_dfa_a1">HRV (DFA α1)</string>
+    <string name="hrv_zone_aerobic_base_label">Aerobe Basis</string>
+    <string name="hrv_zone_threshold_transition_label">Drempelovergang</string>
+    <string name="hrv_zone_anaerobic_label">Hoge Intensiteit / Anaeroob</string>
+    <string name="hrv_t1_aerobic_threshold_label">Aerobe Drempel T1 (HRVT1)</string>
+    <string name="hrv_t2_anaerobic_threshold_label">Anaerobe Drempel T2 (HRVT2)</string>
+    <string name="hrv_zone_aerobic_base_desc">Aerobe basisuithoudingsvermogen, lage autonome belasting</string>
+    <string name="hrv_zone_threshold_transition_desc">Aeroob-anaerobe drempelovergang, matige vermoeidheid</string>
+    <string name="hrv_zone_anaerobic_desc">Anaeroob / hoge intensiteit, snelle autonome uitputting</string>
+    <string name="hrv_t1_aerobic_threshold_desc">Aerobe drempel (standaard 0,75). Invariant: T1 \u2265 T2 + 0,05</string>
+    <string name="hrv_t2_anaerobic_threshold_desc">Anaerobe drempel (standaard 0,50). Invariant: T2 \u2264 T1 - 0,05</string>
+    <string name="hrv_start_guided_ramp_test">Start begeleide drempeltest</string>
+    <string name="hrv_preview_pill_aerobic">Aeroob</string>
+    <string name="hrv_preview_pill_transition">Overgang</string>
+    <string name="hrv_preview_pill_anaerobic">Anaeroob</string>
+    <string name="hrv_zones_guidance_desc">HRV DFA α1 drempelwaarden sturen het aerobe tempo en de trainingsintensiteit. Hogere waarden duiden op hogere fractale variabiliteit (aeroob). Zone 2 is groen (&gt; T1), Zone 3 is oranje (T2..T1) en Zone 4 is rood (&lt; T2).</string>
+
+    <string name="hrv_info_title">Hartslagvariabiliteit &amp; aerobe drempels</string>
+    <string name="hrv_info_trailing_lag_title">Glijdend venster &amp; tempovertraging</string>
+    <string name="hrv_info_trailing_lag_desc">Realtime DFA α1 wordt berekend over een glijdend venster van 2 minuten (elke 5 seconden bijgewerkt) en rMSSD over 60 seconden. Tempowijzigingen zijn pas na 1–2 minuten zichtbaar in de autonome telemetrie.</string>
+    <string name="hrv_info_sensor_recommendation_title">Sensoraanbevelingen</string>
+    <string name="hrv_info_sensor_recommendation_desc">Nauwkeurige beat-to-beat RR-intervallen vereisen een niet-afgevlakte ECG-borstband (zoals Polar H10, Polar H9, Garmin HRM-Dual, HRM-Pro of HRM-Pro Plus). Optische polssensoren en budgetborstbanden met firmware-afvlakking (bijv. Magene, CooSpo) vervormen intervallen en zijn ongeschikt voor DFA α1.</string>
+    <string name="hrv_info_smoothed_warning_title">Afgevlakte RR-stroom gedetecteerd</string>
+    <string name="hrv_info_smoothed_warning_desc">Je actieve sensor past interne firmware-afvlakking of synthetische kwantisatie toe op RR-intervallen. Realtime DFA α1 en aerobe drempelindicaties zijn onbetrouwbaar.</string>
+    <string name="hrv_info_zones_title">Aerobe drempelzones</string>
+    <string name="hrv_info_zones_desc">DFA α1 &gt; 0,75 duidt op een aëroob uithoudingsvermogen (Zone 2). Waarden tussen 0,75 en 0,50 weerspiegelen de drempelovergang (Zone 3). Waarden onder 0,50 duiden op hoge anaërobe intensiteit (Zone 4).</string>
+    <string name="hrv_info_disclaimer_title">Medische disclaimer</string>
+    <string name="hrv_info_disclaimer_desc">Autonome HRV-metrieken in aTrainingTracker zijn bedoeld voor trainingsbegeleiding en vervangen geen medisch advies. Hartritmestoornissen of ectopische slagen kunnen drempelschattingen vertekenen.</string>
+
+    <!-- Morning Resting HRV Check (ATT-3556 / REQ-PER-032) -->
+    <string name="morning_hrv_title">Ochtend HRV-check</string>
+    <string name="morning_hrv_subtitle">Rustmeting direct na het ontwaken</string>
+    <string name="morning_hrv_posture_label">Houding</string>
+    <string name="morning_hrv_posture_supine">Liggend</string>
+    <string name="morning_hrv_posture_seated">Zittend</string>
+    <string name="morning_hrv_posture_standing">Staand</string>
+    <string name="morning_hrv_posture_overnight_wearable">Nacht-wearable</string>
+    <string name="morning_hrv_duration_label">Duur</string>
+    <string name="morning_hrv_duration_60s">60 s (Standaard)</string>
+    <string name="morning_hrv_duration_120s">120 s (Uitgebreid)</string>
+    <string name="morning_hrv_state_ready">Klaar voor meting</string>
+    <string name="morning_hrv_state_no_sensor">Geen hartslagsensor verbonden</string>
+    <string name="morning_hrv_no_sensor_hint">Verbind een compatibele hartslagsensor (ECG-borstband of optische PPI-sensor) om de HRV-meting te starten.</string>
+    <string name="morning_hrv_state_no_rr">Geen RR/PPI-signaal</string>
+    <string name="morning_hrv_rr_waiting_short">Wachten op RR/PPI-intervallen…</string>
+    <string name="morning_hrv_no_rr_hint">Hartslagsensor verbonden, maar er komen nog geen RR/PPI-intervallen binnen. Wacht op optische/ECG-lock, controleer het huidcontact of gebruik een HRV-geschikte sensor.</string>
+    <string name="morning_hrv_rr_dropout_title">Geen RR/PPI-intervallen</string>
+    <string name="morning_hrv_rr_dropout_hint">Hartslagintervallen onderbroken. Blijf stil, controleer het huidcontact of annuleer en wacht op een stabiel HRV-signaal.</string>
+    <string name="morning_hrv_state_completed">Meting voltooid</string>
+    <string name="morning_hrv_result_title">Meetresultaat</string>
+    <string name="morning_hrv_btn_start">Meting starten</string>
+    <string name="morning_hrv_btn_cancel">Annuleren</string>
+    <string name="morning_hrv_btn_save">Opslaan</string>
+    <string name="morning_hrv_btn_discard">Verwerpen</string>
+    <string name="morning_hrv_instructions_title">Gestandaardiseerd protocol</string>
+    <string name="morning_hrv_instructions_desc">Meet direct na het ontwaken in rust. Blijf stil liggen en adem rustig zonder te spreken. Behoud dezelfde houding voor betrouwbare SWC-vergelijkingen.</string>
+    <string name="morning_hrv_artifact_warning_title">Hoog artefactpercentage</string>
+    <string name="morning_hrv_artifact_warning_desc">Artefactpercentage overschrijdt 5%% (%1$.1f%%). Bevochtig de elektroden van de borstband en controleer de pasvorm.</string>
+    <string name="morning_hrv_smoothed_warning_title">Afgevlakte RR-stroom gedetecteerd</string>
+    <string name="morning_hrv_smoothed_warning_desc">Er is firmware-afvlakking gedetecteerd op deze sensor. Beat-to-beat variantie wordt kunstmatig onderdrukt (rMSSD is kunstmatig laag). We raden aan deze meting niet op te slaan om je herstelbasislijn niet te verstoren.</string>
+    <string name="morning_hrv_summary_rmssd">rMSSD: %1$.1f ms</string>
+    <string name="morning_hrv_summary_ln_rmssd">ln(rMSSD): %1$.2f</string>
+    <string name="morning_hrv_summary_resting_hr">Rusthartslag: %1$d bpm</string>
+    <string name="morning_hrv_summary_sdnn">SDNN: %1$.1f ms</string>
+    <string name="morning_hrv_summary_artifact_rate">Artefactpercentage: %1$.1f%%</string>
+    <string name="morning_hrv_saved_toast">Ochtend HRV-meting opgeslagen</string>
+    <string name="morning_hrv_auto_saved_toast">Ochtend HRV-meting automatisch opgeslagen</string>
+    <string name="morning_hrv_error_no_rr">Geen RR-intervallen geregistreerd. Controleer de verbinding van de hartslagsensor.</string>
+    <string name="morning_hrv_beat_count">%1$d slagen</string>
+    <string name="morning_hrv_status_optimal">Optimale autonome gereedheid</string>
+    <string name="morning_hrv_status_fatigued_low">Lage gereedheid (autonome vermoeidheid)</string>
+    <string name="morning_hrv_status_elevated">Verhoogde parasympathische activiteit</string>
+    <string name="morning_hrv_calibration_baseline_progress">Dag %1$d van %2$d basiskalibratie</string>
+    <string name="morning_hrv_calibration_weekly_progress">Dag %1$d van %2$d wekelijkse metingen</string>
+    <string name="morning_hrv_calibration_complete">Kalibratie voltooid</string>
+    <string name="morning_hrv_btn_saved">Opgeslagen</string>
+    <string name="morning_hrv_auto_saved_indicator">Automatisch opgeslagen</string>
+
+    <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
+    <string name="hrv_readiness_trend_title">HRV-gereedheidstrend</string>
+    <string name="hrv_readiness_trend_title_with_rhr">HRV- &amp; rusthartslagtrend</string>
+    <string name="hrv_readiness_trend_subtitle">7-daags gemiddelde &amp; 60-daagse SWC-corridor</string>
+    <string name="hrv_readiness_metric_ln_rmssd">ln(rMSSD)</string>
+    <string name="hrv_readiness_metric_rmssd">rMSSD (ms)</string>
+    <string name="hrv_readiness_toggle_training_load">Trainingsbelasting</string>
+    <string name="hrv_readiness_toggle_resting_hr">Rusthartslag (bpm)</string>
+    <string name="hrv_readiness_rhr_axis_unit">bpm</string>
+    <string name="hrv_readiness_no_entries_posture">Geen metingen vastgelegd voor houding %1$s</string>
+    <string name="hrv_readiness_swc_baseline_label">60d SWC-basislijn</string>
+    <string name="hrv_readiness_rolling_avg_label">7-daags rollend gemiddelde</string>
+
+    <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
+    <string name="hrv_scatter_card_title">DFA α1 Aërobe drempelwaardedynamiek</string>
+    <string name="hrv_scatter_card_subtitle">α1 vs. hartslag &amp; fietsvermogen</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs. hartslag &amp; tempo</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs. hartslag, vermogen &amp; tempo</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs. hartslag</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs. fietsvermogen &amp; tempo</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs. fietsvermogen</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs. tempo</string>
+    <string name="hrv_scatter_aerobic_threshold">Aërobe drempel (α1 = 0,75)</string>
+    <string name="hrv_scatter_anaerobic_threshold">Anaërobe drempel (α1 = 0,50)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">Aërobe drempel\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">Anaërobe drempel\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_toggle_hr">Hartslag</string>
+    <string name="hrv_scatter_toggle_power">Vermogen</string>
+    <string name="hrv_scatter_toggle_pace">Tempo</string>
+    <string name="hrv_scatter_smoothed_warning_title">Afgevlakte sensorstroom</string>
+    <string name="hrv_scatter_smoothed_warning_desc">Opgenomen RR-intervallen vertonen firmware-afvlakking of synthetische kwantisatie. Aerobe drempelschattingen (α1 = 0,75 / 0,50) kunnen vervormd zijn.</string>
+    <string name="hrv_scatter_artifact_suppressed">Intervallen met hoge artefacten (&gt;5%) onderdrukt</string>
+    <string name="hrv_scatter_no_data">Geen HRV-gegevens beschikbaar voor deze training</string>
+    <string name="hrv_chart_artifact_gap_label">Artefactkloof</string>
+
+    <!-- DFA α1 Threshold Tuning & Dynamic Zones (ATT-6715 / REQ-TRK-061) -->
+    <string name="tuning_dfa_a1_t1_title">DFA α1 Aërobe Drempel (T1)</string>
+    <string name="tuning_dfa_a1_t1_desc">Drempel tussen aërobe basis (Zone 2) en overgang (Zone 3). Hoger = meer fractaal / aëroob.</string>
+    <string name="tuning_dfa_a1_t2_title">DFA α1 Anaërobe Drempel (T2)</string>
+    <string name="tuning_dfa_a1_t2_desc">Drempel tussen overgang (Zone 3) en anaërobe intensiteit (Zone 4). Hoger = meer fractaal / aëroob.</string>
+    <string name="tuning_dfa_a1_default">Standaard: %1$.2f (Invariant: T1 \u2265 T2 + 0.05)</string>
+    <string name="hrv_info_zones_desc_fmt">DFA α1 &gt; %1$.2f duidt op een aëroob uithoudingsvermogen (Zone 2). Waarden tussen %1$.2f en %2$.2f weerspiegelen de drempelovergang (Zone 3). Waarden onder %2$.2f duiden op hoge anaërobe intensiteit (Zone 4).</string>
+
+    <!-- Configurable Artifact Gate Threshold (ATT-6714 / REQ-TRK-060.4) -->
+    <string name="tuning_hrv_artifact_gate_title">HRV-artefactdrempel</string>
+    <string name="tuning_hrv_artifact_gate_desc" formatted="false">Maximaal artefactpercentage in venster voordat DFA α1 wordt onderdrukt. Bereik: 3,0% tot 5,0%.</string>
+    <string name="tuning_hrv_artifact_gate_default">Standaard: %1$.1f%%</string>
+
+    <!-- Morning HRV CTA & Onboarding in Fitness & Physiology (ATT-6720 / REQ-UI-513) -->
+    <string name="hrv_measure_morning_cta">Ochtend-HRV meten</string>
+    <string name="hrv_empty_onboarding_title">Volg je herstel met ochtend-HRV</string>
+    <string name="hrv_empty_onboarding_desc">Voer een snelle ochtendmeting van 60–120s uit met een hartslagband om je autonome basislijn en herstelcorridor op te bouwen.</string>
+    <string name="hrv_delete_entry_title">HRV-meting verwijderen</string>
+    <string name="hrv_delete_entry_confirm">Weet je zeker dat je deze ochtend-HRV-meting wilt verwijderen?</string>
+    <string name="hrv_history_title">Geschiedenis ochtend-HRV</string>
+
+    <!-- Lag-Aligned, Confidence-Gated HRVT1/HRVT2 Thresholds (ATT-3554 / REQ-PER-036) -->
+    <string name="hrv_threshold_card_title">DFA α1-drempelwaardeschattingen (HRVT1 / HRVT2)</string>
+    <string name="hrv_threshold_card_subtitle">Vertragingsgecorrigeerde, betrouwbaarheidsgevalideerde fysiologische drempels</string>
+    <string name="hrv_threshold_hrvt1_label">Aërobe drempel (HRVT1)</string>
+    <string name="hrv_threshold_hrvt2_label">Anaërobe drempel (HRVT2)</string>
+    <string name="hrv_threshold_power_t1_label">Aëroob vermogen (T1)</string>
+    <string name="hrv_threshold_power_t2_label">Anaëroob vermogen (T2)</string>
+    <string name="hrv_threshold_pace_t1_label">Aëroob tempo (T1)</string>
+    <string name="hrv_threshold_pace_t2_label">Anaëroob tempo (T2)</string>
+    <string name="hrv_threshold_confidence_high">Hoge betrouwbaarheid</string>
+    <string name="hrv_threshold_confidence_medium">Gemiddelde betrouwbaarheid</string>
+    <string name="hrv_threshold_confidence_low">Lage betrouwbaarheid</string>
+    <string name="hrv_threshold_insufficient_span">Onvoldoende bereik</string>
+    <string name="hrv_threshold_provenance_free">Vrije training (10–60 min vers venster)</string>
+    <string name="hrv_threshold_provenance_step">Geleide stappentest</string>
+    <string name="hrv_threshold_provenance_ramp">Geleide continue helling (MRT-aangepast)</string>
+    <string name="hrv_threshold_stat_r2">R²: %1$.2f</string>
+    <string name="hrv_threshold_stat_neff">N: %1$d min</string>
+    <string name="hrv_threshold_stat_neff_steps">N: %1$d stappen</string>
+    <string name="hrv_threshold_stat_artifact">Gemiddelde artefacten: %1$.1f%%</string>
+    <string name="hrv_threshold_diag_steady">Gelijkmatig duurvermogen: DFA α1 bleef boven het drempelbereik</string>
+    <string name="hrv_threshold_diag_high_artifact">Hoge RR-artefactgraad (%1$.1f%% &gt; 5.0%%)</string>
+    <string name="hrv_threshold_diag_short_duration">Onvoldoende overgangsduur (N = %1$d &lt; %2$d)</string>
+    <string name="hrv_threshold_diag_low_r2">Lage lineaire correlatie (R² = %1$.2f &lt; %2$.2f)</string>
+    <string name="hrv_threshold_no_estimate">--</string>
+    <string name="hrv_threshold_informative_only">Alleen ter informatie; uitgesloten van zone-updates</string>
+
+    <!-- Guided DFA α1 Ramp/Step Test Screen (ATT-4969 / REQ-TRK-071) -->
+    <string name="hrv_test_title">Begeleide DFA α1-drempeltest</string>
+    <string name="hrv_test_subtitle">Aëroob &amp; anaëroob drempelprotocol</string>
+    <string name="hrv_test_protocol_label">Protocoltype</string>
+    <string name="hrv_test_protocol_step">Progressieve stappentest</string>
+    <string name="hrv_test_protocol_ramp">Continue hellingtest</string>
+    <string name="hrv_test_sport_label">Sport</string>
+    <string name="hrv_test_sport_cycling">Fietsen (Watt)</string>
+    <string name="hrv_test_sport_running">Hardlopen (Snelheid / Tempo)</string>
+    <string name="hrv_test_step_duration_label">Stapduur</string>
+    <string name="hrv_test_step_duration_4min">4 min (Aanbevolen)</string>
+    <string name="hrv_test_step_duration_3min">3 min (Minimum)</string>
+    <string name="hrv_test_start_load_label">Startbelasting</string>
+    <string name="hrv_test_increment_label">Stapverhoging</string>
+    <string name="hrv_test_warmup_label">Duur warming-up</string>
+    <string name="hrv_test_warmup_desc">10 minuten gelijkmatige warming-up voor de protocolstappen</string>
+    <string name="hrv_test_preflight_title">Sensor- en signaalstatus</string>
+    <string name="hrv_test_preflight_checking">ECG RR-stroom &amp; signaalkwaliteit verifiëren…</string>
+    <string name="hrv_test_preflight_pass" formatted="false">Hoge sensorkwaliteit (Artefacten ≤ 3,0%)</string>
+    <string name="hrv_test_preflight_warning" formatted="false">Matige sensorkwaliteit (Artefacten 3,0–5,0%)</string>
+    <string name="hrv_test_preflight_fail" formatted="false">Sensor ongeschikt (Artefacten &gt; 5,0% of geen RR-gegevens)</string>
+    <string name="hrv_test_preflight_no_sensor">Geen hartslagsensor verbonden. Verbind een ECG-borstband.</string>
+    <string name="hrv_test_phase_warmup">Warming-up</string>
+    <string name="hrv_test_phase_step">Stap %1$d</string>
+    <string name="hrv_test_phase_ramp">Helling</string>
+    <string name="hrv_test_phase_cooldown">Cooling-down</string>
+    <string name="hrv_test_target_power">Doel: %1$d W</string>
+    <string name="hrv_test_target_pace">Doel: %1$s</string>
+    <string name="hrv_test_time_remaining">Resterende tijd: %1$s</string>
+    <string name="hrv_test_live_a1">Live α1: %1$.2f</string>
+    <string name="hrv_test_live_artifacts">Artefacten: %1$.1f%%</string>
+    <string name="hrv_test_early_complete_title">Drempels vastgelegd!</string>
+    <string name="hrv_test_early_complete_desc">DFA α1 is onder 0,45 gedaald. Zowel HRVT1 als HRVT2 zijn vastgelegd. U kunt nu overgaan op cooling-down zonder tot uitputting te gaan.</string>
+    <string name="hrv_test_btn_start">Test starten</string>
+    <string name="hrv_test_btn_finish">Test voltooien</string>
+    <string name="hrv_test_btn_cooldown">Start cooling-down</string>
+    <string name="hrv_test_btn_cancel">Test annuleren</string>
+    <string name="hrv_workout_name_step">HRV-stappentest (DFA α1)</string>
+    <string name="hrv_workout_name_ramp">HRV-hellingtest (DFA α1)</string>
+
+    <!-- Active Pacing Guidance (ATT-7529) -->
+    <string name="hrv_test_pacing_target_header">Doel</string>
+    <string name="hrv_test_pacing_actual_header">Actueel (Is)</string>
+    <string name="hrv_test_live_power_fmt">Vermogen: %1$d W</string>
+    <string name="hrv_test_live_speed_fmt">Snelheid: %1$.1f km/h</string>
+    <string name="hrv_test_live_hr_fmt">HF: %1$d bpm</string>
+
+    <!-- Protocol Info & Pros/Cons (ATT-7529) -->
+    <string name="hrv_test_info_procedure_label">Verloop &amp; uitvoering</string>
+    <string name="hrv_test_title_step_fmt">Progressieve stappentest (%1$d min)</string>
+    <string name="hrv_test_title_ramp">Continue rampentest</string>
+    <string name="hrv_test_badge_step_4min">Aanbevolen · Hoge precisie</string>
+    <string name="hrv_test_badge_step_3min">Compact · Stappentest</string>
+    <string name="hrv_test_badge_ramp">Tijdsefficiënt · MRT-gecorrigeerd</string>
+    <string name="hrv_test_step1_warmup_cycling" formatted="false">Warming-up (10 min): Soepel rijden op 100 W (~45% FTP).</string>
+    <string name="hrv_test_step1_warmup_running">Warming-up (10 min): Rustig inlopen op 8,0 km/h (7:30 min/km).</string>
+    <string name="hrv_test_step2_step_cycling_fmt">Stappen (+20 W elke %1$d min): Vermogen per stap constant houden; laatste 2 min per stap worden geanalyseerd.</string>
+    <string name="hrv_test_step2_step_running_fmt">Stappen (+0,5 km/h elke %1$d min): Tempo per stap constant houden (vlak parcours of loopband aanbevolen).</string>
+    <string name="hrv_test_step2_ramp_cycling">Ramp (+15 W/min): Continue lineaire vermogenstoename (ideaal in smart-trainer ERG-modus).</string>
+    <string name="hrv_test_step2_ramp_running">Ramp (+0,25 km/h per min): Continue lineaire snelheidsverhoging.</string>
+    <string name="hrv_test_step3_completion">Submaximaal einde: Zodra DFA α1 gedurende 60 s onder 0,45 daalt, zijn HRVT1 &amp; HRVT2 vastgelegd – geen uitputting nodig!</string>
+    <string name="hrv_test_pro_label">Voordeel:</string>
+    <string name="hrv_test_con_label">Nadeel:</string>
+    <string name="hrv_test_pro_step_4min">Hoogste fysiologische nauwkeurigheid – na 2 min stabilisatie wordt een stabiel steady-state-venster van 2 min geanalyseerd.</string>
+    <string name="hrv_test_con_step_4min">Langere testduur (ongeveer 30–38 min inclusief warming-up).</string>
+    <string name="hrv_test_pro_step_3min">Echt stappenprotocol met kortere duur (ongeveer 25–30 min).</string>
+    <string name="hrv_test_con_step_3min">Kortere stabilisatietijd (60 s) voor het 120-s meetvenster dan bij het 4-min protocol.</string>
+    <string name="hrv_test_pro_ramp">Kortere totale duur (ongeveer 20–25 min) en vloeiende continue belastingsovergang zonder stapsprongen.</string>
+    <string name="hrv_test_con_ramp">Hartslag en HRV lopen ongeveer 45 s achter op het vermogen (Mean Response Time) en worden wiskundig gecorrigeerd (-11 W bij +15 W/min).</string>
+
+    <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
+    <string name="hrv_zone_comparison_title">Trainingszones vergelijken</string>
+    <string name="hrv_zone_comparison_subtitle">Vergelijking met geconfigureerde Coggan-vermogens- &amp; HF-zones</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">Vergelijking met geconfigureerde hartslagzones</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">Vergelijking met geconfigureerde Coggan-vermogenszones</string>
+    <string name="hrv_zone_comparison_power_header">Fietsvermogen (Coggan)</string>
+    <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs. Z2 Max (%1$s W)</string>
+    <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs. FTP (%1$s W)</string>
+    <string name="hrv_zone_comparison_configured_ftp">Geconfigureerde FTP: %1$d W</string>
+    <string name="hrv_zone_comparison_hr_header">Hartslagzones</string>
+    <string name="hrv_zone_comparison_hrvt1_hr_delta">HRVT1 vs. Z2 Max (%1$s bpm)</string>
+    <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs. Z4 Max (%1$s bpm)</string>
+    <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1: %1$d%% HFmax</string>
+    <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2: %1$d%% HFmax</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">Hartslagzones in Instellingen zijn standaard verankerd aan HFmax, waar de aerobe drempel HRVT1 typisch rond 75–82% HFmax ligt. Zodra de consensus is ontgrendeld, kun je gevalideerde HRVT1/HRVT2-ankers toepassen via \"Hartslagzones bijwerken\".</string>
+    <string name="hrv_consensus_badge_unlocked">Consensus ontgrendeld</string>
+    <string name="hrv_consensus_badge_locked">Consensus vergrendeld</string>
+    <string name="hrv_consensus_reason_guided_high">Begeleid testprotocol met hoge betrouwbaarheid geverifieerd.</string>
+    <string name="hrv_consensus_reason_multi_session">Multisessie-consensus geverifieerd (%1$d sessies binnen ±10 W).</string>
+    <string name="hrv_consensus_reason_insufficient_sessions">Vereist een begeleide test met hoge betrouwbaarheid of ≥3 consistente sessies binnen 30 dagen.</string>
+    <string name="hrv_consensus_reason_spread_too_high">Recente sessieschattingen wijken meer dan ±10 W af.</string>
+    <string name="hrv_zone_comparison_btn_update_power">Vermogenszones bijwerken</string>
+    <string name="hrv_zone_comparison_dialog_title">Vermogenszones bijwerken (FTP)</string>
+    <string name="hrv_zone_comparison_dialog_body">Geconfigureerde FTP bijwerken van %1$d W naar %2$d W?\n\nProtocol: %3$s\nAanpassing: %4$s\n\nLet op: De DFA α1-drempel (HRVT2/RCP) kan 3–5%% boven de 60-minuten MLSS liggen bij een ramptest.</string>
+    <string name="hrv_zone_comparison_dialog_confirm">FTP bijwerken</string>
+    <string name="hrv_zone_comparison_dialog_cancel">Annuleren</string>
+    <string name="hrv_zone_comparison_forward_mader">Metabool model kalibreren</string>
+    <string name="hrv_hr_consensus_reason_guided_high">Begeleid testprotocol voor hartslag met hoge betrouwbaarheid geverifieerd.</string>
+    <string name="hrv_hr_consensus_reason_multi_session">Hartslagconsensus over meerdere sessies geverifieerd (%1$d sessies binnen ±6 bpm).</string>
+    <string name="hrv_hr_consensus_reason_insufficient_sessions">Vereist een betrouwbare begeleide test of ≥3 consistente sessies binnen 30 dagen.</string>
+    <string name="hrv_hr_consensus_reason_spread_too_high">Recente hartslagschattingen wijken meer dan ±6 bpm af.</string>
+    <string name="hrv_zone_comparison_btn_update_hr">Hartslagzones bijwerken</string>
+    <string name="hrv_zone_comparison_dialog_hr_title">Hartslagzones bijwerken</string>
+    <string name="hrv_zone_comparison_dialog_hr_body">Hartslagzones bijwerken verankerd op fysiologische drempels?\n\n• Zone 2 (Aërobe limiet): %1$d bpm (was %2$d bpm)\n• Zone 4 (Anaëroob / LTHR): %3$d bpm (was %4$d bpm)\n• Protocol: %5$s\n\nOpmerking: Het toepassen van fysiologische ankers herberekent standaardzones op basis van HRVT1/HRVT2, terwijl handmatige aanpassingen mogelijk blijven in Zone-instellingen.</string>
+    <string name="hrv_zone_comparison_dialog_hr_confirm">Zones bijwerken</string>
+    <string name="hrv_zone_comparison_dialog_hr_cancel">Annuleren</string>
+
+    <!-- Autonomic Durability & Drift (ATT-4970 / REQ-PER-038) -->
+    <string name="hrv_durability_title">Autonome belastbaarheid</string>
+    <string name="hrv_durability_subtitle">DFA α1-drift &amp; aerobe duurzaamheid (Rogers et al. 2021)</string>
+    <string name="hrv_durability_fresh_baseline">Frisse basislijn (15–45 min)</string>
+    <string name="hrv_durability_late_mean">Laat segment (>60 min)</string>
+    <string name="hrv_durability_drift">Autonome drift (Δα1)</string>
+    <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
+    <string name="hrv_durability_insufficient_data">Onvoldoende gegevens met gelijke intensiteit (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Fris (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Laat (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Laat (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Drift (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Stabiel (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Matige drift (10–20%)</string>
+    <string name="hrv_durability_badge_high">Hoge drift (&gt;20%)</string>
+    <string name="hrv_durability_matched_intensity">Gelijke intensiteit: %1$d W (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Gelijk tempo: %1$s (±10%%)</string>
+    <string name="hrv_durability_trajectory_title">15-minuten segmentverloop</string>
+    <string name="hrv_durability_slice_label">%1$d–%2$d min</string>
+    <string name="hrv_durability_description">Vergelijkt DFA α1 in de frisse basislijn (15–45 min) met latere trainingssegmenten (&gt;60 min) bij gelijke intensiteit om autonome vermoeidheid en vagale weerstand te kwantificeren.</string>
+    <string name="hrv_durability_description_range_fmt">Vergelijkt DFA α1 in het frisse venster (%1$d–%2$d min) met het late venster (%3$d–%4$d min) bij gelijke intensiteit om autonome vermoeidheid en vagale weerstand te kwantificeren.</string>
+
+    <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
+    <string name="tuning_morning_sleep_wellness_title">Ochtendslaap &amp; welzijn</string>
+    <string name="tuning_morning_sleep_wellness_desc">Subjectieve slaapduur, kwaliteit en ochtendenergie registreren met of zonder HR-borstband</string>
+    <string name="tuning_morning_sleep_wellness_short">Slaap &amp; welzijn</string>
+    <string name="tuning_morning_sleep_duration_quality_title">Slaapduur &amp; kwaliteit (1–5)</string>
+    <string name="tuning_morning_energy_title">Ochtendenergie / gevoel (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Spiergevoel (spierpijn, 1–5)</string>
+    <string name="tuning_morning_context_tags_title">Contextlabels (Ziek, Geblesseerd, Alcohol, Reizen, Rust)</string>
+
+    <string name="morning_hrv_wellness_title">Ochtendslaap &amp; welzijn</string>
+    <string name="morning_hrv_wellness_subtitle">Subjectieve slaap- &amp; herstelcheck</string>
+    <string name="morning_hrv_wellness_empty_hint">Geen welzijnsstatistieken ingeschakeld in Expertinstellingen.</string>
+    <string name="morning_hrv_sleep_duration_label">Slaapduur: %s</string>
+    <string name="morning_hrv_sleep_quality_label">Slaapkwaliteit: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Slecht</string>
+    <string name="morning_hrv_sleep_quality_high">Uitstekend</string>
+    <string name="morning_hrv_morning_energy_label">Ochtendenergie: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Uitgeput</string>
+    <string name="morning_hrv_morning_energy_high">Energiek</string>
+    <string name="morning_hrv_muscle_soreness_label">Spiergevoel: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Zware spierpijn</string>
+    <string name="morning_hrv_muscle_feel_high">Fris</string>
+    <string name="morning_hrv_context_tags_label">Contextlabels</string>
+    <string name="morning_hrv_tag_sick">Ziek</string>
+    <string name="morning_hrv_tag_alcohol">Alcohol</string>
+    <string name="morning_hrv_tag_alcohol_with_portions">Alcohol (%1$s)</string>
+    <string name="morning_hrv_alcohol_portions_label">Standaardglazen</string>
+    <string name="morning_hrv_tag_travel">Reizen</string>
+    <string name="morning_hrv_tag_rest">Rust</string>
+    <string name="morning_hrv_btn_save_wellness">Ochtendwelzijn opslaan</string>
+    <string name="morning_hrv_wellness_saved_toast">Ochtendwelzijn opgeslagen</string>
+
+    <!-- Morning HRV Check on Start Screen (ATT-7532 / REQ-UI-525) -->
+    <string name="hrv_morning_check_start_button">Ochtendcontrole</string>
+    <string name="tuning_show_morning_check_on_start_screen_title">Ochtend HRV-controle op startscherm</string>
+    <string name="tuning_show_morning_check_on_start_screen_desc">Toont voor de training een knop op het startscherm om de ochtend HRV-controle te starten als er een hartslagsensor is gekoppeld.</string>
+    <string name="tuning_morning_check_cutoff_hour_title">Eindtijd ochtendcontrole</string>
+    <string name="tuning_morning_check_cutoff_hour_desc">Zichtbaar op het startscherm tot %d:00 uur.</string>
+    <string name="tuning_cat_morning_check">Ochtendcontroles &amp; welzijn</string>
+    <string name="tuning_morning_check_start_short">Startknop (tot %02d:00)</string>
+    <string name="tuning_morning_check_none_enabled">Uitgeschakeld</string>
+
+    <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
+    <string name="morning_hrv_optical_guidance_title">Optische PPI (Verity Sense)</string>
+    <string name="morning_hrv_optical_guidance_desc">Blijf volledig stil met de armband stevig tegen de huid. Wordt opgeslagen in een aparte optische basislijn zodat ECG-borstbandtrends zuiver blijven.</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">Blijf volledig stil met de armband stevig tegen de huid.</string>
+    <string name="morning_hrv_optical_artifact_warning_desc">Optisch contact- of bewegingsartefactpercentage overschrijdt 5%% (%1$.1f%%). Houd je arm volledig stil en controleer het stevige huidcontact van de armband.</string>
+    <string name="hrv_modality_ecg_short">ECG</string>
+    <string name="hrv_modality_optical_ppi_short">Optisch (PPI)</string>
+    <string name="hrv_modality_optical_ppi_badge">Optische PPI</string>
+
+    <!-- Morning Check Bedtime & Wake-up Sleep Input (ATT-9971 / REQ-HRV-055) -->
+    <string name="tuning_morning_sleep_input_mode_title">Slaapinvoermodus</string>
+    <string name="tuning_morning_sleep_input_mode_bedtime">Bed- &amp; wektijd</string>
+    <string name="tuning_morning_sleep_input_mode_slider">Duur-schuif</string>
+    <string name="morning_hrv_sleep_bedtime_label">Bedtijd</string>
+    <string name="morning_hrv_sleep_wakeup_label">Wektijd</string>
+    <string name="morning_hrv_sleep_step_minus_5m">-5m</string>
+    <string name="morning_hrv_sleep_step_plus_5m">+5m</string>
+    <string name="morning_hrv_sleep_picker_bedtime_title">Bedtijd kiezen</string>
+    <string name="morning_hrv_sleep_picker_wakeup_title">Wektijd kiezen</string>
+    <string name="morning_hrv_sleep_summary_with_range">Slaap: %1$s (%2$s – %3$s)</string>
+    <string name="morning_hrv_sleep_summary_duration_only">Slaap: %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">Welzijn</string>
+    <string name="wellness_log_morning_cta">Ochtendwelzijn vastleggen</string>
+    <string name="wellness_trend_title">Ochtendwelzijn</string>
+    <string name="wellness_trend_subtitle">Slaap, ochtendgevoel en contexttags</string>
+    <string name="wellness_range_7d">7 dagen</string>
+    <string name="wellness_range_14d">14 dagen</string>
+    <string name="wellness_range_28d">4 weken</string>
+    <string name="wellness_lane_sleep">Slaap (u)</string>
+    <string name="wellness_lane_ratings">Scores (1–5)</string>
+    <string name="wellness_lane_tags">Tags</string>
+    <string name="wellness_legend_sleep_duration">Slaap</string>
+    <string name="wellness_legend_sleep_target">Doel 7,5u</string>
+    <string name="wellness_legend_sleep_quality">Slaapkwaliteit</string>
+    <string name="wellness_legend_morning_feeling">Ochtendgevoel</string>
+    <string name="wellness_legend_muscle_soreness">Spiergevoel</string>
+    <string name="wellness_legend_alcohol_scale">Alcohol (1–4+)</string>
+    <string name="wellness_readout_no_entry">Geen invoer</string>
+    <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">Tik of sleep voor dagdetails</string>
+    <string name="wellness_empty_onboarding_title">Volg je ochtendwelzijn</string>
+    <string name="wellness_empty_onboarding_desc">Leg slaapduur, ochtendgevoel, spiergevoel en contexttags vast in de ochtendcheck – met of zonder HRV-sensor.</string>
+    <string name="wellness_empty_window_title">Geen metingen in deze periode</string>
+    <string name="wellness_empty_window_desc">Kies een langere periode of leg een nieuwe ochtendcheck vast.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Ochtend-HRV-protocol</string>
+    <string name="hrv_info_morning_protocol_desc">Meet direct na het ontwaken in rust. Blijf stil, adem normaal zonder te spreken en houd je houding (liggend, zittend of staand) consequent aan, zodat je 7-daags gemiddelde en 60-daagse SWC-bandbreedte betrouwbaar blijven.</string>
+    <string name="hrv_info_wellness_title">Ochtendslaap &amp; welzijn</string>
+    <string name="hrv_info_wellness_desc">Leg slaapduur en -kwaliteit, ochtendenergie, spiergevoel en contexttags (Ziek, Alcohol, Reizen, Rust) vast met of zonder HRV. Subjectief herstel geeft essentiële context aan rust-HRV- en SWC-trends — zo onderscheid je trainingsvermoeidheid van slechte slaap, reizen of beginnende ziekte — en kan tijdens het aftellen worden ingevuld of los worden opgeslagen.</string>
+    <string name="morning_hrv_protocol_hint_compact">Meet stil direct na ontwaken</string>
+    <string name="morning_hrv_protocol_expand_cd">Protocolinformatie in- of uitklappen</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Protocoltip sluiten</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Houding of meetduur wijzigen</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabiliseren</string>
+    <string name="morning_hrv_pinned_phase_measuring">Meten</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">Ochtend-HRV &amp; welzijn automatisch opgeslagen</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Slaap &amp; welzijn opgeslagen</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">Verlengen voor schoner signaal… (+%1$d s)</string>
+    <string name="morning_hrv_extending_artifact_rate">Artefacten: %1$.1f%% · %2$d slagen</string>
+    <string name="morning_hrv_pinned_artifact_rate">Artefacten: %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">Nu voltooien</string>
+    <string name="morning_hrv_extension_aborted_dropout">Sensorsignaal verloren tijdens verlenging. Controleer het contact van de hartslagsensor en probeer het opnieuw.</string>
+
+    <!-- Fixed-Height Pinned Live Bar In-Place Overrides & Locked Posture Summary (ATT-10165 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_extending">Verlengen</string>
+    <string name="morning_hrv_pinned_phase_high_artifacts">Hoge artefacten</string>
+    <string name="morning_hrv_pinned_phase_signal_lost">Geen signaal</string>
+    <string name="morning_hrv_pinned_artifact_strap_hint">%1$.1f%% · Band controleren</string>
+    <string name="morning_hrv_pinned_artifact_optical_hint">%1$.1f%% · Stil blijven</string>
+    <string name="morning_hrv_posture_duration_locked_cd">Houding en duur vergrendeld tijdens meting</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Ochtendcheck bewerken</string>
+    <string name="hrv_history_edit_measured_readonly_hint">Gemeten HRV-waarden zijn alleen-lezen</string>
+    <string name="hrv_history_edit_no_hrv_badge">Alleen welzijn</string>
+    <string name="hrv_history_edit_entry_cd">Handmatige ochtendcheck-waarden bewerken</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">Geblesseerd</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">Ernst</string>
+    <string name="morning_hrv_tag_severity_mild">Licht</string>
+    <string name="morning_hrv_tag_severity_moderate">Matig</string>
+    <string name="morning_hrv_tag_severity_severe">Ernstig</string>
+    <string name="morning_hrv_injured_details_title">Blessuredetails</string>
+    <string name="morning_hrv_injured_regions_label">Lichaamsdelen</string>
+    <string name="morning_hrv_injured_region_knee">Knie</string>
+    <string name="morning_hrv_injured_region_calf">Kuit</string>
+    <string name="morning_hrv_injured_region_achilles">Achilles</string>
+    <string name="morning_hrv_injured_region_foot_ankle">Voet / Enkel</string>
+    <string name="morning_hrv_injured_region_hamstring">Hamstring</string>
+    <string name="morning_hrv_injured_region_quad">Quadriceps</string>
+    <string name="morning_hrv_injured_region_hip_glute">Heup / Bil</string>
+    <string name="morning_hrv_injured_region_back">Rug</string>
+    <string name="morning_hrv_injured_region_shoulder">Schouder</string>
+    <string name="morning_hrv_sick_details_title">Ziektedetails</string>
+    <string name="morning_hrv_sick_symptoms_label">Symptomen</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">Verkoudheid</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">Keelpijn</string>
+    <string name="morning_hrv_sick_symptom_fever">Koorts</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">Maag / Darm</string>
+    <string name="morning_hrv_sick_symptom_headache">Hoofdpijn</string>
+    <string name="morning_hrv_sick_symptom_fatigue">Vermoeidheid</string>
+    <string name="morning_hrv_tag_detail_other">Overig</string>
+    <string name="morning_hrv_tag_note_label">Notitie (optioneel)</string>
+    <string name="morning_hrv_injured_note_placeholder">bijv. linker buitenknie</string>
+    <string name="morning_hrv_sick_note_placeholder">bijv. lichte rillingen</string>
+    <string name="hrv_zone_comparison_adjustment_ramp">MRT-correctie (-45 s)</string>
+    <string name="hrv_zone_comparison_adjustment_step">Stabiele stappentoestand</string>
+    <string name="hrv_zone_comparison_adjustment_free">Consensusmediaan</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">Tot rust komen</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">Blijf stil en adem rustig. Houding en duur kun je hierboven nog aanpassen.</string>
+    <string name="morning_hrv_active_slot_measuring_title">Stabiele meting</string>
+    <string name="morning_hrv_active_slot_measuring_body">Blijf stil en adem natuurlijk. Je kunt hieronder slaap en welzijn invullen.</string>
+    <string name="morning_hrv_active_slot_optical_body">Houd je arm stil met strak huidcontact. Opgeslagen in aparte optische baseline.</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">Houd je arm stil met strak huidcontact.</string>
+    <string name="morning_hrv_active_slot_extending_title">Meting wordt verlengd</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">Blijf stil om artefacten onder 4% te brengen, of tik op Nu beëindigen.</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">Artefacten %1$.1f%% (&gt;5%%). Bevochtig elektroden en controleer de borstband.</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">Artefacten %1$.1f%% (&gt;5%%). Houd je arm stil en controleer de armband.</string>
+    <string name="morning_hrv_active_slot_dropout_title">RR/PPI-signaal gepauzeerd</string>
+    <string name="morning_hrv_active_slot_dropout_body">Blijf stil en controleer het huidcontact, of annuleer voor een stabiel signaal.</string>
+    <string name="morning_hrv_active_slot_error_title">Meetfout</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Klaar</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Wachten op RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Geen sensor</string>
+    <string name="morning_hrv_pinned_btn_start">Start</string>
+    <string name="morning_hrv_pinned_btn_done">Gereed</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Verbind HF</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">Alleen HF</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR klaar</string>
+    <string name="morning_hrv_pinned_status_optimal">Optimaal</string>
+    <string name="morning_hrv_pinned_status_low">Laag</string>
+    <string name="morning_hrv_pinned_status_elevated">Verhoogd</string>
+    <string name="morning_hrv_pinned_status_calibrating">Kalibreren</string>
+    <string name="morning_hrv_pinned_status_completed">Voltooid</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Auto-opgeslagen</string>
+    <string name="morning_hrv_pinned_review_quality">Check signaal</string>
+    <string name="morning_hrv_pinned_not_saved">Niet opgeslagen</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Geen HF-sensor</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Verbind een ECG-borstband of optische PPI-sensor voor HRV. Welzijn invullen kan hieronder.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">HF verbonden; wachten op RR/PPI-slagen. Controleer het contact of wacht even.</string>
+    <string name="morning_hrv_active_slot_ready_body">HRV-signaal klaar. Tik boven op Start of vul hieronder slaap en welzijn in.</string>
+</resources>

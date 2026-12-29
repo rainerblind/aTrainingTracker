@@ -20,6 +20,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.Assert.*
 
+/**
+ * Unit tests verifying null-safe sensor filtering across all filter implementations
+ * (REQ-FIL-011, TST-FIL-001, ATT-275).
+ */
 class FilterNullSafetyTest {
 
     @Before
@@ -45,11 +49,11 @@ class FilterNullSafetyTest {
         
         // Valid value should work
         filter.newValue(100)
-        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(100.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
         
         // Subsequent null should not crash and not affect average
         filter.newValue(null)
-        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(100.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
     }
 
     @Test
@@ -59,13 +63,13 @@ class FilterNullSafetyTest {
         // This should not crash
         filter.newValue(null)
         
-        // Valid value should work
+        // Valid value should work and seed directly without zero-bias (REQ-FIL-015.3)
         filter.newValue(100)
-        assertEquals(50.0, filter.filteredValue.toDouble(), 0.01) // 0.5 * 100 + 0.5 * 0
+        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
         
-        // Subsequent null should not crash
+        // Subsequent null should not crash and preserve value
         filter.newValue(null)
-        assertEquals(50.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
     }
 
     @Test
@@ -77,13 +81,13 @@ class FilterNullSafetyTest {
         assertNull(filter.filteredValue)
         
         filter.newValue(100)
-        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(100.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
         
         filter.newValue(null)
-        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(100.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
         
         filter.newValue(200)
-        assertEquals(150.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(150.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
     }
 
     @Test
@@ -95,10 +99,10 @@ class FilterNullSafetyTest {
         assertNull(filter.filteredValue)
         
         filter.newValue(100)
-        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(100.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
         
         filter.newValue(null)
-        assertEquals(100.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(100.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
     }
 
     /**
@@ -120,18 +124,42 @@ class FilterNullSafetyTest {
     }
 
     /**
-     * TST-FIL-014.5: Verifies that valid samples within the active time window
-     * compute the correct arithmetic average.
+     * TST-FIL-014.5 / TST-UNT-004 (REQ-FIL-001): Verifies that valid samples within the active
+     * time window compute the correct arithmetic average.
      */
     @Test
     fun timedMovingAverageFilter_freshSamples_shouldCalculateAccurateAverage() {
+        // TST-UNT-004
         val filter = TimedMovingAverageFilter("test", SensorType.POWER, 10)
         
         filter.newValue(100)
         filter.newValue(200)
 
         assertNotNull(filter.filteredValue)
-        assertEquals(150.0, filter.filteredValue.toDouble(), 0.01)
+        assertEquals(150.0, filter.filteredValue?.toDouble() ?: 0.0, 0.01)
+    }
+
+    /**
+     * TST-UNT-004 (REQ-FIL-001): Verifies exact sliding-window arithmetic mean across a
+     * numbered sample sequence for NumberedMovingAverageFilter.
+     */
+    @Test
+    fun numberedMovingAverageFilter_slidingWindowSequence_computesExactMean_TST_UNT_004() {
+        // TST-UNT-004
+        val filter = NumberedMovingAverageFilter("test", SensorType.POWER, 3)
+
+        filter.newValue(100)
+        assertEquals(100.0, filter.filteredValue?.toDouble() ?: 0.0, 0.001)
+
+        filter.newValue(200)
+        assertEquals(150.0, filter.filteredValue?.toDouble() ?: 0.0, 0.001)
+
+        filter.newValue(300)
+        assertEquals(200.0, filter.filteredValue?.toDouble() ?: 0.0, 0.001)
+
+        // Window size 3 drops 100 -> mean(200, 300, 400) = 300.0
+        filter.newValue(400)
+        assertEquals(300.0, filter.filteredValue?.toDouble() ?: 0.0, 0.001)
     }
 
     private class TestableTimedMovingAverageFilter(
@@ -140,7 +168,7 @@ class FilterNullSafetyTest {
         seconds: Long
     ) : TimedMovingAverageFilter(deviceName, sensorType, seconds) {
         fun addAgedSample(ageMillis: Long, value: Number) {
-            val timestamp = System.currentTimeMillis() - ageMillis
+            val timestamp = nowMs() - ageMillis
             mTimestampedValues.add(TimestampedValue(timestamp, value))
         }
     }

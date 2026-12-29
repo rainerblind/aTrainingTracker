@@ -26,12 +26,23 @@ import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.ViewModelStore
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -42,6 +53,7 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -61,6 +73,7 @@ import org.junit.Test
 class ControlTrackingPermissionTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val viewModelStore = ViewModelStore()
     private lateinit var application: Application
     private lateinit var viewModel: ControlTrackingViewModel
     private lateinit var mockDeviceDataRepository: DeviceDataRepository
@@ -81,6 +94,7 @@ class ControlTrackingPermissionTest {
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
 
         mockkConstructor(Intent::class)
         every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
@@ -109,16 +123,39 @@ class ControlTrackingPermissionTest {
         every { com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
         every { mockSummariesDb.hasUnfinishedWorkout() } returns false
 
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        WorkoutRepository.resetForTesting(mockWorkoutRepo)
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } answers { mockSummariesDb.hasUnfinishedWorkout() }
+        every { mockWorkoutRepo.workoutMutationEvents } returns MutableSharedFlow()
+        every { mockWorkoutRepo.getFinishedWorkoutCount() } returns 0
+        coEvery { mockWorkoutRepo.hasWorkoutOnDate(any()) } returns false
+
+        val mockHrvRepo = mockk<HrvReadinessRepository>(relaxed = true)
+        mockkObject(HrvReadinessRepository.Companion)
+        every { HrvReadinessRepository.getInstance(any()) } returns mockHrvRepo
+        every { mockHrvRepo.readinessMutationEvents } returns MutableSharedFlow()
+        coEvery { mockHrvRepo.hasCompletedMorningCheck(any()) } returns false
+
+        val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
+        SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+
         application = mockk(relaxed = true)
         every { application.packageName } returns "com.atrainingtracker"
-        viewModel = ControlTrackingViewModel(application)
+        viewModel = ControlTrackingViewModel(application, ioDispatcher = testDispatcher)
+        viewModelStore.put("permission_vm", viewModel)
     }
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        WorkoutRepository.resetForTesting(null)
         Dispatchers.resetMain()
         ArchTaskExecutor.getInstance().setDelegate(null)
         unmockkAll()
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
     }
 
     @Test
@@ -164,33 +201,24 @@ class ControlTrackingPermissionTest {
     }
 
     private fun evaluateCascade(
+        hasActiveLocationSensor: Boolean = true,
         hasLocation: Boolean,
         hasNotification: Boolean,
         isNotificationDismissed: Boolean = false,
         hasPairedBluetoothSensors: Boolean = false,
         hasBluetoothConnect: Boolean = true,
-        isBluetoothDismissed: Boolean = false,
-        hasBgLocation: Boolean = true,
-        isIgnoringBattery: Boolean = true
+        isBluetoothDismissed: Boolean = false
     ): Pair<RationaleStep, Boolean> {
-        var activeStep = RationaleStep.NONE
-        var started = false
-
-        if (!hasLocation) {
-            activeStep = RationaleStep.FOREGROUND
-        } else if (!hasNotification && !isNotificationDismissed) {
-            activeStep = RationaleStep.NOTIFICATION
-        } else if (hasPairedBluetoothSensors && !hasBluetoothConnect && !isBluetoothDismissed) {
-            activeStep = RationaleStep.BLUETOOTH
-        } else if (!hasBgLocation) {
-            activeStep = RationaleStep.BACKGROUND_LOCATION
-        } else if (!isIgnoringBattery) {
-            activeStep = RationaleStep.BATTERY_OPTIMIZATION
-        } else {
-            activeStep = RationaleStep.NONE
-            started = true
-        }
-        return Pair(activeStep, started)
+        val nextStep = resolveNextStartPermissionStep(
+            hasActiveLocationSensor = hasActiveLocationSensor,
+            hasFineLocation = hasLocation,
+            hasNotification = hasNotification,
+            isNotificationDismissed = isNotificationDismissed,
+            hasPairedBluetoothSensors = hasPairedBluetoothSensors,
+            hasBluetoothConnect = hasBluetoothConnect,
+            isBluetoothDismissed = isBluetoothDismissed
+        )
+        return Pair(nextStep, nextStep == RationaleStep.NONE)
     }
 
     @Test
@@ -198,6 +226,19 @@ class ControlTrackingPermissionTest {
         val (step, started) = evaluateCascade(hasLocation = false, hasNotification = false)
         assertEquals(RationaleStep.FOREGROUND, step)
         assertFalse(started)
+    }
+
+    @Test
+    fun testMinimalCascade_noActiveLocationSensorSkipsLocationRequest() {
+        val (step, started) = evaluateCascade(
+            hasActiveLocationSensor = false,
+            hasLocation = false,
+            hasNotification = true,
+            hasPairedBluetoothSensors = false,
+            hasBluetoothConnect = false
+        )
+        assertEquals(RationaleStep.NONE, step)
+        assertTrue("Indoor / non-GPS setup must start immediately without requesting location or Bluetooth", started)
     }
 
     @Test
@@ -249,45 +290,33 @@ class ControlTrackingPermissionTest {
     }
 
     @Test
-    fun testDecoupledCascade_notificationDismissedNoPairedSensorsBypassesBtRationaleToBgLocation() {
+    fun testMinimalStart1Cascade_defaultSmartphoneSensorsStartsImmediatelyWithoutBtBgOrBatteryDetour() {
         val (step, started) = evaluateCascade(
+            hasActiveLocationSensor = true,
             hasLocation = true,
             hasNotification = false,
             isNotificationDismissed = true,
             hasPairedBluetoothSensors = false,
-            hasBluetoothConnect = false,
-            hasBgLocation = false
+            hasBluetoothConnect = false
         )
-        assertEquals(RationaleStep.BACKGROUND_LOCATION, step)
-        assertFalse(started)
+        assertEquals(RationaleStep.NONE, step)
+        assertTrue(
+            "Default fresh install with Location granted and Notification declined must start Workout #1 without Bluetooth, BG Location, or Battery detours (ATT-9638)",
+            started
+        )
     }
 
     @Test
-    fun testDecoupledCascade_bluetoothDismissedAdvancesToBgLocation() {
+    fun testDecoupledCascade_bluetoothDismissedStartsTrackingWithoutBgOrBatteryDetour() {
         val (step, started) = evaluateCascade(
             hasLocation = true,
             hasNotification = true,
             hasPairedBluetoothSensors = true,
             hasBluetoothConnect = false,
-            isBluetoothDismissed = true,
-            hasBgLocation = false
+            isBluetoothDismissed = true
         )
-        assertEquals(RationaleStep.BACKGROUND_LOCATION, step)
-        assertFalse(started)
-    }
-
-    @Test
-    fun testDecoupledCascade_bgLocationGrantedMissingBatteryTransitionsToBatteryRationale() {
-        val (step, started) = evaluateCascade(
-            hasLocation = true,
-            hasNotification = true,
-            hasPairedBluetoothSensors = true,
-            hasBluetoothConnect = true,
-            hasBgLocation = true,
-            isIgnoringBattery = false
-        )
-        assertEquals(RationaleStep.BATTERY_OPTIMIZATION, step)
-        assertFalse(started)
+        assertEquals(RationaleStep.NONE, step)
+        assertTrue("Dismissing optional Bluetooth prompt must start tracking without BG Location or Battery detour", started)
     }
 
     @Test
@@ -296,12 +325,10 @@ class ControlTrackingPermissionTest {
             hasLocation = true,
             hasNotification = true,
             hasPairedBluetoothSensors = true,
-            hasBluetoothConnect = true,
-            hasBgLocation = true,
-            isIgnoringBattery = true
+            hasBluetoothConnect = true
         )
         assertEquals(RationaleStep.NONE, step)
-        assertTrue("Tracking must start when all permissions and battery exemptions are present", started)
+        assertTrue("Tracking must start when all required foreground permissions are present", started)
     }
 
     @Test
@@ -335,10 +362,49 @@ class ControlTrackingPermissionTest {
             launchBatteryOptimizationIntent(mockContext)
         } catch (e: Exception) {
             caughtException = e
-            e.printStackTrace()
         }
 
         assertTrue("launchBatteryOptimizationIntent must handle ActivityNotFoundException without crashing (was: ${caughtException?.message})", caughtException == null)
         verify(atLeast = 1) { mockContext.startActivity(any()) }
+    }
+
+    @Test
+    @Tst("TST-STB-055.4")
+    fun testLaunchBatteryOptimizationIntent_armsSuppressionAndClearsOnlyWhenAllThreeTiersFail() {
+        mockkStatic(android.net.Uri::class)
+        val mockUri = mockk<android.net.Uri>()
+        every { android.net.Uri.parse(any()) } returns mockUri
+        every { android.net.Uri.fromParts(any(), any(), any()) } returns mockUri
+        every { anyConstructed<Intent>().setData(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().addFlags(any()) } answers { self as Intent }
+
+        val mockManager = mockk<LauncherIconManager>(relaxed = true)
+        LauncherIconManager.setInstanceForTesting(mockManager)
+        try {
+            // Tier 1 fails, Tier 2 succeeds -> suppression stays armed (0 clear calls)
+            val tier2Context = mockk<Context>(relaxed = true)
+            every { tier2Context.packageName } returns "com.atrainingtracker"
+            every { tier2Context.startActivity(any()) } throws ActivityNotFoundException("tier1") andThen Unit
+
+            launchBatteryOptimizationIntent(tier2Context)
+            verify(exactly = 1) { mockManager.suppressNextStopForExternalNavigation() }
+            verify(exactly = 0) { mockManager.clearExternalNavigationSuppression() }
+
+            // All 3 tiers fail in launchBatteryOptimizationIntent -> suppression cleared
+            val allFailContext = mockk<Context>(relaxed = true)
+            every { allFailContext.packageName } returns "com.atrainingtracker"
+            every { allFailContext.startActivity(any()) } throws ActivityNotFoundException("no settings")
+
+            launchBatteryOptimizationIntent(allFailContext)
+            verify(exactly = 2) { mockManager.suppressNextStopForExternalNavigation() }
+            verify(exactly = 1) { mockManager.clearExternalNavigationSuppression() }
+
+            // ProcessExitReasonHelper.openBatteryOptimizationSettings: all 3 tiers fail -> suppression cleared
+            ProcessExitReasonHelper.openBatteryOptimizationSettings(allFailContext)
+            verify(exactly = 3) { mockManager.suppressNextStopForExternalNavigation() }
+            verify(exactly = 2) { mockManager.clearExternalNavigationSuppression() }
+        } finally {
+            LauncherIconManager.setInstanceForTesting(null)
+        }
     }
 }

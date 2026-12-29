@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9cfb8aeb6d7a34dfefe991b74b9e7be80ff6edb3",
+  "files": {
+    "evidence_summary.json": "90f06b6561e98316cc6fbf231d091be19543b5ea76d2eb96970776bb99307f30",
+    "junit_summary.json": "47fef4ad64421db3fa47c5eb438c88368aea6cee0586d92db595879f6f26e81c",
+    "screenshots/ATT-10080_edit_dialog_auto_en.png": "bd70cbf052a1d63292c4659759dd3a984a375814e4e7db787c285637a0df7128",
+    "screenshots/ATT-10080_edit_dialog_de.png": "3ed8fe07e4f84bd639cd00200811e99bd4a04a76b03b7e987dd636d60229c6cf",
+    "screenshots/ATT-10080_edit_dialog_en.png": "c9c2a03bc9b5911d4e11193d340c60b9cb2bcaa7bce85ebb52948abedecf5995",
+    "screenshots/ATT-10080_edit_dialog_menu_open_en.png": "f61283d0e23777404c9cab7c36e3d431da62932b99438766e374f162f2dba5aa",
+    "screenshots/ATT-10080_sport_types_card_en.png": "3c9940777b6b1aeeb06671e956ec33c9290bc7defc2d1df1fae23622bdd7cc1f"
+  },
+  "generated_by": {
+    "script_sha256": "408887e62859d58f05b3dec42c9ae2799293916a56dff8fb13eb2362c1eff32c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-08T23:24:28.790549+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10080"
+}

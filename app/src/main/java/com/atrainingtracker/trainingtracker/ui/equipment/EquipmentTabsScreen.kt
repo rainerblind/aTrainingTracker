@@ -28,15 +28,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.atrainingtracker.trainingtracker.ui.components.FastScrollableBox
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
+import com.atrainingtracker.trainingtracker.ui.common.DateTimeUtils
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -58,11 +65,12 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
+import com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialog
 import com.atrainingtracker.trainingtracker.ui.components.stats.RichStatsSheet
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsSummaryBlock
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
-import com.atrainingtracker.trainingtracker.ui.utils.CollapsingAppBarNestedScrollConnection
+import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,16 +78,32 @@ import kotlinx.coroutines.launch
 fun EquipmentTabsScreen(
     viewModel: EquipmentViewModel,
     initialTab: Int,
-    onNavigateToWorkouts: (StatsData) -> Unit
+    onNavigateToWorkouts: (StatsData) -> Unit,
+    onNavigateToSupporter: ((String) -> Unit)? = null,
+    onMenuClick: (() -> Unit)? = null,
+    onBackClick: (() -> Unit)? = null
 ) {
     val bikes by viewModel.bikes.collectAsState()
     val shoes by viewModel.shoes.collectAsState()
     val allSensors by viewModel.allRemoteSensors.collectAsState()
     val bikeSensors by viewModel.bikeSensors.collectAsState()
     val shoeSensors by viewModel.shoeSensors.collectAsState()
+    val selectedCircumferenceHistory by viewModel.selectedCircumferenceHistory.collectAsState()
+    val selectedFootPodCalibrationHistory by viewModel.selectedFootPodCalibrationHistory.collectAsState()
 
     // State to track which item is being edited or having stats viewed
     var itemToConfigure by remember { mutableStateOf<EquipmentItem?>(null) }
+
+    LaunchedEffect(itemToConfigure?.id, itemToConfigure?.sportType) {
+        viewModel.observeCircumferenceHistory(itemToConfigure?.takeIf { it.isBike }?.id)
+        viewModel.observeFootPodCalibrationHistory(itemToConfigure?.takeIf { !it.isBike }?.id)
+    }
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.observeCircumferenceHistory(null)
+            viewModel.observeFootPodCalibrationHistory(null)
+        }
+    }
     var itemToDelete by remember { mutableStateOf<EquipmentItem?>(null) }
 
     // State for the Stats Sheet
@@ -159,15 +183,40 @@ fun EquipmentTabsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 4.dp, end = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = stringResource(R.string.equipment_management_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (onBackClick != null) {
+                                IconButton(onClick = onBackClick) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.back),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            } else if (onMenuClick != null) {
+                                IconButton(onClick = onMenuClick) {
+                                    Icon(
+                                        imageVector = Icons.Default.Menu,
+                                        contentDescription = stringResource(R.string.navigation_drawer_open),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.equipment_management_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
                     }
 
                     PrimaryScrollableTabRow(
@@ -228,7 +277,8 @@ fun EquipmentTabsScreen(
                 totalDistanceWithUnits = "0",
                 timeWithUnits = "0",
                 totalAscentWithUnits = "0"
-            )
+            ),
+            sportType = if (isBikeTab) BSportType.BIKE else BSportType.RUN
         )
 
         EditEquipmentDialog(
@@ -242,8 +292,25 @@ fun EquipmentTabsScreen(
                     addedItem.name,
                     addedItem.frameType,
                     addedItem.linkedDeviceIds,
-                    addedItem.linkedSportTypeIds)
+                    addedItem.linkedSportTypeIds,
+                    addedItem.linkedDeviceWheelPositions
+                )
                 isAddingNew = false
+            }
+        )
+    }
+
+    // N+1 Garage Upgrade Nudge Dialog (REQ-SET-088.5)
+    val garageNudgeEvent by viewModel.garageNudgeEvent.collectAsState()
+    garageNudgeEvent?.let { event ->
+        GarageUpgradeNudgeDialog(
+            event = event,
+            onUpgrade = { planId ->
+                viewModel.dismissGarageNudge()
+                onNavigateToSupporter?.invoke(planId)
+            },
+            onDismiss = {
+                viewModel.dismissGarageNudge()
             }
         )
     }
@@ -251,17 +318,18 @@ fun EquipmentTabsScreen(
     // Show Configuration Dialog if an item is selected
     itemToConfigure?.let { item ->
         // Determine which sensor list to use
-        val availableSensors = if (item.frameType > 0) {
-            bikeSensors
-        } else {
-            shoeSensors
-        }
-        val availableSportTypes = if (item.frameType > 0) viewModel.bikeSportTypes else viewModel.runSportTypes
+        val availableSensors = if (item.isBike) bikeSensors else shoeSensors
+        val availableSportTypes = if (item.isBike) viewModel.bikeSportTypes else viewModel.runSportTypes
+        val historyRecords = if (item.isBike) selectedCircumferenceHistory else emptyList()
+        val footPodHistoryRecords = if (!item.isBike) selectedFootPodCalibrationHistory else emptyList()
 
         EditEquipmentDialog(
             item = item,
             availableSensors = availableSensors,
             availableSportTypes = availableSportTypes,
+            historyRecords = historyRecords,
+            footPodHistoryRecords = footPodHistoryRecords,
+            onResetBaseline = { viewModel.resetCircumferenceBaseline(item.id) },
             onDismiss = { itemToConfigure = null },
             onConfirm = { updated ->
                 viewModel.updateEquipment(updated)
@@ -400,14 +468,15 @@ fun EquipmentItem(
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
-    // Using your corrected frameType mapping
+    // Using localized frameType mapping (REQ-UI-492.2)
     val frameDesc = when (item.frameType) {
-        1 -> "MTB"
-        2 -> "Cross"
-        3 -> "Road"
-        4 -> "Time Trial"
+        1 -> stringResource(R.string.equipment_bike_type_mtb)
+        2 -> stringResource(R.string.equipment_bike_type_cross)
+        3 -> stringResource(R.string.equipment_bike_type_road)
+        4 -> stringResource(R.string.equipment_bike_type_tt)
         else -> ""
     }
+    val isStravaIdentical = !item.stravaName.isNullOrBlank() && item.stravaName.trim().equals(item.name.trim(), ignoreCase = true)
 
     val isCompact = item.statsData.totalWorkouts == 0
     val cardAlpha = if (item.isRetired) EquipmentLayoutConstants.RETIRED_ALPHA else 1.0f
@@ -447,6 +516,11 @@ fun EquipmentItem(
                             style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
                         )
 
+                        if (isStravaIdentical) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            StravaOriginalLogo(modifier = Modifier.height(14.dp))
+                        }
+
                         if (item.isRetired) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
@@ -472,8 +546,8 @@ fun EquipmentItem(
                     }
                 }
 
-                // Strava Line (with Original Logo)
-                if (!item.stravaName.isNullOrBlank()) {
+                // Strava Line (with Original Logo) - Suppressed when identical to local name (REQ-UI-492.1)
+                if (!item.stravaName.isNullOrBlank() && !isStravaIdentical) {
                     Spacer(modifier = Modifier.height(EquipmentLayoutConstants.SUBTITLE_SPACING))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StravaOriginalLogo()
@@ -582,9 +656,9 @@ fun EquipmentItem(
 @Composable
 fun UsageItem(label: String, date: String, alignEnd: Boolean = false) {
     Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
-        // Value on Top
+        // Value on Top (Localized date formatting - REQ-UI-492.2)
         Text(
-            text = date,
+            text = DateTimeUtils.formatIsoDate(date),
             style = MaterialTheme.typography.bodyMedium, // Match importance of stats
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -598,12 +672,11 @@ fun UsageItem(label: String, date: String, alignEnd: Boolean = false) {
 }
 
 @Composable
-fun StravaOriginalLogo() {
-    // Increased height to 18.dp to match the increased bodySmall/bodyMedium text scale
+fun StravaOriginalLogo(modifier: Modifier = Modifier.height(14.dp)) {
     Image(
         painter = painterResource(id = R.drawable.logo_square_strava),
         contentDescription = "Strava",
-        modifier = Modifier.height(12.dp),
+        modifier = modifier,
         contentScale = ContentScale.Fit
     )
 }

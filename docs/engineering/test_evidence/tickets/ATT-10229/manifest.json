@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "69cda1e8fb1d40e6890e86f508d95906fbfec2bd",
+  "files": {
+    "evidence_summary.json": "f1de99abaed1b2ae128d60dd3be24011e2d576c159a8e475594d5ff77e22203e",
+    "junit_summary.json": "a0c837342973b30bb20b236e5cba916619d16c7a58489e123ce2a6891c603bc5",
+    "screenshots/emulator_launch.png": "fcf3912c6360f1b25d351fbcedd8906f5874a1d204a76169eb89cc2993e842ed",
+    "screenshots/emulator_workout_detail.png": "ed31aaca6b1db6bab778c74007301193d2af8f51ed1c154b886d349c1af8c641",
+    "screenshots/emulator_workout_zones.png": "371c381e9d74eb305d4aecc3cfaee3d0ea5a3721567f6115213794301f6df36c",
+    "screenshots/emulator_workouts.png": "6491ea7e5e43eb40a2c9927d96624757e9a0fb8bc9ac8e8229e2f83041a4d6c6"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "1a487a845e665588debf5714fed2c386ce7ad980",
+  "integrated_source_tree_sha": "fb8b7da77980da50e0ee75d0fa303d2c700dc1f6076ee87214caeb3ca759eca6",
+  "integrated_sprint": "sprint/2026-12-16_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "69cda1e8fb1d40e6890e86f508d95906fbfec2bd",
+  "run_started_utc": "2026-12-16T13:20:54.771963+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10229"
+}

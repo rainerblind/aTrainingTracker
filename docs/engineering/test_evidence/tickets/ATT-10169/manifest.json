@@ -1,0 +1,18 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7cca24c4d3e810a7b6db3c169c0f44ce9d5481b9",
+  "files": {
+    "evidence_summary.json": "1ab693ae9345aa23f354196db9b566912636cc44ba678effd3f490caf0cf27b0",
+    "junit_summary.json": "acf9d8f836080298d1f185ebfe350d6c3914ef3b815a3a0389efda8d4ce19325",
+    "screenshots/ATT-10169_emulator_main.png": "a3847f247dc726c66895758a4270aa60a1e752cda9f8da5bcd4c0587edcaab8f",
+    "screenshots/ATT-10169_emulator_routes.png": "3bbb8024a30519346877033bee0d990bf139648078c2f31493dd4e99b399e20a"
+  },
+  "generated_by": {
+    "script_sha256": "759f715f8d9a4b1ca41b3b9f3dc0c15602382f604f5d4140f21066e8fd4f3088",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-07T23:28:19.931181+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10169"
+}

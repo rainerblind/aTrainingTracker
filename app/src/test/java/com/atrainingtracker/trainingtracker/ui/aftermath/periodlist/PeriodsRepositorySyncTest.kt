@@ -16,35 +16,47 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
 import android.app.Application
-import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import io.mockk.*
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.slot
+import io.mockk.spyk
+import io.mockk.unmockkAll
+import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
- * Unit tests verifying REQ-PER-014 / TST-PER-020 (ATT-3056):
+ * Unit tests verifying REQ-PER-014 / REQ-PER-016 / REQ-PER-056 / REQ-STB-020.3:
  * 1. WorkoutSummariesDatabaseManager.getWorkoutsInRangeCursor enforces FINISHED = 1 gating.
- * 2. PeriodSummariesDatabaseManager.setSyncFinished updates or inserts sync completion status.
- * 3. TrackerService intent contracts for tracking finalization.
- * 4. PeriodsViewModel.loadPeriods triggers integrity reconciliation on load.
+ * 2. TrackerService intent contracts for tracking finalization.
+ * 3. PeriodsViewModel.loadPeriods triggers WorkoutRepository.loadAllWorkouts() for reactive projection.
+ * 4. PeriodProjectionKey suppresses non-period edits while detecting period-relevant edits.
+ * 5. PeriodsRepository holds zero BroadcastReceiver / SQLite DB manager fields.
+ * 6. 3,600 1-Hz unfinished workout ticks alongside 2,200 finished workouts trigger 0 period recomputations,
+ *    followed by immediate inclusion when finished flips to true.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PeriodsRepositorySyncTest {
@@ -62,13 +74,6 @@ class PeriodsRepositorySyncTest {
         every { Log.e(any(), any<String>()) } returns 0
         every { Log.e(any(), any<String>(), any()) } returns 0
 
-        mockkConstructor(ContentValues::class)
-        every { constructedWith<ContentValues>().put(any<String>(), any<String>()) } returns Unit
-        every { constructedWith<ContentValues>().put(any<String>(), any<Long>()) } returns Unit
-        every { constructedWith<ContentValues>().put(any<String>(), any<Int>()) } returns Unit
-        every { constructedWith<ContentValues>().put(any<String>(), any<Double>()) } returns Unit
-        every { constructedWith<ContentValues>().getAsString(any<String>()) } returns null
-
         mockContext = mockk(relaxed = true)
         mockDb = mockk(relaxed = true)
     }
@@ -76,16 +81,11 @@ class PeriodsRepositorySyncTest {
     @After
     fun tearDown() {
         WorkoutRepository.resetForTesting(null)
-        PeriodSummariesDatabaseManager.setInstanceForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         PeriodsRepository.resetInstanceForTesting()
         unmockkAll()
     }
 
-    /**
-     * Verifies that getWorkoutsInRangeCursor appends FINISHED = 1 to the selection query,
-     * strictly excluding incomplete or unfinalized workouts from period aggregation.
-     */
     @Test
     fun testWorkoutsInRangeCursor_includesFinishedCondition() {
         val selectionSlot = slot<String>()
@@ -104,7 +104,7 @@ class PeriodsRepositorySyncTest {
         } returns mockk(relaxed = true)
 
         val manager = object : WorkoutSummariesDatabaseManager(mockContext) {
-            override fun getDatabase(): SQLiteDatabase = mockDb
+            override val database: SQLiteDatabase get() = mockDb
         }
 
         manager.getWorkoutsInRangeCursor(1700000000L, 1700086399L)
@@ -118,38 +118,6 @@ class PeriodsRepositorySyncTest {
         assertEquals("1700086399", selectionArgsSlot.captured[1])
     }
 
-    /**
-     * Verifies that PeriodSummariesDatabaseManager.setSyncFinished writes COLUMN_IS_FINISHED = 1
-     * to the SyncStatus table in PeriodSummaries.db.
-     */
-    @Test
-    fun testPeriodSummariesDatabaseManager_setSyncFinishedUpdatesDatabase() {
-        val manager = PeriodSummariesDatabaseManager.getInstance(mockContext)
-
-        every {
-            mockDb.update(
-                PeriodSummariesDatabaseManager.SyncStatusContract.TABLE_NAME,
-                any(),
-                any(),
-                null
-            )
-        } returns 1
-
-        manager.setSyncFinished(mockDb, true)
-
-        verify(atLeast = 1) {
-            mockDb.update(
-                PeriodSummariesDatabaseManager.SyncStatusContract.TABLE_NAME,
-                any(),
-                any(),
-                null
-            )
-        }
-    }
-
-    /**
-     * Verifies that TRACKING_FINISHED_INTENT and WORKOUT_ID extra contract constants match expectations.
-     */
     @Test
     fun testTrackingFinishedIntent_contractConstants() {
         assertEquals(
@@ -159,30 +127,25 @@ class PeriodsRepositorySyncTest {
         assertEquals("WORKOUT_ID", TrackerService.WORKOUT_ID)
     }
 
-    /**
-     * Verifies that PeriodsViewModel.loadPeriods executes both workout history loading
-     * and periods integrity synchronization.
-     */
     @Test
-    fun testPeriodsViewModel_loadPeriods_triggersCheckIntegrityAndSync() = runTest {
+    fun testPeriodsViewModel_loadPeriods_triggersWorkoutLoad() = runTest {
         val mockApp = mockk<Application>(relaxed = true)
         val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
         val mockPeriodsRepo = mockk<PeriodsRepository>(relaxed = true)
 
+        every { mockWorkoutRepo.allWorkouts } returns MutableStateFlow(emptyList())
         every { mockPeriodsRepo.groupedPeriods } returns MutableStateFlow(emptyList())
         every { mockPeriodsRepo.migrationStatus } returns MutableStateFlow(null)
 
         WorkoutRepository.resetForTesting(mockWorkoutRepo)
         PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
 
-        val viewModel = PeriodsViewModel(mockApp)
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = PeriodsViewModel(mockApp, testDispatcher, testDispatcher)
         viewModel.loadPeriods()
 
         coVerify(timeout = 2000) { mockWorkoutRepo.loadAllWorkouts() }
-        coVerify(timeout = 2000) { mockPeriodsRepo.checkIntegrityAndSync() }
     }
-
-    // --- ATT-4019 / REQ-PER-016 / TST-PER-022 Test Cases ---
 
     private fun createSampleWorkoutData(
         id: Long = 100L,
@@ -245,10 +208,6 @@ class PeriodsRepositorySyncTest {
 
     /**
      * TST-PER-022.1: Flow Projection & Deduplication.
-     * Verifies that modifying non-period properties (description, notes, export status, workoutName)
-     * yields identical PeriodProjectionKey, which prevents distinctUntilChanged from triggering
-     * redundant loadFromDatabase(true) re-computations. Also verifies that period-relevant changes
-     * produce different keys.
      */
     @Test
     fun testPeriodProjectionKey_filtersNonPeriodChanges_andDetectsPeriodRelevantChanges() {
@@ -264,14 +223,12 @@ class PeriodsRepositorySyncTest {
             clusterName = "Commute Loop"
         )
 
-        // Non-period changes must project to identical keys
         assertEquals(
             "Non-period property changes must produce identical PeriodProjectionKey",
             base.toPeriodProjectionKey(),
             nonPeriodModified.toPeriodProjectionKey()
         )
 
-        // Period-relevant changes must produce different keys
         assertNotEquals(base.toPeriodProjectionKey(), base.copy(totalDistance = 30000.0).toPeriodProjectionKey())
         assertNotEquals(base.toPeriodProjectionKey(), base.copy(activeTimeSec = 4000L).toPeriodProjectionKey())
         assertNotEquals(base.toPeriodProjectionKey(), base.copy(ascentMeters = 500L).toPeriodProjectionKey())
@@ -284,64 +241,152 @@ class PeriodsRepositorySyncTest {
     }
 
     /**
-     * TST-PER-022.2: Single-Owner Tracking Finalization & Idempotency.
-     * Verifies that PeriodsRepository no longer has direct BroadcastReceiver registrations,
-     * relying on WorkoutRepository as the single orchestrator, and enforces idempotent
-     * deduplication when onWorkoutFinished is called with duplicate IDs.
+     * TST-PER-022.2 & TST-PER-056.1: Zero BroadcastReceiver and zero SQLite/DatabaseManager/Mapper fields.
      */
     @Test
-    fun testSingleOwnerFinalization_andIdempotentDeduplication() = runTest {
+    fun testPeriodsRepository_hasZeroReceiverOrDatabaseManagerFields() {
         val mockApp = mockk<Application>(relaxed = true)
-        val mockDbManager = mockk<PeriodSummariesDatabaseManager>(relaxed = true)
-        val mockSummariesManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
         val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
         every { mockWorkoutRepo.allWorkouts } returns MutableStateFlow(emptyList())
-
-        PeriodSummariesDatabaseManager.setInstanceForTesting(mockDbManager)
-        WorkoutSummariesDatabaseManager.setInstanceForTesting(mockSummariesManager)
         WorkoutRepository.resetForTesting(mockWorkoutRepo)
-        every { mockDbManager.isSyncFinished() } returns true
 
-        val repo = PeriodsRepository.getInstance(mockApp)
-
-        // 1. Verify direct trackingFinishedReceiver was eliminated
-        val hasReceiverField = repo.javaClass.declaredFields.any { it.name == "trackingFinishedReceiver" }
-        assertTrue("trackingFinishedReceiver must be eliminated from PeriodsRepository", !hasReceiverField)
-
-        // 2. Verify onWorkoutFinished idempotency
-        val workout = createSampleWorkoutData(id = 555L)
-
-        // First call processes
-        repo.onWorkoutFinished(workout)
-
-        // Duplicate call with same ID should be dropped
-        repo.onWorkoutFinished(workout)
-
-        // Verify that calling onWorkoutDeleted cleans up the ID
-        repo.onWorkoutDeleted(workout)
+        val repo = PeriodsRepository(mockApp, Dispatchers.Unconfined, mockWorkoutRepo)
+        val fieldNames = repo.javaClass.declaredFields.map { it.name }
+        assertFalse("trackingFinishedReceiver must be absent", fieldNames.contains("trackingFinishedReceiver"))
+        assertFalse("dbManager must be absent after PeriodSummaries.db removal", fieldNames.contains("dbManager"))
+        assertFalse("workoutSummariesManager must be absent", fieldNames.contains("workoutSummariesManager"))
+        assertFalse("mapper must be absent", fieldNames.contains("mapper"))
+        assertFalse("batchMetadataLoader must be absent", fieldNames.contains("batchMetadataLoader"))
     }
 
     /**
-     * TST-PER-022.3: Shared WorkoutDataMapper Instance Reuse.
-     * Verifies that PeriodsRepository uses a single lazy/shared WorkoutDataMapper instance
-     * rather than constructing ad-hoc instances and redundant DB helper singletons.
+     * TST-STB-020.2 & TST-STB-020.4 & TST-PER-056.3 / REQ-STB-020.3:
+     * Replays 3,600 1-Hz unfinished workout updates alongside 2,200 historical finished workouts,
+     * asserting 0 period recomputations and exclusion from groupedPeriods, followed by immediate
+     * inclusion once the active workout flips finished = true.
      */
     @Test
-    fun testPeriodsRepository_sharedMapperReused() {
+    fun testPeriodsRepository_unfinishedLiveWorkout3600Ticks_triggersZeroRebuilds_TST_STB_020_2_and_4() {
         val mockApp = mockk<Application>(relaxed = true)
-        val mockDbManager = mockk<PeriodSummariesDatabaseManager>(relaxed = true)
-        val mockSummariesManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
         val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
-        every { mockWorkoutRepo.allWorkouts } returns MutableStateFlow(emptyList())
 
-        PeriodSummariesDatabaseManager.setInstanceForTesting(mockDbManager)
-        WorkoutSummariesDatabaseManager.setInstanceForTesting(mockSummariesManager)
-        WorkoutRepository.resetForTesting(mockWorkoutRepo)
+        val finishedWorkouts = (1L..2200L).map { id ->
+            createSampleWorkoutData(
+                id = id,
+                finished = true,
+                activeTimeSec = if (id == 1L) 5000L else 3600L
+            )
+        }
+        val activeWorkoutId = 99_999L
+        val activeUnfinishedHuge = createSampleWorkoutData(
+            id = activeWorkoutId,
+            finished = false,
+            activeTimeSec = 999_999L,
+            totalDistance = 500.0
+        )
 
-        val repo = PeriodsRepository.getInstance(mockApp)
+        val workoutsFlow = MutableStateFlow(finishedWorkouts + activeUnfinishedHuge)
+        every { mockWorkoutRepo.allWorkouts } returns workoutsFlow
 
-        val mapper1 = repo.mapper
-        val mapper2 = repo.mapper
-        assertSame("PeriodsRepository must reuse the single shared WorkoutDataMapper instance", mapper1, mapper2)
+        var buildCount = 0
+        val repo = PeriodsRepository(
+            application = mockApp,
+            defaultDispatcher = Dispatchers.Unconfined,
+            workoutRepo = mockWorkoutRepo,
+            localeProvider = {
+                buildCount++
+                java.util.Locale.US
+            }
+        )
+        val collectorJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch {
+            repo.groupedPeriods.collect {}
+        }
+        try {
+            // Initial projection completed with strictly the 2,200 finished workouts
+            assertEquals(1, buildCount)
+            val settledMonth = repo.groupedPeriods.value[2].firstOrNull()
+            assertTrue("Initial monthly PeriodSummary must be projected", settledMonth != null)
+            assertFalse(
+                "Unfinished live workout must be excluded from period projection",
+                settledMonth!!.workoutIdToSportMap.containsKey(activeWorkoutId)
+            )
+            assertEquals(2200, settledMonth.totalWorkouts)
+            assertEquals(2200, settledMonth.workoutIdToSportMap.size)
+
+            // Capture baseline reference identity to verify zero rebuild emissions across 3,600 live ticks
+            val baselineRef = repo.groupedPeriods.value
+
+            for (sec in 1..3600) {
+                workoutsFlow.value = finishedWorkouts + activeUnfinishedHuge.copy(
+                    activeTimeSec = sec.toLong(),
+                    totalDistance = sec * 8.0,
+                    ascentMeters = sec / 10L,
+                    mapPolyline = "poly_$sec"
+                )
+            }
+
+            // Exact same reference emitted -> zero recomputations occurred during all 3,600 1-Hz ticks
+            assertTrue(
+                "3,600 unfinished ticks must trigger zero groupedPeriods recomputations",
+                repo.groupedPeriods.value === baselineRef
+            )
+            assertEquals("Zero extra rebuilds across 3,600 unfinished ticks", 1, buildCount)
+
+            // Finishing the active workout (finished: false -> true) immediately projects the 2,201st workout
+            workoutsFlow.value = finishedWorkouts + activeUnfinishedHuge.copy(
+                finished = true,
+                activeTimeSec = 999_999L,
+                totalDistance = 42_000.0
+            )
+            assertEquals(2, buildCount)
+            val updatedMonth = repo.groupedPeriods.value[2].firstOrNull()
+            assertTrue(updatedMonth!!.workoutIdToSportMap.containsKey(activeWorkoutId))
+            assertEquals(2201, updatedMonth.totalWorkouts)
+            assertEquals(2201, updatedMonth.workoutIdToSportMap.size)
+            assertEquals(activeWorkoutId, updatedMonth.longestId)
+        } finally {
+            collectorJob.cancel()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-038.5")
+    fun testGroupedPeriods_unsubscribedTriggersZeroRebuilds_subscribingProjectsAllFourGranularities() {
+        val mockApp = mockk<Application>(relaxed = true)
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        val workoutsFlow = MutableStateFlow(listOf(createSampleWorkoutData(id = 1L, finished = true)))
+        every { mockWorkoutRepo.allWorkouts } returns workoutsFlow
+
+        var buildCount = 0
+        val repo = PeriodsRepository(
+            application = mockApp,
+            defaultDispatcher = Dispatchers.Unconfined,
+            workoutRepo = mockWorkoutRepo,
+            localeProvider = {
+                buildCount++
+                java.util.Locale.US
+            }
+        )
+
+        // Emit additional finished workouts while no UI subscriber is attached
+        workoutsFlow.value = listOf(
+            createSampleWorkoutData(id = 1L, finished = true),
+            createSampleWorkoutData(id = 2L, finished = true)
+        )
+        assertEquals("Unsubscribed allWorkouts emissions must trigger 0 rebuilds", 0, buildCount)
+
+        // Attaching a subscriber immediately projects all 4 granularities (DAY, WEEK, MONTH, YEAR)
+        val collectorJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch {
+            repo.groupedPeriods.collect {}
+        }
+        try {
+            assertEquals("Subscribing must trigger exactly 1 projection", 1, buildCount)
+            val grouped = repo.groupedPeriods.value
+            assertEquals(4, grouped.size)
+            assertEquals(2, grouped[0].sumOf { it.totalWorkouts })
+            assertEquals(2, grouped[3].sumOf { it.totalWorkouts })
+        } finally {
+            collectorJob.cancel()
+        }
     }
 }

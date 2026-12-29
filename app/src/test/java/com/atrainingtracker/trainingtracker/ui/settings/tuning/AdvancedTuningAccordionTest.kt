@@ -136,6 +136,19 @@ class AdvancedTuningAccordionTest {
                 steepSlope = 6.2f
             )
             assertEquals("10% / 80%, Flat: 1.5%, Steep: 6.2%", subtitleEdge)
+
+            // Localized context test (German labels)
+            val mockContextDe = mockk<Context>()
+            every { mockContextDe.getString(R.string.tuning_battery_saver_flat_short) } returns "Flach"
+            every { mockContextDe.getString(R.string.tuning_battery_saver_steep_short) } returns "Steil"
+            val subtitleLocalized = TuningSubtitleFormatter.formatBatterySaverSubtitle(
+                fullDim = 0.25f,
+                mediumDim = 0.50f,
+                flatSlope = 2.0f,
+                steepSlope = 5.0f,
+                context = mockContextDe
+            )
+            assertEquals("25% / 50%, Flach: 2.0%, Steil: 5.0%", subtitleLocalized)
         } finally {
             Locale.setDefault(defaultLocale)
         }
@@ -159,6 +172,18 @@ class AdvancedTuningAccordionTest {
                 slopeMinSpeed = 1.2f
             )
             assertEquals("GPS: 50m, Alt: 10s, Speed: 1.2 m/s", subtitleCustom)
+
+            // Localized context test (German labels)
+            val mockContextDe = mockk<Context>()
+            every { mockContextDe.getString(R.string.tuning_sensors_alt_short) } returns "Höhe"
+            every { mockContextDe.getString(R.string.tuning_sensors_speed_short) } returns "Geschw."
+            val subtitleLocalized = TuningSubtitleFormatter.formatSensorsGpsSubtitle(
+                gpsAccuracy = 200f,
+                altitudeWindowSec = 21,
+                slopeMinSpeed = 0.5f,
+                context = mockContextDe
+            )
+            assertEquals("GPS: 200m, Höhe: 21s, Geschw.: 0.5 m/s", subtitleLocalized)
         } finally {
             Locale.setDefault(defaultLocale)
         }
@@ -221,7 +246,7 @@ class AdvancedTuningAccordionTest {
             "${formatArgs[0]}/8 Cards"
         }
 
-        // All 8 cards true
+        // All 8 legacy cards true, showRpeAndFeel false
         val fullCardPrefs = WorkoutCardSectionPreferences(
             showDescription = true,
             showExtrema = true,
@@ -230,7 +255,8 @@ class AdvancedTuningAccordionTest {
             showMapPreview = true,
             showElevationProfile = true,
             showTelemetryCharts = true,
-            showZoneAnalysis = true
+            showZoneAnalysis = true,
+            showRpeAndFeel = false
         )
 
         val fullSubtitle = TuningSubtitleFormatter.formatWorkoutMasksSubtitle(
@@ -238,6 +264,13 @@ class AdvancedTuningAccordionTest {
             mockContext
         )
         assertEquals("8/8 Cards", fullSubtitle)
+
+        // All 9 cards true including showRpeAndFeel (ATT-7320 / REQ-WKO-036.2)
+        val fullWithRpeSubtitle = TuningSubtitleFormatter.formatWorkoutMasksSubtitle(
+            fullCardPrefs.copy(showRpeAndFeel = true),
+            mockContext
+        )
+        assertEquals("9/8 Cards", fullWithRpeSubtitle)
 
         // Custom subset: 3 cards
         val subsetCardPrefs = WorkoutCardSectionPreferences(
@@ -248,7 +281,8 @@ class AdvancedTuningAccordionTest {
             showMapPreview = true,
             showElevationProfile = false,
             showTelemetryCharts = false,
-            showZoneAnalysis = false
+            showZoneAnalysis = false,
+            showRpeAndFeel = false
         )
 
         val subsetSubtitle = TuningSubtitleFormatter.formatWorkoutMasksSubtitle(
@@ -256,6 +290,12 @@ class AdvancedTuningAccordionTest {
             mockContext
         )
         assertEquals("3/8 Cards", subsetSubtitle)
+
+        val subsetWithRpeSubtitle = TuningSubtitleFormatter.formatWorkoutMasksSubtitle(
+            subsetCardPrefs.copy(showRpeAndFeel = true),
+            mockContext
+        )
+        assertEquals("4/8 Cards", subsetWithRpeSubtitle)
     }
 
     @Test
@@ -300,6 +340,63 @@ class AdvancedTuningAccordionTest {
             mockContext
         )
         assertEquals("3/8 List, 8/8 Details", subtitle)
+
+        val subtitleWithRpe = TuningSubtitleFormatter.formatWorkoutMatrixSubtitle(
+            cardPrefs.copy(showRpeAndFeel = true),
+            detailPrefs,
+            mockContext
+        )
+        assertEquals("4/8 List, 8/8 Details", subtitleWithRpe)
+    }
+
+    @Test
+    fun `TST-UI-2787_4 testWorkoutMatrixSubtitle_withDetailTabsUsesTabAndSectionCounts`() {
+        val mockContext = mockk<Context>()
+        every {
+            mockContext.getString(
+                R.string.tuning_summary_matrix_tabs_format,
+                any(),
+                any(),
+                any(),
+                any(),
+                any()
+            )
+        } answers {
+            val formatArgs = args[1] as Array<*>
+            "${formatArgs[0]}/${formatArgs[1]} List, ${formatArgs[2]} Tabs (${formatArgs[3]}/${formatArgs[4]})"
+        }
+
+        val cardPrefs = WorkoutCardSectionPreferences(
+            showRpeAndFeel = false,
+            showDetails = true,
+            showDescription = true,
+            showExtrema = true,
+            showLaps = false,
+            showStrava = true,
+            showMapPreview = true,
+            showElevationProfile = false,
+            showTelemetryCharts = false,
+            showZoneAnalysis = true,
+            showGradeDistribution = false,
+            showHrv = false,
+            showExportStatus = true,
+            showPhotos = true
+        ) // 8 active out of 14
+
+        val defaultSubtitle = TuningSubtitleFormatter.formatWorkoutMatrixSubtitle(
+            cardPrefs,
+            com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig.DEFAULT_TABS,
+            mockContext
+        )
+        assertEquals("8/14 List, 7 Tabs (18/18)", defaultSubtitle)
+
+        val editedTabs = com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig.DEFAULT_TABS.dropLast(1)
+        val editedSubtitle = TuningSubtitleFormatter.formatWorkoutMatrixSubtitle(
+            cardPrefs,
+            editedTabs,
+            mockContext
+        )
+        assertEquals("8/14 List, 6 Tabs (17/18)", editedSubtitle)
     }
 
     @Test
@@ -388,6 +485,11 @@ class AdvancedTuningAccordionTest {
             val mockContext = mockk<Context>()
             every { mockContext.getString(R.string.units_distance_metric) } returns "km"
             every { mockContext.getString(R.string.units_distance_imperial) } returns "mi"
+            every { mockContext.getString(R.string.units_distance_basic) } returns "m"
+            every { mockContext.getString(R.string.tuning_cluster_end_short) } returns "End"
+            every { mockContext.getString(R.string.tuning_cluster_apex_short) } returns "Apex"
+            every { mockContext.getString(R.string.tuning_cluster_dist_short) } returns "Dist"
+            every { mockContext.getString(R.string.tuning_cluster_alt_short) } returns "Alt"
 
             val metricSubtitle = TuningSubtitleFormatter.formatClusterTuningSubtitle(
                 endpointTolerance = 200f,
@@ -399,7 +501,7 @@ class AdvancedTuningAccordionTest {
                 isImperial = false,
                 context = mockContext
             )
-            assertEquals("End: 0.200km · Apex: 0.400km · Dist: 20% · Alt: 0.400km", metricSubtitle)
+            assertEquals("End: 200 m · Apex: 400 m · Dist: 20% · Alt: 400 m", metricSubtitle)
 
             val metricSubtitleNoAlt = TuningSubtitleFormatter.formatClusterTuningSubtitle(
                 endpointTolerance = 200f,
@@ -411,7 +513,53 @@ class AdvancedTuningAccordionTest {
                 isImperial = false,
                 context = mockContext
             )
-            assertEquals("End: 0.200km · Apex: 0.400km · Dist: 20%", metricSubtitleNoAlt)
+            assertEquals("End: 200 m · Apex: 400 m · Dist: 20%", metricSubtitleNoAlt)
+
+            // Localized German context test
+            val mockContextDe = mockk<Context>()
+            every { mockContextDe.getString(R.string.units_distance_basic) } returns "m"
+            every { mockContextDe.getString(R.string.tuning_cluster_end_short) } returns "Ende"
+            every { mockContextDe.getString(R.string.tuning_cluster_apex_short) } returns "Apex"
+            every { mockContextDe.getString(R.string.tuning_cluster_dist_short) } returns "Dist."
+            every { mockContextDe.getString(R.string.tuning_cluster_alt_short) } returns "Höhe"
+
+            val deSubtitle = TuningSubtitleFormatter.formatClusterTuningSubtitle(
+                endpointTolerance = 200f,
+                apexTolerance = 400f,
+                distanceTolerance = 0.20f,
+                altitudePositionTolerance = 400f,
+                useSportTypeForClustering = true,
+                useAltitudePosForClustering = true,
+                isImperial = false,
+                context = mockContextDe
+            )
+            assertEquals("Ende: 200 m · Apex: 400 m · Dist.: 20% · Höhe: 400 m", deSubtitle)
+
+            // Large tolerance (> 1000m) uses kilometer formatting
+            val largeMetricSubtitle = TuningSubtitleFormatter.formatClusterTuningSubtitle(
+                endpointTolerance = 1500f,
+                apexTolerance = 2000f,
+                distanceTolerance = 0.20f,
+                altitudePositionTolerance = 1500f,
+                useSportTypeForClustering = true,
+                useAltitudePosForClustering = true,
+                isImperial = false,
+                context = mockContext
+            )
+            assertEquals("End: 1.500km · Apex: 2.000km · Dist: 20% · Alt: 1.500km", largeMetricSubtitle)
+
+            // Imperial formatting
+            val imperialSubtitle = TuningSubtitleFormatter.formatClusterTuningSubtitle(
+                endpointTolerance = 1609.344f,
+                apexTolerance = 1609.344f,
+                distanceTolerance = 0.20f,
+                altitudePositionTolerance = 1609.344f,
+                useSportTypeForClustering = true,
+                useAltitudePosForClustering = true,
+                isImperial = true,
+                context = mockContext
+            )
+            assertEquals("End: 1.000mi · Apex: 1.000mi · Dist: 20% · Alt: 1.000mi", imperialSubtitle)
         } finally {
             Locale.setDefault(defaultLocale)
         }
@@ -421,9 +569,10 @@ class AdvancedTuningAccordionTest {
     fun testPhysiologyModelsSubtitle_reflectsEnabledSchools() {
         val mockContext = mockk<Context>()
         every { mockContext.getString(R.string.tuning_physiology_coggan_short) } returns "Coggan"
-        every { mockContext.getString(R.string.tuning_physiology_pmc_short) } returns "PMC"
+        every { mockContext.getString(R.string.tuning_physiology_pmc_short) } returns "Load / Form"
         every { mockContext.getString(R.string.tuning_physiology_ef_short) } returns "EF / Decoupling"
         every { mockContext.getString(R.string.tuning_physiology_cp_short) } returns "CP / W'"
+        every { mockContext.getString(R.string.cardio_power_domain_label) } returns "Cardio-Power"
         every { mockContext.getString(R.string.tuning_physiology_none_enabled) } returns "None enabled"
 
         val defaultSubtitle = TuningSubtitleFormatter.formatPhysiologyModelsSubtitle(
@@ -442,13 +591,34 @@ class AdvancedTuningAccordionTest {
             enableCriticalPowerModel = true,
             context = mockContext
         )
-        assertEquals("Coggan, PMC, EF / Decoupling, CP / W'", allSubtitle)
+        assertEquals("Coggan, Load / Form, EF / Decoupling, CP / W'", allSubtitle)
+
+        val allFiveSubtitle = TuningSubtitleFormatter.formatPhysiologyModelsSubtitle(
+            enableCogganPowerMetrics = true,
+            enablePmcModel = true,
+            enableAerobicEfficiencyModel = true,
+            enableCriticalPowerModel = true,
+            enableCardioPowerDynamics = true,
+            context = mockContext
+        )
+        assertEquals("Coggan, Load / Form, EF / Decoupling, CP / W', Cardio-Power", allFiveSubtitle)
+
+        val cardioOnlySubtitle = TuningSubtitleFormatter.formatPhysiologyModelsSubtitle(
+            enableCogganPowerMetrics = false,
+            enablePmcModel = false,
+            enableAerobicEfficiencyModel = false,
+            enableCriticalPowerModel = false,
+            enableCardioPowerDynamics = true,
+            context = mockContext
+        )
+        assertEquals("Cardio-Power", cardioOnlySubtitle)
 
         val noneSubtitle = TuningSubtitleFormatter.formatPhysiologyModelsSubtitle(
             enableCogganPowerMetrics = false,
             enablePmcModel = false,
             enableAerobicEfficiencyModel = false,
             enableCriticalPowerModel = false,
+            enableCardioPowerDynamics = false,
             context = mockContext
         )
         assertEquals("None enabled", noneSubtitle)
@@ -456,17 +626,106 @@ class AdvancedTuningAccordionTest {
 
     @Test
     fun testTuningSectionEnum_canonicalLifecycleSequence() {
+        // TST-SET-115
         val expected = listOf(
             TuningSection.NAVIGATION,
             TuningSection.COCKPIT_TYPOGRAPHY,
             TuningSection.BATTERY_SAVER,
-            TuningSection.SENSORS_GPS,
             TuningSection.SENSOR_SEARCH,
+            TuningSection.SENSORS_GPS,
+            TuningSection.CYCLING_RADAR,
             TuningSection.WORKOUT_MASKS_CARDS,
             TuningSection.PHYSIOLOGY_MODELS,
+            TuningSection.MORNING_CHECK,
             TuningSection.ROUTE_CLUSTERING,
-            TuningSection.AFTERMATH_ANALYSIS
+            TuningSection.AFTERMATH_ANALYSIS,
+            TuningSection.SWIMMING,
+            TuningSection.RUNNING_DYNAMICS
         )
+        assertEquals(13, expected.size)
         assertEquals(expected, TuningSection.values().toList())
+    }
+
+    @Test
+    fun testMorningCheckSubtitleFormatter() {
+        // TST-SET-115, TST-UI-525.1
+        val mockContext = mockk<Context>()
+        every { mockContext.getString(R.string.tuning_morning_sleep_wellness_short) } returns "Sleep & Wellness"
+        every { mockContext.getString(R.string.tuning_morning_check_start_short, 8) } returns "Start button (until 08:00)"
+        every { mockContext.getString(R.string.tuning_morning_check_none_enabled) } returns "Disabled"
+
+        assertEquals(
+            "Disabled",
+            TuningSubtitleFormatter.formatMorningCheckSubtitle(
+                enableMorningSleepAndWellness = false,
+                showMorningCheckOnStartScreen = false,
+                morningCheckCutoffHour = 8,
+                context = mockContext
+            )
+        )
+        assertEquals(
+            "Sleep & Wellness, Start button (until 08:00)",
+            TuningSubtitleFormatter.formatMorningCheckSubtitle(
+                enableMorningSleepAndWellness = true,
+                showMorningCheckOnStartScreen = true,
+                morningCheckCutoffHour = 8,
+                context = mockContext
+            )
+        )
+    }
+
+    @Test
+    fun testSwimmingSubtitleFormatter_andPoolPresetResolution() {
+        val mockContext = mockk<Context>()
+        every { mockContext.getString(R.string.tuning_swim_pool_preset_25yd) } returns "25 yd"
+        every { mockContext.getString(R.string.tuning_swim_subtitle_active, any()) } answers {
+            val arg = secondArg<Array<Any>>()[0]
+            "Active, $arg pool"
+        }
+        every { mockContext.getString(R.string.tuning_swim_subtitle_inactive, any()) } answers {
+            val arg = secondArg<Array<Any>>()[0]
+            "Inactive, $arg pool"
+        }
+
+        assertEquals(
+            "Inactive, 25 m pool",
+            TuningSubtitleFormatter.formatSwimmingSubtitle(
+                isSwimActivated = false,
+                poolLengthMeters = 25.0f,
+                poolLengthUnit = com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.METERS,
+                context = mockContext
+            )
+        )
+        assertEquals(
+            "Active, 25 yd pool",
+            TuningSubtitleFormatter.formatSwimmingSubtitle(
+                isSwimActivated = true,
+                poolLengthMeters = 22.86f,
+                poolLengthUnit = com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS,
+                context = mockContext
+            )
+        )
+
+        assertEquals(
+            com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.PoolLengthPreset.M_25,
+            com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.resolvePoolLengthPreset(
+                25.0f,
+                com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.METERS
+            )
+        )
+        assertEquals(
+            com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.PoolLengthPreset.YD_25,
+            com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.resolvePoolLengthPreset(
+                22.86f,
+                com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS
+            )
+        )
+        assertEquals(
+            com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.PoolLengthPreset.CUSTOM,
+            com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.resolvePoolLengthPreset(
+                33.0f,
+                com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.METERS
+            )
+        )
     }
 }

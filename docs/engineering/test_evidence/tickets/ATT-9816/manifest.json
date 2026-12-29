@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "cdfc6d7374b500d73135b38408b73792d4f9a6b2",
+  "files": {
+    "evidence_summary.json": "16b58a4f3ea7e6b70972752eb8dc51288f6a41aa95886b9d8a6d16bb61529400",
+    "legacy_junit_summary.json": "12ccc915569a0be40c0cf6f9ae0ea9723595100ca5891cc0caef37c399a0319f",
+    "screenshots/att9816_emulator_karte_tab_light.png": "257a224e740e4987c8046a489e0a9a8f77c02cce8a0439ae43dcabb468408135",
+    "screenshots/att9816_live_elevation_light_dark.png": "232556e3e26c81651baeb8bacce9f6bd6878bf0aa312b09ada3b4fd3e90773b8"
+  },
+  "run_started_utc": "2026-11-28T02:17:36.693836+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9816"
+}

@@ -3,9 +3,11 @@ package com.atrainingtracker.trainingtracker.migration
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.yield
+import java.util.Locale
 
 /**
  * High-performance, recursive directory scanner for discovering workout files (.fit, .tcx, .gpx)
@@ -30,6 +32,8 @@ object SafDirectoryScanner {
     ): List<Uri> {
         val root = try {
             DocumentFile.fromTreeUri(context, treeUri)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             null
         }
@@ -44,20 +48,24 @@ object SafDirectoryScanner {
     ): List<Uri> {
         if (root == null || !root.isDirectory) return emptyList()
 
-        val matchingUris = mutableListOf<Uri>()
+        val matchingEntries = mutableListOf<Pair<String, Uri>>()
         val visitedUris = mutableSetOf<Uri>()
 
         scanDirectoryRecursive(
             directory = root,
-            targetFormat = targetFormat.lowercase().trim(),
+            targetFormat = targetFormat.lowercase(Locale.ROOT).trim(),
             currentDepth = 0,
             maxDepth = maxDepth,
             visitedUris = visitedUris,
-            result = matchingUris,
+            result = matchingEntries,
             cancelSignal = cancelSignal
         )
 
-        return matchingUris
+        // Sort discovered URIs chronologically ascending by filename (REQ-MIG-049.2, ATT-6039)
+        return matchingEntries.sortedWith { a, b ->
+            val cmp = String.CASE_INSENSITIVE_ORDER.compare(a.first, b.first)
+            if (cmp != 0) cmp else runCatching { a.second.toString().compareTo(b.second.toString()) }.getOrDefault(0)
+        }.map { it.second }
     }
 
     private suspend fun scanDirectoryRecursive(
@@ -66,10 +74,11 @@ object SafDirectoryScanner {
         currentDepth: Int,
         maxDepth: Int,
         visitedUris: MutableSet<Uri>,
-        result: MutableList<Uri>,
+        result: MutableList<Pair<String, Uri>>,
         cancelSignal: (() -> Boolean)?
     ) {
-        if (!currentCoroutineContext().isActive || (cancelSignal != null && cancelSignal())) {
+        currentCoroutineContext().ensureActive()
+        if (cancelSignal != null && cancelSignal()) {
             return
         }
 
@@ -85,12 +94,15 @@ object SafDirectoryScanner {
 
         val children = try {
             directory.listFiles()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             emptyArray()
         }
 
         for (child in children) {
-            if (!currentCoroutineContext().isActive || (cancelSignal != null && cancelSignal())) {
+            currentCoroutineContext().ensureActive()
+            if (cancelSignal != null && cancelSignal()) {
                 return
             }
 
@@ -113,15 +125,19 @@ object SafDirectoryScanner {
                 }
             } else if (child.isFile) {
                 if (isMatchingFormat(name, targetFormat)) {
-                    result.add(child.uri)
+                    result.add(name to child.uri)
                 }
             }
         }
     }
 
     fun isMatchingFormat(fileName: String, targetFormat: String): Boolean {
-        val normalizedTarget = targetFormat.lowercase().trim()
-        val ext = if (fileName.contains('.')) fileName.substringAfterLast('.').lowercase().trim() else ""
+        val normalizedTarget = targetFormat.lowercase(Locale.ROOT).trim()
+        val ext = if (fileName.contains('.')) {
+            fileName.substringAfterLast('.').lowercase(Locale.ROOT).trim()
+        } else {
+            ""
+        }
         return when (normalizedTarget) {
             "all", "auto" -> ext in listOf("fit", "tcx", "gpx")
             else -> ext == normalizedTarget

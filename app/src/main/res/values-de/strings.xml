@@ -60,6 +60,7 @@
     <string name="initializing">Initialisierung</string>
     <string name="show_HW_details">zeige HW details</string>
     <string name="play_services_not_installed">Google Play Services ist auf diesem Gerät nicht installiert.</string>
+    <string name="google_maps_unavailable">Google Maps ist auf diesem Gerät nicht verfügbar.</string>
     <string name="Preferences">Einstellungen</string>
     <string name="start_tracking">Aufzeichnung starten</string>
     <string name="stop_tracking">Aufzeichnung beenden</string>
@@ -85,6 +86,7 @@
     <string name="add_sensor">Sensor hinzufügen</string>
 
     <string name="commute">Pendeln</string>
+    <string name="indoor_short">Indoor</string>
     <string name="trainer_general">Indoor Trainer</string>
     <string name="trainer_bike">Rolle</string>
     <string name="trainer_run">Laufband</string>
@@ -102,7 +104,7 @@
 
     <!-- Units -->
     <string name="units_type_metric">Metrisch (m)</string>
-    <string name="units_type_imperial">Imperial (mile)</string>
+    <string name="units_type_imperial">Imperial (Meilen)</string>
     <string name="value_unit_float_string">%1$.2f %2$s</string>
     <!-- TODO: correct??? -->
     <string name="value_unit_string_string">%1$s %2$s</string>
@@ -153,6 +155,8 @@
     <!-- sensor types -->
     <!-- TODO: check for maximal size of short names! -->
     <string name="accumulated_sensors">Akkumulierte Sensoren</string>
+    <string name="world_yaw_rate">Welt-Gierrate</string>
+    <string name="world_yaw_rate_short">Gierrate</string>
     <string name="accumulated_sensors_short">Akkum. Sensoren</string>
     <string name="accuracy">Genauigkeit</string>
     <string name="accuracy_short">acc.</string>
@@ -175,12 +179,14 @@
     <string name="descent_short">Runter</string>
     <string name="distance">Distanz</string>
     <string name="distance_short">Dist.</string>
-    <string name="distance_lap">Distanz Lap</string>
-    <string name="distance_lap_short">Dist. Lap</string>
+    <string name="distance_lap">Rundendistanz</string>
+    <string name="distance_lap_short">Dist. Runde</string>
     <string name="heart_rate">Herzfrequenz</string>
     <string name="heart_rate_short">HF</string>
-    <string name="lap_number">Lap Nummer</string>
-    <string name="lap_number_short">Lap Nr</string>
+    <string name="rr_interval">RR-Intervall</string>
+    <string name="rr_interval_short">RR</string>
+    <string name="lap_number">Rundennummer</string>
+    <string name="lap_number_short">Runde Nr.</string>
     <string name="line_distance">Luftlinie</string>
     <string name="line_distance_short">Luftlinie</string>
     <string name="pace">Tempo</string>
@@ -191,10 +197,10 @@
     <string name="power_short">Leistung</string>
     <string name="power_to_weight">Leistungsgewicht</string>
     <string name="power_to_weight_short">W/kg</string>
-    <string name="normalized_power">Normalisierte Leistung</string>
-    <string name="intensity_factor">Intensitätsfaktor</string>
+    <string name="normalized_power">Gewichtete Leistung</string>
+    <string name="intensity_factor">Relative Intensität</string>
     <string name="work_kj">Mechanische Arbeit</string>
-    <string name="tss">Trainingsbelastungs-Score (TSS)</string>
+    <string name="tss">Trainingsbelastung</string>
     <string name="speed">Geschwindigkeit</string>
     <string name="speed_short">Geschw.</string>
     <string name="current_sensors">Aktuelle Sensoren</string>
@@ -208,9 +214,9 @@
     <string name="temperature_min">Minimale Temperatur</string>
     <string name="temperature_min_short">Min Temp</string>
     <string name="time_active">Zeit aktiv</string>
-    <string name="time_active_short">aktiv</string>
-    <string name="time_lap">Zeit Lap</string>
-    <string name="time_lap_short">Lap</string>
+    <string name="time_active_short">Aktiv</string>
+    <string name="time_lap">Rundenzeit</string>
+    <string name="time_lap_short">Runde</string>
     <string name="time_of_day">Uhrzeit</string>
     <string name="time_of_day_short">Uhrzeit</string>
     <string name="time_total">Zeit gesamt</string>
@@ -234,6 +240,8 @@
     <string name="sport_type_run">Laufen</string>
     <string name="sport_type_MTB">MTB</string>
     <string name="sport_type_bike">Radeln</string>
+    <string name="sport_type_gravel">Gravel</string>
+    <string name="sport_type_hike">Wandern</string>
     <string name="sport_type_other">Andere</string>
 
 
@@ -254,6 +262,11 @@
     <string name="bike_power__pedal_smoothness">&#8226; Glattheit</string>
     <string name="bike_power__torque_effectiveness">&#8226; Effizienz</string>
     <string name="bike_power__torque_data">&#8226; Kraft</string>
+    <string name="bike_power__balance_scale_title">Skalierung der Leistungsbalance</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto nutzt 0,5% (BLE-Standard) und 1% für bekannte ältere Sensoren wie Team Zwatt / Sensitivus.</string>
+    <string name="bike_power__balance_scale_auto">Auto</string>
+    <string name="bike_power__balance_scale_half_percent" formatted="false">0,5%</string>
+    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
 
     <string name="slope">Steigung</string>
     <string name="slope_short">Steigung</string>
@@ -283,9 +296,11 @@
     <string name="prefsDisplayTitle">Display</string>
     <string name="prefsDisplaySummary">Einstellungen für die Anzeige</string>
     <string name="prefsKeepScreenOnTitle">Display an lassen</string>
+    <string name="prefsKeepScreenOnSummary">Kein Standby während einer Aufzeichnung</string>
     <string name="prefsNoUnlockingTitle">Display entsperrt lassen</string>
+    <string name="prefsNoUnlockingSummary">Cockpit direkt über dem Sperrbildschirm anzeigen</string>
     <string name="prefZoomDependingOnSpeedTitle">Zoom basierend auf Geschwindigkeit</string>
-    <string name="prefsUnitsTitle">Einheiten</string>
+    <string name="prefsUnitsTitle">Maßeinheiten</string>
     <string name="prefsUnitsSummary">Metrisch</string>
     <string name="prefShowUnitsTitle">Einheiten anzeigen</string>
 
@@ -346,6 +361,7 @@
     <string name="tab_map">Karte</string>
     <string name="tab_laps">Runden</string>
     <string name="tab_power">Leistung</string>
+    <string name="tab_power_plus">Leistung+</string>
     <string name="tab_workouts">Einheiten</string>
 
 
@@ -366,7 +382,7 @@
 
     <!-- update_workout -->
     <string name="ExportName">Export Name:</string>
-    <string name="Sport">Sport:</string>
+    <string name="Sport">Sport</string>
     <string name="Goal">Ziel:</string>
     <string name="GoalHint">Ziel eingeben</string>
     <string name="Method">Methode:</string>
@@ -390,7 +406,7 @@
     <string name="tcxWrite">export nach TCX</string>
     <string name="gpxWrite">export nach GPX</string>
     <string name="fitWrite">export nach FIT</string>
-    <string name="stravaUpload">hochladen zu Strava</string>
+    <string name="stravaUpload">Zu Strava hochladen</string>
     <string name="runkeeperUpload">hochladen zu Runkeeper</string>
     <string name="trainingPeaksUpload">hochladen zu TrainingPeaks</string>
 
@@ -518,26 +534,28 @@
     <string name="start">Start</string>
     <string name="my_locations">Lieblingsstrecken</string>
     <string name="drawer__settings">Einstellungen</string>
+    <string name="drawer__info_support">Info &amp; Unterstützung</string>
     <string name="starred_run_segments">Laufen</string>
     <string name="starred_bike_segments">Radeln</string>
-    <string name="segments">Strava Segmente</string>
+    <string name="segments">Segmente</string>
 
     <string name="TODO">Beweise es!</string>
     <string name="tomorrow">morgen?</string>
     <string name="updating_starred_segments_failed">"Updaten der gekennzeichneten Segmente ist fehlgeschlagen: "</string>
-    <string name="edit_field">Anzeige Anpassen</string>
+    <string name="edit_field">Anzeige anpassen</string>
     <string name="ANT_Installation">ANT+ Installation</string>
     <string name="install">installieren</string>
     <string name="do_not_check_again">nicht mehr überprüfen</string>
     <string name="check_ANT_installation">Überprüfe ANT Installation</string>
     <string name="forcePortrait">Portrait Orientierung</string>
+    <string name="forcePortraitSummary">Anzeige dauerhaft im Hochformat fixieren</string>
     <string name="Display">Display</string>
     <string name="settings_category_savings">Akku-Einsparung</string>
     <string name="settings_category_savings_desc">Verlängert die Akkulaufzeit für längere Trainings</string>
     <string name="prefs_battery_saver_title">Dynamisches Display-Dimming</string>
     <string name="prefs_battery_saver_summary">Passt die Bildschirmhelligkeit dynamisch an Steigung und Trainingszonen an</string>
     <string name="cockpit_theme_title">Cockpit-Design (während des Trainings)</string>
-    <string name="cockpit_theme_description">Gilt nur für die Daten- und Sensoranzeigen des aktiven Workouts. Das restliche Menü und \'Control Tracking\' behalten das Standarddesign.</string>
+    <string name="cockpit_theme_description">Gilt nur für Telemetrie- und Sensoransichten des aktiven Workouts.</string>
     <string name="cockpit_theme_system">Systemstandard</string>
     <string name="cockpit_theme_always_dark">Immer Dunkel</string>
     <string name="display_brightness_title">Display-Helligkeit (während des Trainings)</string>
@@ -556,6 +574,8 @@
 
     <string name="Search_Settings">Suche</string>
     <string name="prefsNumberOfSearchTriesTitle">Anzahl der Suchrunden</string>
+    <string name="prefs_btle_search_period_title">BLE-Suchdauer pro Versuch</string>
+    <string name="prefs_btle_search_period_summary">Wartezeit in Sekunden auf einen BLE-Sensor vor dem Weiterschalten (3..15 s). Kürzere Werte verringern Verzögerungen bei Offline-Sensoren.</string>
     <string name="prefStartSearchTitle">Starte Suche wenn …</string>
     <string name="prefsStartSearchWhenAppStartsTitle">App startet</string>
     <string name="prefsStartSearchWhenTrackingStartsTitle">Aufzeichnung startet</string>
@@ -625,10 +645,14 @@
     <string name="notification_channel_name__export">Export</string>
     <string name="notification_channel_description__export">Benachrichtigungen während dem Export von Einheiten</string>
     <string name="config_tracking__show_map">Karte</string>
-    <string name="config_tracking__showLiveSegments">Live Segments</string>
-    <string name="config_tracking__showLapButton">Lap Knopf</string>
+    <string name="config_tracking__showLiveSegments">Live-Segmente</string>
+    <string name="config_tracking__showLapButton">Runden-Button</string>
     <string name="config_tracking__showBikeBell">Fahrradklingel anzeigen</string>
     <string name="config_tracking__showBikeBell_subtitle">Klingel-Button tippen/halten oder doppelt auf das Cockpit tippen</string>
+    <string name="config_tracking__show_radar_light">Radar-Rücklicht</string>
+    <string name="config_tracking__show_radar_light_subtitle">Tippen zum Moduswechsel, Halten für Schnellwahl</string>
+    <string name="radar_light_button_content_description">Radar-Rücklicht: %1$s</string>
+    <string name="radar_light_auto_badge">AUTO</string>
     <string name="config_tracking__show_navigation_hints">Abbiegehinweise</string>
     <string name="config_tracking__show_live_climbs">Live-Anstiege</string>
     <string name="config_tracking__wysiwyg_active">Aktiv</string>
@@ -658,11 +682,11 @@
     <string name="tab_hr_bike">Rad HF</string>
     <string name="tab_pwr_bike">Rad Leistung</string>
 
-    <string name="zone_1_label">Zone 1 (Recovery)</string>
-    <string name="zone_2_label">Zone 2 (Aerobic)</string>
+    <string name="zone_1_label">Zone 1 (Regeneration)</string>
+    <string name="zone_2_label">Zone 2 (Aerob)</string>
     <string name="zone_3_label">Zone 3 (Tempo)</string>
-    <string name="zone_4_label">Zone 4 (Threshold)</string>
-    <string name="zone_5_label">Zone 5 (Anaerobic)</string>
+    <string name="zone_4_label">Zone 4 (Schwelle)</string>
+    <string name="zone_5_label">Zone 5 (Anaerob)</string>
     <string name="zone_6_label">Zone 6 (Anaerobe Kapazität)</string>
     <string name="zone_7_label">Zone 7 (Neuromuskuläre Leistung)</string>
 
@@ -678,6 +702,7 @@
     <string name="pedal_balance_left_marker">L</string>
     <string name="pedal_balance_right_marker">R</string>
     <string name="zone_display_preview_title">Vorschau</string>
+    <string name="zone_display_apply_all">Auf alle anwenden</string>
     <string name="prefEmailExport">e-Mail</string>
 
 
@@ -846,9 +871,9 @@
 
 
     <!-- Edit workout description -->
-    <string name="hint_workout_description">description</string>
-    <string name="hint_workout_goal">goal</string>
-    <string name="hint_workout_method">method</string>
+    <string name="hint_workout_description">Beschreibung</string>
+    <string name="hint_workout_goal">Ziel</string>
+    <string name="hint_workout_method">Methode</string>
 
 
     <!-- workout details -->
@@ -892,8 +917,12 @@
     <string name="prefs_manage_shoes_title">Schuhe</string>
     <string name="prefs_manage_shoes_summary">Konfiguriere all deine Schuhe</string>
     <string name="equipment_configure_equipment">Ausrüstung konfigurieren</string>
-    <string name="equipment_bike_type">Rad Typ</string>
-    <string name="equipment_select_bike_type">Wähle Rad Typ</string>
+    <string name="equipment_bike_type">Radtyp</string>
+    <string name="equipment_select_bike_type">Radtyp auswählen</string>
+    <string name="equipment_bike_type_mtb">MTB</string>
+    <string name="equipment_bike_type_cross">Cross</string>
+    <string name="equipment_bike_type_road">Rennrad</string>
+    <string name="equipment_bike_type_tt">Zeitfahrrad</string>
     <string name="equipment_linked_sensors">Verknüpfte Sensoren</string>
     <string name="equipment_no_sensors_linked">Keine verknüpften Sensoren</string>
     <string name="equipment_sport_types">Sportarten:</string>
@@ -971,7 +1000,7 @@
     <string name="ant_missing_dependency_title">Fehlende Abhängigkeit</string>
     <string name="ant_missing_dependency_message">Die notwendige Application\n\"%1$s\"\n ist nicht installiert.  Sollen wir im Play Store nach dieser suchen?</string>
     <string name="go_to_store">Zum Play Store</string>
-    <string name="Done">Done</string>
+    <string name="Done">Fertig</string>
 
     <!-- Segment / Route / Workout Sorting -->
     <string name="sort_closest">Entfernung</string>
@@ -1104,10 +1133,10 @@
     <string name="track_type_best">Aufgezeichnet</string>
     <string name="track_type_gps">GPS</string>
     <string name="track_type_fused">Google Fused</string>
-    <string name="track_type_network">Netzwerk</string>
     <string name="legend">Legende</string>
 
     <string name="cluster_statistics_title">Einheitenstatistik</string>
+    <string name="cluster_tab_statistics">Statistik</string>
     <string name="cluster_total_recordings">Aufzeichnungen gesamt</string>
     <string name="cluster_average_distance">Mittlere Distanz</string>
     <string name="cluster_recordings_format">%1$d Aufzeichnungen</string>
@@ -1129,6 +1158,8 @@
     <string name="cluster_tuning_apex_label">Apex (Max. Abweichung) Toleranz</string>
     <string name="cluster_tuning_distance_label">Distanz-Toleranz</string>
     <string name="cluster_tuning_altitude_pos_label">Höhenpositions-Toleranz</string>
+    <string name="cluster_tuning_score_threshold_label">Cluster-Zuordnung Schwellenwert</string>
+    <string name="cluster_tuning_score_threshold_helper">Niedriger = strengere Zuordnung · Höher = toleranter</string>
     <string name="cluster_tuning_recalculate_button">Alle Cluster neu berechnen</string>
     <string name="cluster_tuning_warning">Warnung: Durch die Neuberechnung werden alle gelernten Clusternamen und Gruppierungen gelöscht und basierend auf den neuen Parametern aus dem Verlauf neu aufgebaut.</string>
     <string name="cluster_tuning_use_sport_type_label">Sportart berücksichtigen</string>
@@ -1170,6 +1201,18 @@
     <string name="cluster_counter_enabled_description">Fortlaufende Nummern (#2, #3, …) an Workout-Namen anhängen</string>
     <string name="cluster_delete_title">Workout-Cluster löschen</string>
     <string name="cluster_delete_message">Sind Sie sicher, dass Sie diesen Workout-Cluster löschen möchten? Die zugehörigen Einheiten werden nicht gelöscht, aber sie werden nicht mehr unter diesem Cluster gruppiert.</string>
+    <string name="cluster_menu_merge">Mit anderer Lieblingsstrecke zusammenführen…</string>
+    <string name="cluster_merge_dialog_title">Lieblingsstrecke zusammenführen</string>
+    <string name="cluster_merge_dialog_message">Möchtest du „%1$s“ (%2$d Aufzeichnungen) in „%3$s“ integrieren? Alle zugehörigen Einheiten werden „%3$s“ zugewiesen und „%1$s“ wird anschließend gelöscht.</string>
+    <string name="cluster_merge_action">Zusammenführen</string>
+    <string name="cluster_split_action">Lieblingsstrecke aufteilen…</string>
+    <string name="cluster_split_dialog_title">Lieblingsstrecke aufteilen</string>
+    <string name="cluster_split_corridor_threshold">Korridorbreite: %1$s</string>
+    <string name="cluster_split_no_variants">Keine abweichenden Streckenvarianten bei dieser Empfindlichkeit erkannt.</string>
+    <string name="cluster_split_primary_label">Hauptstrecke (%1$d Workouts, Ø %2$s)</string>
+    <string name="cluster_split_variant_label">Variante %1$d (%2$d Workouts, Ø %3$s)</string>
+    <string name="cluster_split_rename_workouts">Workouts passend zur neuen Lieblingsstrecke umbenennen</string>
+    <string name="cluster_split_action_confirm">Aufteilen</string>
     <string name="cluster_migration_title">Analysiere Streckenfamilien…</string>
     <string name="cluster_migration_loading">Lade Streckenfamilien…</string>
     <string name="cluster_migration_healing">Prüfe Verlaufsintegrität…</string>
@@ -1184,14 +1227,15 @@
     <string name="legacy_import__finished_with_failed">Import abgeschlossen: %1$d importiert, %2$d übersprungen, %3$d fehlgeschlagen von %4$d gescannten Dateien.</string>
     <string name="cluster_naming__select_existing_route">Bestehende Route auswählen</string>
     <string name="cluster_naming__title">Einheit einer Lieblingsstrecke zuweisen</string>
-    <string name="cluster_naming__found_recurring">Neue Lieblingsstrecke vom %1$s gefunden.</string>
+    <string name="cluster_naming__found_recurring">Nicht automatisch zuweisbare Strecke vom %1$s.</string>
     <string name="cluster_naming__task_count">Aufgabe %1$d von %2$d</string>
-    <string name="cluster_naming__assignment_label">Lieblingsstrecke:</string>
+    <string name="cluster_naming__assignment_label">Bestehende Lieblingsstrecke auswählen:</string>
     <string name="cluster_naming__create_new">Neu erstellen…</string>
     <string name="cluster_naming__selected_route_label">Lieblingsstrecke</string>
-    <string name="cluster_naming__new_name_prompt">Oder neuen Namen vergeben:</string>
-    <string name="cluster_naming__new_route_name_label">Neuer Name</string>
+    <string name="cluster_naming__new_name_prompt">Oder neue Lieblingsstrecke anlegen:</string>
+    <string name="cluster_naming__new_route_name_label">Name der neuen Lieblingsstrecke</string>
     <string name="cluster_naming__leave_unclustered">Ungruppiert lassen</string>
+    <string name="cluster_naming__workout_name_label">Name der Einheit</string>
     <string name="migration_phase_label">Phase %1$d: %2$s</string>
 
     <string name="all_sports">+ Alle Sportarten +</string>
@@ -1224,9 +1268,13 @@
     <string name="getting_my_locations">Suche nach bekannten Orten.</string>
     <string name="invalid_date">\???</string>
     <string name="mapping_format_gc">GC: %1$s</string>
+    <string name="sport_type_advanced_options">Erweiterte Optionen</string>
+    <string name="sport_type_advanced_options_desc">Geschwindigkeitsschwellen für automatische Erkennung und Drittanbieter-Export</string>
+    <string name="sport_type_speed_detection_hint">Geschwindigkeitsschwellen dienen der automatischen Sportarterkennung während der Aufzeichnung.</string>
     <string name="mapping_format_strava">Strava: %1$s</string>
     <string name="mapping_format_tcx">TCX: %1$s</string>
     <string name="max_line_distance">weiteste Entfernung</string>
+    <string name="route_apex">Scheitelpunkt</string>
     <string name="no_sport_types_available">Keine Sportarten verfügbar</string>
     <string name="no_workouts_available">Keine Einheiten verfügbar</string>
     <string name="no_periods_available">Keine Zeiträume verfügbar</string>
@@ -1242,14 +1290,16 @@
     <string name="view_size_xhuge">Gigantisch</string>
     <string name="view_size_xxhuge">X-Gigantisch</string>
     <string name="view_size_xxxhuge">XX-Gigantisch</string>
-    <string name="import_backup">Import \u0026 Backup</string>
+    <string name="import_backup">Export, Import \u0026 Backup</string>
+    <string name="tab_export">Export</string>
     <string name="tab_import">Import</string>
     <string name="tab_backup">Backup</string>
     <string name="tab_restore">Wiederherstellen</string>
-    <string name="import_backup_summary">Verwalten Sie Workout-Importe, Backups und Datenwiederherstellung</string>
+    <string name="import_backup_summary">Verwalten Sie Workout-Exporte, Importe, Backups und Datenwiederherstellung</string>
     <string name="create_backup">Backup erstellen</string>
     <string name="restore_backup">Vollständige Wiederherstellung (Migration)</string>
     <string name="import_workouts">Inkrementeller Import (Zusammenführen)</string>
+    <string name="merge_from_backup_file">Aus Sicherungsdatei zusammenführen</string>
     <string name="backup_success">Backup erfolgreich erstellt.</string>
     <string name="backup_failed">Backup-Erstellung fehlgeschlagen.</string>
     <string name="restore_success">Wiederherstellung erfolgreich. Die App wird nun neu gestartet.</string>
@@ -1303,6 +1353,7 @@
     <string name="filter_workouts_title">Workouts filtern</string>
     <string name="filter_action">Filter</string>
     <string name="filter_clear_all">Alle zurücksetzen</string>
+    <string name="filter_reset">Zurücksetzen</string>
     <string name="filter_search_hint">Titel, Notizen, Beschreibung suchen…</string>
     <string name="filter_section_time">Zeit &amp; Zeitraum</string>
     <string name="filter_section_sport">Sportart</string>
@@ -1320,6 +1371,7 @@
     <string name="settings_workout_card_description">Beschreibung &amp; Notizen</string>
     <string name="settings_workout_card_charts">Telemetrie-Diagramme</string>
     <string name="settings_workout_card_zones">Zonenauswertung (HF &amp; Power)</string>
+    <string name="settings_workout_card_hrv">HRV-Analyse</string>
     <string name="settings_edit_workout_title">Training bearbeiten</string>
     <string name="settings_edit_workout_cluster">Strecke / Route</string>
     <string name="settings_edit_workout_commute_trainer">Pendeln &amp; Trainer</string>
@@ -1380,6 +1432,15 @@
     <string name="filter_section_recordings">Aufzeichnungen</string>
     <string name="filter_min_recordings_chip_format">≥ %1$d Aufzeichnungen</string>
     <string name="filter_no_matching_clusters">Keine Lieblingsstrecken entsprechen den aktiven Filtern</string>
+    <!-- Favorite Locations Filtering (ATT-5823) -->
+    <string name="filter_known_locations_title">Lieblingsorte filtern</string>
+    <string name="filter_search_known_locations_hint">Ortsname suchen…</string>
+    <string name="filter_section_starts">Starts</string>
+    <string name="filter_min_starts_chip_format">≥ %1$d Starts</string>
+    <string name="filter_no_matching_locations">Keine Lieblingsorte entsprechen den aktiven Filtern</string>
+    <!-- Favorite Locations Filtering in Filter Sheets (ATT-5822) -->
+    <string name="filter_locations_show_all">Alle anzeigen</string>
+    <string name="filter_locations_show_frequent">Nur ≥ %1$d Starts</string>
     <string name="filter_sensors_title">Sensoren filtern</string>
     <string name="filter_section_protocol">Protokoll</string>
     <string name="filter_section_category">Sensorkategorie</string>
@@ -1426,6 +1487,9 @@
     <string name="cluster_trend_pr">Bestzeit</string>
     <string name="cluster_trend_avg">Ø</string>
     <string name="cluster_trend_outlier">Ausreißer</string>
+    <string name="cluster_trend_range_all">Alle</string>
+    <string name="cluster_trend_range_1y">1J</string>
+    <string name="cluster_trend_range_3y">3J</string>
 
     <!-- ATT-510: Lap Overview & Performance Highlights -->
     <string name="laps_header">Runden (%1$d)</string>
@@ -1519,16 +1583,30 @@
     <string name="known_location_routes_header">Lieblingsstrecken ab hier (%d):</string>
     <string name="filter_by_start_location">Nach Startort filtern</string>
     <string name="known_locations_home_base">Heim-Basis</string>
+    <string name="known_locations_home_base_desc">Automatische Benennung &amp; barometrische Kalibrierung</string>
+    <string name="known_locations_add_location">Lieblingsort hinzufügen</string>
+    <string name="known_locations_new_location">Neuer Lieblingsort</string>
     <string name="known_locations_home_badge">Heim-Basis</string>
     <string name="known_locations_set_home">Als Heim-Basis festlegen</string>
     <string name="known_locations_remove_home">Heim-Basis aufheben</string>
+    <string name="known_locations_menu_merge">Mit anderem Ort zusammenführen…</string>
+    <string name="known_locations_merge_select_target_title">Zielort auswählen</string>
+    <string name="known_locations_merge_distance_away">%1$s entfernt</string>
+    <string name="known_locations_merge_no_candidates">Keine weiteren Orte im Umkreis von 2 km.</string>
+    <string name="known_locations_merge_dialog_title">Lieblingsort zusammenführen</string>
+    <string name="known_locations_merge_dialog_message">Möchtest du \'%1$s\' in \'%2$s\' zusammenführen?\n\nNeuer Erfassungsradius: %3$s.\nAlle zugehörigen Workouts und Strecken werden \'%2$s\' zugeordnet und \'%1$s\' wird gelöscht.</string>
+    <string name="known_locations_merge_pinned_notice">Die Koordinate von \'%1$s\' bleibt unverändert erhalten (Heim-Basis oder feste Höhe).</string>
+    <string name="known_locations_merge_action">Zusammenführen</string>
 
     <!-- Advanced / Expert Settings Preferences (ATT-1304, ATT-1646 / REQ-SET-074) -->
     <string name="drawer__expert_settings">Experten-Einstellungen</string>
     <string name="advanced_tuning_title">Experten-Einstellungen</string>
     <string name="advanced_tuning_open">Experten-Einstellungen…</string>
-    <string name="advanced_tuning_warning_title">Experteneinstellungen</string>
-    <string name="advanced_tuning_warning_desc">Das Ändern dieser Parameter beeinflusst die Tracking-Heuristik, Sensorfilterung und das Energiesparverhalten. Werkseinstellungen können jederzeit wiederhergestellt werden.</string>
+    <string name="tuning_group_cockpit_tracking">Cockpit &amp; Aufzeichnung</string>
+    <string name="tuning_group_sensors_gps">Sensoren &amp; GPS</string>
+    <string name="tuning_group_analysis_models">Analyse &amp; Modelle</string>
+    <string name="advanced_tuning_warning_title">Hinweis</string>
+    <string name="advanced_tuning_warning_desc">Hier können fortgeschrittene Layout-, Modell- und Sensor-Parameter angepasst werden. Über das Reset-Icon können die Einstellungen jederzeit auf die Standardwerte zurückgesetzt werden.</string>
     <string name="tuning_cat_battery_saver">AMOLED-Energiesparmodus</string>
     <string name="tuning_cat_gps">GPS- &amp; Standortfilterung</string>
     <string name="tuning_cat_elevation">Höhen- &amp; Steigungsdynamik</string>
@@ -1550,9 +1628,11 @@
     <string name="tuning_altitude_window_desc">Gleitendes Zeitfenster für Momentanhöhe und Vertikalgeschwindigkeit.</string>
     <string name="tuning_slope_min_speed_title">Mindestgeschwindigkeit für Steigung</string>
     <string name="tuning_slope_min_speed_desc">Erforderliche Mindestgeschwindigkeit zur Berechnung der Echtzeit-Steigung.</string>
+    <string name="tuning_post_workout_erts_smoothing_title">Post-Workout ERTS-Glättung</string>
+    <string name="tuning_post_workout_erts_smoothing_desc">Wendet nach dem Speichern des Workouts eine bidirektionale Extended-Rauch-Tung-Striebel-Glättung auf Trajektorie und Höhenprofil an.</string>
     <string name="tuning_show_ant_missing_adapter_warnings_title">Warnung bei fehlendem ANT+ Adapter</string>
     <string name="tuning_show_ant_missing_adapter_warnings_desc">Hinweisdialog anzeigen, wenn nach ANT+ Sensoren gesucht wird, aber kein Adapter erkannt wurde</string>
-    <string name="tuning_cat_aftermath">Aftermath &amp; Profil-Analytik</string>
+    <string name="tuning_cat_aftermath">Nachbereitung &amp; Profil-Analytik</string>
     <string name="tuning_profile_x_axis_title">Höhenprofil X-Achse</string>
     <string name="tuning_profile_x_axis_desc">Horizontale Achsenmetrik für Höhenprofildiagramme auswählen.</string>
     <string name="tuning_profile_x_axis_distance">Distanz</string>
@@ -1606,12 +1686,12 @@
     <string name="reset_to_defaults_success">Abstimmungseinstellungen auf Werkseinstellungen zurückgesetzt.</string>
     <string name="tuning_cat_sensor_search">Sensorsuche &amp; Verhalten</string>
     <string name="tuning_sensor_search_subtitle">%1$d Suchrunden, %2$s Autosuche</string>
-    <string name="tuning_sensor_search_active">Aktiv</string>
+    <string name="tuning_sensor_search_active">Aktive</string>
     <string name="tuning_sensor_search_disabled">Deaktiviert</string>
     <string name="tuning_cat_sensors_gps">Sensoren, GPS &amp; Filter</string>
     <string name="tuning_cat_workout_masks_cards">Trainingsliste &amp; Details</string>
     <string name="tuning_cat_navigation">Navigation</string>
-    <string name="tuning_cat_route_clustering">Routen- &amp; Workout-Clustering</string>
+    <string name="tuning_cat_route_clustering">Routen-Clustering &amp; Orte</string>
     <string name="tuning_route_selection_radius_title">Routenauswahl-Radius</string>
     <string name="tuning_route_selection_radius_desc">Maximale Entfernung zum Routenstartpunkt für die Routenauswahl</string>
     <string name="tuning_nav_cue_dismiss_duration_title">Anzeigedauer der Navigationshinweise</string>
@@ -1621,6 +1701,14 @@
     <string name="tuning_matrix_col_details">Details</string>
     <string name="tuning_matrix_feature">Bereich</string>
     <string name="tuning_summary_matrix_format">%1$d/8 Liste, %2$d/8 Details</string>
+    <string name="tuning_battery_saver_flat_short">Flach</string>
+    <string name="tuning_battery_saver_steep_short">Steil</string>
+    <string name="tuning_sensors_alt_short">Höhe</string>
+    <string name="tuning_sensors_speed_short">Geschw.</string>
+    <string name="tuning_cluster_end_short">Ende</string>
+    <string name="tuning_cluster_apex_short">Apex</string>
+    <string name="tuning_cluster_dist_short">Dist.</string>
+    <string name="tuning_cluster_alt_short">Höhe</string>
     <string name="map_splitter_content_description">Teiler für Karte und Telemetrie. Vertikal ziehen zum Anpassen der Größe, doppelt tippen zum Zurücksetzen.</string>
 
     <!-- Pick & Place Sensor Tile Reordering (ATT-1629 / REQ-UI-200) -->
@@ -1632,6 +1720,10 @@
 
     <!-- Cycling Power 5-Zone Distribution Bar (ATT-1390 / REQ-UI-203) -->
     <string name="aftermath_power_zones_title">Leistungszonen</string>
+
+    <!-- Grade / Slope Distribution Card (ATT-5487 / ATT-5563 / REQ-UI-453) -->
+    <string name="aftermath_grade_zones_title">Steigungsverteilung</string>
+    <string name="settings_workout_card_grade_distribution">Steigungsverteilung</string>
     <!-- Telemetry Frequency Histogram & Display Modes (ATT-1845 / ATT-3390 / REQ-UI-372) -->
     <string name="zone_mode_5_zones">5 Zonen</string>
     <string name="zone_mode_columns">Säulen</string>
@@ -1649,6 +1741,11 @@
     <string name="graph_heading_speed">Geschwindigkeit</string>
     <string name="graph_heading_pace">Tempo</string>
     <string name="graph_heading_power">Leistung</string>
+    <string name="graph_heading_cadence">Trittfrequenz</string>
+    <string name="chart_overlay_layers_cd">Sensorquellen vergleichen</string>
+    <string name="chart_overlay_mean_bpm">Ø %1$d bpm</string>
+    <string name="chart_overlay_mean_watt">Ø %1$d W</string>
+    <string name="chart_overlay_mean_rpm">Ø %1$d rpm</string>
 
     <!-- Persistent Sticky Global Zoom Toolbar (ATT-1876 / REQ-UI-225) -->
     <string name="zoom_in">Vergrößern</string>
@@ -1675,6 +1772,8 @@
     <!-- Workout Section Reordering (ATT-2176 / REQ-UI-255) -->
     <string name="action_move_up">Nach oben verschieben</string>
     <string name="action_move_down">Nach unten verschieben</string>
+    <string name="action_drag_to_reorder">Reihenfolge durch Ziehen ändern</string>
+    <string name="workout_detail_tabs_map_pinned_desc">Karte ist oben fixiert</string>
 
     <!-- Contextual JIT Permission Flow (ATT-2075 / REQ-PRI-003) -->
     <string name="permission_rationale_title">Berechtigungen für lückenloses Tracking</string>
@@ -1714,6 +1813,15 @@
     <string name="permission_onboarding_notification_desc">Zeigt den aktiven Trainingsstatus, Rundenzeiten und Sensor-Akkustände in der Benachrichtigungsleiste und auf dem Sperrbildschirm an.</string>
     <string name="permission_onboarding_battery_title">Akku-Optimierungsausnahme</string>
     <string name="permission_onboarding_battery_desc">Verhindert, dass das Android-System die Aufzeichnung während langer Einheiten im Hintergrund oder bei ausgeschaltetem Bildschirm unerwartet beendet.</string>
+    <string name="settings_permissions_reliability_title">Berechtigungen &amp; Hintergrund-Zuverlässigkeit</string>
+    <string name="settings_permissions_reliability_subtitle_ok">Alle wichtigen Berechtigungen und Akku-Einstellungen sind eingerichtet</string>
+    <string name="settings_permissions_reliability_subtitle_action">Berechtigungen und Aufzeichnung bei ausgeschaltetem Bildschirm prüfen</string>
+    <string name="background_reliability_prompt_title">Zuverlässige Aufzeichnung bei gesperrtem Bildschirm</string>
+    <string name="background_reliability_prompt_desc_both">Erlaube den Standortzugriff im Hintergrund und deaktiviere die Akku-Optimierung, damit Android dein Training bei ausgeschaltetem Bildschirm nicht unterbricht.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Erlaube den Standortzugriff im Hintergrund, damit GPS auch bei gesperrtem Bildschirm lückenlos aufzeichnet.</string>
+    <string name="background_reliability_prompt_desc_battery">Deaktiviere die Akku-Optimierung, damit Android die Aufzeichnung bei langen Einheiten mit ausgeschaltetem Bildschirm nicht beendet.</string>
+    <string name="background_reliability_prompt_action">Aktivieren</string>
+    <string name="background_reliability_prompt_dismiss_desc">Hinweis zur Hintergrund-Zuverlässigkeit schließen</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Training unterbrochen</string>
@@ -1732,13 +1840,27 @@
 
     <!-- FIT Workout Importer (ATT-1828 / REQ-DAT-019) -->
     <string name="import_fit_title">FIT-Dateien importieren</string>
-    <string name="import_fit_description">Aktivitäten von Garmin, Wahoo, Hammerhead oder Smartwatches importieren (.fit).</string>
+    <string name="import_fit_description">Aktivitäten von Radcomputern, Laufuhren oder Smartwatches importieren (.fit).</string>
     <string name="import_fit_button">FIT-Dateien wählen</string>
     <string name="import_fit_folder_button">Ordner scannen (FIT)</string>
     <string name="import_fit_dropbox_button">Dropbox scannen (FIT)</string>
     <string name="import_fit_progress">Importiere FIT-Dateien (%1$d von %2$d)…</string>
     <string name="import_fit_summary_success">%1$d Aktivitäten erfolgreich importiert (%2$d Duplikate übersprungen).</string>
     <string name="import_fit_summary_with_errors">%1$d Aktivitäten importiert, %2$d Duplikate übersprungen, %3$d fehlgeschlagen.</string>
+    <!-- Strava Bulk Export Importer (ATT-4957 / REQ-MIG-048) -->
+    <string name="import_strava_archive_title">Strava-Bulk-Export (ZIP) importieren</string>
+    <string name="import_strava_archive_description">Workouts aus einem Strava-Exportarchiv mit vollständigen Metadaten, Beschreibungen und Ausrüstung importieren (.zip).</string>
+    <string name="import_strava_archive_button">Strava-Archiv auswählen (ZIP)</string>
+    <string name="import_strava_archive_progress">Strava-Archiv wird importiert (%1$d von %2$d)…</string>
+    <string name="import_strava_archive_summary_success">%1$d Strava-Workouts erfolgreich importiert (%2$d Duplikate übersprungen).</string>
+    <string name="import_strava_archive_summary_with_errors">%1$d Strava-Workouts importiert, %2$d Duplikate übersprungen, %3$d fehlgeschlagen.</string>
+    <string name="import_single_merged_success">Fehlende Sensordaten in bestehendes Workout zusammengeführt.</string>
+    <string name="import_fit_summary_with_merged">%1$d importiert, %2$d zusammengeführt, %3$d übersprungen.</string>
+    <string name="import_fit_summary_with_merged_and_errors">%1$d importiert, %2$d zusammengeführt, %3$d übersprungen, %4$d fehlgeschlagen.</string>
+    <string name="import_strava_archive_summary_with_merged">%1$d importiert, %2$d zusammengeführt, %3$d Strava-Workouts übersprungen.</string>
+    <string name="import_strava_archive_summary_with_merged_and_errors">%1$d importiert, %2$d zusammengeführt, %3$d übersprungen, %4$d Strava-Workouts fehlgeschlagen.</string>
+    <string name="legacy_import__finished_with_merged">Import abgeschlossen: %1$d importiert, %2$d zusammengeführt, %3$d übersprungen von %4$d gescannten Dateien.</string>
+    <string name="legacy_import__finished_with_merged_and_failed">Import abgeschlossen: %1$d importiert, %2$d zusammengeführt, %3$d übersprungen, %4$d fehlgeschlagen von %5$d gescannten Dateien.</string>
     <!-- TCX & GPX Importer (ATT-2623 / REQ-UI-293) -->
     <string name="import_tcx_title">TCX-Dateien importieren</string>
     <string name="import_tcx_description">Aktivitäten aus Training Center XML-Dateien importieren (.tcx).</string>
@@ -1787,6 +1909,7 @@
     <string name="google_drive_error_developer_config">Google Sign-In Konfigurationsfehler (Status 10): Bitte prüfen Sie die OAuth-Client-Registrierung (Paketname com.atrainingtracker.debug und SHA-1-Fingerabdruck) in der Google Cloud Console.</string>
     <string name="google_drive_error_network">Keine Internetverbindung oder Netzwerkfehler beim Google Sign-In.</string>
     <string name="google_drive_error_generic">Google Sign-In fehlgeschlagen. Bitte versuchen Sie es erneut.</string>
+    <string name="google_drive_unavailable_opensource">Die Google-Drive-Synchronisation erfordert Google Play-Dienste und ist in der Open-Source-Edition nicht verfügbar.</string>
     <string name="google_drive_error_auth_expired">Google Drive-Sitzung abgelaufen oder nicht autorisiert. Bitte in den Einstellungen neu anmelden.</string>
     <string name="google_drive_error_api_disabled">Google Drive API ist in der Google Cloud Console deaktiviert. Bitte im Google Cloud-Projekt aktivieren.</string>
     <string name="google_drive_error_folder_hierarchy">Auflösen der Google Drive-Ordnerhierarchie fehlgeschlagen</string>
@@ -1845,7 +1968,7 @@
     <string name="route_item_hide">Ausblenden</string>
     <string name="route_item_show">Einblenden</string>
     <string name="segment_routes_containing_title">Routen mit diesem Segment (%d)</string>
-    <string name="tuning_show_live_climbs_title">Live-Anstiege (ClimbPro)</string>
+    <string name="tuning_show_live_climbs_title">Live-Anstiege</string>
     <string name="tuning_show_live_climbs_summary">Echtzeit-Anstiegs-Cockpit bei Strecken und freier Fahrt einblenden</string>
 
     <string name="turn_cue_left">Links abbiegen</string>
@@ -1925,6 +2048,7 @@
     <string name="map_layer_locations">Lieblingsorte</string>
     <string name="map_layer_track">Aufzeichnung</string>
     <string name="map_layer_clusters">Lieblingsstrecken</string>
+    <string name="map_layer_climbs">Anstiege</string>
     <string name="ant_dialog_view_status">ANT+ Status anzeigen</string>
     <string name="ant_dialog_dismiss">Verstanden</string>
 
@@ -1941,7 +2065,7 @@
     <string name="tuning_nav_cue_distance_title">Distanz für Abbiegehinweise</string>
     <string name="tuning_nav_cue_distance_desc">Entfernung vor dem Abbiegen zur Anzeige von Navigationshinweisen</string>
     <!-- First-Time Stop Tracking Coachmark (ATT-3387 / REQ-UI-367) -->
-    <string name="coachmark_stop_tracking_hint">Wische nach rechts oder tippe auf den ersten Reiter links, um die Aufzeichnung zu pausieren oder zu beenden.</string>
+    <string name="coachmark_stop_tracking_hint">Wische nach rechts oder tippe auf den linken Reiter zum Pausieren oder Beenden.</string>
     <string name="coachmark_stop_tracking_show_tab">Steuerung anzeigen</string>
     <string name="coachmark_stop_tracking_dismiss">Verstanden</string>
 
@@ -1972,7 +2096,7 @@
     <string name="zone_calc_hr_max_label">Maximale Herzfrequenz (HFmax)</string>
     <string name="zone_calc_hr_rest_label">Ruheherzfrequenz (HFruhe)</string>
     <string name="zone_calc_method_label">Berechnungsmethode</string>
-    <string name="zone_calc_method_max_hr">% HFmax</string>
+    <string name="zone_calc_method_max_hr" formatted="false">% HFmax</string>
     <string name="zone_calc_method_karvonen">Karvonen (HRR)</string>
     <string name="zone_calc_preview_title">Vorschau berechneter Zonen</string>
     <string name="zone_calc_apply_button">Übernehmen</string>
@@ -2002,7 +2126,6 @@
     <!-- Auto-Pause Tuning & Cockpit (REQ-TRK-018 / ATT-45) -->
     <string name="auto_pause_title">Auto-Pause</string>
     <string name="tuning_auto_pause_title">Auto-Pause</string>
-    <string name="tuning_auto_pause_desc">Aufzeichnung bei Stillstand automatisch pausieren</string>
     <string name="tuning_auto_pause_enable_title">Auto-Pause aktivieren</string>
     <string name="tuning_auto_pause_bike_title">Radfahren</string>
     <string name="tuning_auto_pause_run_title">Laufen</string>
@@ -2035,8 +2158,14 @@
     <string name="athlete_weight_edit">Bearbeiten</string>
 
     <!-- Dedicated Athlete Profile Screen & Body Metrics History (ATT-3704, ATT-3851, REQ-UI-391, REQ-UI-397) -->
-    <string name="drawer_athlete_profile">Profil &amp; Zonen</string>
-    <string name="athlete_profile_title">Profil &amp; Zonen</string>
+    <string name="drawer_athlete_profile">Fitness &amp; Physiologie</string>
+    <string name="athlete_profile_title">Fitness &amp; Physiologie</string>
+    <string name="drawer_fitness_physiology">Fitness &amp; Physiologie</string>
+    <string name="fitness_tab_pmc">Fitness &amp; Ermüdung</string>
+    <string name="fitness_tab_hrv">HRV &amp; Erholung</string>
+    <string name="fitness_tab_body">Körper &amp; Schwellen</string>
+    <string name="fitness_tab_cardio_power">Cardio-Power</string>
+    <string name="pmc_disabled_guidance">Performance Management Chart ist in den Experten-Einstellungen deaktiviert.</string>
     <string name="athlete_profile_tab_profile">Profil</string>
     <string name="athlete_profile_add_entry">Messwert hinzufügen</string>
     <string name="athlete_profile_edit_entry">Messwert bearbeiten</string>
@@ -2100,13 +2229,13 @@
     <string name="workout_decoupling_drift">Hohe Drift (≥5%)</string>
 
     <!-- Performance Management Chart (ATT-3859 / REQ-UI-401) -->
-    <string name="athlete_profile_pmc_title">Leistungsmanagement (CTL / ATL / TSB)</string>
-    <string name="athlete_profile_pmc_ctl_label">Fitness (CTL)</string>
-    <string name="athlete_profile_pmc_atl_label">Ermüdung (ATL)</string>
-    <string name="athlete_profile_pmc_tsb_label">Form (TSB)</string>
+    <string name="athlete_profile_pmc_title">Belastungssteuerung (Fitness / Ermüdung / Form)</string>
+    <string name="athlete_profile_pmc_ctl_label">Fitness (42d)</string>
+    <string name="athlete_profile_pmc_atl_label">Ermüdung (7d)</string>
+    <string name="athlete_profile_pmc_tsb_label">Form (Balance)</string>
     <string name="athlete_profile_pmc_acwr_label">Belastungsquote (ACWR)</string>
     <string name="athlete_profile_pmc_ramp_label">7T-Steigerung</string>
-    <string name="athlete_profile_pmc_ramp_format">%1$+.1f CTL/Wo.</string>
+    <string name="athlete_profile_pmc_ramp_format">%1$+.1f/Wo.</string>
     <string name="athlete_profile_pmc_ramp_warning">Hoher Anstieg</string>
     <string name="athlete_profile_pmc_zone_fresh">Wettkampfbereit</string>
     <string name="athlete_profile_pmc_zone_neutral">Neutral</string>
@@ -2116,12 +2245,13 @@
     <string name="athlete_profile_pmc_acwr_sweet_spot">Sweet Spot</string>
     <string name="athlete_profile_pmc_acwr_caution">Hohe Last</string>
     <string name="athlete_profile_pmc_acwr_danger">Risikobereich</string>
+    <string name="athlete_profile_pmc_acwr_building_base">Aufbauphase</string>
     <string name="athlete_profile_pmc_empty">Noch keine Trainingsbelastungsdaten vorhanden.</string>
 
     <!-- Workout Power Training Metrics (ATT-3858 / REQ-UI-402) -->
-    <string name="workout_power_metrics_np_format">NP: %1$.0f W</string>
-    <string name="workout_power_metrics_if_format">IF: %1$.2f</string>
-    <string name="workout_power_metrics_tss_format">TSS: %1$.0f</string>
+    <string name="workout_power_metrics_np_format">WP: %1$.0f W</string>
+    <string name="workout_power_metrics_if_format">RI: %1$.2f</string>
+    <string name="workout_power_metrics_tss_format">Load: %1$.0f</string>
     <string name="workout_power_metrics_work_format">Arbeit: %1$.0f kJ</string>
     <string name="workout_power_metrics_wkg_format">%1$.2f W/kg</string>
     <string name="workout_power_metrics_vi_format">VI: %1$.2f</string>
@@ -2130,13 +2260,13 @@
     <string name="tuning_cat_physiology_models">Physiologie &amp; Trainingsmodelle</string>
     <string name="tuning_physiology_none_enabled">Nur Basismetriken</string>
     <string name="tuning_physiology_coggan_short">Coggan</string>
-    <string name="tuning_physiology_pmc_short">PMC</string>
+    <string name="tuning_physiology_pmc_short">Belastung / Form</string>
     <string name="tuning_physiology_ef_short">EF / Pw:Hr</string>
     <string name="tuning_physiology_cp_short">CP / W\'bal</string>
-    <string name="tuning_physiology_coggan_title">Coggan-Leistungsmetriken (NP, IF, TSS)</string>
-    <string name="tuning_physiology_coggan_desc">Normalized Power, Intensity Factor, Training Stress Score und Variability Index in Workouts und Cockpit anzeigen</string>
-    <string name="tuning_physiology_pmc_title">Leistungsmanagement (PMC)</string>
-    <string name="tuning_physiology_pmc_desc">Fitness (CTL), Ermüdung (ATL) und Form (TSB) unter Profil &amp; Zonen anzeigen</string>
+    <string name="tuning_physiology_coggan_title">Leistungsmetriken (WP, RI, Load)</string>
+    <string name="tuning_physiology_coggan_desc">Gewichtete Leistung, Relative Intensität, Trainingsbelastung und Variability Index in Workouts und Cockpit anzeigen</string>
+    <string name="tuning_physiology_pmc_title">Belastungssteuerung</string>
+    <string name="tuning_physiology_pmc_desc">Fitness (42d), Ermüdung (7d) und Form (Balance) unter Profil &amp; Zonen anzeigen</string>
     <string name="tuning_physiology_ef_title">Aerobe Effizienz &amp; Entkopplung</string>
     <string name="tuning_physiology_ef_desc">Effizienzfaktor (EF) und aerobe Entkopplung (Pw:Hr / Pa:Hr) in Trainingsübersicht und Details anzeigen</string>
     <string name="tuning_physiology_cp_title">Critical Power &amp; Anaerobe Batterie (CP, W\', W\'bal)</string>
@@ -2162,6 +2292,7 @@
     <string name="workout_detail_tab_overview">Übersicht</string>
     <string name="workout_detail_tab_map_graphs">Karte &amp; Diagramme</string>
     <string name="workout_detail_tab_zones">Zonen</string>
+    <string name="workout_detail_tab_hrv">HRV</string>
     <string name="workout_detail_tab_laps_segments">Runden &amp; Segmente</string>
     <string name="workout_detail_tab_custom_default">Eigener Tab</string>
     <string name="workout_detail_section_details">Trainingsmetriken &amp; Übersicht</string>
@@ -2212,6 +2343,28 @@
     <string name="marker_summit">Gipfel</string>
     <string name="marker_lap_start">Rundenstart</string>
     <string name="marker_lap_end">Rundenende</string>
+    <string name="split_lap_action">Runde auf Karte teilen</string>
+    <string name="create_lap_on_map_title">Runde auf Karte erstellen</string>
+    <string name="split_lap_confirm">Runde teilen</string>
+    <string name="split_lap_preview_before">Teil 1 (Vor Schnitt)</string>
+    <string name="split_lap_preview_after">Teil 2 (Neue Runde)</string>
+    <string name="split_lap_slider_label">Teilungsposition</string>
+    <string name="split_lap_success">Runde erfolgreich geteilt</string>
+    <string name="move_lap_boundary_action">Rundengrenze verschieben</string>
+    <string name="move_lap_boundary_title">Rundengrenze auf Karte verschieben</string>
+    <string name="move_lap_boundary_confirm">Grenze verschieben</string>
+    <string name="move_lap_boundary_slider_label">Grenzposition</string>
+    <string name="move_lap_boundary_lap_k_preview">Runde %1$d (Vorherige)</string>
+    <string name="move_lap_boundary_lap_k_plus_1_preview">Runde %1$d (Nächste)</string>
+    <string name="move_lap_boundary_select_boundary">Grenze: Runde %1$d / Runde %2$d</string>
+    <string name="delete_lap_action">Runde löschen / zusammenführen</string>
+    <string name="delete_lap_dialog_title">Runde löschen / zusammenführen</string>
+    <string name="delete_lap_confirm">Löschen &amp; Zusammenführen</string>
+    <string name="delete_lap_merge_with_previous">Runde %1$d + Runde %2$d (Vorherige)</string>
+    <string name="delete_lap_merge_with_next">Runde %1$d + Runde %2$d (Nächste)</string>
+    <string name="delete_lap_preview_title">Vorschau der zusammengeführten Runde</string>
+    <string name="delete_lap_warning_description">Die Grenze zwischen Runde %1$d und Runde %2$d wird entfernt. Nachfolgende Runden werden neu nummeriert.</string>
+    <string name="delete_lap_direction_label">Richtung der Zusammenführung</string>
     <string name="cd_fastest_split">Schnellster Split</string>
     <string name="cd_switch_view_mode">Ansichtsmodus wechseln</string>
     <string name="connect_with_strava">Mit Strava verbinden</string>
@@ -2223,9 +2376,12 @@
     <string name="cd_copy_tab">Tab kopieren</string>
     <string name="cd_move_tab_left">Tab nach links verschieben</string>
     <string name="cd_move_tab_right">Tab nach rechts verschieben</string>
+    <string name="cd_move_field">Feld verschieben</string>
+    <string name="cd_delete_field">Feld löschen</string>
     <string name="copy_tab_title">Tab kopieren</string>
     <string name="copy_tab_action">Kopieren</string>
     <string name="back">Zurück</string>
+    <string name="navigation_drawer_open">Navigationsmenü öffnen</string>
     <string name="close">Schließen</string>
     <string name="clear">Löschen</string>
     <string name="select_route">Route auswählen</string>
@@ -2248,7 +2404,7 @@
     <string name="tip_cockpit_customization_subtitle">Individuell anpassbare Telemetrie-Raster</string>
     <string name="tip_cockpit_customization_desc">Passe deine Telemetrie-Seiten pro Sportart mit Live-Werten, Höhenprofil oder Karte an. Aktiviere die akustische Fahrradklingel für Einzelläuten oder Dauerton bei Ausfahrten.</string>
     <string name="tip_cockpit_customization_action">Cockpit anpassen</string>
-    <string name="tip_live_segments_title">Strava Live-Segmente &amp; Scrubbing</string>
+    <string name="tip_live_segments_title">Live-Segmente &amp; Scrubbing</string>
     <string name="tip_live_segments_subtitle">Live-Vergleich gegen Bestzeit und KOM</string>
     <string name="tip_live_segments_desc">Synchronisiere markierte Strava-Segmente für Live-Countdowns, Zeitrückstand und Höhenprofile während der Fahrt. Scrolle interaktiv durch das Segmentprofil zur Steigungskontrolle.</string>
     <string name="tip_live_segments_action">Segmente ansehen</string>
@@ -2258,7 +2414,7 @@
     <string name="tip_gear_tracking_action">Ausrüstung verwalten</string>
     <string name="tip_training_zones_title">Physiologie &amp; Trainingszonen</string>
     <string name="tip_training_zones_subtitle">Coggan Power, Karvonen HF &amp; W\'-Batterie</string>
-    <string name="tip_training_zones_desc">Nutze wissenschaftliche Metriken wie Normalized Power (NP), Intensity Factor (IF), TSS und die W\'-Batterie in Echtzeit. Passe deine 7 Leistungszonen und Karvonen-Herzfrequenzzonen im Profil an.</string>
+    <string name="tip_training_zones_desc">Nutze wissenschaftliche Metriken wie Gewichtete Leistung (WP), Relative Intensität (RI), Trainingsbelastung und die W\'-Batterie in Echtzeit. Passe deine 7 Leistungszonen und Karvonen-Herzfrequenzzonen im Profil an.</string>
     <string name="tip_training_zones_action">Trainingszonen anpassen</string>
     <string name="tip_data_backup_title">Datensouveränität &amp; Lokale Backups</string>
     <string name="tip_data_backup_subtitle">Volle Kontrolle ohne Cloud-Konto-Zwang</string>
@@ -2311,4 +2467,164 @@
     <string name="itpms_low_pressure_reminder_title">Niedriger Reifendruck</string>
     <string name="itpms_low_pressure_reminder_message">Radumfang liegt %1$s unter dem Basiswert. Bitte Reifen aufpumpen.</string>
     <string name="itpms_alert_dismiss">Verwerfen</string>
+
+    <!-- Monetization, Supporter Model & Quota (ATT-51 / REQ-SET-083..087) -->
+    <string name="supporter_tier_free">Free</string>
+    <string name="supporter_tier_pioneer">★ Pioneer ★</string>
+    <string name="supporter_tier_bronze">Bronze-Unterstützer</string>
+    <string name="supporter_tier_silver">Pro-Unterstützer</string>
+    <string name="supporter_tier_gold">Pro+-Unterstützer</string>
+    <string name="supporter_tier_diamond">Diamant-Sponsor</string>
+    <string name="supporter_screen_title">Pay what you want</string>
+    <string name="supporter_screen_subtitle">Unterstütze die Weiterentwicklung von aTrainingTracker.</string>
+    <string name="supporter_recommended_badge">Empfehlung</string>
+    <string name="supporter_active_tier_prefix">Aktive Stufe: %1$s</string>
+    <string name="supporter_active_tier_thank_you">Danke, dass du die Entwicklung von aTrainingTracker unterstützt!</string>
+    <string name="supporter_plan_button_active">Aktiv</string>
+    <string name="supporter_plan_button_support">Fördern</string>
+    <string name="supporter_period_month">Monat</string>
+    <string name="supporter_period_year">Jahr</string>
+    <string name="supporter_price_per_period">%1$s / %2$s</string>
+    <string name="supporter_core_invariant_title" formatted="false">100% Kostenlose Kernfunktionen</string>
+    <string name="supporter_core_invariant_body" formatted="false">Trainingsaufzeichnung, Kartenanzeige, alle Smartphone-Sensoren (GPS, ATT-Fused, Barometer), 1 externer Sensor (BLE/ANT+) und Offline-GPX/TCX/FIT-Exporte sind 100% kostenlos und werbefrei. Jeder Beitrag als Unterstützer schaltet unbegrenzt viele externe Sensoren frei und fließt direkt in die laufende Weiterentwicklung, Pflege und Verbesserung von aTrainingTracker – danke, dass du hilfst, die App weiter voranzubringen!</string>
+    <string name="swap_dialog_title">Externes Sensor-Limit (1/1 Platz belegt)</string>
+    <string name="swap_dialog_select_device_to_unpair">Abzuwählenden externen Sensor auswählen:</string>
+    <string name="swap_dialog_message">In der Basisversion bleiben alle Smartphone-Sensoren kostenlos und 1 externer Sensor (BLE/ANT+) kann gleichzeitig gekoppelt sein. Um „%1$s“ zu koppeln, wähle einen bestehenden externen Sensor ab – oder unterstütze die Weiterentwicklung der App und schalte damit unbegrenzt viele externe Sensoren frei.</string>
+    <string name="swap_dialog_action_swap">Tauschen &amp; Koppeln</string>
+    <string name="swap_dialog_action_unlock">Entwicklung unterstützen</string>
+    <string name="keep_two_sensors_title">1 aktiven externen Sensor auswählen</string>
+    <string name="keep_two_sensors_message">Dein Abonnement ist abgelaufen. In der Basisversion bleiben alle Smartphone-Sensoren aktiv und 1 externer Sensor (BLE/ANT+) kann gekoppelt bleiben. Wähle 1 externen Sensor aus, der aktiv bleiben soll. Die übrigen externen Sensoren werden entkoppelt, bleiben aber mit allen Kalibrierungs- und Ausrüstungsdaten erhalten.</string>
+    <string name="keep_two_sensors_selection_header">Externe Sensoren (%1$d/%2$d):</string>
+    <string name="keep_two_sensors_action_confirm">Auswahl bestätigen</string>
+    <string name="keep_two_sensors_action_unlock">Entwicklung unterstützen</string>
+    <string name="drawer_supporter">Unterstützer &amp; Pro</string>
+    <string name="drawer_tier_diamond">◆ DIAMOND-SPONSOR • Unbegrenzte Sensoren</string>
+    <string name="drawer_tier_gold">★ GOLD PRO+ SUPPORTER</string>
+    <string name="drawer_tier_silver">★ SILBER PRO SUPPORTER</string>
+    <string name="drawer_tier_bronze">★ BRONZE-SUPPORTER</string>
+    <string name="drawer_tier_pioneer_with_year">★ Pioneer (Seit %1$d)</string>
+    <string name="drawer_tier_pioneer">★ Pioneer</string>
+    <string name="pioneer_badge_label_with_year">Pioneer (Seit %1$d)</string>
+    <string name="pioneer_badge_label">Pioneer</string>
+    <string name="pioneer_thank_you_body">Danke, dass du bereits mit einer früheren Version von aTrainingTracker deine Trainings aufgezeichnet hast! Unbegrenzte Sensoren und alle zukünftigen Funktionen sind für dich dauerhaft freigeschaltet. Über eine freiwillige finanzielle Unterstützung für die Weiterentwicklung würden wir uns trotzdem sehr freuen.</string>
+    <string name="pioneer_pre_cutoff_body">Du nutzt aktuell vollen Pioneer-Zugang mit unbegrenzten Sensoren und allen zukünftigen Funktionen. Zeichne bis zum 31.01.2027 mindestens 1 Training auf, um den Pioneer-Status dauerhaft zu behalten. Über eine freiwillige finanzielle Unterstützung für die Weiterentwicklung freuen wir uns trotzdem sehr.</string>
+    <string name="debug_supporter_override_title">Supporter-Stufe überschreiben (Debug)</string>
+    <string name="debug_supporter_override_subtitle">Simuliert Lizenz-Stufen lokal ohne Google Play Billing Zugangsdaten</string>
+
+    <!-- Milestone Workout Auto-Naming & First Jubilee Celebration (ATT-2308 / REQ-REV-001..005) -->
+    <string name="milestone_workout_name_format">%1$d. %2$s: %3$s</string>
+    <string name="jubilee_dialog_title">Glückwunsch zum %1$d. %2$s!</string>
+    <string name="jubilee_dialog_message">Du hast %1$d %2$s-Einheiten mit aTrainingTracker absolviert – ein schöner Meilenstein! Da kommen sicherlich noch ein paar dazu.</string>
+    <string name="jubilee_email_feedback_prompt">Wenn dir die App gefällt oder du Ideen hast, wie sie noch besser werden kann, würde ich mich sehr über dein Feedback freuen:</string>
+    <string name="jubilee_review_prompt">Gefällt dir aTrainingTracker? Dann freue ich mich insbesondere über eine positive Bewertung bei Google Play:</string>
+    <string name="jubilee_feedback_prompt">Gefällt dir aTrainingTracker? Teile deine Erfahrung mit einer Bewertung bei Google Play oder schicke dein Feedback direkt per E-Mail an Rainer.</string>
+    <string name="jubilee_action_review">Bei Google Play bewerten</string>
+    <string name="jubilee_action_email_feedback">Feedback per E-Mail an Rainer</string>
+    <string name="jubilee_supporter_appeal_title">Weiterentwicklung unterstützen</string>
+    <string name="jubilee_supporter_appeal_message">Außerdem kannst du die Weiterentwicklung von aTrainingTracker auch finanziell unterstützen:</string>
+    <string name="jubilee_action_upgrade_pro">Entwicklung unterstützen</string>
+    <string name="jubilee_action_dismiss">Weiter trainieren</string>
+    <string name="debug_jubilee_preview_button">Jubiläums-Dialog testen</string>
+    <string name="debug_jubilee_preview_title">Jubiläums-Dialog Vorschau (Debug)</string>
+    <string name="debug_jubilee_preview_subtitle">Testet den Material 3 Jubiläums-Dialog ohne den Meilenstein-Status zu verändern</string>
+
+    <!-- Supporter N+1 Garage Detector (ATT-5299 / REQ-SET-088) -->
+    <string name="garage_detector_dialog_title_gold">Gold-Liga Fuhrpark entdeckt!</string>
+    <string name="garage_detector_dialog_title_diamond">Weltklasse Diamant-Fuhrpark!</string>
+    <string name="garage_detector_dialog_message_gold">Glückwunsch zu %1$d Fahrrädern, %2$d Laufschuhen und %3$d Sensoren (inkl. %4$d Powermetern) in aTrainingTracker! Dein Fuhrpark spielt längst in der Profiliga – dein App-Status steht aber noch auf %5$s. Gönn deinem Lenker das Upgrade auf Gold Pro+ Supporter!</string>
+    <string name="garage_detector_dialog_message_gold_strava">Als aktiver Strava-Pro-Athlet mit %1$d Fahrrädern, %2$d Laufschuhen und %3$d Sensoren (inkl. %4$d Powermetern) nimmst du dein Training ernst! Dein App-Status steht aber noch auf %5$s. Komplettiere dein Profi-Setup mit Gold Pro+ Supporter!</string>
+    <string name="garage_detector_dialog_message_diamond">Unglaublicher Fuhrpark: %1$d Fahrräder, %2$d Laufschuhe und %3$d Sensoren (inkl. %4$d Powermetern) in aTrainingTracker! Deine Garage spielt in der Weltklasse-Liga – dein App-Status steht aber noch auf %5$s. Kröne deinen Fuhrpark mit dem Diamond Sponsor!</string>
+    <string name="garage_detector_dialog_message_diamond_strava">Aktiver Strava-Pro-Athlet mit einem Weltklasse-Fuhrpark: %1$d Fahrräder, %2$d Laufschuhe und %3$d Sensoren (inkl. %4$d Powermetern)! Dein App-Status steht noch auf %5$s. Perfektioniere dein Profi-Setup mit dem Diamond Sponsor!</string>
+    <string name="garage_detector_action_upgrade_gold">Upgrade auf Gold Pro (50 € / Jahr)</string>
+    <string name="garage_detector_action_upgrade_diamond">Upgrade auf Diamond Sponsor (100 € / Jahr)</string>
+    <string name="garage_detector_action_dismiss">Später / Weiter zum Training</string>
+    <string name="debug_garage_nudge_title">N+1 Garage Detector (Debug)</string>
+    <string name="debug_garage_nudge_subtitle">Vorschau der Gold/Diamond-Upgrade-Dialoge und Zurücksetzen der Einmal-Anzeige</string>
+    <string name="debug_garage_preview_gold">Vorschau Gold-Nudge</string>
+    <string name="debug_garage_preview_diamond">Vorschau Diamond-Nudge</string>
+    <string name="debug_garage_reset_flags">Nudge-Status zurücksetzen</string>
+    <string name="debug_garage_flags_reset_toast">Garage-Nudge-Status zurückgesetzt</string>
+    <!-- Pro Supporter Badges & Launcher Icons (REQ-UI-445 / ATT-1406) -->
+    <string name="launcher_icon_standard">Standard</string>
+    <string name="launcher_icon_pioneer">Pioneer Edition</string>
+    <string name="launcher_icon_bronze">Bronze Supporter</string>
+    <string name="launcher_icon_silver">Silber Pro Supporter</string>
+    <string name="launcher_icon_gold">Gold Pro+ Supporter</string>
+    <string name="launcher_icon_diamond">Diamant Sponsor</string>
+    <string name="supporter_status_emblem_cd">Supporter-Statussymbol</string>
+    <string name="share_watermark_tracked_with">Aufgezeichnet mit aTrainingTracker</string>
+    <!-- Workout Share Mode & Photo Track Overlay (REQ-UI-447 / ATT-30) -->
+    <string name="share_workout_title">Workout teilen</string>
+    <string name="share_option_map_snapshot">Karten- &amp; Analyse-Snapshot</string>
+    <string name="share_option_map_snapshot_desc">Zusammenfassung mit Karte, Höhenprofil und Leistungsdaten</string>
+    <string name="share_option_photo_track">Foto mit Track &amp; Daten</string>
+    <string name="share_option_photo_track_desc">GPS-Streckensilhouette und Leistungsdaten auf eigenem Foto</string>
+    <string name="share_choose_photo">Foto auswählen</string>
+    <string name="share_preview_title">Vorschau teilen</string>
+    <string name="share_cta_button">Teilen</string>
+    <string name="share_error_no_gps">Keine GPS-Strecke für dieses Workout aufgezeichnet</string>
+    <string name="share_error_photo_load">Ausgewähltes Foto konnte nicht geladen werden</string>
+    <!-- Workout Share 3-Tier Photo Cascade (REQ-UI-447.6 / ATT-5656) -->
+    <string name="share_photos_attached_subtitle">Der Einheit hinzugefügte Fotos</string>
+    <!-- Workout Photos (REQ-UI-448 / ATT-43) -->
+    <string name="workout_photos_title">Fotos</string>
+    <string name="workout_photos_add">Fotos hinzufügen</string>
+    <string name="workout_photos_empty">Keine Fotos angehängt</string>
+    <string name="workout_photos_delete">Foto löschen</string>
+    <string name="workout_photos_delete_confirm">Möchtest du dieses Foto aus dem Workout löschen?</string>
+    <string name="workout_photos_share_overlay">Mit Track-Overlay teilen</string>
+    <string name="workout_photos_marker_title">Foto</string>
+    <!-- Workout Photo Time Picker (REQ-UI-455 / ATT-5475) -->
+    <string name="workout_photos_show_all">Alle Bilder anzeigen</string>
+    <!-- Workout Photos Settings (REQ-UI-414.6 / ATT-5474) -->
+    <string name="settings_workout_card_photos">Trainingsfotos</string>
+    <string name="settings_workout_photos_show_add_button">\"Foto hinzufügen\"-Feld anzeigen</string>
+    <string name="settings_workout_photos_thumbnail_size">Foto-Vorschaugröße</string>
+    <string name="settings_workout_photos_size_small">Klein</string>
+    <string name="settings_workout_photos_size_medium">Mittel</string>
+    <string name="settings_workout_photos_size_large">Groß</string>
+    <!-- Workout Diagnostic Recording Errors & Actionable Report (REQ-TRK-053 / ATT-5886) -->
+    <string name="workout_diagnostic_banner_title">Aufzeichnungswarnung vorhanden</string>
+    <string name="workout_diagnostic_banner_action">Details anzeigen</string>
+    <string name="workout_diagnostic_dialog_title">Aufzeichnungs-Diagnose</string>
+    <string name="workout_diagnostic_explanation_storage_full">Der Gerätespeicher war voll. Bitte gib Speicherplatz auf deinem Smartphone frei.</string>
+    <string name="workout_diagnostic_explanation_sample_write">Einige Sekundendaten konnten während des Trainings nicht gespeichert werden. Die Gesamtzusammenfassung deines Trainings wurde jedoch gesichert.</string>
+    <string name="workout_diagnostic_explanation_finalize">Deine Trainingsaufzeichnung ist vollständig gespeichert, aber bei der anschließenden Auswertung trat ein interner Fehler auf.</string>
+    <string name="workout_diagnostic_explanation_generic">Während der Aufzeichnung oder Auswertung trat ein unerwarteter Fehler auf.</string>
+    <string name="workout_diagnostic_technical_details_title">Technische Details</string>
+    <string name="workout_diagnostic_action_copy">In Zwischenablage kopieren</string>
+    <string name="workout_diagnostic_copied_toast">Technische Details in die Zwischenablage kopiert</string>
+    <string name="workout_diagnostic_action_send_email">Fehlerbericht per E-Mail senden</string>
+    <string name="workout_diagnostic_email_subject">aTrainingTracker Fehlerbericht (%1$s)</string>
+    <string name="workout_diagnostic_action_clear_warning">Warnung löschen</string>
+    <string name="workout_diagnostic_clear_confirm_title">Warnung löschen?</string>
+    <string name="workout_diagnostic_clear_confirm_message">Die Diagnosewarnung für diese Einheit wird dauerhaft entfernt.</string>
+    <string name="workout_diagnostic_email_header">=== aTrainingTracker Fehlerbericht ===</string>
+    <string name="workout_diagnostic_email_label_app_version">App-Version</string>
+    <string name="workout_diagnostic_email_label_device">Gerät</string>
+    <string name="workout_diagnostic_email_label_android">Android</string>
+    <string name="workout_diagnostic_email_label_workout">Training</string>
+    <string name="workout_diagnostic_email_label_timestamp">Zeitstempel</string>
+    <string name="workout_diagnostic_email_log_section">--- Diagnose-Protokoll ---</string>
+    <string name="workout_diagnostic_email_no_details">Keine Fehlerdetails vorhanden.</string>
+    <string name="workout_diagnostic_email_label_exception">Ausnahme</string>
+    <string name="workout_diagnostic_email_label_message">Nachricht</string>
+    <string name="workout_diagnostic_email_label_occurrences">Häufigkeit</string>
+    <string name="workout_diagnostic_email_label_first_seen">Erstes Auftreten</string>
+    <string name="workout_diagnostic_email_label_last_seen">Letztes Auftreten</string>
+    <string name="workout_diagnostic_email_label_stack_trace">Stack-Trace</string>
+    <!-- Hardware Volume Keys Cockpit Tab Cycling (REQ-TRK-054 / ATT-5905) -->
+    <string name="prefs_volume_keys_switch_cockpit_tabs_title">Lautstärketasten für Cockpit-Tabs</string>
+    <string name="prefs_volume_keys_switch_cockpit_tabs_summary">Im Cockpit mit Lautstärke +/- zyklisch durch die Tabs blättern</string>
+    <!-- Decoupled Stop-Workout Post-Processing Notification (REQ-TRK-091 / ATT-9154) -->
+    <string name="notification_post_processing_title">Training wird abgeschlossen</string>
+    <string name="notification_post_processing_stage_polar_h10">Polar H10-Sensordaten werden synchronisiert…</string>
+    <string name="notification_post_processing_stage_polar_verity">Polar Verity Sense-Daten werden synchronisiert…</string>
+    <string name="notification_post_processing_stage_recompute">HRV- und Streckendaten werden neu berechnet…</string>
+    <string name="notification_post_processing_stage_export">Trainingsexporte werden abgeschlossen…</string>
+    <string name="notification_post_processing_failed">Nachbearbeitung des Trainings mit Warnungen beendet</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">App-Sprache</string>
+    <string name="settings_app_language_subtitle">Bevorzugte Sprache für diese App wählen</string>
+    <string name="settings_app_language_unavailable">App-spezifische Spracheinstellungen sind auf diesem Gerät nicht verfügbar</string>
 </resources>

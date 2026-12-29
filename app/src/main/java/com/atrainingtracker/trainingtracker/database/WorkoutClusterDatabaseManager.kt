@@ -22,7 +22,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import com.atrainingtracker.database.SqliteSchemaUtils
+import com.atrainingtracker.database.TrackingSQLiteOpenHelper
 import android.provider.BaseColumns
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
@@ -64,7 +65,10 @@ data class ClusterWorkoutCandidateDto(
     val workoutName: String?,
     val fileBaseName: String?,
     val sportId: Long,
-    val distance: Double
+    val distance: Double,
+    val mapPolyline: String? = null,
+    val bounds: WorkoutBoundsDto? = null,
+    val hasInlineMetadata: Boolean = false
 ) {
     companion object {
         fun fromCursor(cursor: Cursor): ClusterWorkoutCandidateDto {
@@ -73,13 +77,33 @@ data class ClusterWorkoutCandidateDto(
             val fileIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.FILE_BASE_NAME)
             val sportIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.SPORT_ID)
             val distIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)
+            val polyIdx = cursor.getColumnIndex(WorkoutSummaries.MAP_POLYLINE)
+            val minLatIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MIN_LAT)
+            val minLngIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MIN_LNG)
+            val maxLatIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MAX_LAT)
+            val maxLngIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MAX_LNG)
+            val hasBoundsCols = minLatIdx >= 0 && minLngIdx >= 0 && maxLatIdx >= 0 && maxLngIdx >= 0
+            val inlineBounds = if (hasBoundsCols) {
+                WorkoutBoundsDto(
+                    minLat = if (cursor.isNull(minLatIdx)) null else cursor.getDouble(minLatIdx),
+                    minLng = if (cursor.isNull(minLngIdx)) null else cursor.getDouble(minLngIdx),
+                    maxLat = if (cursor.isNull(maxLatIdx)) null else cursor.getDouble(maxLatIdx),
+                    maxLng = if (cursor.isNull(maxLngIdx)) null else cursor.getDouble(maxLngIdx)
+                )
+            } else {
+                null
+            }
+            val inlinePolyline = if (polyIdx >= 0 && !cursor.isNull(polyIdx)) cursor.getString(polyIdx) else null
 
             return ClusterWorkoutCandidateDto(
                 workoutId = cursor.getLong(idIdx),
                 workoutName = if (!cursor.isNull(nameIdx)) cursor.getString(nameIdx) else null,
                 fileBaseName = if (!cursor.isNull(fileIdx)) cursor.getString(fileIdx) else null,
                 sportId = cursor.getLong(sportIdx),
-                distance = cursor.getDouble(distIdx)
+                distance = cursor.getDouble(distIdx),
+                mapPolyline = inlinePolyline,
+                bounds = inlineBounds,
+                hasInlineMetadata = polyIdx >= 0 && hasBoundsCols
             )
         }
     }
@@ -94,6 +118,35 @@ data class WorkoutEquipmentDto(
             val sportId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.SPORT_ID))
             val equipmentId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.EQUIPMENT_ID))
             return WorkoutEquipmentDto(sportId, equipmentId)
+        }
+    }
+}
+
+data class WorkoutPolylineCandidateDto(
+    val workoutId: Long,
+    val clusterId: Long,
+    val polyline: String?
+) {
+    companion object {
+        fun fromCursor(cursor: Cursor): WorkoutPolylineCandidateDto {
+            val id = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
+            val clusterId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.CLUSTER_ID))
+            val polylineIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.MAP_POLYLINE)
+            val polyline = if (!cursor.isNull(polylineIdx)) cursor.getString(polylineIdx) else null
+            return WorkoutPolylineCandidateDto(id, clusterId, polyline)
+        }
+    }
+}
+
+data class WorkoutDistanceCandidateDto(
+    val workoutId: Long,
+    val distance: Double
+) {
+    companion object {
+        fun fromCursor(cursor: Cursor): WorkoutDistanceCandidateDto {
+            val id = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
+            val dist = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m))
+            return WorkoutDistanceCandidateDto(id, dist)
         }
     }
 }
@@ -151,6 +204,101 @@ data class WorkoutCluster(
     val minAltLatLng: LatLng? get() = if (minAltLat != null && minAltLng != null) LatLng(minAltLat, minAltLng) else null
     val maxAltLatLng: LatLng? get() = if (maxAltLat != null && maxAltLng != null) LatLng(maxAltLat, maxAltLng) else null
 
+    /**
+     * Determines whether this cluster represents a point-to-point (A->B) route rather than a closed loop (REQ-SET-097.5, ATT-7315).
+     */
+    val isPointToPoint: Boolean
+        get() = WorkoutClusterEngine.distanceBetween(
+            LatLng(startLat, startLng),
+            LatLng(endLat, endLng)
+        ) >= 150f
+
+    /**
+     * Returns an updated cluster incorporating a workout's spatial signature, optional bounds,
+     * and optional altitude extrema using running arithmetic mean weighted by [hitCount].
+     * Preserves [hitCount] so callers can reconcile counts from authoritative SQLite rows.
+     */
+    fun withAddedWorkout(
+        start: LatLng,
+        end: LatLng,
+        apex: LatLng,
+        distance: Double,
+        minLat: Double? = null,
+        minLng: Double? = null,
+        maxLat: Double? = null,
+        maxLng: Double? = null,
+        minAltPos: LatLng? = null,
+        maxAltPos: LatLng? = null
+    ): WorkoutCluster {
+        val nextCount = hitCount + 1
+        return copy(
+            startLat = (startLat * hitCount + start.latitude) / nextCount,
+            startLng = (startLng * hitCount + start.longitude) / nextCount,
+            endLat = (endLat * hitCount + end.latitude) / nextCount,
+            endLng = (endLng * hitCount + end.longitude) / nextCount,
+            maxDispLat = (maxDispLat * hitCount + apex.latitude) / nextCount,
+            maxDispLng = (maxDispLng * hitCount + apex.longitude) / nextCount,
+            refDistance = WorkoutClusterSimilarityMath.computeUpdatedRefDistance(refDistance, hitCount, distance),
+            minLat = if (minLat != null) minOf(this.minLat ?: 90.0, minLat) else this.minLat,
+            minLng = if (minLng != null) minOf(this.minLng ?: 180.0, minLng) else this.minLng,
+            maxLat = if (maxLat != null) maxOf(this.maxLat ?: -90.0, maxLat) else this.maxLat,
+            maxLng = if (maxLng != null) maxOf(this.maxLng ?: -180.0, maxLng) else this.maxLng,
+            minAltLat = addWeightedCoord(minAltLat, minAltPos?.latitude, hitCount),
+            minAltLng = addWeightedCoord(minAltLng, minAltPos?.longitude, hitCount),
+            maxAltLat = addWeightedCoord(maxAltLat, maxAltPos?.latitude, hitCount),
+            maxAltLng = addWeightedCoord(maxAltLng, maxAltPos?.longitude, hitCount)
+        )
+    }
+
+    /**
+     * Returns an updated cluster reversing a removed workout's weighted centroid, [refDistance],
+     * and nullable altitude extrema contribution, guarding [hitCount] <= 1. Spatial bounds cannot
+     * shrink incrementally and must be recalculated via `WorkoutClusterEngine.recalculateClusterAnchors`.
+     */
+    fun withRemovedWorkout(
+        start: LatLng?,
+        end: LatLng?,
+        apex: LatLng?,
+        distance: Double,
+        minAltPos: LatLng? = null,
+        maxAltPos: LatLng? = null,
+        decrementHitCount: Boolean = false
+    ): WorkoutCluster {
+        if (hitCount <= 1) {
+            return if (decrementHitCount) copy(hitCount = 0) else this
+        }
+        val newHitCount = hitCount - 1
+        val reversedRefDistance = if (distance.isFinite() && distance >= 0.0) {
+            ((refDistance * hitCount - distance) / newHitCount).takeIf { it.isFinite() && it > 0.0 } ?: refDistance
+        } else {
+            refDistance
+        }
+        return copy(
+            hitCount = if (decrementHitCount) newHitCount else hitCount,
+            startLat = (startLat * hitCount - (start?.latitude ?: startLat)) / newHitCount,
+            startLng = (startLng * hitCount - (start?.longitude ?: startLng)) / newHitCount,
+            endLat = (endLat * hitCount - (end?.latitude ?: endLat)) / newHitCount,
+            endLng = (endLng * hitCount - (end?.longitude ?: endLng)) / newHitCount,
+            maxDispLat = (maxDispLat * hitCount - (apex?.latitude ?: maxDispLat)) / newHitCount,
+            maxDispLng = (maxDispLng * hitCount - (apex?.longitude ?: maxDispLng)) / newHitCount,
+            refDistance = reversedRefDistance,
+            minAltLat = removeWeightedCoord(minAltLat, minAltPos?.latitude, hitCount),
+            minAltLng = removeWeightedCoord(minAltLng, minAltPos?.longitude, hitCount),
+            maxAltLat = removeWeightedCoord(maxAltLat, maxAltPos?.latitude, hitCount),
+            maxAltLng = removeWeightedCoord(maxAltLng, maxAltPos?.longitude, hitCount)
+        )
+    }
+
+    private fun addWeightedCoord(existing: Double?, added: Double?, count: Int): Double? {
+        if (added == null) return existing
+        return if (existing != null) (existing * count + added) / (count + 1) else added
+    }
+
+    private fun removeWeightedCoord(existing: Double?, removed: Double?, count: Int): Double? {
+        if (existing == null || removed == null || count <= 1) return existing
+        return (existing * count - removed) / (count - 1)
+    }
+
     companion object {
         fun fromCursor(cursor: Cursor): WorkoutCluster = WorkoutClusterDatabaseManager.mapCursorToCluster(cursor)
     }
@@ -159,10 +307,26 @@ data class WorkoutCluster(
 class WorkoutClusterDatabaseManager private constructor(context: Context) {
 
     private val dbHelper = WorkoutClusterDbHelper(context)
+    @Volatile
     private var mDatabase: SQLiteDatabase? = null
+
+    /**
+     * Closes any cached [SQLiteDatabase] handle and its underlying [WorkoutClusterDbHelper].
+     */
+    @Synchronized
+    fun closeDatabase() {
+        val db = mDatabase
+        if (db != null && db.isOpen) {
+            db.close()
+        }
+        mDatabase = null
+        dbHelper.close()
+    }
 
     companion object {
         private const val TAG = "WorkoutClusterDatabaseManager"
+        const val DB_NAME = "RouteClusters.db"
+        const val DB_VERSION = 11
 
         @Volatile
         private var instance: WorkoutClusterDatabaseManager? = null
@@ -176,7 +340,13 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: WorkoutClusterDatabaseManager? = null) {
-            instance = newInstance
+            synchronized(this) {
+                val prev = instance
+                if (prev != null && prev !== newInstance) {
+                    runCatching { prev.closeDatabase() }
+                }
+                instance = newInstance
+            }
         }
 
         @JvmStatic
@@ -432,13 +602,23 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
         }
     }
 
+    /**
+     * Inserts a [WorkoutCluster] after trimming its name, rejecting blank-only names (REQ-PER-041.1).
+     */
     fun insertCluster(cluster: WorkoutCluster): Long {
-        val values = createContentValues(cluster)
+        val trimmed = cluster.name.trim()
+        if (trimmed.isEmpty()) return -1L
+        val values = createContentValues(cluster.copy(name = trimmed))
         return getDatabase().insert(WorkoutClusterContract.TABLE_NAME, null, values)
     }
 
+    /**
+     * Updates a [WorkoutCluster] after trimming its name, ignoring blank-only names (REQ-PER-041.1).
+     */
     fun updateCluster(cluster: WorkoutCluster) {
-        val values = createContentValues(cluster)
+        val trimmed = cluster.name.trim()
+        if (trimmed.isEmpty()) return
+        val values = createContentValues(cluster.copy(name = trimmed))
         getDatabase().update(
             WorkoutClusterContract.TABLE_NAME, values,
             "${BaseColumns._ID} = ?", arrayOf(cluster.id.toString())
@@ -507,34 +687,41 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
     }
 
     /**
-     * Fast lookup of cluster names for a batch of IDs (ATT-388).
+     * Fast chunked lookup of cluster names for a batch of IDs (`ATT-388`, `REQ-STB-046.2`).
+     * Chunks parameterized `IN (?, ...)` queries at `<= 500` args to avoid SQLite's 999-parameter limit.
      */
     fun getClusterNamesForIds(ids: Collection<Long>): Map<Long, String> {
         val results = mutableMapOf<Long, String>()
         if (ids.isEmpty()) return results
 
-        val inClause = ids.joinToString(",")
-        val selection = "${BaseColumns._ID} IN ($inClause)"
-        
-        getDatabase().query(
-            WorkoutClusterContract.TABLE_NAME, 
-            arrayOf(BaseColumns._ID, WorkoutClusterContract.COLUMN_NAME), 
-            selection, null, null, null, null
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                results[cursor.getLong(0)] = cursor.getString(1)
+        val db = getDatabase()
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(ids)) {
+            val selection = "${BaseColumns._ID} IN (${SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)})"
+            db.query(
+                WorkoutClusterContract.TABLE_NAME,
+                arrayOf(BaseColumns._ID, WorkoutClusterContract.COLUMN_NAME),
+                selection, chunkArgs, null, null, null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    results[cursor.getLong(0)] = cursor.getString(1)
+                }
             }
         }
         return results
     }
 
+    /**
+     * Checks whether a normalized cluster name already exists (REQ-PER-041.1).
+     */
     fun isNameTaken(name: String, excludeId: Long = -1): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
         var selection = "${WorkoutClusterContract.COLUMN_NAME} = ?"
-        var args = arrayOf(name)
-        
+        var args = arrayOf(trimmed)
+
         if (excludeId != -1L) {
             selection += " AND ${BaseColumns._ID} != ?"
-            args = arrayOf(name, excludeId.toString())
+            args = arrayOf(trimmed, excludeId.toString())
         }
 
         getDatabase().query(
@@ -635,8 +822,8 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
         """
     }
 
-    internal class WorkoutClusterDbHelper(private val context: Context) : SQLiteOpenHelper(
-        context, "RouteClusters.db", null, 11
+    internal class WorkoutClusterDbHelper(private val context: Context) : TrackingSQLiteOpenHelper(
+        context, DB_NAME, null, DB_VERSION
     ) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(WorkoutClusterContract.CREATE_TABLE)
@@ -649,24 +836,7 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
             columnType: String,
             defaultValue: String? = null
         ) {
-            try {
-                db.rawQuery("PRAGMA table_info($tableName)", null).use { cursor ->
-                    val nameIdx = cursor.getColumnIndex("name")
-                    while (cursor.moveToNext()) {
-                        if (nameIdx != -1 && columnName.equals(cursor.getString(nameIdx), ignoreCase = true)) {
-                            return
-                        }
-                    }
-                }
-                var sql = "ALTER TABLE $tableName ADD COLUMN $columnName $columnType"
-                if (defaultValue != null) {
-                    sql += " DEFAULT $defaultValue"
-                }
-                db.execSQL(sql)
-                Log.i("WorkoutClusterDbHelper", "Added missing column [$columnName] to table [$tableName]")
-            } catch (e: Exception) {
-                Log.e("WorkoutClusterDbHelper", "Error checking/adding column: $columnName", e)
-            }
+            SqliteSchemaUtils.addColumnIfNotExistsLenient(db, tableName, columnName, columnType, defaultValue)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

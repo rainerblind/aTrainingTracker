@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "40cab7548ba96d377de13e0c5dda18df46c72081",
+  "files": {
+    "evidence_summary.json": "5dd64ea2b754210f285a3ac51a44d37bf0de13e928ae1c13ec6eb27ec173c5c7",
+    "legacy_junit_summary.json": "b983edafc6038ee2d8c8d41c6d28a0f2ec55163ec434f3d7adf5ae811ffc96cb",
+    "screenshots/att6178_emulator_smoke.png": "1f32c47dc375679d6ce8ea0e9cbaf41a13cac0b429c5cb2fbadd1c455250ca9e"
+  },
+  "run_started_utc": "2026-11-22T08:48:22.894848+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-6178"
+}

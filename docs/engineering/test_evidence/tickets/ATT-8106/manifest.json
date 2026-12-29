@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "85568db5c024324cbc184122900783d547b8eac2",
+  "files": {
+    "evidence_summary.json": "b6f70d1e3d7c612e458a97e5040519f6b7ad2d098163e1112df3aeca0ce9e2ed",
+    "legacy_junit_summary.json": "d29038d960fef69ad33ec1df0e3579a63611498c9e4184bd22994a670f5ccc59",
+    "screenshots/ATT-8106_drawer_after.png": "f2155f7638bf45e35634db22592ecd3f848b167dfb2b0ca265c75ffe40917072"
+  },
+  "run_started_utc": "2026-11-24T22:48:49.328590+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8106"
+}

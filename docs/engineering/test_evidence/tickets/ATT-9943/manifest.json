@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "99a946231a54feab0c64ec1257696d1315dcfcbe",
+  "files": {
+    "evidence_summary.json": "9da79e9eddb676168ee965fae92c2decc7d4f97a0bbf4db2dca4eabd6b80fb4a",
+    "junit_summary.json": "490c738cdc5bd285f877df4a67b001cdca111bc560a2a7b469024dc39c987619",
+    "screenshots/ATT-9943_emulator_smoke.png": "0e6d7123c523d3be6daa560fd1562878f2c2e522acf60eebe8363ecac6529b30"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T02:31:10.281447+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9943"
+}

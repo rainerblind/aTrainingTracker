@@ -1,0 +1,103 @@
+{
+  "android_test_summary": {
+    "details": "305 Android unit tests passed across 55 fresh JUnit XML suites (standalone DatabaseBackfillManagerTest 4/4, standalone WorkoutClusterPreviewPersistenceTest 2/2, combined *DatabaseBackfillManagerTest*, *WorkoutCluster*Test*, *BaseDatabaseManagerTest*, *WorkoutSummaries*Test*, *ArchitectureConformanceContractTest* 305/305; Rule 1.3 scope note: auto_gate.py 164-class unlocked fan-out includes unrelated pre-existing ATT-9639 MeasuredNfrBenchmarkTest).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 305
+  },
+  "checks": [
+    {
+      "details": "Android: 305 Android unit tests passed across 55 fresh JUnit XML suites (standalone DatabaseBackfillManagerTest 4/4, standalone WorkoutClusterPreviewPersistenceTest 2/2, combined *DatabaseBackfillManagerTest*, *WorkoutCluster*Test*, *BaseDatabaseManagerTest*, *WorkoutSummaries*Test*, *ArchitectureConformanceContractTest* 305/305; Rule 1.3 scope note: auto_gate.py 164-class unlocked fan-out includes unrelated pre-existing ATT-9639 MeasuredNfrBenchmarkTest). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13856 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "1db9a20b6edd579f708c7479247d846a4ad2c64c",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtra-343I7LT853L6M.trainingtracker.ui.components.workoutheader.WorkoutClusterIconVisualContractTest.xml",
+    "junit/TEST-com.atrainingtracker.database.BaseDatabaseManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterAutoNamingTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterCorridorDetectorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterCorridorScoringTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterCounterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseConnectionTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManagerTrimTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLocationSeedTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineOptimizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineRouteSyncTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineScoreThresholdTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterImportIntegrityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterMergeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterPointToPointApexTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterPreviewPersistenceTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterRealSqliteMigrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterRepositoryTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterSplitTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesAccumulatedSensorsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesAltitudeShiftTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesCardioPowerTrendTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManagerApplyIdentityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManagerMigrationV31Test.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManagerSanitizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseRaceMigrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseSourceMigrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesEpicMigrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesRaceResultsMigrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesRealSqliteMigrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutClusteringTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesTabbedScreenTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModelFilterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterDeleteTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterDialogsUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMergeDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialogTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitMapPreviewTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterTrendCardPolishTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterTrendLayoutAndVisibilityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterTrendLocalizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterTrendMathTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersSelectableMarkersTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersTabsUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersViewModelTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-26T01:39:32.207468+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9640",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

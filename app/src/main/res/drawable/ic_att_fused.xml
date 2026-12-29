@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:tint="#000000"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Connecting spokes from peripheral sensor nodes to central fusion hub -->
+    <path
+        android:pathData="M12,6.4 L12,8.8 M7.1,15.2 L9.2,13.8 M16.9,15.2 L14.8,13.8"
+        android:strokeWidth="1.8"
+        android:strokeColor="@android:color/white"
+        android:strokeLineCap="round" />
+    <!-- Central fusion node -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,8.5 A3.5,3.5 0 1,0 12,15.5 A3.5,3.5 0 1,0 12,8.5 Z" />
+    <!-- Top sensor node (GNSS / Heading) -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,2.5 A2.2,2.2 0 1,0 12,6.9 A2.2,2.2 0 1,0 12,2.5 Z" />
+    <!-- Bottom-left sensor node (Wheel / IMU) -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M5.2,14.6 A2.2,2.2 0 1,0 5.2,19.0 A2.2,2.2 0 1,0 5.2,14.6 Z" />
+    <!-- Bottom-right sensor node (Barometer / DEM) -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M18.8,14.6 A2.2,2.2 0 1,0 18.8,19.0 A2.2,2.2 0 1,0 18.8,14.6 Z" />
+</vector>

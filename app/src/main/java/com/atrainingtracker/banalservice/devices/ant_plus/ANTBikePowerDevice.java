@@ -21,9 +21,18 @@ package com.atrainingtracker.banalservice.devices.ant_plus;
 import android.content.Context;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper;
 import com.atrainingtracker.banalservice.devices.DeviceType;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationCallback;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationClient;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationError;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterCrankLengthCallback;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterSnapshotListener;
 import com.atrainingtracker.banalservice.MyBanalDebugHelper;
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
@@ -52,7 +61,7 @@ import java.util.EnumSet;
 /**
  * Bike Power ManagedSensor MyANTDevice
  */
-public class ANTBikePowerDevice extends MyANTDevice {
+public class ANTBikePowerDevice extends MyANTDevice implements PowerMeterCalibrationClient {
     protected static final int SPEED_THRESHOLD = 8;
     protected static final int POWER_THRESHOLD = 8;
     protected static final int TORQUE_THRESHOLD = 8;
@@ -72,7 +81,7 @@ public class ANTBikePowerDevice extends MyANTDevice {
     protected MySensor<Integer> mTorqueEffectivenessRightSensor;
     protected MySensor<Integer> mTorqueEffectivenessLeftSensor;
     AntPlusBikePowerPcc bikePowerPcc = null;
-    final DevicesDatabaseManager mDevicesDatabaseManager;
+    private final AntBikePowerCalibrationCoordinator mCalibrationCoordinator;
 
     private final String TAG = "ANTBikePowerDevice";
 
@@ -81,8 +90,75 @@ public class ANTBikePowerDevice extends MyANTDevice {
      **/
     public ANTBikePowerDevice(Context context, MySensorManager mySensorManager, long deviceID, int antDeviceNumber) {
         super(context, mySensorManager, DeviceType.BIKE_POWER, deviceID, antDeviceNumber);
+        mCalibrationCoordinator = new AntBikePowerCalibrationCoordinator(
+                deviceID,
+                com.atrainingtracker.banalservice.devices.power.DefaultPowerMeterTimeoutScheduler.INSTANCE,
+                System::currentTimeMillis,
+                () -> {
+                    int flags = mDevicesDatabaseManager.getBikePowerSensorFlags(getDeviceId());
+                    int updated = BikePowerSensorsHelper.addCrankLengthAdjustmentFlag(
+                            BikePowerSensorsHelper.addOffsetCompensationFlag(flags));
+                    if (updated != flags) {
+                        mDevicesDatabaseManager.putBikePowerSensorFlags(getDeviceId(), updated);
+                    }
+                    return kotlin.Unit.INSTANCE;
+                }
+        );
+    }
 
-        mDevicesDatabaseManager = DevicesDatabaseManager.getInstance(mContext);
+    @NonNull
+    @Override
+    public PowerMeterControlSnapshot getControlSnapshot() {
+        return mCalibrationCoordinator.getControlSnapshot();
+    }
+
+    @Override
+    public void setSnapshotListener(@Nullable PowerMeterSnapshotListener listener) {
+        mCalibrationCoordinator.setSnapshotListener(listener);
+    }
+
+    @Override
+    public void requestManualZeroOffset(@Nullable PowerMeterCalibrationCallback callback) {
+        mCalibrationCoordinator.requestManualZeroOffset(callback);
+    }
+
+    @Override
+    public void requestCrankLength(@Nullable PowerMeterCrankLengthCallback callback) {
+        mCalibrationCoordinator.requestCrankLength(callback);
+    }
+
+    @Override
+    public void setCrankLength(double crankLengthMm, @Nullable PowerMeterCrankLengthCallback callback) {
+        mCalibrationCoordinator.setCrankLength(crankLengthMm, callback);
+    }
+
+    @Override
+    public void cancelPendingRequests(@NonNull PowerMeterCalibrationError reason) {
+        mCalibrationCoordinator.cancelPendingRequests(reason);
+    }
+
+    @Override
+    protected void onAntLinkTemporarilyLost() {
+        mCalibrationCoordinator.onTransientLinkLost(PowerMeterCalibrationError.DISCONNECTED);
+    }
+
+    @Override
+    protected void onAntLinkLostOrReleased() {
+        bikePowerPcc = null;
+        mCalibrationCoordinator.onLinkLostOrReleased(PowerMeterCalibrationError.DISCONNECTED);
+    }
+
+    @Override
+    protected void onAntLinkRestored() {
+        if (bikePowerPcc != null) {
+            mCalibrationCoordinator.onLinkRestored(bikePowerPcc);
+        }
+    }
+
+    @Override
+    public void shutDown() {
+        BANALService.getPowerMeterControlBridge().unregisterClient(getDeviceId(), this);
+        super.shutDown();
     }
 
     @Override
@@ -300,6 +376,10 @@ public class ANTBikePowerDevice extends MyANTDevice {
                 public void onNewCalculatedWheelSpeed(long estTimestamp, EnumSet<EventFlag> eventFlags, AntPlusBikePowerPcc.DataSource dataSource, BigDecimal calculatedWheelSpeed) {
                     if (DEBUG) Log.i(TAG, "got new speed: " + calculatedWheelSpeed);
 
+                    if (calculatedWheelSpeed == null) {
+                        return;
+                    }
+
                     if (mSpeedSensor == null) {
                         createWheelSpeedSensors();
                     }
@@ -307,9 +387,7 @@ public class ANTBikePowerDevice extends MyANTDevice {
                     double speed_mps = calculatedWheelSpeed.doubleValue() / 3.6;
 
                     mSpeedSensor.newValue(speed_mps);
-                    if (calculatedWheelSpeed != null) {
-                        mPaceSensor.newValue(1 / speed_mps);
-                    }
+                    mPaceSensor.newValue(speed_mps > 0.0 ? 1.0 / speed_mps : null);
                 }
             });
 
@@ -357,7 +435,7 @@ public class ANTBikePowerDevice extends MyANTDevice {
                             createCombinedPedalSmoothnessSensors();
                         }
 
-                        if (mPedalSmoothnessLeftSensor != null) {
+                        if (mPedalSmoothnessSensor != null) {
                             mPedalSmoothnessSensor.newValue(leftOrCombinedPedalSmoothness.intValue() != -1 ? leftOrCombinedPedalSmoothness.intValue() : null);
                         }
                     }
@@ -387,6 +465,9 @@ public class ANTBikePowerDevice extends MyANTDevice {
                 }
 
             });
+
+            mCalibrationCoordinator.attachAndSubscribe(bikePowerPcc, mDeviceState == null || isReceivingData());
+            BANALService.getPowerMeterControlBridge().registerClient(getDeviceId(), this);
         }
     }
 

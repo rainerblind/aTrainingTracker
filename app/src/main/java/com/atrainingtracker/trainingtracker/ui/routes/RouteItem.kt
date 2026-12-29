@@ -46,6 +46,10 @@ import com.atrainingtracker.trainingtracker.ui.map.ElevationProfile
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDownloadState
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageResult
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageStatus
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
@@ -60,6 +64,10 @@ fun RouteItem(
     onDeleteConfirmed: (Long) -> Unit,
     onDuplicateAsLocal: (Long) -> Unit = {},
     waypoints: List<RouteWaypoint> = emptyList(),
+    offlineCoverage: OfflineRouteCoverageResult? = null,
+    isCoverageDownloadQueued: Boolean = false,
+    coverageDownloadStates: Map<String, OfflineMapDownloadState> = emptyMap(),
+    onDownloadMissingMaps: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showContextMenu by remember { mutableStateOf(false) }
@@ -70,90 +78,39 @@ fun RouteItem(
             modifier = modifier,
             onClick = { onMapClick(summary.id) }
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // 1. TOP: Route Summary Header (Title, Source, Metrics, Sport Icon, Switch, Edit)
-                RouteSummaryHeader(
-                    summary = summary,
-                    onToggleSelection = { onToggleSelection(summary.id, it) },
-                    onEditClick = { onHeaderClick(summary.id) },
-                    switchScale = 0.6f,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .combinedClickable(
-                            onClick = { onMapClick(summary.id) },
-                            onLongClick = { showContextMenu = true }
-                        )
-                )
-
-                // 2. MIDDLE: Map Preview
-                // We use height(200.dp) to give the route map more prominence than the small segment square
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                ) {
-                    PathPreviewMap(
-                        path = MapRoute(
-                            id = summary.id,
-                            name = summary.name,
-                            isSelected = summary.isSelected,
-                            bSportType = summary.bSportType,
-                            path = pathPoints,
-                            waypoints = waypoints
-                        ),
-                        modifier = Modifier.fillMaxSize(),
-                        start = pathPoints.firstOrNull()?.latLng,
-                        end = pathPoints.lastOrNull()?.latLng,
-                        targetBounds = null,
-                        onMapClick = { onMapClick(summary.id) }
-                    )
-                }
-
-                // 3. BOTTOM: Elevation Profile
-                ElevationProfile(
-                    pathPoints = pathPoints,
-                    currentDistance = null, // No seeker in list view
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onMapClick(summary.id) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
+            RouteItemCardContent(
+                summary = summary,
+                pathPoints = pathPoints,
+                waypoints = waypoints,
+                offlineCoverage = offlineCoverage,
+                isCoverageDownloadQueued = isCoverageDownloadQueued,
+                coverageDownloadStates = coverageDownloadStates,
+                onMapClick = { onMapClick(summary.id) },
+                onHeaderClick = { onHeaderClick(summary.id) },
+                onToggleSelection = { onToggleSelection(summary.id, it) },
+                onLongClickHeader = { showContextMenu = true },
+                onDownloadMissingMaps = onDownloadMissingMaps
+            )
         }
 
-        // Context Menu for deletion (Pinned to Top-Start to cover the header area)
-        Box(
+        RouteItemContextMenu(
+            source = summary.source,
+            expanded = showContextMenu,
+            onDismiss = { showContextMenu = false },
+            onDuplicateAsLocal = {
+                showContextMenu = false
+                onDuplicateAsLocal(summary.id)
+            },
+            onRequestDelete = {
+                showContextMenu = false
+                confirmDeletion = true
+            },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 12.dp, top = 8.dp)
-        ) {
-            DropdownMenu(
-                expanded = showContextMenu,
-                onDismissRequest = { showContextMenu = false }
-            ) {
-                if (summary.source == RouteSource.STRAVA) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.save_as_local_route)) },
-                        onClick = {
-                            showContextMenu = false
-                            onDuplicateAsLocal(summary.id)
-                        },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.delete)) },
-                    onClick = {
-                        showContextMenu = false
-                        confirmDeletion = true
-                    },
-                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) }
-                )
-            }
-        }
+        )
     }
 
-    // Delete Confirmation Dialog
     if (confirmDeletion) {
         DeleteConfirmationDialog(
             title = stringResource(R.string.delete),
@@ -161,6 +118,127 @@ fun RouteItem(
             onConfirm = { onDeleteConfirmed(summary.id) },
             onDismiss = { confirmDeletion = false }
         )
+    }
+}
+
+@Composable
+private fun RouteItemCardContent(
+    summary: RouteSummary,
+    pathPoints: List<PathPoint>,
+    waypoints: List<RouteWaypoint>,
+    offlineCoverage: OfflineRouteCoverageResult?,
+    isCoverageDownloadQueued: Boolean,
+    coverageDownloadStates: Map<String, OfflineMapDownloadState>,
+    onMapClick: () -> Unit,
+    onHeaderClick: () -> Unit,
+    onToggleSelection: (Boolean) -> Unit,
+    onLongClickHeader: () -> Unit,
+    onDownloadMissingMaps: (() -> Unit)?
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        RouteSummaryHeader(
+            summary = summary,
+            onToggleSelection = onToggleSelection,
+            onEditClick = onHeaderClick,
+            switchScale = 0.6f,
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = onMapClick,
+                    onLongClick = onLongClickHeader
+                )
+        )
+        if (offlineCoverage != null && offlineCoverage.status != OfflineRouteCoverageStatus.UNKNOWN) {
+            OfflineRouteCoverageChip(
+                coverage = offlineCoverage,
+                downloadStates = coverageDownloadStates,
+                isQueued = isCoverageDownloadQueued,
+                onMissingClick = onDownloadMissingMaps,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+            )
+        }
+        RouteItemPreviewContent(
+            summary = summary,
+            pathPoints = pathPoints,
+            waypoints = waypoints,
+            onMapClick = onMapClick
+        )
+    }
+}
+
+@Composable
+private fun RouteItemPreviewContent(
+    summary: RouteSummary,
+    pathPoints: List<PathPoint>,
+    waypoints: List<RouteWaypoint>,
+    onMapClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+    ) {
+        PathPreviewMap(
+            path = MapRoute(
+                id = summary.id,
+                name = summary.name,
+                isSelected = summary.isSelected,
+                bSportType = summary.bSportType,
+                path = pathPoints,
+                waypoints = waypoints
+            ),
+            modifier = Modifier.fillMaxSize(),
+            start = pathPoints.firstOrNull()?.latLng,
+            end = pathPoints.lastOrNull()?.latLng,
+            targetBounds = null,
+            onMapClick = onMapClick,
+            bSportType = summary.bSportType
+        )
+    }
+
+    // 3. BOTTOM: Elevation Profile (REQ-UI-494.3: suppress on zero-elevation routes)
+    val hasElevationData = remember(pathPoints, summary.elevationGain) {
+        hasValidElevationData(pathPoints, summary.elevationGain)
+    }
+    if (hasElevationData) {
+        ElevationProfile(
+            pathPoints = pathPoints,
+            currentDistance = null, // No seeker in list view
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onMapClick)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun RouteItemContextMenu(
+    source: RouteSource,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onDuplicateAsLocal: () -> Unit,
+    onRequestDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss
+        ) {
+            if (source == RouteSource.STRAVA) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.save_as_local_route)) },
+                    onClick = onDuplicateAsLocal,
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) }
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.delete)) },
+                onClick = onRequestDelete,
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) }
+            )
+        }
     }
 }
 
@@ -216,4 +294,12 @@ private fun PreviewUnselectedRoute() {
             onDeleteConfirmed = {}
         )
     }
+}
+
+/**
+ * Evaluates whether a route has authentic elevation data to render [ElevationProfile]
+ * without displaying a synthetic flat vertical span (REQ-UI-494.3 / ATT-5845).
+ */
+fun hasValidElevationData(pathPoints: List<PathPoint>, elevationGain: Double): Boolean {
+    return pathPoints.any { it.altitude != null && !it.altitude.isNaN() && Math.abs(it.altitude) > 1e-3 } || elevationGain > 0.0
 }

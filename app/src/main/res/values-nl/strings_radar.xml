@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <!-- DeviceType BIKE_RADAR (ATT-5083 / REQ-CON-028.1) -->
+    <string name="device_type_bike_radar">fietsradar</string>
+    <string name="device_type_short_bike_radar">radar</string>
+
+    <!-- Radar Scalar Sensor Types (ATT-5083 / REQ-CON-028.5) -->
+    <string name="radar_threat_count">Aantal radargevaren</string>
+    <string name="radar_threat_count_short">Gevaren</string>
+
+    <string name="radar_closest_distance">Dichtstbijzijnde radarafstand</string>
+    <string name="radar_closest_distance_short">Radar afst</string>
+
+    <string name="radar_approach_speed">Radarnaderingssnelheid</string>
+    <string name="radar_approach_speed_short">Radar snelh</string>
+
+    <string name="radar_vehicle_count">Aantal radarvoertuigen</string>
+    <string name="radar_vehicle_count_short">Voertuigen</string>
+
+    <!-- Radar V2 Passing Clearance & Vehicle Sizing (ATT-5095 / REQ-CON-030) -->
+    <string name="radar_passing_distance">Radar inhaalsafstand</string>
+    <string name="radar_passing_distance_short">Inhaalafst</string>
+    <string name="radar_large_vehicle_count">Radar grote voertuigen</string>
+    <string name="radar_large_vehicle_count_short">Grote voert</string>
+    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062 / ATT-9815) -->
+    <string name="radar_overlay_settings_title">Radar-overlay</string>
+    <string name="radar_overlay_mode_title">Overlay-modus</string>
+    <string name="radar_overlay_mode_compact_strip">Compacte balk</string>
+    <string name="radar_overlay_mode_fullscreen">Smart Overlay</string>
+    <string name="radar_overlay_mode_compact_strip_desc">Smalle zijbalk met gekleurde voertuigstippen langs de schermrand</string>
+    <string name="radar_overlay_mode_smart_overlay_desc">Voertuigen langs de rand bij 1D-radar; volledige 2D-rijstroken bij V2-radar</string>
+    <string name="radar_overlay_edge_side">Schermrand</string>
+    <string name="radar_overlay_edge_left">Linkerrand</string>
+    <string name="radar_overlay_edge_right">Rechterrand</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">Lijnt 1D-radars (ANT+/V1) uit langs deze rand met de badge in de tegenoverliggende hoek; 2D V2-radars gebruiken volledige rijstroken</string>
+    <string name="radar_smart_overlay_vehicle_style_title">Voertuigstijl</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">Standaard</string>
+    <string name="radar_smart_overlay_vehicle_style_retro_pixel">Retro 8-Bit</string>
+    <string name="radar_overlay_threats_format">%1$d gevaren</string>
+    <string name="radar_overlay_threats_fast_format">%1$d gevaren (hoge snelheid)</string>
+
+    <!-- Radar Audio & Haptic Alerts (ATT-5086 / REQ-TRK-063) -->
+    <string name="radar_alerts_settings_title">Radarwaarschuwingen en audio</string>
+    <string name="radar_alert_mode_title">Audiowaarschuwingsmodus</string>
+    <string name="radar_alert_mode_all">Alle</string>
+    <string name="radar_alert_mode_approach_fast">Nadering</string>
+    <string name="radar_alert_mode_fast_only">Alleen snel</string>
+    <string name="radar_alert_mode_muted">Gedempt</string>
+    <string name="radar_alert_mode_all_desc">Speelt geluidswaarschuwingen voor alle naderende en snelle voertuigen</string>
+    <string name="radar_alert_mode_approach_fast_desc">Speelt geluidswaarschuwingen voor normale nadering en snelle dreigingen</string>
+    <string name="radar_alert_mode_fast_only_desc">Speelt alleen geluidswaarschuwingen voor voertuigen met hoge naderingssnelheid (&gt;= 30 km/u)</string>
+    <string name="radar_alert_mode_muted_desc">Alleen visuele randbalk; alle geluidswaarschuwingen zijn gedempt</string>
+    <string name="radar_alert_volume_title">Waarschuwingsvolume</string>
+    <string name="radar_alert_speaker_boost">Luidsprekervolume versterken</string>
+    <string name="radar_alert_speaker_boost_desc">Verhoogt stil luidsprekervolume tijdelijk tijdens waarschuwingen</string>
+    <string name="radar_alert_route_title">Audio-uitvoer</string>
+    <string name="radar_alert_route_default">Systeem / Hoofdtelefoon</string>
+    <string name="radar_alert_route_speaker">Telefoonluidspreker</string>
+    <string name="radar_alert_haptic_title">Haptische trilling</string>
+    <string name="radar_alert_haptic_desc">Trillen bij naderende voertuigen en dreigingsovergangen</string>
+    <string name="radar_advanced_audio_options_title">Geavanceerde audio-opties</string>
+
+    <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
+    <string name="radar_light_settings_title">Achterlichtbediening</string>
+    <string name="radar_light_control_mode_title">Bedieningsmodus</string>
+    <string name="radar_light_control_mode_manual">Handmatig</string>
+    <string name="radar_light_control_mode_manual_desc">Achterlicht wordt handmatig bediend en verandert niet bij start/stop van workout</string>
+    <string name="radar_light_control_mode_fixed">Vaste modus</string>
+    <string name="radar_light_control_mode_fixed_desc">Achterlicht schakelt in bij begin van training en uit bij einde</string>
+    <string name="radar_light_control_mode_smart">Automatisch</string>
+    <string name="radar_light_control_mode_smart_desc">Achterlicht past zich automatisch aan aan omgevingslicht, tunnels en achteropkomend verkeer</string>
+    <string name="radar_light_mode_title">Lichtmodus</string>
+    <string name="radar_light_mode_off">Uit (Alleen radar)</string>
+    <string name="radar_light_mode_day_flash">Dagknipperen</string>
+    <string name="radar_light_mode_night_flash">Nachtknipperen</string>
+    <string name="radar_light_mode_solid">Continu</string>
+    <string name="radar_light_mode_peloton">Peloton</string>
+    <string name="radar_light_auto_switch">Automatische trainingsverlichting</string>
+    <string name="radar_light_auto_switch_desc">Schakelt achterlicht in bij start training en uit bij einde</string>
+    <string name="radar_smart_light_automation">Slimme lichtautomatisering</string>
+    <string name="radar_smart_light_automation_desc">Pas licht aan bij daglicht, tunnels, schemering en verkeer</string>
+    <string name="radar_light_sheet_title">Radar-achterlicht</string>
+    <string name="radar_light_stvzo_notice">StVZO-modus (Knipperen uitgeschakeld)</string>
+    <string name="radar_light_active_mode_format">Actief: %1$s</string>
+    <string name="radar_light_offline_hint">Niet verbonden — geselecteerde modus wordt bij de volgende verbinding toegepast.</string>
+
+    <!-- Radar Audio Snooze, Peloton Sync & Urban Suppression (ATT-5119 / REQ-TRK-064) -->
+    <string name="radar_snooze_title">Radar-audio snoozen</string>
+    <string name="radar_snooze_15m">15 min dempen</string>
+    <string name="radar_snooze_30m">30 min dempen</string>
+    <string name="radar_snooze_fast_only">Alleen hoge dreiging</string>
+    <string name="radar_snooze_rest_of_ride">Dempen voor rest van rit</string>
+    <string name="radar_snooze_resume">Audiowaarschuwingen hervatten</string>
+    <string name="radar_snooze_active_format">Radar-audio gedempt (%1$s)</string>
+    <string name="radar_peloton_audio_sync_title">Pelotonmodus audiosynchronisatie</string>
+    <string name="radar_peloton_audio_sync_desc">Standaard naderingsgeluiden onderdrukken wanneer achterlicht in pelotonmodus staat</string>
+    <string name="radar_smart_urban_mute_title">Slimme stadsverkeersfilter</string>
+    <string name="radar_smart_urban_mute_desc">Onderdruk herhaalde naderingstonen in langzaam stadsverkeer terwijl waarschuwingen voor hoge snelheid behouden blijven</string>
+
+    <!-- 3D Stereo Audio Panning & Speed Pitch Modulation (ATT-5120 / REQ-TRK-065) -->
+    <string name="radar_spatial_audio_title">3D-stereogeluidspil</string>
+    <string name="radar_spatial_audio_desc">Richt waarschuwingstoon in koptelefoon naar de inhaalstrook</string>
+    <string name="radar_traffic_orientation_title">Verkeersrichting</string>
+    <string name="radar_traffic_orientation_rht">Rechts rijden</string>
+    <string name="radar_traffic_orientation_lht">Links rijden</string>
+    <string name="radar_lane_change_tick_title">Rijstrookwissel-klik</string>
+    <string name="radar_lane_change_tick_desc">Subtiel geluid wanneer voertuig naar de inhaalstrook gaat</string>
+    <string name="radar_speed_pitch_title">Snelheidsafhankelijke toonhoogte</string>
+    <string name="radar_speed_pitch_desc">Hogere toonhoogte bij snel naderende voertuigen</string>
+    <string name="radar_preview_title">Audiovoorbeeld</string>
+    <string name="radar_preview_centered">Op rijstrook</string>
+    <string name="radar_preview_passing">Inhalen</string>
+    <string name="radar_preview_slow">Langzaam</string>
+    <string name="radar_preview_fast">Snelle dreiging</string>
+    <string name="radar_preview_lane_change">Rijstrookwissel</string>
+
+    <!-- Advanced Settings / Tuning Accordion Category (ATT-6702 / REQ-UI-512) -->
+    <string name="tuning_cat_cycling_radar">Fietsradar</string>
+
+    <!-- Post-Workout Traffic Analytics & Map Hotspots (ATT-5088 / REQ-RAD-005 / REQ-RAD-006) -->
+    <string name="radar_traffic_card_title">Radar verkeersoverzicht</string>
+    <string name="radar_total_vehicles">Inhalende voertuigen</string>
+    <string name="radar_traffic_density_km">Dichtheid (vtg/km)</string>
+    <string name="radar_traffic_density_hour">Dichtheid (vtg/u)</string>
+    <string name="radar_max_closing_speed">Max. naderings&#173;snelheid</string>
+    <string name="radar_max_vehicle_speed">Max. voertuig&#173;snelheid</string>
+    <string name="radar_high_threat_passes">Inhalingen met hoog risico</string>
+    <string name="radar_marker_pass_title">Inhalend voertuig (%1$s km/h)</string>
+    <string name="radar_marker_high_threat_title">Inhaling met hoog risico (%1$s km/h)</string>
+
+    <!-- Radarverkeer en dichtbij-inhaal samenvatting Strava/Delen (ATT-5122 / REQ-RAD-007) -->
+    <string name="radar_strava_summary_title">Strava-verkeersoverzicht</string>
+    <string name="radar_strava_summary_desc">Voertuiginhaalacties en snelheidssamenvatting toevoegen aan Strava-activiteitsbeschrijving</string>
+    <string name="radar_share_summary_title">Verkeersoverzicht delen</string>
+    <string name="radar_share_summary_desc">Aantal passerende voertuigen en snelheden toevoegen aan gedeelde tekst</string>
+    <string name="radar_summary_header">📡 Radar: %1$d voertuigen gepasseerd (%2$s/km)</string>
+    <string name="radar_summary_close_passes">⚠️ %1$d krappe inhaalacties (&lt;1,5m, min %2$sm)</string>
+    <string name="radar_summary_close_passes_singular">⚠️ 1 krappe inhaalactie (&lt;1,5m, min %1$sm)</string>
+    <string name="radar_summary_heavy_vehicles">🚛 %1$d zware voertuigen</string>
+    <string name="radar_summary_heavy_vehicles_singular">🚛 1 zwaar voertuig</string>
+    <string name="radar_summary_max_speed">🚀 Max %1$s km/u (+%2$s km/u nadering)</string>
+    <string name="radar_summary_max_speed_simple">🚀 Max %1$s km/u</string>
+    <string name="radar_close_pass_threshold_title">Waarschuwingsdrempel inhaaldrempel</string>
+    <string name="radar_close_pass_threshold_summary">Markeert inhalende voertuigen onder de minimale veiligheidsafstand op de kaart</string>
+    <string name="radar_close_pass_threshold_1_0m">1,0 m (3,3 ft)</string>
+    <string name="radar_close_pass_threshold_1_5m">1,5 m (5,0 ft)</string>
+    <string name="radar_close_pass_threshold_2_0m">2,0 m (6,6 ft)</string>
+    <string name="radar_marker_close_pass_title">⚠️ Krappe inhaalactie (%1$sm) • %2$s • %3$s km/u</string>
+    <string name="radar_vehicle_size_light">Licht voertuig</string>
+    <string name="radar_vehicle_size_car">Auto</string>
+    <string name="radar_vehicle_size_truck">Vrachtwagen / Bus</string>
+    <string name="radar_min_passing_distance">Min. inhaal&#173;distancie</string>
+    <string name="radar_close_pass_warning">⚠️ %1$d krappe inhaalacties (&lt;%2$sm)</string>
+    <string name="radar_close_passes_count_label">Krappe inhaal&#173;acties</string>
+    <string name="radar_heavy_vehicle_share">Zware voertuigen</string>
+
+    <!-- Smartphone IMU/GPS Deceleration Brake-Light Trigger (ATT-5121 / REQ-CON-035) -->
+    <string name="radar_brake_light_title">Vertragingsremlicht</string>
+    <string name="radar_brake_light_desc">Laat achterlicht oplichten bij sterke IMU/GPS-vertraging (2,0 s vasthouden, overgeslagen op RearVue 820)</string>
+    <!-- Developer Menu (ATT-7659 / REQ-SET-087.2 / REQ-CON-030.8) -->
+    <string name="developer_menu_title">Ontwikkelaarsmenu</string>
+    <string name="developer_menu_radar_section_title">Fietsradar foutopsporing</string>
+    <string name="developer_menu_radar_v1_only_title">Radar V1-protocol forceren (verouderd)</string>
+    <string name="developer_menu_radar_v1_only_desc">Omzeilt Garmin Varia V2-karakteristiekdetectie en valt onmiddellijk terug op verouderde V1-streaming (6a4e3203).</string>
+    <!-- BLE V2 Bluetooth Bonding Hint & Pair Action (ATT-8731 / REQ-CON-061) -->
+    <string name="radar_v2_bonding_hint_title">Bluetooth-koppeling vereist voor V2</string>
+    <string name="radar_v2_bonding_hint_desc">Deze radar ondersteunt 2D V2-telemetrie (voertuiggrootte en inhaalafstand), maar werkt momenteel in V1-modus. Koppel via Android-Bluetooth om V2 bij de volgende verbinding te activeren.</string>
+    <string name="radar_v2_bonding_pair_action">Koppelen via Bluetooth</string>
+    <string name="radar_v2_bonding_pair_action_short">Koppelen</string>
+    <string name="radar_v2_bonding_initiated_hint">Bluetooth-koppeling gestart. V2-telemetrie wordt na koppeling bij de volgende verbinding geactiveerd.</string>
+    <string name="radar_v2_bonding_snackbar_message">Radar werkt in V1-modus. Koppel via Bluetooth om 2D V2-telemetrie te ontgrendelen.</string>
+    <string name="radar_v2_bonding_failed_title">Bluetooth-koppeling mislukt</string>
+    <string name="radar_v2_bonding_failed_message">Zet de radar in de koppelmodus en probeer het opnieuw in de sensorinstellingen, of koppel via de Android-Bluetooth-instellingen. De radar blijft actief in V1-modus.</string>
+    <string name="radar_v2_bonding_failed_card_hint">Laatste koppelpoging mislukt. Zet de radar in de koppelmodus en probeer het opnieuw, of koppel via de Android-Bluetooth-instellingen.</string>
+    <string name="radar_v2_bonding_open_settings_action">Bluetooth-instellingen</string>
+    <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
+    <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">Zo werkt Automatisch</string>
+    <string name="radar_light_auto_info_day">Overdag: Uit bij vrije weg, Continu (25 lm) bij nadering, Dagknipperen (100 lm) bij snelle nadering (~3,5 s naloop).</string>
+    <string name="radar_light_auto_info_night">Nacht, schemering en tunnels: Peloton (8 lm) bij vrije weg, Continu (25 lm) bij nadering, Nachtknipperen (40 lm anti-verblinding, nooit Dagknipperen) bij snelle nadering.</string>
+    <string name="radar_light_threat_flash_title">Hardware-waarschuwingsknipperen</string>
+    <string name="radar_light_threat_flash_desc">De RearVue 820 knippert zelfstandig bij naderend verkeer, zelfs als het achterlicht uit staat. Kies wanneer dit is toegestaan:</string>
+    <string name="radar_light_threat_flash_off">In modus Uit (Alleen radar)</string>
+    <string name="radar_light_threat_flash_auto">In modus Automatisch</string>
+    <string name="radar_light_threat_flash_fixed">In vaste modi (Constant, Peloton, Knipperen)</string>
+</resources>

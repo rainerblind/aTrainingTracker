@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - 'V*'
       - 'release-*'
   workflow_dispatch:
 
@@ -34,7 +35,7 @@ jobs:
 
       - name: Install Android SDK components
         run: |
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools" "ndk;28.2.13676358"
 
       - name: Create CI secrets.properties
         run: |
@@ -82,18 +83,14 @@ jobs:
       - name: Configure release signing
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEYSTORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
-            echo "Configuring release signing from repository secrets."
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ]; then
+            echo "Configuring release keystore and metadata from repository secrets."
             echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > release.keystore
             cat > release.properties <<EOF
           keyStore=release.keystore
-          keyStorePassword=$RELEASE_KEYSTORE_PASSWORD
           keyAlias=$RELEASE_KEY_ALIAS
-          keyAliasPassword=$RELEASE_KEY_PASSWORD
           EOF
           else
             echo "No release signing secrets configured; building unsigned release artifacts."
@@ -105,16 +102,148 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest
 
+      - name: Package JUnit test results archive
+        if: always()
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME:-release}"
+          ARCHIVE_NAME="junit-test-results-${TAG_NAME}.zip"
+          mkdir -p build-evidence
+          if [ -d "app/build/reports/tests/testDebugUnitTest" ] || [ -d "app/build/test-results/testDebugUnitTest" ]; then
+            zip -r "build-evidence/${ARCHIVE_NAME}" app/build/reports/tests/testDebugUnitTest app/build/test-results/testDebugUnitTest || tar -czf "build-evidence/junit-test-results-${TAG_NAME}.tar.gz" app/build/reports/tests/testDebugUnitTest app/build/test-results/testDebugUnitTest
+          fi
+
+      - name: Upload release unit test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-unit-test-results
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+            build-evidence/junit-test-results-*
+
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug
+
+      - name: Upload Lint Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-lint-report
+          path: app/build/reports/lint-results-debug.*
+
+      - name: Run Detekt
+        run: ./gradlew :app:detekt
+
+      - name: Upload Detekt Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-detekt-report
+          path: app/build/reports/detekt/
+
+      - name: Run PMD (Legacy Java)
+        run: ./gradlew :app:pmdMain
+
+      - name: Upload PMD Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-pmd-report
+          path: app/build/reports/pmd/
+
+      - name: Run Kover Coverage & Verification
+        run: ./gradlew :app:koverXmlReportDebug :app:koverHtmlReportDebug :app:koverVerifyDebug
+
+      - name: Upload Coverage Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-kover-report
+          path: app/build/reports/kover/
+
+      - name: Verify ASPICE requirement governance
+        run: |
+          python3 tools/verify_requirement_governance.py
+          python3 tools/shard_living_docs.py --check-size --strict
+
+      - name: Verify production release verification summary & SYS.5 evidence (ASPICE SWE.6 & SYS.5)
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME:-release}"
+          FRESH_SUMMARY="build-evidence/verification_summary-${TAG_NAME}.md"
+          mkdir -p build-evidence
+          if python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --out "${FRESH_SUMMARY}" --fail-on-deviations; then
+            python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --out "${FRESH_SUMMARY}" --check-release-gate
+            python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --fail-on-deviations
+          else
+            echo "Fresh release summary for ${GITHUB_SHA} has open deviations; checking committed summary for ${GITHUB_SHA} explicit human-signed deviation approval..."
+            python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --fresh-summary "${FRESH_SUMMARY}" --check-release-gate --require-signed-deviations
+          fi
+
+      - name: Upload Release Verification Summary
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-verification-summary
+          path: |
+            build-evidence/verification_summary-*.md
+            docs/releases/*/verification_summary.md
+
+      - name: Run custom safety linters
+        run: |
+          python3 tools/lint_cursor_safety.py
+          python3 tools/lint_lifecycle_safety.py
+          python3 tools/lint_safe_enum.py
+
+      - name: Verify static analysis baseline ratchet
+        run: python3 tools/check_static_analysis_baselines.py --require-pmd
+
+      - name: Verify repository secret hygiene
+        run: python3 tools/check_secrets_hygiene.py
+
       - name: Build release APK and AAB
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease :app:bundleRelease
+
+      - name: Verify play release APK and AAB
+        run: |
+          shopt -s nullglob
+          PLAY_APKS=(app/build/outputs/apk/play/release/*.apk)
+          if [ ${#PLAY_APKS[@]} -eq 0 ]; then
+            echo "ERROR: Expected play release APK under app/build/outputs/apk/play/release/*.apk" >&2
+            exit 1
+          fi
+          PLAY_AABS=(app/build/outputs/bundle/playRelease/*.aab)
+          if [ ${#PLAY_AABS[@]} -eq 0 ]; then
+            echo "ERROR: Expected play release AAB under app/build/outputs/bundle/playRelease/*.aab" >&2
+            exit 1
+          fi
+          ls -lh "${PLAY_APKS[@]}" "${PLAY_AABS[@]}"
+
+      - name: Verify opensource release APK and generate SHA-256 checksum
+        run: |
+          shopt -s nullglob
+          OPENSOURCE_APKS=(app/build/outputs/apk/opensource/release/*.apk)
+          if [ ${#OPENSOURCE_APKS[@]} -eq 0 ]; then
+            echo "ERROR: Expected opensource release APK under app/build/outputs/apk/opensource/release/*.apk" >&2
+            exit 1
+          fi
+          for apk in "${OPENSOURCE_APKS[@]}"; do
+            (cd "$(dirname "$apk")" && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
+            cat "${apk}.sha256"
+          done
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-artifacts
           path: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/apk/play/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk.sha256
+            app/build/outputs/bundle/playRelease/*.aab
           if-no-files-found: error
 
       - name: Attach artifacts to GitHub Release
@@ -122,5 +251,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/apk/play/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk.sha256
+            app/build/outputs/bundle/playRelease/*.aab
+            build-evidence/junit-test-results-*

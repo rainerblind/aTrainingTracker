@@ -1,0 +1,26 @@
+# Walkthrough: ATT-10704 — Speed-Matched Trailing RearVue 820 Vehicles (`0.0 m/s`) Persist as `ThreatLevel.APPROACHING`
+
+- **Jira Ticket**: `ATT-10704` (`2 SP`, `tier-a`, `severity-major`, Epic `ATT-1286`, Target Release `V5.0.0`)
+- **Gate 3**: `ATT-10794` (`PASSED`, 1st pass)
+- **Requirements / Tests Promoted to `[Verified]`**: `REQ-CON-030` (`.3.3`), `TST-CON-030` (`.3`, `.4`), SWE.3 `docs/architecture/detailed_design/my_btle_device.md` (`v1.0.56`)
+- **Localization**: `N/A` (`0` string resource changes)
+- **SHA-256 Evidence Bundle**: [`docs/engineering/test_evidence/tickets/ATT-10704/`](file:///home/rainer/AndroidStudioProjects/aTrainingTracker/docs/engineering/test_evidence/tickets/ATT-10704/manifest.json)
+
+## 1. Summary of Changes
+1. **Speed-Matched Persistence vs. Receding Exclusion (`RadarV2PacketDecoder.kt`, `340 / 480` LoC)**:
+   - Captured `val isReceding = !speedYUnknown && rawSpeedY > 0` in `decodeTarget()` strictly prior to clamping `approachSpeedMps = (-rawSpeedY * SPD_SCALE).coerceAtLeast(0.0f)`, preserving non-negative `RadarTarget.approachSpeedMps` and zero `RadarTarget` schema changes.
+   - Updated `classifyThreatLevel(threatClass, speedYUnknown, isReceding, rangeMeters, approachSpeedMps, unconfirmedWidePhantom)` (`6/8` Detekt params) so positive-range (`0.0 < rangeMeters <= 180.0 m`), active-corridor (`HIGH=36`, `NORMAL_STABLE=26`, `NORMAL=23`), non-unknown (`!= 0x80`), non-receding (`rawSpeedY <= 0`), non-phantom vehicles decode `ThreatLevel.APPROACHING` (or `FAST_APPROACHING` if `>= 15.0 m/s`) even at `0.0 m/s` (`rawSpeedY == 0`), achieving full parity with BLE V1 (`RadarV1SpeedEstimator`) and ANT+ (`ANTBikeRadarDevice`).
+   - Preserved `ThreatLevel.NONE` for genuinely receding (`rawSpeedY > 0`), unknown (`0x80`), post-pass (`rangeMeters <= 0.0 m`), out-of-range (`> 180.0 m`), off-corridor (`LOW=16`, `LOW_STABLE=13`, `UNKNOWN=4`), and wide-lateral/snap-to-zero phantom targets.
+2. **Downstream Pipeline & SWE.3 Parity**:
+   - Verified `RadarWindowAggregator.kt` (`446 / 480` LoC) and `BTLERadarDevice.java` (`1,474 / 1,500` LoC) require zero production code changes: speed-matched `APPROACHING` vehicles stay in `RADAR_THREAT_COUNT`, `RADAR_CLOSEST_DISTANCE_m`, and live overlay (`RadarV2PhantomTrackFilter`), while `updateConfirmedSpeed()` decays `lastConfirmedSpeedMps -> 0.0 m/s < 1.5 m/s` so non-passing departures never inflate `RADAR_VEHICLE_COUNT` or latch `RADAR_PASSING_DISTANCE_m`.
+   - Updated SWE.3 `docs/architecture/detailed_design/my_btle_device.md` (`v1.0.56`) with `RadarV2PacketDecoder.kt` (`340 / 480` LoC) and test traceability.
+
+## 2. Verification & Real-Capture Replay Evidence
+- **Verbatim Pixel 10 RearVue 820 Replays (`2026-12-18_060947.radar_raw.csv.gz` + *Zur Post #3* patterns)**:
+  - `RadarV2PacketDecoderTest#testSpeedYSentinelRecedingAndSpeedMatchedClassification`: verifies `HIGH`/`NORMAL_STABLE`/`NORMAL` @ `rawSpeedY=0x00` -> `APPROACHING` (`0.0f`), while `LOW`/`LOW_STABLE`/`UNKNOWN` @ `0x00`, receding `rawSpeedY=+1/+6`, `0x80` unknown, and post-pass `<= 0 m` decode `NONE`.
+  - `RadarV2PacketDecoderTest#testRide20261218_tid158AndTid165SpeedMatched_retainsClosestDistanceAndThreatCount` & `RadarWindowAggregatorTest#testSpeedMatchedTrailing_tid158AndTid165_noClosestDistanceJump`: `tid=158` stays `APPROACHING` at `9.0–9.7 m` (`RADAR_THREAT_COUNT == 2`, zero jump to `70.3 m`), `RADAR_APPROACH_SPEED_mps` preserves approaching `tid=165` (`>= 1.5 m/s`, Gate 3 Guardrail #2), and subsequent overtake (`rng=-2.1 m`) counts strictly once (`vehicleCount == 1`).
+  - `RadarV2PacketDecoderTest#testRide20261218_tid203SpeedMatchedThenReceding_persistsWhileTrailingAndClearsOnRecede` & `RadarWindowAggregatorTest#testSpeedMatchedTrailingExpiry_tid203AndZurPostPattern_noFalsePassInflation`: `tid=203` holds `RADAR_THREAT_COUNT == 1` & `RADAR_CLOSEST_DISTANCE_m ~8.0–9.8 m` throughout `12 s` speed-matched trailing, clears cleanly to `NONE` on receding `rawSpeedY=+1..+3`, and expires with `vehicleCount == 0` / `passingDistanceMeters == null` (matching *Zur Post #3* `tid=27` & `tid=93`).
+  - `BTLERadarDeviceTest#testV2SpeedMatchedTrailing_preservesLiveOverlayAndAvoidsThreatFlapping`: confirms `RadarStateRepository` holds `ThreatLevel.APPROACHING` without `APPROACHING -> NONE -> APPROACHING` flapping (preventing `RadarAlertManager` chime flaps and `SmartRadarLightEngine` Stage `1 -> 0` drops) and clears cleanly on receding frames.
+- **Tier-1 Targeted & Contract Unit Tests (`210/210 PASS` across `15` suites)**:
+  - `BTLERadarDeviceTest` (`89/89`), `RadarV2PacketDecoderTest` (`11/11`), `RadarV2ScanReassemblerTest` (`3/3`), `RadarWindowAggregatorTest` (`16/16`), `RadarAlertManagerTest` (`39/39`), `SmartRadarLightEngineTest` (`13/13`), `RadarDisplayDropoutHoldTest` (`4/4`), `RadarEdgeOverlayTest` (`4/4`), `RadarOverlayMathTest` (`1/1`), `EditDeviceDialogRadarBondingTest` (`8/8`), `RadarBrakeLightConcurrencyStressTest` (`1/1`), `TrackerServiceRadarCyclingTest` (`1/1`), `OnlineUserGuideScreenshotTest` (`1/1`), `ArchitectureConformanceContractTest` (`16/16`), `DetailedDesignParityContractTest` (`3/3`).
+- **On-Device / Emulator Scope**: Pure JVM BLE V2 packet decoder (`0` Compose/Activity/XML/Manifest changes); verified end-to-end against verbatim Pixel 10 RearVue 820 BLE V2 wire captures and full `BTLERadarDevice` GATT notification pipeline.

@@ -18,27 +18,39 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
-import androidx.compose.ui.graphics.Color
+import android.app.Application
+import android.content.Context
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.TelemetryHistogramCalculator
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit and contract tests for [ElevationProfile] 7-zone slope gradient color shading,
+ * Unit and behavioral Compose UI tests for [ElevationProfile] 7-zone slope gradient color shading,
  * [getElevationGradeColor] half-open interval boundaries, non-finite guards, and
- * [GradeLegend] 7-item accessibility outline (REQ-UI-371, TST-UI-334).
+ * [GradeLegend] 7-item accessibility rendering (REQ-UI-371, REQ-PRO-132, TST-UI-334).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class)
 class ElevationProfileGradeColorTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
     fun testElevationGradeColor_allZonesAndExactBoundaries() {
@@ -102,37 +114,39 @@ class ElevationProfileGradeColorTest {
         assertEquals(TTColor.Zone7, getElevationGradeColor(100.0))
     }
 
+    /**
+     * TST-UI-334.2 / REQ-PRO-132.4: Composes [GradeLegend] directly and asserts all 7
+     * localized grade range labels render visibly without legacy `*Kt` reflection stubs.
+     */
     @Test
     fun testElevationProfile_contractAndLegendSevenZones() {
-        val elevationProfileFile = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfile.kt")
-        assertTrue("ElevationProfile.kt must exist", elevationProfileFile.exists())
-        val content = elevationProfileFile.readText()
-
-        // Contract verification: must delegate to getElevationGradeColor when climbGradientShading is false
-        assertTrue(
-            "ElevationProfile must delegate to getElevationGradeColor(grade)",
-            content.contains("getElevationGradeColor(grade)")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val expectedResIds = listOf(
+            R.string.grade_legend_under_2,
+            R.string.grade_legend_2_to_5,
+            R.string.grade_legend_5_to_10,
+            R.string.grade_legend_10_to_15,
+            R.string.grade_legend_15_to_20,
+            R.string.grade_legend_20_to_25,
+            R.string.grade_legend_over_25
         )
 
-        // GradeLegend contract: all 7 string resources must be referenced
-        assertTrue("Legend must reference grade_legend_under_2", content.contains("R.string.grade_legend_under_2"))
-        assertTrue("Legend must reference grade_legend_2_to_5", content.contains("R.string.grade_legend_2_to_5"))
-        assertTrue("Legend must reference grade_legend_5_to_10", content.contains("R.string.grade_legend_5_to_10"))
-        assertTrue("Legend must reference grade_legend_10_to_15", content.contains("R.string.grade_legend_10_to_15"))
-        assertTrue("Legend must reference grade_legend_15_to_20", content.contains("R.string.grade_legend_15_to_20"))
-        assertTrue("Legend must reference grade_legend_20_to_25", content.contains("R.string.grade_legend_20_to_25"))
-        assertTrue("Legend must reference grade_legend_over_25", content.contains("R.string.grade_legend_over_25"))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    GradeLegend()
+                }
+            }
+        }
 
-        // WCAG accessibility: outline border declared on GradeLegendItem for dark swatches
-        assertTrue(
-            "GradeLegendItem must declare border outline for dark swatches",
-            content.contains("hasOutline: Boolean = color == TTColor.Zone6 || color == TTColor.Zone7")
-        )
+        for (resId in expectedResIds) {
+            composeTestRule.onNodeWithText(context.getString(resId)).assertIsDisplayed()
+        }
     }
 
     @Test
     fun testGradeLegendLocalization_allNineLocalesExist() {
-        val locales = listOf("", "-de", "-es", "-fr", "-it", "-ja", "-nl", "-pl", "-pt")
+        val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-ja", "values-nl", "values-pl", "values-pt")
         val requiredKeys = listOf(
             "grade_legend_under_2",
             "grade_legend_2_to_5",
@@ -144,12 +158,41 @@ class ElevationProfileGradeColorTest {
         )
 
         for (loc in locales) {
-            val file = File(projectRoot, "app/src/main/res/values$loc/strings.xml")
-            assertTrue("Locale file $file must exist", file.exists())
-            val text = file.readText()
+            val strings = LocalizationTestCache.getStrings(loc)
             for (key in requiredKeys) {
-                assertTrue("File $file must contain string name=\"$key\"", text.contains("name=\"$key\""))
+                assertTrue("Missing key $key in $loc", strings.containsKey(key))
             }
+        }
+    }
+
+    @Test
+    fun testElevationProfile_marginalAltitudeHistogram_steepStartDoesNotColorHistogramRed() {
+        // Construct track where initial segment has a steep incline (+12% grade)
+        val initialGrade = 12.0
+        val segment0Color = getElevationGradeColor(initialGrade)
+        assertEquals("Initial segment color must be Zone 4 Red for +12% slope", TTColor.Zone4, segment0Color)
+
+        // Under REQ-UI-446.2 (ATT-5486), the marginal altitude histogram uses fixed TTColor.Zone1
+        val altColor = TTColor.Zone1
+        val altValues = listOf(400.0, 410.0, 420.0, 430.0, 440.0, 450.0)
+        val timestamps = listOf(0L, 10L, 20L, 30L, 40L, 50L)
+
+        val histogram = TelemetryHistogramCalculator.computeLinearMarginalHistogram(
+            values = altValues,
+            timestamps = timestamps,
+            dataMin = 400.0,
+            dataMax = 450.0,
+            numBins = 10,
+            color = altColor
+        )
+
+        assertTrue("Histogram bins must not be empty", histogram.isNotEmpty())
+        for (bin in histogram) {
+            assertEquals(
+                "Marginal altitude histogram bins must render in TTColor.Zone1 green regardless of steep start gradient",
+                TTColor.Zone1,
+                bin.color
+            )
         }
     }
 }

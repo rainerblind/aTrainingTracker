@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b616c716cd27e3150f650670f58f35123f27a3b7",
+  "files": {
+    "evidence_summary.json": "6709991ca7e0c89e362c95d5c33cf7edbfe74f9ab20a93dadd69a46370c76500",
+    "legacy_junit_summary.json": "aae26b0d599d7f80b6354a91d65ceb4fcb49d5ae84008b3bfdace0aac8b4125c",
+    "screenshots/ATT-9799_delete_old_workouts_step2_amoled_de.png": "a27f5314c8c0d65f84285789b98cc90b094fbdaaa825494e3d721f20f5053751",
+    "screenshots/ATT-9799_delete_old_workouts_step2_light_en.png": "15c33afa08aa98f4012abbf55f167339fec5d3a3ad3afed44136edbdc9c0f07f",
+    "screenshots/ATT-9799_destructive_actions_light_dark_amoled_de.png": "0790e51fcb8d65e1e9f7390f89990f9760f80608dd0bc12e58862547af06ca59",
+    "screenshots/ATT-9799_destructive_actions_light_dark_amoled_en.png": "48534b3ea7b10299daea8f9ca2b05ff59b82325131f1e91713533b78d9cea486",
+    "screenshots/ATT-9799_emu_delete_old_step1_light.png": "33adb27849d12e77e3711029454d2a2627dfd4cc019e4e77974d90e1e035eb77",
+    "screenshots/ATT-9799_emu_delete_old_step2_dark.png": "a788ae1035395984aa6e74b830485944673fa6d254d843087cd3ed40ba1dcb48",
+    "screenshots/ATT-9799_emu_delete_old_step2_light.png": "b92f96db28500f427cb7c5cac39633d67f3e08f14023c7ffd72f465c0a5449b6",
+    "screenshots/ATT-9799_workout_delete_dialog_dark_en.png": "b0fb66c7b09483a259ce143522df60ca85dbcefc0390a83dd2336c531fae156b"
+  },
+  "run_started_utc": "2026-11-27T09:54:35.991183+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9799"
+}

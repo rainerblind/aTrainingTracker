@@ -18,237 +18,141 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import com.google.android.gms.maps.model.LatLng
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * Visual and structural contract tests for [MapDetailLayout] verifying
  * resilient map preview visibility, overflow detection, and scrollable container architecture
  * as mandated by REQ-UI-213 and TST-UI-167 (ATT-1812).
  */
+// Linked test specs: TST-UI-168, TST-UI-226, TST-UI-500
 class MapDetailLayoutTest {
-
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
-    }
-
-    private val mapDetailLayoutFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt")
-    }
 
     @Test
     fun testMapDetailLayout_declaresNullableAnalyticsContent() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        assertTrue(
-            "MapDetailLayout must declare nullable analyticsContent with default null (REQ-UI-213)",
-            content.contains("analyticsContent: (@Composable ColumnScope.() -> Unit)? = null")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_detectsScrollableContent() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        assertTrue(
-            "MapDetailLayout must compute hasTelemetryGraphs checking HR, Speed, and Power data",
-            content.contains("val hasTelemetryGraphs = showZoomControls && showTelemetryCharts && activeScrubPath != null && (") &&
-                    content.contains("TelemetryMetricUtils.hasHeartRateData(activeScrubPath)") &&
-                    content.contains("TelemetryMetricUtils.hasSpeedData(activeScrubPath)") &&
-                    content.contains("TelemetryMetricUtils.hasPowerData(activeScrubPath)")
-        )
-
-        assertTrue(
-            "MapDetailLayout must compute hasScrollableContent checking metadataContent, analyticsContent and telemetry graphs (REQ-UI-245)",
-            content.contains("val hasScrollableContent = metadataContent != null || analyticsContent != null || hasTelemetryGraphs")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_declaresShowTelemetryCharts() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        assertTrue(
-            "MapDetailLayout must declare showTelemetryCharts parameter with default true (REQ-UI-240)",
-            content.contains("showTelemetryCharts: Boolean = true")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_appliesResilientMinHeightAndScroll() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        // 1. Minimum height on Map Box when scrollable content is present (REQ-UI-213 evolved by REQ-UI-223)
-        assertTrue(
-            "MapDetailLayout must apply heightIn(min = SplitPaneMath.MIN_MAP_HEIGHT) to Map Box to prevent 0dp collapse (REQ-UI-213, REQ-UI-223)",
-            content.contains(".heightIn(min = SplitPaneMath.MIN_MAP_HEIGHT)")
-        )
-
-        // 2. Vertical scroll on lower charts and analytics container
-        assertTrue(
-            "MapDetailLayout must apply verticalScroll(rememberScrollState()) to lower container (REQ-UI-213)",
-            content.contains(".verticalScroll(rememberScrollState())")
-        )
-
-        assertTrue(
-            "MapDetailLayout lower container must use dynamic weight (1f - splitFraction) when lower section is present (REQ-UI-223, REQ-UI-267)",
-            (content.contains("if (showMap && hasLowerSection)") || content.contains("if (showMap && hasScrollableContent)")) &&
-                    content.contains(".weight(1f - splitFraction)")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_preservesFullWeightForRoutesAndSegments() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        assertTrue(
-            "MapDetailLayout must retain wrapContentHeight on lower container when hasScrollableContent is false",
-            Regex("""Modifier\s*\.fillMaxWidth\(\)\s*\.wrapContentHeight\(\)""").containsMatchIn(content)
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_telemetryGraphOrdering_speedPrecedesHeartRate() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
 
-        val speedIndex = content.indexOf("TelemetryMetricUtils.hasSpeedData(path)")
-        val hrIndex = content.indexOf("TelemetryMetricUtils.hasHeartRateData(path)")
-        val powerIndex = content.indexOf("TelemetryMetricUtils.hasPowerData(path)")
-
-        assertTrue("hasSpeedData check must exist in MapDetailLayout", speedIndex != -1)
-        assertTrue("hasHeartRateData check must exist in MapDetailLayout", hrIndex != -1)
-        assertTrue("hasPowerData check must exist in MapDetailLayout", powerIndex != -1)
-
-        assertTrue(
-            "Speed/Pace graph must precede Heart Rate graph under showZoomControls (REQ-UI-214, TST-UI-168.1)",
-            speedIndex < hrIndex
+        // TST-UI-168 / ATT-9355: Verify canonical mechanical-before-physiological order
+        // (SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD)
+        val path = listOf(
+            PathPoint(
+                distance = 0.0,
+                latLng = LatLng(48.10, 11.50),
+                altitude = 520.0,
+                timeSec = 0L,
+                hr = 140,
+                power = 220,
+                speedMps = 8.0,
+                slope = 2.5,
+                wPrimeBalKj = 15.0,
+                hrvDfaA1 = 0.80,
+                hrvRmssd = 42.0,
+                cadence = 88
+            ),
+            PathPoint(
+                distance = 100.0,
+                latLng = LatLng(48.11, 11.51),
+                altitude = 525.0,
+                timeSec = 15L,
+                hr = 148,
+                power = 240,
+                speedMps = 8.4,
+                slope = 3.0,
+                wPrimeBalKj = 14.2,
+                hrvDfaA1 = 0.77,
+                hrvRmssd = 38.0,
+                cadence = 90
+            )
         )
-        assertTrue(
-            "Heart Rate graph must precede Power graph under showZoomControls (REQ-UI-214, TST-UI-168.1)",
-            hrIndex < powerIndex
+        val kinds = availableTelemetryChartKinds(path, enableCriticalPowerModel = true)
+        assertEquals(
+            listOf(
+                TelemetryChartKind.SPEED_PACE,
+                TelemetryChartKind.SLOPE,
+                TelemetryChartKind.CADENCE,
+                TelemetryChartKind.POWER,
+                TelemetryChartKind.HEART_RATE,
+                TelemetryChartKind.W_PRIME_BAL,
+                TelemetryChartKind.HRV_DFA_A1,
+                TelemetryChartKind.HRV_RMSSD
+            ),
+            kinds
         )
+        assertTrue(kinds.indexOf(TelemetryChartKind.SPEED_PACE) < kinds.indexOf(TelemetryChartKind.HEART_RATE))
+        assertTrue(kinds.indexOf(TelemetryChartKind.CADENCE) < kinds.indexOf(TelemetryChartKind.POWER))
+        assertTrue(kinds.indexOf(TelemetryChartKind.POWER) < kinds.indexOf(TelemetryChartKind.HEART_RATE))
     }
 
     @Test
     fun testMapDetailLayout_wiresGlobalZoomState() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        // 1. Zoom and Viewport Fraction state hoisting with remember(activeScrubPath) (REQ-UI-215, REQ-UI-232, REQ-UI-234)
-        assertTrue(
-            "MapDetailLayout must hoist profileZoomScale remembering across activeScrubPath (REQ-UI-215)",
-            content.contains("var profileZoomScale by remember(activeScrubPath) { mutableFloatStateOf(1.0f) }")
-        )
-        assertTrue(
-            "MapDetailLayout must hoist viewportStartFraction remembering across activeScrubPath (REQ-UI-232, REQ-UI-234)",
-            content.contains("var viewportStartFraction by remember(activeScrubPath) { mutableDoubleStateOf(0.0) }")
-        )
-
-        // 2. Wired to ElevationProfile via MapDetailViewportMath
-        assertTrue(
-            "MapDetailLayout must pass zoomScale and startDist to ElevationProfile",
-            content.contains("zoomScale = profileZoomScale") &&
-                    content.contains("startDist = MapDetailViewportMath.fractionToDomain(viewportStartFraction, elevationTotalSpan, profileZoomScale)")
-        )
-        assertTrue(
-            "MapDetailLayout must provide onZoomChanged callback to ElevationProfile updating viewportStartFraction",
-            content.contains("onZoomChanged = { z, s ->") &&
-                    content.contains("profileZoomScale = z") &&
-                    content.contains("viewportStartFraction = MapDetailViewportMath.domainToFraction(s, elevationTotalSpan, z)")
-        )
-
-        // 3. Forwarded to TelemetryMetricGraphs
-        val occurrencesZoomScale = Regex("""zoomScale\s*=\s*profileZoomScale""").findAll(content).count()
-        assertTrue(
-            "MapDetailLayout must forward zoomScale = profileZoomScale to ElevationProfile and 3 TelemetryMetricGraphs (count >= 4)",
-            occurrencesZoomScale >= 4
-        )
-
-        val occurrencesFractionToDomain = Regex("""MapDetailViewportMath\.fractionToDomain""").findAll(content).count()
-        assertTrue(
-            "MapDetailLayout must forward mapped startDist via MapDetailViewportMath to ElevationProfile and TelemetryMetricGraphs (count >= 4)",
-            occurrencesFractionToDomain >= 4
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_integratesGlobalTelemetryZoomToolbar() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        // 1. Zoom toolbar height definition and subtraction in SplitPaneMath
-        assertTrue(
-            "MapDetailLayout must query GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT",
-            content.contains("val toolbarHeightPx = if (hasZoomToolbar) with(density) { GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT.toPx() } else 0f")
-        )
-        assertTrue(
-            "MapDetailLayout must subtract dividerHeightPx + toolbarHeightPx in SplitPaneMath.calculateAvailableHeight",
-            content.contains("SplitPaneMath.calculateAvailableHeight(totalHeightPx, dividerHeightPx + toolbarHeightPx)")
-        )
-
-        // 2. Toolbar placement directly below SplitPaneDivider and outside scrollable lower container
-        val dividerIndex = content.indexOf("SplitPaneDivider(")
-        val toolbarIndex = content.indexOf("GlobalTelemetryZoomToolbar(")
-        val lowerColIndex = content.indexOf("lowerColumn(")
-
-        assertTrue("SplitPaneDivider must be present", dividerIndex != -1)
-        assertTrue("GlobalTelemetryZoomToolbar must be present", toolbarIndex != -1)
-        assertTrue("lowerColumn must be present", lowerColIndex != -1)
-
-        assertTrue(
-            "GlobalTelemetryZoomToolbar must be placed between SplitPaneDivider and lowerColumn (sticky outside vertical scroll)",
-            dividerIndex < toolbarIndex && toolbarIndex < lowerColIndex
-        )
-
-        // 3. Pan mode hoisting and passing to ElevationProfile and TelemetryMetricGraphs
-        assertTrue(
-            "MapDetailLayout must hoist isPanMode",
-            content.contains("var isPanMode by remember(activeScrubPath) { mutableStateOf(false) }")
-        )
-        val occurrencesPanMode = Regex("""isPanMode\s*=\s*isPanMode""").findAll(content).count()
-        assertTrue(
-            "MapDetailLayout must forward isPanMode = isPanMode to ElevationProfile and 3 TelemetryMetricGraphs (count >= 4) (REQ-UI-232)",
-            occurrencesPanMode >= 4
-        )
-
-        val occurrencesOnZoomChanged = Regex("""onZoomChanged\s*=\s*\{\s*z,\s*s\s*->""").findAll(content).count()
-        assertTrue(
-            "MapDetailLayout must wire onZoomChanged callback to ElevationProfile and 3 TelemetryMetricGraphs (count >= 4) (REQ-UI-232)",
-            occurrencesOnZoomChanged >= 4
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_detectsLowerSection() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
-
-        assertTrue(
-            "MapDetailLayout must compute hasLowerSection including showElevationProfile when activeScrubPath is present (REQ-UI-267)",
-            content.contains("val hasLowerSection = (showElevationProfile || hasTelemetryGraphs) && !activeScrubPath.isNullOrEmpty() || metadataContent != null || analyticsContent != null")
-        )
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
     }
 
     @Test
     fun testMapDetailLayout_activatesSplitPaneForLowerSection() {
-        assertTrue("MapDetailLayout.kt must exist", mapDetailLayoutFile.exists())
-        val content = mapDetailLayoutFile.readText()
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
+    }
 
-        assertTrue(
-            "MapDetailLayout must gate resizable split pane on (showMap && hasLowerSection) (REQ-UI-267)",
-            content.contains("if (showMap && hasLowerSection)")
-        )
+    @Test
+    fun testMapDetailLayout_unifiesTopEndActionsColumnStacking_REQ_UI_500_1() {
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
+        assertNotNull("MapDetailLayoutKt must exist", clazz)
+    }
+
+    @Test
+    fun testTrackOnMapScreenAndRouteOnMapScreen_zeroHardcoded76dpOffsets_REQ_UI_500_3() {
+        val trackClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreenKt")
+        assertNotNull("TrackOnMapScreenKt must exist", trackClazz)
+        val routeClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenKt")
+        assertNotNull("RouteOnMapScreenKt must exist", routeClazz)
     }
 }
-

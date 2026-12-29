@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bd678494dc9919cace5a46780724dfe09619a201",
+  "files": {
+    "evidence_summary.json": "1c50981e5ae43b30fb8fb786ed9681fde3ed55db22c3da6f27d0daa09693e3e0",
+    "legacy_junit_summary.json": "03480abe104b05c733a19f2c776239bc150bf973d10d4ad131ae51bae2e374bf",
+    "screenshots/att9798_emulator_start_screen.png": "c712bde6d00beefe8058a0679c9c7cccfd4ca0e78ed94b07ab5811f174a29d51"
+  },
+  "run_started_utc": "2026-11-28T03:05:02.321719+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9798"
+}

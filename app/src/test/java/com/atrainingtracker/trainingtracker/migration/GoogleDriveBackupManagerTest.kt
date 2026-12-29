@@ -135,7 +135,7 @@ class GoogleDriveBackupManagerTest {
         every { mockPrefs.getString(TrainingApplication.SP_GOOGLE_DRIVE_AUTH_TOKEN, null) } returns "token"
         every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_TO_GOOGLE_DRIVE, false) } returns true
 
-        every { mockClient.ensureFolderHierarchy(listOf("aTrainingTracker", "Backups")) } returns "backups_folder_id"
+        every { mockClient.resolveFolderHierarchy(listOf("aTrainingTracker", "Backups")) } returns "backups_folder_id"
         every {
             mockClient.downloadFile(
                 folderId = "backups_folder_id",
@@ -147,5 +147,6 @@ class GoogleDriveBackupManagerTest {
         val destFile = File(tempFolder.root, "dest.attbackup")
         val result = GoogleDriveBackupManager.downloadBackup(mockContext, destFile)
         assertTrue(result)
+        verify(exactly = 0) { mockClient.ensureFolderHierarchy(any()) }
     }
 }

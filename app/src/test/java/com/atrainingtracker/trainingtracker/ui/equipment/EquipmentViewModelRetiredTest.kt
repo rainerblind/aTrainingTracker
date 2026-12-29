@@ -17,11 +17,12 @@ package com.atrainingtracker.trainingtracker.ui.equipment
 
 import android.app.Application
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
-import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutStatsSummary
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,7 @@ import org.junit.Test
 
 /**
  * Unit tests verifying EquipmentViewModel handles EquipmentItem.isRetired
- * during loadEquipment, updateEquipment, and toggleRetired (REQ-UI-158, TST-UI-111, ATT-1118).
+ * during loadEquipment, updateEquipment, and toggleRetired (REQ-UI-158, TST-UI-111, ATT-1118, REQ-UI-511).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EquipmentViewModelRetiredTest {
@@ -44,11 +45,10 @@ class EquipmentViewModelRetiredTest {
     private val testDispatcher = StandardTestDispatcher()
 
     private lateinit var mockApplication: Application
-    private lateinit var mockDbHelper: EquipmentDbHelper
-    private lateinit var mockLinksHelper: SportTypeEquipmentLinkManager
-    private lateinit var mockSportTypeManager: SportTypeDatabaseManager
-    private lateinit var mockDevicesManager: DevicesDatabaseManager
-    private lateinit var mockSummariesManager: WorkoutSummariesDatabaseManager
+    private lateinit var mockEquipmentRepo: EquipmentRepository
+    private lateinit var mockSportRepo: SportTypesRepository
+    private lateinit var mockDeviceRepo: DeviceDataRepository
+    private lateinit var mockWorkoutRepo: WorkoutRepository
     private lateinit var mockPrefs: android.content.SharedPreferences
 
     @Before
@@ -59,20 +59,22 @@ class EquipmentViewModelRetiredTest {
         every { android.util.Log.d(any<String>(), any<String>()) } returns 0
         every { android.util.Log.i(any<String>(), any<String>()) } returns 0
         every { android.util.Log.w(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { android.util.Log.e(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
         mockPrefs = mockk(relaxed = true)
         every { mockPrefs.getString(any(), any()) } returns "METRIC"
         setStaticField(com.atrainingtracker.trainingtracker.TrainingApplication::class.java, "cSharedPreferences", mockPrefs)
 
         mockApplication = mockk(relaxed = true)
-        mockDbHelper = mockk(relaxed = true)
-        mockLinksHelper = mockk(relaxed = true)
-        mockSportTypeManager = mockk(relaxed = true)
-        mockDevicesManager = mockk(relaxed = true)
-        mockSummariesManager = mockk(relaxed = true)
+        mockEquipmentRepo = mockk(relaxed = true)
+        mockSportRepo = mockk(relaxed = true)
+        mockDeviceRepo = mockk(relaxed = true)
+        mockWorkoutRepo = mockk(relaxed = true)
+        every { mockWorkoutRepo.workoutMutationEvents } returns kotlinx.coroutines.flow.MutableSharedFlow()
 
-        every { mockSummariesManager.getEquipmentStats(any()) } returns WorkoutSummariesDatabaseManager.Stats()
+        every { mockWorkoutRepo.getEquipmentStats(any()) } returns WorkoutStatsSummary()
     }
 
     @After
@@ -95,11 +97,10 @@ class EquipmentViewModelRetiredTest {
         return EquipmentViewModel(
             application = mockApplication,
             ioDispatcher = testDispatcher,
-            dbEquipmentHelper = mockDbHelper,
-            dbLinksHelper = mockLinksHelper,
-            dbSportHelper = mockSportTypeManager,
-            dbDevicesHelper = mockDevicesManager,
-            dbSummariesManager = mockSummariesManager
+            equipmentRepository = mockEquipmentRepo,
+            sportTypesRepository = mockSportRepo,
+            deviceDataRepository = mockDeviceRepo,
+            workoutRepository = mockWorkoutRepo
         )
     }
 
@@ -113,11 +114,11 @@ class EquipmentViewModelRetiredTest {
         )
 
         every {
-            mockDbHelper.getEquipmentItems(BSportType.BIKE)
+            mockEquipmentRepo.getEquipmentItems(BSportType.BIKE)
         } returns listOf(activeBikeData, retiredBikeData)
 
         every {
-            mockDbHelper.getEquipmentItems(BSportType.RUN)
+            mockEquipmentRepo.getEquipmentItems(BSportType.RUN)
         } returns emptyList()
 
         val viewModel = createViewModel()
@@ -151,14 +152,49 @@ class EquipmentViewModelRetiredTest {
         )
 
         every {
-            mockDbHelper.updateEquipment(42L, "My Specialized", 1, listOf(101L), true)
+            mockEquipmentRepo.updateEquipment(42L, "My Specialized", 1, listOf(101L), true)
         } just Runs
 
         viewModel.updateEquipment(itemToUpdate)
         testDispatcher.scheduler.advanceUntilIdle()
 
         verify {
-            mockDbHelper.updateEquipment(42L, "My Specialized", 1, listOf(101L), true)
+            mockEquipmentRepo.updateEquipment(42L, "My Specialized", 1, listOf(101L), true)
+        }
+    }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-047.3")
+    @Test
+    fun testUpdateEquipment_catchesRepositoryExceptionWithoutCrashing() {
+        val viewModel = createViewModel()
+        val itemToUpdate = EquipmentItem(
+            id = 42L,
+            name = "Failing Bike",
+            linkedDeviceIds = listOf(101L),
+            linkedDeviceNames = "Speed Sensor",
+            linkedSportTypeIds = listOf(1L),
+            linkedSportTypeNames = "Cycling",
+            frameType = 3,
+            stravaName = null,
+            stravaId = null,
+            isRetired = false,
+            firstUsed = null,
+            lastUsed = null,
+            statsData = mockk(relaxed = true)
+        )
+
+        every {
+            mockEquipmentRepo.updateEquipment(42L, "Failing Bike", 3, listOf(101L), false)
+        } throws android.database.sqlite.SQLiteException("Simulated DB write failure")
+
+        viewModel.updateEquipment(itemToUpdate)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) {
+            mockEquipmentRepo.updateEquipment(42L, "Failing Bike", 3, listOf(101L), false)
+        }
+        verify(exactly = 0) {
+            mockEquipmentRepo.updateLinksForEquipment(any(), any())
         }
     }
 
@@ -183,14 +219,14 @@ class EquipmentViewModelRetiredTest {
         )
 
         every {
-            mockDbHelper.setEquipmentRetired(10L, true)
+            mockEquipmentRepo.setEquipmentRetired(10L, true)
         } just Runs
 
         viewModel.toggleRetired(activeItem)
         testDispatcher.scheduler.advanceUntilIdle()
 
         verify {
-            mockDbHelper.setEquipmentRetired(10L, true)
+            mockEquipmentRepo.setEquipmentRetired(10L, true)
         }
     }
 

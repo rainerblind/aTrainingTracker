@@ -1,0 +1,70 @@
+{
+  "android_test_summary": {
+    "details": "127 Android unit tests passed (19 fresh post-heal JUnit XMLs, including ThemeColorCentralizationAuditTest 5/5, ArchitectureConformanceContractTest 11/11, and ZoneThresholdMarkersUiTest 5/5 with 1-Hz tick regression; Rule 1.3 Option B excludes pre-existing Bug ATT-9701 DeviceListViewModelPairingTest \u2014 187/188 broad dependent suites clean).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 127
+  },
+  "checks": [
+    {
+      "details": "Android: 127 Android unit tests passed (19 fresh post-heal JUnit XMLs, including ThemeColorCentralizationAuditTest 5/5, ArchitectureConformanceContractTest 11/11, and ZoneThresholdMarkersUiTest 5/5 with 1-Hz tick regression; Rule 1.3 Option B excludes pre-existing Bug ATT-9701 DeviceListViewModelPairingTest \u2014 187/188 broad dependent suites clean). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13544 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "3f885784263dd543dd0e10b71466a1911bd39619",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.DataStoreHotPathContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.SettingsDataStoreZoneAtomicTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.SettingsDataStoreZoneGaugeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptionsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.PhysiologicalThresholdsCardTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldZoneGaugeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMathTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldZoneDisplayTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.SettingsDataStoreBaselinesTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZoneCalculatorDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsHeaderContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewPillsContractTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-25T15:09:05.598557+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/att9626_zone_overview.png",
+    "screenshots/att9626_zone_markers.png"
+  ],
+  "ticket_key": "ATT-9626",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

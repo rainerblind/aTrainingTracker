@@ -18,22 +18,49 @@
 
 package com.atrainingtracker.trainingtracker.ui.navigation
 
+import android.content.Intent
+import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination
+import androidx.navigation.NavGraph
+import androidx.navigation.NavHostController
+import androidx.navigation.NavOptionsBuilder
 import androidx.preference.PreferenceFragmentCompat
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
-import com.atrainingtracker.trainingtracker.interfaces.StartOrResumeInterface
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.spyk
+import io.mockk.unmockkAll
+import io.mockk.verify
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.lang.reflect.Modifier
 
 /**
- * Unit test for [MainActivityWithNavigation] Kotlin migration and Java interoperability contracts.
- *
- * Fulfills verification requirement TST-NAV-008 (ATT-657 / ATT-658).
+ * Unit test for [MainActivityWithNavigation] Kotlin migration, Java interoperability contracts,
+ * and destination-aware post-stop navigation deduplication (`TST-NAV-008`, `TST-TRK-109.4`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class MainActivityWithNavigationInteropTest {
 
     @Test
@@ -113,10 +140,19 @@ class MainActivityWithNavigationInteropTest {
             PreferenceFragmentCompat.OnPreferenceStartScreenCallback::class.java.isAssignableFrom(clazz)
         )
 
-        assertTrue(
-            "MainActivityWithNavigation must implement StartOrResumeInterface",
-            StartOrResumeInterface::class.java.isAssignableFrom(clazz)
-        )
+        // REQ-UI-2801.2 / ATT-8129: StartOrResumeInterface bridge and dead legacy fields must be eliminated
+        try {
+            Class.forName("com.atrainingtracker.trainingtracker.interfaces.StartOrResumeInterface")
+            fail("Legacy StartOrResumeInterface must be eliminated from classpath")
+        } catch (_: ClassNotFoundException) {
+            // Expected
+        }
+        val declaredFieldNames = clazz.declaredFields.map { it.name }.toSet()
+        assertFalse("Dead mFragment field must be eliminated", "mFragment" in declaredFieldNames)
+        assertFalse("Dead mDrawerLayout field must be eliminated", "mDrawerLayout" in declaredFieldNames)
+        assertNotNull("showStartOrResumeDialog must remain exposed", clazz.getMethod("showStartOrResumeDialog"))
+        assertNotNull("chooseStart must remain exposed", clazz.getMethod("chooseStart"))
+        assertNotNull("chooseResume must remain exposed", clazz.getMethod("chooseResume"))
     }
 
     @Test
@@ -127,5 +163,154 @@ class MainActivityWithNavigationInteropTest {
         val navigateMethod = clazz.getMethod("navigateToDrawerItem", Int::class.javaPrimitiveType)
         assertNotNull("navigateToDrawerItem method must be present", navigateMethod)
         assertTrue(Modifier.isPublic(navigateMethod.modifiers))
+    }
+
+    @Test
+    fun testHardwareKeyInterceptor_presenceAndDispatchKeyEvent() {
+        val clazz = MainActivityWithNavigation::class.java
+
+        // hardwareKeyInterceptor getter/setter must exist (REQ-TRK-054.2, TST-TRK-054.3)
+        val interceptorGetter = clazz.methods.find { it.name == "getHardwareKeyInterceptor" }
+        assertNotNull("getHardwareKeyInterceptor getter must exist", interceptorGetter)
+
+        // dispatchKeyEvent method must be overridden
+        val dispatchMethod = clazz.getMethod("dispatchKeyEvent", android.view.KeyEvent::class.java)
+        assertNotNull("dispatchKeyEvent method must be present", dispatchMethod)
+        assertEquals(Boolean::class.javaPrimitiveType, dispatchMethod.returnType)
+    }
+
+    @Test
+    fun testPushedWorkoutsNavigationMethodsPresence() {
+        // REQ-UI-517.2, TST-UI-517.2 (ATT-7313)
+        val clazz = MainActivityWithNavigation::class.java
+
+        val startFromPeriodMethod = clazz.methods.find { it.name == "startWorkoutSummaryListFromPeriod" }
+        assertNotNull("startWorkoutSummaryListFromPeriod method must exist", startFromPeriodMethod)
+        assertTrue(Modifier.isPublic(startFromPeriodMethod!!.modifiers))
+
+        val navigateFilteredMethod = clazz.methods.find { it.name == "navigateToFilteredWorkouts" }
+        assertNotNull("navigateToFilteredWorkouts method must exist", navigateFilteredMethod)
+        assertTrue(Modifier.isPublic(navigateFilteredMethod!!.modifiers))
+    }
+
+    @Test
+    fun testIsNavGraphReadyMethodPresence() {
+        // REQ-UI-162, TST-UI-114.8 (ATT-7526)
+        val clazz = MainActivityWithNavigation::class.java
+        val isNavGraphReadyMethod = clazz.declaredMethods.find { it.name == "isNavGraphReady" }
+        assertNotNull("isNavGraphReady method must exist", isNavGraphReadyMethod)
+        assertEquals(Boolean::class.javaPrimitiveType, isNavGraphReadyMethod!!.returnType)
+    }
+
+    @Test
+    @Tst("TST-TRK-109.4")
+    fun testTrackingFinished_dispatchesNavigateToWorkoutsStrictlyOnce_tstTrk109_4() {
+        try {
+            val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+            var currentRoute = NavRoutes.START_TRACKING
+            var currentPushed = false
+            var navigateCount = 0
+
+            val mockGraph = mockk<NavGraph>(relaxed = true)
+            val mockDestination = mockk<NavDestination>(relaxed = true)
+            every { mockDestination.route } answers { currentRoute }
+            val mockEntry = mockk<NavBackStackEntry>(relaxed = true)
+            every { mockEntry.arguments } answers {
+                Bundle().apply { putBoolean(NavRoutes.ARG_PUSHED, currentPushed) }
+            }
+            val mockNav = mockk<NavHostController>(relaxed = true)
+            every { mockNav.graph } returns mockGraph
+            every { mockNav.currentDestination } returns mockDestination
+            every { mockNav.currentBackStackEntry } returns mockEntry
+            every { mockNav.navigate(any<String>(), any<NavOptionsBuilder.() -> Unit>()) } answers {
+                navigateCount++
+                currentRoute = NavRoutes.WORKOUTS_PATTERN
+                currentPushed = false
+            }
+
+            activity.navController = mockNav
+            val navigateIfNeeded = MainActivityWithNavigation::class.java
+                .getDeclaredMethod("navigateToWorkoutsIfNeeded")
+                .apply { isAccessible = true }
+            val callNavigateIfNeeded: () -> Boolean = { navigateIfNeeded.invoke(activity) as Boolean }
+
+            // Order 1: mTrackingStoppedReceiver first, then navigateToEditLiveData
+            activity.mTrackingStoppedReceiver.onReceive(
+                activity,
+                Intent(TrackerService.TRACKING_FINISHED_INTENT).putExtra(TrackerService.WORKOUT_ID, 42L)
+            )
+            assertFalse("Second dispatch once at root workouts must be skipped", callNavigateIfNeeded())
+            assertEquals("navigateToDrawerItem(drawer_workouts) must dispatch strictly once", 1, navigateCount)
+
+            // Pushed workouts route (ARG_PUSHED = true) MUST NOT be treated as root workouts
+            currentRoute = NavRoutes.WORKOUTS_PATTERN
+            currentPushed = true
+            assertTrue("Pushed workouts route must navigate to root workouts", callNavigateIfNeeded())
+            assertEquals(2, navigateCount)
+            assertFalse("Subsequent callback after landing on root workouts must deduplicate", callNavigateIfNeeded())
+            assertEquals(2, navigateCount)
+
+            // Order 2: navigateToEditLiveData first, then mTrackingStoppedReceiver
+            currentRoute = NavRoutes.START_TRACKING
+            currentPushed = false
+            assertTrue(callNavigateIfNeeded())
+            activity.mTrackingStoppedReceiver.onReceive(
+                activity,
+                Intent(TrackerService.TRACKING_FINISHED_INTENT).putExtra(TrackerService.WORKOUT_ID, 43L)
+            )
+            assertEquals("Reverse callback order must still dispatch strictly once", 3, navigateCount)
+
+            // checkUnfinishedWorkout() MUST be suppressed while TrainingApplication.isStoppingWorkout() == true
+            mockkObject(WorkoutRepository.Companion)
+            val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+            every { WorkoutRepository.getInstance(any()) } returns mockRepo
+            TrainingApplication.markStoppingWorkoutRequested()
+            activity.checkUnfinishedWorkout()
+            verify(exactly = 0) { mockRepo.hasUnfinishedWorkout() }
+        } finally {
+            TrainingApplication.clearStoppingWorkoutState()
+            WorkoutNavigationEvents.reset()
+            unmockkAll()
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-109.3")
+    fun testSyncDrawerTrackingTitle_restoresStartInReadyModeWhenStoppingClears_tstTrk109_3() {
+        try {
+            val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+            val drawerField = MainActivityWithNavigation::class.java.getDeclaredField("mDrawerController")
+                .apply { isAccessible = true }
+            val drawer = drawerField.get(activity) as NavigationDrawerController
+            val syncTitle = MainActivityWithNavigation::class.java
+                .getDeclaredMethod("syncDrawerTrackingTitle", Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+
+            mockkStatic(TrainingApplication::class)
+            every { TrainingApplication.getTrackingMode() } returns TrackingMode.READY
+            every { TrainingApplication.isPaused() } returns true // READY returns true in legacy isPaused()
+
+            syncTitle.invoke(activity, true)
+            assertEquals(R.string.saving_workout_tab, drawer.startTrackingTitleRes)
+
+            syncTitle.invoke(activity, false)
+            assertEquals(
+                "Clearing stopping in READY must restore R.string.Start, never R.string.Pause",
+                R.string.Start,
+                drawer.startTrackingTitleRes
+            )
+
+            every { TrainingApplication.getTrackingMode() } returns TrackingMode.PAUSED
+            syncTitle.invoke(activity, true)
+            syncTitle.invoke(activity, false)
+            assertEquals(R.string.Pause, drawer.startTrackingTitleRes)
+
+            every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+            syncTitle.invoke(activity, true)
+            syncTitle.invoke(activity, false)
+            assertEquals(R.string.Tracking, drawer.startTrackingTitleRes)
+        } finally {
+            unmockkAll()
+        }
     }
 }

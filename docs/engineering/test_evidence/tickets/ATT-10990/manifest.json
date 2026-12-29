@@ -1,0 +1,23 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bf2abf2b1f88774a018c5f43c76cb865e6641d23",
+  "files": {
+    "android_test_junit_summary.json": "d5027df27a3e89ced32e5a45a251dc3ecad87706cc22bf7058c091adad8c629b",
+    "evidence_summary.json": "f34903245cd002560c322a3900fb835397eb3a727b6f40c2b4282e4d71ea1e3a",
+    "junit_summary.json": "c6eb39c23f2680f356fc61a47db52bc7233da085eedb9511a3d26af89fe7da5b",
+    "screenshots/ATT-10990_emulator_smoke.png": "f89c867f265d3777420624de0ed3548dba378161987e387781c5f0ca97012a15"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "91733fa2d4ff271f156d4ea22ca132147b02a624",
+  "integrated_source_tree_sha": "007e5d8ea572ed468ba35ea6278d6ed9d0c6269cdcb83f1aa849cea874469bd1",
+  "integrated_sprint": "sprint/2026-12-28_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "bf2abf2b1f88774a018c5f43c76cb865e6641d23",
+  "run_started_utc": "2026-12-28T09:10:46.777891+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10990"
+}

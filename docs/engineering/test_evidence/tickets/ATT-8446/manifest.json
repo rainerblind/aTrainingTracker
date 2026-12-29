@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "760d8d4ac7c2ad5fb343951b4e803d970be58c02",
+  "files": {
+    "evidence_summary.json": "df5c94dac2e0cd574a4ed69e76c6e0ac4bce819a2c2765652a5b3e68cab97754",
+    "legacy_junit_summary.json": "24cfd1c76709713f5f63cfd7bbe179c41632a04715b6237c0334c6d61fe6af81",
+    "screenshots/ATT-8446_emulator_cadence_dialog.png": "3fbdcd3367923193202bbe10d1ab9aa0be6abf0d933458be92c48fe9243e6c44",
+    "screenshots/ATT-8446_emulator_live.png": "ca071c2f8e54a144e5d1c3c8549957ca2c49b76148a549f51dc31d199b08c772",
+    "screenshots/ATT-8446_sensor_source_cadence_compose.png": "f09b807111a962418b72c2621037cea5fa35341ffb65171541e88a0dfa8900fa"
+  },
+  "run_started_utc": "2026-11-25T01:06:40.117448+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8446"
+}

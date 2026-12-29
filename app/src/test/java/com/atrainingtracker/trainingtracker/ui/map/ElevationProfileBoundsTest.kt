@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -218,5 +220,42 @@ class ElevationProfileBoundsTest {
         assertEquals(507.0, bounds.min, 0.001)
         assertEquals(528.0, bounds.max, 0.001)
         assertEquals(21.0, bounds.range, 0.001)
+    }
+
+    @Tst("TST-STB-052.2")
+    @Test
+    fun testCalculateElevationBoundsAndHeight_rejectNonFiniteAltitudesOverridesAndRanges_TST_STB_052_2() {
+        val pointsWithInfinity = listOf(
+            createPoint(0.0, 400.0),
+            createPoint(50.0, Double.POSITIVE_INFINITY),
+            createPoint(100.0, 450.0),
+            createPoint(150.0, Double.NEGATIVE_INFINITY),
+            createPoint(200.0, Double.NaN)
+        )
+        val bounds = calculateElevationBounds(
+            pathPoints = pointsWithInfinity,
+            minAltitudeOverride = Double.NaN,
+            maxAltitudeOverride = Double.POSITIVE_INFINITY
+        )
+        assertTrue(bounds.min.isFinite() && bounds.max.isFinite() && bounds.range.isFinite())
+        assertEquals(400.0, bounds.min, 0.001)
+        assertEquals(450.0, bounds.max, 0.001)
+        assertEquals(50.0, bounds.range, 0.001)
+
+        // Empty stream with non-finite overrides / inverted overrides
+        val emptyNonFinite = calculateElevationBounds(
+            pathPoints = emptyList(),
+            minAltitudeOverride = Double.NaN,
+            maxAltitudeOverride = Double.NEGATIVE_INFINITY,
+            minSpanMeters = Double.NaN
+        )
+        assertTrue(emptyNonFinite.min.isFinite() && emptyNonFinite.max.isFinite() && emptyNonFinite.range >= 1.0)
+        assertEquals(0.0, emptyNonFinite.min, 0.001)
+        assertEquals(20.0, emptyNonFinite.max, 0.001)
+
+        // Non-finite ranges in calculateElevationProfileHeight must return minimum 70.dp (never 0.dp)
+        assertEquals(70.dp, calculateElevationProfileHeight(Double.NaN))
+        assertEquals(70.dp, calculateElevationProfileHeight(Double.NEGATIVE_INFINITY))
+        assertEquals(70.dp, calculateElevationProfileHeight(Double.POSITIVE_INFINITY))
     }
 }

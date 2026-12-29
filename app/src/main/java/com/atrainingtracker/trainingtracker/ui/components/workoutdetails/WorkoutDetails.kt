@@ -46,6 +46,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import kotlin.math.roundToInt
 
 /**
  * Shared workout telemetry summary details rendered inside `WorkoutSummary` cards
@@ -61,7 +62,9 @@ fun WorkoutDetails(
     enableAerobicEfficiencyModel: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_AEROBIC_EFFICIENCY_MODEL,
     showAerobicEfficiencyInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY,
     enableCriticalPowerModel: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL,
-    showCriticalPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY
+    showCriticalPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY,
+    enableCardioPowerDynamics: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS,
+    showCardioPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY
 ) {
     val visibleSections = buildVisibleWorkoutDetailSections(
         data = data,
@@ -70,7 +73,9 @@ fun WorkoutDetails(
         enableAerobicEfficiencyModel = enableAerobicEfficiencyModel,
         showAerobicEfficiencyInWorkoutSummary = showAerobicEfficiencyInWorkoutSummary,
         enableCriticalPowerModel = enableCriticalPowerModel,
-        showCriticalPowerInWorkoutSummary = showCriticalPowerInWorkoutSummary
+        showCriticalPowerInWorkoutSummary = showCriticalPowerInWorkoutSummary,
+        enableCardioPowerDynamics = enableCardioPowerDynamics,
+        showCardioPowerInWorkoutSummary = showCardioPowerInWorkoutSummary
     )
 
     Column(
@@ -109,7 +114,9 @@ private fun buildVisibleWorkoutDetailSections(
     enableAerobicEfficiencyModel: Boolean,
     showAerobicEfficiencyInWorkoutSummary: Boolean,
     enableCriticalPowerModel: Boolean,
-    showCriticalPowerInWorkoutSummary: Boolean
+    showCriticalPowerInWorkoutSummary: Boolean,
+    enableCardioPowerDynamics: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS,
+    showCardioPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY
 ): List<@Composable () -> Unit> = buildList {
     // Section 1: Active Time & Distance (always visible)
     add { MetricsTimeDistanceRow(data = data) }
@@ -117,6 +124,11 @@ private fun buildVisibleWorkoutDetailSections(
     // Section 2: Altitude (Ascent and Descent)
     if (data.ascentMeters > 0 || data.descentMeters > 0) {
         add { AltitudeRow(ascentMeters = data.ascentMeters, descentMeters = data.descentMeters) }
+    }
+
+    // Section 2b: Multi-Sport Training Load (REQ-WKO-047, ATT-10896, ATT-10906)
+    data.displayableTrainingLoad()?.let { load ->
+        add { TrainingLoadRow(trainingLoad = load, activeTimeSec = data.activeTimeSec) }
     }
 
     // Section 3: Power Training Metrics (NP, IF, TSS, VI) (REQ-UI-402, REQ-UI-403, REQ-UI-404, REQ-UI-415, REQ-UI-424)
@@ -135,16 +147,44 @@ private fun buildVisibleWorkoutDetailSections(
         }
     }
 
+    // Section 3b: L/R Pedal Power Balance (REQ-REV-030.2, ATT-10993)
+    data.pedalPowerBalanceSummary?.takeIf { it.hasValue }?.let { balanceSummary ->
+        add { WorkoutDetailsPedalBalanceSection(summary = balanceSummary) }
+    }
+
     // Section 4: Efficiency Factor (EF) & Aerobic Decoupling (Pw:Hr / Pa:Hr) (REQ-UI-400, REQ-UI-403, REQ-UI-404, REQ-UI-424)
-    if (enableAerobicEfficiencyModel && showAerobicEfficiencyInWorkoutSummary && data.efficiencyFactor != null) {
+    if (shouldShowAerobicEfficiency(data, enableAerobicEfficiencyModel, showAerobicEfficiencyInWorkoutSummary)) {
         add { AerobicEfficiencyRow(data = data) }
     }
 
     // Section 5: Anaerobic Battery (W'bal) Minimum & Empty-Tank Status (REQ-UI-399, REQ-UI-403, REQ-UI-404, REQ-UI-424)
-    if (enableCriticalPowerModel && showCriticalPowerInWorkoutSummary && data.minWPrimeBalKj != null && data.minWPrimeBalPct != null) {
+    if (shouldShowAnaerobicBattery(data, enableCriticalPowerModel, showCriticalPowerInWorkoutSummary)) {
         add { AnaerobicBatteryRow(data = data) }
     }
+
+    // Section 6: Cardio-Power Dynamics (REQ-REV-010 / ATT-3905)
+    if (shouldShowCardioPower(data, enableCardioPowerDynamics, showCardioPowerInWorkoutSummary)) {
+        add { CardioPowerDynamicsRow(data = data) }
+    }
 }
+
+private fun shouldShowAerobicEfficiency(
+    data: WorkoutDetailsData,
+    enableAerobicEfficiencyModel: Boolean,
+    showAerobicEfficiencyInWorkoutSummary: Boolean
+): Boolean =
+    enableAerobicEfficiencyModel && showAerobicEfficiencyInWorkoutSummary && data.efficiencyFactor != null
+
+private fun shouldShowAnaerobicBattery(
+    data: WorkoutDetailsData,
+    enableCriticalPowerModel: Boolean,
+    showCriticalPowerInWorkoutSummary: Boolean
+): Boolean = enableCriticalPowerModel && showCriticalPowerInWorkoutSummary &&
+    data.minWPrimeBalKj != null && data.minWPrimeBalPct != null
+
+private fun shouldShowCardioPower(
+    data: WorkoutDetailsData, enabled: Boolean, showInSummary: Boolean
+): Boolean = enabled && showInSummary && data.cardioPowerDynamics != null
 
 @Composable
 private fun MetricsTimeDistanceRow(
@@ -193,7 +233,7 @@ private fun MetricsTimeDistanceRow(
  * and right column of equal-weight `MetricItem(layout = MetricLayout.VERTICAL, modifier = Modifier.weight(1f))` rows.
  */
 @Composable
-private fun WorkoutDomainRow(
+internal fun WorkoutDomainRow(
     domainLabel: String,
     @DrawableRes domainIconRes: Int,
     modifier: Modifier = Modifier,
@@ -426,39 +466,22 @@ private fun AnaerobicBatteryRow(
         }
     }
 }
-
-
 @Preview(showBackground = true)
 @Composable
 private fun PreviewWorkoutDetails() {
     ATrainingTrackerTheme {
         WorkoutDetails(
             data = WorkoutDetailsData(
-                totalDistance = 42500.0,
-                maxDisplacement = 18500.0,
-                activeTimeSec = 5400,
-                totalTimeSec = 5700,
-                avgSpeedMps = 7.87,
-                bSportType = BSportType.BIKE,
-                ascentMeters = 620,
-                descentMeters = 615,
-                normalizedPowerWatts = 215.0,
-                intensityFactor = 0.78,
-                tss = 91.0,
-                workKj = 1080.0,
-                avgPowerToWeight = 2.87,
-                variabilityIndex = 1.06,
-                efficiencyFactor = 1.48,
-                aerobicDecouplingPct = 3.2,
-                isPowerBasedEfficiency = true,
-                isAerobicDecouplingHighDrift = false,
-                minWPrimeBalKj = 4.2,
-                minWPrimeBalPct = 21.0,
-                isEmptyTankWarning = false
+                totalDistance = 42500.0, maxDisplacement = 18500.0,
+                activeTimeSec = 5400, totalTimeSec = 5700, avgSpeedMps = 7.87,
+                bSportType = BSportType.BIKE, ascentMeters = 620, descentMeters = 615,
+                normalizedPowerWatts = 215.0, intensityFactor = 0.78, tss = 91.0,
+                workKj = 1080.0, avgPowerToWeight = 2.87, variabilityIndex = 1.06,
+                efficiencyFactor = 1.48, aerobicDecouplingPct = 3.2,
+                isPowerBasedEfficiency = true, isAerobicDecouplingHighDrift = false,
+                minWPrimeBalKj = 4.2, minWPrimeBalPct = 21.0, isEmptyTankWarning = false
             ),
-            enableCogganPowerMetrics = true,
-            enableAerobicEfficiencyModel = true,
-            enableCriticalPowerModel = true
+            enableCogganPowerMetrics = true, enableAerobicEfficiencyModel = true, enableCriticalPowerModel = true
         )
     }
 }

@@ -1,0 +1,24 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "49567ae7aaee6b2e107ca7d0b5f58ff46b97e8a8",
+  "files": {
+    "evidence_summary.json": "0fc81139740b9318c29fd32c6e262de8f291888c74bca5380d4545d5c8e3f487",
+    "junit_summary.json": "8a90b93af527bfd786f115e3862c0ec0bc6ed3b4190803f748ff8678e5c12be8",
+    "python_junit_summary.json": "62cc74c4e94dfe230fe7f36c1f7d732c8db1b3b1dd2e3e03efc21f7999316eb7",
+    "screenshots/ATT-10728_saving_state_de_dark_130.png": "ae9720b164398c61baaf120f163c248d3f25fea3286825d143451cf68dab9d1f",
+    "screenshots/ATT-10728_saving_state_en_light_amoled.png": "da874c777321d2f759ea61e41c47b2ede6c3478b913b950c809c829bf49c4e48"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "3dbb67a80dfb9b964c8b9164594f693496a2d8ff",
+  "integrated_source_tree_sha": "25be5462e8ad1d9e40a9dbf25edaa4448bca9d7e772e069655e3e0fc0fb09c95",
+  "integrated_sprint": "sprint/2026-12-19_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "49567ae7aaee6b2e107ca7d0b5f58ff46b97e8a8",
+  "run_started_utc": "2026-12-19T07:28:59.186445+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10728"
+}

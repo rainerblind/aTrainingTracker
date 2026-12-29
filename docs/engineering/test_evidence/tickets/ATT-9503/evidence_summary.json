@@ -1,0 +1,47 @@
+{
+  "android_test_summary": {
+    "details": "64 Android unit tests passed (4 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 64
+  },
+  "checks": [
+    {
+      "details": "Android: 64 Android unit tests passed (4 JUnit XML). | Python: 7 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14713 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "b236d38354500c331544beaf997bc842f17c7504",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.BackupImportSecurityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.BackupManagerTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "7 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 7
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-27T11:21:46.671223+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9503",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

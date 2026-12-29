@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2b6a614af00e3728a6408c0f09d28c08577b057c",
+  "files": {
+    "evidence_summary.json": "61da5f00ecb5fd960054d037e617cc21dce05b93610bf858d8259a75a161d388",
+    "legacy_junit_summary.json": "4eb03f8ab8c651937dbce265f27f0c46545fe5067a02b47612838a57e01c68b7",
+    "screenshots/ATT-9893_cold_start.png": "45cf46e93c21e79a381cd880456d20413a993cbc755eff4cc2834b484f4213f4"
+  },
+  "run_started_utc": "2026-11-30T01:49:29.252189+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9893"
+}

@@ -16,6 +16,7 @@ import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -221,5 +222,241 @@ class TurnByTurnNavigationEngineTest {
         val stateEarly = engine.onLocationChanged(loc, earlyConfig)
         assertEquals(105.0, stateEarly.distanceToNextCueMeters, 1.0)
         assertTrue("105m <= 200m threshold -> should be approaching", stateEarly.isApproaching)
+    }
+
+    @Test
+    @Tst("TST-MAP-030.2")
+    fun testWindowedProjection_outAndBackRoutePreventsReturnLegJumpsAndSingleGlitchNonPoisoning() {
+        val summary = RouteSummary(
+            id = 40L,
+            externalId = "route_40",
+            name = "Out and Back",
+            description = "Overlapping out-and-back test route",
+            isSelected = false,
+            distance = 1000.0,
+            elevationGain = 0.0,
+            bSportType = BSportType.BIKE,
+            source = RouteSource.LOCAL_GPX
+        )
+        // 10 outbound segments North (0..500m, seg 0..9) and 10 overlapping return segments South (500..1000m, seg 10..19)
+        // Return leg shifted 2m East so global search at +1.5m East would jump to return leg if unwindowed
+        val path = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            path.add(PathPoint(distance = i * 50.0, latLng = LatLng(47.0 + i * 0.00045, 11.0), altitude = 0.0))
+        }
+        for (i in 1..10) {
+            val northIdx = 10 - i
+            path.add(
+                PathPoint(
+                    distance = 500.0 + i * 50.0,
+                    latLng = LatLng(47.0 + northIdx * 0.00045, 11.00003),
+                    altitude = 0.0
+                )
+            )
+        }
+        val waypoints = listOf(
+            RouteWaypoint(id = 1L, routeId = 40L, latLng = path[5].latLng, type = WaypointType.TURN_RIGHT, distanceFromStart = 250.0, name = "Outbound Cue"),
+            RouteWaypoint(id = 2L, routeId = 40L, latLng = path[10].latLng, type = WaypointType.TURN_LEFT, distanceFromStart = 500.0, name = "Turnaround"),
+            RouteWaypoint(id = 3L, routeId = 40L, latLng = path[15].latLng, type = WaypointType.TURN_RIGHT, distanceFromStart = 750.0, name = "Return Cue")
+        )
+        val route = RouteWithPath(summary, path, waypoints)
+        val engine = TurnByTurnNavigationEngine()
+        engine.setActiveRoute(route)
+        val config = TuningConfig(offRouteCorridorThresholdMeters = 50f)
+
+        // Start on outbound segment 2 (100m)
+        val s1 = engine.onLocationChanged(LatLng(47.0 + 2 * 0.00045, 11.0), config)
+        assertEquals(1L, s1.upcomingCue?.id)
+        assertTrue("Initial segment should be on outbound leg", (engine.currentSegmentIndex ?: -1) < 10)
+
+        // Move to 150m biased toward return leg (lng=11.00003): windowed projection MUST stay on outbound leg!
+        val s2 = engine.onLocationChanged(LatLng(47.0 + 3 * 0.00045, 11.00003), config)
+        assertEquals("Windowed projection must not jump to return leg", 1L, s2.upcomingCue?.id)
+        assertTrue("Segment must remain on outbound leg", (engine.currentSegmentIndex ?: 99) < 10)
+
+        // Inject 1 isolated GPS glitch ~85m East (> 50m corridor): must not trigger off-route or poison lastSegmentIndex
+        val sGlitch = engine.onLocationChanged(LatLng(47.0 + 3 * 0.00045, 11.0012), config)
+        assertFalse("Single glitch must not trigger off-route", sGlitch.isOffRoute)
+        assertTrue("Single glitch must not poison lastSegmentIndex onto return leg", (engine.currentSegmentIndex ?: 99) < 10)
+
+        // Advance smoothly through turnaround onto return leg
+        for (i in 4..14) {
+            engine.onLocationChanged(path[i].latLng, config)
+        }
+        val sReturn = engine.onLocationChanged(path[14].latLng, config)
+        assertEquals("Return leg should target Return Cue", 3L, sReturn.upcomingCue?.id)
+        assertTrue("Return leg segment index should be >= 10", (engine.currentSegmentIndex ?: -1) >= 10)
+
+        // Switching route resets lastSegmentIndex
+        engine.setActiveRoute(null)
+        assertNull("Clearing route must reset lastSegmentIndex", engine.currentSegmentIndex)
+    }
+
+    @Test
+    @Tst("TST-MAP-030.2")
+    fun testWindowedProjection_offRouteRejoinAndClosedLoopLap2Restart() {
+        val summary = RouteSummary(
+            id = 41L,
+            externalId = "route_41",
+            name = "Closed Loop",
+            description = "Square 1000m closed loop",
+            isSelected = false,
+            distance = 1000.0,
+            elevationGain = 0.0,
+            bSportType = BSportType.BIKE,
+            source = RouteSource.LOCAL_GPX
+        )
+        // Closed square loop: 5 segments (50m each) per side = 20 segments total
+        val dLatStep = 50.0 / 111139.0
+        val dLngStep = 50.0 / (111139.0 * cos(Math.toRadians(47.0)))
+        val path = mutableListOf<PathPoint>()
+        var dist = 0.0
+        for (i in 0..5) {
+            path.add(PathPoint(distance = dist, latLng = LatLng(47.0 + i * dLatStep, 11.0), altitude = 0.0))
+            dist += 50.0
+        }
+        for (i in 1..5) {
+            path.add(PathPoint(distance = dist, latLng = LatLng(47.0 + 5 * dLatStep, 11.0 + i * dLngStep), altitude = 0.0))
+            dist += 50.0
+        }
+        for (i in 1..5) {
+            path.add(PathPoint(distance = dist, latLng = LatLng(47.0 + (5 - i) * dLatStep, 11.0 + 5 * dLngStep), altitude = 0.0))
+            dist += 50.0
+        }
+        for (i in 1..5) {
+            path.add(PathPoint(distance = dist, latLng = LatLng(47.0, 11.0 + (5 - i) * dLngStep), altitude = 0.0))
+            dist += 50.0
+        }
+        val waypoints = listOf(
+            RouteWaypoint(id = 11L, routeId = 41L, latLng = path[5].latLng, type = WaypointType.TURN_RIGHT, distanceFromStart = 250.0, name = "Corner 1"),
+            RouteWaypoint(id = 12L, routeId = 41L, latLng = path[15].latLng, type = WaypointType.TURN_RIGHT, distanceFromStart = 750.0, name = "Corner 3")
+        )
+        val route = RouteWithPath(summary, path, waypoints)
+        val engine = TurnByTurnNavigationEngine()
+        engine.setActiveRoute(route)
+        val config = TuningConfig(offRouteCorridorThresholdMeters = 50f)
+
+        // Complete Lap 1 around the loop to the final segment (seg 19)
+        for (i in 0 until path.size) {
+            engine.onLocationChanged(path[i].latLng, config)
+        }
+        assertTrue("End of Lap 1 should be near last segment", (engine.currentSegmentIndex ?: -1) >= 18)
+
+        // Start Lap 2 past corridor distance from start/finish (> 50m north along side 1)
+        val lap2State = engine.onLocationChanged(path[2].latLng, config)
+        assertFalse("Lap 2 restart along Side 1 must stay on-route", lap2State.isOffRoute)
+        assertTrue("Lap 2 restart must recover lastSegmentIndex onto Side 1", (engine.currentSegmentIndex ?: 99) <= 2)
+        assertEquals("Lap 2 should target Corner 1 again", 11L, lap2State.upcomingCue?.id)
+
+        // Depart off-route (3 fixes > 50m West) and rejoin far ahead on Side 3 (seg ~14)
+        val offLoc = LatLng(47.0 + 2 * dLatStep, 11.0 - 2.0 * dLngStep)
+        engine.onLocationChanged(offLoc, config)
+        engine.onLocationChanged(offLoc, config)
+        val offState = engine.onLocationChanged(offLoc, config)
+        assertTrue("3 fixes outside corridor must trigger off-route", offState.isOffRoute)
+        assertNull("Entering off-route must clear lastSegmentIndex for global rejoin", engine.currentSegmentIndex)
+
+        val rejoinState = engine.onLocationChanged(path[14].latLng, config)
+        assertFalse("Rejoining inside recovery hysteresis must clear off-route", rejoinState.isOffRoute)
+        assertTrue("Rejoin must lock onto Side 3 segment", (engine.currentSegmentIndex ?: -1) in 13..15)
+    }
+
+    @Test
+    @Tst("TST-MAP-030.2")
+    fun testScaledOffRouteRecoveryHysteresis_wideAndNarrowCorridorsAndIsolatedGlitchReset() {
+        val summary = RouteSummary(
+            id = 42L,
+            externalId = "route_42",
+            name = "Hysteresis Test",
+            description = "Scaled hysteresis test route",
+            isSelected = false,
+            distance = 1110.0,
+            elevationGain = 0.0,
+            bSportType = BSportType.RUN,
+            source = RouteSource.LOCAL_GPX
+        )
+        val path = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(47.000, 11.000), altitude = 0.0),
+            PathPoint(distance = 1110.0, latLng = LatLng(47.010, 11.000), altitude = 0.0)
+        )
+        val route = RouteWithPath(summary, path, emptyList())
+        val metersPerLng = 111139.0 * cos(Math.toRadians(47.005))
+        fun eastBy(meters: Double) = LatLng(47.005, 11.000 + meters / metersPerLng)
+
+        // 1. Wide corridor (100m threshold -> 60m scaled recovery)
+        val wideEngine = TurnByTurnNavigationEngine().apply { setActiveRoute(route) }
+        val wideConfig = TuningConfig(offRouteCorridorThresholdMeters = 100f)
+
+        // Isolated glitches separated by in-corridor fixes at 75m (60m < 75m <= 100m) must NOT accumulate!
+        assertFalse(wideEngine.onLocationChanged(eastBy(115.0), wideConfig).isOffRoute)
+        assertFalse(wideEngine.onLocationChanged(eastBy(75.0), wideConfig).isOffRoute)
+        assertFalse(wideEngine.onLocationChanged(eastBy(115.0), wideConfig).isOffRoute)
+        assertFalse(wideEngine.onLocationChanged(eastBy(75.0), wideConfig).isOffRoute)
+        assertFalse("Isolated glitches separated by in-corridor fixes must never trigger off-route",
+            wideEngine.onLocationChanged(eastBy(115.0), wideConfig).isOffRoute)
+
+        // Genuine departure: 3 consecutive fixes > 100m
+        assertFalse(wideEngine.onLocationChanged(eastBy(115.0), wideConfig).isOffRoute)
+        assertTrue(wideEngine.onLocationChanged(eastBy(115.0), wideConfig).isOffRoute)
+
+        // Inside hysteresis deadband (75m > 60m) remains off-route; inside scaled recovery (55m <= 60m) recovers!
+        assertTrue("75m (> 60m scaled recovery) must hold off-route hysteresis",
+            wideEngine.onLocationChanged(eastBy(75.0), wideConfig).isOffRoute)
+        assertFalse("55m (<= 60m scaled recovery) must recover even though > legacy 30m",
+            wideEngine.onLocationChanged(eastBy(55.0), wideConfig).isOffRoute)
+
+        // 2. Narrow corridor (20m threshold -> 12m scaled recovery)
+        val narrowEngine = TurnByTurnNavigationEngine().apply { setActiveRoute(route) }
+        val narrowConfig = TuningConfig(offRouteCorridorThresholdMeters = 20f)
+        narrowEngine.onLocationChanged(eastBy(25.0), narrowConfig)
+        narrowEngine.onLocationChanged(eastBy(25.0), narrowConfig)
+        assertTrue(narrowEngine.onLocationChanged(eastBy(25.0), narrowConfig).isOffRoute)
+        assertTrue("15m (> 12m scaled recovery) must preserve hysteresis below legacy 30m",
+            narrowEngine.onLocationChanged(eastBy(15.0), narrowConfig).isOffRoute)
+        assertFalse("8m (<= 12m scaled recovery) must recover",
+            narrowEngine.onLocationChanged(eastBy(8.0), narrowConfig).isOffRoute)
+    }
+
+    @Test
+    @Tst("TST-MAP-030.2")
+    fun testSafeDistanceClamping_negativeNaNAndNonFiniteInputsDoNotThrow() {
+        val summary = RouteSummary(
+            id = 43L,
+            externalId = "route_43",
+            name = "Corrupt Distances",
+            description = "Non-finite distance safety",
+            isSelected = false,
+            distance = 0.0,
+            elevationGain = 0.0,
+            bSportType = BSportType.RUN,
+            source = RouteSource.LOCAL_GPX
+        )
+        val corruptPaths = listOf(
+            listOf(
+                PathPoint(distance = 0.0, latLng = LatLng(47.0, 11.0), altitude = 0.0),
+                PathPoint(distance = -5.0, latLng = LatLng(47.005, 11.0), altitude = 0.0)
+            ),
+            listOf(
+                PathPoint(distance = Double.NaN, latLng = LatLng(47.0, 11.0), altitude = 0.0),
+                PathPoint(distance = Double.NaN, latLng = LatLng(47.005, 11.0), altitude = 0.0)
+            ),
+            listOf(
+                PathPoint(distance = 0.0, latLng = LatLng(47.0, 11.0), altitude = 0.0),
+                PathPoint(distance = Double.POSITIVE_INFINITY, latLng = LatLng(47.005, 11.0), altitude = 0.0)
+            )
+        )
+        val badConfig = TuningConfig(
+            offRouteCorridorThresholdMeters = Float.NaN,
+            turnCueCountdownDistanceMeters = Float.NaN
+        )
+
+        corruptPaths.forEach { path ->
+            val engine = TurnByTurnNavigationEngine()
+            engine.setActiveRoute(RouteWithPath(summary, path, emptyList()))
+            val state = engine.onLocationChanged(LatLng(47.002, 11.0), badConfig)
+            assertTrue("crossTrackDistanceMeters must be finite", state.crossTrackDistanceMeters.isFinite())
+            val nanLocState = engine.onLocationChanged(Double.NaN, 11.0, badConfig)
+            assertEquals(state, nanLocState)
+        }
     }
 }

@@ -1,0 +1,64 @@
+{
+  "android_test_summary": {
+    "details": "70 Android unit tests passed (13 JUnit XML; Bounce 1/5 targeted Tier-1 run incl. non-blocking trimMemory read-lock contention test).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 70
+  },
+  "checks": [
+    {
+      "details": "Android: 70 Android unit tests passed (13 JUnit XML; Bounce 1/5 targeted Tier-1 run incl. non-blocking trimMemory read-lock contention test). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14258 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "15bfc0569d767e7d74cf8acfe7a63a3463a72dfe",
+  "junit_xml_files": [
+    "junit/TEST-c-6LLDJ6SUEAGQI.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsScreenWakeupIsolationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.SourceTextReadingAuditContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.UiReflectionOnlyTestAuditContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMapOfflineModeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapLayersStyleTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapMemoryChurnAndZoomIsolationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapPolylineMemoryStabilityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MappablePathMemoizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-26T18:38:24.846526+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/att_9734_emulator_smoke.png",
+    "screenshots/att_9734_map_tab_smoke.png"
+  ],
+  "ticket_key": "ATT-9734",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

@@ -29,17 +29,26 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Unit tests for [StravaSegmentsSyncWorker] verifying automated periodic sync scheduling,
- * WorkManager constraints, execution flow, error resilience, and preference parity (REQ-EXP-011, TST-EXP-008).
+ * WorkManager constraints, execution flow, IO offload, retry/dedup semantics, and cancellation
+ * propagation (REQ-EXP-011, REQ-EXP-057, TST-EXP-008, TST-EXP-057).
  */
 class StravaSegmentsSyncWorkerTest {
 
@@ -63,6 +72,8 @@ class StravaSegmentsSyncWorkerTest {
         mockPrefs = mockk(relaxed = true)
         mockWorkManager = mockk(relaxed = true)
         mockSegmentsRepository = mockk(relaxed = true)
+        coEvery { mockSegmentsRepository.pruneExpiredSegments(any()) } returns 0
+        coEvery { mockSegmentsRepository.syncStarredSegments(any()) } returns true
 
         mockkStatic(PreferenceManager::class)
         every { PreferenceManager.getDefaultSharedPreferences(any()) } returns mockPrefs
@@ -77,8 +88,8 @@ class StravaSegmentsSyncWorkerTest {
         every { TrainingApplication.getStravaSegmentsSyncIntervalDays() } returns "1"
         every { TrainingApplication.setLastUpdateTimeOfStravaSegments(any()) } just Runs
 
-        mockkStatic(com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper::class)
-        every { com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper.getRefreshedAccessToken() } returns "valid_refreshed_token"
+        mockkStatic(StravaHelper::class)
+        every { StravaHelper.getRefreshedAccessToken() } returns "valid_refreshed_token"
 
         mockkObject(SegmentsRepository.Companion)
         every { SegmentsRepository.getInstance(any()) } returns mockSegmentsRepository
@@ -149,6 +160,7 @@ class StravaSegmentsSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-057.2")
     fun testDoWorkWhenStravaDisconnectedPrunesTTLAndReturnsSuccessWithoutSyncing() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns null
 
@@ -158,15 +170,16 @@ class StravaSegmentsSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments() }
+        coVerify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments(any()) }
         coVerify(exactly = 0) { mockSegmentsRepository.syncStarredSegments(any()) }
         verify(exactly = 0) { TrainingApplication.setLastUpdateTimeOfStravaSegments(any()) }
     }
 
     @Test
-    fun testDoWorkWhenConnectedSyncsSegmentsAndUpdatesTimestamp() = runBlocking {
+    @Tst("TST-EXP-057.2")
+    fun testDoWorkWhenConnectedDelegatesPruneAndTimestampToSyncWithoutDuplication() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_token"
-        coEvery { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) } just Runs
+        coEvery { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) } returns true
 
         val workerParams = mockk<WorkerParameters>(relaxed = true)
         val worker = StravaSegmentsSyncWorker(mockContext, workerParams)
@@ -174,12 +187,28 @@ class StravaSegmentsSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments() }
+        coVerify(exactly = 0) { mockSegmentsRepository.pruneExpiredSegments(any()) }
         coVerify(exactly = 1) { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) }
-        verify(atLeast = 1) { TrainingApplication.setLastUpdateTimeOfStravaSegments(any()) }
+        verify(exactly = 0) { TrainingApplication.setLastUpdateTimeOfStravaSegments(any()) }
     }
 
     @Test
+    @Tst("TST-EXP-057.2")
+    fun testDoWorkWhenSyncReturnsFalseReturnsRetry() = runBlocking {
+        every { TrainingApplication.getStravaAccessToken() } returns "valid_token"
+        coEvery { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) } returns false
+
+        val workerParams = mockk<WorkerParameters>(relaxed = true)
+        val worker = StravaSegmentsSyncWorker(mockContext, workerParams)
+
+        val result = worker.doWork()
+
+        assertEquals(Result.retry(), result)
+        coVerify(exactly = 1) { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) }
+    }
+
+    @Test
+    @Tst("TST-EXP-057.2")
     fun testDoWorkWhenSyncThrowsReturnsRetry() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_token"
         coEvery { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) } throws IOException("Network timeout")
@@ -190,7 +219,7 @@ class StravaSegmentsSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.retry(), result)
-        verify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments() }
+        coVerify(exactly = 0) { mockSegmentsRepository.pruneExpiredSegments(any()) }
         coVerify(exactly = 1) { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) }
     }
 
@@ -227,6 +256,7 @@ class StravaSegmentsSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-057.2")
     fun testDoWorkWhenAutomatedSyncDisabledReturnsSuccessWithoutSyncing() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_token"
         every { TrainingApplication.isAutomatedStravaSegmentsSyncEnabled() } returns false
@@ -237,23 +267,92 @@ class StravaSegmentsSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments() }
+        coVerify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments(any()) }
         coVerify(exactly = 0) { mockSegmentsRepository.syncStarredSegments(any()) }
     }
 
     @Test
-    fun testDoWorkWhenTokenRefreshReturnsNullReturnsSuccessWithoutSyncing() = runBlocking {
+    @Tst("TST-EXP-057.2")
+    fun testDoWorkWhenTokenRefreshReturnsNullPrunesTtlAndReturnsRetry() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_token"
         every { TrainingApplication.isAutomatedStravaSegmentsSyncEnabled() } returns true
-        every { com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper.getRefreshedAccessToken() } returns null
+        every { StravaHelper.getRefreshedAccessToken() } returns null
 
         val workerParams = mockk<WorkerParameters>(relaxed = true)
         val worker = StravaSegmentsSyncWorker(mockContext, workerParams)
 
         val result = worker.doWork()
 
-        assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments() }
+        assertEquals(Result.retry(), result)
+        coVerify(exactly = 1) { mockSegmentsRepository.pruneExpiredSegments(any()) }
         coVerify(exactly = 0) { mockSegmentsRepository.syncStarredSegments(any()) }
+    }
+
+    @Test
+    @Tst("TST-EXP-057.2")
+    fun testDoWorkWhenTokenRefreshThrowsReturnsRetry() = runBlocking {
+        every { TrainingApplication.getStravaAccessToken() } returns "valid_token"
+        every { StravaHelper.getRefreshedAccessToken() } throws IOException("OAuth timeout")
+
+        val workerParams = mockk<WorkerParameters>(relaxed = true)
+        val worker = StravaSegmentsSyncWorker(mockContext, workerParams)
+
+        val result = worker.doWork()
+
+        assertEquals(Result.retry(), result)
+        coVerify(exactly = 0) { mockSegmentsRepository.syncStarredSegments(any()) }
+    }
+
+    @Test
+    @Tst("TST-EXP-057.2")
+    fun testDoWorkRunsTokenRefreshOnInjectedIoDispatcher() = runBlocking {
+        val refreshThreadName = AtomicReference<String>()
+        val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "test-worker-io-thread")
+        }
+        try {
+            every { StravaHelper.getRefreshedAccessToken() } answers {
+                refreshThreadName.set(Thread.currentThread().name)
+                "valid_refreshed_token"
+            }
+
+            val workerParams = mockk<WorkerParameters>(relaxed = true)
+            val worker = StravaSegmentsSyncWorker(mockContext, workerParams, ioExecutor.asCoroutineDispatcher())
+
+            val result = worker.doWork()
+
+            assertEquals(Result.success(), result)
+            assertTrue(
+                "Expected token refresh on injected IO dispatcher thread, got '${refreshThreadName.get()}'",
+                refreshThreadName.get()?.startsWith("test-worker-io-thread") == true
+            )
+        } finally {
+            ioExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-057.3")
+    fun testDoWorkPropagatesCancellationExceptionFromSyncAndTokenRefresh() = runBlocking {
+        coEvery { mockSegmentsRepository.syncStarredSegments(BSportType.UNKNOWN) } throws
+            CancellationException("WorkManager cancelled")
+
+        val workerParams = mockk<WorkerParameters>(relaxed = true)
+        val worker = StravaSegmentsSyncWorker(mockContext, workerParams)
+
+        try {
+            worker.doWork()
+            fail("Expected CancellationException to propagate")
+        } catch (ce: CancellationException) {
+            assertTrue(ce.message?.contains("WorkManager cancelled") == true)
+        }
+
+        every { StravaHelper.getRefreshedAccessToken() } throws CancellationException("Cancelled during token refresh")
+        try {
+            worker.doWork()
+            fail("Expected CancellationException during token refresh to propagate")
+        } catch (ce: CancellationException) {
+            assertTrue(ce.message?.contains("token refresh") == true)
+        }
     }
 }

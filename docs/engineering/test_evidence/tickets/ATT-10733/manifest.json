@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b9e835a906f48f161b0e227e8ceacef8b6d44dc8",
+  "files": {
+    "evidence_summary.json": "374f6975d75e32e261ac7d2a702c410b65f960ce0764859c94e2aba4438bd03e",
+    "junit_summary.json": "77ace008cc54a83d080b493f43eec4143b3c66386f2d0d5ea6754be700dcb205",
+    "screenshots/01_duration_input_de_360_130_light.png": "4c6ef0665fd951b6319aba6b1c67583bf93eb48fa56dd652e973b49cabe1b67c",
+    "screenshots/02_duration_input_en_dark_amoled.png": "36255e54a7d95396ff1f511a3a7216755c6c34ca1915a3d3483374eacd571d45",
+    "screenshots/03_emulator_live_en_triathlon.png": "ffaaf306448a5a74018cb364f3c2de2456cbf3d3023f3807f260a25840a5151b",
+    "screenshots/04_emulator_live_de_triathlon.png": "dbf228e576ef9cc95ead70a1390a150ee786680357d34336b027e74793d559bd"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "7d2cc3e085d7a076f7ed2fd2d6f000e976511462",
+  "integrated_source_tree_sha": "5a74c2f1da138189cc7486c4e5fd8c29ca827107617143b0967aa6da4118b0b2",
+  "integrated_sprint": "sprint/2026-12-23_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "b9e835a906f48f161b0e227e8ceacef8b6d44dc8",
+  "run_started_utc": "2026-12-23T08:17:48.150173+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10733"
+}

@@ -24,6 +24,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager.RouteContract
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.routes.WaypointType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -163,6 +164,32 @@ class RoutesDatabaseManagerMapperTest {
         assertEquals(11.576124, pathPoint.latLng.longitude, 0.00001)
         assertEquals(1200.5, pathPoint.distance, 0.001)
         assertEquals(520.0, pathPoint.altitude!!, 0.001)
+    }
+
+    @Test
+    @Tst("TST-STB-044.3")
+    fun testMapCursorToPathPoint_nullAltitudeReturnsNull_andZeroPreservesZero() {
+        val cursor = mockk<Cursor>(relaxed = true)
+        val columnMap = mapOf(
+            RouteContract.COLUMN_LAT to 0,
+            RouteContract.COLUMN_LNG to 1,
+            RouteContract.COLUMN_DIST_FROM_START to 2,
+            RouteContract.COLUMN_ALTITUDE to 3
+        )
+        every { cursor.getColumnIndexOrThrow(any()) } answers { columnMap[firstArg()] ?: -1 }
+        every { cursor.getDouble(0) } returns 48.137154
+        every { cursor.getDouble(1) } returns 11.576124
+        every { cursor.getDouble(2) } returns 100.0
+        every { cursor.isNull(3) } returns true
+        every { cursor.getDouble(3) } returns 0.0
+
+        val nullAltPoint = manager.mapCursorToPathPoint(cursor)
+        assertNull("SQLite NULL altitude must map to null, not 0.0", nullAltPoint.altitude)
+
+        every { cursor.isNull(3) } returns false
+        every { cursor.getDouble(3) } returns 0.0
+        val zeroAltPoint = manager.mapCursorToPathPoint(cursor)
+        assertEquals(0.0, zeroAltPoint.altitude!!, 0.0001)
     }
 
     @Test

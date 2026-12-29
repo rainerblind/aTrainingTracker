@@ -1,0 +1,32 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9eee491570caf2c1d1161e249dd80b850353c6a5",
+  "files": {
+    "evidence_summary.json": "ae93de29f70a969053db7405a009d654fa8384e3fff4de55374be74d35f6b13a",
+    "junit_summary.json": "256324a8d443785cb4762d759ea9316c8a92819496cc143ba550a82f5e9958ac",
+    "python_junit_summary.json": "b1a309ce4b495137cf90fe86cf2a631f383e1bf0a62309fb44b9fe6bcb25f541",
+    "screenshots/ATT-10384_emulator_opensource_drawer.png": "ba26ef1dcd5172137715005125d10e2da24febaa906dc3478a3f50f91d3599ba",
+    "screenshots/ATT-10384_emulator_opensource_home.png": "f210a3fa3aa1cfd88c0f70b80a1a52486d5b3032935dc2c969ec0c091c15d499",
+    "screenshots/ATT-10384_emulator_opensource_splash.png": "3a73d9e983c7ac417da85fcfd5d9be6410a8d5121f591ae2fa6fe82a32ff5b4a",
+    "screenshots/ATT-10384_emulator_opensource_sporting_journey.png": "27032d0cdf420c272125cb28baf0336ca62e804668ba4c7677424bb7de1c77aa",
+    "screenshots/ATT-10384_emulator_opensource_supporter.png": "71bc3a47f07fe07f126dd12f0ad8a0c22325f4147f23e4489a04dae06045503c",
+    "screenshots/ATT-10384_smaragd_emblem_and_launcher_icon.png": "d8e09a7c1c8f8b4d0eac3969bf11ab7158a2d50a6de6c73fbe6c286fb8c6771c",
+    "screenshots/ATT-10384_supporter_open_source_de_light_130pct_360dp.png": "58b140a823d32e31eddd128764b0b5f208f53d1e2eada4b32ac3401cc3b0ad40",
+    "screenshots/ATT-10384_supporter_open_source_en_amoled_360dp.png": "ad5daf6983e03069a637050057b8e85ce2f9203c5d3b1e49a382bd70364b57d0",
+    "screenshots/ATT-10384_supporter_open_source_en_dark_360dp.png": "e239c3be795b0ac51938bd40e5f32929f3d88a990c7bbe0ed6b46f913940c9eb",
+    "screenshots/ATT-10384_supporter_open_source_pl_light_130pct_360dp.png": "405fe85199b238698008c3057441875c733269f6afc20b1e07862a716ed496e9"
+  },
+  "generated_by": {
+    "script_sha256": "cdd246bda2f989cd4def138703aeaeef89607bef93b02d50552cf3c625513979",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "98122dce4201f6168f28933fd3b6554a73853391",
+  "integrated_source_tree_sha": "bb63314e80000a40430a104b98fd68c900a02bcf1042476946023904cf99d301",
+  "integrated_sprint": "sprint/2026-12-14_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "9eee491570caf2c1d1161e249dd80b850353c6a5",
+  "run_started_utc": "2026-12-14T03:41:38.321008+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10384"
+}

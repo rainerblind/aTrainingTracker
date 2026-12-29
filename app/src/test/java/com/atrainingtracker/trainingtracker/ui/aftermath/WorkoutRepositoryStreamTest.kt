@@ -117,6 +117,10 @@ class WorkoutRepositoryStreamTest {
 
         val mockEquipmentDbHelperInstance = mockk<EquipmentDbHelper>(relaxed = true)
         EquipmentDbHelper.resetForTesting(mockEquipmentDbHelperInstance)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
 
         mockkConstructor(ExportManager::class)
 
@@ -134,6 +138,8 @@ class WorkoutRepositoryStreamTest {
         WorkoutClusterDatabaseManager.resetForTesting(null)
         StravaUploadDbHelper.resetForTesting(null)
         EquipmentDbHelper.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 

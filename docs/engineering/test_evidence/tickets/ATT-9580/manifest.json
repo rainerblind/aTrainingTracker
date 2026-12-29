@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bdaf61c60296e345198516eebb9eee3313296d80",
+  "files": {
+    "evidence_summary.json": "178e6e041acc90716adb8416ade503209e93e7b14786d163809cea37a3880cbd",
+    "legacy_junit_summary.json": "7ac54892ddfa2e1368eca3613837e1ca2030b148f96218a8234cff3aec0be5c5",
+    "screenshots/ATT-9580_emulator_smoke.png": "d28929d7f9b489470fd19fa43a6c0a6d15b4c9abb406f5ae215974dcb87b6135"
+  },
+  "run_started_utc": "2026-11-23T23:37:00.078254+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9580"
+}

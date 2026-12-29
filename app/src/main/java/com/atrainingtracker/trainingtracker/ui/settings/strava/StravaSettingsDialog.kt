@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.ui.settings.strava
 import android.app.Application
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +45,7 @@ import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaDeaut
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSynchronizeThread
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorker
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaPhotoPreferences
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorker
@@ -102,6 +106,12 @@ fun StravaSettingsDialog(
     }
     var uploadCadence by remember {
         mutableStateOf(prefs.getBoolean("uploadStravaCadence", true))
+    }
+    var uploadRadarSummary by remember {
+        mutableStateOf(TrainingApplication.uploadStravaRadarSummary())
+    }
+    var downloadStravaPhotos by remember {
+        mutableStateOf(StravaPhotoPreferences.isDownloadEnabled(context))
     }
     var showDisconnectConfirmation by remember {
         mutableStateOf(false)
@@ -167,6 +177,8 @@ fun StravaSettingsDialog(
                         .putBoolean("uploadStravaHR", uploadHr)
                         .putBoolean("uploadStravaPower", uploadPower)
                         .putBoolean("uploadStravaCadence", uploadCadence)
+                        .putBoolean("uploadStravaRadarSummary", uploadRadarSummary)
+                        .putBoolean(StravaPhotoPreferences.SP_DOWNLOAD_STRAVA_PHOTOS, downloadStravaPhotos)
                         .apply()
                     StravaSegmentsSyncWorker.schedule(context)
                     StravaRoutesSyncWorker.schedule(context)
@@ -208,20 +220,16 @@ fun StravaSettingsDialog(
                         Text(text = stringResource(R.string.strava_disconnect_dialog_message))
                     },
                     confirmButton = {
-                        TextButton(
+                        AppDialogActions.DestructiveConfirmButton(
                             onClick = {
                                 showDisconnectConfirmation = false
                                 StravaDataPurgeManager.purgeAllStravaData(context, alsoRevokeRemote = true) {
                                     isConnected = false
                                 }
                                 isConnected = false
-                            }
-                        ) {
-                            Text(
-                                text = stringResource(R.string.strava_disconnect_dialog_confirm),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
+                            },
+                            text = stringResource(R.string.strava_disconnect_dialog_confirm)
+                        )
                     },
                     dismissButton = {
                         TextButton(
@@ -241,92 +249,50 @@ fun StravaSettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedCard(
+                    StravaManualSyncCard(
+                        title = stringResource(R.string.updateStravaEquipment),
+                        subtitle = if (isEquipmentSyncing) {
+                            stringResource(R.string.lastUpdateOfEquipmentNow)
+                        } else {
+                            equipmentLastUpdate
+                        },
+                        isSyncing = isEquipmentSyncing,
                         onClick = {
                             if (!isEquipmentSyncing) {
                                 StravaEquipmentSynchronizeThread(context).start()
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.updateStravaEquipment),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (isEquipmentSyncing) {
-                                    stringResource(R.string.lastUpdateOfEquipmentNow)
-                                } else {
-                                    equipmentLastUpdate
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
-                    }
+                    )
 
-                    OutlinedCard(
+                    StravaManualSyncCard(
+                        title = stringResource(R.string.updateStravaRoutes),
+                        subtitle = if (isRoutesSyncing) {
+                            stringResource(R.string.lastUpdateOfRoutesNow)
+                        } else {
+                            routesLastUpdate
+                        },
+                        isSyncing = isRoutesSyncing,
                         onClick = {
                             if (!isRoutesSyncing) {
                                 routesRepo.syncRoutesFromStravaAsync()
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.updateStravaRoutes),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (isRoutesSyncing) {
-                                    stringResource(R.string.lastUpdateOfRoutesNow)
-                                } else {
-                                    routesLastUpdate
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
-                    }
+                    )
 
-                    OutlinedCard(
+                    StravaManualSyncCard(
+                        title = stringResource(R.string.updateStravaSegments),
+                        subtitle = if (isSegmentsSyncing) {
+                            stringResource(R.string.lastUpdateOfSegmentsNow)
+                        } else {
+                            segmentsLastUpdate
+                        },
+                        isSyncing = isSegmentsSyncing,
                         onClick = {
                             if (!isSegmentsSyncing) {
                                 segmentsRepo.syncSegmentsAsync(BSportType.UNKNOWN)
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.updateStravaSegments),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (isSegmentsSyncing) {
-                                    stringResource(R.string.lastUpdateOfSegmentsNow)
-                                } else {
-                                    segmentsLastUpdate
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
-                    }
+                    )
                 }
 
                 HorizontalDivider()
@@ -371,6 +337,34 @@ fun StravaSettingsDialog(
                         checked = uploadCadence,
                         onCheckedChange = { uploadCadence = it }
                     )
+
+                    SelectiveUploadToggleRow(
+                        title = stringResource(R.string.radar_strava_summary_title),
+                        checked = uploadRadarSummary,
+                        onCheckedChange = { uploadRadarSummary = it }
+                    )
+                }
+
+                HorizontalDivider()
+
+                // Activity Photos Download Configuration
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.strava_activity_photos_section),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    SelectiveUploadToggleRow(
+                        title = stringResource(R.string.strava_download_photos_title),
+                        subtitle = stringResource(R.string.strava_download_photos_desc),
+                        checked = downloadStravaPhotos,
+                        onCheckedChange = { downloadStravaPhotos = it },
+                        switchTestTag = "strava_download_photos_switch"
+                    )
                 }
             }
         }
@@ -382,7 +376,9 @@ private fun SelectiveUploadToggleRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    switchTestTag: String? = null
 ) {
     Row(
         modifier = modifier
@@ -391,18 +387,80 @@ private fun SelectiveUploadToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 16.dp)
-        )
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = Modifier.scale(0.8f)
+            modifier = Modifier
+                .scale(0.8f)
+                .then(if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier)
         )
+    }
+}
+
+@Composable
+private fun StravaManualSyncCard(
+    title: String,
+    subtitle: String,
+    isSyncing: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            if (isSyncing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
     }
 }

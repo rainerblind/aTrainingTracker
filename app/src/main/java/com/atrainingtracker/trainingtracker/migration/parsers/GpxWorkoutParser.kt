@@ -26,57 +26,151 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.migration.ParsedLap
+import com.atrainingtracker.trainingtracker.routes.parsers.GpxStreamListener
 import com.atrainingtracker.trainingtracker.routes.parsers.GpxTrackpointParser
 import com.google.android.gms.maps.model.LatLng
 import java.io.File
 import java.io.FileInputStream
-import java.text.SimpleDateFormat
-import java.util.Locale
+import java.io.InputStream
 import kotlin.math.roundToInt
 
 /**
- * Dedicated parser for GPX workout XML files (GPX 1.0 and 1.1).
- *
- * Enforces REQ-MIG-038.
+ * Dedicated streaming parser for GPX workout XML files (GPX 1.0 and 1.1) consuming
+ * [GpxTrackpointParser.parseStreaming] directly without intermediate trackpoint lists
+ * (`REQ-MIG-038`, `REQ-MIG-055`, `REQ-MIG-058.3`, `REQ-MIG-061.1`).
  */
-object GpxWorkoutParser {
+object GpxWorkoutParser : WorkoutParser {
     private const val TAG = "GpxWorkoutParser"
-    private val tcxTimeFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+    private const val MS_PER_SECOND = 1000.0
+    private const val MAX_PLAUSIBLE_SPEED_MPS = 100.0
+
+    override val formatExtension: String = "gpx"
+    override val workoutSource: WorkoutSource = WorkoutSource.GPX
 
     /**
      * Parses a GPX file into [ParsedWorkoutData].
      */
-    fun parse(file: File, context: Context): Result<ParsedWorkoutData> {
+    override fun parse(file: File, context: Context): Result<ParsedWorkoutData> {
         return try {
-            val parseResult = FileInputStream(file).use { fis ->
-                GpxTrackpointParser.parse(fis)
+            FileInputStream(file).use { fis ->
+                parse(fis, context)
             }
-            if (parseResult.isFailure) {
-                Log.e(TAG, "Failed to parse GPX XML: ${parseResult.exceptionOrNull()?.message}")
-                return Result.failure(parseResult.exceptionOrNull() ?: Exception("Unknown GPX parse error"))
-            }
-            val parsedGpx = parseResult.getOrThrow()
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception reading GPX file ${file.name}", e)
+            Result.failure(e)
+        }
+    }
 
+    private class AltitudeTracker {
+        var minVal: Double = Double.MAX_VALUE
+        var minPos: LatLng? = null
+        var maxVal: Double = -Double.MAX_VALUE
+        var maxPos: LatLng? = null
+
+        fun record(alt: Double, pos: LatLng) {
+            if (alt < minVal) {
+                minVal = alt
+                minPos = pos
+            }
+            if (alt > maxVal) {
+                maxVal = alt
+                maxPos = pos
+            }
+        }
+    }
+
+    private class LapSpeedTracker {
+        var firstTime: String? = null
+        var lastTime: String? = null
+        var startDistance: Double = 0.0
+        var maxExplicitSpeed: Double? = null
+        var maxSegmentSpeed: Double? = null
+        var prevLat: Double? = null
+        var prevLng: Double? = null
+        var prevEpochMs: Long? = null
+
+        fun reset(startDist: Double) {
+            firstTime = null
+            lastTime = null
+            startDistance = startDist
+            maxExplicitSpeed = null
+            maxSegmentSpeed = null
+            prevLat = null
+            prevLng = null
+            prevEpochMs = null
+        }
+
+        fun recordTime(formatted: String) {
+            if (firstTime == null) firstTime = formatted
+            lastTime = formatted
+        }
+
+        fun recordExplicitSpeed(spd: Double) {
+            maxExplicitSpeed = maxExplicitSpeed?.let { maxOf(it, spd) } ?: spd
+        }
+
+        fun recordGpsSegmentSpeed(lat: Double, lng: Double, curEpochMs: Long, cachedStepM: Double?) {
+            val pLat = prevLat
+            val pLng = prevLng
+            val pEpoch = prevEpochMs
+            if (pLat == null || pLng == null || pEpoch == null) {
+                prevLat = lat; prevLng = lng; prevEpochMs = curEpochMs
+                return
+            }
+            val dtMs = curEpochMs - pEpoch
+            if (dtMs > 0L) {
+                val segDistM = cachedStepM ?: computeGeoStepMeters(pLat, pLng, lat, lng)
+                val segSpeed = segDistM / (dtMs / MS_PER_SECOND)
+                if (segSpeed.isFinite() && segSpeed in 0.0..MAX_PLAUSIBLE_SPEED_MPS) {
+                    maxSegmentSpeed = maxSegmentSpeed?.let { maxOf(it, segSpeed) } ?: segSpeed
+                }
+            }
+            if (curEpochMs >= pEpoch) {
+                prevLat = lat; prevLng = lng; prevEpochMs = curEpochMs
+            }
+        }
+    }
+
+    private fun computeGeoStepMeters(prevLat: Double, prevLng: Double, lat: Double, lng: Double): Double {
+        val results = FloatArray(1)
+        Location.distanceBetween(prevLat, prevLng, lat, lng, results)
+        return results[0].toDouble()
+    }
+
+    private fun putSensorInt(
+        values: ContentValues,
+        foundSensors: MutableSet<SensorType>,
+        sensor: SensorType,
+        value: Int?
+    ) {
+        if (value != null) {
+            values.put(sensor.name, value)
+            foundSensors.add(sensor)
+        }
+    }
+
+    private fun putSensorDouble(
+        values: ContentValues,
+        foundSensors: MutableSet<SensorType>,
+        sensor: SensorType,
+        value: Double?
+    ) {
+        if (value != null) {
+            values.put(sensor.name, value)
+            foundSensors.add(sensor)
+        }
+    }
+
+    /**
+     * Parses a GPX stream into [ParsedWorkoutData] in a single streaming XML pass (`REQ-MIG-048.1`, `REQ-MIG-061.1`).
+     */
+    override fun parse(stream: InputStream, context: Context): Result<ParsedWorkoutData> {
+        return try {
             var workoutName: String? = null
             var workoutNotes: String? = null
             var sportName: String? = null
-
-            if (!parsedGpx.name.isNullOrBlank()) {
-                workoutName = parsedGpx.name
-            }
-            if (!parsedGpx.trackName.isNullOrBlank()) {
-                workoutName = parsedGpx.trackName
-            }
-            if (!parsedGpx.description.isNullOrBlank()) {
-                workoutNotes = parsedGpx.description
-            }
-            if (!parsedGpx.trackDesc.isNullOrBlank()) {
-                workoutNotes = parsedGpx.trackDesc
-            }
-            if (!parsedGpx.sport.isNullOrBlank()) {
-                sportName = parsedGpx.sport
-            }
 
             var firstTime: String? = null
             var lastTime: String? = null
@@ -84,130 +178,137 @@ object GpxWorkoutParser {
             val altitudes = mutableListOf<Double>()
             val distances = mutableListOf<Double>()
             val parsedLaps = mutableListOf<ParsedLap>()
-
-            var minAltVal = Double.MAX_VALUE
-            var minAltPos: LatLng? = null
-            var maxAltVal = -Double.MAX_VALUE
-            var maxAltPos: LatLng? = null
+            val altTracker = AltitudeTracker()
 
             val foundSensors = mutableSetOf<SensorType>()
             val bufferedSamples = mutableListOf<ContentValues>()
+            val timestampSamples = mutableListOf<TimestampSample>()
+            val distanceSamples = mutableListOf<DistanceSample>()
 
             var prevLat: Double? = null
             var prevLng: Double? = null
             var cumDist = 0.0
 
-            for (lap in parsedGpx.laps) {
-                var lapFirstTime: String? = null
-                var lapLastTime: String? = null
-                val lapStartDistance = cumDist
+            var currentParsedLap: ParsedLap? = null
+            val lapTracker = LapSpeedTracker()
 
-                val parsedLap = ParsedLap(
-                    lapNr = lap.lapNr
-                )
-                parsedLaps.add(parsedLap)
+            val streamResult = GpxTrackpointParser.parseStreaming(stream, object : GpxStreamListener {
+                override fun onLapStart(lapNr: Long) {
+                    val lap = ParsedLap(lapNr = lapNr)
+                    parsedLaps.add(lap)
+                    currentParsedLap = lap
+                    lapTracker.reset(cumDist)
+                }
 
-                for (pt in lap.trackpoints) {
-                    val lapNr = lap.lapNr
-                    val values = ContentValues().apply {
-                        put(SensorType.LAP_NR.name, lapNr)
+                override fun onTrackpoint(
+                    lapNr: Long,
+                    lat: Double,
+                    lng: Double,
+                    altitude: Double?,
+                    time: String?,
+                    speedMps: Double?,
+                    hr: Int?,
+                    cadence: Int?,
+                    temperature: Double?,
+                    power: Int?,
+                    distanceMeters: Double?
+                ) {
+                    val parsedLap = currentParsedLap ?: ParsedLap(lapNr = lapNr).also {
+                        parsedLaps.add(it)
+                        currentParsedLap = it
                     }
+                    val values = ContentValues().apply { put(SensorType.LAP_NR.name, lapNr) }
+                    val geoPrevLat = prevLat
+                    val geoPrevLng = prevLng
+                    val lastGeoStepDistM = if (geoPrevLat != null && geoPrevLng != null) {
+                        computeGeoStepMeters(geoPrevLat, geoPrevLng, lat, lng).also { cumDist += it }
+                    } else null
+                    prevLat = lat
+                    prevLng = lng
 
-                    if (pt.lat != null && pt.lng != null) {
-                        val pLat = prevLat
-                        val pLng = prevLng
-                        if (pLat != null && pLng != null) {
-                            val results = FloatArray(1)
-                            Location.distanceBetween(pLat, pLng, pt.lat, pt.lng, results)
-                            cumDist += results[0].toDouble()
-                        }
-                        prevLat = pt.lat
-                        prevLng = pt.lng
+                    val explicitDist = distanceMeters?.takeIf { it.isFinite() && it >= 0.0 }
+                    if (explicitDist != null) cumDist = explicitDist
+                    val sampleDist = explicitDist ?: cumDist
 
-                        values.put(SensorType.LATITUDE.name, pt.lat)
-                        values.put(SensorType.LONGITUDE.name, pt.lng)
-                        values.put(SensorType.DISTANCE_m.name, cumDist)
-                        foundSensors.add(SensorType.LATITUDE)
-                        foundSensors.add(SensorType.LONGITUDE)
-                        foundSensors.add(SensorType.DISTANCE_m)
+                    putSensorDouble(values, foundSensors, SensorType.LATITUDE, lat)
+                    putSensorDouble(values, foundSensors, SensorType.LONGITUDE, lng)
+                    putSensorDouble(values, foundSensors, SensorType.DISTANCE_m, sampleDist)
 
-                        val pos = LatLng(pt.lat, pt.lng)
-                        points.add(pos)
-                    }
-
-                    pt.altitude?.let { alt ->
-                        values.put(SensorType.ALTITUDE.name, alt)
-                        foundSensors.add(SensorType.ALTITUDE)
+                    val pos = LatLng(lat, lng)
+                    points.add(pos)
+                    altitude?.let { alt ->
+                        putSensorDouble(values, foundSensors, SensorType.ALTITUDE, alt)
                         altitudes.add(alt)
-                        if (pt.lat != null && pt.lng != null) {
-                            val pos = LatLng(pt.lat, pt.lng)
-                            if (alt < minAltVal) {
-                                minAltVal = alt
-                                minAltPos = pos
-                            }
-                            if (alt > maxAltVal) {
-                                maxAltVal = alt
-                                maxAltPos = pos
-                            }
+                        altTracker.record(alt, pos)
+                    }
+
+                    val ptFormattedTime = time?.let { WorkoutTimestampParser.formatIsoToUtcDbString(it) }
+                    val ptEpochMs = time?.let { WorkoutTimestampParser.parseIsoToEpochMillis(it) }
+                    if (ptFormattedTime != null) {
+                        values.put("time", ptFormattedTime)
+                        if (firstTime == null) firstTime = ptFormattedTime
+                        lastTime = ptFormattedTime
+                        lapTracker.recordTime(ptFormattedTime)
+                        if (parsedLap.startTime == null) parsedLap.startTime = ptFormattedTime
+                    }
+
+                    speedMps?.takeIf { it.isFinite() && it in 0.0..100.0 }?.let { spd ->
+                        putSensorDouble(values, foundSensors, SensorType.SPEED_mps, spd)
+                        lapTracker.recordExplicitSpeed(spd)
+                    }
+                    if (ptEpochMs != null) {
+                        val cachedStep = lastGeoStepDistM?.takeIf {
+                            geoPrevLat == lapTracker.prevLat && geoPrevLng == lapTracker.prevLng
                         }
+                        lapTracker.recordGpsSegmentSpeed(lat, lng, ptEpochMs, cachedStep)
                     }
 
-                    pt.time?.let { rawTime ->
-                        val formatted = try {
-                            val date = tcxTimeFormat.parse(rawTime.substring(0, 19))
-                            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(date!!)
-                        } catch (_: Exception) { rawTime }
+                    putSensorInt(values, foundSensors, SensorType.HR, hr)
+                    putSensorInt(values, foundSensors, SensorType.CADENCE, cadence)
+                    putSensorDouble(values, foundSensors, SensorType.TEMPERATURE, temperature)
+                    putSensorInt(values, foundSensors, SensorType.POWER, power)
+                    distances.add(sampleDist)
 
-                        values.put("time", formatted)
-                        if (firstTime == null) firstTime = formatted
-                        lastTime = formatted
-                        if (lapFirstTime == null) lapFirstTime = formatted
-                        lapLastTime = formatted
-                        if (parsedLap.startTime == null) parsedLap.startTime = formatted
-                    }
-
-                    pt.speedMps?.let { spd ->
-                        values.put(SensorType.SPEED_mps.name, spd)
-                        foundSensors.add(SensorType.SPEED_mps)
-                    }
-                    pt.hr?.let { hr ->
-                        values.put(SensorType.HR.name, hr)
-                        foundSensors.add(SensorType.HR)
-                    }
-                    pt.cadence?.let { cad ->
-                        values.put(SensorType.CADENCE.name, cad)
-                        foundSensors.add(SensorType.CADENCE)
-                    }
-                    pt.temperature?.let { temp ->
-                        values.put(SensorType.TEMPERATURE.name, temp)
-                        foundSensors.add(SensorType.TEMPERATURE)
-                    }
-                    pt.power?.let { pwr ->
-                        values.put(SensorType.POWER.name, pwr)
-                        foundSensors.add(SensorType.POWER)
-                    }
-
-                    distances.add(cumDist)
-
-                    if (values.containsKey("time")) {
+                    if (ptFormattedTime != null) {
                         bufferedSamples.add(values)
+                        timestampSamples.add(TimestampSample(lapNr, ptEpochMs, ptFormattedTime))
+                        distanceSamples.add(DistanceSample(lapNr, bufferedSamples.lastIndex, sampleDist))
                     }
                 }
 
-                // Finalize lap stats
-                parsedLap.distanceMeters = (cumDist - lapStartDistance).coerceAtLeast(0.0)
-                if (lapFirstTime != null && lapLastTime != null) {
-                    try {
-                        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-                        val t1 = format.parse(lapFirstTime)?.time ?: 0L
-                        val t2 = format.parse(lapLastTime)?.time ?: 0L
-                        val duration = ((t2 - t1) / 1000.0).coerceAtLeast(0.0)
-                        parsedLap.totalTimeSeconds = duration
-                        if (duration > 0) {
-                            parsedLap.maxSpeed = parsedLap.distanceMeters / duration
+                override fun onLapEnd(lapNr: Long) {
+                    val parsedLap = currentParsedLap ?: return
+                    // Finalize lap stats (REQ-MIG-058.3: true peak maxSpeed, never lap average)
+                    parsedLap.distanceMeters = (cumDist - lapTracker.startDistance).coerceAtLeast(0.0)
+                    val startT = lapTracker.firstTime
+                    val endT = lapTracker.lastTime
+                    if (startT != null && endT != null) {
+                        WorkoutTimestampParser.computeDurationSeconds(startT, endT)?.let { duration ->
+                            parsedLap.totalTimeSeconds = duration
                         }
-                    } catch (_: Exception) {}
+                    }
+                    parsedLap.maxSpeed = lapTracker.maxExplicitSpeed ?: lapTracker.maxSegmentSpeed
+                    currentParsedLap = null
                 }
+
+                override fun onDocumentMetadata(
+                    name: String?,
+                    description: String?,
+                    trackName: String?,
+                    trackDesc: String?,
+                    sport: String?
+                ) {
+                    if (!name.isNullOrBlank()) workoutName = name
+                    if (!trackName.isNullOrBlank()) workoutName = trackName
+                    if (!description.isNullOrBlank()) workoutNotes = description
+                    if (!trackDesc.isNullOrBlank()) workoutNotes = trackDesc
+                    if (!sport.isNullOrBlank()) sportName = sport
+                }
+            })
+
+            if (streamResult.isFailure) {
+                Log.e(TAG, "Failed to parse GPX XML: ${streamResult.exceptionOrNull()?.message}")
+                return Result.failure(streamResult.exceptionOrNull() ?: Exception("Unknown GPX parse error"))
             }
 
             if (parsedLaps.isEmpty() && points.isNotEmpty()) {
@@ -220,17 +321,42 @@ object GpxWorkoutParser {
                 firstTime = parsedLaps.first().startTime
             }
 
+            // Sanitize opening cold-start outlier timestamps & compute gap-bounded active time (REQ-MIG-064)
+            val appliedTimeline = WorkoutTimestampSanitizer.applyToParsedWorkout(
+                timestampSamples = timestampSamples,
+                bufferedSamples = bufferedSamples,
+                parsedLaps = parsedLaps,
+                initialFirstTime = firstTime,
+                initialLastTime = lastTime,
+                updateLapDurations = true
+            )
+            firstTime = appliedTimeline.firstTime
+            lastTime = appliedTimeline.lastTime
+            val sanitizedActiveTimeSeconds = appliedTimeline.activeTimeSeconds
+
+            // Zero-base non-zero initial distances before sport inference (REQ-MIG-073)
+            WorkoutDistanceNormalizer.trimDroppedPrefix(distanceSamples, distances, appliedTimeline.droppedSampleCount)
+            WorkoutDistanceNormalizer.applyToParsedWorkout(
+                distanceSamples = distanceSamples,
+                distances = distances,
+                bufferedSamples = bufferedSamples,
+                parsedLaps = parsedLaps,
+                hadDroppedPrefix = appliedTimeline.droppedSampleCount > 0
+            )
+            cumDist = distances.lastOrNull() ?: 0.0
+
             val sportTypeManager = SportTypeDatabaseManager.getInstance(context)
             var bSportType = BSportType.UNKNOWN
             var resolvedSportId = -1L
 
-            if (sportName != null) {
-                val sportId = sportTypeManager.getSportTypeIdFromTcxName(sportName)
+            val resolvedSportName = sportName
+            if (resolvedSportName != null) {
+                val sportId = sportTypeManager.getSportTypeIdFromTcxName(resolvedSportName)
                 if (sportId != -1L) {
                     resolvedSportId = sportId
                     bSportType = sportTypeManager.getBSportType(sportId)
                 } else {
-                    bSportType = when (sportName.lowercase()) {
+                    bSportType = when (resolvedSportName.lowercase()) {
                         "running", "run", "jogging" -> BSportType.RUN
                         "biking", "cycling", "bike", "ride", "mountain biking", "road cycling" -> BSportType.BIKE
                         "walking", "hiking", "hike", "walk" -> BSportType.RUN
@@ -244,7 +370,7 @@ object GpxWorkoutParser {
 
             // Infer sport from movement speed if still unknown (ATT-1116)
             if (bSportType == BSportType.UNKNOWN && cumDist > 0) {
-                val activeTimeSec = if (parsedLaps.any { it.totalTimeSeconds > 0 }) {
+                val activeTimeSec = sanitizedActiveTimeSeconds ?: if (parsedLaps.any { it.totalTimeSeconds > 0 }) {
                     parsedLaps.sumOf { it.totalTimeSeconds }.roundToInt()
                 } else {
                     points.size.coerceAtLeast(altitudes.size).coerceAtLeast(distances.size)
@@ -274,20 +400,21 @@ object GpxWorkoutParser {
                     resolvedSportId = resolvedSportId,
                     firstTime = firstTime,
                     lastTime = lastTime,
+                    activeTimeSeconds = sanitizedActiveTimeSeconds,
                     points = points,
                     altitudes = altitudes,
                     distances = distances,
-                    minAltVal = minAltVal,
-                    minAltPos = minAltPos,
-                    maxAltVal = maxAltVal,
-                    maxAltPos = maxAltPos,
+                    minAltVal = altTracker.minVal,
+                    minAltPos = altTracker.minPos,
+                    maxAltVal = altTracker.maxVal,
+                    maxAltPos = altTracker.maxPos,
                     parsedLaps = parsedLaps,
                     bufferedSamples = bufferedSamples,
                     foundSensors = foundSensors
                 )
             )
         } catch (e: Exception) {
-            Log.e(TAG, "Exception parsing GPX file ${file.name}", e)
+            Log.e(TAG, "Exception parsing GPX stream", e)
             Result.failure(e)
         }
     }

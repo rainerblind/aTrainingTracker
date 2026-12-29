@@ -19,10 +19,12 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.graphics.Bitmap
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.Tile
 import com.google.android.gms.maps.model.TileProvider
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -78,7 +80,7 @@ class PolylineHeatmapTileProvider(
      */
     fun calculateEffectiveStrokeWidth(zoom: Int): Float {
         if (!dynamicStrokeScaling) {
-            return strokeWidthPx
+            return if (strokeWidthPx.isFinite() && strokeWidthPx > 0f) strokeWidthPx else DEFAULT_STROKE_WIDTH_PX
         }
         val baseWidth = (1.8f + (zoom - 10).coerceAtLeast(0) * 0.6f).coerceIn(1.8f, 6.0f)
         return if (isMiniMap) {
@@ -88,20 +90,21 @@ class PolylineHeatmapTileProvider(
         }
     }
 
-    private val pathBounds: List<PolylineBoundingBox> = allPaths.mapNotNull { path ->
-        if (path.size < 2) null
+    private val pathBounds: List<PolylineBoundingBox> = allPaths.mapNotNull { rawPath ->
+        val validPath = rawPath.filter { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+        if (validPath.size < 2) null
         else {
             var minLat = Double.MAX_VALUE
             var maxLat = -Double.MAX_VALUE
             var minLng = Double.MAX_VALUE
             var maxLng = -Double.MAX_VALUE
-            for (pt in path) {
+            for (pt in validPath) {
                 if (pt.latitude < minLat) minLat = pt.latitude
                 if (pt.latitude > maxLat) maxLat = pt.latitude
                 if (pt.longitude < minLng) minLng = pt.longitude
                 if (pt.longitude > maxLng) maxLng = pt.longitude
             }
-            PolylineBoundingBox(path, minLat, maxLat, minLng, maxLng)
+            PolylineBoundingBox(validPath, minLat, maxLat, minLng, maxLng)
         }
     }
 
@@ -112,12 +115,29 @@ class PolylineHeatmapTileProvider(
     }
 
     companion object {
+        private const val DEFAULT_STROKE_WIDTH_PX = 5.0f
+        private const val MAX_COARSE_GRID_SIZE = 512
+        private const val MAX_TILE_ZOOM = 22
+        private const val BASE_CYAN_INTENSITY = 85
+        private const val MAX_LUT_INTENSITY = 255
+        private const val AA_EDGE_WIDTH_PX = 0.75f
+
+        private fun isFiniteBounds(minLat: Double, maxLat: Double, minLng: Double, maxLng: Double): Boolean =
+            minLat.isFinite() && maxLat.isFinite() && minLng.isFinite() && maxLng.isFinite()
+
+        private fun projectGridCoord(value: Double, minVal: Double, span: Double, gridSize: Int): Int =
+            if (span > 0.0) {
+                (((value - minVal) / span).coerceIn(0.0, 1.0) * (gridSize - 1)).toInt()
+                    .coerceIn(0, gridSize - 1)
+            } else {
+                0
+            }
         /**
          * Calculates classic linear pass intensity [1..255] based on aggregate workout count (pre-ATT-4833 / REQ-MAP-058.2).
          * Saturates after 4..29 passes: <=5: 0.25f, <=20: 0.15f, <=60: 0.08f, <=150: 0.05f, >150: 0.035f.
          */
         fun calculateClassicStepIntensity(pathCount: Int, intensityPerPass: Float? = null): Int {
-            val fraction = intensityPerPass ?: when {
+            val fraction = intensityPerPass?.takeIf { it.isFinite() } ?: when {
                 pathCount <= 5 -> 0.25f
                 pathCount <= 20 -> 0.15f
                 pathCount <= 60 -> 0.08f
@@ -131,7 +151,7 @@ class PolylineHeatmapTileProvider(
          * Calculates the adaptive pass intensity [1..255] based on aggregate workout count (REQ-PER-024.4).
          */
         fun calculateStepIntensity(pathCount: Int, intensityPerPass: Float? = null): Int {
-            val fraction = intensityPerPass ?: run {
+            val fraction = intensityPerPass?.takeIf { it.isFinite() } ?: run {
                 val targetPasses = when {
                     pathCount <= 3 -> 2f
                     pathCount <= 10 -> 3f
@@ -157,7 +177,8 @@ class PolylineHeatmapTileProvider(
             allPaths: List<List<LatLng>>,
             coarseGridSize: Int = 128
         ): Int {
-            if (allPaths.isEmpty()) return 1
+            if (allPaths.isEmpty() || coarseGridSize <= 0) return 1
+            val safeGridSize = coarseGridSize.coerceIn(1, MAX_COARSE_GRID_SIZE)
 
             var minLat = Double.MAX_VALUE
             var maxLat = -Double.MAX_VALUE
@@ -166,27 +187,29 @@ class PolylineHeatmapTileProvider(
             var validPathCount = 0
 
             for (path in allPaths) {
-                if (path.size < 2) continue
-                validPathCount++
+                var pathValidPoints = 0
                 for (pt in path) {
+                    if (!GeoUtils.isValidGpsCoordinate(pt.latitude, pt.longitude)) continue
+                    pathValidPoints++
                     if (pt.latitude < minLat) minLat = pt.latitude
                     if (pt.latitude > maxLat) maxLat = pt.latitude
                     if (pt.longitude < minLng) minLng = pt.longitude
                     if (pt.longitude > maxLng) maxLng = pt.longitude
                 }
+                if (pathValidPoints >= 2) validPathCount++
             }
 
-            if (validPathCount == 0) return 1
+            if (validPathCount == 0 || !isFiniteBounds(minLat, maxLat, minLng, maxLng)) return 1
 
             val spanLat = maxLat - minLat
             val spanLng = maxLng - minLng
-
-            if (spanLat <= 0.0 && spanLng <= 0.0) {
+            val hasPositiveSpan = spanLat.isFinite() && spanLng.isFinite() && (spanLat > 0.0 || spanLng > 0.0)
+            if (!hasPositiveSpan) {
                 return validPathCount.coerceAtLeast(1)
             }
 
-            val grid = IntArray(coarseGridSize * coarseGridSize)
-            val visited = IntArray(coarseGridSize * coarseGridSize)
+            val grid = IntArray(safeGridSize * safeGridSize)
+            val visited = IntArray(safeGridSize * safeGridSize)
 
             for (pIndex in allPaths.indices) {
                 val path = allPaths[pIndex]
@@ -196,20 +219,14 @@ class PolylineHeatmapTileProvider(
                 for (i in 0 until path.size - 1) {
                     val pt1 = path[i]
                     val pt2 = path[i + 1]
+                    if (!GeoUtils.isValidGpsCoordinate(pt1.latitude, pt1.longitude) ||
+                        !GeoUtils.isValidGpsCoordinate(pt2.latitude, pt2.longitude)
+                    ) continue
 
-                    val gx1 = if (spanLng > 0.0) {
-                        (((pt1.longitude - minLng) / spanLng) * (coarseGridSize - 1)).toInt().coerceIn(0, coarseGridSize - 1)
-                    } else 0
-                    val gy1 = if (spanLat > 0.0) {
-                        (((pt1.latitude - minLat) / spanLat) * (coarseGridSize - 1)).toInt().coerceIn(0, coarseGridSize - 1)
-                    } else 0
-
-                    val gx2 = if (spanLng > 0.0) {
-                        (((pt2.longitude - minLng) / spanLng) * (coarseGridSize - 1)).toInt().coerceIn(0, coarseGridSize - 1)
-                    } else 0
-                    val gy2 = if (spanLat > 0.0) {
-                        (((pt2.latitude - minLat) / spanLat) * (coarseGridSize - 1)).toInt().coerceIn(0, coarseGridSize - 1)
-                    } else 0
+                    val gx1 = projectGridCoord(pt1.longitude, minLng, spanLng, safeGridSize)
+                    val gy1 = projectGridCoord(pt1.latitude, minLat, spanLat, safeGridSize)
+                    val gx2 = projectGridCoord(pt2.longitude, minLng, spanLng, safeGridSize)
+                    val gy2 = projectGridCoord(pt2.latitude, minLat, spanLat, safeGridSize)
 
                     // Bresenham line traversal on coarse grid
                     var cx = gx1
@@ -221,7 +238,7 @@ class PolylineHeatmapTileProvider(
                     var err = dx - dy
 
                     while (true) {
-                        val cellIdx = cy * coarseGridSize + cx
+                        val cellIdx = cy * safeGridSize + cx
                         if (visited[cellIdx] != marker) {
                             visited[cellIdx] = marker
                             grid[cellIdx]++
@@ -250,62 +267,50 @@ class PolylineHeatmapTileProvider(
         }
     }
 
+    private fun mapCountToIntensity(count: Float, maxPasses: Int?): Int {
+        if (!count.isFinite() || count <= 0f) return 0
+        return when {
+            maxPasses != null && maxPasses > 1 -> if (count < 1.0f) {
+                (count * BASE_CYAN_INTENSITY).roundToInt().coerceIn(0, BASE_CYAN_INTENSITY)
+            } else {
+                val ratio = (Math.log(count.toDouble()) / Math.log(maxPasses.toDouble())).coerceIn(0.0, 1.0)
+                (BASE_CYAN_INTENSITY + (MAX_LUT_INTENSITY - BASE_CYAN_INTENSITY) * ratio).roundToInt()
+                    .coerceIn(BASE_CYAN_INTENSITY, MAX_LUT_INTENSITY)
+            }
+            maxPasses != null -> if (count < 1.0f) {
+                (count * BASE_CYAN_INTENSITY).roundToInt().coerceIn(0, BASE_CYAN_INTENSITY)
+            } else {
+                BASE_CYAN_INTENSITY
+            }
+            else -> (count * stepIntensity).roundToInt().coerceIn(0, MAX_LUT_INTENSITY)
+        }
+    }
+
     override fun getTile(x: Int, y: Int, zoom: Int): Tile? {
+        if (tileSize <= 0) return TileProvider.NO_TILE
         val accumulationBuffer = computeAccumulationBuffer(x, y, zoom) ?: return TileProvider.NO_TILE
 
-        // Map accumulated workout counts through 256-entry ThermalColorLut
         val pixels = IntArray(tileSize * tileSize)
         var hasVisiblePixel = false
-
         val maxPasses = maxCorridorPassCount
-        val baseCyanIntensity = 85
-
         for (i in accumulationBuffer.indices) {
-            val count = accumulationBuffer[i]
-            if (count > 0f) {
-                val intensity = if (maxPasses != null && maxPasses > 1) {
-                    // Logarithmic transfer curve (ATT-4929 / REQ-MAP-056.6):
-                    // c = 1.0 maps to base cyan intensity (85)
-                    // c = maxPasses maps to full Deep Indigo saturation (255)
-                    // Anti-aliased edge pixels (0.0 < c < 1.0) linearly scale up to base cyan.
-                    if (count < 1.0f) {
-                        (count * baseCyanIntensity).roundToInt().coerceIn(0, baseCyanIntensity)
-                    } else {
-                        val ratio = (Math.log(count.toDouble()) / Math.log(maxPasses.toDouble())).coerceIn(0.0, 1.0)
-                        (baseCyanIntensity + (255 - baseCyanIntensity) * ratio).roundToInt().coerceIn(baseCyanIntensity, 255)
-                    }
-                } else if (maxPasses != null && maxPasses <= 1) {
-                    if (count < 1.0f) {
-                        (count * baseCyanIntensity).roundToInt().coerceIn(0, baseCyanIntensity)
-                    } else {
-                        baseCyanIntensity
-                    }
-                } else {
-                    // Fallback to legacy stepIntensity lookup if maxCorridorPassCount not provided
-                    (count * stepIntensity).roundToInt().coerceIn(0, 255)
-                }
-
-                if (intensity > 0) {
-                    pixels[i] = colorLut.getColor(intensity)
-                    hasVisiblePixel = true
-                } else {
-                    pixels[i] = 0
-                }
-            } else {
-                pixels[i] = 0
+            val intensity = mapCountToIntensity(accumulationBuffer[i], maxPasses)
+            if (intensity > 0) {
+                pixels[i] = colorLut.getColor(intensity)
+                hasVisiblePixel = true
             }
         }
-
-        if (!hasVisiblePixel) {
-            return TileProvider.NO_TILE
-        }
+        if (!hasVisiblePixel) return TileProvider.NO_TILE
 
         val bitmap = Bitmap.createBitmap(pixels, tileSize, tileSize, Bitmap.Config.ARGB_8888)
-        val stream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        bitmap.recycle()
-
-        return Tile(tileSize, tileSize, stream.toByteArray())
+        val bytes = try {
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            stream.toByteArray()
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        return Tile(tileSize, tileSize, bytes)
     }
 
     /**
@@ -316,7 +321,8 @@ class PolylineHeatmapTileProvider(
      * @return FloatArray of size tileSize * tileSize containing accumulated workout counts, or null if no paths draw.
      */
     internal fun computeAccumulationBuffer(x: Int, y: Int, zoom: Int): FloatArray? {
-        if (pathBounds.isEmpty() || zoom < 0 || zoom > 22) return null
+        val validRequest = pathBounds.isNotEmpty() && tileSize > 0 && zoom in 0..MAX_TILE_ZOOM
+        if (!validRequest) return null
 
         val nTiles = 1 shl zoom
         if (x < 0 || x >= nTiles || y < 0 || y >= nTiles) return null
@@ -367,6 +373,7 @@ class PolylineHeatmapTileProvider(
             for (i in 0 until path.size - 1) {
                 val pt1 = path[i]
                 val pt2 = path[i + 1]
+                if (abs(pt2.longitude - pt1.longitude) > 180.0) continue
 
                 val x1 = projectLonToTileX(pt1.longitude, x, nTiles, tileSize)
                 val y1 = projectLatToTileY(pt1.latitude, y, nTiles, tileSize)
@@ -401,7 +408,53 @@ class PolylineHeatmapTileProvider(
         return if (anyDrawn) accumulationBuffer else null
     }
 
-    private fun rasterizeSegment(
+    private fun computeClampedSegmentBounds(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        radius: Float
+    ): IntArray? {
+        val coordsValid = x1.isFinite() && y1.isFinite() && x2.isFinite() && y2.isFinite()
+        if (!coordsValid || !radius.isFinite() || radius <= 0f) return null
+        val maxTileCoord = (tileSize - 1).toDouble()
+        val rawMinX = min(x1.toDouble(), x2.toDouble()) - radius.toDouble()
+        val rawMaxX = max(x1.toDouble(), x2.toDouble()) + radius.toDouble()
+        val rawMinY = min(y1.toDouble(), y2.toDouble()) - radius.toDouble()
+        val rawMaxY = max(y1.toDouble(), y2.toDouble()) + radius.toDouble()
+        val inTileRange = isFiniteBounds(rawMinY, rawMaxY, rawMinX, rawMaxX) &&
+            rawMaxX >= 0.0 && rawMinX <= maxTileCoord && rawMaxY >= 0.0 && rawMinY <= maxTileCoord
+        val minX = rawMinX.coerceIn(0.0, maxTileCoord).toInt()
+        val maxX = rawMaxX.coerceIn(0.0, maxTileCoord).toInt()
+        val minY = rawMinY.coerceIn(0.0, maxTileCoord).toInt()
+        val maxY = rawMaxY.coerceIn(0.0, maxTileCoord).toInt()
+        return if (inTileRange && minX <= maxX && minY <= maxY) intArrayOf(minX, minY, maxX, maxY) else null
+    }
+
+    private fun computePixelWeight(
+        dx0: Double,
+        dy0: Double,
+        vx: Double,
+        vy: Double,
+        l2: Double,
+        r2: Double,
+        radius: Float
+    ): Float {
+        val dist2 = if (!l2.isFinite() || l2 == 0.0) {
+            dx0 * dx0 + dy0 * dy0
+        } else {
+            val t = ((dx0 * vx + dy0 * vy) / l2).coerceIn(0.0, 1.0)
+            val dx = dx0 - t * vx
+            val dy = dy0 - t * vy
+            dx * dx + dy * dy
+        }
+        if (!dist2.isFinite() || dist2 > r2) return 0f
+        val dist = sqrt(dist2).toFloat()
+        return if (dist <= radius - AA_EDGE_WIDTH_PX) 1.0f
+        else ((radius - dist) / AA_EDGE_WIDTH_PX).coerceIn(0f, 1f)
+    }
+
+    internal fun rasterizeSegment(
         x1: Float,
         y1: Float,
         x2: Float,
@@ -410,63 +463,30 @@ class PolylineHeatmapTileProvider(
         scratchMask: FloatArray,
         dirtyBounds: IntArray
     ): Boolean {
-        val minX = max(0, (min(x1, x2) - radius).toInt())
-        val maxX = min(tileSize - 1, (max(x1, x2) + radius).toInt())
-        val minY = max(0, (min(y1, y2) - radius).toInt())
-        val maxY = min(tileSize - 1, (max(y1, y2) + radius).toInt())
-
-        if (minX > maxX || minY > maxY) {
-            return false
-        }
-
-        val vx = x2 - x1
-        val vy = y2 - y1
+        val bounds = computeClampedSegmentBounds(x1, y1, x2, y2, radius) ?: return false
+        val minX = bounds[0]; val minY = bounds[1]; val maxX = bounds[2]; val maxY = bounds[3]
+        val x1d = x1.toDouble(); val y1d = y1.toDouble()
+        val vx = x2.toDouble() - x1d; val vy = y2.toDouble() - y1d
         val l2 = vx * vx + vy * vy
-        val r2 = radius * radius
+        val r2 = radius.toDouble() * radius.toDouble()
         var segmentDrawn = false
-
         for (py in minY..maxY) {
             val rowOffset = py * tileSize
             for (px in minX..maxX) {
-                val dist2 = if (l2 == 0f) {
-                    val dx = px - x1
-                    val dy = py - y1
-                    dx * dx + dy * dy
-                } else {
-                    val t = ((px - x1) * vx + (py - y1) * vy) / l2
-                    val clampedT = t.coerceIn(0f, 1f)
-                    val qx = x1 + clampedT * vx
-                    val qy = y1 + clampedT * vy
-                    val dx = px - qx
-                    val dy = py - qy
-                    dx * dx + dy * dy
-                }
-
-                if (dist2 <= r2) {
-                    val dist = sqrt(dist2)
-                    val weight = if (dist <= radius - 0.75f) {
-                        1.0f
-                    } else {
-                        ((radius - dist) / 0.75f).coerceIn(0f, 1f)
-                    }
-                    if (weight > 0f) {
-                        val idx = rowOffset + px
-                        if (weight > scratchMask[idx]) {
-                            scratchMask[idx] = weight
-                            segmentDrawn = true
-                        }
-                    }
+                val weight = computePixelWeight(px - x1d, py - y1d, vx, vy, l2, r2, radius)
+                val idx = rowOffset + px
+                if (weight > 0f && weight > scratchMask[idx]) {
+                    scratchMask[idx] = weight
+                    segmentDrawn = true
                 }
             }
         }
-
         if (segmentDrawn) {
-            if (minX < dirtyBounds[0]) dirtyBounds[0] = minX
-            if (minY < dirtyBounds[1]) dirtyBounds[1] = minY
-            if (maxX > dirtyBounds[2]) dirtyBounds[2] = maxX
-            if (maxY > dirtyBounds[3]) dirtyBounds[3] = maxY
+            dirtyBounds[0] = min(dirtyBounds[0], minX)
+            dirtyBounds[1] = min(dirtyBounds[1], minY)
+            dirtyBounds[2] = max(dirtyBounds[2], maxX)
+            dirtyBounds[3] = max(dirtyBounds[3], maxY)
         }
-
         return segmentDrawn
     }
 

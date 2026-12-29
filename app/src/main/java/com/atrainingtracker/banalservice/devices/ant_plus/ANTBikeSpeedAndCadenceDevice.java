@@ -21,6 +21,7 @@ package com.atrainingtracker.banalservice.devices.ant_plus;
 import android.content.Context;
 
 import com.atrainingtracker.banalservice.BANALService;
+import androidx.annotation.VisibleForTesting;
 import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
@@ -97,11 +98,27 @@ public class ANTBikeSpeedAndCadenceDevice extends MyANTDevice {
 
     @Override
     protected void releaseAccess() {
+        myLog("releaseAccess()");
         if (pccReleaseHandle2 != null) {
-            pccReleaseHandle2.close();
-            super.releaseAccess();
+            try {
+                pccReleaseHandle2.close();
+            } catch (Exception e) {
+                myLog("Exception closing pccReleaseHandle2: " + e.getMessage());
+            } finally {
+                pccReleaseHandle2 = null;
+            }
         }
+        super.releaseAccess();
+    }
 
+    @VisibleForTesting
+    PccReleaseHandle<?> getPccReleaseHandle2ForTesting() {
+        return pccReleaseHandle2;
+    }
+
+    @VisibleForTesting
+    void setPccReleaseHandle2ForTesting(PccReleaseHandle<?> handle) {
+        this.pccReleaseHandle2 = (PccReleaseHandle) handle;
     }
 
 
@@ -129,8 +146,12 @@ public class ANTBikeSpeedAndCadenceDevice extends MyANTDevice {
 
                 @Override
                 public void onNewCalculatedSpeed(long estTimestamp, EnumSet<EventFlag> eventFlags, BigDecimal calculatedSpeed) {
-                    mSpeedSensor.newValue(calculatedSpeed.doubleValue());
-                    mPaceSensor.newValue(1 / calculatedSpeed.doubleValue());   // TODO: correct?
+                    if (calculatedSpeed == null) {
+                        return;
+                    }
+                    double speed = calculatedSpeed.doubleValue();
+                    mSpeedSensor.newValue(speed);
+                    mPaceSensor.newValue(speed > 0.0 ? 1.0 / speed : null);
                 }
             });
 
@@ -142,6 +163,11 @@ public class ANTBikeSpeedAndCadenceDevice extends MyANTDevice {
                     if (calculatedAccumulatedDistance != null) {
                         mDistanceSensor.accumulate(calculatedAccumulatedDistance.doubleValue());
                         mLapDistanceSensor.accumulate(calculatedAccumulatedDistance.doubleValue());
+                        if (mMySensorManager != null && mCalibrationFactor > 0.0) {
+                            double totalRevs = calculatedAccumulatedDistance.doubleValue() / mCalibrationFactor;
+                            long sensorId = MySensorManager.resolveWheelDeviceId(ANTBikeSpeedAndCadenceDevice.this);
+                            mMySensorManager.notifyWheelRevolutions(sensorId, 0.0, totalRevs, System.currentTimeMillis());
+                        }
                     } else {
                         mDistanceSensor.accumulate(0.0);
                         mLapDistanceSensor.accumulate(0.0);

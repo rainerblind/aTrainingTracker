@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "fe30331457968850edae81998d51153dfa9e1d23",
+  "files": {
+    "evidence_summary.json": "f3a15fa7531de7be9b457be93bcae076c17b8bc4e32eaeacd162a46382969ce1",
+    "junit_summary.json": "e474c2d94d72ee2309779f2d03ac7cb2eec98bc3a2db51490f9eb5c6da9ada8b",
+    "screenshots/01_period_summary_muted_light.png": "e05833b17c0f3d52250121efaf70f577799c57834cfdbf86ad36aee7360a2f7d",
+    "screenshots/02_period_map_muted_light.png": "f40a6e9d81ab4068c8c51c8065b86769e47e1da8e4b2b3631426679b351c83e0",
+    "screenshots/03_period_summary_muted_dark.png": "74ffb402911d7739e678a7f2e0d3798e81a7be5eb4f6a4212a85bee07e8a0b6c",
+    "screenshots/04_workout_list_outdoor_light.png": "1382f454f937067cf0f9ffe3f1b85a990e6bcc40cfaa1aaff2705a0b58ddefea"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T12:05:28.759458+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10033"
+}

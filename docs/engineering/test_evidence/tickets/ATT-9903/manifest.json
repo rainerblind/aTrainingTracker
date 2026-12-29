@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9e2ea45eb4c1e76e3b770152d5688f65208ee876",
+  "files": {
+    "evidence_summary.json": "9e9d3f1e3d9d2baead07bf65c1f6c19c7a63154089765bdb259f7c41bc9af03d",
+    "legacy_junit_summary.json": "9df12957e00759daee4bbf60031e1d5b0eee5fc2b7c8cc5bd893639a12c3baf0",
+    "screenshots/ATT-9903_emulator_map.png": "f05e07de4d07e8714eaa69f592a606527b27272dc23e28c9b9ead6b66fea89d7",
+    "screenshots/ATT-9903_emulator_startup.png": "5acae575c752e9166ff3da47175f6fcc2a41142c4779211127596532d10be877",
+    "screenshots/ATT-9903_warming_up_and_unavailable_light_dark.png": "8f50fda27092e991a3339de2ada4b7b0151555bd658837de222c1ba659136171"
+  },
+  "run_started_utc": "2026-11-29T17:54:08.968735+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9903"
+}

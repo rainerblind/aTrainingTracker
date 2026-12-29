@@ -36,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 
 /**
  * Reusable Jetpack Compose dialog for confirming bulk deletion of old workouts.
@@ -96,21 +98,25 @@ fun DeleteOldWorkoutsDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AppDialogActions.DestructiveConfirmButton(
                 onClick = {
                     daysToKeep?.takeIf { it >= 0 }?.let { validDays ->
                         onConfirm(validDays)
                         onDismiss()
                     }
                 },
+                text = stringResource(R.string.delete),
                 enabled = isValid
-            ) {
-                Text(stringResource(R.string.delete))
-            }
+            )
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.Cancel))
+                Text(
+                    text = stringResource(R.string.Cancel),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     )

@@ -26,7 +26,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.ui.devices.devicedata.CriticalBatteryDevice
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
 
@@ -39,9 +39,9 @@ import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigatio
 class SensorBatteryNotificationManager @VisibleForTesting constructor(
     private val context: Context,
     private val notificationManager: NotificationManagerCompat,
-    @VisibleForTesting
+    @get:VisibleForTesting
     internal var notificationFactory: ((NotificationCompat.Builder) -> Notification)? = null,
-    @VisibleForTesting
+    @get:VisibleForTesting
     internal var pendingIntentFactory: ((Context) -> PendingIntent?)? = null
 ) {
 
@@ -59,7 +59,8 @@ class SensorBatteryNotificationManager @VisibleForTesting constructor(
      *
      * @param criticalDevices List of devices actively used in the workout with battery <= 20%.
      */
-    fun showLowBatteryNotification(criticalDevices: List<DevicesDatabaseManager.NameAndBatteryPercentage>) {
+    @android.annotation.SuppressLint("MissingPermission")
+    fun showLowBatteryNotification(criticalDevices: List<CriticalBatteryDevice>) {
         if (criticalDevices.isEmpty()) return
 
         try {
@@ -99,7 +100,7 @@ class SensorBatteryNotificationManager @VisibleForTesting constructor(
         }
 
         val builder = NotificationCompat.Builder(context, TrainingApplication.NOTIFICATION_CHANNEL__SENSOR_BATTERY)
-            .setSmallIcon(R.drawable.logo)
+            .setSmallIcon(R.drawable.ic_stat_notify_logo)
             .setContentTitle(title)
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))

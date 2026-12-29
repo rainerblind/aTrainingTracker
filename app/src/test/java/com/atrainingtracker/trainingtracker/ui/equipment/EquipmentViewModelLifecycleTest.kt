@@ -15,13 +15,16 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
-import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutStatsSummary
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,7 +38,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Unit verification suite for EquipmentViewModel lifecycle behavior (REQ-UI-160, TST-UI-112, ATT-1309):
+ * Unit verification suite for EquipmentViewModel lifecycle behavior (REQ-UI-160, TST-UI-112, ATT-1309, REQ-UI-511):
  * 1. Automated self-initialization upon construction (populates bikes and shoes).
  * 2. Reactive falling-edge observation of syncStatusFlow (true -> false reloads).
  * 3. Cold-start redundancy suppression (initial false does not duplicate queries).
@@ -47,11 +50,10 @@ class EquipmentViewModelLifecycleTest {
     private val testDispatcher = StandardTestDispatcher()
 
     private lateinit var mockApplication: Application
-    private lateinit var mockDbHelper: EquipmentDbHelper
-    private lateinit var mockLinksHelper: SportTypeEquipmentLinkManager
-    private lateinit var mockSportTypeManager: SportTypeDatabaseManager
-    private lateinit var mockDevicesManager: DevicesDatabaseManager
-    private lateinit var mockSummariesManager: WorkoutSummariesDatabaseManager
+    private lateinit var mockEquipmentRepo: EquipmentRepository
+    private lateinit var mockSportRepo: SportTypesRepository
+    private lateinit var mockDeviceRepo: DeviceDataRepository
+    private lateinit var mockWorkoutRepo: WorkoutRepository
     private lateinit var mockPrefs: android.content.SharedPreferences
 
     @Before
@@ -69,13 +71,13 @@ class EquipmentViewModelLifecycleTest {
         setStaticField(com.atrainingtracker.trainingtracker.TrainingApplication::class.java, "cSharedPreferences", mockPrefs)
 
         mockApplication = mockk(relaxed = true)
-        mockDbHelper = mockk(relaxed = true)
-        mockLinksHelper = mockk(relaxed = true)
-        mockSportTypeManager = mockk(relaxed = true)
-        mockDevicesManager = mockk(relaxed = true)
-        mockSummariesManager = mockk(relaxed = true)
+        mockEquipmentRepo = mockk(relaxed = true)
+        mockSportRepo = mockk(relaxed = true)
+        mockDeviceRepo = mockk(relaxed = true)
+        mockWorkoutRepo = mockk(relaxed = true)
+        every { mockWorkoutRepo.workoutMutationEvents } returns kotlinx.coroutines.flow.MutableSharedFlow()
 
-        every { mockSummariesManager.getEquipmentStats(any()) } returns WorkoutSummariesDatabaseManager.Stats()
+        every { mockWorkoutRepo.getEquipmentStats(any()) } returns WorkoutStatsSummary()
     }
 
     @After
@@ -98,11 +100,10 @@ class EquipmentViewModelLifecycleTest {
         return EquipmentViewModel(
             application = mockApplication,
             ioDispatcher = testDispatcher,
-            dbEquipmentHelper = mockDbHelper,
-            dbLinksHelper = mockLinksHelper,
-            dbSportHelper = mockSportTypeManager,
-            dbDevicesHelper = mockDevicesManager,
-            dbSummariesManager = mockSummariesManager,
+            equipmentRepository = mockEquipmentRepo,
+            sportTypesRepository = mockSportRepo,
+            deviceDataRepository = mockDeviceRepo,
+            workoutRepository = mockWorkoutRepo,
             syncStatusFlow = syncFlow
         )
     }
@@ -116,8 +117,8 @@ class EquipmentViewModelLifecycleTest {
             2L, "Nike Pegasus", BSportType.RUN, 1, "Nike", "n1", false
         )
 
-        every { mockDbHelper.getEquipmentItems(BSportType.BIKE) } returns listOf(bike)
-        every { mockDbHelper.getEquipmentItems(BSportType.RUN) } returns listOf(shoe)
+        every { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) } returns listOf(bike)
+        every { mockEquipmentRepo.getEquipmentItems(BSportType.RUN) } returns listOf(shoe)
 
         val viewModel = createViewModel()
 
@@ -134,53 +135,53 @@ class EquipmentViewModelLifecycleTest {
         assertEquals(1, viewModel.shoes.value.size)
         assertEquals("Nike Pegasus", viewModel.shoes.value[0].name)
 
-        verify(exactly = 1) { mockDbHelper.getEquipmentItems(BSportType.BIKE) }
-        verify(exactly = 1) { mockDbHelper.getEquipmentItems(BSportType.RUN) }
+        verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
+        verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.RUN) }
     }
 
     @Test
     fun testObserveSyncStatus_reloadsOnFallingEdge() {
         val syncFlow = MutableStateFlow(false)
-        every { mockDbHelper.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
 
         val viewModel = createViewModel(syncFlow)
         testDispatcher.scheduler.advanceUntilIdle()
 
         // 1 initial query from init
-        verify(exactly = 1) { mockDbHelper.getEquipmentItems(BSportType.BIKE) }
+        verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
 
         // Transition: false -> true (sync in progress)
         syncFlow.value = true
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Query count MUST NOT increment while sync is running
-        verify(exactly = 1) { mockDbHelper.getEquipmentItems(BSportType.BIKE) }
+        verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
 
         // Transition: true -> false (falling edge: sync finished)
         syncFlow.value = false
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Query count MUST increment by 1 (reloaded due to sync completion)
-        verify(exactly = 2) { mockDbHelper.getEquipmentItems(BSportType.BIKE) }
-        verify(exactly = 2) { mockDbHelper.getEquipmentItems(BSportType.RUN) }
+        verify(exactly = 2) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
+        verify(exactly = 2) { mockEquipmentRepo.getEquipmentItems(BSportType.RUN) }
     }
 
     @Test
     fun testObserveSyncStatus_suppressesColdStartRedundancy() {
         val syncFlow = MutableStateFlow(false)
-        every { mockDbHelper.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
 
         val viewModel = createViewModel(syncFlow)
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Initial emission of false must NOT trigger a second redundant reload
-        verify(exactly = 1) { mockDbHelper.getEquipmentItems(BSportType.BIKE) }
-        verify(exactly = 1) { mockDbHelper.getEquipmentItems(BSportType.RUN) }
+        verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
+        verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.RUN) }
     }
 
     @Test
     fun testLoadEquipment_cancelsPreviousPendingJob() {
-        every { mockDbHelper.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
 
         val viewModel = createViewModel()
 
@@ -200,5 +201,152 @@ class EquipmentViewModelLifecycleTest {
     fun testEquipmentViewModel_preservesReflectionConstructor() {
         val constructor = EquipmentViewModel::class.java.getConstructor(Application::class.java)
         assertNotNull("EquipmentViewModel must preserve public constructor accepting Application", constructor)
+    }
+
+    @Test
+    fun testSportTypesChanged_refreshesBikeRunSportTypesAndReloadsEquipment_TST_SET_134_3() {
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        val roadBike = com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo(3L, "Bike", BSportType.BIKE)
+        val gravelBike = com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo(6L, "Gravel", BSportType.BIKE)
+        every { mockSportRepo.getSportTypes(BSportType.BIKE) } returns listOf(roadBike)
+
+        val viewModel = createViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(roadBike), viewModel.bikeSportTypes)
+        verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
+
+        every { mockSportRepo.getSportTypes(BSportType.BIKE) } returns listOf(roadBike, gravelBike)
+        SportTypesRepository.notifySportTypesChanged()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(roadBike, gravelBike), viewModel.bikeSportTypes)
+        verify(exactly = 2) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
+    }
+
+    // REQ-SEN-036.4 / TST-SEN-036.4
+    @Test
+    @Tst("TST-SEN-036.4")
+    fun testResetCircumferenceBaseline_armsOnlyWheelCapableSensorsAndLeavesNonWheelUntouched_tstSen036_4() {
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        every { mockEquipmentRepo.getDeviceIdsForEquipment(7L) } returns listOf(10L, 11L, 12L, 13L, 14L, 15L)
+        every { mockEquipmentRepo.getDeviceWheelPositionsForEquipment(7L) } returns mapOf(
+            10L to com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT
+        )
+
+        fun uiDevice(
+            id: Long,
+            type: com.atrainingtracker.banalservice.devices.DeviceType,
+            wheelPower: Boolean = false
+        ) = com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData(
+            id = id,
+            protocol = com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE,
+            deviceType = type,
+            lastSeen = null,
+            manufacturer = "Test",
+            deviceName = "Sensor-$id",
+            isPaired = true,
+            linkedEquipment = listOf("Bike"),
+            availableEquipment = listOf("Bike"),
+            powerFeaturesFlags = null,
+            batteryPercentage = 90,
+            deviceTypeIconRes = 0,
+            batteryStatusIconRes = 0,
+            onEquipmentResId = 0,
+            wheelCircumference = null,
+            calibrationFactor = null,
+            powerFeatures = if (type == com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER) {
+                com.atrainingtracker.banalservice.ui.devices.devicedata.BikePowerFeatures(
+                    wheelRevolutionDataSupported = wheelPower
+                )
+            } else null,
+            isConnected = false,
+            mainValue = null,
+            allValues = null
+        )
+
+        every { mockDeviceRepo.getDeviceSnapshotById(10L) } returns uiDevice(10L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_SPEED)
+        every { mockDeviceRepo.getDeviceSnapshotById(11L) } returns uiDevice(11L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER, wheelPower = true)
+        every { mockDeviceRepo.getDeviceSnapshotById(12L) } returns uiDevice(12L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER, wheelPower = false)
+        every { mockDeviceRepo.getDeviceSnapshotById(13L) } returns uiDevice(13L, com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+        every { mockDeviceRepo.getDeviceSnapshotById(14L) } returns uiDevice(14L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_CADENCE)
+        every { mockDeviceRepo.getDeviceSnapshotById(15L) } returns uiDevice(15L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_RADAR)
+        coEvery { mockDeviceRepo.resetTirePressureBaseline(any(), any()) } returns Unit
+
+        val viewModel = createViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.resetCircumferenceBaseline(7L)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Strictly wheel-capable sensors (#10 BIKE_SPEED and #11 wheel-capable BIKE_POWER) are armed
+        coVerify(exactly = 1) { mockDeviceRepo.resetTirePressureBaseline(10L, null) }
+        coVerify(exactly = 1) { mockDeviceRepo.resetTirePressureBaseline(11L, null) }
+        // Non-wheel sensors (#12 power-only, #13 HRM, #14 cadence, #15 radar) MUST stay untouched
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(12L, any()) }
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(13L, any()) }
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(14L, any()) }
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(15L, any()) }
+        // Zero hardcoded 2105 mm manual history entries written
+        verify(exactly = 0) { mockEquipmentRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) }
+    }
+
+    // REQ-SEN-038.3 / TST-SEN-038.3
+    @Test
+    @Tst("TST-SEN-038.3")
+    fun testObserveCircumferenceHistory_clearsImmediatelyOnBikeSwitchAndRefreshesOnResetAndEvent_tstSen038_3() {
+        val bikeARecords = listOf(
+            com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                1L, 7L, 1_000L, com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT, 2105
+            )
+        )
+        val bikeBInitial = listOf(
+            com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                2L, 8L, 2_000L, com.atrainingtracker.trainingtracker.database.WheelPosition.REAR, 2090
+            )
+        )
+        val bikeBUpdated = bikeBInitial + com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+            3L, 8L, 3_000L, com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT, 2108
+        )
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        every { mockEquipmentRepo.getCircumferenceHistory(7L) } returns bikeARecords
+        every { mockEquipmentRepo.getCircumferenceHistory(8L) } returnsMany listOf(bikeBInitial, bikeBUpdated, bikeBUpdated)
+        every { mockEquipmentRepo.getDeviceIdsForEquipment(8L) } returns emptyList()
+        every { mockEquipmentRepo.getDeviceWheelPositionsForEquipment(8L) } returns emptyMap()
+
+        val viewModel = createViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // 1. Observe Bike A -> loads asynchronously
+        viewModel.observeCircumferenceHistory(7L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeARecords, viewModel.selectedCircumferenceHistory.value)
+
+        // 2. Switch to Bike B -> MUST clear Bike A immediately BEFORE IO runs (no stale flash!)
+        viewModel.observeCircumferenceHistory(8L)
+        assertTrue(
+            "Switching bikes must clear prior Bike A records synchronously before Bike B IO completes",
+            viewModel.selectedCircumferenceHistory.value.isEmpty()
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBInitial, viewModel.selectedCircumferenceHistory.value)
+
+        // 3. Unrelated bike event does NOT reload Bike B; matching Bike B event updates in-place
+        EquipmentRepository.notifyCircumferenceHistoryChanged(99L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBInitial, viewModel.selectedCircumferenceHistory.value)
+
+        EquipmentRepository.notifyCircumferenceHistoryChanged(8L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBUpdated, viewModel.selectedCircumferenceHistory.value)
+
+        // 4. resetCircumferenceBaseline refreshes observed history in-place with zero fake 2105 mm writes
+        viewModel.resetCircumferenceBaseline(8L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBUpdated, viewModel.selectedCircumferenceHistory.value)
+        verify(exactly = 0) { mockEquipmentRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) }
+
+        // 5. Dismiss clears observed history immediately
+        viewModel.observeCircumferenceHistory(null)
+        assertTrue(viewModel.selectedCircumferenceHistory.value.isEmpty())
     }
 }

@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e921ae0418d38dc1835f6661e7e2619fed409a72",
+  "files": {
+    "evidence_summary.json": "076ab6aecad6c44cf54baec165da22f07780e62f6c6152839c4f28dc3270c950",
+    "legacy_junit_summary.json": "ffe3ca58270d8719f5da136c1dd7cada3a11046733e4a7ccfa1387b90fdadd55",
+    "screenshots/att9627_cp_estimator_sheet.png": "57eba0f1ae4a528979d1bbd745327e7be13641ff636a7921269192675d6be440",
+    "screenshots/att9627_fitness.png": "4b678748af3d0bae0be6add5bd5f4c19670b3993caf35ddedf0e1a02e5e49921",
+    "screenshots/att9627_zones.png": "c234470109442a7e1e17248854433faacc20814d9fbe1ddb04dea181244c66f5",
+    "screenshots/att9627_zones_power_cp.png": "de6d3a4ae48b6786f483017c528051468e53518dd274019e3608c01eb193784f"
+  },
+  "run_started_utc": "2026-11-25T11:42:52.172135+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9627"
+}

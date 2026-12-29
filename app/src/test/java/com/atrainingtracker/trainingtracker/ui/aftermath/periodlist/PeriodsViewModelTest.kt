@@ -24,8 +24,10 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import io.mockk.*
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
 import org.junit.After
@@ -75,17 +77,25 @@ class PeriodsViewModelTest {
         WorkoutRepository.resetForTesting(mockWorkoutRepo)
         PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
 
-        mockkConstructor(MyPreferenceManager::class)
-        every { anyConstructed<MyPreferenceManager>().enabledPeriodMarkerTypesFlow } returns MutableStateFlow(emptySet())
+        mockPrefManager = mockk(relaxed = true)
+        every { mockPrefManager.enabledPeriodMarkerTypesFlow } returns MutableStateFlow(emptySet())
+        MyPreferenceManager.setInstanceForTesting(mockPrefManager)
     }
 
     @After
     fun tearDown() {
         WorkoutRepository.resetForTesting(null)
         PeriodsRepository.setInstanceForTesting(null)
+        MyPreferenceManager.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkAll()
     }
+
+    private fun createViewModel(
+        app: Application = mockApplication,
+        ioDispatcher: CoroutineDispatcher = testDispatcher,
+        defaultDispatcher: CoroutineDispatcher = testDispatcher
+    ): PeriodsViewModel = PeriodsViewModel(app, ioDispatcher, defaultDispatcher)
 
     private fun createPeriodSummary(
         label: String = "Week 42, 2026",
@@ -127,7 +137,7 @@ class PeriodsViewModelTest {
      */
     @Test
     fun testDefaultFilterSet_andEmptyGuard() {
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
 
         // 1. Initial default is [BIKE, RUN]
         assertEquals(setOf(BSportType.BIKE, BSportType.RUN), viewModel.selectedSports.value)
@@ -164,7 +174,7 @@ class PeriodsViewModelTest {
      */
     @Test
     fun testFilterPeriodSummary_recalculatesTotals_andOmitsZeroWorkouts() {
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
 
         val bikeStats = SportStats(count = 2, totalDurationSec = 3600L, totalDistanceMeters = 20000.0, totalAscentMeters = 200L, detailedSportStats = emptyMap(), longestWorkout = null)
         val runStats = SportStats(count = 1, totalDurationSec = 1800L, totalDistanceMeters = 5000.0, totalAscentMeters = 50L, detailedSportStats = emptyMap(), longestWorkout = null)
@@ -218,7 +228,7 @@ class PeriodsViewModelTest {
      */
     @Test
     fun testFilterPeriodSummary_filtersPolylinesAndExtremaMarkers() {
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
 
         val bikeStats = SportStats(count = 1, totalDurationSec = 3600L, totalDistanceMeters = 20000.0, totalAscentMeters = 200L, detailedSportStats = emptyMap(), longestWorkout = null)
         val runStats = SportStats(count = 1, totalDurationSec = 1800L, totalDistanceMeters = 5000.0, totalAscentMeters = 50L, detailedSportStats = emptyMap(), longestWorkout = null)
@@ -287,7 +297,10 @@ class PeriodsViewModelTest {
             emptyList()     // Years
         )
 
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.filteredGroupedPeriods.collect {}
+        }
         testScheduler.advanceUntilIdle()
 
         // Default [BIKE, RUN]: p1 retained, p2 omitted from Days
@@ -301,6 +314,27 @@ class PeriodsViewModelTest {
 
         val daysWithUnknown = viewModel.filteredGroupedPeriods.value[0]
         assertEquals(2, daysWithUnknown.size)
+        collector.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-038.5")
+    fun testFilteredGroupedPeriods_isLazyUntilSubscribed_releasesUpstreamAfterTimeout() = runTest {
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        // Without an active UI collector on filteredGroupedPeriods, upstream groupedPeriods has 0 subscribers
+        assertEquals(0, fakeGroupedPeriods.subscriptionCount.value)
+
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.filteredGroupedPeriods.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, fakeGroupedPeriods.subscriptionCount.value)
+
+        collector.cancel()
+        testScheduler.advanceTimeBy(5_100L)
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, fakeGroupedPeriods.subscriptionCount.value)
     }
 
     /**
@@ -310,7 +344,7 @@ class PeriodsViewModelTest {
     fun testShowPeriodMap_withInitialRegionId_setsSelectedRegionId() = runTest {
         coEvery { mockPeriodsRepo.getWorkoutsForRange(any(), any()) } returns emptyList()
 
-        val viewModel = PeriodsViewModel(mockApplication, testDispatcher, testDispatcher)
+        val viewModel = createViewModel()
         val summary = createPeriodSummary("Test Period", emptyMap())
 
         viewModel.showPeriodMap(summary, initialRegionId = "region_custom_42")
@@ -327,7 +361,7 @@ class PeriodsViewModelTest {
      */
     @Test
     fun testSelectedMetric_defaultAndHoisting() {
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
         assertEquals(PeriodBarMetric.DURATION, viewModel.selectedMetric.value)
 
         viewModel.selectMetric(PeriodBarMetric.DISTANCE)
@@ -342,7 +376,7 @@ class PeriodsViewModelTest {
      */
     @Test
     fun testFilterPeriodSummary_filtersYearlySportContributions() {
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
 
         val bikeContribution = YearlySportContribution(sportType = BSportType.BIKE, year = 2026)
         val runContribution = YearlySportContribution(sportType = BSportType.RUN, year = 2026)
@@ -389,7 +423,7 @@ class PeriodsViewModelTest {
      */
     @Test
     fun testFilterPeriodSummary_filtersDailySportContributions_TST_PER_035_4() {
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
 
         val bikeContribution = DailySportContribution(sportType = BSportType.BIKE)
         val runContribution = DailySportContribution(sportType = BSportType.RUN)
@@ -438,7 +472,7 @@ class PeriodsViewModelTest {
      */
     @Test
     fun testSymmetricDtoPolylineSportFiltering_TST_PER_032_1() {
-        val viewModel = PeriodsViewModel(mockApplication)
+        val viewModel = createViewModel()
 
         val bikeStats = SportStats(count = 1, totalDurationSec = 3600L, totalDistanceMeters = 25000.0, totalAscentMeters = 300L, detailedSportStats = emptyMap(), longestWorkout = null)
         val runStats = SportStats(count = 1, totalDurationSec = 1800L, totalDistanceMeters = 5000.0, totalAscentMeters = 50L, detailedSportStats = emptyMap(), longestWorkout = null)
@@ -481,7 +515,7 @@ class PeriodsViewModelTest {
     }
 
     /**
-     * TST-PER-032.2: PeriodMapScreen Sport-Filtered Track & Heatmap Decoupling Test (ATT-4935 / REQ-PER-024.5c).
+     * TST-PER-032.2 / TST-PER-012: PeriodMapScreen Sport-Filtered Track & Heatmap Decoupling Test (ATT-4935 / REQ-PER-024.5c / REQ-PER-009).
      * Asserts that showPeriodMap filters loaded workouts by selectedSports before populating heatmapPathMap and tracks.
      */
     @Test
@@ -513,7 +547,7 @@ class PeriodsViewModelTest {
 
         coEvery { mockPeriodsRepo.getWorkoutsForRange(any(), any()) } returns listOf(bikeWorkout, runWorkout)
 
-        val viewModel = PeriodsViewModel(mockApplication, testDispatcher, testDispatcher)
+        val viewModel = createViewModel()
         // Deselect RUN -> only BIKE is active
         viewModel.toggleSportFilter(BSportType.RUN)
         assertEquals(setOf(BSportType.BIKE), viewModel.selectedSports.value)
@@ -574,7 +608,7 @@ class PeriodsViewModelTest {
 
         coEvery { mockPeriodsRepo.getWorkoutsForRange(any(), any()) } returns listOf(stuttgartBike, berlinRun)
 
-        val viewModel = PeriodsViewModel(mockApplication, testDispatcher, testDispatcher)
+        val viewModel = createViewModel()
 
         // 1. When filtered to BIKE only: only 1 region (Stuttgart) detected, Berlin excluded
         viewModel.toggleSportFilter(BSportType.RUN)
@@ -602,5 +636,255 @@ class PeriodsViewModelTest {
 
         val bothState = viewModel.mapState.value
         assertEquals(2, bothState.regions.size)
+    }
+
+    /**
+     * TST-UI-513.2: Clean Periods Screen Decoupling Test (REQ-UI-513.3).
+     * Asserts that PeriodsViewModel operates cleanly without HRV repository dependencies and
+     * PeriodsTabsScreen contains zero HRV trend composables.
+     */
+    @Test
+    fun testPeriodsCleanDecoupling_hasNoHrvDependencies() {
+        val viewModel = createViewModel()
+        assertNotNull(viewModel)
+
+        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsTabsScreenKt")
+        assertNotNull(clazz)
+        val methodNames = clazz.declaredMethods.map { it.name }
+        assertFalse(
+            "PeriodsTabsScreen must not reference HrvReadinessTrendCard (REQ-UI-513.3)",
+            methodNames.any { it.contains("HrvReadinessTrendCard") }
+        )
+        assertFalse(
+            "PeriodsTabsScreen must not reference HrvTrendSeries (REQ-UI-513.3)",
+            methodNames.any { it.contains("HrvTrendSeries") }
+        )
+    }
+
+    /**
+     * TST-PER-048.4: Reconciles PeriodsViewModel.peekedWorkoutDataWithTrack immediately when
+     * WorkoutRepository.allWorkouts emits updated WorkoutData after rename, merge, or delete (REQ-PER-040.1).
+     */
+    @Test
+    fun testPeekedWorkout_reconcilesImmediatelyWhenAllWorkoutsEmitsClusterChange_TST_PER_048_4() =
+        runTest(testDispatcher) {
+        val initialWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 301L
+            every { workoutName } returns "Morning Run"
+            every { clusterId } returns 10L
+            every { clusterName } returns "Old Cluster"
+        }
+        val renamedWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 301L
+            every { workoutName } returns "Morning Run"
+            every { clusterId } returns 10L
+            every { clusterName } returns "Renamed Cluster"
+        }
+        val deletedClusterWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 301L
+            every { workoutName } returns "Morning Run"
+            every { clusterId } returns -1L
+            every { clusterName } returns null
+        }
+
+        val allWorkoutsFlow = MutableStateFlow(listOf(initialWorkout))
+        every { mockWorkoutRepo.allWorkouts } returns allWorkoutsFlow
+        coEvery { mockWorkoutRepo.getWorkoutTrackPoints(301L, any()) } returns emptyList()
+
+        val viewModel = createViewModel()
+        viewModel.selectWorkoutForPeek(301L)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("Old Cluster", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+        assertEquals("Morning Run", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.workoutName)
+
+        // Emit cluster rename through WorkoutRepository.allWorkouts
+        allWorkoutsFlow.value = listOf(renamedWorkout)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("Renamed Cluster", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+        assertEquals("Morning Run", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.workoutName)
+
+        // Emit cluster delete through WorkoutRepository.allWorkouts
+        allWorkoutsFlow.value = listOf(deletedClusterWorkout)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(-1L, viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterId)
+        assertNull(viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+        assertEquals("Morning Run", viewModel.peekedWorkoutDataWithTrack.value?.workoutData?.workoutName)
+    }
+
+    /**
+     * TST-PER-051.1: Constructing PeriodsViewModel under UnconfinedTestDispatcher (simulating
+     * Dispatchers.Main.immediate) with empty or populated WorkoutRepository.allWorkouts StateFlow
+     * completes without NullPointerException and preserves live peek reconciliation (REQ-PER-043.1).
+     */
+    @Test
+    fun testEagerMainDispatcherInit_withEmptyAndPopulatedAllWorkouts_doesNotThrowNpe_TST_PER_051_1() {
+        val eagerDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(eagerDispatcher)
+
+        // 1. Empty StateFlow emits synchronously inside init
+        val emptyWorkoutsFlow = MutableStateFlow<List<WorkoutData>>(emptyList())
+        every { mockWorkoutRepo.allWorkouts } returns emptyWorkoutsFlow
+        val emptyViewModel = createViewModel(
+            ioDispatcher = eagerDispatcher,
+            defaultDispatcher = eagerDispatcher
+        )
+        assertNull(emptyViewModel.peekedWorkoutDataWithTrack.value)
+
+        // 2. Populated StateFlow emits synchronously inside init, then reconciles on update
+        val initialWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 401L
+            every { workoutName } returns "Evening Ride"
+            every { clusterId } returns 20L
+            every { clusterName } returns "River Loop"
+        }
+        val renamedWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 401L
+            every { workoutName } returns "Evening Ride"
+            every { clusterId } returns 20L
+            every { clusterName } returns "Canal Loop"
+        }
+        val populatedWorkoutsFlow = MutableStateFlow(listOf(initialWorkout))
+        every { mockWorkoutRepo.allWorkouts } returns populatedWorkoutsFlow
+        coEvery { mockWorkoutRepo.getWorkoutTrackPoints(401L, any()) } returns emptyList()
+
+        val populatedViewModel = createViewModel(
+            ioDispatcher = eagerDispatcher,
+            defaultDispatcher = eagerDispatcher
+        )
+        assertNull(populatedViewModel.peekedWorkoutDataWithTrack.value)
+
+        populatedViewModel.selectWorkoutForPeek(401L)
+        assertEquals("River Loop", populatedViewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+
+        populatedWorkoutsFlow.value = listOf(renamedWorkout)
+        assertEquals("Canal Loop", populatedViewModel.peekedWorkoutDataWithTrack.value?.workoutData?.clusterName)
+        assertEquals("Evening Ride", populatedViewModel.peekedWorkoutDataWithTrack.value?.workoutData?.workoutName)
+    }
+
+    /**
+     * TST-PERF-008 (REQ-PER-007) & TST-PER-010 (REQ-UI-120):
+     * Opening a period with empty/partial pre-loaded polyline maps while background rollup is still
+     * incomplete sets isLoading = true and reactively hydrates all in-range tracks, markers, and
+     * deterministic heatmap paths directly via periodsRepo.getWorkoutsForRange(...).
+     */
+    @Test
+    fun testShowPeriodMap_partialSummaryHydratesDirectlyFromRangeAndPopulatesHeatmap_TST_PERF_008_PER_010() = runTest {
+        val poly1 = PolyUtil.encode(listOf(LatLng(48.50, 9.00), LatLng(48.51, 9.01)))
+        val poly2 = PolyUtil.encode(listOf(LatLng(48.52, 9.02), LatLng(48.53, 9.03)))
+        val w1 = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 201L
+            every { workoutName } returns "Morning Bike"
+            every { bSportType } returns BSportType.BIKE
+            every { mapPolyline } returns poly1
+            every { startLatLng } returns LatLng(48.50, 9.00)
+            every { endLatLng } returns LatLng(48.51, 9.01)
+            every { minLat } returns 48.50
+            every { maxLat } returns 48.51
+            every { minLng } returns 9.00
+            every { maxLng } returns 9.01
+        }
+        val w2 = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 202L
+            every { workoutName } returns "Evening Run"
+            every { bSportType } returns BSportType.RUN
+            every { mapPolyline } returns poly2
+            every { startLatLng } returns LatLng(48.52, 9.02)
+            every { endLatLng } returns LatLng(48.53, 9.03)
+            every { minLat } returns 48.52
+            every { maxLat } returns 48.53
+            every { minLng } returns 9.02
+            every { maxLng } returns 9.03
+        }
+        coEvery { mockPeriodsRepo.getWorkoutsForRange(any(), any()) } returns listOf(w1, w2)
+
+        val partialSummary = createPeriodSummary(
+            label = "Partial Week",
+            sportStats = mapOf(
+                BSportType.BIKE to SportStats(1, 3600L, 20_000.0, 200L, emptyMap(), null),
+                BSportType.RUN to SportStats(1, 1800L, 5_000.0, 50L, emptyMap(), null)
+            ),
+            polylines = emptyList(),
+            workoutIdToPolylineMap = emptyMap(),
+            workoutIdToAllPolylinesMap = emptyMap(),
+            workoutIdToPathMap = emptyMap(),
+            workoutIdToSportMap = emptyMap()
+        )
+
+        val viewModel = createViewModel()
+        viewModel.showPeriodMap(partialSummary)
+        assertTrue("isLoading must become true immediately before async range load finishes", viewModel.mapState.value.isLoading)
+
+        testScheduler.advanceUntilIdle()
+
+        val state = viewModel.mapState.value
+        assertFalse(state.isLoading)
+        assertEquals(setOf(201L, 202L), state.workoutIdToHeatmapPathMap.keys)
+        assertEquals(2, state.tracks.size)
+        assertTrue("memberMarkers must hydrate for mapped sessions", state.memberMarkers.isNotEmpty())
+        coVerify(exactly = 1) {
+            mockPeriodsRepo.getWorkoutsForRange(partialSummary.startTimestampS, partialSummary.endTimestampS)
+        }
+    }
+
+    /**
+     * TST-PER-012 (REQ-PER-009): Period Map Sport Filtering across Sport Switches.
+     * Toggling selectedSports cleanly switches map tracks, member markers, heatmap paths, and
+     * period extrema markers from BIKE-only to RUN-only.
+     */
+    @Test
+    fun testToggleSportFilter_switchesPeriodMapTracksMarkersAndHeatmapDeterministically_TST_PER_012() = runTest {
+        val bikeWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 301L
+            every { workoutName } returns "Road Ride"
+            every { bSportType } returns BSportType.BIKE
+            every { mapPolyline } returns PolyUtil.encode(listOf(LatLng(48.60, 9.10), LatLng(48.61, 9.11)))
+            every { startLatLng } returns LatLng(48.60, 9.10)
+            every { minLat } returns 48.60
+            every { maxLat } returns 48.61
+            every { minLng } returns 9.10
+            every { maxLng } returns 9.11
+        }
+        val runWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 302L
+            every { workoutName } returns "Track Run"
+            every { bSportType } returns BSportType.RUN
+            every { mapPolyline } returns PolyUtil.encode(listOf(LatLng(48.70, 9.20), LatLng(48.71, 9.21)))
+            every { startLatLng } returns LatLng(48.70, 9.20)
+            every { minLat } returns 48.70
+            every { maxLat } returns 48.71
+            every { minLng } returns 9.20
+            every { maxLng } returns 9.21
+        }
+        coEvery { mockPeriodsRepo.getWorkoutsForRange(any(), any()) } returns listOf(bikeWorkout, runWorkout)
+
+        val summary = createPeriodSummary(
+            label = "Mixed Week",
+            sportStats = mapOf(
+                BSportType.BIKE to SportStats(1, 3600L, 25_000.0, 200L, emptyMap(), null),
+                BSportType.RUN to SportStats(1, 1800L, 6_000.0, 50L, emptyMap(), null)
+            ),
+            workoutIdToSportMap = mapOf(301L to BSportType.BIKE, 302L to BSportType.RUN),
+            extremaMarkers = listOf(
+                PeriodPeakMarker(301L, LatLng(48.60, 9.10), 1, "Bike Start", PeriodMarkerType.START),
+                PeriodPeakMarker(302L, LatLng(48.70, 9.20), 1, "Run Start", PeriodMarkerType.START)
+            )
+        )
+
+        val viewModel = createViewModel()
+        // Switch default {BIKE, RUN} -> {RUN}
+        viewModel.toggleSportFilter(BSportType.BIKE)
+        assertEquals(setOf(BSportType.RUN), viewModel.selectedSports.value)
+
+        viewModel.showPeriodMap(summary)
+        testScheduler.advanceUntilIdle()
+
+        val state = viewModel.mapState.value
+        assertEquals(setOf(302L), state.workoutIdToHeatmapPathMap.keys)
+        assertEquals(listOf(302L), state.tracks.map { it.id })
+        assertTrue(state.memberMarkers.all { it.workoutId == 302L })
+        assertEquals(listOf(302L), viewModel.selectedPeriod.value?.extremaMarkers?.map { it.workoutId })
     }
 }

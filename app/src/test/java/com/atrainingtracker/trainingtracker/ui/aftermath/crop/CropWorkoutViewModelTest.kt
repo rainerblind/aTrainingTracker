@@ -21,6 +21,9 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.crop
 import android.app.Application
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
@@ -101,5 +104,91 @@ class CropWorkoutViewModelTest {
         assertEquals(1, successCount)
         assertEquals(0, errorCount)
         assertFalse("isCropping must be reset to false after completion", viewModel.uiState.value.isCropping)
+    }
+
+    private fun samplePoints(count: Int, stepSec: Long = 10L): List<CropSamplePoint> =
+        (0 until count).map { i ->
+            CropSamplePoint(
+                rowId = i.toLong() + 1L,
+                index = i,
+                timeStr = "2026-12-06 10:00:%02d".format(i % 60),
+                timeTotalS = i * stepSec,
+                timeActiveS = i * stepSec,
+                distanceTotalM = i * 50.0,
+                latLng = null,
+                altitude = 100.0,
+                lapNr = 1L
+            )
+        }
+
+    @Test
+    @Tst("TST-STB-039.1")
+    fun reopenAfterCancelOrCrop_reloadsFreshPointsResetsBoundsAndResolvesBSportType() = runTest(testDispatcher) {
+        val runWorkout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 7L
+            every { workoutName } returns "Tempo Run"
+            every { bSportType } returns BSportType.RUN
+        }
+        every { mockRepository.allWorkouts } returns MutableStateFlow(emptyList())
+        every { mockRepository.getWorkoutDataDirect(7L) } returns runWorkout
+        var currentPoints = samplePoints(10)
+        coEvery { mockRepository.getCropSamplePoints(7L) } coAnswers { currentPoints }
+        coEvery { mockRepository.cropWorkout(7L, any(), any()) } returns Result.success(Unit)
+
+        val viewModel = CropWorkoutViewModel(mockApplication, 7L, mockRepository, testDispatcher)
+        advanceUntilIdle()
+
+        assertEquals(BSportType.RUN, viewModel.uiState.value.bSportType)
+        assertEquals(10, viewModel.uiState.value.totalPoints)
+        assertEquals(0, viewModel.uiState.value.startIndex)
+        assertEquals(9, viewModel.uiState.value.endIndex)
+
+        // User scrubs range and dismisses (cancel) -> markStale + reloadIfStale resets bounds
+        viewModel.updateRange(2, 7)
+        assertEquals(2, viewModel.uiState.value.startIndex)
+        assertEquals(7, viewModel.uiState.value.endIndex)
+        viewModel.markStale()
+        viewModel.reloadIfStale()
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.startIndex)
+        assertEquals(9, viewModel.uiState.value.endIndex)
+
+        // User crops -> DB now holds 6 pruned samples -> reopening reloads 6 samples with 0..5
+        viewModel.updateRange(2, 7)
+        currentPoints = samplePoints(6)
+        viewModel.executeCrop(onSuccess = {}, onError = {})
+        advanceUntilIdle()
+
+        viewModel.reloadIfStale()
+        assertTrue("Stale points must be cleared synchronously before IO reload", viewModel.uiState.value.points.isEmpty())
+        advanceUntilIdle()
+
+        assertEquals(6, viewModel.uiState.value.totalPoints)
+        assertEquals(0, viewModel.uiState.value.startIndex)
+        assertEquals(5, viewModel.uiState.value.endIndex)
+        coVerify(exactly = 3) { mockRepository.getCropSamplePoints(7L) }
+    }
+
+    @Test
+    @Tst("TST-STB-039.1")
+    fun markStale_cancelsInFlightLoadWhenIdleButPreservesActiveCrop() = runTest(testDispatcher) {
+        every { mockRepository.allWorkouts } returns MutableStateFlow(emptyList())
+        every { mockRepository.getWorkoutDataDirect(9L) } returns null
+        coEvery { mockRepository.getCropSamplePoints(9L) } coAnswers {
+            kotlinx.coroutines.delay(500)
+            samplePoints(8)
+        }
+
+        val viewModel = CropWorkoutViewModel(mockApplication, 9L, mockRepository, testDispatcher)
+        // Dismiss before initial load finishes
+        viewModel.markStale()
+        advanceUntilIdle()
+
+        assertTrue("Cancelled in-flight load must not populate stale points", viewModel.uiState.value.points.isEmpty())
+        // Reopening triggers fresh load cleanly
+        viewModel.reloadIfStale()
+        advanceUntilIdle()
+        assertEquals(8, viewModel.uiState.value.totalPoints)
     }
 }

@@ -16,17 +16,18 @@
 package com.atrainingtracker.trainingtracker.database
 
 import android.content.Context
-import android.location.Location
 import android.util.Log
+import com.atrainingtracker.trainingtracker.routes.AndroidGeoDistance
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.util.safeEnumValueOf
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.PolyUtil
 
 /**
  * The core logic engine for discovery and management of recurring route families (Workout Clusters).
@@ -43,12 +44,45 @@ import com.google.android.gms.maps.model.LatLng
 class WorkoutClusterEngine private constructor(context: Context) {
 
     private val appContext = context.applicationContext
-    private val dbManager = WorkoutClusterDatabaseManager.getInstance(appContext)
+    private val clusterRepo get() = WorkoutClusterRepository.getInstance(appContext)
+    private val previewStationCache = ClusterPreviewStationCache()
+    private val dbManager = object {
+        fun getAllClusters(): List<WorkoutCluster> = clusterRepo.getAllClustersSync()
+        fun getClusterById(id: Long): WorkoutCluster? = clusterRepo.getClusterByIdSync(id)
+        fun getClusterByName(name: String): WorkoutCluster? = clusterRepo.getClusterByName(name)
+        fun insertCluster(cluster: WorkoutCluster): Long = clusterRepo.insertCluster(cluster).also { id -> if (id > 0L) previewStationCache.invalidateCluster(id) }
+        fun updateCluster(cluster: WorkoutCluster) { clusterRepo.updateClusterSync(cluster); previewStationCache.invalidateCluster(cluster.id) }
+        fun deleteCluster(id: Long) { clusterRepo.deleteClusterSync(id); previewStationCache.invalidateCluster(id) }
+        fun deleteAllClusters() { clusterRepo.deleteAllClustersSync(); previewStationCache.invalidateAll() }
+        fun isNameTaken(name: String, excludeId: Long = -1): Boolean = clusterRepo.isNameTaken(name, excludeId)
+    }
+    internal val migrationLock = Any()
     internal val clusterLock = Any()
+    private val recentTargetAssignments = LinkedHashMap<Long, Long>(RECENT_ASSIGNMENTS_CAPACITY, 0.75f, true)
+
+    private fun recordRecentTargetAssignment(workoutId: Long, clusterId: Long) {
+        recentTargetAssignments[workoutId] = clusterId
+        if (recentTargetAssignments.size > RECENT_ASSIGNMENTS_CAPACITY) {
+            val eldest = recentTargetAssignments.keys.firstOrNull()
+            if (eldest != null) recentTargetAssignments.remove(eldest)
+        }
+    }
+
+    /** Invalidates cached decoded corridor stations for [clusterId] or all clusters (`REQ-MIG-062.2`). */
+    fun invalidatePreviewStationCache(clusterId: Long? = null) {
+        if (clusterId == null) {
+            previewStationCache.invalidateAll()
+            synchronized(clusterLock) { recentTargetAssignments.clear() }
+        } else {
+            previewStationCache.invalidateCluster(clusterId)
+        }
+    }
 
     companion object {
         private const val TAG = "WorkoutClusterEngine"
+        private const val RECENT_ASSIGNMENTS_CAPACITY = 32
         private val DEBUG = TrainingApplication.getDebug(true)
+        const val MIN_VERTICAL_RELIEF_M = WorkoutClusterSimilarityMath.MIN_VERTICAL_RELIEF_M
 
         @Volatile
         private var instance: WorkoutClusterEngine? = null
@@ -62,7 +96,12 @@ class WorkoutClusterEngine private constructor(context: Context) {
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: WorkoutClusterEngine? = null) {
+            instance?.invalidatePreviewStationCache()
             instance = newInstance
+        }
+
+        internal fun invalidatePreviewStationCacheIfInitialized(clusterId: Long? = null) {
+            instance?.invalidatePreviewStationCache(clusterId)
         }
 
         /**
@@ -85,31 +124,57 @@ class WorkoutClusterEngine private constructor(context: Context) {
             hitCount: Int,
             hasCounter: Boolean = true
         ): String {
+            val cleanName = clusterName.trim()
             return if (!hasCounter || hitCount <= 1) {
-                clusterName
+                cleanName
             } else {
-                context.getString(R.string.cluster_autoname_format, clusterName, hitCount)
+                context.getString(R.string.cluster_autoname_format, cleanName, hitCount)
             }
+        }
+
+        /**
+         * Resolves a collision-free cluster name from trimmed [baseName] using [isTaken] (REQ-PER-041).
+         */
+        internal fun resolveUniqueClusterName(
+            baseName: String,
+            isTaken: (String) -> Boolean
+        ): String {
+            val cleanBase = baseName.trim()
+            if (cleanBase.isEmpty()) return ""
+            var candidate = cleanBase
+            var counter = 2
+            while (isTaken(candidate)) {
+                candidate = "$cleanBase var $counter"
+                counter++
+            }
+            return candidate
         }
 
         @JvmStatic
         fun stripHitCount(name: String): String = name.replace(Regex(" #\\d+$"), "").trim()
 
         fun distanceBetween(p1: LatLng, p2: LatLng): Float {
-            return try {
-                val res = FloatArray(1)
-                Location.distanceBetween(p1.latitude, p1.longitude, p2.latitude, p2.longitude, res)
-                res[0]
-            } catch (e: RuntimeException) {
-                // Fallback for JVM unit test execution
-                val earthRadius = 6371000.0
-                val dLat = Math.toRadians(p2.latitude - p1.latitude)
-                val dLon = Math.toRadians(p2.longitude - p1.longitude)
-                val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                        Math.cos(Math.toRadians(p1.latitude)) * Math.cos(Math.toRadians(p2.latitude)) *
-                        Math.sin(dLon / 2) * Math.sin(dLon / 2)
-                val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-                (earthRadius * c).toFloat()
+            return AndroidGeoDistance.ellipsoidalDistanceMeters(
+                p1.latitude, p1.longitude,
+                p2.latitude, p2.longitude
+            ).toFloat()
+        }
+
+        private const val POINT_TO_POINT_MIN_DISTANCE_M = 150f
+
+        /**
+         * Identifies the coordinate among [points] that defines the route's spatial apex (REQ-SET-063, REQ-SET-097).
+         * Pure companion helper shared across live, import, and crop paths (`§2.4`, `REQ-STB-039.2`).
+         */
+        @JvmOverloads
+        fun findApexFromPoints(start: LatLng, points: List<LatLng>, end: LatLng? = null): LatLng = when {
+            points.isEmpty() -> start
+            points.size == 1 -> points.first()
+            end == null || !(distanceBetween(start, end) >= POINT_TO_POINT_MIN_DISTANCE_M) ->
+                points.maxBy { distanceBetween(start, it).toDouble().takeIf(Double::isFinite) ?: -1.0 }
+            else -> points.maxBy { pt ->
+                (distanceBetween(start, pt).toDouble() * distanceBetween(end, pt).toDouble())
+                    .takeIf(Double::isFinite) ?: -1.0
             }
         }
     }
@@ -117,43 +182,43 @@ class WorkoutClusterEngine private constructor(context: Context) {
     fun distanceBetween(p1: LatLng, p2: LatLng): Float = Companion.distanceBetween(p1, p2)
 
     /**
-     * Suggests a cluster match for a workout based on spatial shape metrics, sport type, and optional name.
-     */
-    /**
      * Finds the best matching WorkoutCluster candidate evaluating against a set of candidate sport types (ATT-773, REQ-SET-064)
      * and optional 3D altitude extrema coordinates (ATT-502, REQ-SET-065).
      * Lossless candidate evaluation ensures 100% parity with scoreClusters() and prevents false-negative pruning (ATT-1133, REQ-MIG-029).
      */
     @JvmOverloads
     fun suggestCluster(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        candidateSportTypes: Set<BSportType>,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
-        cachedClusters: List<WorkoutCluster>? = null
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, candidateSportTypes: Set<BSportType>,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        cachedClusters: List<WorkoutCluster>? = null,
+        scoreThreshold: Double = runCatching { TrainingApplication.getClusterScoreThreshold().toDouble() }.getOrDefault(1.2),
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): WorkoutCluster? {
         val allClusters = cachedClusters ?: dbManager.getAllClusters()
-        if (DEBUG) Log.d(TAG, "Evaluating ${allClusters.size} clusters for shape [start=$start, dist=$distance, name=$workoutName, sports=$candidateSportTypes, minAlt=$minAltPos, maxAlt=$maxAltPos]")
+        if (DEBUG) Log.d(TAG, "Evaluating ${allClusters.size} clusters for shape [start=$start, dist=$distance, name=$workoutName, sports=$candidateSportTypes, minAlt=$minAltPos, maxAlt=$maxAltPos, threshold=$scoreThreshold, hasPoly=${workoutPolyline != null}]")
 
-        return scoreClusters(allClusters, start, end, apex, distance, workoutName, candidateSportTypes, minAltPos, maxAltPos)
-            .firstOrNull { it.second < 1.0 }?.first
+        return scoreClusters(
+            allClusters, start, end, apex, distance, workoutName, candidateSportTypes,
+            minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
+        ).firstOrNull { it.second < scoreThreshold }?.first
     }
 
-    /**
-     * Backward-compatible overload for single sport type.
-     */
+    /** Backward-compatible overload for single sport type. */
     @JvmOverloads
     fun suggestCluster(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
-        cachedClusters: List<WorkoutCluster>? = null
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, workoutSportType: BSportType = BSportType.UNKNOWN,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        cachedClusters: List<WorkoutCluster>? = null,
+        scoreThreshold: Double = runCatching { TrainingApplication.getClusterScoreThreshold().toDouble() }.getOrDefault(1.2),
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): WorkoutCluster? {
         val candidateSports = if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet()
-        return suggestCluster(start, end, apex, distance, workoutName, candidateSports, minAltPos, maxAltPos, cachedClusters)
+        return suggestCluster(
+            start, end, apex, distance, workoutName, candidateSports,
+            minAltPos, maxAltPos, cachedClusters, scoreThreshold, workoutPolyline, minAltValue, maxAltValue
+        )
     }
 
     /**
@@ -161,109 +226,81 @@ class WorkoutClusterEngine private constructor(context: Context) {
      */
     @JvmOverloads
     fun learnFromWorkout(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        userSpecifiedName: String, userSportId: Long, 
-        clusterIdOverride: Long = -1,
-        minLat: Double? = null, minLng: Double? = null,
-        maxLat: Double? = null, maxLng: Double? = null,
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        userSpecifiedName: String, userSportId: Long, clusterIdOverride: Long = -1,
+        minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null,
         minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
-        cachedClusters: MutableList<WorkoutCluster>? = null
+        cachedClusters: MutableList<WorkoutCluster>? = null,
+        minAltValue: Double? = null, maxAltValue: Double? = null, workoutPolyline: List<LatLng>? = null
     ): Long {
-        synchronized(clusterLock) {
-            val workoutSportType = SportTypeDatabaseManager.getInstance(appContext).getBSportType(userSportId)
-            val normalizedInputName = stripHitCount(userSpecifiedName)
-            val existingMatch = if (clusterIdOverride != -1L) {
-                cachedClusters?.find { it.id == clusterIdOverride } ?: dbManager.getClusterById(clusterIdOverride)
-            } else {
-                (suggestCluster(start, end, apex, distance, userSpecifiedName, workoutSportType, minAltPos, maxAltPos, cachedClusters)
-                    ?: (cachedClusters?.find { it.name == normalizedInputName } ?: dbManager.getClusterByName(normalizedInputName)))
-            }
-
-        return if (existingMatch != null) {
-            val uniqueName = if (clusterIdOverride != -1L && !isDefaultName(existingMatch.name)) {
-                existingMatch.name
-            } else {
-                if (existingMatch.name == normalizedInputName) normalizedInputName
-                else findUniqueClusterName(normalizedInputName, existingMatch.id, cachedClusters)
-            }
-
-            // ATT-502: Running centroid update for min and max altitude coordinates
-            val updatedMinAltLat = if (minAltPos != null) {
-                if (existingMatch.minAltLat != null) (existingMatch.minAltLat * existingMatch.hitCount + minAltPos.latitude) / (existingMatch.hitCount + 1)
-                else minAltPos.latitude
-            } else existingMatch.minAltLat
-            val updatedMinAltLng = if (minAltPos != null) {
-                if (existingMatch.minAltLng != null) (existingMatch.minAltLng * existingMatch.hitCount + minAltPos.longitude) / (existingMatch.hitCount + 1)
-                else minAltPos.longitude
-            } else existingMatch.minAltLng
-
-            val updatedMaxAltLat = if (maxAltPos != null) {
-                if (existingMatch.maxAltLat != null) (existingMatch.maxAltLat * existingMatch.hitCount + maxAltPos.latitude) / (existingMatch.hitCount + 1)
-                else maxAltPos.latitude
-            } else existingMatch.maxAltLat
-            val updatedMaxAltLng = if (maxAltPos != null) {
-                if (existingMatch.maxAltLng != null) (existingMatch.maxAltLng * existingMatch.hitCount + maxAltPos.longitude) / (existingMatch.hitCount + 1)
-                else maxAltPos.longitude
-            } else existingMatch.maxAltLng
-
-            val updatedCluster = existingMatch.copy(
-                name = uniqueName,
-                probableSportId = userSportId,
-                bSportType = SportTypeDatabaseManager.getInstance(appContext).getBSportType(userSportId),
-                startLat = (existingMatch.startLat * existingMatch.hitCount + start.latitude) / (existingMatch.hitCount + 1),
-                startLng = (existingMatch.startLng * existingMatch.hitCount + start.longitude) / (existingMatch.hitCount + 1),
-                endLat = (existingMatch.endLat * existingMatch.hitCount + end.latitude) / (existingMatch.hitCount + 1),
-                endLng = (existingMatch.endLng * existingMatch.hitCount + end.longitude) / (existingMatch.hitCount + 1),
-                maxDispLat = (existingMatch.maxDispLat * existingMatch.hitCount + apex.latitude) / (existingMatch.hitCount + 1),
-                maxDispLng = (existingMatch.maxDispLng * existingMatch.hitCount + apex.longitude) / (existingMatch.hitCount + 1),
-                refDistance = (existingMatch.refDistance * existingMatch.hitCount + distance) / (existingMatch.hitCount + 1),
-                // ATT-371: Expand existing bounds
-                minLat = if (minLat != null) minOf(existingMatch.minLat ?: 90.0, minLat) else existingMatch.minLat,
-                minLng = if (minLng != null) minOf(existingMatch.minLng ?: 180.0, minLng) else existingMatch.minLng,
-                maxLat = if (maxLat != null) maxOf(existingMatch.maxLat ?: -90.0, maxLat) else existingMatch.maxLat,
-                maxLng = if (maxLng != null) maxOf(existingMatch.maxLng ?: -180.0, maxLng) else existingMatch.maxLng,
-                // ATT-502
-                minAltLat = updatedMinAltLat,
-                minAltLng = updatedMinAltLng,
-                maxAltLat = updatedMaxAltLat,
-                maxAltLng = updatedMaxAltLng
-            )
-            dbManager.updateCluster(updatedCluster)
-            if (cachedClusters != null) {
-                val idx = cachedClusters.indexOfFirst { it.id == updatedCluster.id }
-                if (idx != -1) cachedClusters[idx] = updatedCluster else cachedClusters.add(updatedCluster)
-            }
+        val clusterId = learnFromWorkoutInternal(
+            start, end, apex, distance, userSpecifiedName, userSportId, clusterIdOverride,
+            minLat, minLng, maxLat, maxLng, minAltPos, maxAltPos, cachedClusters,
+            minAltValue, maxAltValue, workoutPolyline, deferredStartAnchors = null
+        )
+        if (clusterId > 0L) {
             ensureStartingLocationAnchor(start)
-            updatedCluster.id
+        }
+        return clusterId
+    }
+
+    private fun learnFromWorkoutInternal(
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        userSpecifiedName: String, userSportId: Long, clusterIdOverride: Long = -1,
+        minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        cachedClusters: MutableList<WorkoutCluster>? = null,
+        minAltValue: Double? = null, maxAltValue: Double? = null, workoutPolyline: List<LatLng>? = null,
+        deferredStartAnchors: MutableSet<LatLng>? = null
+    ): Long = synchronized(clusterLock) {
+        val workoutSportType = SportTypesRepository.getInstance(appContext).getBSportType(userSportId)
+        val normalizedInputName = stripHitCount(userSpecifiedName).trim()
+        val existingMatch = if (clusterIdOverride != -1L) {
+            cachedClusters?.find { it.id == clusterIdOverride } ?: dbManager.getClusterById(clusterIdOverride)
         } else {
-            val uniqueName = findUniqueClusterName(stripHitCount(userSpecifiedName), -1, cachedClusters)
-            val newCluster = WorkoutCluster(
-                name = uniqueName,
-                probableSportId = userSportId,
-                startLat = start.latitude,
-                startLng = start.longitude,
-                endLat = end.latitude,
-                endLng = end.longitude,
-                maxDispLat = apex.latitude,
-                maxDispLng = apex.longitude,
-                refDistance = distance,
-                hitCount = 0,
-                bSportType = SportTypeDatabaseManager.getInstance(appContext).getBSportType(userSportId),
-                // ATT-371: Initialize bounds
+            suggestCluster(
+                start, end, apex, distance, userSpecifiedName, workoutSportType, minAltPos, maxAltPos,
+                cachedClusters, workoutPolyline = workoutPolyline, minAltValue = minAltValue, maxAltValue = maxAltValue
+            ) ?: cachedClusters?.find { it.name.trim() == normalizedInputName }
+                ?: dbManager.getClusterByName(normalizedInputName)
+        }
+        if (existingMatch != null) {
+            val uniqueName = if (clusterIdOverride != -1L && !isDefaultName(existingMatch.name)) {
+                existingMatch.name.trim()
+            } else if (existingMatch.name == normalizedInputName) {
+                normalizedInputName
+            } else {
+                findUniqueClusterName(normalizedInputName, existingMatch.id, cachedClusters)
+            }
+            val updated = existingMatch.withAddedWorkout(
+                start = start, end = end, apex = apex, distance = distance,
                 minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng,
-                // ATT-502
-                minAltLat = minAltPos?.latitude,
-                minAltLng = minAltPos?.longitude,
-                maxAltLat = maxAltPos?.latitude,
-                maxAltLng = maxAltPos?.longitude
+                minAltPos = minAltPos, maxAltPos = maxAltPos
+            ).copy(name = uniqueName, probableSportId = userSportId, bSportType = workoutSportType)
+            dbManager.updateCluster(updated)
+            if (cachedClusters != null) {
+                val idx = cachedClusters.indexOfFirst { it.id == updated.id }
+                if (idx != -1) cachedClusters[idx] = updated else cachedClusters.add(updated)
+            }
+            deferredStartAnchors?.add(start)
+            updated.id
+        } else {
+            val baseNewName = stripHitCount(userSpecifiedName).trim()
+                .ifEmpty { appContext.getString(R.string.cluster_default_name_format, "Workout") }
+            val newCluster = WorkoutCluster(
+                name = findUniqueClusterName(baseNewName, -1, cachedClusters),
+                probableSportId = userSportId, startLat = start.latitude, startLng = start.longitude,
+                endLat = end.latitude, endLng = end.longitude, maxDispLat = apex.latitude, maxDispLng = apex.longitude,
+                refDistance = distance, hitCount = 0, bSportType = workoutSportType,
+                minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng,
+                minAltLat = minAltPos?.latitude, minAltLng = minAltPos?.longitude,
+                maxAltLat = maxAltPos?.latitude, maxAltLng = maxAltPos?.longitude
             )
             val insertedId = dbManager.insertCluster(newCluster)
-            if (cachedClusters != null) {
-                cachedClusters.add(newCluster.copy(id = insertedId))
-            }
-            ensureStartingLocationAnchor(start)
+            if (insertedId <= 0L) return -1L
+            cachedClusters?.add(newCluster.copy(id = insertedId))
+            deferredStartAnchors?.add(start)
             insertedId
-        }
         }
     }
 
@@ -273,136 +310,127 @@ class WorkoutClusterEngine private constructor(context: Context) {
      * If no location exists within the geofence radius of [start], automatically seeds a new location.
      */
     fun ensureStartingLocationAnchor(start: LatLng) {
-        val knownLocManager = KnownLocationsDatabaseManager.getInstance(appContext)
+        val knownLocManager = KnownLocationsRepository.getInstance(appContext)
         if (knownLocManager.getMyLocation(start) == null) {
             knownLocManager.recordWorkoutStart(start, null)
         }
     }
 
     /**
-     * O(1) Surgical update when a workout is finished (ATT-354).
+     * Identifies the coordinate among the given points that defines the route's spatial apex (REQ-SET-063, REQ-SET-097).
+     *
+     * - For point-to-point routes (end != null and distanceBetween(start, end) >= 150m):
+     *   Maximizes the bipolar product P(p) = d(start, p) * d(p, end) (REQ-SET-097.1, ATT-6686).
+     *   At both endpoints (p = start or p = end), the product is 0, mathematically preventing
+     *   longitudinal overshoots from winning. On straight A->B routes it peaks at the exact
+     *   midpoint (D/2), and on curved detours it peaks at the true detour apex.
+     * - For closed-loop routes (end == null or distanceBetween(start, end) < 150m):
+     *   Maximizes geodesic distance from start alone (since for closed loops A ≈ B,
+     *   d(start, P) + d(P, end) ≡ 2 * d(start, P)), preserving legacy behavior 100%.
      */
-    /**
-     * Identifies the coordinate among the given points that maximizes geodesic
-     * distance from the specified start position (REQ-SET-063, ATT-498).
-     */
-    fun findApexFromPoints(start: LatLng, points: List<LatLng>): LatLng {
-        if (points.isEmpty()) return start
-        var maxDist = -1.0
-        var apex = points.first()
-        for (pt in points) {
-            val d = distanceBetween(start, pt).toDouble()
-            if (d > maxDist) {
-                maxDist = d
-                apex = pt
-            }
-        }
-        return apex
-    }
+    @JvmOverloads
+    fun findApexFromPoints(start: LatLng, points: List<LatLng>, end: LatLng? = null): LatLng =
+        Companion.findApexFromPoints(start, points, end)
 
-    fun onWorkoutFinished(context: Context, w: WorkoutData) {
+    fun onWorkoutFinished(context: Context, w: ClusterWorkoutSnapshot) {
         synchronized(clusterLock) {
             // REQ-MIG-025: Strictly respect unclustered status and never auto-create fallback clusters
-            if (w.clusterId == -1L) return
-            if (w.startLatLng == null || w.endLatLng == null) return // Ignore non-spatial
-            
-            val currentMatch = dbManager.getClusterById(w.clusterId) ?: return
-            val apex = w.maxDisplacementLatLng ?: w.endLatLng
-
-            // --- ATT-354 Refinement: Null-Safe Bounds Update ---
-            val wMinLat = w.minLat; val wMinLng = w.minLng; val wMaxLat = w.maxLat; val wMaxLng = w.maxLng
-            
-            val minAltPos = w.minAltitudeLatLng ?: WorkoutSummariesDatabaseManager.getInstance(context).getExtremaPosition(w.id, SensorType.ALTITUDE, ExtremaType.MIN)
-            val maxAltPos = w.maxAltitudeLatLng ?: WorkoutSummariesDatabaseManager.getInstance(context).getExtremaPosition(w.id, SensorType.ALTITUDE, ExtremaType.MAX)
-
-            val updatedMinAltLat = if (minAltPos != null) {
-                if (currentMatch.minAltLat != null) (currentMatch.minAltLat * currentMatch.hitCount + minAltPos.latitude) / (currentMatch.hitCount + 1)
-                else minAltPos.latitude
-            } else currentMatch.minAltLat
-            val updatedMinAltLng = if (minAltPos != null) {
-                if (currentMatch.minAltLng != null) (currentMatch.minAltLng * currentMatch.hitCount + minAltPos.longitude) / (currentMatch.hitCount + 1)
-                else minAltPos.longitude
-            } else currentMatch.minAltLng
-
-            val updatedMaxAltLat = if (maxAltPos != null) {
-                if (currentMatch.maxAltLat != null) (currentMatch.maxAltLat * currentMatch.hitCount + maxAltPos.latitude) / (currentMatch.hitCount + 1)
-                else maxAltPos.latitude
-            } else currentMatch.maxAltLat
-            val updatedMaxAltLng = if (maxAltPos != null) {
-                if (currentMatch.maxAltLng != null) (currentMatch.maxAltLng * currentMatch.hitCount + maxAltPos.longitude) / (currentMatch.hitCount + 1)
-                else maxAltPos.longitude
-            } else currentMatch.maxAltLng
-
-            val updated = currentMatch.copy(
-                startLat = (currentMatch.startLat * currentMatch.hitCount + w.startLatLng.latitude) / (currentMatch.hitCount + 1),
-                startLng = (currentMatch.startLng * currentMatch.hitCount + w.startLatLng.longitude) / (currentMatch.hitCount + 1),
-                endLat = (currentMatch.endLat * currentMatch.hitCount + w.endLatLng.latitude) / (currentMatch.hitCount + 1),
-                endLng = (currentMatch.endLng * currentMatch.hitCount + w.endLatLng.longitude) / (currentMatch.hitCount + 1),
-                maxDispLat = (currentMatch.maxDispLat * currentMatch.hitCount + apex.latitude) / (currentMatch.hitCount + 1),
-                maxDispLng = (currentMatch.maxDispLng * currentMatch.hitCount + apex.longitude) / (currentMatch.hitCount + 1),
-                refDistance = (currentMatch.refDistance * currentMatch.hitCount + w.totalDistance) / (currentMatch.hitCount + 1),
-                
-                minLat = if (wMinLat != null) minOf(currentMatch.minLat ?: 90.0, wMinLat) else currentMatch.minLat,
-                minLng = if (wMinLng != null) minOf(currentMatch.minLng ?: 180.0, wMinLng) else currentMatch.minLng,
-                maxLat = if (wMaxLat != null) maxOf(currentMatch.maxLat ?: -90.0, wMaxLat) else currentMatch.maxLat,
-                maxLng = if (wMaxLng != null) maxOf(currentMatch.maxLng ?: -180.0, wMaxLng) else currentMatch.maxLng,
-
-                minAltLat = updatedMinAltLat,
-                minAltLng = updatedMinAltLng,
-                maxAltLat = updatedMaxAltLat,
-                maxAltLng = updatedMaxAltLng
-            )
-            dbManager.updateCluster(updated)
-        }
-    }
-
-    /**
-     * O(1) Surgical removal of a workout's influence from its cluster (ATT-354).
-     */
-    fun onWorkoutDeleted(context: Context, w: WorkoutData) {
-        synchronized(clusterLock) {
-            val clusterId = w.clusterId
-            if (clusterId == -1L) return
-            
-            val cluster = dbManager.getClusterById(clusterId) ?: return
-            
-            if (cluster.hitCount <= 1) {
-                dbManager.updateCluster(cluster.copy(hitCount = 0))
-                return
-            }
-
-            val newHitCount = cluster.hitCount - 1
-            val wApex = w.maxDisplacementLatLng ?: w.endLatLng ?: w.startLatLng
-            val updated = cluster.copy(
-                hitCount = newHitCount,
-                startLat = (cluster.startLat * cluster.hitCount - (w.startLatLng?.latitude ?: cluster.startLat)) / newHitCount,
-                startLng = (cluster.startLng * cluster.hitCount - (w.startLatLng?.longitude ?: cluster.startLng)) / newHitCount,
-                endLat = (cluster.endLat * cluster.hitCount - (w.endLatLng?.latitude ?: cluster.endLat)) / newHitCount,
-                endLng = (cluster.endLng * cluster.hitCount - (w.endLatLng?.longitude ?: cluster.endLng)) / newHitCount,
-                maxDispLat = (cluster.maxDispLat * cluster.hitCount - (wApex?.latitude ?: cluster.maxDispLat)) / newHitCount,
-                maxDispLng = (cluster.maxDispLng * cluster.hitCount - (wApex?.longitude ?: cluster.maxDispLng)) / newHitCount,
-                refDistance = (cluster.refDistance * cluster.hitCount - w.totalDistance) / newHitCount
-            )
-
-            val isAnchor = w.minLat == cluster.minLat || w.maxLat == cluster.maxLat ||
-                           w.minLng == cluster.minLng || w.maxLng == cluster.maxLng
-
-            if (isAnchor) {
-                Log.i(TAG, "Surgical Recalc: Deleting spatial anchor ${w.id} from cluster ${cluster.name}. Recalculating family envelope.")
-                recalculateClusterAnchors(context, updated)
-            } else {
+            val alreadyHandled = w.clusterId == -1L || recentTargetAssignments.remove(w.id) == w.clusterId
+            val hasEndpoints = w.startLatLng != null && w.endLatLng != null
+            val currentMatch = if (!alreadyHandled && hasEndpoints) dbManager.getClusterById(w.clusterId) else null
+            if (currentMatch != null) {
+                val dataPort = ClusterWorkoutDataPortRegistry.resolve(context)
+                val updated = WorkoutClusterReconciler.reconcileLiveFinish(context, dataPort, currentMatch, w)
                 dbManager.updateCluster(updated)
             }
         }
     }
 
     /**
-     * Re-evaluates cluster metadata when a workout's sport changes (ATT-354).
+     * Authoritatively recomputes the former cluster's centroid, bounds, altitude extrema, sport,
+     * and `previewPaths` from surviving `WorkoutSummaries.db` rows after workout deletion
+     * (`REQ-SET-139.2`, `ATT-9789`).
      */
-    fun onWorkoutSportChanged(newW: WorkoutData, oldW: WorkoutData) {
-        // Since sport is part of the majority re-evaluation, we just process the new state.
-        // The old state's influence on centroids is already handled by standard moving average update in finished logic.
-        onWorkoutFinished(appContext, newW)
+    fun onWorkoutDeleted(context: Context, w: ClusterWorkoutSnapshot) {
+        synchronized(clusterLock) {
+            val clusterId = w.clusterId
+            if (clusterId <= 0L) return
+            recentTargetAssignments.remove(w.id)
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            recomputeAndPersistCluster(
+                context = context,
+                workoutRepo = workoutRepo,
+                clusterId = clusterId,
+                preserveLifetimeHitCount = false,
+                removedCount = 1
+            )
+        }
+    }
+
+    private fun recomputeAndPersistCluster(
+        context: Context,
+        workoutRepo: ClusterWorkoutDataPort,
+        clusterId: Long,
+        preserveLifetimeHitCount: Boolean = false,
+        removedCount: Int = 1
+    ) {
+        val cluster = dbManager.getClusterById(clusterId) ?: return
+        val recomputed = WorkoutClusterReconciler.recomputeClusterFromMembers(
+            context = context,
+            workoutRepo = workoutRepo,
+            cluster = cluster,
+            preserveLifetimeHitCount = preserveLifetimeHitCount,
+            removedCount = removedCount
+        )
+        dbManager.updateCluster(recomputed.cluster)
+    }
+
+    /**
+     * One-time idempotent repair scanning all persisted clusters against surviving `WorkoutSummaries.db`
+     * members under [clusterLock], then committing strictly modified rows in a single `RouteClusters.db`
+     * transaction (`REQ-SET-139.3`, `ATT-9789`).
+     */
+    fun healAllClusterCentroidsAndPreviews(context: Context): Int {
+        return synchronized(clusterLock) {
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val allClusters = dbManager.getAllClusters()
+            val modified = ArrayList<WorkoutCluster>()
+            for (cluster in allClusters) {
+                val recomputed = WorkoutClusterReconciler.recomputeClusterFromMembers(
+                    context = context,
+                    workoutRepo = workoutRepo,
+                    cluster = cluster,
+                    preserveLifetimeHitCount = true,
+                    removedCount = 0
+                ).cluster
+                if (recomputed != cluster) {
+                    modified.add(recomputed)
+                }
+            }
+            if (modified.isNotEmpty()) {
+                clusterRepo.runInTransaction {
+                    modified.forEach { dbManager.updateCluster(it) }
+                }
+            }
+            modified.size
+        }
+    }
+
+    /**
+     * Re-evaluates cluster metadata when a workout's sport changes (`ATT-354`, `REQ-SET-139.2`),
+     * updating majority sport without inflating `hitCount` or drifting centroids.
+     */
+    fun onWorkoutSportChanged(newW: ClusterWorkoutSnapshot, oldW: ClusterWorkoutSnapshot) {
+        synchronized(clusterLock) {
+            if (oldW.clusterId <= 0L && newW.clusterId <= 0L) return
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(appContext)
+            if (oldW.clusterId > 0L && oldW.clusterId != newW.clusterId) {
+                recomputeAndPersistCluster(appContext, workoutRepo, oldW.clusterId, false, 1)
+            }
+            if (newW.clusterId > 0L) {
+                recomputeAndPersistCluster(appContext, workoutRepo, newW.clusterId, true, 0)
+            }
+        }
     }
 
     /**
@@ -410,31 +438,21 @@ class WorkoutClusterEngine private constructor(context: Context) {
      */
     fun recalculateClusterAnchors(context: Context, cluster: WorkoutCluster) {
         synchronized(clusterLock) {
-            val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-            val db = summariesManager.getDatabase()
-            val cursor = db.query(WorkoutSummaries.TABLE, 
-                arrayOf(WorkoutSummaries.C_ID, WorkoutSummaries.TIME_ACTIVE_s, 
-                        WorkoutSummaries.BOUND_MIN_LAT, WorkoutSummaries.BOUND_MIN_LNG, 
-                        WorkoutSummaries.BOUND_MAX_LAT, WorkoutSummaries.BOUND_MAX_LNG),
-                "${WorkoutSummaries.CLUSTER_ID} = ?", arrayOf(cluster.id.toString()), null, null, null)
-
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
             var minLat = 90.0; var maxLat = -90.0; var minLng = 180.0; var maxLng = -180.0
             var hasPoints = false
 
-            cursor.use { c ->
-                while (c.moveToNext()) {
-                    val bounds = WorkoutBoundsDto.fromCursor(c)
-                    val wMinLat = bounds.minLat
-                    val wMinLng = bounds.minLng
-                    val wMaxLat = bounds.maxLat
-                    val wMaxLng = bounds.maxLng
+            workoutRepo.forEachWorkoutBoundsForCluster(cluster.id) { bounds ->
+                val wMinLat = bounds.minLat
+                val wMinLng = bounds.minLng
+                val wMaxLat = bounds.maxLat
+                val wMaxLng = bounds.maxLng
 
-                    if (wMinLat != null && wMinLat < minLat) minLat = wMinLat
-                    if (wMaxLat != null && wMaxLat > maxLat) maxLat = wMaxLat
-                    if (wMinLng != null && wMinLng < minLng) minLng = wMinLng
-                    if (wMaxLng != null && wMaxLng > maxLng) maxLng = wMaxLng
-                    if (wMinLat != null) hasPoints = true
-                }
+                if (wMinLat != null && wMinLat < minLat) minLat = wMinLat
+                if (wMaxLat != null && wMaxLat > maxLat) maxLat = wMaxLat
+                if (wMinLng != null && wMinLng < minLng) minLng = wMinLng
+                if (wMaxLng != null && wMaxLng > maxLng) maxLng = wMaxLng
+                if (wMinLat != null) hasPoints = true
             }
 
             val refreshed = cluster.copy(
@@ -445,11 +463,110 @@ class WorkoutClusterEngine private constructor(context: Context) {
             )
             dbManager.updateCluster(refreshed)
             
-            val mostFrequentSport = summariesManager.getMostFrequentSportIdForCluster(refreshed.id)
+            val mostFrequentSport = workoutRepo.getMostFrequentSportIdForCluster(refreshed.id)
             if (mostFrequentSport != -1L) {
-                val bSport = SportTypeDatabaseManager.getInstance(context).getBSportType(mostFrequentSport)
+                val bSport = SportTypesRepository.getInstance(context).getBSportType(mostFrequentSport)
                 dbManager.updateCluster(refreshed.copy(probableSportId = mostFrequentSport, bSportType = bSport))
             }
+        }
+    }
+
+    /**
+     * One-time self-healing migration to recompute non-degenerate apex coordinates
+     * for existing point-to-point (A->B) routes and update cluster centroids (REQ-DAT-039, ATT-6319, ATT-6686).
+     *
+     * @return Number of healed workout apex records.
+     */
+    fun healLegacyPointToPointApexes(context: Context): Int {
+        return synchronized(clusterLock) {
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val affectedClusterIds = mutableSetOf<Long>()
+            var healedCount = 0
+
+            try {
+                workoutRepo.forEachWorkoutPolylineCandidate { candidate ->
+                    val workoutId = candidate.workoutId
+                    val clusterId = candidate.clusterId
+                    val polyline = candidate.polyline ?: return@forEachWorkoutPolylineCandidate
+
+                    val start = workoutRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) ?: return@forEachWorkoutPolylineCandidate
+                    val end = workoutRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) ?: return@forEachWorkoutPolylineCandidate
+
+                    val directDist = distanceBetween(start, end)
+                    // REQ-DAT-039.5: Preserve closed-loop routes (< 150m) 100%
+                    if (directDist < 150f) return@forEachWorkoutPolylineCandidate
+
+                    val recordedApex = workoutRepo.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+
+                    // A->B workout: evaluate bipolar product true apex without premature distance-to-end skip filter (ATT-6686)
+                    val points = PolyUtil.decode(polyline)
+                    if (points.isNotEmpty()) {
+                        val trueApex = findApexFromPoints(start, points, end)
+                        val trueDisp = distanceBetween(start, trueApex).toDouble()
+
+                        if (recordedApex == null || distanceBetween(recordedApex, trueApex) > 25f) {
+                            workoutRepo.updateExtremaValue(
+                                workoutId,
+                                SensorType.LINE_DISTANCE_m,
+                                ExtremaType.MAX,
+                                trueDisp,
+                                trueApex
+                            )
+                            healedCount++
+                            if (clusterId > 0L) {
+                                affectedClusterIds.add(clusterId)
+                            }
+                        }
+                    }
+                }
+
+                // Recalculate centroids for all affected clusters
+                for (clusterId in affectedClusterIds) {
+                    val cluster = dbManager.getClusterById(clusterId) ?: continue
+                    var count = 0
+                    var sumStartLat = 0.0
+                    var sumStartLng = 0.0
+                    var sumEndLat = 0.0
+                    var sumEndLng = 0.0
+                    var sumApexLat = 0.0
+                    var sumApexLng = 0.0
+                    var sumDist = 0.0
+
+                    workoutRepo.forEachWorkoutDistanceCandidateForCluster(clusterId) { candidate ->
+                        val wId = candidate.workoutId
+                        val dist = candidate.distance
+                        val s = workoutRepo.getExtremaPosition(wId, SensorType.LATITUDE, ExtremaType.START)
+                        val e = workoutRepo.getExtremaPosition(wId, SensorType.LATITUDE, ExtremaType.END)
+                        val a = workoutRepo.getExtremaPosition(wId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) ?: e
+                        if (s != null && e != null && a != null) {
+                            sumStartLat += s.latitude
+                            sumStartLng += s.longitude
+                            sumEndLat += e.latitude
+                            sumEndLng += e.longitude
+                            sumApexLat += a.latitude
+                            sumApexLng += a.longitude
+                            sumDist += dist
+                            count++
+                        }
+                    }
+
+                    if (count > 0) {
+                        val updatedCluster = cluster.copy(
+                            startLat = sumStartLat / count,
+                            startLng = sumStartLng / count,
+                            endLat = sumEndLat / count,
+                            endLng = sumEndLng / count,
+                            maxDispLat = sumApexLat / count,
+                            maxDispLng = sumApexLng / count,
+                            refDistance = sumDist / count
+                        )
+                        dbManager.updateCluster(updatedCluster)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("WorkoutClusterEngine", "Failed to heal legacy point-to-point apexes", e)
+            }
+            healedCount
         }
     }
 
@@ -466,28 +583,46 @@ class WorkoutClusterEngine private constructor(context: Context) {
         }
     }
 
+    /**
+     * Updates a linked cluster's name from a route rename after trimming and uniqueness checks (REQ-PER-041.1).
+     */
     fun syncRouteNameChange(clusterId: Long, newName: String) {
+        val trimmedName = newName.trim()
+        if (clusterId == -1L || trimmedName.isEmpty()) return
         synchronized(clusterLock) {
-            if (clusterId == -1L) return
             val match = dbManager.getClusterById(clusterId)
             if (match != null) {
-                val uniqueName = findUniqueClusterName(newName, match.id)
-                dbManager.updateCluster(match.copy(name = uniqueName))
+                val uniqueName = findUniqueClusterName(trimmedName, match.id)
+                if (uniqueName.isNotEmpty()) {
+                    dbManager.updateCluster(match.copy(name = uniqueName))
+                }
             }
         }
     }
 
     fun learnFromRoute(route: RouteWithPath): Long {
+        val start = route.path.firstOrNull()?.latLng ?: return -1L
+        val clusterId = learnFromRouteInternal(route, deferredStartAnchors = null)
+        if (clusterId > 0L) {
+            ensureStartingLocationAnchor(start)
+        }
+        return clusterId
+    }
+
+    private fun learnFromRouteInternal(
+        route: RouteWithPath,
+        deferredStartAnchors: MutableSet<LatLng>? = null
+    ): Long {
         synchronized(clusterLock) {
             val path = route.path
             if (path.size < 2) return -1L
             val start = path.first().latLng
             val end = path.last().latLng
             val distance = route.summary.distance
-            
+
             var minLat = 90.0; var maxLat = -90.0; var minLng = 180.0; var maxLng = -180.0
-            val apex = findApexFromPoints(start, path.map { it.latLng })
-            
+            val pathPoints = path.map { it.latLng }
+            val apex = findApexFromPoints(start, pathPoints, end)
             path.forEach { point ->
                 val lat = point.latLng.latitude
                 val lon = point.latLng.longitude
@@ -496,192 +631,80 @@ class WorkoutClusterEngine private constructor(context: Context) {
                 if (lon < minLng) minLng = lon
                 if (lon > maxLng) maxLng = lon
             }
-            
-            val sportId = SportTypeDatabaseManager.getSportTypeId(route.summary.bSportType)
-            return learnFromWorkout(
+            val sportId = SportTypesRepository.getSportTypeId(route.summary.bSportType)
+            return learnFromWorkoutInternal(
                 start, end, apex, distance, route.summary.name, sportId,
-                minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng
+                minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng,
+                workoutPolyline = pathPoints, deferredStartAnchors = deferredStartAnchors
             )
         }
     }
 
     /**
-     * O(1) Hierarchical sync pass for history (ATT-371/392).
+     * Read-only check returning `true` iff at least one valid route (`path.size >= 2`) or eligible
+     * GPS workout (`distance > 100 m` with `START`/`END`/`APEX` extrema) lacks a valid cluster ID
+     * present in `RouteClusters.db` (`REQ-STB-062.3`).
+     */
+    fun hasPendingHistoryMigration(context: Context): Boolean =
+        WorkoutClusterHistoryMigrator.hasPendingHistoryMigration(context, this)
+
+    /**
+     * Non-monolithic, resumable chunked sync pass for cluster history (`REQ-STB-062.1`–`.2`, `REQ-STB-048.2`).
      */
     @JvmOverloads
     fun migrateHistory(context: Context, listener: ClusterMigrationListener? = null) {
-        synchronized(clusterLock) {
-        val routesDb = RoutesDatabaseManager.getInstance(context)
-        val routesDbInstance = routesDb.getDatabase()
-        val routes = routesDb.getAllRoutes()
-        
-        routesDbInstance.beginTransaction()
-        try {
-            routes.forEachIndexed { index, routeWithPath ->
-                listener?.onPhase1Progress(index + 1, routes.size)
-                val clusterId = learnFromRoute(routeWithPath)
-                if (clusterId != -1L) {
-                    routesDb.updateRouteSummary(routeWithPath.summary.copy(clusterId = clusterId))
-                }
-            }
-            routesDbInstance.setTransactionSuccessful()
-        } finally {
-            routesDbInstance.endTransaction()
-        }
-        
-        // Ensure Phase 1 hits 100% if no routes existed
-        if (routes.isEmpty()) {
-            listener?.onPhase1Progress(0, 0)
-        }
-
-        val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-        val cursor = summariesManager.getCursorForAllWorkoutsAsc() ?: return
-        val summariesDb = summariesManager.getDatabase()
-        val clusterDbInstance = dbManager.getDatabase()
-        val localClusters = dbManager.getAllClusters().toMutableList()
-
-        summariesDb.beginTransaction()
-        try {
-            clusterDbInstance.beginTransaction()
-            try {
-                cursor.use { c ->
-                    val total = c.count
-                    var count = 0
-                    while (c.moveToNext()) {
-                        count++
-                        if (count % 5 == 0 || count == total) {
-                            listener?.onPhase2Progress(count, total)
-                        }
-
-                        val candidate = ClusterWorkoutCandidateDto.fromCursor(c)
-                        val workoutId = candidate.workoutId
-                        val workoutName = candidate.workoutName
-                        val fileBaseName = candidate.fileBaseName
-                        val sportId = candidate.sportId
-                        val distance = candidate.distance
-
-                        val start = summariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START)
-                        val end = summariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END)
-                        val apex = summariesManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
-                        val minAltPos = summariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
-                        val maxAltPos = summariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
-
-                        if (start != null && end != null && apex != null && distance > 100.0) {
-                            val isDefault = workoutName.isNullOrEmpty() || workoutName == fileBaseName
-                            val normalizedName = if (!isDefault) stripHitCount(workoutName) else null
-                            val workoutSportType = SportTypeDatabaseManager.getInstance(context).getBSportType(sportId)
-                            
-                            val match = suggestCluster(start, end, apex, distance, normalizedName, workoutSportType, minAltPos, maxAltPos, localClusters)
-                            if (match != null) {
-                                val rawName = normalizedName ?: match.name
-                                val finalName = if (match.name == rawName) rawName else findUniqueClusterName(rawName, match.id, localClusters)
-                                val finalSport = if (!isDefault) sportId else match.probableSportId
-
-                                // ATT-354: Migrate bounds
-                                val wMinLat = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LAT)
-                                val wMinLng = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LNG)
-                                val wMaxLat = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LAT)
-                                val wMaxLng = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LNG)
-
-                                val minLat = if (wMinLat != null) minOf(match.minLat ?: 90.0, wMinLat) else match.minLat
-                                val minLng = if (wMinLng != null) minOf(match.minLng ?: 180.0, wMinLng) else match.minLng
-                                val maxLat = if (wMaxLat != null) maxOf(match.maxLat ?: -90.0, wMaxLat) else match.maxLat
-                                val maxLng = if (wMaxLng != null) maxOf(match.maxLng ?: -180.0, wMaxLng) else match.maxLng
-
-                                val updatedMinAltLat = if (minAltPos != null) {
-                                    if (match.minAltLat != null) (match.minAltLat * match.hitCount + minAltPos.latitude) / (match.hitCount + 1)
-                                    else minAltPos.latitude
-                                } else match.minAltLat
-                                val updatedMinAltLng = if (minAltPos != null) {
-                                    if (match.minAltLng != null) (match.minAltLng * match.hitCount + minAltPos.longitude) / (match.hitCount + 1)
-                                    else minAltPos.longitude
-                                } else match.minAltLng
-
-                                val updatedMaxAltLat = if (maxAltPos != null) {
-                                    if (match.maxAltLat != null) (match.maxAltLat * match.hitCount + maxAltPos.latitude) / (match.hitCount + 1)
-                                    else maxAltPos.latitude
-                                } else match.maxAltLat
-                                val updatedMaxAltLng = if (maxAltPos != null) {
-                                    if (match.maxAltLng != null) (match.maxAltLng * match.hitCount + maxAltPos.longitude) / (match.hitCount + 1)
-                                    else maxAltPos.longitude
-                                } else match.maxAltLng
-
-                                val updated = match.copy(
-                                    name = finalName, probableSportId = finalSport,
-                                    startLat = (match.startLat * match.hitCount + start.latitude) / (match.hitCount + 1),
-                                    startLng = (match.startLng * match.hitCount + start.longitude) / (match.hitCount + 1),
-                                    endLat = (match.endLat * match.hitCount + end.latitude) / (match.hitCount + 1),
-                                    endLng = (match.endLng * match.hitCount + end.longitude) / (match.hitCount + 1),
-                                    maxDispLat = (match.maxDispLat * match.hitCount + apex.latitude) / (match.hitCount + 1),
-                                    maxDispLng = (match.maxDispLng * match.hitCount + apex.longitude) / (match.hitCount + 1),
-                                    refDistance = (match.refDistance * match.hitCount + distance) / (match.hitCount + 1),
-                                    bSportType = SportTypeDatabaseManager.getInstance(context).getBSportType(finalSport),
-                                    minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng,
-                                    minAltLat = updatedMinAltLat,
-                                    minAltLng = updatedMinAltLng,
-                                    maxAltLat = updatedMaxAltLat,
-                                    maxAltLng = updatedMaxAltLng
-                                )
-                                dbManager.updateCluster(updated)
-                                assignClusterToWorkout(context, workoutId, updated.id)
-                                val refreshed = dbManager.getClusterById(updated.id) ?: updated
-                                val idx = localClusters.indexOfFirst { it.id == refreshed.id }
-                                if (idx != -1) localClusters[idx] = refreshed else localClusters.add(refreshed)
-                            } else {
-                                val clusterName = if (!isDefault) {
-                                    normalizedName!!
-                                } else {
-                                    val seedName = try {
-                                        val startLoc = KnownLocationsDatabaseManager.getInstance(context).getMyLocation(start)
-                                        WorkoutAutoNamingHelper.generateClusterSeedName(context, startLoc)
-                                    } catch (e: Exception) {
-                                        null
-                                    }
-                                    seedName ?: context.getString(R.string.cluster_default_name_format, fileBaseName?.take(10) ?: "Workout")
-                                }
-                                
-                                val wMinLat = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LAT)
-                                val wMinLng = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LNG)
-                                val wMaxLat = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LAT)
-                                val wMaxLng = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LNG)
-
-                                val newId = learnFromWorkout(
-                                    start, end, apex, distance, clusterName, sportId,
-                                    minLat = wMinLat, minLng = wMinLng, maxLat = wMaxLat, maxLng = wMaxLng,
-                                    minAltPos = minAltPos, maxAltPos = maxAltPos,
-                                    cachedClusters = localClusters
-                                )
-                                assignClusterToWorkout(context, workoutId, newId)
-                                val refreshed = dbManager.getClusterById(newId)
-                                if (refreshed != null) {
-                                    val idx = localClusters.indexOfFirst { it.id == refreshed.id }
-                                    if (idx != -1) localClusters[idx] = refreshed else localClusters.add(refreshed)
-                                }
-                            }
-                        }
-                    }
-                }
-                clusterDbInstance.setTransactionSuccessful()
-            } finally {
-                clusterDbInstance.endTransaction()
-            }
-            summariesDb.setTransactionSuccessful()
-        } finally {
-            summariesDb.endTransaction()
-        }
-        }
+        migrateHistoryInternal(context, listener, clearExistingClusters = false)
     }
 
-    private fun findUniqueClusterName(baseName: String, excludeId: Long = -1, cachedClusters: List<WorkoutCluster>? = null): String {
-        var candidate = baseName; var counter = 2
+    internal fun migrateHistoryInternal(
+        context: Context,
+        listener: ClusterMigrationListener?,
+        clearExistingClusters: Boolean,
+        batchSize: Int = WorkoutClusterHistoryMigrator.MIGRATION_BATCH_SIZE
+    ) {
+        WorkoutClusterHistoryMigrator.migrateHistory(context, this, listener, clearExistingClusters, batchSize)
+    }
+
+    internal fun getAllClustersSync(): List<WorkoutCluster> = dbManager.getAllClusters()
+    internal fun insertClusterSync(cluster: WorkoutCluster): Long = dbManager.insertCluster(cluster)
+    internal fun updateClusterSync(cluster: WorkoutCluster) = dbManager.updateCluster(cluster)
+    internal fun deleteAllClustersSync() = dbManager.deleteAllClusters()
+    internal fun <T> runClusterTransaction(block: () -> T): T = clusterRepo.runInTransaction(block)
+    internal fun getWorkoutExtremaValueSync(
+        workoutId: Long,
+        sensorType: SensorType,
+        extremaType: ExtremaType
+    ): Double? = clusterRepo.getWorkoutExtremaValue(workoutId, sensorType, extremaType)
+
+    internal fun assignClusterForMigration(
+        context: Context,
+        workoutId: Long,
+        clusterId: Long,
+        ignorePreviousCluster: Boolean = false
+    ) {
+        assignClusterToWorkoutInternal(
+            context = context,
+            workoutId = workoutId,
+            clusterId = clusterId,
+            skipTargetRecompute = true,
+            ignorePreviousCluster = ignorePreviousCluster
+        )
+    }
+
+    internal fun findUniqueClusterName(
+        baseName: String,
+        excludeId: Long = -1,
+        cachedClusters: List<WorkoutCluster>? = null
+    ): String {
         val isTaken: (String) -> Boolean = if (cachedClusters != null) {
-            { name -> cachedClusters.any { it.name == name && it.id != excludeId } }
+            { name -> cachedClusters.any { it.name.trim() == name && it.id != excludeId } }
         } else {
             { name -> dbManager.isNameTaken(name, excludeId) }
         }
-        while (isTaken(candidate)) { candidate = "$baseName var $counter"; counter++ }
-        return candidate
+        return resolveUniqueClusterName(baseName, isTaken)
     }
+
+    internal fun getClusterById(clusterId: Long): WorkoutCluster? = dbManager.getClusterById(clusterId)
 
     @JvmOverloads
     fun assignClusterToWorkout(
@@ -691,97 +714,124 @@ class WorkoutClusterEngine private constructor(context: Context) {
         forceIdentity: Boolean = false,
         customWorkoutName: String? = null
     ) {
+        assignClusterToWorkoutInternal(
+            context = context,
+            workoutId = workoutId,
+            clusterId = clusterId,
+            forceIdentity = forceIdentity,
+            customWorkoutName = customWorkoutName,
+            explicitPreviousClusterId = null,
+            skipTargetRecompute = false
+        )
+    }
+
+    private fun assignClusterToWorkoutInternal(
+        context: Context,
+        workoutId: Long,
+        clusterId: Long,
+        forceIdentity: Boolean = false,
+        customWorkoutName: String? = null,
+        explicitPreviousClusterId: Long? = null,
+        skipTargetRecompute: Boolean = false,
+        ignorePreviousCluster: Boolean = false
+    ) {
         synchronized(clusterLock) {
             if (clusterId <= 0L) {
                 unassignClusterFromWorkout(context, workoutId)
                 return
             }
-            val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-            val clusterDb = WorkoutClusterDatabaseManager.getInstance(context)
-            val previousClusterId = summariesManager.getLong(workoutId, WorkoutSummaries.CLUSTER_ID) ?: -1L
-            val cluster = clusterDb.getClusterById(clusterId) ?: return
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val previousClusterId = if (ignorePreviousCluster) {
+                -1L
+            } else {
+                explicitPreviousClusterId?.takeIf { it > 0L }
+                    ?: workoutRepo.getWorkoutClusterId(workoutId)
+            }
+            val cluster = dbManager.getClusterById(clusterId) ?: return
 
             // 1. Update WorkoutSummaries first so it remains the authoritative single source of truth
             val values = android.content.ContentValues().apply {
-                put(WorkoutSummaries.CLUSTER_ID, clusterId)
-                val currentName = summariesManager.getString(workoutId, WorkoutSummaries.WORKOUT_NAME)
-                val fileBaseName = summariesManager.getString(workoutId, WorkoutSummaries.FILE_BASE_NAME)
+                put("clusterId", clusterId)
+                val currentName = workoutRepo.getWorkoutName(workoutId)
+                val fileBaseName = workoutRepo.getWorkoutFileBaseName(workoutId)
                 if (customWorkoutName != null) {
-                    put(WorkoutSummaries.WORKOUT_NAME, customWorkoutName)
-                } else if (forceIdentity || currentName.isNullOrEmpty() || currentName == fileBaseName) {
+                    put("exportName", customWorkoutName)
+                } else if (forceIdentity || currentName.isNullOrBlank() || currentName.trim() == fileBaseName?.trim()) {
                     val displayCount = if (previousClusterId == clusterId) cluster.hitCount else cluster.hitCount + 1
-                    put(WorkoutSummaries.WORKOUT_NAME, formatClusterWorkoutName(context, cluster.name, displayCount, cluster.hasCounter))
+                    put("exportName", formatClusterWorkoutName(context, cluster.name, displayCount, cluster.hasCounter))
                 }
             }
-            summariesManager.database.update(WorkoutSummaries.TABLE, values, "${WorkoutSummaries.C_ID} = ?", arrayOf(workoutId.toString()))
+            workoutRepo.updateWorkoutSummary(workoutId, values)
 
-            // 2. Decrement/reconcile the old cluster if changed (ATT-318)
-            if (previousClusterId != -1L && previousClusterId != clusterId) {
-                val oldCluster = clusterDb.getClusterById(previousClusterId)
-                if (oldCluster != null) {
-                    val realOldCount = summariesManager.getWorkoutCountForCluster(previousClusterId)
-                    val newOldHitCount = if (realOldCount >= 0) realOldCount else (oldCluster.hitCount - 1).coerceAtLeast(0)
-                    val updatedOld = oldCluster.copy(
-                        hitCount = newOldHitCount,
-                        previewPaths = if (newOldHitCount == 0) emptyList() else oldCluster.previewPaths
-                    )
-                    clusterDb.updateCluster(updatedOld)
+            // 2. Authoritatively recompute the former cluster when moving out (REQ-SET-139.1, ATT-9789)
+            if (previousClusterId > 0L && previousClusterId != clusterId) {
+                recomputeAndPersistCluster(context, workoutRepo, previousClusterId, removedCount = 1)
+            }
+
+            // 3. Reconcile target cluster centroid, hitCount, sport, and previewPaths
+            val refreshedCluster = WorkoutClusterReconciler.recomputeTargetCluster(
+                context = context,
+                workoutRepo = workoutRepo,
+                targetCluster = cluster,
+                workoutId = workoutId,
+                isSameCluster = previousClusterId == clusterId,
+                skipTargetRecompute = skipTargetRecompute
+            )
+            dbManager.updateCluster(refreshedCluster)
+            recordRecentTargetAssignment(workoutId, clusterId)
+            applyIdentityAfterAssignment(context, workoutRepo, workoutId, cluster, forceIdentity)
+        }
+    }
+
+    private fun applyIdentityAfterAssignment(
+        context: Context,
+        workoutRepo: ClusterWorkoutDataPort,
+        workoutId: Long,
+        cluster: WorkoutCluster,
+        forceIdentity: Boolean
+    ) {
+        val sportStr = workoutRepo.getWorkoutSportString(workoutId)
+        val currentBSport = safeEnumValueOf(sportStr, BSportType.UNKNOWN, TAG)
+        val avgSpeed = workoutRepo.getWorkoutAvgSpeed(workoutId) ?: 0.0
+        val discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(context)
+        val hardwareIdentity = discoveryManager.resolveIdentity(workoutId, currentBSport, avgSpeed)
+        when {
+            !forceIdentity && hardwareIdentity.isHighConfidence -> {
+                val effectiveIdentity = if (hardwareIdentity.canRefineWithCluster(cluster)) {
+                    discoveryManager.refineIdentityWithCluster(hardwareIdentity, cluster)
+                } else {
+                    hardwareIdentity
                 }
+                workoutRepo.applyInferredIdentity(workoutId, effectiveIdentity)
             }
-
-            // 3. Increment/reconcile new cluster hitCount from authoritative WorkoutSummaries (ATT-318)
-            val polyline = summariesManager.getString(workoutId, WorkoutSummaries.MAP_POLYLINE)
-            val realCount = summariesManager.getWorkoutCountForCluster(clusterId)
-            val newHitCount = if (realCount > 0) realCount else (if (previousClusterId != clusterId) cluster.hitCount + 1 else cluster.hitCount)
-            val newPreviews = if (!polyline.isNullOrEmpty() && !cluster.previewPaths.contains(polyline)) {
-                (listOf(polyline) + cluster.previewPaths).take(5)
-            } else cluster.previewPaths
-            
-            val refreshedCluster = cluster.copy(hitCount = newHitCount, previewPaths = newPreviews)
-            clusterDb.updateCluster(refreshedCluster)
-
-            val sportStr = summariesManager.getString(workoutId, WorkoutSummaries.B_SPORT)
-            val currentBSport = safeEnumValueOf(sportStr, BSportType.UNKNOWN, TAG)
-            val avgSpeed = summariesManager.getDouble(workoutId, WorkoutSummaries.SPEED_AVERAGE_mps) ?: 0.0
-            val discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(context)
-            val hardwareIdentity = discoveryManager.resolveIdentity(workoutId, currentBSport, avgSpeed)
-            if (!forceIdentity && hardwareIdentity.isHighConfidence) {
-                summariesManager.applyInferredIdentity(workoutId, hardwareIdentity)
-            } else if (cluster.probableSportId > 0) {
-                summariesManager.applyInferredIdentity(workoutId, discoveryManager.inferIdentityFromSport(cluster.probableSportId))
-            } else if (hardwareIdentity.sportId > 0) {
-                summariesManager.applyInferredIdentity(workoutId, hardwareIdentity)
-            }
+            cluster.probableSportId > 0 ->
+                workoutRepo.applyInferredIdentity(workoutId, discoveryManager.inferIdentityFromSport(cluster.probableSportId))
+            hardwareIdentity.sportId > 0 ->
+                workoutRepo.applyInferredIdentity(workoutId, hardwareIdentity)
         }
     }
 
     /**
-     * Unassigns a workout from its workout cluster, atomically decrementing the cluster's hit count (REQ-SET-059, ATT-318).
+     * Unassigns a workout from its workout cluster, authoritatively recomputing the former
+     * cluster's centroid, bounds, altitude extrema, sport, `hitCount`, and `previewPaths`
+     * from surviving members (`REQ-SET-059`, `REQ-SET-139.2`, `ATT-9789`).
      */
     fun unassignClusterFromWorkout(context: Context, workoutId: Long) {
         synchronized(clusterLock) {
-            val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-            val clusterDb = WorkoutClusterDatabaseManager.getInstance(context)
-            val previousClusterId = summariesManager.getLong(workoutId, WorkoutSummaries.CLUSTER_ID) ?: -1L
-            
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val previousClusterId = workoutRepo.getWorkoutClusterId(workoutId)
+            recentTargetAssignments.remove(workoutId)
+
             val values = android.content.ContentValues().apply {
-                put(WorkoutSummaries.CLUSTER_ID, -1L)
+                put("clusterId", -1L)
             }
-            summariesManager.database.update(WorkoutSummaries.TABLE, values, "${WorkoutSummaries.C_ID} = ?", arrayOf(workoutId.toString()))
+            workoutRepo.updateWorkoutSummary(workoutId, values)
 
             if (previousClusterId > 0L) {
-                val oldCluster = clusterDb.getClusterById(previousClusterId)
-                if (oldCluster != null) {
-                    val realOldCount = summariesManager.getWorkoutCountForCluster(previousClusterId)
-                    val newOldHitCount = if (realOldCount >= 0) realOldCount else (oldCluster.hitCount - 1).coerceAtLeast(0)
-                    val updatedOld = oldCluster.copy(
-                        hitCount = newOldHitCount,
-                        previewPaths = if (newOldHitCount == 0) emptyList() else oldCluster.previewPaths
-                    )
-                    clusterDb.updateCluster(updatedOld)
-                }
+                recomputeAndPersistCluster(context, workoutRepo, previousClusterId, removedCount = 1)
             }
         }
+        WorkoutClusterRepository.getInstance(context).refreshClustersAsync()
     }
 
     /**
@@ -790,64 +840,38 @@ class WorkoutClusterEngine private constructor(context: Context) {
     @JvmOverloads
     fun createNewClusterFromWorkout(
         context: Context,
-        workout: WorkoutData,
+        workout: ClusterWorkoutSnapshot,
         customName: String? = null,
         hasCounter: Boolean = true,
         customWorkoutName: String? = null
     ): Long {
         synchronized(clusterLock) {
-            val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-            val start = workout.startLatLng ?: summariesManager.getExtremaPosition(workout.id, SensorType.LATITUDE, ExtremaType.START) ?: return -1L
-            val end = workout.endLatLng ?: summariesManager.getExtremaPosition(workout.id, SensorType.LATITUDE, ExtremaType.END) ?: return -1L
-            val apex = workout.maxDisplacementLatLng ?: summariesManager.getExtremaPosition(workout.id, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) ?: end
-            val distance = workout.totalDistance
-            val sportId = workout.sportId
-            val clusterName = if (!customName.isNullOrBlank()) {
-                customName
-            } else if (workout.workoutName.isNotBlank()) {
-                workout.workoutName
-            } else {
-                val seedName = try {
-                    val startLoc = KnownLocationsDatabaseManager.getInstance(context).getMyLocation(start)
-                    WorkoutAutoNamingHelper.generateClusterSeedName(context, startLoc)
-                } catch (e: Exception) {
-                    null
-                }
-                seedName ?: context.getString(R.string.cluster_default_name_format, "Workout")
-            }
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val start = workoutRepo.getExtremaPosition(workout.id, SensorType.LATITUDE, ExtremaType.START) ?: workout.startLatLng ?: return -1L
+            val end = workoutRepo.getExtremaPosition(workout.id, SensorType.LATITUDE, ExtremaType.END) ?: workout.endLatLng ?: return -1L
+            val apex = workoutRepo.getExtremaPosition(workout.id, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) ?: workout.maxDisplacementLatLng ?: end
+            val minAltPos = workoutRepo.getExtremaPosition(workout.id, SensorType.ALTITUDE, ExtremaType.MIN) ?: workout.minAltitudeLatLng
+            val maxAltPos = workoutRepo.getExtremaPosition(workout.id, SensorType.ALTITUDE, ExtremaType.MAX) ?: workout.maxAltitudeLatLng
 
-            val minAltPos = workout.minAltitudeLatLng ?: summariesManager.getExtremaPosition(workout.id, SensorType.ALTITUDE, ExtremaType.MIN)
-            val maxAltPos = workout.maxAltitudeLatLng ?: summariesManager.getExtremaPosition(workout.id, SensorType.ALTITUDE, ExtremaType.MAX)
-
-            val uniqueName = findUniqueClusterName(stripHitCount(clusterName))
-            val newCluster = WorkoutCluster(
-                name = uniqueName,
-                probableSportId = sportId,
-                startLat = start.latitude,
-                startLng = start.longitude,
-                endLat = end.latitude,
-                endLng = end.longitude,
-                maxDispLat = apex.latitude,
-                maxDispLng = apex.longitude,
-                refDistance = distance,
-                hitCount = 0,
-                bSportType = SportTypeDatabaseManager.getInstance(context).getBSportType(sportId),
-                minLat = workout.minLat, minLng = workout.minLng, maxLat = workout.maxLat, maxLng = workout.maxLng,
-                minAltLat = minAltPos?.latitude,
-                minAltLng = minAltPos?.longitude,
-                maxAltLat = maxAltPos?.latitude,
-                maxAltLng = maxAltPos?.longitude,
-                hasCounter = hasCounter
-            )
-            val newClusterId = dbManager.insertCluster(newCluster)
-            assignClusterToWorkout(
-                context,
-                workout.id,
-                newClusterId,
-                forceIdentity = true,
+            return createClusterFromMetadata(
+                context = context,
+                workoutId = workout.id,
+                start = start,
+                end = end,
+                apex = apex,
+                distance = workout.totalDistance,
+                sportId = workout.sportId,
+                workoutName = workout.workoutName,
+                minLat = workout.minLat,
+                minLng = workout.minLng,
+                maxLat = workout.maxLat,
+                maxLng = workout.maxLng,
+                minAltPos = minAltPos,
+                maxAltPos = maxAltPos,
+                customName = customName,
+                hasCounter = hasCounter,
                 customWorkoutName = customWorkoutName
             )
-            return newClusterId
         }
     }
 
@@ -863,108 +887,241 @@ class WorkoutClusterEngine private constructor(context: Context) {
         customWorkoutName: String? = null
     ): Long {
         synchronized(clusterLock) {
-            val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-            val start = summariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) ?: return -1L
-            val end = summariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) ?: return -1L
-            val apex = summariesManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) ?: end
-            val distance = summariesManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m) ?: 0.0
-            val sportId = summariesManager.getLong(workoutId, WorkoutSummaries.SPORT_ID) ?: -1L
-            val wMinLat = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LAT)
-            val wMinLng = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LNG)
-            val wMaxLat = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LAT)
-            val wMaxLng = summariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LNG)
-            val workoutName = summariesManager.getString(workoutId, WorkoutSummaries.WORKOUT_NAME)
-            val clusterName = if (!customName.isNullOrBlank()) {
-                customName
-            } else if (!workoutName.isNullOrBlank()) {
-                workoutName
-            } else {
-                val seedName = try {
-                    val startLoc = KnownLocationsDatabaseManager.getInstance(context).getMyLocation(start)
-                    WorkoutAutoNamingHelper.generateClusterSeedName(context, startLoc)
-                } catch (e: Exception) {
-                    null
-                }
-                seedName ?: context.getString(R.string.cluster_default_name_format, "Workout")
-            }
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val start = workoutRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) ?: return -1L
+            val end = workoutRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) ?: return -1L
+            val apex = workoutRepo.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) ?: end
+            val distance = workoutRepo.getWorkoutDistance(workoutId) ?: 0.0
+            val sportId = workoutRepo.getWorkoutSportId(workoutId)
+            val wBounds = workoutRepo.getWorkoutRouteBounds(workoutId)
+            val workoutName = workoutRepo.getWorkoutName(workoutId)
+            val minAltPos = workoutRepo.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
+            val maxAltPos = workoutRepo.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
 
-            val minAltPos = summariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
-            val maxAltPos = summariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
-
-            val uniqueName = findUniqueClusterName(stripHitCount(clusterName))
-            val newCluster = WorkoutCluster(
-                name = uniqueName,
-                probableSportId = sportId,
-                startLat = start.latitude,
-                startLng = start.longitude,
-                endLat = end.latitude,
-                endLng = end.longitude,
-                maxDispLat = apex.latitude,
-                maxDispLng = apex.longitude,
-                refDistance = distance,
-                hitCount = 0,
-                bSportType = SportTypeDatabaseManager.getInstance(context).getBSportType(sportId),
-                minLat = wMinLat, minLng = wMinLng, maxLat = wMaxLat, maxLng = wMaxLng,
-                minAltLat = minAltPos?.latitude,
-                minAltLng = minAltPos?.longitude,
-                maxAltLat = maxAltPos?.latitude,
-                maxAltLng = maxAltPos?.longitude,
-                hasCounter = hasCounter
-            )
-            val newClusterId = dbManager.insertCluster(newCluster)
-            assignClusterToWorkout(
-                context,
-                workoutId,
-                newClusterId,
-                forceIdentity = true,
+            return createClusterFromMetadata(
+                context = context,
+                workoutId = workoutId,
+                start = start,
+                end = end,
+                apex = apex,
+                distance = distance,
+                sportId = sportId,
+                workoutName = workoutName,
+                minLat = wBounds.minLat,
+                minLng = wBounds.minLng,
+                maxLat = wBounds.maxLat,
+                maxLng = wBounds.maxLng,
+                minAltPos = minAltPos,
+                maxAltPos = maxAltPos,
+                customName = customName,
+                hasCounter = hasCounter,
                 customWorkoutName = customWorkoutName
             )
-            return newClusterId
         }
     }
 
+    private fun createClusterFromMetadata(
+        context: Context,
+        workoutId: Long,
+        start: LatLng,
+        end: LatLng,
+        apex: LatLng,
+        distance: Double,
+        sportId: Long,
+        workoutName: String?,
+        minLat: Double?,
+        minLng: Double?,
+        maxLat: Double?,
+        maxLng: Double?,
+        minAltPos: LatLng?,
+        maxAltPos: LatLng?,
+        customName: String?,
+        hasCounter: Boolean,
+        customWorkoutName: String?
+    ): Long {
+        val trimmedCustomName = customName?.trim()
+        val clusterName = if (!trimmedCustomName.isNullOrEmpty()) {
+            trimmedCustomName
+        } else if (!workoutName.isNullOrBlank()) {
+            workoutName.trim()
+        } else {
+            val seedName = try {
+                val startLoc = KnownLocationsRepository.getInstance(context).getMyLocation(start)
+                WorkoutAutoNamingHelper.generateClusterSeedName(context, startLoc)
+            } catch (e: Exception) {
+                null
+            }
+            seedName ?: context.getString(R.string.cluster_default_name_format, "Workout")
+        }
+
+        val uniqueName = findUniqueClusterName(stripHitCount(clusterName).trim())
+        val newCluster = WorkoutCluster(
+            name = uniqueName,
+            probableSportId = sportId,
+            startLat = start.latitude,
+            startLng = start.longitude,
+            endLat = end.latitude,
+            endLng = end.longitude,
+            maxDispLat = apex.latitude,
+            maxDispLng = apex.longitude,
+            refDistance = distance,
+            hitCount = 0,
+            bSportType = SportTypesRepository.getInstance(context).getBSportType(sportId),
+            minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng,
+            minAltLat = minAltPos?.latitude,
+            minAltLng = minAltPos?.longitude,
+            maxAltLat = maxAltPos?.latitude,
+            maxAltLng = maxAltPos?.longitude,
+            hasCounter = hasCounter
+        )
+        val newClusterId = dbManager.insertCluster(newCluster)
+        if (newClusterId <= 0L) return -1L
+        assignClusterToWorkout(
+            context,
+            workoutId,
+            newClusterId,
+            forceIdentity = true,
+            customWorkoutName = customWorkoutName
+        )
+        return newClusterId
+    }
+
     /**
-     * Calculates similarity between a spatial signature and a WorkoutCluster,
-     * supporting multi-sport candidate evaluation (ATT-773, REQ-SET-064).
+     * Silently seeds a genuinely new [WorkoutCluster] during workout import without falling back
+     * to [learnFromWorkout]'s name-based merge lookup (`REQ-MIG-060`).
+     *
+     * Strips any `#N` hit-count suffix from [workoutName], resolves collisions via
+     * [findUniqueClusterName], falls back to [KnownLocationsRepository] / date only when untitled,
+     * preserves [ensureStartingLocationAnchor], and assigns with `forceIdentity = false` so
+     * existing imported workout titles remain untouched.
      */
+    @JvmOverloads
+    fun createAutoClusterFromImport(
+        context: Context,
+        workoutId: Long,
+        start: LatLng,
+        end: LatLng,
+        apex: LatLng,
+        distance: Double,
+        sportId: Long,
+        workoutName: String?,
+        baseFileName: String,
+        firstTime: String? = null,
+        minLat: Double? = null,
+        minLng: Double? = null,
+        maxLat: Double? = null,
+        maxLng: Double? = null,
+        minAltPos: LatLng? = null,
+        maxAltPos: LatLng? = null
+    ): Long {
+        val newClusterId = synchronized(clusterLock) {
+            val rawTitle = workoutName?.trim()?.takeIf { it.isNotEmpty() && it != baseFileName }
+            val strippedTitle = if (rawTitle != null) stripHitCount(rawTitle).trim() else ""
+            val baseClusterName = if (strippedTitle.isNotEmpty()) {
+                strippedTitle
+            } else {
+                val seedName = try {
+                    val startLoc = KnownLocationsRepository.getInstance(context).getMyLocation(start)
+                    WorkoutAutoNamingHelper.generateClusterSeedName(context, startLoc)
+                } catch (_: Exception) {
+                    null
+                }
+                val dateFallback = firstTime?.take(10)?.takeIf { it.isNotBlank() }
+                    ?: baseFileName.take(10).ifEmpty { "Workout" }
+                seedName ?: context.getString(R.string.cluster_default_name_format, dateFallback)
+            }
+
+            val uniqueName = findUniqueClusterName(baseClusterName)
+                .ifEmpty { context.getString(R.string.cluster_default_name_format, "Workout") }
+
+            val resolvedSportType = SportTypesRepository.getInstance(appContext).getBSportType(sportId)
+            val newCluster = WorkoutCluster(
+                name = uniqueName, probableSportId = sportId,
+                startLat = start.latitude, startLng = start.longitude,
+                endLat = end.latitude, endLng = end.longitude,
+                maxDispLat = apex.latitude, maxDispLng = apex.longitude,
+                refDistance = distance, hitCount = 0, bSportType = resolvedSportType,
+                minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng,
+                minAltLat = minAltPos?.latitude, minAltLng = minAltPos?.longitude,
+                maxAltLat = maxAltPos?.latitude, maxAltLng = maxAltPos?.longitude
+            )
+            val insertedId = dbManager.insertCluster(newCluster)
+            if (insertedId <= 0L) return -1L
+            assignClusterToWorkout(
+                context = context,
+                workoutId = workoutId,
+                clusterId = insertedId,
+                forceIdentity = false
+            )
+            insertedId
+        }
+        ensureStartingLocationAnchor(start)
+        return newClusterId
+    }
+
     /**
      * Calculates similarity between a spatial signature and a WorkoutCluster,
      * supporting multi-sport candidate evaluation (ATT-773, REQ-SET-064)
      * and optional 3D altitude extrema coordinates (ATT-502, REQ-SET-065).
      */
+    @JvmOverloads
     fun calculateSimilarity(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        cluster: WorkoutCluster, 
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        cluster: WorkoutCluster,
         workoutName: String? = null,
         candidateSportTypes: Set<BSportType>,
         minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null
+        maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null,
+        minAltValue: Double? = null, maxAltValue: Double? = null
+    ): Double = calculateSimilarityInternal(
+        start, end, apex, distance, cluster, workoutName, candidateSportTypes, minAltPos, maxAltPos,
+        WorkoutClusterCorridorDetector.samplePolylineStationsOrNull(workoutPolyline, cluster.previewPaths.isNotEmpty()),
+        minAltValue, maxAltValue
+    )
+
+    private fun calculateSimilarityInternal(
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double, cluster: WorkoutCluster,
+        workoutName: String?, candidateSportTypes: Set<BSportType>,
+        minAltPos: LatLng?, maxAltPos: LatLng?, preSampledWorkoutStations: List<LatLng>?,
+        minAltValue: Double? = null, maxAltValue: Double? = null
     ): Double {
         val useAlt = minAltPos != null && maxAltPos != null &&
-                     cluster.minAltLatLng != null && cluster.maxAltLatLng != null &&
-                     try { TrainingApplication.useAltitudePosForClustering() } catch (e: Exception) { true }
+            cluster.minAltLatLng != null && cluster.maxAltLatLng != null &&
+            WorkoutClusterSimilarityMath.hasSufficientVerticalRelief(minAltValue, maxAltValue) &&
+            try { TrainingApplication.useAltitudePosForClustering() } catch (e: Exception) { true }
 
+        val tolEndpoints = TrainingApplication.getClusterTolEndpoints()
+        val tolApex = TrainingApplication.getClusterTolApex()
+        val tolDistance = TrainingApplication.getClusterTolDistance()
+        val distRatio = WorkoutClusterSimilarityMath.computeDistanceRatio(
+            distance, cluster.refDistance, tolDistance.toDouble()
+        )
         var totalScore = if (useAlt) {
-            val tolEndpoints = TrainingApplication.getClusterTolEndpoints()
-            val tolApex = TrainingApplication.getClusterTolApex()
-            val tolDistance = TrainingApplication.getClusterTolDistance()
             val tolAlt = try { TrainingApplication.getClusterTolAltitudePos() } catch (e: Exception) { 400f }
-
             val s1 = (distanceBetween(start, LatLng(cluster.startLat, cluster.startLng)) / tolEndpoints) * 0.20
             val s2 = (distanceBetween(end, LatLng(cluster.endLat, cluster.endLng)) / tolEndpoints) * 0.20
             val s3 = (distanceBetween(apex, LatLng(cluster.maxDispLat, cluster.maxDispLng)) / tolApex) * 0.20
-            val s4 = (Math.abs(distance - cluster.refDistance) / cluster.refDistance / tolDistance) * 0.20
+            val s4 = distRatio * 0.20
             val sMinAlt = (distanceBetween(minAltPos, cluster.minAltLatLng!!) / tolAlt) * 0.10
             val sMaxAlt = (distanceBetween(maxAltPos, cluster.maxAltLatLng!!) / tolAlt) * 0.10
             s1 + s2 + s3 + s4 + sMinAlt + sMaxAlt
         } else {
-            val s1 = (distanceBetween(start, LatLng(cluster.startLat, cluster.startLng)) / TrainingApplication.getClusterTolEndpoints()) * 0.25
-            val s2 = (distanceBetween(end, LatLng(cluster.endLat, cluster.endLng)) / TrainingApplication.getClusterTolEndpoints()) * 0.25
-            val s3 = (distanceBetween(apex, LatLng(cluster.maxDispLat, cluster.maxDispLng)) / TrainingApplication.getClusterTolApex()) * 0.25
-            val s4 = (Math.abs(distance - cluster.refDistance) / cluster.refDistance / TrainingApplication.getClusterTolDistance()) * 0.25
+            val s1 = (distanceBetween(start, LatLng(cluster.startLat, cluster.startLng)) / tolEndpoints) * 0.25
+            val s2 = (distanceBetween(end, LatLng(cluster.endLat, cluster.endLng)) / tolEndpoints) * 0.25
+            val s3 = (distanceBetween(apex, LatLng(cluster.maxDispLat, cluster.maxDispLng)) / tolApex) * 0.25
+            val s4 = distRatio * 0.25
             s1 + s2 + s3 + s4
         }
-        
+
+        // Corridor deviation tie-breaking (REQ-SET-097.3, REQ-MIG-062.2, ATT-5899, ATT-9019)
+        if (preSampledWorkoutStations != null && cluster.previewPaths.isNotEmpty()) {
+            try {
+                totalScore += previewStationCache.computeCorridorCost(cluster.id, cluster.previewPaths, preSampledWorkoutStations)
+            } catch (e: Exception) {
+                if (DEBUG) Log.w(TAG, "Failed to compute corridor deviation for cluster ${cluster.name}", e)
+            }
+        }
         // ATT-412 / ATT-773: Tiered Sport Type Awareness with Multi-Sport Candidate Evaluation
         if (TrainingApplication.useSportTypeForClustering()) {
             if (cluster.bSportType in candidateSportTypes) {
@@ -979,12 +1136,13 @@ class WorkoutClusterEngine private constructor(context: Context) {
             }
         }
 
-        if (workoutName != null) {
-            val normalizedWorkout = normalizeName(workoutName); val normalizedCluster = normalizeName(cluster.name)
-            if (normalizedWorkout.isNotEmpty() && normalizedWorkout == normalizedCluster) totalScore *= 0.5 
-        }
-        return totalScore
+        return WorkoutClusterSimilarityMath.applyTieBreakerAndNameBonus(
+            totalScore, cluster.hitCount, workoutName, cluster.name
+        )
     }
+
+    @Suppress("UnusedPrivateMember") private fun normalizeName(name: String): String =
+        WorkoutClusterSimilarityMath.normalizeComparisonName(name)
 
     /**
      * Backward-compatible single sport type overload.
@@ -992,138 +1150,330 @@ class WorkoutClusterEngine private constructor(context: Context) {
     @JvmOverloads
     fun calculateSimilarity(
         start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        cluster: WorkoutCluster, 
-        workoutName: String? = null,
+        cluster: WorkoutCluster, workoutName: String? = null,
         workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): Double = calculateSimilarity(
         start, end, apex, distance, cluster, workoutName,
         if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet(),
-        minAltPos, maxAltPos
+        minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
     )
 
-    private fun normalizeName(name: String): String = name.replace(Regex(" (?:# ?|var )\\d+$", RegexOption.IGNORE_CASE), "").trim().lowercase()
     @JvmOverloads
-    fun recalculateHistory(context: Context, listener: ClusterMigrationListener? = null) { 
-        dbManager.deleteAllClusters()
-        migrateHistory(context, listener) 
+    fun recalculateHistory(context: Context, listener: ClusterMigrationListener? = null) {
+        migrateHistoryInternal(context, listener, clearExistingClusters = true)
     }
 
+    @JvmOverloads
     fun getClusterScores(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        candidateSportTypes: Set<BSportType>,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, candidateSportTypes: Set<BSportType>,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): List<Pair<WorkoutCluster, Double>> {
-        val summariesManager = WorkoutSummariesDatabaseManager.getInstance(appContext)
-        val actualCounts = summariesManager.workoutCountsForAllClusters
+        val actualCounts = ClusterWorkoutDataPortRegistry.resolve(appContext).getWorkoutCountsForAllClusters()
         val clusters = dbManager.getAllClusters().map { cluster ->
             val realCount = actualCounts[cluster.id] ?: 0
+            // Read-only scoring projection: reflect authoritative counts in-memory without
+            // performing hidden SQLite writes during read queries (REQ-GEO-003, ATT-8133).
             if (cluster.hitCount != realCount) {
-                val healed = cluster.copy(
-                    hitCount = realCount,
-                    previewPaths = if (realCount == 0) emptyList() else cluster.previewPaths
-                )
-                dbManager.updateCluster(healed)
-                healed
-            } else {
-                cluster
-            }
+                val paths = if (realCount == 0) emptyList() else cluster.previewPaths
+                cluster.copy(hitCount = realCount, previewPaths = paths)
+            } else cluster
         }
-        return scoreClusters(clusters, start, end, apex, distance, workoutName, candidateSportTypes, minAltPos, maxAltPos)
+        return scoreClusters(
+            clusters, start, end, apex, distance, workoutName, candidateSportTypes,
+            minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
+        )
     }
 
     @JvmOverloads
     fun getClusterScores(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, workoutSportType: BSportType = BSportType.UNKNOWN,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): List<Pair<WorkoutCluster, Double>> = getClusterScores(
         start, end, apex, distance, workoutName,
         if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet(),
-        minAltPos, maxAltPos
+        minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
     )
-
-    fun scoreClusters(
-        clusters: List<WorkoutCluster>, 
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        candidateSportTypes: Set<BSportType>,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null
-    ): List<Pair<WorkoutCluster, Double>> = clusters.map { 
-        it to calculateSimilarity(start, end, apex, distance, it, workoutName, candidateSportTypes, minAltPos, maxAltPos) 
-    }.sortedBy { it.second }
 
     @JvmOverloads
     fun scoreClusters(
-        clusters: List<WorkoutCluster>, 
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null
+        clusters: List<WorkoutCluster>, start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, candidateSportTypes: Set<BSportType>,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
+    ): List<Pair<WorkoutCluster, Double>> {
+        val preSampled = WorkoutClusterCorridorDetector.samplePolylineStationsOrNull(
+            workoutPolyline, clusters.any { it.previewPaths.isNotEmpty() }
+        )
+        return clusters.map {
+            it to calculateSimilarityInternal(
+                start, end, apex, distance, it, workoutName, candidateSportTypes,
+                minAltPos, maxAltPos, preSampled, minAltValue, maxAltValue
+            )
+        }.sortedBy { it.second }
+    }
+
+    @JvmOverloads
+    fun scoreClusters(
+        clusters: List<WorkoutCluster>, start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, workoutSportType: BSportType = BSportType.UNKNOWN,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): List<Pair<WorkoutCluster, Double>> = scoreClusters(
         clusters, start, end, apex, distance, workoutName,
         if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet(),
-        minAltPos, maxAltPos
+        minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
     )
 
     fun moveWorkoutToCluster(context: Context, workoutId: Long, currentClusterId: Long, newClusterId: Long) {
         synchronized(clusterLock) {
-            val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-            val start = summariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START)
-            val end = summariesManager.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END)
-            val apex = summariesManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
-            val distance = summariesManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m)
-            if (start == null || end == null || apex == null || distance == null) return
-            val oldCluster = dbManager.getClusterById(currentClusterId)
-            if (oldCluster != null && oldCluster.hitCount > 1) {
-                dbManager.updateCluster(oldCluster.copy(
-                    startLat = (oldCluster.startLat * oldCluster.hitCount - start.latitude) / (oldCluster.hitCount - 1),
-                    startLng = (oldCluster.startLng * oldCluster.hitCount - start.longitude) / (oldCluster.hitCount - 1),
-                    endLat = (oldCluster.endLat * oldCluster.hitCount - end.latitude) / (oldCluster.hitCount - 1),
-                    endLng = (oldCluster.endLng * oldCluster.hitCount - end.longitude) / (oldCluster.hitCount - 1),
-                    maxDispLat = (oldCluster.maxDispLat * oldCluster.hitCount - apex.latitude) / (oldCluster.hitCount - 1),
-                    maxDispLng = (oldCluster.maxDispLng * oldCluster.hitCount - apex.longitude) / (oldCluster.hitCount - 1),
-                    refDistance = (oldCluster.refDistance * oldCluster.hitCount - distance) / (oldCluster.hitCount - 1)
-                ))
-                val mostFrequentSport = summariesManager.getMostFrequentSportIdForCluster(oldCluster.id)
-                if (mostFrequentSport != -1L && mostFrequentSport != oldCluster.probableSportId) {
-                    dbManager.updateCluster(oldCluster.copy(probableSportId = mostFrequentSport, bSportType = SportTypeDatabaseManager.getInstance(context).getBSportType(mostFrequentSport)))
-                }
+            if (newClusterId <= 0L) {
+                unassignClusterFromWorkout(context, workoutId)
+                return
             }
-            val newCluster = dbManager.getClusterById(newClusterId)
-            if (newCluster != null) {
-                dbManager.updateCluster(newCluster.copy(
-                    startLat = (newCluster.startLat * newCluster.hitCount + start.latitude) / (newCluster.hitCount + 1),
-                    startLng = (newCluster.startLng * newCluster.hitCount + start.longitude) / (newCluster.hitCount + 1),
-                    endLat = (newCluster.endLat * newCluster.hitCount + end.latitude) / (newCluster.hitCount + 1),
-                    endLng = (newCluster.endLng * newCluster.hitCount + end.longitude) / (newCluster.hitCount + 1),
-                    maxDispLat = (newCluster.maxDispLat * newCluster.hitCount + apex.latitude) / (newCluster.hitCount + 1),
-                    maxDispLng = (newCluster.maxDispLng * newCluster.hitCount + apex.longitude) / (newCluster.hitCount + 1),
-                    refDistance = (newCluster.refDistance * newCluster.hitCount + distance) / (newCluster.hitCount + 1)
-                ))
-                val mostFrequentSport = summariesManager.getMostFrequentSportIdForCluster(newCluster.id)
-                if (mostFrequentSport != -1L && mostFrequentSport != newCluster.probableSportId) {
-                    dbManager.updateCluster(newCluster.copy(probableSportId = mostFrequentSport, bSportType = SportTypeDatabaseManager.getInstance(context).getBSportType(mostFrequentSport)))
-                }
-            }
-            assignClusterToWorkout(context, workoutId, newClusterId)
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val effectiveSourceId = currentClusterId.takeIf { it > 0L } ?: workoutRepo.getWorkoutClusterId(workoutId)
+            assignClusterToWorkoutInternal(
+                context = context,
+                workoutId = workoutId,
+                clusterId = newClusterId,
+                forceIdentity = false,
+                customWorkoutName = null,
+                explicitPreviousClusterId = effectiveSourceId,
+                skipTargetRecompute = false
+            )
         }
     }
 
-    fun manuallyCreateCluster(name: String, sportId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double): Long {
+    /**
+     * Atomically merges a source cluster into a target cluster (ATT-5666 / REQ-SET-089).
+     *
+     * 1. Reassigns all workouts and routes with clusterId = sourceId to targetId.
+     * 2. Synthesizes combined weighted centroid, bounds, hit count, and probable sport.
+     * 3. Updates targetCluster and deletes sourceCluster from database.
+     *
+     * @return true if merge succeeded, false if either cluster was not found
+     */
+    fun mergeClusters(context: Context, sourceId: Long, targetId: Long): Boolean {
+        if (sourceId <= 0L || targetId <= 0L || sourceId == targetId) return false
         synchronized(clusterLock) {
-            return dbManager.insertCluster(WorkoutCluster(
-                name = findUniqueClusterName(name), probableSportId = sportId, startLat = start.latitude, startLng = start.longitude,
-                endLat = end.latitude, endLng = end.longitude, maxDispLat = apex.latitude, maxDispLng = apex.longitude,
-                refDistance = distance, hitCount = 0, bSportType = SportTypeDatabaseManager.getInstance(appContext).getBSportType(sportId)
-            ))
+            val sourceCluster = dbManager.getClusterById(sourceId) ?: return false
+            val targetCluster = dbManager.getClusterById(targetId) ?: return false
+
+            val workoutPort = ClusterWorkoutDataPortRegistry.resolve(context)
+            val routesRepo = RoutesRepository.getInstance(context)
+            // Canonical tx order: clusterLock -> WorkoutSummaries -> Routes -> RouteClusters (REQ-STB-048.4)
+            workoutPort.runInTransaction {
+                routesRepo.runInTransaction {
+                    clusterRepo.runInTransaction {
+                        // 1. Reassign workouts & routes
+                        workoutPort.reassignClusterWorkouts(sourceId, targetId)
+                        routesRepo.reassignClusterRoutes(sourceId, targetId)
+
+                        // 2. Synthesize combined weighted centroid & statistics
+                        val nSource = sourceCluster.hitCount
+                        val nTarget = targetCluster.hitCount
+                        val totalHits = nSource + nTarget
+
+                        val updatedCluster = if (totalHits > 0) {
+                            val wSrc = nSource.toDouble() / totalHits
+                            val wTgt = nTarget.toDouble() / totalHits
+                            val newMinAltLat = when {
+                                targetCluster.minAltLat != null && sourceCluster.minAltLat != null ->
+                                    targetCluster.minAltLat * wTgt + sourceCluster.minAltLat * wSrc
+                                else -> targetCluster.minAltLat ?: sourceCluster.minAltLat
+                            }
+                            val newMinAltLng = when {
+                                targetCluster.minAltLng != null && sourceCluster.minAltLng != null ->
+                                    targetCluster.minAltLng * wTgt + sourceCluster.minAltLng * wSrc
+                                else -> targetCluster.minAltLng ?: sourceCluster.minAltLng
+                            }
+                            val newMaxAltLat = when {
+                                targetCluster.maxAltLat != null && sourceCluster.maxAltLat != null ->
+                                    targetCluster.maxAltLat * wTgt + sourceCluster.maxAltLat * wSrc
+                                else -> targetCluster.maxAltLat ?: sourceCluster.maxAltLat
+                            }
+                            val newMaxAltLng = when {
+                                targetCluster.maxAltLng != null && sourceCluster.maxAltLng != null ->
+                                    targetCluster.maxAltLng * wTgt + sourceCluster.maxAltLng * wSrc
+                                else -> targetCluster.maxAltLng ?: sourceCluster.maxAltLng
+                            }
+                            val mostFrequentSport = workoutPort.getMostFrequentSportIdForCluster(targetId)
+                            val sportId = if (mostFrequentSport != -1L) {
+                                mostFrequentSport
+                            } else {
+                                targetCluster.probableSportId
+                            }
+                            val bSport = SportTypesRepository.getInstance(context).getBSportType(sportId)
+
+                            targetCluster.copy(
+                                hitCount = totalHits,
+                                startLat = targetCluster.startLat * wTgt + sourceCluster.startLat * wSrc,
+                                startLng = targetCluster.startLng * wTgt + sourceCluster.startLng * wSrc,
+                                endLat = targetCluster.endLat * wTgt + sourceCluster.endLat * wSrc,
+                                endLng = targetCluster.endLng * wTgt + sourceCluster.endLng * wSrc,
+                                maxDispLat = targetCluster.maxDispLat * wTgt + sourceCluster.maxDispLat * wSrc,
+                                maxDispLng = targetCluster.maxDispLng * wTgt + sourceCluster.maxDispLng * wSrc,
+                                refDistance = targetCluster.refDistance * wTgt + sourceCluster.refDistance * wSrc,
+                                minAltLat = newMinAltLat, minAltLng = newMinAltLng,
+                                maxAltLat = newMaxAltLat, maxAltLng = newMaxAltLng,
+                                minLat = listOfNotNull(targetCluster.minLat, sourceCluster.minLat).minOrNull(),
+                                maxLat = listOfNotNull(targetCluster.maxLat, sourceCluster.maxLat).maxOrNull(),
+                                minLng = listOfNotNull(targetCluster.minLng, sourceCluster.minLng).minOrNull(),
+                                maxLng = listOfNotNull(targetCluster.maxLng, sourceCluster.maxLng).maxOrNull(),
+                                previewPaths = (targetCluster.previewPaths + sourceCluster.previewPaths)
+                                    .distinct().take(10),
+                                probableSportId = sportId,
+                                bSportType = bSport
+                            )
+                        } else {
+                            targetCluster
+                        }
+
+                        dbManager.updateCluster(updatedCluster)
+                        dbManager.deleteCluster(sourceId)
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    /**
+     * Splits a cluster into one or more newly created clusters and reconciles the original cluster (REQ-SET-096.5, ATT-5900).
+     *
+     * @param context Application context.
+     * @param primaryClusterId Database ID of the cluster being split.
+     * @param variantsToSplit List of pairs mapping suggested/custom cluster names to member [ClusterWorkoutSnapshot] lists.
+     * @param renameWorkouts Whether to rename member workouts according to the new cluster name and sequential numbering.
+     * @return List of newly created cluster IDs.
+     */
+    fun splitCluster(
+        context: Context,
+        primaryClusterId: Long,
+        variantsToSplit: List<Pair<String, List<ClusterWorkoutSnapshot>>>,
+        renameWorkouts: Boolean = true
+    ): List<Long> {
+        synchronized(clusterLock) {
+            val primaryCluster = dbManager.getClusterById(primaryClusterId) ?: return emptyList()
+            if (variantsToSplit.isEmpty()) return emptyList()
+
+            val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
+            val createdClusterIds = mutableListOf<Long>()
+            val allSplitWorkoutIds = mutableSetOf<Long>()
+
+            workoutRepo.runInTransaction {
+                clusterRepo.runInTransaction {
+                    for ((rawName, workouts) in variantsToSplit) {
+                        if (workouts.isEmpty()) continue
+                        val cleanBase = stripHitCount(rawName).trim()
+                        if (cleanBase.isEmpty()) continue
+                        val uniqueName = findUniqueClusterName(cleanBase)
+                        val mCount = workouts.size
+
+                        val startLat = workouts.mapNotNull { it.startLatLng?.latitude }.average().takeIf { !it.isNaN() } ?: primaryCluster.startLat
+                        val startLng = workouts.mapNotNull { it.startLatLng?.longitude }.average().takeIf { !it.isNaN() } ?: primaryCluster.startLng
+                        val endLat = workouts.mapNotNull { it.endLatLng?.latitude }.average().takeIf { !it.isNaN() } ?: primaryCluster.endLat
+                        val endLng = workouts.mapNotNull { it.endLatLng?.longitude }.average().takeIf { !it.isNaN() } ?: primaryCluster.endLng
+                        val maxDispLat = workouts.mapNotNull { (it.maxDisplacementLatLng ?: it.endLatLng)?.latitude }.average().takeIf { !it.isNaN() } ?: primaryCluster.maxDispLat
+                        val maxDispLng = workouts.mapNotNull { (it.maxDisplacementLatLng ?: it.endLatLng)?.longitude }.average().takeIf { !it.isNaN() } ?: primaryCluster.maxDispLng
+                        val refDist = workouts.map { it.totalDistance }.average().takeIf { !it.isNaN() } ?: primaryCluster.refDistance
+
+                        val minLat = workouts.mapNotNull { it.minLat }.minOrNull()
+                        val maxLat = workouts.mapNotNull { it.maxLat }.maxOrNull()
+                        val minLng = workouts.mapNotNull { it.minLng }.minOrNull()
+                        val maxLng = workouts.mapNotNull { it.maxLng }.maxOrNull()
+
+                        val minAltLat = workouts.mapNotNull { it.minAltitudeLatLng?.latitude }.average().takeIf { !it.isNaN() }
+                        val minAltLng = workouts.mapNotNull { it.minAltitudeLatLng?.longitude }.average().takeIf { !it.isNaN() }
+                        val maxAltLat = workouts.mapNotNull { it.maxAltitudeLatLng?.latitude }.average().takeIf { !it.isNaN() }
+                        val maxAltLng = workouts.mapNotNull { it.maxAltitudeLatLng?.longitude }.average().takeIf { !it.isNaN() }
+
+                        val previewPaths = workouts.mapNotNull { it.mapPolyline.takeIf { p -> p.isNotEmpty() } }.distinct().take(5)
+                        val mostFrequentSport = workouts.groupBy { it.sportId }.maxByOrNull { it.value.size }?.key ?: primaryCluster.probableSportId
+                        val bSport = SportTypesRepository.getInstance(context).getBSportType(mostFrequentSport)
+
+                        val newCluster = WorkoutCluster(
+                            name = uniqueName, probableSportId = mostFrequentSport,
+                            startLat = startLat, startLng = startLng, endLat = endLat, endLng = endLng,
+                            maxDispLat = maxDispLat, maxDispLng = maxDispLng, refDistance = refDist,
+                            hitCount = mCount, bSportType = bSport,
+                            minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng,
+                            minAltLat = minAltLat, minAltLng = minAltLng, maxAltLat = maxAltLat, maxAltLng = maxAltLng,
+                            previewPaths = previewPaths, hasCounter = primaryCluster.hasCounter
+                        )
+
+                        val newClusterId = dbManager.insertCluster(newCluster)
+                        check(newClusterId > 0L) { "Failed to insert split cluster '$uniqueName'" }
+                        createdClusterIds.add(newClusterId)
+
+                        // Reassign workouts and optionally rename
+                        workouts.sortedBy { it.startTimeS }.forEachIndexed { index, w ->
+                            allSplitWorkoutIds.add(w.id)
+                            val values = android.content.ContentValues().apply {
+                                put("clusterId", newClusterId)
+                                if (renameWorkouts) {
+                                    put("exportName", formatClusterWorkoutName(context, uniqueName, index + 1, newCluster.hasCounter))
+                                }
+                            }
+                            workoutRepo.updateWorkoutSummary(w.id, values)
+                        }
+                    }
+
+                    // Recalculate remaining primary cluster authoritatively (REQ-SET-139.2, ATT-9789)
+                    recomputeAndPersistCluster(
+                        context = context,
+                        workoutRepo = workoutRepo,
+                        clusterId = primaryClusterId,
+                        preserveLifetimeHitCount = false,
+                        removedCount = allSplitWorkoutIds.size
+                    )
+                }
+            }
+
+            return createdClusterIds
+        }
+    }
+
+    /**
+     * Manually creates a cluster after trimming and validating non-blank [name] (REQ-PER-041.1).
+     */
+    fun manuallyCreateCluster(
+        name: String,
+        sportId: Long,
+        start: LatLng,
+        end: LatLng,
+        apex: LatLng,
+        distance: Double
+    ): Long {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return -1L
+        return synchronized(clusterLock) {
+            val uniqueName = findUniqueClusterName(trimmedName)
+            if (uniqueName.isEmpty()) {
+                -1L
+            } else {
+                dbManager.insertCluster(
+                    WorkoutCluster(
+                        name = uniqueName,
+                        probableSportId = sportId,
+                        startLat = start.latitude,
+                        startLng = start.longitude,
+                        endLat = end.latitude,
+                        endLng = end.longitude,
+                        maxDispLat = apex.latitude,
+                        maxDispLng = apex.longitude,
+                        refDistance = distance,
+                        hitCount = 0,
+                        bSportType = SportTypesRepository.getInstance(appContext).getBSportType(sportId)
+                    )
+                )
+            }
         }
     }
 

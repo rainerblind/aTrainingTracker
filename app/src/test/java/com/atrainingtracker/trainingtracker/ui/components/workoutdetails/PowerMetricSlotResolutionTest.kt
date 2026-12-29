@@ -173,4 +173,28 @@ class PowerMetricSlotResolutionTest {
             slots
         )
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-WKO-047.3")
+    fun `TST-WKO-047_3 Deduplicates PowerMetricSlot TSS when unified trainingLoad is populated`() {
+        val data = createBaseData().copy(
+            trainingLoad = com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad(
+                primaryLoad = 95.0,
+                primarySource = com.atrainingtracker.trainingtracker.physiology.TrainingLoadSource.POWER,
+                secondaryHrLoad = 88.0
+            )
+        )
+        val slots = resolvePowerMetricSlots(
+            data = data,
+            enableCogganPower = true,
+            showCogganPower = true
+        )
+        assertEquals(
+            listOf(
+                PowerMetricSlot.NORMALIZED_POWER,
+                PowerMetricSlot.INTENSITY_FACTOR
+            ),
+            slots
+        )
+    }
 }

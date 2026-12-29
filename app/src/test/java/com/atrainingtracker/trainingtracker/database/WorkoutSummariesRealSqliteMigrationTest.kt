@@ -18,13 +18,17 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.testutil.RealSqliteTestHelper
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.migration.DatabaseConnectionManager
+import com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -34,12 +38,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Real SQLite migration and persistence verification suite for WorkoutSummariesDbHelper (TST-MIG-042.1, REQ-MIG-045).
+ * Real SQLite migration and persistence verification suite for WorkoutSummariesDbHelper (TST-MIG-042.1, REQ-MIG-045; REQ-DAT-036, TST-DAT-032).
  * Tests authentic DDL/DML execution in SQLite backed by Robolectric instead of string-matched mocks.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class WorkoutSummariesRealSqliteMigrationTest {
 
     private lateinit var context: Context
@@ -106,6 +112,14 @@ class WorkoutSummariesRealSqliteMigrationTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        setStaticField(TrainingApplication::class.java, "cAppContext", context)
+        setStaticField(
+            TrainingApplication::class.java,
+            "cSharedPreferences",
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        )
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         context.deleteDatabase(dbName)
         db = context.openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null)
         helper = WorkoutSummariesDbHelper(context)
@@ -113,7 +127,21 @@ class WorkoutSummariesRealSqliteMigrationTest {
 
     @After
     fun tearDown() {
+        runCatching { helper.close() }
         RealSqliteTestHelper.cleanupDatabase(db, dbName)
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        setStaticField(TrainingApplication::class.java, "cAppContext", null)
+        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
+    }
+
+    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
+        try {
+            val field = clazz.getDeclaredField(fieldName)
+            field.isAccessible = true
+            field.set(null, value)
+        } catch (_: Exception) {
+        }
     }
 
     private fun scaffoldV22Schema(database: SQLiteDatabase) {
@@ -443,6 +471,230 @@ class WorkoutSummariesRealSqliteMigrationTest {
         val durationMs = System.currentTimeMillis() - startTime
 
         assertTrue("onUpgrade DDL should execute instantaneously (took ${durationMs}ms)", durationMs < 500)
+    }
+
+    @Test
+    fun testIncrementalUpgradeV26ToV27CreatesWorkoutPhotosTableAndIndex() {
+        val database = checkNotNull(db)
+        scaffoldV22Schema(database)
+        helper.onUpgrade(database, 22, 26)
+        database.version = 26
+
+        // Upgrade v26 -> v27
+        helper.onUpgrade(database, 26, 27)
+        database.version = 27
+
+        // Verify table and columns
+        assertTrue("Table workout_photos must exist", RealSqliteTestHelper.hasTable(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.C_ID))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.WORKOUT_ID))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.PHOTO_FILE_PATH))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.PHOTO_TAKEN_AT_MS))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.PHOTO_LATITUDE))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.PHOTO_LONGITUDE))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.PHOTO_CAPTION))
+
+        // Verify photo insertion and querying
+        val photoCv = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_ID, 1L)
+            put(WorkoutSummaries.PHOTO_FILE_PATH, "/data/user/0/test/files/workout_photos/1/photo_1.jpg")
+            put(WorkoutSummaries.PHOTO_TAKEN_AT_MS, 1716000000000L)
+            put(WorkoutSummaries.PHOTO_LATITUDE, 48.137154)
+            put(WorkoutSummaries.PHOTO_LONGITUDE, 11.576124)
+            put(WorkoutSummaries.PHOTO_CAPTION, "Summit view")
+        }
+        val insertedPhotoId = database.insertOrThrow(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, null, photoCv)
+        assertTrue(insertedPhotoId > 0)
+
+        database.query(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, null, "${WorkoutSummaries.C_ID} = ?", arrayOf(insertedPhotoId.toString()), null, null, null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("/data/user/0/test/files/workout_photos/1/photo_1.jpg", cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_FILE_PATH)))
+            assertEquals(1716000000000L, cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_TAKEN_AT_MS)))
+            assertEquals(48.137154, cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_LATITUDE)), 0.00001)
+            assertEquals(11.576124, cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_LONGITUDE)), 0.00001)
+            assertEquals("Summit view", cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_CAPTION)))
+        }
+    }
+
+    @Test
+    fun testIncrementalUpgradeV27ToV28AddsRecordingErrorsColumn() {
+        val database = checkNotNull(db)
+        scaffoldV22Schema(database)
+        helper.onUpgrade(database, 22, 27)
+        database.version = 27
+
+        // Insert workout at v27
+        val cv = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_NAME, "Trail Run v27")
+            put(WorkoutSummaries.DISTANCE_TOTAL_m, 12000.0)
+        }
+        val insertedId = database.insertOrThrow(WorkoutSummaries.TABLE, null, cv)
+        assertEquals(1L, insertedId)
+
+        // Upgrade v27 -> v28
+        helper.onUpgrade(database, 27, 28)
+        database.version = 28
+
+        // Verify column exists in real SQLite
+        assertTrue("Column recordingErrors must exist after v28 upgrade", RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE, WorkoutSummaries.RECORDING_ERRORS))
+        val col = RealSqliteTestHelper.getColumn(database, WorkoutSummaries.TABLE, WorkoutSummaries.RECORDING_ERRORS)
+        assertNotNull(col)
+        assertNull("Default value should be null", col?.dfltValue)
+
+        // Verify existing workout has null recordingErrors
+        database.query(WorkoutSummaries.TABLE, null, "${WorkoutSummaries.C_ID} = ?", arrayOf("1"), null, null, null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            val errIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.RECORDING_ERRORS)
+            assertTrue("Existing row must have null recordingErrors", cursor.isNull(errIdx))
+        }
+
+        // Test updating recordingErrors
+        val errPayload = """[{"stage":"SAMPLE_WRITE","count":5}]"""
+        val updateCv = ContentValues().apply {
+            put(WorkoutSummaries.RECORDING_ERRORS, errPayload)
+        }
+        database.update(WorkoutSummaries.TABLE, updateCv, "${WorkoutSummaries.C_ID} = ?", arrayOf("1"))
+
+        database.query(WorkoutSummaries.TABLE, null, "${WorkoutSummaries.C_ID} = ?", arrayOf("1"), null, null, null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            val errIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.RECORDING_ERRORS)
+            assertEquals(errPayload, cursor.getString(errIdx))
+        }
+    }
+
+    @Test
+    fun testIncrementalUpgradeV28ToV29CreatesCardioPowerDynamicsTable() {
+        val database = checkNotNull(db)
+        scaffoldV22Schema(database)
+        helper.onUpgrade(database, 22, 28)
+        database.version = 28
+
+        // Insert workout at v28
+        val cv = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_NAME, "Tempo Ride v28")
+            put(WorkoutSummaries.DISTANCE_TOTAL_m, 35000.0)
+        }
+        val insertedWorkoutId = database.insertOrThrow(WorkoutSummaries.TABLE, null, cv)
+        assertEquals(1L, insertedWorkoutId)
+
+        // Upgrade v28 -> v29
+        helper.onUpgrade(database, 28, 29)
+        database.version = 29
+
+        // Verify table and columns exist in real SQLite
+        assertTrue("Table cardio_power_dynamics must exist", RealSqliteTestHelper.hasTable(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_WORKOUT_ID))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_TAU_START))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_HR0_START))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_K_START))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_HR200_START))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_R2_START))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_RMSE_START))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_TAU_END))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_HR0_END))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_K_END))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_HR200_END))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_R2_END))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_RMSE_END))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_DELTA_HR200))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_DELTA_TAU))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_DELTA_HR0))
+
+        // Verify insertion and querying of dynamics
+        val record = CardioPowerDynamicsRecord(
+            workoutId = insertedWorkoutId,
+            tauStart = 34.5,
+            hr0Start = 86.2,
+            kStart = 0.215,
+            hr200Start = 129.2,
+            r2Start = 0.85,
+            rmseStart = 2.1,
+            tauEnd = 48.0,
+            hr0End = 98.0,
+            kEnd = 0.235,
+            hr200End = 145.0,
+            r2End = 0.82,
+            rmseEnd = 2.4,
+            deltaHr200 = 15.8,
+            deltaTau = 13.5,
+            deltaHr0 = 11.8
+        )
+        val manager = WorkoutSummariesDatabaseManager.getInstance(context)
+        manager.saveCardioPowerDynamics(insertedWorkoutId, record)
+
+        val retrieved = manager.getCardioPowerDynamics(insertedWorkoutId)
+        assertNotNull(retrieved)
+        val r = checkNotNull(retrieved)
+        assertEquals(insertedWorkoutId, r.workoutId)
+        assertEquals(34.5, r.tauStart, 0.001)
+        assertEquals(86.2, r.hr0Start, 0.001)
+        assertEquals(0.215, r.kStart, 0.001)
+        assertEquals(129.2, r.hr200Start, 0.001)
+        assertEquals(0.85, r.r2Start, 0.001)
+        assertEquals(2.1, r.rmseStart, 0.001)
+        assertEquals(48.0, r.tauEnd ?: 0.0, 0.001)
+        assertEquals(145.0, r.hr200End ?: 0.0, 0.001)
+        assertEquals(15.8, r.deltaHr200 ?: 0.0, 0.001)
+
+        // Verify deletion
+        manager.deleteCardioPowerDynamics(insertedWorkoutId)
+        assertNull(manager.getCardioPowerDynamics(insertedWorkoutId))
+    }
+
+    @Test
+    fun testIncrementalUpgradeV29ToV30AddsRpeAndFeelColumns() {
+        val database = checkNotNull(db)
+        scaffoldV22Schema(database)
+        helper.onUpgrade(database, 22, 29)
+        database.version = 29
+
+        // Insert workout at v29
+        val cv = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_NAME, "Tempo Ride v29")
+            put(WorkoutSummaries.DISTANCE_TOTAL_m, 35000.0)
+        }
+        val insertedWorkoutId = database.insertOrThrow(WorkoutSummaries.TABLE, null, cv)
+        assertEquals(1L, insertedWorkoutId)
+
+        // Upgrade v29 -> v30
+        helper.onUpgrade(database, 29, 30)
+        database.version = 30
+
+        // Verify columns exist in real SQLite
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE, WorkoutSummaries.RPE))
+        assertTrue(RealSqliteTestHelper.hasColumn(database, WorkoutSummaries.TABLE, WorkoutSummaries.FEEL))
+
+        // Existing row must have null rpe and feel
+        database.query(WorkoutSummaries.TABLE, null, "${WorkoutSummaries.C_ID} = ?", arrayOf("1"), null, null, null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            val rpeIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.RPE)
+            val feelIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.FEEL)
+            assertTrue("Existing row must have null rpe", cursor.isNull(rpeIdx))
+            assertTrue("Existing row must have null feel", cursor.isNull(feelIdx))
+        }
+
+        // Test updating rpe and feel
+        val updateCv = ContentValues().apply {
+            put(WorkoutSummaries.RPE, 7)
+            put(WorkoutSummaries.FEEL, 4)
+        }
+        database.update(WorkoutSummaries.TABLE, updateCv, "${WorkoutSummaries.C_ID} = ?", arrayOf("1"))
+
+        database.query(WorkoutSummaries.TABLE, null, "${WorkoutSummaries.C_ID} = ?", arrayOf("1"), null, null, null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            val rpeIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.RPE)
+            val feelIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.FEEL)
+            assertEquals(7, cursor.getInt(rpeIdx))
+            assertEquals(4, cursor.getInt(feelIdx))
+        }
+    }
+
+    @Test
+    fun testSchemaRegistryMatchesDbVersion() {
+        assertEquals(
+            WorkoutSummariesDbHelper.DB_VERSION,
+            DatabaseSchemaRegistry.getMaxSupportedVersion("WorkoutSummaries.db")
+        )
     }
 }
 

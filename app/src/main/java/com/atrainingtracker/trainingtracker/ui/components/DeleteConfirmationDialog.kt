@@ -23,19 +23,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 
 /**
- * A unified dialog for confirming the deletion of any item.
+ * A unified dialog for confirming the deletion of any item (REQ-UI-2807).
+ *
+ * Uses [AppDialogActions.DestructiveConfirmButton] so every delete confirmation across Light,
+ * Dark, and AMOLED themes presents the canonical high-contrast red destructive CTA.
  */
 @Composable
 fun DeleteConfirmationDialog(
     title: String,
     message: String,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    confirmText: String = stringResource(R.string.delete),
+    dismissText: String = stringResource(R.string.Cancel),
+    confirmButtonModifier: Modifier = Modifier
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -44,16 +53,23 @@ fun DeleteConfirmationDialog(
         title = { Text(title) },
         text = { Text(message) },
         confirmButton = {
-            TextButton(onClick = {
-                onConfirm()
-                onDismiss()
-            }) {
-                Text(stringResource(R.string.delete))
-            }
+            AppDialogActions.DestructiveConfirmButton(
+                onClick = {
+                    onConfirm()
+                    onDismiss()
+                },
+                modifier = confirmButtonModifier,
+                text = confirmText
+            )
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.Cancel))
+                Text(
+                    text = dismissText,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     )

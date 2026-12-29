@@ -18,15 +18,47 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 
 /**
+ * Immutable zone threshold specification for multi-color Dynamic Zone sparkline rendering
+ * (REQ-TRK-082.2, ATT-7761, ATT-9726, ATT-10831).
+ *
+ * @property cutoffs Ascending boundary thresholds (4 HR cutoffs for Zones 1–5, 6 Power cutoffs
+ *   for Zones 1–7, `[t2, t1]` for HRV DFA alpha 1, or `[0.10, 0.25, 0.50, 0.80] * totalWPrimeKj`
+ *   for W'bal).
+ * @property zoneColors Canonical zone colors aligned with intervals around [cutoffs] in ascending
+ *   metric value order (`zoneColors.size == cutoffs.size + 1`). `TTColor.Zone1..Zone6` render
+ *   verbatim across Light, Dark, and AMOLED; only `TTColor.Zone7` substitutes `colorScheme.onSurface`
+ *   on Dark/AMOLED surfaces.
+ * @property invertedPolarity True for inverted-strain metrics such as HRV DFA alpha 1 where
+ *   higher values (`> t1`) correspond to lower strain ([TTColor.Zone2] green) and lower values
+ *   (`< t2`) correspond to higher strain ([TTColor.Zone4] red).
+ * @property exclusiveUpperCutoffs When `true`, boundary comparison uses strict `<` (`value < cutoff`)
+ *   so exact W'bal cutoffs (`10/25/50/80%` = `2.0/5.0/10.0/16.0 kJ`) match `WPrimeBatteryMath`'s
+ *   `>=` tier boundaries 1:1 without shifting one zone more severe (`ATT-9726`).
+ * @property useRunningFormThemePalette When `true`, resolves 5-tier Running Dynamics form-band
+ *   colors via [TTColor.runningFormBandColor] (`ATT-10013`).
+ */
+@Immutable
+data class SparklineZoneThresholds(
+    val cutoffs: List<Float>,
+    val zoneColors: List<Color>,
+    val invertedPolarity: Boolean = false,
+    val exclusiveUpperCutoffs: Boolean = false,
+    val useRunningFormThemePalette: Boolean = false
+)
+
+/**
  * A simple, plain data class that represents the complete state of a single sensor field on the UI.
  * This is the "model" that the Composables will be fed. It contains no business logic.
  */
+@Immutable
 data class SensorFieldState(
     // A unique, stable identifier for this specific field configuration.
     // Used to efficiently find and update this state from new sensor data.
@@ -62,18 +94,43 @@ data class SensorFieldState(
     // The optional state of the visual pedal power balance indicator bar (REQ-UI-377).
     val pedalBalanceState: PedalBalanceState? = null,
 
+    // The optional state of the visual Running GCT balance symmetry bar (REQ-TRK-103.2, ATT-8194).
+    val groundContactBalanceState: GroundContactBalanceState? = null,
+
     // The optional state of the W' anaerobic battery gauge bar (REQ-UI-416).
     val wPrimeBatteryState: WPrimeBatteryState? = null,
 
     // The canonical sensor type for dynamic tuning visibility gating (REQ-UI-409.3).
     val sensorType: SensorType? = null,
 
-    // Per-field element display configuration (REQ-TRK-046, ATT-4841)
+    // Per-field element display configuration (REQ-TRK-046, ATT-4841, ATT-1294, ATT-6695)
     val showValue: Boolean = true,
     val showBar: Boolean = false,
+    val showGraph: Boolean = false,
+    val graphHorizonSeconds: Int = 300,
+    val sparklineSamples: List<Float> = emptyList(),
+    val sparklineSpanSeconds: Int = 0,
+    val graphColor: String = "GLOBAL_DEFAULT",
+    val sparklineZoneThresholds: SparklineZoneThresholds? = null,
+    val sparklineYAxisMin: Float? = null,
+    val sparklineYAxisMax: Float? = null,
 
     // Proportional horizontal width weight (REQ-UI-437, ATT-4861)
-    val colWeight: Float = 1.0f
+    val colWeight: Float = 1.0f,
+
+    // Gated telemetry warning indicator & configured HRV parameters (REQ-TRK-061.2, REQ-TRK-065.3, ATT-6715, ATT-6745)
+    val isArtifactGated: Boolean = false,
+    val dfaA1ThresholdT1: Float = 0.75f,
+    val dfaA1ThresholdT2: Float = 0.50f,
+    val hrvSignalQualityStatus: com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus? = null,
+    // Optional pinned source device name (null = Best Sensor; REQ-HRV-050.4)
+    val sourceDeviceName: String? = null,
+    // Stable pinned source device ID (<= 0 = Best Sensor; REQ-UI-2800.3)
+    val sourceDeviceId: Long = -1L,
+    val deviceIdConfigHash: Int = 0,
+    // Structural filter identity for collision-free telemetry matching (REQ-STB-040.1)
+    val filterType: FilterType? = null,
+    val filterConstant: Double = Double.NaN
 )
 
 /**
@@ -96,9 +153,23 @@ fun isSensorTypeVisibleForTuning(
         SensorType.INTENSITY_FACTOR,
         SensorType.TSS -> effectiveConfig.enableCogganPowerMetrics
         SensorType.W_PRIME_BAL -> effectiveConfig.enableCriticalPowerModel
+        SensorType.LIVE_HR_DRIFT -> effectiveConfig.enableCardioPowerDynamics
         else -> true
     }
 }
+
+/**
+ * Immutable Compose wrapper for packed cockpit sensor rows, allowing skippable composition
+ * across 1-Hz ticks without unstable `List<List<...>>` parameters (`REQ-UI-2800.11`).
+ */
+@Immutable
+data class PackedSensorRows(val rows: List<List<SensorFieldState>>)
+
+/**
+ * Immutable Compose wrapper for section dividers keyed by `rowNr` (`REQ-UI-2800.11`).
+ */
+@Immutable
+data class SectionDividerMap(val dividers: Map<Int, SectionDividerInfo>)
 
 /**
  * Pure view-only filter for [fields] based on [tuningConfig] and [screenMode] (REQ-UI-409.3).

@@ -23,7 +23,7 @@ import androidx.lifecycle.MutableLiveData
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.EquipmentData
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
@@ -127,13 +127,24 @@ class EditWorkoutEquipmentTest {
         every { mockSportTypeDatabaseManager.getBSportType(200L) } returns BSportType.RUN
         every { mockSportTypeDatabaseManager.getBSportType(201L) } returns BSportType.RUN
         every { mockSportTypeDatabaseManager.getBSportType(300L) } returns BSportType.UNKNOWN
+        every { mockSportTypesRepository.getBSportType(any()) } answers { mockSportTypeDatabaseManager.getBSportType(firstArg()) }
+        every { mockSportTypesRepository.getStravaName(any()) } answers { mockSportTypeDatabaseManager.getStravaName(firstArg()) }
+        every { mockSportTypesRepository.getUIName(any()) } answers { mockSportTypeDatabaseManager.getUIName(firstArg()) }
 
         every { mockSportTypeDatabaseManager.getStravaName(any()) } returns "Ride"
         every { mockDiscoveryManager.getSpeedBasedSportTypeNames(any(), any()) } returns emptySet()
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(null)
         WorkoutRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
         SportTypesRepository.resetForTesting(null)
@@ -194,7 +205,7 @@ class EditWorkoutEquipmentTest {
         coEvery { mockWorkoutRepository.loadWorkout(initialWorkout.id) } coAnswers {
             initialWorkoutLoadedLiveEvent.value = initialWorkout
         }
-        val vm = EditWorkoutViewModel(mockApplication, initialWorkout.id)
+        val vm = EditWorkoutViewModel(mockApplication, initialWorkout.id, testDispatcher)
         testDispatcher.scheduler.advanceUntilIdle()
         return vm
     }

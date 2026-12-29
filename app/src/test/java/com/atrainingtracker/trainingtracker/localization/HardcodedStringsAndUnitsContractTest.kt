@@ -71,23 +71,28 @@ class HardcodedStringsAndUnitsContractTest {
 
     @Test
     fun `WorkoutFilterBottomSheet supports imperial distance and elevation presets and parsing`() {
-        val content = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheet.kt")
-        assertTrue("WorkoutFilterBottomSheet must check imperial unit preference", content.contains("MyUnits.IMPERIAL"))
-        assertTrue("WorkoutFilterBottomSheet must use METER_PER_MILE conversion", content.contains("BANALService.METER_PER_MILE"))
-        assertTrue("WorkoutFilterBottomSheet must use METER_PER_FOOT conversion", content.contains("BANALService.METER_PER_FOOT"))
-        assertTrue("WorkoutFilterBottomSheet must define miles preset labels", content.contains("\"mi\""))
-        assertTrue("WorkoutFilterBottomSheet must define feet preset labels", content.contains("\"ft\""))
+        val sheetContent = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheet.kt")
+        assertTrue("WorkoutFilterBottomSheet must delegate unit formatting to FilterFormattingUtils", sheetContent.contains("FilterFormattingUtils"))
+
+        val utilsContent = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/FilterFormattingUtils.kt")
+        assertTrue("FilterFormattingUtils must check imperial unit preference", utilsContent.contains("MyUnits.IMPERIAL"))
+        assertTrue("FilterFormattingUtils must use METER_PER_MILE conversion", utilsContent.contains("BANALService.METER_PER_MILE"))
+        assertTrue("FilterFormattingUtils must use METER_PER_FOOT conversion", utilsContent.contains("BANALService.METER_PER_FOOT"))
+        assertTrue("FilterFormattingUtils must define miles preset labels", utilsContent.contains("\"mi\""))
+        assertTrue("FilterFormattingUtils must define feet preset labels", utilsContent.contains("\"ft\""))
     }
 
     @Test
     fun `ImportBackupTabsScreen uses string resources for title mapping and select route contentDescription`() {
-        val content = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt")
-        assertTrue("ImportBackupTabsScreen must use select_route resource", content.contains("R.string.select_route"))
-        assertTrue("ImportBackupTabsScreen must use import_map_data_title resource", content.contains("R.string.import_map_data_title"))
-        assertTrue("ImportBackupTabsScreen must use sport_types resource", content.contains("R.string.sport_types"))
-        assertTrue("ImportBackupTabsScreen must use unknown resource", content.contains("R.string.unknown"))
-        assertTrue("ImportBackupTabsScreen must use equipment resource", content.contains("R.string.equipment"))
-        assertTrue("ImportBackupTabsScreen must use none resource", content.contains("R.string.none"))
+        val screenContent = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt")
+        val dialogContent = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/migration/ImportMappingDialog.kt")
+        val combined = "$screenContent\n$dialogContent"
+        assertTrue("ImportBackupTabsScreen must use select_route resource", combined.contains("R.string.select_route"))
+        assertTrue("ImportMappingDialog must use import_map_data_title resource", combined.contains("R.string.import_map_data_title"))
+        assertTrue("ImportMappingDialog must use sport_types resource", combined.contains("R.string.sport_types"))
+        assertTrue("ImportMappingDialog must use unknown resource", combined.contains("R.string.unknown"))
+        assertTrue("ImportMappingDialog must use equipment resource", combined.contains("R.string.equipment"))
+        assertTrue("ImportMappingDialog must use none resource", combined.contains("R.string.none"))
     }
 
     @Test
@@ -149,9 +154,6 @@ class HardcodedStringsAndUnitsContractTest {
         assertTrue("TrackingTabConfigHeader must use cd_delete_tab", tabConfigHeader.contains("R.string.cd_delete_tab"))
         assertTrue("TrackingTabConfigHeader must use cd_add_after", tabConfigHeader.contains("R.string.cd_add_after"))
         assertTrue("TrackingTabConfigHeader must use cd_copy_tab", tabConfigHeader.contains("R.string.cd_copy_tab"))
-
-        val clusterTuning = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ClusterTuningScreen.kt")
-        assertTrue("ClusterTuningScreen must use back resource", clusterTuning.contains("R.string.back"))
 
         val manualCluster = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ManualClusterScreen.kt")
         assertTrue("ManualClusterScreen must use back resource", manualCluster.contains("R.string.back"))

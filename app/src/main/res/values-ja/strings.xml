@@ -59,6 +59,7 @@
     <string name="initializing">初期化中</string>
     <string name="show_HW_details">ハードウェア詳細を表示</string>
     <string name="play_services_not_installed">Google Play 開発者サービスがインストールされていません。</string>
+    <string name="google_maps_unavailable">このデバイスでは Google マップを利用できません。</string>
     <string name="Preferences">設定</string>
     <string name="start_tracking">トレーニング開始</string>
     <string name="stop_tracking">トレーニング停止</string>
@@ -84,6 +85,7 @@
     <string name="add_sensor">センサー追加</string>
 
     <string name="commute">通勤・通学</string>
+    <string name="indoor_short">インドア</string>
     <string name="trainer_general">屋内トレーナー</string>
     <string name="trainer_bike">屋内トレーナー</string>
     <string name="trainer_run">トレッドミル</string>
@@ -101,7 +103,7 @@
 
     <!-- Units -->
     <string name="units_type_metric">メートル法 (m)</string>
-    <string name="units_type_imperial">ヤードポンド法 (mile)</string>
+    <string name="units_type_imperial">ヤードポンド法 (マイル)</string>
 
     <string name="value_unit_float_string">%1$.2f %2$s</string>
     <string name="value_unit_string_string">%1$s %2$s</string>
@@ -152,6 +154,8 @@
 
     <!-- sensor types -->
     <string name="accumulated_sensors">累積センサー</string>
+    <string name="world_yaw_rate">絶対ヨーレート</string>
+    <string name="world_yaw_rate_short">ヨーレート</string>
     <string name="accumulated_sensors_short">累積</string>
     <string name="accuracy">精度</string>
     <string name="accuracy_short">精度</string>
@@ -178,6 +182,8 @@
     <string name="distance_lap_short">ラップ距離</string>
     <string name="heart_rate">心拍数</string>
     <string name="heart_rate_short">HR</string>
+    <string name="rr_interval">RR間隔</string>
+    <string name="rr_interval_short">RR</string>
     <string name="lap_number">ラップ数</string>
     <string name="lap_number_short">ラップ</string>
     <string name="line_distance">直線距離</string>
@@ -190,10 +196,10 @@
     <string name="power_short">power</string>
     <string name="power_to_weight">パワーウェイトレシオ</string>
     <string name="power_to_weight_short">W/kg</string>
-    <string name="normalized_power">標準化パワー</string>
-    <string name="intensity_factor">強度係数</string>
+    <string name="normalized_power">加重パワー</string>
+    <string name="intensity_factor">相対強度</string>
     <string name="work_kj">機械的仕事</string>
-    <string name="tss">トレーニングストレススコア</string>
+    <string name="tss">トレーニング負荷</string>
     <string name="speed">速度</string>
     <string name="speed_short">速度</string>
     <string name="current_sensors">現在のセンサー</string>
@@ -237,6 +243,8 @@
     <string name="sport_type_run">ラン</string>
     <string name="sport_type_MTB">MTB</string>
     <string name="sport_type_bike">バイク</string>
+    <string name="sport_type_gravel">グラベル</string>
+    <string name="sport_type_hike">ハイキング</string>
     <string name="sport_type_other">その他</string>
 
     <!-- Bike Power Features -->
@@ -256,6 +264,11 @@
     <string name="bike_power__pedal_smoothness">&#8226; ペダルスムーズネス</string>
     <string name="bike_power__torque_effectiveness">&#8226; トルク効率</string>
     <string name="bike_power__torque_data">&#8226; トルク</string>
+    <string name="bike_power__balance_scale_title">ペダルパワーバランスのスケーリング</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">自動では0.5%（BLE標準）を使用し、Team Zwatt / Sensitivusなどの既知の旧型センサーには1%を適用します。</string>
+    <string name="bike_power__balance_scale_auto">自動</string>
+    <string name="bike_power__balance_scale_half_percent" formatted="false">0.5%</string>
+    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
 
     <!-- Labels -->
     <string name="PebbleConfigActivityLabel">Pebble表示設定を編集</string>
@@ -279,7 +292,9 @@
     <string name="prefsDisplayTitle">表示</string>
     <string name="prefsDisplaySummary">画面と向きの設定</string>
     <string name="prefsKeepScreenOnTitle">画面を常時点灯</string>
+    <string name="prefsKeepScreenOnSummary">記録中の自動スリープを防止します</string>
     <string name="prefsNoUnlockingTitle">ロック解除を維持</string>
+    <string name="prefsNoUnlockingSummary">ロック画面の上にコックピットを表示</string>
     <string name="prefZoomDependingOnSpeedTitle">速度に応じてズーム</string>
     <string name="prefsUnitsTitle">単位</string>
     <string name="prefsUnitsSummary">メートル法</string>
@@ -342,6 +357,7 @@
     <string name="tab_map">マップ</string>
     <string name="tab_laps">ラップ</string>
     <string name="tab_power">パワー</string>
+    <string name="tab_power_plus">パワー+</string>
     <string name="tab_workouts">履歴</string>
 
     <!-- layouts -->
@@ -355,7 +371,7 @@
 
     <!-- update_workout -->
     <string name="ExportName">エクスポート名:</string>
-    <string name="Sport">スポーツ:</string>
+    <string name="Sport">スポーツ</string>
     <string name="Goal">目標:</string>
     <string name="GoalHint">目標を編集</string>
     <string name="Method">方法:</string>
@@ -478,11 +494,13 @@
     <string name="average">平均</string>
     <string name="start">スタート</string>
     <string name="max_line_distance">最遠地点</string>
+    <string name="route_apex">頂点</string>
     <string name="end">ゴール</string>
     <string name="drawer__settings">設定</string>
+    <string name="drawer__info_support">情報とサポート</string>
     <string name="starred_run_segments">ラン</string>
     <string name="starred_bike_segments">バイク</string>
-    <string name="segments">Strava セグメント</string>
+    <string name="segments">セグメント</string>
 
     <string name="TODO">証明してください！</string>
     <string name="tomorrow">明日？</string>
@@ -493,13 +511,14 @@
     <string name="do_not_check_again">再確認しない</string>
     <string name="check_ANT_installation">ANTのインストール状況を確認</string>
     <string name="forcePortrait">縦向き固定</string>
+    <string name="forcePortraitSummary">画面を縦向きに固定します</string>
     <string name="Display">画面</string>
     <string name="settings_category_savings">バッテリー節約</string>
     <string name="settings_category_savings_desc">バッテリー駆動時間を延ばし、より長時間のトラッキングを可能にします</string>
     <string name="prefs_battery_saver_title">動的画面減光</string>
     <string name="prefs_battery_saver_summary">勾配とトレーニングゾーンに基づいて画面の明るさを動的に調整します</string>
     <string name="cockpit_theme_title">コックピットテーマ（ワークアウト中）</string>
-    <string name="cockpit_theme_description">アクティブなワークアウト中のテレメトリとセンサー画面にのみ適用されます。メインメニューと「Control Tracking」は標準テーマのままです。</string>
+    <string name="cockpit_theme_description">アクティブなワークアウトのテレメトリ画面にのみ適用されます。</string>
     <string name="cockpit_theme_system">システム</string>
     <string name="cockpit_theme_always_dark">常にダーク</string>
     <string name="display_brightness_title">画面の明るさ（ワークアウト中）</string>
@@ -518,6 +537,8 @@
 
     <string name="Search_Settings">検索</string>
     <string name="prefsNumberOfSearchTriesTitle">検索ラウンド数</string>
+    <string name="prefs_btle_search_period_title">試行ごとのBLE検索時間</string>
+    <string name="prefs_btle_search_period_summary">次のセンサーへ進むまでのBLE待機時間（秒、3〜15秒）。短い値にするとオフライン時の待機時間が短縮されます。</string>
     <string name="prefStartSearchTitle">検索を開始するタイミング …</string>
     <string name="prefsStartSearchWhenAppStartsTitle">アプリ起動時</string>
     <string name="prefsStartSearchWhenTrackingStartsTitle">記録開始時</string>
@@ -590,6 +611,10 @@
     <string name="config_tracking__showLapButton">ラップボタン</string>
     <string name="config_tracking__showBikeBell">自転車ベルを表示</string>
     <string name="config_tracking__showBikeBell_subtitle">ベルボタンをタップ/長押し、またはコックピットをダブルタップして鳴らします</string>
+    <string name="config_tracking__show_radar_light">レーダーテールライト</string>
+    <string name="config_tracking__show_radar_light_subtitle">タップでモード切替、長押しでクイック切替メニュー</string>
+    <string name="radar_light_button_content_description">レーダーテールライト: %1$s</string>
+    <string name="radar_light_auto_badge">AUTO</string>
     <string name="config_tracking__show_navigation_hints">ターンバイターン案内</string>
     <string name="config_tracking__show_live_climbs">ライブクライム</string>
     <string name="config_tracking__wysiwyg_active">有効</string>
@@ -637,6 +662,7 @@
     <string name="pedal_balance_left_marker">L</string>
     <string name="pedal_balance_right_marker">R</string>
     <string name="zone_display_preview_title">プレビュー</string>
+    <string name="zone_display_apply_all">すべてに適用</string>
 
     <string name="prefEmailExport">eメール</string>
 
@@ -767,6 +793,9 @@
     <string name="mapping_format_strava">Strava: %1$s</string>
     <string name="mapping_format_tcx">TCX: %1$s</string>
     <string name="mapping_format_gc">GC: %1$s</string>
+    <string name="sport_type_advanced_options">高度なオプション</string>
+    <string name="sport_type_advanced_options_desc">自動検出用の速度しきい値とサードパーティのエクスポートマッピング</string>
+    <string name="sport_type_speed_detection_hint">速度しきい値は、記録中のスポーツ種別の自動検出に使用されます。</string>
 
     <!-- drawer -->
     <string name="drawer__training">トレーニング</string>
@@ -804,6 +833,10 @@
     <string name="equipment_configure_equipment">装備を設定</string>
     <string name="equipment_bike_type">バイクの種類</string>
     <string name="equipment_select_bike_type">バイクの種類を選択</string>
+    <string name="equipment_bike_type_mtb">MTB</string>
+    <string name="equipment_bike_type_cross">クロス</string>
+    <string name="equipment_bike_type_road">ロード</string>
+    <string name="equipment_bike_type_tt">タイムトライアル</string>
     <string name="equipment_linked_sensors">リンク済みセンサー</string>
     <string name="equipment_no_sensors_linked">リンクなし</string>
     <string name="equipment_sport_types">種目:</string>
@@ -1009,9 +1042,9 @@
     <string name="track_type_best">記録済み</string>
     <string name="track_type_gps">GPS</string>
     <string name="track_type_fused">Google Fused</string>
-    <string name="track_type_network">ネットワーク</string>
     <string name="legend">凡例</string>
     <string name="cluster_statistics_title">ワークアウト統計</string>
+    <string name="cluster_tab_statistics">統計</string>
     <string name="cluster_total_recordings">総記録数</string>
     <string name="cluster_average_distance">平均距離</string>
     <string name="cluster_recordings_format">%1$d 件の記録</string>
@@ -1031,6 +1064,8 @@
     <string name="cluster_tuning_apex_label">頂点（最大変位）許容範囲</string>
     <string name="cluster_tuning_distance_label">距離許容範囲</string>
     <string name="cluster_tuning_altitude_pos_label">高度位置の許容誤差</string>
+    <string name="cluster_tuning_score_threshold_label">クラスター割り当てスコアしきい値</string>
+    <string name="cluster_tuning_score_threshold_helper">低い = より厳密に一致 · 高い = より寛容に一致</string>
     <string name="cluster_tuning_recalculate_button">すべてのクラスターを再計算</string>
     <string name="cluster_tuning_warning">警告：再計算すると、学習したすべてのクラスター名とグループ化が消去され、これらの新しいパラメータを使用して履歴から再構築されます。</string>
     <string name="cluster_tuning_recalculating">クラスターを再計算中…</string>
@@ -1064,6 +1099,18 @@
     <string name="cluster_counter_enabled_description">ワークアウト名に連番（#2, #3, …）を追加</string>
     <string name="cluster_delete_title">ワークアウトクラスターを削除</string>
     <string name="cluster_delete_message">このワークアウトクラスターを削除してもよろしいですか？関連するワークアウトは削除されませんが、このクラスターの下にはグループ化されなくなります。</string>
+    <string name="cluster_menu_merge">他のルートとお気に入りを結合…</string>
+    <string name="cluster_merge_dialog_title">お気に入りのルートを結合</string>
+    <string name="cluster_merge_dialog_message">「%1$s」（%2$d件の記録）を「%3$s」に統合しますか？関連するすべてのワークアウトが「%3$s」に再割り当てされ、「%1$s」は削除されます。</string>
+    <string name="cluster_merge_action">結合</string>
+    <string name="cluster_split_action">お気に入りのルートを分割…</string>
+    <string name="cluster_split_dialog_title">お気に入りのルートを分割</string>
+    <string name="cluster_split_corridor_threshold">回廊感度: %1$s</string>
+    <string name="cluster_split_no_variants">この感度では別のルートバリアントは検出されませんでした。</string>
+    <string name="cluster_split_primary_label">メインルート (%1$d ワークアウト, 平均 %2$s)</string>
+    <string name="cluster_split_variant_label">バリアント %1$d (%2$d ワークアウト, 平均 %3$s)</string>
+    <string name="cluster_split_rename_workouts">新しいルートに合わせてワークアウト名を更新</string>
+    <string name="cluster_split_action_confirm">分割</string>
     <string name="cluster_migration_title">ルートファミリーを分析中…</string>
     <string name="cluster_migration_loading">ルートファミリーを読み込み中…</string>
     <string name="cluster_migration_healing">履歴の整合性を確認中…</string>
@@ -1077,14 +1124,15 @@
     <string name="legacy_import__finished_with_failed">インポート完了: %4$d個のスキャン済みファイルのうち、%1$d個をインポート、%2$d個をスキップ、%3$d個が失敗しました。</string>
     <string name="cluster_naming__select_existing_route">既存のルートを選択</string>
     <string name="cluster_naming__title">ワークアウトをルートに割り当て</string>
-    <string name="cluster_naming__found_recurring">%1$s からの新しいルートが見つかりました。</string>
+    <string name="cluster_naming__found_recurring">%1$s からの未割り当てルート。</string>
     <string name="cluster_naming__task_count">タスク %1$d / %2$d</string>
-    <string name="cluster_naming__assignment_label">ルートの割り当て:</string>
+    <string name="cluster_naming__assignment_label">既存のお気に入りルートを選択:</string>
     <string name="cluster_naming__create_new">新規作成…</string>
     <string name="cluster_naming__selected_route_label">選択されたルート</string>
-    <string name="cluster_naming__new_name_prompt">または新しい名前を指定:</string>
-    <string name="cluster_naming__new_route_name_label">新しいルート名</string>
+    <string name="cluster_naming__new_name_prompt">または新しいお気に入りルートを作成:</string>
+    <string name="cluster_naming__new_route_name_label">新しいお気に入りルート名</string>
     <string name="cluster_naming__leave_unclustered">未分類のままにする</string>
+    <string name="cluster_naming__workout_name_label">ワークアウト名</string>
     <string name="migration_phase_label">フェーズ %1$d: %2$s</string>
 
     <string name="unclustered">未分類</string>
@@ -1130,6 +1178,7 @@
     <string name="create_backup">バックアップを作成</string>
     <string name="restore_backup">全復元（移行）</string>
     <string name="import_workouts">差分インポート（統合）</string>
+    <string name="merge_from_backup_file">バックアップファイルから結合</string>
     <string name="backup_success">バックアップを作成しました。</string>
     <string name="backup_failed">バックアップの作成に失敗しました。</string>
     <string name="restore_success">復元が完了しました。アプリを再起動します。</string>
@@ -1173,11 +1222,12 @@
 
     <string name="workout_periods__migration_title">トレーニング履歴データベースを最適化中…</string>
 
-    <string name="import_backup">インポートとバックアップ</string>
+    <string name="import_backup">エクスポート・インポート・バックアップ</string>
+    <string name="tab_export">エクスポート</string>
     <string name="tab_import">インポート</string>
     <string name="tab_backup">バックアップ</string>
     <string name="tab_restore">復元</string>
-    <string name="import_backup_summary">ワークアウトのインポート、バックアップ、データの復元を管理します</string>
+    <string name="import_backup_summary">ワークアウトのエクスポート、インポート、バックアップ、データの復元を管理します</string>
 
     <string name="create_and_upload_to_dropbox">作成 \u0026 Dropboxへ送る</string>
     <string name="create_and_upload_to_both">作成 \u0026 送信\n(Dropbox \u0026 Google Drive)</string>
@@ -1198,6 +1248,7 @@
     <string name="filter_workouts_title">ワークアウトをフィルター</string>
     <string name="filter_action">フィルター</string>
     <string name="filter_clear_all">すべてクリア</string>
+    <string name="filter_reset">リセット</string>
     <string name="filter_search_hint">タイトル、メモ、説明を検索…</string>
     <string name="filter_section_time">期間と日時</string>
     <string name="filter_section_sport">スポーツの種類</string>
@@ -1215,6 +1266,7 @@
     <string name="settings_workout_card_description">説明とメモ</string>
     <string name="settings_workout_card_charts">テレメトリグラフ</string>
     <string name="settings_workout_card_zones">ゾーン分析（心拍数＆パワー）</string>
+    <string name="settings_workout_card_hrv">HRV分析</string>
     <string name="settings_edit_workout_title">ワークアウトの編集</string>
     <string name="settings_edit_workout_cluster">ルート / クラスター</string>
     <string name="settings_edit_workout_commute_trainer">通勤・通学＆ローラートレーナー</string>
@@ -1275,6 +1327,15 @@
     <string name="filter_section_recordings">記録</string>
     <string name="filter_min_recordings_chip_format">≥ %1$d 件の記録</string>
     <string name="filter_no_matching_clusters">一致するお気に入りトラックはありません</string>
+    <!-- Favorite Locations Filtering (ATT-5823) -->
+    <string name="filter_known_locations_title">お気に入りの場所を絞り込み</string>
+    <string name="filter_search_known_locations_hint">場所名を検索…</string>
+    <string name="filter_section_starts">開始回数</string>
+    <string name="filter_min_starts_chip_format">≥ %1$d 回開始</string>
+    <string name="filter_no_matching_locations">一致するお気に入りの場所はありません</string>
+    <!-- Favorite Locations Filtering in Filter Sheets (ATT-5822) -->
+    <string name="filter_locations_show_all">すべて表示</string>
+    <string name="filter_locations_show_frequent">%1$d回以上の開始のみ</string>
     <string name="filter_sensors_title">センサーを絞り込む</string>
     <string name="filter_section_protocol">プロトコル</string>
     <string name="filter_section_category">センサーのカテゴリ</string>
@@ -1321,6 +1382,9 @@
     <string name="cluster_trend_pr">自己ベスト</string>
     <string name="cluster_trend_avg">平均</string>
     <string name="cluster_trend_outlier">外れ値</string>
+    <string name="cluster_trend_range_all">すべて</string>
+    <string name="cluster_trend_range_1y">1年</string>
+    <string name="cluster_trend_range_3y">3年</string>
 
     <!-- ATT-510: Lap Overview & Performance Highlights -->
     <string name="laps_header">ラップ (%1$d)</string>
@@ -1412,16 +1476,30 @@
     <string name="known_location_routes_header">ここからのルート (%d):</string>
     <string name="filter_by_start_location">開始地点で絞り込む</string>
     <string name="known_locations_home_base">ホーム拠点</string>
+    <string name="known_locations_home_base_desc">自動ワークアウト命名と気圧高度校正</string>
+    <string name="known_locations_add_location">お気に入りの場所を追加</string>
+    <string name="known_locations_new_location">新しいお気に入りの場所</string>
     <string name="known_locations_home_badge">ホーム拠点</string>
     <string name="known_locations_set_home">ホーム拠点に設定</string>
     <string name="known_locations_remove_home">ホーム拠点を解除</string>
+    <string name="known_locations_menu_merge">別の場所と結合…</string>
+    <string name="known_locations_merge_select_target_title">結合先の場所を選択</string>
+    <string name="known_locations_merge_distance_away">%1$s 離れています</string>
+    <string name="known_locations_merge_no_candidates">2 km 以内に他の場所はありません。</string>
+    <string name="known_locations_merge_dialog_title">お気に入りの場所を結合</string>
+    <string name="known_locations_merge_dialog_message">\'%1$s\' を \'%2$s\' に結合しますか？\n\n新しい検出半径: %3$s。\n関連するすべてのワークアウトとルートは \'%2$s\' に再割り当てされ、\'%1$s\' は削除されます。</string>
+    <string name="known_locations_merge_pinned_notice">\'%1$s\' の座標は固定されたままです（ホーム拠点または固定高度）。</string>
+    <string name="known_locations_merge_action">結合</string>
 
     <!-- Advanced / Expert Settings Preferences (ATT-1304, ATT-1646 / REQ-SET-074) -->
     <string name="drawer__expert_settings">エキスパート設定</string>
     <string name="advanced_tuning_title">エキスパート設定</string>
     <string name="advanced_tuning_open">エキスパート設定…</string>
-    <string name="advanced_tuning_warning_title">エキスパート設定</string>
-    <string name="advanced_tuning_warning_desc">これらのパラメータを変更すると、トラッキングのヒューリスティック、センサーフィルタリング、およびバッテリー節約動作が変更されます。いつでも工場出荷時のデフォルトに戻すことができます。</string>
+    <string name="tuning_group_cockpit_tracking">コックピットと記録</string>
+    <string name="tuning_group_sensors_gps">センサーとGPS</string>
+    <string name="tuning_group_analysis_models">分析とモデル</string>
+    <string name="advanced_tuning_warning_title">注意</string>
+    <string name="advanced_tuning_warning_desc">ここでは高度なレイアウト、モデル、センサーのパラメータをカスタマイズできます。リセットアイコンを使用していつでも初期設定に戻すことができます。</string>
     <string name="tuning_cat_battery_saver">AMOLEDバッテリーセーバー</string>
     <string name="tuning_cat_gps">GPS・位置フィルタリング</string>
     <string name="tuning_cat_elevation">高度・勾配ダイナミクス</string>
@@ -1443,7 +1521,9 @@
     <string name="tuning_altitude_window_desc">瞬間高度および垂直速度の移動平均時間枠。</string>
     <string name="tuning_slope_min_speed_title">勾配計算の最低速度</string>
     <string name="tuning_slope_min_speed_desc">リアルタイム勾配を計算するために必要な最低移動速度。</string>
-    <string name="tuning_cat_aftermath">アフターマス＆プロファイル分析</string>
+    <string name="tuning_post_workout_erts_smoothing_title">ワークアウト後ERTS平滑化</string>
+    <string name="tuning_post_workout_erts_smoothing_desc">ワークアウト保存後に軌跡と標高プロファイルへ双方向Extended Rauch-Tung-Striebel平滑化を適用します。</string>
+    <string name="tuning_cat_aftermath">ワークアウト後＆プロファイル分析</string>
     <string name="tuning_profile_x_axis_title">高度プロファイルX軸</string>
     <string name="tuning_profile_x_axis_desc">高度プロファイルグラフの横軸メトリクスを選択します。</string>
     <string name="tuning_profile_x_axis_distance">距離</string>
@@ -1502,7 +1582,7 @@
     <string name="tuning_cat_sensors_gps">センサー、GPS、フィルター</string>
     <string name="tuning_cat_workout_masks_cards">ワークアウトカードと詳細</string>
     <string name="tuning_cat_navigation">ナビゲーション</string>
-    <string name="tuning_cat_route_clustering">ルートとワークアウトのクラスタリング</string>
+    <string name="tuning_cat_route_clustering">ルートクラスタリングと場所</string>
     <string name="tuning_route_selection_radius_title">ルート選択半径</string>
     <string name="tuning_route_selection_radius_desc">近くのルート選択のためのルート開始地点までの最大距離</string>
     <string name="tuning_nav_cue_dismiss_duration_title">ナビゲーション案内の表示時間</string>
@@ -1512,6 +1592,14 @@
     <string name="tuning_matrix_col_details">詳細</string>
     <string name="tuning_matrix_feature">項目</string>
     <string name="tuning_summary_matrix_format">%1$d/8 一覧, %2$d/8 詳細</string>
+    <string name="tuning_battery_saver_flat_short">平坦</string>
+    <string name="tuning_battery_saver_steep_short">急勾配</string>
+    <string name="tuning_sensors_alt_short">高度</string>
+    <string name="tuning_sensors_speed_short">速度</string>
+    <string name="tuning_cluster_end_short">終了</string>
+    <string name="tuning_cluster_apex_short">頂点</string>
+    <string name="tuning_cluster_dist_short">距離</string>
+    <string name="tuning_cluster_alt_short">高度</string>
     <string name="map_splitter_content_description">マップとテレメトリの分割バー。上下にドラッグしてサイズ変更、ダブルタップでリセット。</string>
 
     <!-- Pick & Place Sensor Tile Reordering (ATT-1629 / REQ-UI-200) -->
@@ -1523,6 +1611,10 @@
 
     <!-- Cycling Power 5-Zone Distribution Bar (ATT-1390 / REQ-UI-203) -->
     <string name="aftermath_power_zones_title">パワーゾーン</string>
+
+    <!-- Grade / Slope Distribution Card (ATT-5487 / ATT-5563 / REQ-UI-453) -->
+    <string name="aftermath_grade_zones_title">勾配分布</string>
+    <string name="settings_workout_card_grade_distribution">勾配分布</string>
     <!-- Telemetry Frequency Histogram & Display Modes (ATT-1845 / ATT-3390 / REQ-UI-372) -->
     <string name="zone_mode_5_zones">5ゾーン</string>
     <string name="zone_mode_columns">カラム</string>
@@ -1540,6 +1632,11 @@
     <string name="graph_heading_speed">速度</string>
     <string name="graph_heading_pace">ペース</string>
     <string name="graph_heading_power">パワー</string>
+    <string name="graph_heading_cadence">ケイデンス</string>
+    <string name="chart_overlay_layers_cd">センサーソースを比較</string>
+    <string name="chart_overlay_mean_bpm">Ø %1$d bpm</string>
+    <string name="chart_overlay_mean_watt">Ø %1$d W</string>
+    <string name="chart_overlay_mean_rpm">Ø %1$d rpm</string>
 
     <!-- Persistent Sticky Global Zoom Toolbar (ATT-1876 / REQ-UI-225) -->
     <string name="zoom_in">拡大</string>
@@ -1566,6 +1663,8 @@
     <!-- Workout Section Reordering (ATT-2176 / REQ-UI-255) -->
     <string name="action_move_up">上へ移動</string>
     <string name="action_move_down">下へ移動</string>
+    <string name="action_drag_to_reorder">ドラッグして順序を変更</string>
+    <string name="workout_detail_tabs_map_pinned_desc">マップは最上部に固定されています</string>
 
     <!-- Contextual JIT Permission Flow (ATT-2075 / REQ-PRI-003) -->
     <string name="permission_rationale_title">シームレスなトラッキングのための権限</string>
@@ -1605,6 +1704,15 @@
     <string name="permission_onboarding_notification_desc">通知バーおよびロック画面に、アクティブなトレーニング状況、ラップタイム、センサーのバッテリー残量を表示します。</string>
     <string name="permission_onboarding_battery_title">バッテリー最適化の除外</string>
     <string name="permission_onboarding_battery_desc">画面がオフになっている長時間のライドやランニング中に、Androidシステムがバックグラウンド記録を強制停止するのを防ぎます。</string>
+    <string name="settings_permissions_reliability_title">権限とバックグラウンド記録の安定性</string>
+    <string name="settings_permissions_reliability_subtitle_ok">必要な権限とバッテリー設定はすべて完了しています</string>
+    <string name="settings_permissions_reliability_subtitle_action">権限と画面オフ時の記録安定性を確認する</string>
+    <string name="background_reliability_prompt_title">画面オフ時も安定して記録する</string>
+    <string name="background_reliability_prompt_desc_both">画面を消してもAndroidがトレーニング記録を停止しないよう、バックグラウンド位置情報の許可とバッテリー最適化の除外を設定してください。</string>
+    <string name="background_reliability_prompt_desc_bg_location">画面ロック中もGPSが途切れず記録できるよう、バックグラウンドでの位置情報を許可してください。</string>
+    <string name="background_reliability_prompt_desc_battery">長時間の画面オフ記録中にAndroidが強制停止しないよう、バッテリー最適化を無効にしてください。</string>
+    <string name="background_reliability_prompt_action">有効にする</string>
+    <string name="background_reliability_prompt_dismiss_desc">バックグラウンド安定性の案内を閉じる</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">トレーニングが中断されました</string>
@@ -1623,13 +1731,27 @@
 
     <!-- FIT Workout Importer (ATT-1828 / REQ-DAT-019) -->
     <string name="import_fit_title">FITファイルをインポート</string>
-    <string name="import_fit_description">Garmin、Wahoo、Hammerhead、スマートウォッチからワークアウトをインポート (.fit)。</string>
+    <string name="import_fit_description">サイクルコンピュータ、ランニングウォッチ、スマートウォッチからワークアウトをインポート (.fit)。</string>
     <string name="import_fit_button">FITファイルを選択</string>
     <string name="import_fit_folder_button">フォルダをスキャン (FIT)</string>
     <string name="import_fit_dropbox_button">Dropboxをスキャン (FIT)</string>
     <string name="import_fit_progress">FITファイルをインポート中 (%1$d / %2$d)…</string>
     <string name="import_fit_summary_success">%1$d 件のワークアウトを正常にインポートしました (%2$d 件の重複をスキップ)。</string>
     <string name="import_fit_summary_with_errors">%1$d 件のワークアウトをインポート、%2$d 件の重複をスキップ、%3$d 件失敗。</string>
+    <!-- Strava Bulk Export Importer (ATT-4957 / REQ-MIG-048) -->
+    <string name="import_strava_archive_title">Strava一括エクスポート (ZIP) をインポート</string>
+    <string name="import_strava_archive_description">Stravaエクスポートアーカイブから完全なメタデータ、説明、ギア付きでワークアウトをインポート (.zip)。</string>
+    <string name="import_strava_archive_button">Stravaアーカイブを選択 (ZIP)</string>
+    <string name="import_strava_archive_progress">Stravaアーカイブをインポート中 (%1$d / %2$d)…</string>
+    <string name="import_strava_archive_summary_success">%1$d 件のStravaワークアウトを正常にインポートしました (%2$d 件の重複をスキップ)。</string>
+    <string name="import_strava_archive_summary_with_errors">%1$d 件のStravaワークアウトをインポート、%2$d 件の重複をスキップ、%3$d 件失敗。</string>
+    <string name="import_single_merged_success">不足しているセンサーデータを既存のワークアウトに統合しました。</string>
+    <string name="import_fit_summary_with_merged">%1$d 件インポート、%2$d 件統合、%3$d 件スキップ。</string>
+    <string name="import_fit_summary_with_merged_and_errors">%1$d 件インポート、%2$d 件統合、%3$d 件スキップ、%4$d 件失敗。</string>
+    <string name="import_strava_archive_summary_with_merged">Stravaワークアウトを %1$d 件インポート、%2$d 件統合、%3$d 件スキップ。</string>
+    <string name="import_strava_archive_summary_with_merged_and_errors">Stravaワークアウトを %1$d 件インポート、%2$d 件統合、%3$d 件スキップ、%4$d 件失敗。</string>
+    <string name="legacy_import__finished_with_merged">インポート完了: %4$d ファイル中 %1$d 件インポート、%2$d 件統合、%3$d 件スキップ。</string>
+    <string name="legacy_import__finished_with_merged_and_failed">インポート完了: %5$d ファイル中 %1$d 件インポート、%2$d 件統合、%3$d 件スキップ、%4$d 件失敗。</string>
     <!-- TCX & GPX Importer (ATT-2623 / REQ-UI-293) -->
     <string name="import_tcx_title">TCXファイルをインポート</string>
     <string name="import_tcx_description">Training Center XMLファイル（.tcx）からワークアウトをインポートします。</string>
@@ -1678,6 +1800,7 @@
     <string name="google_drive_error_developer_config">Google サインイン設定エラー (ステータス 10): Google Cloud Console で OAuth クライアント登録 (パッケージ名 com.atrainingtracker.debug および SHA-1 フィンガープリント) を確認してください。</string>
     <string name="google_drive_error_network">Google サインイン中にインターネット接続がないか、ネットワークエラーが発生しました。</string>
     <string name="google_drive_error_generic">Google サインインに失敗しました。もう一度お試しください。</string>
+    <string name="google_drive_unavailable_opensource">Google ドライブ同期には Google Play 開発者サービスが必要なため、オープンソース版では利用できません。</string>
     <string name="google_drive_error_auth_expired">Google ドライブのセッションの有効期限が切れたか、認証されていません。設定で再認証してください。</string>
     <string name="google_drive_error_api_disabled">Google Cloud Console で Google Drive API が無効になっています。Google Cloud プロジェクトで有効にしてください。</string>
     <string name="google_drive_error_folder_hierarchy">Google ドライブのフォルダ階層を解決できませんでした</string>
@@ -1736,7 +1859,7 @@
     <string name="route_item_hide">非表示</string>
     <string name="route_item_show">表示</string>
     <string name="segment_routes_containing_title">このセグメントを含むルート (%d)</string>
-    <string name="tuning_show_live_climbs_title">ライブクライム (ClimbPro)</string>
+    <string name="tuning_show_live_climbs_title">ライブクライム</string>
     <string name="tuning_show_live_climbs_summary">ルートおよびフリー走行中にリアルタイム登坂コックピットを表示</string>
 
     <string name="turn_cue_left">左折</string>
@@ -1816,6 +1939,7 @@
     <string name="map_layer_locations">お気に入りの場所</string>
     <string name="map_layer_track">記録トラック</string>
     <string name="map_layer_clusters">お気に入りトラック</string>
+    <string name="map_layer_climbs">クライム</string>
     <string name="ant_dialog_view_status">ANT+ ステータスを表示</string>
     <string name="ant_dialog_dismiss">了解</string>
 
@@ -1835,7 +1959,7 @@
     <string name="tuning_nav_cue_distance_title">ナビゲーション案内の距離</string>
     <string name="tuning_nav_cue_distance_desc">右左折案内を表示する手前の距離</string>
     <!-- First-Time Stop Tracking Coachmark (ATT-3387 / REQ-UI-367) -->
-    <string name="coachmark_stop_tracking_hint">右にスワイプするか左端のタブをタップすると、ワークアウトを一時停止または終了できます。</string>
+    <string name="coachmark_stop_tracking_hint">右にスワイプするか左端のタブをタップして一時停止または終了できます。</string>
     <string name="coachmark_stop_tracking_show_tab">操作タブを表示</string>
     <string name="coachmark_stop_tracking_dismiss">了解</string>
 
@@ -1866,7 +1990,7 @@
     <string name="zone_calc_hr_max_label">最大心拍数 (HRmax)</string>
     <string name="zone_calc_hr_rest_label">安静時心拍数 (HRrest)</string>
     <string name="zone_calc_method_label">計算方法</string>
-    <string name="zone_calc_method_max_hr">% HRmax</string>
+    <string name="zone_calc_method_max_hr" formatted="false">% HRmax</string>
     <string name="zone_calc_method_karvonen">カルボーネン (HRR)</string>
     <string name="zone_calc_preview_title">計算されたゾーンのプレビュー</string>
     <string name="zone_calc_apply_button">適用</string>
@@ -1896,7 +2020,6 @@
     <!-- Auto-Pause Tuning & Cockpit (REQ-TRK-018 / ATT-45) -->
     <string name="auto_pause_title">オートポーズ</string>
     <string name="tuning_auto_pause_title">オートポーズ</string>
-    <string name="tuning_auto_pause_desc">停止時に記録を自動的に一時停止します</string>
     <string name="tuning_auto_pause_enable_title">自動一時停止を有効化</string>
     <string name="tuning_auto_pause_bike_title">サイクリング</string>
     <string name="tuning_auto_pause_run_title">ランニング</string>
@@ -1929,8 +2052,14 @@
     <string name="athlete_weight_edit">編集</string>
 
     <!-- Dedicated Athlete Profile Screen & Body Metrics History (ATT-3704, ATT-3851, REQ-UI-391, REQ-UI-397) -->
-    <string name="drawer_athlete_profile">プロフィールとゾーン</string>
-    <string name="athlete_profile_title">プロフィールとゾーン</string>
+    <string name="drawer_athlete_profile">フィットネスと生理学</string>
+    <string name="athlete_profile_title">フィットネスと生理学</string>
+    <string name="drawer_fitness_physiology">フィットネスと生理学</string>
+    <string name="fitness_tab_pmc">フィットネスと疲労</string>
+    <string name="fitness_tab_hrv">HRVとレディネス</string>
+    <string name="fitness_tab_body">身体と閾値</string>
+    <string name="fitness_tab_cardio_power">カーディオ・パワー</string>
+    <string name="pmc_disabled_guidance">エキスパート設定でパフォーマンス管理チャートが無効になっています。</string>
     <string name="athlete_profile_tab_profile">プロフィール</string>
     <string name="athlete_profile_add_entry">測定値を追加</string>
     <string name="athlete_profile_edit_entry">測定値を編集</string>
@@ -1994,13 +2123,13 @@
     <string name="workout_decoupling_drift">高ドリフト (≥5%)</string>
 
     <!-- Performance Management Chart (ATT-3859 / REQ-UI-401) -->
-    <string name="athlete_profile_pmc_title">パフォーマンス管理 (CTL / ATL / TSB)</string>
-    <string name="athlete_profile_pmc_ctl_label">フィットネス (CTL)</string>
-    <string name="athlete_profile_pmc_atl_label">疲労 (ATL)</string>
-    <string name="athlete_profile_pmc_tsb_label">フォーム (TSB)</string>
+    <string name="athlete_profile_pmc_title">トレーニング負荷と調子 (フィットネス / 疲労 / フォーム)</string>
+    <string name="athlete_profile_pmc_ctl_label">フィットネス (42日)</string>
+    <string name="athlete_profile_pmc_atl_label">疲労 (7日)</string>
+    <string name="athlete_profile_pmc_tsb_label">フォーム (バランス)</string>
     <string name="athlete_profile_pmc_acwr_label">負荷比 (ACWR)</string>
     <string name="athlete_profile_pmc_ramp_label">7日ランプ率</string>
-    <string name="athlete_profile_pmc_ramp_format">%1$+.1f CTL/週</string>
+    <string name="athlete_profile_pmc_ramp_format">%1$+.1f/週</string>
     <string name="athlete_profile_pmc_ramp_warning">急上昇</string>
     <string name="athlete_profile_pmc_zone_fresh">レース準備完了</string>
     <string name="athlete_profile_pmc_zone_neutral">ニュートラル</string>
@@ -2010,12 +2139,13 @@
     <string name="athlete_profile_pmc_acwr_sweet_spot">スイートスポット</string>
     <string name="athlete_profile_pmc_acwr_caution">高負荷</string>
     <string name="athlete_profile_pmc_acwr_danger">危険ゾーン</string>
+    <string name="athlete_profile_pmc_acwr_building_base">ベース構築中</string>
     <string name="athlete_profile_pmc_empty">トレーニング負荷データがまだありません。</string>
 
     <!-- Workout Power Training Metrics (ATT-3858 / REQ-UI-402) -->
-    <string name="workout_power_metrics_np_format">NP: %1$.0f W</string>
-    <string name="workout_power_metrics_if_format">IF: %1$.2f</string>
-    <string name="workout_power_metrics_tss_format">TSS: %1$.0f</string>
+    <string name="workout_power_metrics_np_format">WP: %1$.0f W</string>
+    <string name="workout_power_metrics_if_format">RI: %1$.2f</string>
+    <string name="workout_power_metrics_tss_format">Load: %1$.0f</string>
     <string name="workout_power_metrics_work_format">仕事量: %1$.0f kJ</string>
     <string name="workout_power_metrics_wkg_format">%1$.2f W/kg</string>
     <string name="workout_power_metrics_vi_format">VI: %1$.2f</string>
@@ -2024,13 +2154,13 @@
     <string name="tuning_cat_physiology_models">生理学・トレーニングモデル</string>
     <string name="tuning_physiology_none_enabled">基本指標のみ</string>
     <string name="tuning_physiology_coggan_short">Coggan</string>
-    <string name="tuning_physiology_pmc_short">PMC</string>
+    <string name="tuning_physiology_pmc_short">負荷 / 調子</string>
     <string name="tuning_physiology_ef_short">EF / Pw:Hr</string>
     <string name="tuning_physiology_cp_short">CP / W\'bal</string>
-    <string name="tuning_physiology_coggan_title">Cogganパワー指標 (NP, IF, TSS)</string>
-    <string name="tuning_physiology_coggan_desc">Normalized Power、Intensity Factor、TSS、Variability Indexをワークアウトとコックピットに表示します</string>
-    <string name="tuning_physiology_pmc_title">パフォーマンス管理 (PMC)</string>
-    <string name="tuning_physiology_pmc_desc">プロフィールとゾーン画面にフィットネス (CTL)、疲労 (ATL)、フォーム (TSB) チャートを表示します</string>
+    <string name="tuning_physiology_coggan_title">パワー指標 (WP, RI, Load)</string>
+    <string name="tuning_physiology_coggan_desc">Weighted Power、Relative Intensity、Training Load、Variability Indexをワークアウトとコックピットに表示します</string>
+    <string name="tuning_physiology_pmc_title">トレーニング負荷と調子</string>
+    <string name="tuning_physiology_pmc_desc">プロフィールとゾーン画面にフィットネス (42日)、疲労 (7日)、フォーム (バランス) チャートを表示します</string>
     <string name="tuning_physiology_ef_title">有酸素効率とデカップリング</string>
     <string name="tuning_physiology_ef_desc">効率係数 (EF) と有酸素デカップリング (Pw:Hr / Pa:Hr) をワークアウト概要と詳細に表示します</string>
     <string name="tuning_physiology_cp_title">クリティカルパワー＆無酸素バッテリー (CP, W\', W\'bal)</string>
@@ -2056,6 +2186,7 @@
     <string name="workout_detail_tab_overview">概要</string>
     <string name="workout_detail_tab_map_graphs">地図とグラフ</string>
     <string name="workout_detail_tab_zones">ゾーン</string>
+    <string name="workout_detail_tab_hrv">HRV</string>
     <string name="workout_detail_tab_laps_segments">ラップ＆セグメント</string>
     <string name="workout_detail_tab_custom_default">カスタムタブ</string>
     <string name="workout_detail_section_details">ワークアウト指標と概要</string>
@@ -2106,6 +2237,28 @@
     <string name="marker_summit">山頂</string>
     <string name="marker_lap_start">ラップ開始</string>
     <string name="marker_lap_end">ラップ終了</string>
+    <string name="split_lap_action">マップ上でラップを分割</string>
+    <string name="create_lap_on_map_title">マップ上でラップを作成</string>
+    <string name="split_lap_confirm">ラップを分割</string>
+    <string name="split_lap_preview_before">パート1（分割前）</string>
+    <string name="split_lap_preview_after">パート2（新規ラップ）</string>
+    <string name="split_lap_slider_label">分割位置</string>
+    <string name="split_lap_success">ラップを正常に分割しました</string>
+    <string name="move_lap_boundary_action">ラップ境界を移動</string>
+    <string name="move_lap_boundary_title">マップ上でラップ境界を移動</string>
+    <string name="move_lap_boundary_confirm">境界を移動</string>
+    <string name="move_lap_boundary_slider_label">境界位置</string>
+    <string name="move_lap_boundary_lap_k_preview">ラップ %1$d (前)</string>
+    <string name="move_lap_boundary_lap_k_plus_1_preview">ラップ %1$d (次)</string>
+    <string name="move_lap_boundary_select_boundary">境界: ラップ %1$d / ラップ %2$d</string>
+    <string name="delete_lap_action">ラップを削除/結合</string>
+    <string name="delete_lap_dialog_title">ラップを削除/結合</string>
+    <string name="delete_lap_confirm">削除して結合</string>
+    <string name="delete_lap_merge_with_previous">ラップ %1$d + ラップ %2$d (前)</string>
+    <string name="delete_lap_merge_with_next">ラップ %1$d + ラップ %2$d (次)</string>
+    <string name="delete_lap_preview_title">結合ラップのプレビュー</string>
+    <string name="delete_lap_warning_description">ラップ %1$d とラップ %2$d の境界が削除されます。以降のラップは再採番されます。</string>
+    <string name="delete_lap_direction_label">結合方向</string>
     <string name="cd_fastest_split">最速スプリット</string>
     <string name="cd_switch_view_mode">表示モードの切り替え</string>
     <string name="connect_with_strava">Stravaに接続</string>
@@ -2117,9 +2270,12 @@
     <string name="cd_copy_tab">タブをコピー</string>
     <string name="cd_move_tab_left">タブを左へ移動</string>
     <string name="cd_move_tab_right">タブを右へ移動</string>
+    <string name="cd_move_field">フィールドを移動</string>
+    <string name="cd_delete_field">フィールドを削除</string>
     <string name="copy_tab_title">タブをコピー</string>
     <string name="copy_tab_action">コピー</string>
     <string name="back">戻る</string>
+    <string name="navigation_drawer_open">ナビゲーション ドロワーを開く</string>
     <string name="close">閉じる</string>
     <string name="clear">クリア</string>
     <string name="select_route">ルートを選択</string>
@@ -2142,7 +2298,7 @@
     <string name="tip_cockpit_customization_subtitle">自由にカスタマイズ可能な計測タイル</string>
     <string name="tip_cockpit_customization_desc">スポーツごとにライブ数値、高度プロファイル、地図などの画面を構成できます。サイクリング中に鳴らせる自転車ベル機能も追加可能です。</string>
     <string name="tip_cockpit_customization_action">表示を設定</string>
-    <string name="tip_live_segments_title">Strava Live Segmentsと標高スクラブ</string>
+    <string name="tip_live_segments_title">Live Segmentsと標高スクラブ</string>
     <string name="tip_live_segments_subtitle">自己ベストやKOMとのリアルタイム比較</string>
     <string name="tip_live_segments_desc">お気に入りのStravaセグメントを同期し、走行中のタイム差カウントダウンや標高グラフを表示。勾配や距離を指でなぞって確認できます。</string>
     <string name="tip_live_segments_action">セグメントを見る</string>
@@ -2152,7 +2308,7 @@
     <string name="tip_gear_tracking_action">機材を管理</string>
     <string name="tip_training_zones_title">生理学的指標とトレーニングゾーン</string>
     <string name="tip_training_zones_subtitle">Cogganパワー、Karvonen心拍、W\'バッテリー</string>
-    <string name="tip_training_zones_desc">Normalized Power (NP)、Intensity Factor (IF)、TSS、リアルタイムW\'バッテリー残量などの高度な指標を活用。7段階パワーゾーンや心拍ゾーンを設定できます。</string>
+    <string name="tip_training_zones_desc">Weighted Power (WP)、Relative Intensity (RI)、Training Load、リアルタイムW\'バッテリー残量などの高度な指標を活用。7段階パワーゾーンや心拍ゾーンを設定できます。</string>
     <string name="tip_training_zones_action">ゾーンを設定</string>
     <string name="tip_data_backup_title">データ主権とオフラインバックアップ</string>
     <string name="tip_data_backup_subtitle">クラウド登録不要、すべてのデータを手元で保持</string>
@@ -2205,4 +2361,164 @@
     <string name="itpms_low_pressure_reminder_title">タイヤ空気圧低下</string>
     <string name="itpms_low_pressure_reminder_message">タイヤ周長が基準値より %1$s 低下しています。空気を補充してください。</string>
     <string name="itpms_alert_dismiss">閉じる</string>
+
+    <!-- Monetization, Supporter Model & Quota (ATT-51 / REQ-SET-083..087) -->
+    <string name="supporter_tier_free">無料</string>
+    <string name="supporter_tier_pioneer">★ パイオニア ★</string>
+    <string name="supporter_tier_bronze">ブロンズサポーター</string>
+    <string name="supporter_tier_silver">シルバーProサポーター</string>
+    <string name="supporter_tier_gold">ゴールドPro+サポーター</string>
+    <string name="supporter_tier_diamond">ダイヤモンドスポンサー</string>
+    <string name="supporter_screen_title">お好みの価格で支援</string>
+    <string name="supporter_screen_subtitle">aTrainingTracker の継続的な開発を支援する。</string>
+    <string name="supporter_recommended_badge">おすすめ</string>
+    <string name="supporter_active_tier_prefix">有効なティア: %1$s</string>
+    <string name="supporter_active_tier_thank_you">aTrainingTracker の開発をご支援いただきありがとうございます！</string>
+    <string name="supporter_plan_button_active">有効</string>
+    <string name="supporter_plan_button_support">支援する</string>
+    <string name="supporter_period_month">月</string>
+    <string name="supporter_period_year">年</string>
+    <string name="supporter_price_per_period">%1$s / %2$s</string>
+    <string name="supporter_core_invariant_title" formatted="false">コア機能100%無料</string>
+    <string name="supporter_core_invariant_body" formatted="false">ワークアウト記録、地図表示、スマートフォンの全センサー（GPS、ATT-Fused、気圧計）、外部センサー1台（BLE/ANT+）、オフラインGPX/TCX/FIT出力は100%無料・広告なしで利用できます。サポーターの皆さまからのご支援により外部センサーが無制限に解放され、aTrainingTrackerの継続的な開発・保守・機能改善に直接充てられます。アプリをさらに良くする力になっていただき感謝します！</string>
+    <string name="swap_dialog_title">外部センサー制限（1/1枠使用中）</string>
+    <string name="swap_dialog_select_device_to_unpair">ペアリング解除する外部センサーを選択：</string>
+    <string name="swap_dialog_message">基本版ではスマートフォンの内蔵センサーはすべて無料で使え、外部センサー（BLE/ANT+）を1台接続できます。「%1$s」を接続するには、既存の外部センサーを解除するか、アプリの開発を支援して無制限の外部センサー接続を解放してください。</string>
+    <string name="swap_dialog_action_swap">入れ替えて接続</string>
+    <string name="swap_dialog_action_unlock">開発を支援</string>
+    <string name="keep_two_sensors_title">アクティブな外部センサーを1つ選択</string>
+    <string name="keep_two_sensors_message">サブスクリプションが終了しました。基本版ではスマートフォンの内蔵センサーはすべて有効のまま、外部センサー（BLE/ANT+）を1台維持できます。維持する外部センサーを1つ選択してください。その他の外部センサーは解除されますが、キャリブレーションや機材データは保持されます。</string>
+    <string name="keep_two_sensors_selection_header">外部センサー (%1$d/%2$d):</string>
+    <string name="keep_two_sensors_action_confirm">選択を保持</string>
+    <string name="keep_two_sensors_action_unlock">開発を支援</string>
+    <string name="drawer_supporter">サポーター＆Pro</string>
+    <string name="drawer_tier_diamond">◆ ダイヤモンドスポンサー • センサー無制限</string>
+    <string name="drawer_tier_gold">★ ゴールド PRO+サポーター</string>
+    <string name="drawer_tier_silver">★ シルバー PROサポーター</string>
+    <string name="drawer_tier_bronze">★ ブロンズ サポーター</string>
+    <string name="drawer_tier_pioneer_with_year">★ パイオニア（%1$d年より）</string>
+    <string name="drawer_tier_pioneer">★ パイオニア</string>
+    <string name="pioneer_badge_label_with_year">パイオニア（%1$d年より）</string>
+    <string name="pioneer_badge_label">パイオニア</string>
+    <string name="pioneer_thank_you_body">以前のバージョンのaTrainingTrackerでワークアウトを記録していただきありがとうございます！無制限のセンサー接続と今後の全機能が永続的にアンロックされています。それでも、今後の継続的な開発に向けた自発的なご支援をいただければ大変嬉しく存じます。</string>
+    <string name="pioneer_pre_cutoff_body">現在、無制限のセンサー接続と今後の全機能を含むパイオニアアクセスをご利用いただけます。2027年1月31日までに少なくとも1回ワークアウトを記録すると、パイオニアステータスを永続的に保持できます。継続的な開発への自発的なご支援もいただければ大変嬉しく存じます。</string>
+    <string name="debug_supporter_override_title">サポーターティア上書き（デバッグ）</string>
+    <string name="debug_supporter_override_subtitle">Google Play Billing認証情報なしでローカルにライセンス層をシミュレート</string>
+
+    <!-- Milestone Workout Auto-Naming & First Jubilee Celebration (ATT-2308 / REQ-REV-001..005) -->
+    <string name="milestone_workout_name_format">%1$d. %2$s: %3$s</string>
+    <string name="jubilee_dialog_title">%1$d回目の%2$s達成おめでとうございます！</string>
+    <string name="jubilee_dialog_message">aTrainingTracker で %1$d 回の%2$sセッションを達成しました。素晴らしい節目です！これからもぜひ続けていきましょう。</string>
+    <string name="jubilee_email_feedback_prompt">アプリを気に入っていただけた場合や、改善のアイデアがありましたら、ぜひご意見をお寄せください：</string>
+    <string name="jubilee_review_prompt">aTrainingTracker を気に入っていただけましたか？Google Play での高評価をいただけると大変励みになります：</string>
+    <string name="jubilee_feedback_prompt">aTrainingTrackerを気に入っていただけましたか？Google Playでの評価や、開発者のRainerへのメールでご意見・ご感想をお寄せください。</string>
+    <string name="jubilee_action_review">Google Playで評価</string>
+    <string name="jubilee_action_email_feedback">Rainerへメールでフィードバック</string>
+    <string name="jubilee_supporter_appeal_title">開発を支援</string>
+    <string name="jubilee_supporter_appeal_message">aTrainingTracker の継続的な開発を財政的に支援することもできます：</string>
+    <string name="jubilee_action_upgrade_pro">開発を支援する</string>
+    <string name="jubilee_action_dismiss">トレーニングを続ける</string>
+    <string name="debug_jubilee_preview_button">記念ダイアログをプレビュー</string>
+    <string name="debug_jubilee_preview_title">マイルストーンダイアログのプレビュー（Debug）</string>
+    <string name="debug_jubilee_preview_subtitle">マイルストーン状態を変更せずにダイアログをテストします</string>
+
+    <!-- Supporter N+1 Garage Detector (ATT-5299 / REQ-SET-088) -->
+    <string name="garage_detector_dialog_title_gold">ゴールドリーグの機材を発見！</string>
+    <string name="garage_detector_dialog_title_diamond">ワールドクラスのダイヤモンド機材！</string>
+    <string name="garage_detector_dialog_message_gold">aTrainingTrackerでの%1$d台のバイク、%2$d足のシューズ、%3$d個のセンサー（うち%4$d個のパワーメーター）の登録おめでとうございます！ ガレージはすでにプロ級ですが、ステータスは%5$sのままです。ぜひゴールドPro+サポーターへのアップグレードをご検討ください！</string>
+    <string name="garage_detector_dialog_message_gold_strava">アクティブなStrava Proアスリートとして%1$d台のバイク、%2$d足のシューズ、%3$d個のセンサー（うち%4$d個のパワーメーター）を使いこなす本気度が伝わります！ アプリのステータスはまだ%5$sです。ゴールドPro+サポーターでプロ仕様の環境を完成させましょう！</string>
+    <string name="garage_detector_dialog_message_diamond">驚異的な機材数です：%1$d台のバイク、%2$d足のシューズ、%3$d個のセンサー（うち%4$d個のパワーメーター）！ ガレージはすでにワールドクラスですが、ステータスは%5$sです。ダイヤモンドスポンサーへのアップグレードで完璧に仕上げましょう！</string>
+    <string name="garage_detector_dialog_message_diamond_strava">ワールドクラスの機材を持つアクティブなStrava Proアスリート：%1$d台のバイク、%2$d足のシューズ、%3$d個のセンサー（うち%4$d個のパワーメーター）！ ステータスはまだ%5$sです。ダイヤモンドスポンサーでプロのトレーニング環境を完璧に整えましょう！</string>
+    <string name="garage_detector_action_upgrade_gold">ゴールドプロにアップグレード（年額50€）</string>
+    <string name="garage_detector_action_upgrade_diamond">ダイヤモンドスポンサーにアップグレード（年額100€）</string>
+    <string name="garage_detector_action_dismiss">後で / トレーニングを続ける</string>
+    <string name="debug_garage_nudge_title">N+1 ガレージ検出器（デバッグ）</string>
+    <string name="debug_garage_nudge_subtitle">ゴールド/ダイヤモンド昇格通知のプレビューと表示状態のリセット</string>
+    <string name="debug_garage_preview_gold">ゴールド通知プレビュー</string>
+    <string name="debug_garage_preview_diamond">ダイヤモンド通知プレビュー</string>
+    <string name="debug_garage_reset_flags">通知フラグをリセット</string>
+    <string name="debug_garage_flags_reset_toast">ガレージ通知フラグがリセットされました</string>
+    <!-- Pro Supporter Badges & Launcher Icons (REQ-UI-445 / ATT-1406) -->
+    <string name="launcher_icon_standard">スタンダード</string>
+    <string name="launcher_icon_pioneer">パイオニア版</string>
+    <string name="launcher_icon_bronze">ブロンズサポーター</string>
+    <string name="launcher_icon_silver">シルバーProサポーター</string>
+    <string name="launcher_icon_gold">ゴールドPro+サポーター</string>
+    <string name="launcher_icon_diamond">ダイヤモンドスポンサー</string>
+    <string name="supporter_status_emblem_cd">サポーターステータスエンブレム</string>
+    <string name="share_watermark_tracked_with">aTrainingTrackerで記録</string>
+    <!-- Workout Share Mode & Photo Track Overlay (REQ-UI-447 / ATT-30) -->
+    <string name="share_workout_title">ワークアウトを共有</string>
+    <string name="share_option_map_snapshot">マップ＆分析スナップショット</string>
+    <string name="share_option_map_snapshot_desc">マップ、高低図、パフォーマンス指標を含む概要</string>
+    <string name="share_option_photo_track">トラック＆統計付き写真</string>
+    <string name="share_option_photo_track_desc">GPSトラックのシルエットと主要指標を写真に重ねて表示</string>
+    <string name="share_choose_photo">写真を選択</string>
+    <string name="share_preview_title">共有プレビュー</string>
+    <string name="share_cta_button">共有</string>
+    <string name="share_error_no_gps">このワークアウトにはGPSトラックが記録されていません</string>
+    <string name="share_error_photo_load">選択した写真を読み込めませんでした</string>
+    <!-- Workout Share 3-Tier Photo Cascade (REQ-UI-447.6 / ATT-5656) -->
+    <string name="share_photos_attached_subtitle">このワークアウトに追加された写真</string>
+    <!-- Workout Photos (REQ-UI-448 / ATT-43) -->
+    <string name="workout_photos_title">写真</string>
+    <string name="workout_photos_add">写真を追加</string>
+    <string name="workout_photos_empty">添付された写真はありません</string>
+    <string name="workout_photos_delete">写真を削除</string>
+    <string name="workout_photos_delete_confirm">この写真をワークアウトから削除しますか？</string>
+    <string name="workout_photos_share_overlay">トラックオーバーレイで共有</string>
+    <string name="workout_photos_marker_title">写真</string>
+    <!-- Workout Photo Time Picker (REQ-UI-455 / ATT-5475) -->
+    <string name="workout_photos_show_all">すべての写真を表示</string>
+    <!-- Workout Photos Settings (REQ-UI-414.6 / ATT-5474) -->
+    <string name="settings_workout_card_photos">ワークアウトの写真</string>
+    <string name="settings_workout_photos_show_add_button">「写真を追加」ボタンを表示</string>
+    <string name="settings_workout_photos_thumbnail_size">写真プレビューのサイズ</string>
+    <string name="settings_workout_photos_size_small">小</string>
+    <string name="settings_workout_photos_size_medium">中</string>
+    <string name="settings_workout_photos_size_large">大</string>
+    <!-- Workout Diagnostic Recording Errors & Actionable Report (REQ-TRK-053 / ATT-5886) -->
+    <string name="workout_diagnostic_banner_title">記録に関する警告が検出されました</string>
+    <string name="workout_diagnostic_banner_action">詳細を表示</string>
+    <string name="workout_diagnostic_dialog_title">記録診断</string>
+    <string name="workout_diagnostic_explanation_storage_full">端末の空き容量が不足していました。スマートフォンの空き容量を確保してください。</string>
+    <string name="workout_diagnostic_explanation_sample_write">ワークアウト中の一部の秒単位データを保存できませんでした。ただし、ワークアウト全体の概要は保持されています。</string>
+    <string name="workout_diagnostic_explanation_finalize">ワークアウトの記録は完全に保存されましたが、その後の分析中に内部エラーが発生しました。</string>
+    <string name="workout_diagnostic_explanation_generic">記録または分析中に予期しないエラーが発生しました。</string>
+    <string name="workout_diagnostic_technical_details_title">技術的な詳細</string>
+    <string name="workout_diagnostic_action_copy">クリップボードにコピー</string>
+    <string name="workout_diagnostic_copied_toast">技術的な詳細をクリップボードにコピーしました</string>
+    <string name="workout_diagnostic_action_send_email">バグ報告をメールで送信</string>
+    <string name="workout_diagnostic_email_subject">aTrainingTracker バグ報告 (%1$s)</string>
+    <string name="workout_diagnostic_action_clear_warning">警告を削除</string>
+    <string name="workout_diagnostic_clear_confirm_title">警告を削除しますか？</string>
+    <string name="workout_diagnostic_clear_confirm_message">このワークアウトの診断警告は完全に削除されます。</string>
+    <string name="workout_diagnostic_email_header">=== aTrainingTracker バグ報告 ===</string>
+    <string name="workout_diagnostic_email_label_app_version">アプリバージョン</string>
+    <string name="workout_diagnostic_email_label_device">デバイス</string>
+    <string name="workout_diagnostic_email_label_android">Android</string>
+    <string name="workout_diagnostic_email_label_workout">ワークアウト</string>
+    <string name="workout_diagnostic_email_label_timestamp">タイムスタンプ</string>
+    <string name="workout_diagnostic_email_log_section">--- 診断ログ ---</string>
+    <string name="workout_diagnostic_email_no_details">エラーの詳細は利用できません。</string>
+    <string name="workout_diagnostic_email_label_exception">例外</string>
+    <string name="workout_diagnostic_email_label_message">メッセージ</string>
+    <string name="workout_diagnostic_email_label_occurrences">発生回数</string>
+    <string name="workout_diagnostic_email_label_first_seen">初回発生</string>
+    <string name="workout_diagnostic_email_label_last_seen">最終発生</string>
+    <string name="workout_diagnostic_email_label_stack_trace">スタックトレース</string>
+    <!-- Hardware Volume Keys Cockpit Tab Cycling (REQ-TRK-054 / ATT-5905) -->
+    <string name="prefs_volume_keys_switch_cockpit_tabs_title">音量ボタンでタブ切り替え</string>
+    <string name="prefs_volume_keys_switch_cockpit_tabs_summary">コックピットで音量+/-ボタンを使ってタブを循環切り替え</string>
+    <!-- Decoupled Stop-Workout Post-Processing Notification (REQ-TRK-091 / ATT-9154) -->
+    <string name="notification_post_processing_title">ワークアウトを完了しています</string>
+    <string name="notification_post_processing_stage_polar_h10">Polar H10 センサーデータを同期中…</string>
+    <string name="notification_post_processing_stage_polar_verity">Polar Verity Sense データを同期中…</string>
+    <string name="notification_post_processing_stage_recompute">HRV とトラック指標を再計算中…</string>
+    <string name="notification_post_processing_stage_export">ワークアウトのエクスポートを完了中…</string>
+    <string name="notification_post_processing_failed">バックグラウンド処理が警告付きで完了しました</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">アプリの言語</string>
+    <string name="settings_app_language_subtitle">このアプリで使用する言語を選択します</string>
+    <string name="settings_app_language_unavailable">このデバイスではアプリごとの言語設定を利用できません</string>
 </resources>

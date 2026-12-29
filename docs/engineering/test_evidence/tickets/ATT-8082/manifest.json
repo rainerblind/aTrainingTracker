@@ -1,0 +1,11 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "779922ef84f1628a8b222fa95239ad6e5ddce3ac",
+  "files": {
+    "evidence_summary.json": "efa6ae99b1bb70c5904bee2fa318669f260c5d05d0af2c2a42a3d5ebd9c163fb",
+    "legacy_junit_summary.json": "3a221699917c5830d21c9facdbf6dbb841351d11e0b657ad5aef7cdeccfdd0f5"
+  },
+  "run_started_utc": "2026-11-25T08:59:30.363017+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-8082"
+}

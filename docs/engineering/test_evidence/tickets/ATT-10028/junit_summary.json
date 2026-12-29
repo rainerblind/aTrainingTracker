@@ -1,0 +1,32 @@
+{
+  "commit_sha": "44838a76b0e38e1ec5cee7691b9695ff271dee1e",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T08:29:59.861229+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.milestones.ManualRaceEntryUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.ManualRaceEntryUiTest.xml",
+      "source_xml_sha256": "bad46f394046fbd5bee5ad2a781fb722d1926c852b65194276b8dea39ff3aee4",
+      "tests": 8,
+      "time": 16.23
+    }
+  ],
+  "ticket_key": "ATT-10028",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 1,
+    "suites": 1,
+    "tests": 8,
+    "time_seconds": 16.23
+  }
+}

@@ -38,14 +38,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
-import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.ui.common.rememberSportTypesList
 import com.atrainingtracker.trainingtracker.ui.components.DropdownSelector
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.luminance
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
@@ -59,8 +66,8 @@ fun ManualClusterScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val sportTypesList = remember { SportTypesRepository.getInstance(context.applicationContext as android.app.Application).sportTypesList }
-    val sportNames = remember { sportTypesList.map { it.name } }
+    val sportTypesList = rememberSportTypesList()
+    val sportNames = remember(sportTypesList) { sportTypesList.map { it.name } }
 
     var name by remember { mutableStateOf("") }
     var selectedSportName by remember { mutableStateOf(sportNames.firstOrNull() ?: "") }
@@ -75,16 +82,30 @@ fun ManualClusterScreen(
     var endPos by remember { mutableStateOf<LatLng?>(null) }
     var apexPos by remember { mutableStateOf<LatLng?>(null) }
     
+    val isPointToPoint = remember(startPos, endPos) {
+        val s = startPos
+        val e = endPos
+        if (s != null && e != null) {
+            com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(s, e) >= 150f
+        } else false
+    }
+    val apexLabel = if (isPointToPoint) stringResource(R.string.route_apex) else stringResource(R.string.max_line_distance)
+
     var selectionMode by remember { mutableStateOf(SelectionMode.NONE) }
     
     val currentLocation by viewModel.currentLocation.collectAsStateWithLifecycle()
+    val mapsReadinessState = rememberGoogleMapsReadinessState()
+    val isGoogleMapsReady = mapsReadinessState == MapsReadinessState.READY
     val cameraPositionState = rememberCameraPositionState()
-    
-    // Zoom to current location on first load if available
-    LaunchedEffect(currentLocation) {
+
+    // Zoom to current location on first load only when Google Maps SDK is ready (REQ-STB-029.3)
+    LaunchedEffect(currentLocation, isGoogleMapsReady) {
+        if (!isGoogleMapsReady) return@LaunchedEffect
         currentLocation?.let {
             if (cameraPositionState.position.target.latitude == 0.0) {
-                cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(it, 15f))
+                runCatching {
+                    cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(it, 15f))
+                }
             }
         }
     }
@@ -203,7 +224,7 @@ fun ManualClusterScreen(
                         modifier = Modifier.weight(1f)
                     )
                     PointToggleButton(
-                        label = stringResource(R.string.max_line_distance),
+                        label = apexLabel,
                         isSelected = selectionMode == SelectionMode.APEX,
                         hasValue = apexPos != null,
                         color = TTColor.ApexPoint,
@@ -215,77 +236,100 @@ fun ManualClusterScreen(
             }
 
             val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-            val mapProperties = remember(isDark, context, currentLocation != null) {
-                DarkMapStyle.resolveMapProperties(
-                    isDark = isDark,
-                    context = context,
-                    isMyLocationEnabled = currentLocation != null
-                )
-            }
-
             var isMapLoaded by remember { mutableStateOf(false) }
 
-            Box(modifier = Modifier.weight(0.55f).fillMaxWidth().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
-                GoogleMap(
-                    modifier = Modifier.fillMaxSize(),
-                    cameraPositionState = cameraPositionState,
-                    onMapLoaded = { isMapLoaded = true },
-                    onMapClick = { latLng ->
-                        when (selectionMode) {
-                            SelectionMode.START -> {
-                                startPos = latLng
-                                selectionMode = SelectionMode.NONE // Auto-disable to allow panning
+            Box(
+                modifier = Modifier
+                    .weight(0.55f)
+                    .fillMaxWidth()
+                    .background(if (isDark) TTColor.DarkMapCanvas else Color.White)
+            ) {
+                if (isGoogleMapsReady) {
+                    val targetPoints = remember(startPos, endPos, apexPos, currentLocation) {
+                        listOfNotNull(startPos, endPos, apexPos, currentLocation)
+                    }
+                    val offlineBaseMapState = rememberOfflineBaseMapState(
+                        isDark = isDark,
+                        targetPoints = targetPoints,
+                        cameraPositionState = cameraPositionState,
+                        checkTargetCoverage = true,
+                        coveredWhenNoTargetGeometry = false,
+                        isMyLocationEnabled = currentLocation != null
+                    )
+                    GoogleMap(
+                        modifier = Modifier.fillMaxSize(),
+                        cameraPositionState = cameraPositionState,
+                        mapViewFactory = ::CleanupMapView,
+                        onMapLoaded = { isMapLoaded = true },
+                        onMapClick = { latLng ->
+                            when (selectionMode) {
+                                SelectionMode.START -> {
+                                    startPos = latLng
+                                    selectionMode = SelectionMode.NONE // Auto-disable to allow panning
+                                }
+                                SelectionMode.END -> {
+                                    endPos = latLng
+                                    selectionMode = SelectionMode.NONE
+                                }
+                                SelectionMode.APEX -> {
+                                    apexPos = latLng
+                                    selectionMode = SelectionMode.NONE
+                                }
+                                SelectionMode.NONE -> {}
                             }
-                            SelectionMode.END -> {
-                                endPos = latLng
-                                selectionMode = SelectionMode.NONE
-                            }
-                            SelectionMode.APEX -> {
-                                apexPos = latLng
-                                selectionMode = SelectionMode.NONE
-                            }
-                            SelectionMode.NONE -> {}
+                        },
+                        uiSettings = MapUiSettings(
+                            myLocationButtonEnabled = true,
+                            zoomControlsEnabled = false
+                        ),
+                        properties = offlineBaseMapState.mapProperties
+                    ) {
+                        OfflineBaseTileOverlay(offlineBaseMapState)
+                        startPos?.let {
+                            Marker(
+                                state = rememberMarkerState(position = it).apply { position = it },
+                                icon = remember {
+                                    createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint)
+                                },
+                                title = stringResource(R.string.start)
+                            )
                         }
-                    },
-                    uiSettings = MapUiSettings(
-                        myLocationButtonEnabled = true,
-                        zoomControlsEnabled = false
-                    ),
-                    properties = mapProperties
-                ) {
-                    startPos?.let {
-                        Marker(
-                            state = rememberMarkerState(position = it).apply { position = it },
-                            icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) },
-                            title = stringResource(R.string.start)
-                        )
+                        endPos?.let {
+                            Marker(
+                                state = rememberMarkerState(position = it).apply { position = it },
+                                icon = remember {
+                                    createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint)
+                                },
+                                title = stringResource(R.string.end)
+                            )
+                        }
+                        apexPos?.let {
+                            Marker(
+                                state = rememberMarkerState(position = it).apply { position = it },
+                                icon = remember {
+                                    createSensorMarker(context, R.drawable.ic_distance, TTColor.ApexPoint)
+                                },
+                                title = apexLabel
+                            )
+                        }
                     }
-                    endPos?.let {
-                        Marker(
-                            state = rememberMarkerState(position = it).apply { position = it },
-                            icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) },
-                            title = stringResource(R.string.end)
-                        )
-                    }
-                    apexPos?.let {
-                        Marker(
-                            state = rememberMarkerState(position = it).apply { position = it },
-                            icon = remember { createSensorMarker(context, R.drawable.ic_distance, TTColor.ApexPoint) },
-                            title = stringResource(R.string.max_line_distance)
-                        )
-                    }
-                }
 
-                DarkMapAntiFlashOverlay(
-                    isMapLoaded = isMapLoaded,
-                    isDark = isDark
-                )
+                    DarkMapAntiFlashOverlay(
+                        isMapLoaded = isMapLoaded,
+                        isDark = isDark
+                    )
+                    OfflineOsmAttributionOverlay(offlineBaseMapState)
+                } else if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
+                    GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize())
+                } else {
+                    GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize())
+                }
                 
                 if (selectionMode != SelectionMode.NONE) {
                     val modeLabel = when (selectionMode) {
                         SelectionMode.START -> stringResource(R.string.start)
                         SelectionMode.END -> stringResource(R.string.end)
-                        SelectionMode.APEX -> stringResource(R.string.max_line_distance)
+                        SelectionMode.APEX -> apexLabel
                         else -> ""
                     }
                     Surface(

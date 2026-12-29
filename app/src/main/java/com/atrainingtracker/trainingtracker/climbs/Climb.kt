@@ -20,10 +20,58 @@ package com.atrainingtracker.trainingtracker.climbs
 
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
+import kotlin.math.cos
 
 /**
- * Standard cycling climb category classifications according to UCI climb score formulas.
- * (REQ-MAP-027).
+ * Axis-aligned geographic bounding box in WGS-84 coordinates (REQ-CLM-011.1).
+ * Provides O(1) spatial pre-filtering to prevent quadratic trigonometric operations in climb deduplication.
+ *
+ * @property minLat Minimum latitude boundary in degrees.
+ * @property maxLat Maximum latitude boundary in degrees.
+ * @property minLng Minimum longitude boundary in degrees.
+ * @property maxLng Maximum longitude boundary in degrees.
+ */
+data class GeoBoundingBox(
+    val minLat: Double,
+    val maxLat: Double,
+    val minLng: Double,
+    val maxLng: Double
+) {
+    /**
+     * Evaluates whether this bounding box intersects [other] when expanded by [marginMeters].
+     * Uses equirectangular coordinate projection for fast O(1) boundary comparison.
+     */
+    fun overlaps(other: GeoBoundingBox, marginMeters: Double = 100.0): Boolean {
+        val meanLat = (minLat + maxLat + other.minLat + other.maxLat) / 4.0
+        val deltaLat = marginMeters / 111_000.0
+        val cosLat = cos(Math.toRadians(meanLat)).coerceAtLeast(0.01)
+        val deltaLng = marginMeters / (111_000.0 * cosLat)
+
+        if (maxLat + deltaLat < other.minLat || other.maxLat + deltaLat < minLat) return false
+        if (maxLng + deltaLng < other.minLng || other.maxLng + deltaLng < minLng) return false
+        return true
+    }
+}
+
+/**
+ * Supported climb difficulty categorization formulas (REQ-CLM-010.1).
+ */
+enum class ClimbScoringFormula {
+    /**
+     * Open FIETS Index: (H^2 / (10 * D)) + max(0, (summitAlt - 1000) / 1000).
+     * Weights both vertical gain, steepness gradient, and high-altitude difficulty. Default formula.
+     */
+    FIETS,
+
+    /**
+     * Traditional Strava / Garmin formula: distance * avgGrade = 100 * elevationGain.
+     * Categorizes purely based on total vertical gain.
+     */
+    STRAVA_GARMIN
+}
+
+/**
+ * Standard cycling climb category classifications according to UCI and FIETS formulas (REQ-MAP-027, REQ-CLM-010).
  */
 enum class ClimbCategory(val code: String, val minScore: Double) {
     HC("HC", 80000.0),
@@ -42,6 +90,53 @@ enum class ClimbCategory(val code: String, val minScore: Double) {
                 score >= CAT_3.minScore -> CAT_3
                 score >= CAT_4.minScore -> CAT_4
                 else -> UNCATEGORIZED
+            }
+        }
+
+        fun calculateFietsIndex(
+            distanceMeters: Double,
+            elevationGainMeters: Double,
+            summitAltitudeMeters: Double? = null
+        ): Double {
+            val base = if (distanceMeters > 0.0) {
+                (elevationGainMeters * elevationGainMeters) / (10.0 * distanceMeters)
+            } else {
+                0.0
+            }
+            val altitudeBonus = if (summitAltitudeMeters != null && summitAltitudeMeters > 1000.0) {
+                (summitAltitudeMeters - 1000.0) / 1000.0
+            } else {
+                0.0
+            }
+            return base + altitudeBonus
+        }
+
+        fun fromFietsIndex(
+            distanceMeters: Double,
+            elevationGainMeters: Double,
+            summitAltitudeMeters: Double? = null
+        ): ClimbCategory {
+            val score = calculateFietsIndex(distanceMeters, elevationGainMeters, summitAltitudeMeters)
+            return when {
+                score >= 6.5 -> HC
+                score >= 5.0 -> CAT_1
+                score >= 3.5 -> CAT_2
+                score >= 2.0 -> CAT_3
+                score >= 0.5 -> CAT_4
+                else -> UNCATEGORIZED
+            }
+        }
+
+        fun fromFormula(
+            formula: ClimbScoringFormula,
+            distanceMeters: Double,
+            elevationGainMeters: Double,
+            avgGradePercent: Double,
+            summitAltitudeMeters: Double? = null
+        ): ClimbCategory {
+            return when (formula) {
+                ClimbScoringFormula.FIETS -> fromFietsIndex(distanceMeters, elevationGainMeters, summitAltitudeMeters)
+                ClimbScoringFormula.STRAVA_GARMIN -> fromScore(distanceMeters * avgGradePercent)
             }
         }
 
@@ -97,6 +192,25 @@ data class Climb(
     val endLatLng: LatLng get() = LatLng(endLat, endLng)
 
     /**
+     * Cached axis-aligned bounding box encompassing climb start, summit, and all path points (REQ-CLM-011.1).
+     */
+    val boundingBox: GeoBoundingBox by lazy {
+        var minLa = minOf(startLat, endLat)
+        var maxLa = maxOf(startLat, endLat)
+        var minLn = minOf(startLng, endLng)
+        var maxLn = maxOf(startLng, endLng)
+        for (pt in pathPoints) {
+            val la = pt.latLng.latitude
+            val ln = pt.latLng.longitude
+            if (la < minLa) minLa = la
+            if (la > maxLa) maxLa = la
+            if (ln < minLn) minLn = ln
+            if (ln > maxLn) maxLn = ln
+        }
+        GeoBoundingBox(minLa, maxLa, minLn, maxLn)
+    }
+
+    /**
      * Sequence of path points normalized to local climb distance starting at 0.0 meters.
      * Preserves latLng, altitude, time, and telemetry fields intact (REQ-UI-338, ATT-3105).
      */
@@ -107,6 +221,15 @@ data class Climb(
             if (startDist == 0.0) return pathPoints
             return pathPoints.map { it.copy(distance = (it.distance - startDist).coerceAtLeast(0.0)) }
         }
+
+    /**
+     * Dynamically resolves the climb category according to the selected [formula] (REQ-CLM-010.2).
+     * Uses [distanceMeters], [elevationGainMeters], and the summit altitude from [pathPoints].
+     */
+    fun resolveCategory(formula: ClimbScoringFormula): ClimbCategory {
+        val summitAlt = pathPoints.lastOrNull()?.altitude
+        return ClimbCategory.fromFormula(formula, distanceMeters, elevationGainMeters, avgGradePercent, summitAlt)
+    }
 }
 
 /**

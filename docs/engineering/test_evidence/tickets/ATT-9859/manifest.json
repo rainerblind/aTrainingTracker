@@ -1,0 +1,11 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "86730b5a4d10e6903f9b2ae717b6123c16310845",
+  "files": {
+    "evidence_summary.json": "202411c234236ecbe7b4572ac626a233c774136750c031f7bea0ae5ac65a73d9",
+    "legacy_junit_summary.json": "3e9c4ee011b68e672f72f5a74e00fd185a926a4cdbf6589b2643ccb8d22305b7"
+  },
+  "run_started_utc": "2026-11-29T20:02:58.249345+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9859"
+}

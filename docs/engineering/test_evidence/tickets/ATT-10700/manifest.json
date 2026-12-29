@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3f583ea0924bcd51800f359b63677a0c68d4938a",
+  "files": {
+    "android_test_junit_summary.json": "9e1f93443436461fd1dcff008a788b65a25871046bd7e4790312377935b74703",
+    "evidence_summary.json": "f68343a4f595f449333a2b8234dcc09c608dc96debd7b712ecb73793bb1aad7a",
+    "junit_summary.json": "57f55e2ed1acc08448b81e1b8129ee065b2017592c9e36b8a2d8a1a823f59e5d",
+    "screenshots/Pixel_5_Android_12_en.png": "15a5b334bb718a983a9396b0f32e4a218ff241d3ac33cb9820cb0d7df2e5e9d2",
+    "screenshots/Pixel_7_Android_36_fr.png": "e8abec12ea8eee3d47febae609be7aed64cb1589191f3543a06f474a6c609475",
+    "screenshots/Pixel_8_Android_15_stress_de_dark_start.png": "b9f3082e3a819033a8f3a7581bece1b2f0818fa21ceb7b5d1ebf11deff116f1a",
+    "screenshots/Pixel_8_Android_15_stress_pl_hrv_scrolled.png": "efdc916bb25a1de0ef50e1987ec3d14118b61ae91d610c864f66b177b04ed43f",
+    "screenshots/Pixel_8_Android_15_stress_pl_zones.png": "e04f03e3c40b36cf5ab417173edf3360c59da1a8ed4b0126cea6979fa2c88202"
+  },
+  "generated_by": {
+    "script_sha256": "c43e798f97110b74d13c17620bd35a20e348328aa08da3328963d4dc58d7134c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "1cde040a9db5c3844cea4485acb7aa8ed8864c1a",
+  "integrated_source_tree_sha": "5066abd9a46db82f5f0fc0f840d9516988504af996401d26d0d72d60686b9eda",
+  "integrated_sprint": "sprint/2026-12-20_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "3f583ea0924bcd51800f359b63677a0c68d4938a",
+  "run_started_utc": "2026-12-20T13:57:22.111853+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10700"
+}
