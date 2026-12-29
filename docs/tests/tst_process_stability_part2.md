@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.235  
+**Version**: 1.0.236  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 168
+**Total Tests**: 169
 
 ---
 
@@ -2714,6 +2714,27 @@
 
 ---
 
+### TST-STB-062: **Non-Monolithic Short-Batch Cluster History Migration, Resumability & Startup Short-Circuit Suite (`ATT-11015`)** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-062` (`REQ-STB-062.1`–`REQ-STB-062.3`)
+- **Component**: `WorkoutClusterEngine.kt`, `WorkoutClusterHistoryMigrator.kt`, `WorkoutClusterMigrationSeedLoader.kt`, `ClusterWorkoutDataPort.kt`, `TrainingApplication.java`
+- **Jira**: `ATT-11015`
+- **Test Description**:
+  1. *Non-Monolithic Bounded Chunk Commits, Lock/Tx-Free Decode/Scoring & Crash-Safe Recalculation (`TST-STB-062.1`, `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`, `DatabaseResourceLockAndAtomicityTest.kt`, `WorkoutClusterEngineTest.kt`)*:
+     • Seed `32` unclustered GPS workouts (`> 2 * MIGRATION_BATCH_SIZE`) in real Robolectric SQLite behind an instrumented `ClusterWorkoutDataPort` recording `runInTransaction` counts and asserting `!Thread.holdsLock(clusterLock)` and `!summariesDb.inTransaction()` during `getWorkoutPolyline`, `getExtremaPosition`, `getClusterExtremaPositionsForWorkouts`, and `onPhase2Progress`.
+     • Execute `migrateHistory(context)` and assert `>= 3` bounded short `WorkoutSummaries` transactions commit (never 1 monolithic transaction), all 32 workouts receive valid clusters, concurrent `WorkoutSummaries.db` reads succeed between batches, `ensureStartingLocationAnchor` runs strictly post-commit (`TST-STB-048.2`), and `recalculateHistory(context, failingListener)` preserves pre-existing `RouteClusters` on Phase 1/2 exception (`TST-STB-048.4`). Tag `@Tst("TST-STB-062.1")`.
+  2. *Incremental Resumability, Already-Migrated Fast Skip & Orphan Healing (`TST-STB-062.2`, `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`)*:
+     • Simulate an interrupted migration by seeding 20 GPS workouts where workouts 1–10 already carry valid `clusterId > 0L` present in `RouteClusters.db` and workouts 11–20 carry `clusterId = -1L`; run `migrateHistory(context)` (`clearExistingClusters = false`) asserting 0 polyline decodes and 0 updates for workouts 1–10 while workouts 11–20 cluster cleanly without duplicating clusters.
+     • Seed a 100% migrated DB alongside indoor workouts (missing GPS endpoints) and a short (`50 m`) workout; execute `migrateHistory(context)` and assert `0` write transactions and unchanged clusters.
+     • Seed a workout carrying an orphaned `clusterId = 9999L` absent from `RouteClusters.db`; verify `migrateHistory(context)` re-clusters and heals its `clusterId` to a valid row. Tag `@Tst("TST-STB-062.2")`.
+  3. *Startup Short-Circuit Guard, Pref Persistence & Null/Exception Safety (`TST-STB-062.3`, `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`, `TrainingApplicationTrackingTest.kt`)*:
+     • Assert `WorkoutClusterEngine.hasPendingHistoryMigration(context)` returns `false` on empty DB and already-migrated DB (including indoor/short workouts), and `true` when any unclustered eligible GPS workout or valid route exists.
+     • Invoke `TrainingApplication.executeWorkoutClusterMigrationIfPending()` with `migration_workout_clusters_v2 = false` across four cases: (a) already-migrated DB short-circuits and sets pref `true` without calling `migrateHistory`, (b) pending DB runs `migrateHistory` and sets pref `true` on clean completion, (c) exception thrown during `migrateHistory` is caught/logged leaving pref `false` for retry on next launch, and (d) `cSharedPreferences == null` returns safely without NPE. Tag `@Tst("TST-STB-062.3")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3328,3 +3349,4 @@
 | `1.0.230` | 2026-12-21 | Lane 1 Author (`ATT-10796`, `--as agent1`) | `ATT-10796` | Refined and verified `TST-PRO-074.2` (`[Verified]`, `@tst`-linked in `tools/test_generate_release_verification_summary.py`) covering `testPlayDebugUnitTest/` discovery and fail-closed committed `docs/engineering/test_evidence/` JSON fallback (`<raw_tag>.json`, `<dossier_tag>.json`, latest `weekly_*.json`). |
 | `1.0.234` | 2026-12-24 | Lane 3 Author (`ATT-10840`, `--as agent1`) | `ATT-10840` | Added and verified `TST-PRO-173` (`TST-PRO-173.1`, `[Verified]`, `@Tst`/`@tst`-linked in `ReleaseCiAndLintConfigContractTest.kt` and `tools/test_verify_requirement_governance.py`) verifying native Play release APK/AAB globs and fail-fast existence checks in `.github/workflows/android-release.yml`. |
 | `1.0.235` | 2026-12-24 | Lane 1 Author (`ATT-10901`, `--as agent1`) | `ATT-10901` | Updated `[Verified]` `TST-PRO-097` adding `TST-PRO-097.8` (`@tst`-linked in `tools/test_jira_util.py` `TestAtt10901PackBarrierSupport`) verifying all 5 `pack-barrier` release-cut fence, active-sprint lock, clean-cut single pull, and post-barrier 3-lane unlock scenarios. |
+| `1.0.236` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Added & verified `TST-STB-062` (`TST-STB-062.1`–`.3`, symmetric with `REQ-STB-062`, `@Tst`-linked in `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`, `docs/engineering/test_evidence/tickets/ATT-11015/`). |
