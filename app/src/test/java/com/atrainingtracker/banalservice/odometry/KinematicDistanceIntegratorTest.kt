@@ -527,4 +527,31 @@ class KinematicDistanceIntegratorTest {
         straddle.onKinematicStepNs(10.0, 0.010, 60_004_000_000L, false, true, false)
         assertEquals("Straddling step must clip to exact 4 ms (0.04 m)", 0.04, straddle.consumePendingDistanceNs(60_004_000_000L), 1e-6)
     }
+
+    @Test
+    @Tst("TST-FIL-103.3")
+    fun testNonPausedStationaryPinDoesNotArmPostPauseSkip_whileRealPauseRetains3FixSkip_tstFil103_3() {
+        val integrator = KinematicDistanceIntegrator()
+        // 1. Non-paused stationary pin clears pending/reservoir without arming postPauseCatchUpSkipFixes = 3
+        integrator.recordLongitudinalInnovation(0.0, 5.0, PI / 2.0, 6.0, false, false, false, allowCatchUp = true, isPaused = false)
+        assertEquals(5.0, integrator.currentReservoirMeters(), 1e-6)
+        integrator.onKinematicStepNs(0.0, 0.02, 2_000_000_000L, isStationary = true, suppressReservoir = false, isPaused = false)
+        integrator.advanceToLocationEpochNs(0.0, 2_000_000_000L, isStationary = true, suppressReservoir = false, isPaused = false)
+        integrator.recordLongitudinalInnovation(0.0, 0.0, PI / 2.0, 6.0, isStationary = true, suppressReservoir = false, usedDirectedBaseline6B = false, allowCatchUp = true, isPaused = false)
+        assertEquals("Stationary pin must clear reservoir", 0.0, integrator.currentReservoirMeters(), 1e-9)
+
+        // First subsequent open-sky moving fix MUST deposit immediately (0 skipped fixes)
+        integrator.recordLongitudinalInnovation(0.0, 4.0, PI / 2.0, 6.0, isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = false, allowCatchUp = true, isPaused = false)
+        assertEquals("Non-paused stationary pin must NOT arm 3-fix post-pause skip", 4.0, integrator.currentReservoirMeters(), 1e-6)
+
+        // 2. Real pause (isPaused = true) STILL clears reservoir and arms exact 3-fix skip
+        integrator.recordLongitudinalInnovation(0.0, 0.0, PI / 2.0, 6.0, isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = false, allowCatchUp = true, isPaused = true)
+        assertEquals(0.0, integrator.currentReservoirMeters(), 1e-9)
+        repeat(3) {
+            integrator.recordLongitudinalInnovation(0.0, 4.0, PI / 2.0, 6.0, false, false, false, allowCatchUp = true, isPaused = false)
+            assertEquals("Real pause must still skip fix #${it + 1} of 3", 0.0, integrator.currentReservoirMeters(), 1e-9)
+        }
+        integrator.recordLongitudinalInnovation(0.0, 4.0, PI / 2.0, 6.0, false, false, false, allowCatchUp = true, isPaused = false)
+        assertEquals("4th fix after real pause must resume reservoir deposits", 4.0, integrator.currentReservoirMeters(), 1e-6)
+    }
 }

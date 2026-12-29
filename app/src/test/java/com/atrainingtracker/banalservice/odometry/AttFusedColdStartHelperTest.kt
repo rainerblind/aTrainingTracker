@@ -212,4 +212,41 @@ class AttFusedColdStartHelperTest {
         )
         assertFalse("Non-wheel fix must never trigger immediate wheel release", wander.shouldReleasePin)
     }
+
+    @Test
+    @Tst("TST-FIL-103.2")
+    fun testCorroboratedSlowWalkUnpinDownTo025Mps_andOscillatingMultipathStillBlocked_tstFil103_2() {
+        // 1. Corroborated slow walk with clamped 0.0 m/s Doppler + 0.55 m/s gnssDispSpeed releases after >= 3 directed fixes (>= 3 m)
+        val walkHelper = AttFusedColdStartHelper()
+        walkHelper.evaluateStep(0.0, 0.0, 14.0, 1_000L, true, 0.0, null, false, true, false, false)
+        val w1 = walkHelper.evaluateStep(0.0, 1.5, 14.0, 4_000L, true, 0.0, null, false, false, false, true, 0.0, 0.55, true)
+        assertFalse("1st fix must not release yet", w1.shouldReleasePin)
+        val w2 = walkHelper.evaluateStep(0.0, 3.0, 14.0, 7_000L, true, 0.0, null, false, false, false, true, 0.0, 0.55, true)
+        assertFalse("2nd fix (< 3 samples) must not release yet", w2.shouldReleasePin)
+        val w3 = walkHelper.evaluateStep(0.0, 4.5, 14.0, 10_000L, true, 0.0, null, false, false, false, true, 0.0, 0.55, true)
+        assertTrue("3 directed corroborated slow-walk fixes (>= 3 m) must release pin", w3.shouldReleasePin)
+
+        // 2. Corroborated 0.30 m/s Doppler slow walk releases, while uncorroborated 0.35 m/s or < 0.25 m/s stays pinned
+        val slowDoppler = AttFusedColdStartHelper()
+        val uncorroborated = AttFusedColdStartHelper()
+        val tooSlow = AttFusedColdStartHelper()
+        var releasedCorrob = false
+        for (i in 0 until 4) {
+            val ts = 1_000L + i * 3_500L
+            val y = i * 1.2
+            val yTooSlow = i * 0.6
+            releasedCorrob = slowDoppler.evaluateStep(0.0, y, 14.0, ts, true, 0.30, null, false, false, false, true, 0.0, Double.NaN, true).shouldReleasePin
+            assertFalse("Uncorroborated 0.35 m/s must stay pinned", uncorroborated.evaluateStep(0.0, y, 14.0, ts, true, 0.35, null, false, false, false, true, 0.0, Double.NaN, false).shouldReleasePin)
+            assertFalse("Sub-0.25 m/s drift must stay pinned", tooSlow.evaluateStep(0.0, yTooSlow, 14.0, ts, true, 0.20, null, false, false, false, true, 0.0, 0.20, true).shouldReleasePin)
+        }
+        assertTrue("Corroborated 0.30 m/s slow walk across >= 3 m directed path must release pin", releasedCorrob)
+
+        // 3. Oscillating indoor multipath remains blocked even when isWalkingCorroborated = true
+        val oscHelper = AttFusedColdStartHelper()
+        val bounces = listOf(4.0 to 0.0, -4.0 to 0.0, 4.0 to 0.0, -4.0 to 0.0)
+        for ((idx, pos) in bounces.withIndex()) {
+            val dec = oscHelper.evaluateStep(pos.first, pos.second, 14.0, 1_000L + idx * 1_000L, true, 0.0, null, false, false, false, true, 0.0, 0.80, true)
+            assertFalse("Oscillating multipath must remain blocked at idx=$idx", dec.shouldReleasePin)
+        }
+    }
 }

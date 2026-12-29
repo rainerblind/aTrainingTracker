@@ -39,7 +39,8 @@ data class ColdStartDecision(
     val shouldReleasePin: Boolean,
     val seedHeadingRad: Double?,
     val seedHeadingVarRad2: Double,
-    val decouplePositionVelocity: Boolean
+    val decouplePositionVelocity: Boolean,
+    val directedWalkSpeedMps: Double? = null
 )
 
 /**
@@ -53,6 +54,9 @@ class AttFusedColdStartHelper {
     companion object {
         const val MIN_CORROBORATED_SPEED_MPS = 0.8
         const val MIN_MOTION_MODE_SPEED_MPS = 0.5
+        const val MIN_WALK_MOTION_SPEED_MPS = 0.25
+        const val MAX_DIRECTED_WALK_SPEED_MPS = 3.0
+        const val MIN_WALK_CHORD_SPAN_SEC = 2.0
         const val MIN_IMMEDIATE_WHEEL_RELEASE_SPEED_MPS = 1.5
         const val MIN_BEARING_SEED_SPEED_MPS = 1.0
         const val MIN_CONSECUTIVE_MOTION_FIXES = 2
@@ -182,7 +186,9 @@ class AttFusedColdStartHelper {
         isStationary: Boolean,
         isStationaryByClassifier: Boolean,
         activeMotionModeOrSteps: Boolean,
-        freshWheelSpeedMps: Double = 0.0
+        freshWheelSpeedMps: Double = 0.0,
+        gnssDispSpeedMps: Double = Double.NaN,
+        isWalkingCorroborated: Boolean = false
     ): ColdStartDecision {
         if (isStationary || isStationaryByClassifier) {
             clearMotionWindow()
@@ -209,17 +215,6 @@ class AttFusedColdStartHelper {
             clearMotionWindow()
         }
 
-        val speedTrustedFinite = hasTrustedGpsSpeed && gpsSpeedMps.isFinite()
-        val motionCorroborated = isWheelMoving ||
-            (speedTrustedFinite && gpsSpeedMps >= MIN_CORROBORATED_SPEED_MPS) ||
-            (activeMotionModeOrSteps && speedTrustedFinite && gpsSpeedMps >= MIN_MOTION_MODE_SPEED_MPS)
-
-        if (motionCorroborated) {
-            consecutiveMotionFixes++
-        } else {
-            consecutiveMotionFixes = 0
-        }
-
         if (accuracyMeters <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS) {
             val last = rawMovingFixes.peekLast()
             if (last == null || timestampMs > last.timestampMs) {
@@ -233,10 +228,35 @@ class AttFusedColdStartHelper {
         lastMotionFixTimestampMs = timestampMs
 
         val (netDist, straightness, chordHeadingRad) = computeWindowProgression()
-
+        val windowSpanSec = if (rawMovingFixes.size >= 2) {
+            (rawMovingFixes.peekLast()!!.timestampMs - rawMovingFixes.peekFirst()!!.timestampMs) / 1000.0
+        } else 0.0
         val directedProgression = rawMovingFixes.size >= MIN_RELEASE_SAMPLES &&
             netDist >= MIN_RELEASE_NET_DISPLACEMENT_METERS &&
             straightness >= MIN_DIRECTED_STRAIGHTNESS_RATIO
+        val directedWalkSpeedMps = if (isWalkingCorroborated &&
+            directedProgression && windowSpanSec >= MIN_WALK_CHORD_SPAN_SEC
+        ) {
+            (netDist / windowSpanSec)
+                .takeIf { it.isFinite() && it >= MIN_WALK_MOTION_SPEED_MPS }
+                ?.coerceAtMost(MAX_DIRECTED_WALK_SPEED_MPS)
+        } else null
+        val walkWindowMotion = isWalkingCorroborated && windowSpanSec >= 1.0 &&
+            straightness >= MIN_DIRECTED_STRAIGHTNESS_RATIO &&
+            (netDist / windowSpanSec) >= MIN_WALK_MOTION_SPEED_MPS
+
+        val speedTrustedFinite = hasTrustedGpsSpeed && gpsSpeedMps.isFinite()
+        val effWalkSpeedMps = max(
+            if (speedTrustedFinite) gpsSpeedMps else 0.0,
+            if (gnssDispSpeedMps.isFinite() && gnssDispSpeedMps > 0.0) gnssDispSpeedMps else 0.0
+        )
+        val motionCorroborated = isWheelMoving ||
+            (speedTrustedFinite && gpsSpeedMps >= MIN_CORROBORATED_SPEED_MPS) ||
+            (activeMotionModeOrSteps && speedTrustedFinite && gpsSpeedMps >= MIN_MOTION_MODE_SPEED_MPS) ||
+            (isWalkingCorroborated && effWalkSpeedMps >= MIN_WALK_MOTION_SPEED_MPS) ||
+            walkWindowMotion
+
+        consecutiveMotionFixes = if (motionCorroborated) consecutiveMotionFixes + 1 else 0
 
         val immediateWheelRelease = isWheelMoving &&
             freshWheelSpeedMps.isFinite() &&
@@ -274,7 +294,8 @@ class AttFusedColdStartHelper {
             shouldReleasePin = shouldReleasePin,
             seedHeadingRad = seedHeadingRad,
             seedHeadingVarRad2 = seedHeadingVarRad2,
-            decouplePositionVelocity = decouplePositionVelocity
+            decouplePositionVelocity = decouplePositionVelocity,
+            directedWalkSpeedMps = directedWalkSpeedMps
         )
     }
 

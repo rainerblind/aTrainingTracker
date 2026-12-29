@@ -91,6 +91,8 @@ class MultisportTransitionDetector @JvmOverloads constructor(
         const val DEFAULT_MAX_ANCHOR_HISTORY = 600
         const val MIN_RUN_SPEED_MPS = 1.60
         const val COLD_START_MIN_BIKE_HW_SPEED_MPS = 2.0
+        private const val MIN_NON_HW_BIKE_PROGRESSION_STEP_M = 0.5
+        private const val MIN_NON_HW_BIKE_PROGRESSION_INTERVALS = 2
         private const val MAX_TICK_DT_MS = 5_000L
     }
 
@@ -532,7 +534,25 @@ class MultisportTransitionDetector @JvmOverloads constructor(
 
         val minBikeSpeedMps = sportSpeedPriors.minBikeSpeedMps
         val minWindowDistM = minBikeSpeedMps * (spanMs / 1000.0)
-        return if (windowDistM >= minWindowDistM && windowAvgSpeedMps >= minBikeSpeedMps) head.anchor else null
+        if (windowDistM < minWindowDistM || windowAvgSpeedMps < minBikeSpeedMps) return null
+        val okIntervals = window.size < 3 ||
+            countPositiveProgressionIntervals(window, currentAnchor) >= MIN_NON_HW_BIKE_PROGRESSION_INTERVALS
+        return if (okIntervals) head.anchor else null
+    }
+
+    private fun countPositiveProgressionIntervals(
+        window: ArrayDeque<CandidateWindowSample>,
+        currentAnchor: MultisportTelemetryAnchor
+    ): Int {
+        var count = 0
+        var prevDist = Double.NaN
+        val minStep = MIN_NON_HW_BIKE_PROGRESSION_STEP_M
+        for (sample in window) {
+            if (prevDist.isFinite() && safeDistanceDeltaM(prevDist, sample.totalDistanceM) > minStep) count++
+            prevDist = sample.totalDistanceM
+        }
+        if (prevDist.isFinite() && safeDistanceDeltaM(prevDist, currentAnchor.totalDistanceM) > minStep) count++
+        return count
     }
 
     private fun isColdStartHardwareSpeedGated(
