@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.136  
+**Version**: 1.0.138  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -3133,6 +3133,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.138` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Promoted `TST-DAT-056` (`TST-DAT-056.1`–`.3`, `@Tst`-tagged across `MigrationEngineCrossVariantPrefsRemapTest.kt` `4/4` + real-ART `XmlParserLibcoreCompatAndroidTest.kt` `3/3` on `emulator-5554`) to `[Verified]` (`27/27` JVM + `3/3` ART PASS, `0` fail/err/skip, `0` crash logcat, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-11014/`). |
+| `1.0.137` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Added `[Planned]` `TST-DAT-056` (`TST-DAT-056.1`–`.3`, `@Tst`-tagged, symmetric with `REQ-DAT-056`) covering `.debug -> play`, `play -> opensource`, `opensource -> play`, `opensource.debug -> play`, orphan `.xml.bak` promotion, same-variant no-op, stale other-variant cleanup, post-remap credential/XXE sanitization, and `G52-04` real-emulator `androidTest` verification on `emulator-5554`. |
 | `1.0.136` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Promoted `TST-MIG-066` (`TST-MIG-066.7`) to `[Verified]` with method-level `@Tst("TST-MIG-066.7")` coverage (`MigrationEnginePostRestorePrefsPreservationTest.sanitizeStagedPreferencesDirectory_toleratesLibcoreUnsupportedXInclude_andPreservesXxeProtection` + real-ART `XmlParserLibcoreCompatAndroidTest.authCredentialsStore_sanitizesAndSerializesStagedXmlOnRealAndroidLibcore` on `emulator-5554`, `32/32` JVM + `2/2` ART PASS, `0` crash logcat, bundle `docs/engineering/test_evidence/tickets/ATT-10990/`). |
 | `1.0.135` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Amended `TST-MIG-066` (`[Planned]`, added `TST-MIG-066.7`) specifying unit simulation of Android `libcore` `setXIncludeAware` `UnsupportedOperationException` plus real-ART `XmlParserLibcoreCompatAndroidTest` verification on `emulator-5554`. |
 | `1.0.134` | 2026-12-24 | Lane 3 Author (`ATT-10904`, `--as agent1`) | `ATT-10904` | Refined and promoted `TST-MIG-071` (`TST-MIG-071.2`–`.5`) to `[Verified]` (`StravaBulkExportGuideUiAndLauncherTest` `9/9` + `TranslationParityTest` `12/12` PASS, `0` fail/err/skip; asserts `https://www.strava.com/account` and 9-locale `strava.com/account` parity with zero `/settings/account` occurrences). |

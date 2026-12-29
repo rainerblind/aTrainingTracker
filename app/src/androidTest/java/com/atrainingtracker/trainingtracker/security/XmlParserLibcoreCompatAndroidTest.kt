@@ -18,8 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.security
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.atrainingtracker.trainingtracker.migration.MigrationEngine
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManager
 import org.junit.Assert.assertEquals
@@ -27,8 +32,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -156,5 +165,92 @@ class XmlParserLibcoreCompatAndroidTest {
             "XXE DOCTYPE/ENTITY theme XML must validate false on real Android libcore",
             OfflineMapThemeManager.validateThemeXml(xxePayload)
         )
+    }
+
+    @Test
+    @Tst("TST-DAT-056.3")
+    fun migrationEngine_remapsCrossVariantDefaultPrefsAndSanitizesOnRealAndroidLibcore() {
+        val rawException = runCatching {
+            DocumentBuilderFactory.newInstance().isXIncludeAware = false
+        }.exceptionOrNull()
+        assertTrue(
+            "Non-vacuous check: real Android libcore DocumentBuilderFactory must throw UnsupportedOperationException on setXIncludeAware(false), got: $rawException",
+            rawException is UnsupportedOperationException
+        )
+
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val rootDir = File(appContext.cacheDir, "att11014_cross_variant_art_${System.nanoTime()}")
+        val tempDataDir = File(rootDir, "data").apply { mkdirs() }
+        val tempFilesDir = File(tempDataDir, "files").apply { mkdirs() }
+        val tempCacheDir = File(tempDataDir, "cache").apply { mkdirs() }
+        val originalRestarter = MigrationEngine.appRestarter
+        var restarterCalled = false
+
+        val isolatedContext = object : ContextWrapper(appContext) {
+            override fun getApplicationContext(): Context = this
+            override fun getApplicationInfo(): ApplicationInfo = ApplicationInfo(super.getApplicationInfo()).apply {
+                dataDir = tempDataDir.absolutePath
+            }
+            override fun getFilesDir(): File = tempFilesDir
+            override fun getCacheDir(): File = tempCacheDir
+            override fun getPackageName(): String = "com.atrainingtracker.debug"
+        }
+
+        try {
+            val dbFile = File(rootDir, "WorkoutSummaries.db")
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+                db.version = 1
+                db.execSQL("CREATE TABLE IF NOT EXISTS workouts (_id INTEGER PRIMARY KEY);")
+            }
+
+            val sourcePrefsXml = """
+                <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+                <map>
+                    <string name="athlete_name">Pixel10CrossVariant</string>
+                    <boolean name="migration_workout_clusters_v2" value="true" />
+                    <string name="stravaToken">art_secret_token</string>
+                    <boolean name="uploadToDropbox" value="true" />
+                    <boolean name="uploadToGoogleDrive" value="true" />
+                </map>
+            """.trimIndent()
+
+            val archiveFile = File(rootDir, "cross_variant_art.attbackup")
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(archiveFile))).use { zos ->
+                zos.putNextEntry(ZipEntry("databases/WorkoutSummaries.db"))
+                zos.write(dbFile.readBytes())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("shared_prefs/com.atrainingtracker_preferences.xml"))
+                zos.write(sourcePrefsXml.toByteArray(StandardCharsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("shared_prefs/com.atrainingtracker_preferences.xml.bak"))
+                zos.write("<map><string name=\"stale\">bak</string></map>".toByteArray(StandardCharsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("shared_prefs/${AuthCredentialsStore.PREFS_FILE_NAME}"))
+                zos.write("<map><string name=\"stravaToken\">cred_secret</string></map>".toByteArray(StandardCharsets.UTF_8))
+                zos.closeEntry()
+            }
+
+            MigrationEngine.appRestarter = { restarterCalled = true }
+            val restored = MigrationEngine.performFullRestore(isolatedContext, archiveFile)
+            assertTrue("Cross-variant full restore must succeed on real Android ART", restored)
+            assertTrue("appRestarter must be invoked after restore", restarterCalled)
+
+            val livePrefsDir = File(tempDataDir, "shared_prefs")
+            val remappedFile = File(livePrefsDir, "com.atrainingtracker.debug_preferences.xml")
+            assertTrue("Remapped target preferences file must exist", remappedFile.exists())
+            assertFalse("Stale source-variant XML must be deleted", File(livePrefsDir, "com.atrainingtracker_preferences.xml").exists())
+            assertFalse("Stale source-variant .bak must be deleted", File(livePrefsDir, "com.atrainingtracker_preferences.xml.bak").exists())
+            assertFalse("auth_credentials_prefs.xml must be purged", File(livePrefsDir, AuthCredentialsStore.PREFS_FILE_NAME).exists())
+
+            val remappedXml = remappedFile.readText(StandardCharsets.UTF_8)
+            assertTrue("User preference must survive cross-variant restore", remappedXml.contains("Pixel10CrossVariant"))
+            assertTrue("One-shot migration flag must survive cross-variant restore", remappedXml.contains("migration_workout_clusters_v2"))
+            assertFalse("Legacy stravaToken must be stripped on real ART", remappedXml.contains("stravaToken"))
+            assertTrue("uploadToDropbox must be reset to false", remappedXml.contains("name=\"uploadToDropbox\" value=\"false\""))
+            assertTrue("uploadToGoogleDrive must be reset to false", remappedXml.contains("name=\"uploadToGoogleDrive\" value=\"false\""))
+        } finally {
+            MigrationEngine.appRestarter = originalRestarter
+            rootDir.deleteRecursively()
+        }
     }
 }

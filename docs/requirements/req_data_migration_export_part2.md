@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.129  
+**Version**: 1.0.131  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1084,6 +1084,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.131` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Promoted `REQ-DAT-056` (`REQ-DAT-056.1`–`.3`) to `[Verified]` after Gate 3 (`ATT-11020`) PASS implementation in `MigrationEngine.kt` (`599/600` LoC, `0` compiler warnings), SWE.3 `persistence_managers.md` (`v1.0.33`), `27/27` targeted JVM & contract unit tests PASS across `6` suites (`MigrationEngineCrossVariantPrefsRemapTest` `4/4`, `MigrationEnginePostRestorePrefsPreservationTest` `5/5`, `MigrationEngineCredentialSanitizationTest` `2/2`, `MigrationEngineLockSpaceRollbackTest` `5/5`, `BackupMigrationCycleTest` `8/8`, `DetailedDesignParityContractTest` `3/3`), `3/3` real Android ART `libcore` instrumented tests PASS on `emulator-5554` (`XmlParserLibcoreCompatAndroidTest`, `0` crash logcat, `G52-04`), `:app:compileOpensourceDebugKotlin` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11014/`. |
+| `1.0.130` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Added `[Planned]` `REQ-DAT-056` (`REQ-DAT-056.1`–`.3`, `SYSREQ-DEX-005`/`SYSREQ-DEX-006`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for deterministic pre-sanitization cross-variant default `*_preferences.xml` remapping, same-variant preservation, stale other-variant `.xml`/`.xml.bak` cleanup, and fail-closed post-remap sanitization in `MigrationEngine.kt` (`N/A - 0 string changes`). |
 | `1.0.129` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Promoted `REQ-MIG-066` (`REQ-MIG-066.6`) to `[Verified]` after guarding `isXIncludeAware = false` in `AuthCredentialsStore.kt` (`587/600` LoC), `32/32` targeted JVM unit tests PASS across `5` suites, `2/2` real Android ART `libcore` tests PASS (`XmlParserLibcoreCompatAndroidTest` on `emulator-5554`, `0` crash logcat), `:app:compileOpensourceDebugKotlin` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10990/`. |
 | `1.0.128` | 2026-12-28 | Lane 1 Author (`ATT-10990`, `--as agent1`) | `ATT-10990` | Amended `REQ-MIG-066` (`[Planned]`, added `REQ-MIG-066.6` with 4-field Chesterton's Fence audit, `SYSREQ-DEX-005`/`SYSREQ-DEX-006`) for Android `libcore`-compatible `setXIncludeAware` guarding in `AuthCredentialsStore.kt:517` while preserving XXE rejection (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-12-24 | Lane 3 Author (`ATT-10904`, `--as agent1`) | `ATT-10904` | Refined and promoted `REQ-MIG-071` (`REQ-MIG-071.2`, `.3`, `.4`, `.5`) to `[Verified]`: updated dead `https://www.strava.com/settings/account` target in `StravaBulkExportBrowserLauncher.kt` (`268 / 1,500` LoC) and 9-locale guidance/Toast strings (`strings_migration.xml`) to `https://www.strava.com/account` (`0` stale `/settings/account` hits; `StravaBulkExportGuideUiAndLauncherTest` `9/9` + `TranslationParityTest` `12/12` PASS). |
