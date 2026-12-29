@@ -31,6 +31,7 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.location.LocationNameResolver
 import com.atrainingtracker.trainingtracker.routes.HomeLocationResolver
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
@@ -109,14 +110,18 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     @Suppress("TooGenericExceptionCaught")
     private val summariesDbManager: WorkoutSummariesDatabaseManager? = workoutSummariesDatabaseManager ?: try {
         WorkoutSummariesDatabaseManager.getInstance(context)
-    } catch (_: Throwable) {
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        runCatching { Log.w(TAG, "WorkoutSummariesDatabaseManager unavailable during init", e) }
         null
     }
 
     @Suppress("TooGenericExceptionCaught")
     private val routesDbManager: RoutesDatabaseManager? = routesDatabaseManager ?: try {
         RoutesDatabaseManager.getInstance(context)
-    } catch (_: Throwable) {
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        runCatching { Log.w(TAG, "RoutesDatabaseManager unavailable during init", e) }
         null
     }
 
@@ -128,11 +133,19 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
 
     init {
         repositoryScope.launch {
-            runCatchingCancellable {
-                reconcileHitCounts()
-                loadLocations()
-                healLegacyNames()
-            }
+            runInitialSync()
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun runInitialSync() {
+        try {
+            reconcileHitCounts()
+            loadLocations()
+            healLegacyNames()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Initial known-locations synchronization failed", e) }
         }
     }
 
@@ -445,11 +458,14 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         private var INSTANCE: KnownLocationsRepository? = null
 
         @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
         fun getInstance(context: Context): KnownLocationsRepository {
             return INSTANCE ?: synchronized(this) {
                 val safeContext = try {
                     context.applicationContext ?: context
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    runCatching { Log.w(TAG, "applicationContext unavailable; falling back to caller context", e) }
                     context
                 }
                 INSTANCE ?: KnownLocationsRepository(

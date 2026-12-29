@@ -565,16 +565,30 @@ class BANALServiceRepository private constructor(context: Context) {
         if (isBoundToBanalService || isBinding) return true
         isBinding = true
         var bound = false
+        var bindCallCompleted = false
         try {
             val intent = Intent(appContext, BANALService::class.java)
             bound = appContext.bindService(intent, banalServiceConnection, Context.BIND_AUTO_CREATE)
+            bindCallCompleted = true
         } finally {
             if (!bound && !isBoundToBanalService) {
                 isBinding = false
                 if (bindReferenceCount > 0) bindReferenceCount--
+                if (bindCallCompleted) {
+                    safeUnbindOnFailedBindLocked()
+                }
             }
         }
         return bound || isBoundToBanalService
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun safeUnbindOnFailedBindLocked() {
+        try {
+            appContext.unbindService(banalServiceConnection)
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "unbindService after bindService()==false ignored: ${e.message}") }
+        }
     }
 
     private fun decrementBindLocked(minCount: Int) {
