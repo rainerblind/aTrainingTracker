@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,21 +48,13 @@ import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuning
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
+private const val PHYSIOLOGY_DIVIDER_ALPHA = 0.4f
+
 /**
- * Physiology & Training Models accordion category in Advanced Settings (REQ-UI-403 / REQ-UI-424 / REQ-REV-009 / REQ-SET-113.1).
- *
- * Provides progressive disclosure toggles for 5 training science models, the HRV zones link card,
- * and Workout Card RPE & Feel visibility:
- * 1. Coggan Power Metrics (NP, IF, TSS, VI) — Default: ON
- *    - Show in Workout Summary subordinate toggle — Default: ON (Rule 59)
- * 2. Performance Management (PMC: ATL, CTL, TSB, ACWR, Ramp Rate) — Default: OFF
- * 3. Aerobic Efficiency & Decoupling (EF, Pw:Hr %, Pa:Hr %) — Default: OFF
- *    - Show in Workout Summary subordinate toggle — Default: ON (Rule 59)
- * 4. Critical Power & Anaerobic Battery (CP, W', W'bal) — Default: OFF
- *    - Show in Workout Summary subordinate toggle — Default: ON (Rule 59)
- * 5. Cardio-Power Dynamics (HR@200W, \u03c4 & Model Drift) — Default: OFF (REQ-REV-009 / ATT-3904)
- *    - Show in Workout Summary subordinate toggle — Default: ON
+ * Physiology & Training Models accordion category in Advanced Settings
+ * (`REQ-UI-403` / `REQ-UI-424` / `REQ-REV-009` / `REQ-SET-113.1` / `REQ-SET-159.4`).
  */
+@Suppress("LongParameterList")
 @Composable
 fun PhysiologyModelsSection(
     enableCogganPowerMetrics: Boolean,
@@ -90,137 +81,175 @@ fun PhysiologyModelsSection(
 ) {
     var showInternalInfoDialog by remember { mutableStateOf(false) }
 
-    val cogganCallback = remember(onEnableCogganPowerMetricsChange) { onEnableCogganPowerMetricsChange }
-    val showCogganPowerCallback = remember(onShowCogganPowerInWorkoutSummaryChange) { onShowCogganPowerInWorkoutSummaryChange }
-    val pmcCallback = remember(onEnablePmcModelChange) { onEnablePmcModelChange }
-    val efCallback = remember(onEnableAerobicEfficiencyModelChange) { onEnableAerobicEfficiencyModelChange }
-    val showEfCallback = remember(onShowAerobicEfficiencyInWorkoutSummaryChange) { onShowAerobicEfficiencyInWorkoutSummaryChange }
-    val cpCallback = remember(onEnableCriticalPowerModelChange) { onEnableCriticalPowerModelChange }
-    val showCpCallback = remember(onShowCriticalPowerInWorkoutSummaryChange) { onShowCriticalPowerInWorkoutSummaryChange }
-    val cardioPowerCallback = remember(onEnableCardioPowerDynamicsChange) { onEnableCardioPowerDynamicsChange }
-    val showCardioPowerCallback = remember(onShowCardioPowerInWorkoutSummaryChange) { onShowCardioPowerInWorkoutSummaryChange }
-    val rpeAndFeelCallback = remember(onShowRpeAndFeelChange) { onShowRpeAndFeelChange }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Model 1: Coggan Power Metrics
-        TuningToggleItem(
-            title = stringResource(R.string.tuning_physiology_coggan_title),
-            isChecked = enableCogganPowerMetrics,
-            onCheckedChange = cogganCallback,
-            summary = stringResource(R.string.tuning_physiology_coggan_desc)
+        CorePhysiologyModelToggles(
+            enableCogganPowerMetrics = enableCogganPowerMetrics,
+            onEnableCogganPowerMetricsChange = onEnableCogganPowerMetricsChange,
+            showCogganPowerInWorkoutSummary = showCogganPowerInWorkoutSummary,
+            onShowCogganPowerInWorkoutSummaryChange = onShowCogganPowerInWorkoutSummaryChange,
+            enablePmcModel = enablePmcModel,
+            onEnablePmcModelChange = onEnablePmcModelChange,
+            enableAerobicEfficiencyModel = enableAerobicEfficiencyModel,
+            onEnableAerobicEfficiencyModelChange = onEnableAerobicEfficiencyModelChange,
+            showAerobicEfficiencyInWorkoutSummary = showAerobicEfficiencyInWorkoutSummary,
+            onShowAerobicEfficiencyInWorkoutSummaryChange = onShowAerobicEfficiencyInWorkoutSummaryChange,
+            enableCriticalPowerModel = enableCriticalPowerModel,
+            onEnableCriticalPowerModelChange = onEnableCriticalPowerModelChange,
+            showCriticalPowerInWorkoutSummary = showCriticalPowerInWorkoutSummary,
+            onShowCriticalPowerInWorkoutSummaryChange = onShowCriticalPowerInWorkoutSummaryChange
         )
-        if (enableCogganPowerMetrics) {
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
-                isChecked = showCogganPowerInWorkoutSummary,
-                onCheckedChange = showCogganPowerCallback
-            )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // Model 2: PMC
-        TuningToggleItem(
-            title = stringResource(R.string.tuning_physiology_pmc_title),
-            isChecked = enablePmcModel,
-            onCheckedChange = pmcCallback,
-            summary = stringResource(R.string.tuning_physiology_pmc_desc)
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // Model 3: Aerobic Efficiency & Decoupling
-        TuningToggleItem(
-            title = stringResource(R.string.tuning_physiology_ef_title),
-            isChecked = enableAerobicEfficiencyModel,
-            onCheckedChange = efCallback,
-            summary = stringResource(R.string.tuning_physiology_ef_desc)
-        )
-        if (enableAerobicEfficiencyModel) {
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
-                isChecked = showAerobicEfficiencyInWorkoutSummary,
-                onCheckedChange = showEfCallback
-            )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // Model 4: Critical Power & Anaerobic Battery
-        TuningToggleItem(
-            title = stringResource(R.string.tuning_physiology_cp_title),
-            isChecked = enableCriticalPowerModel,
-            onCheckedChange = cpCallback,
-            summary = stringResource(R.string.tuning_physiology_cp_desc)
-        )
-        if (enableCriticalPowerModel) {
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
-                isChecked = showCriticalPowerInWorkoutSummary,
-                onCheckedChange = showCpCallback
-            )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // Model 5: Cardio-Power Dynamics (HR@200W, \u03c4 & Model Drift)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                TuningToggleItem(
-                    title = stringResource(R.string.tuning_physiology_cardio_power_title),
-                    isChecked = enableCardioPowerDynamics,
-                    onCheckedChange = cardioPowerCallback,
-                    summary = stringResource(R.string.tuning_physiology_cardio_power_desc)
-                )
+        PhysiologySectionDivider()
+        CardioPowerDynamicsRow(
+            enabled = enableCardioPowerDynamics,
+            onEnabledChange = onEnableCardioPowerDynamicsChange,
+            showInSummary = showCardioPowerInWorkoutSummary,
+            onShowInSummaryChange = onShowCardioPowerInWorkoutSummaryChange,
+            onInfoClick = {
+                if (onCardioPowerInfoClick != null) {
+                    onCardioPowerInfoClick()
+                } else {
+                    showInternalInfoDialog = true
+                }
             }
-            IconButton(
-                onClick = {
-                    if (onCardioPowerInfoClick != null) {
-                        onCardioPowerInfoClick()
-                    } else {
-                        showInternalInfoDialog = true
-                    }
-                },
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = stringResource(R.string.cardio_power_info_title),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        if (enableCardioPowerDynamics) {
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
-                isChecked = showCardioPowerInWorkoutSummary,
-                onCheckedChange = showCardioPowerCallback
-            )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // Model 6: Perceived Exertion (RPE) & Feel (REQ-WKO-036)
+        )
+        PhysiologySectionDivider()
         TuningToggleItem(
             title = stringResource(R.string.settings_workout_card_rpe_feel),
             isChecked = showRpeAndFeel,
-            onCheckedChange = rpeAndFeelCallback,
+            onCheckedChange = onShowRpeAndFeelChange,
             summary = stringResource(R.string.tuning_rpe_feel_desc)
         )
     }
 
     if (showInternalInfoDialog) {
-        PowerHrDynamicsInfoDialog(
-            onDismissRequest = { showInternalInfoDialog = false }
+        PowerHrDynamicsInfoDialog(onDismissRequest = { showInternalInfoDialog = false })
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun CorePhysiologyModelToggles(
+    enableCogganPowerMetrics: Boolean,
+    onEnableCogganPowerMetricsChange: (Boolean) -> Unit,
+    showCogganPowerInWorkoutSummary: Boolean,
+    onShowCogganPowerInWorkoutSummaryChange: (Boolean) -> Unit,
+    enablePmcModel: Boolean,
+    onEnablePmcModelChange: (Boolean) -> Unit,
+    enableAerobicEfficiencyModel: Boolean,
+    onEnableAerobicEfficiencyModelChange: (Boolean) -> Unit,
+    showAerobicEfficiencyInWorkoutSummary: Boolean,
+    onShowAerobicEfficiencyInWorkoutSummaryChange: (Boolean) -> Unit,
+    enableCriticalPowerModel: Boolean,
+    onEnableCriticalPowerModelChange: (Boolean) -> Unit,
+    showCriticalPowerInWorkoutSummary: Boolean,
+    onShowCriticalPowerInWorkoutSummaryChange: (Boolean) -> Unit
+) {
+    PhysiologyModelWithSummaryToggle(
+        titleRes = R.string.tuning_physiology_coggan_title,
+        descRes = R.string.tuning_physiology_coggan_desc,
+        enabled = enableCogganPowerMetrics,
+        onEnabledChange = onEnableCogganPowerMetricsChange,
+        showInSummary = showCogganPowerInWorkoutSummary,
+        onShowInSummaryChange = onShowCogganPowerInWorkoutSummaryChange
+    )
+    PhysiologySectionDivider()
+    TuningToggleItem(
+        title = stringResource(R.string.tuning_physiology_pmc_title),
+        isChecked = enablePmcModel,
+        onCheckedChange = onEnablePmcModelChange,
+        summary = stringResource(R.string.tuning_physiology_pmc_desc)
+    )
+    PhysiologySectionDivider()
+    PhysiologyModelWithSummaryToggle(
+        titleRes = R.string.tuning_physiology_ef_title,
+        descRes = R.string.tuning_physiology_ef_desc,
+        enabled = enableAerobicEfficiencyModel,
+        onEnabledChange = onEnableAerobicEfficiencyModelChange,
+        showInSummary = showAerobicEfficiencyInWorkoutSummary,
+        onShowInSummaryChange = onShowAerobicEfficiencyInWorkoutSummaryChange
+    )
+    PhysiologySectionDivider()
+    PhysiologyModelWithSummaryToggle(
+        titleRes = R.string.tuning_physiology_cp_title,
+        descRes = R.string.tuning_physiology_cp_desc,
+        enabled = enableCriticalPowerModel,
+        onEnabledChange = onEnableCriticalPowerModelChange,
+        showInSummary = showCriticalPowerInWorkoutSummary,
+        onShowInSummaryChange = onShowCriticalPowerInWorkoutSummaryChange
+    )
+}
+
+@Composable
+private fun PhysiologySectionDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = PHYSIOLOGY_DIVIDER_ALPHA))
+}
+
+@Composable
+private fun PhysiologyModelWithSummaryToggle(
+    titleRes: Int,
+    descRes: Int,
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    showInSummary: Boolean,
+    onShowInSummaryChange: (Boolean) -> Unit
+) {
+    TuningToggleItem(
+        title = stringResource(titleRes),
+        isChecked = enabled,
+        onCheckedChange = onEnabledChange,
+        summary = stringResource(descRes)
+    )
+    if (enabled) {
+        SubordinateTuningToggleItem(
+            title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
+            isChecked = showInSummary,
+            onCheckedChange = onShowInSummaryChange
+        )
+    }
+}
+
+@Composable
+private fun CardioPowerDynamicsRow(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    showInSummary: Boolean,
+    onShowInSummaryChange: (Boolean) -> Unit,
+    onInfoClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            TuningToggleItem(
+                title = stringResource(R.string.tuning_physiology_cardio_power_title),
+                isChecked = enabled,
+                onCheckedChange = onEnabledChange,
+                summary = stringResource(R.string.tuning_physiology_cardio_power_desc)
+            )
+        }
+        IconButton(
+            onClick = onInfoClick,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = stringResource(R.string.cardio_power_info_title),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+    if (enabled) {
+        SubordinateTuningToggleItem(
+            title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
+            isChecked = showInSummary,
+            onCheckedChange = onShowInSummaryChange
         )
     }
 }
@@ -232,10 +261,14 @@ private fun PhysiologyModelsSectionDefaultPreview() {
     ATrainingTrackerTheme {
         Surface {
             PhysiologyModelsSection(
-                enableCogganPowerMetrics = true, onEnableCogganPowerMetricsChange = {},
-                enablePmcModel = false, onEnablePmcModelChange = {},
-                enableAerobicEfficiencyModel = false, onEnableAerobicEfficiencyModelChange = {},
-                enableCriticalPowerModel = false, onEnableCriticalPowerModelChange = {}
+                enableCogganPowerMetrics = true,
+                onEnableCogganPowerMetricsChange = {},
+                enablePmcModel = false,
+                onEnablePmcModelChange = {},
+                enableAerobicEfficiencyModel = false,
+                onEnableAerobicEfficiencyModelChange = {},
+                enableCriticalPowerModel = false,
+                onEnableCriticalPowerModelChange = {}
             )
         }
     }
@@ -247,12 +280,18 @@ private fun PhysiologyModelsSectionAllEnabledPreview() {
     ATrainingTrackerTheme {
         Surface {
             PhysiologyModelsSection(
-                enableCogganPowerMetrics = true, onEnableCogganPowerMetricsChange = {},
-                enablePmcModel = true, onEnablePmcModelChange = {},
-                enableAerobicEfficiencyModel = true, onEnableAerobicEfficiencyModelChange = {},
-                enableCriticalPowerModel = true, onEnableCriticalPowerModelChange = {},
-                enableCardioPowerDynamics = true, onEnableCardioPowerDynamicsChange = {},
-                showRpeAndFeel = true, onShowRpeAndFeelChange = {}
+                enableCogganPowerMetrics = true,
+                onEnableCogganPowerMetricsChange = {},
+                enablePmcModel = true,
+                onEnablePmcModelChange = {},
+                enableAerobicEfficiencyModel = true,
+                onEnableAerobicEfficiencyModelChange = {},
+                enableCriticalPowerModel = true,
+                onEnableCriticalPowerModelChange = {},
+                enableCardioPowerDynamics = true,
+                onEnableCardioPowerDynamicsChange = {},
+                showRpeAndFeel = true,
+                onShowRpeAndFeelChange = {}
             )
         }
     }

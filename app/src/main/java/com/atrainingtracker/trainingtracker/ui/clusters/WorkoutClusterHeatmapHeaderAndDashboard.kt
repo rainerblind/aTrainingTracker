@@ -624,7 +624,7 @@ private fun ClusterRecencyStatCard(
 ) {
     val context = LocalContext.current
     val lastActivityStr = remember(stats.lastHitTimestampS) {
-        WorkoutClusterStats.formatRelativeRecency(context, stats.lastHitTimestampS)
+        WorkoutClusterRecencyFormatter.formatRelativeRecency(context, stats.lastHitTimestampS)
     }
     Surface(shape = RoundedCornerShape(10.dp), color = cardColor, modifier = Modifier.fillMaxWidth()) {
         Row(

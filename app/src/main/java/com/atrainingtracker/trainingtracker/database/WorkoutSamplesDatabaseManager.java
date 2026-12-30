@@ -73,6 +73,29 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         this.mContext = appContext != null ? appContext : rawContext;
     }
 
+    /**
+     * Functional cursor action executed within an internally-closed {@code try-with-resources}
+     * block so exporters and diagnostic tools never hold raw {@link SQLiteDatabase} or unclosed
+     * {@link Cursor} references (`REQ-DAT-055.3`).
+     */
+    @FunctionalInterface
+    public interface SamplesCursorAction<T, E extends Exception> {
+        T apply(@Nullable Cursor cursor) throws E;
+    }
+
+    /**
+     * Queries all rows from the samples table for {@code baseFileName} and passes the {@link Cursor}
+     * to {@code action}, closing the cursor automatically on completion (`REQ-DAT-055.3`).
+     */
+    public <T, E extends Exception> T queryAllSamples(
+            @NonNull String baseFileName,
+            @NonNull SamplesCursorAction<T, E> action) throws E {
+        try (Cursor cursor = getDatabase().query(
+                getTableName(baseFileName), null, null, null, null, null, null)) {
+            return action.apply(cursor);
+        }
+    }
+
     @NonNull
     public static WorkoutSamplesDatabaseManager getInstance(@NonNull Context context) {
         if (cInstance == null) {
@@ -145,7 +168,7 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
                 case MIN:
                     String[] columns = new String[]{extremaType.name() + "(" + sensorType.name() + ")"};
                     String selection = (sensorType == SensorType.PEDAL_POWER_BALANCE)
-                            ? com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath.buildSqlCoastingFilter(
+                            ? PedalPowerBalanceSqlFilter.buildSqlCoastingFilter(
                                     existsColumnInTable(db, tableName, SensorType.POWER.name()))
                             : null;
 
@@ -584,130 +607,44 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
      * @return The number of rows affected.
      */
     public int incrementLapNumbersFromSample(@NonNull String fileBaseName, long splitRowId) {
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(fileBaseName);
         if (!existsTable(fileBaseName)) {
             Log.w(TAG, "Table does not exist for " + fileBaseName);
             return 0;
         }
-
-        boolean lapNrAdded = false;
-        boolean committed = false;
-        db.beginTransaction();
-        try {
-            boolean hasLapNr = existsColumnInTable(db, table, SensorType.LAP_NR.name());
-            if (!hasLapNr) {
-                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.LAP_NR.name() + " INTEGER DEFAULT 1");
-                lapNrAdded = true;
-            }
-
-            String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = COALESCE(" + SensorType.LAP_NR.name() + ", 1) + 1 WHERE _id >= ?";
-            int rowsAffected;
-            try (SQLiteStatement stmt = db.compileStatement(sql)) {
-                stmt.bindLong(1, splitRowId);
-                rowsAffected = stmt.executeUpdateDelete();
-            }
-
-            db.setTransactionSuccessful();
-            committed = true;
-            return rowsAffected;
-        } catch (Exception e) {
-            Log.e(TAG, "Error incrementing lap numbers from sample row " + splitRowId, e);
-            throw e;
-        } finally {
-            db.endTransaction();
-            syncLapNrCacheAfterTransaction(db, table, committed, lapNrAdded);
-        }
+        return WorkoutSamplesSwimAndStatsHelper.incrementLapNumbersFromSample(
+                getDatabase(), getTableName(fileBaseName), splitRowId,
+                (db, table, committed, added) -> {
+                    syncLapNrCacheAfterTransaction(db, table, committed, added);
+                    return kotlin.Unit.INSTANCE;
+                });
     }
 
     /**
      * Atomically decrements LAP_NR by 1 for all samples with LAP_NR > boundaryLapNr (REQ-UI-454.3 / ATT-5482).
-     * This effectively merges Lap (boundaryLapNr + 1) into Lap (boundaryLapNr) and shifts all subsequent laps down by 1.
-     *
-     * @param fileBaseName The workout table base name.
-     * @param boundaryLapNr The boundary lap number above which all sample lap numbers are decremented.
-     * @return The number of rows affected.
      */
     public int decrementLapNumbersAbove(@NonNull String fileBaseName, long boundaryLapNr) {
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(fileBaseName);
         if (!existsTable(fileBaseName)) {
             Log.w(TAG, "Table does not exist for " + fileBaseName);
             return 0;
         }
-
-        db.beginTransaction();
-        try {
-            boolean hasLapNr = existsColumnInTable(db, table, SensorType.LAP_NR.name());
-            if (!hasLapNr) {
-                // If table has no LAP_NR column, all samples are implicitly Lap 1; nothing to decrement above boundary
-                db.setTransactionSuccessful();
-                return 0;
-            }
-
-            String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = " + SensorType.LAP_NR.name() + " - 1 WHERE " + SensorType.LAP_NR.name() + " > ?";
-            int rowsAffected;
-            try (SQLiteStatement stmt = db.compileStatement(sql)) {
-                stmt.bindLong(1, boundaryLapNr);
-                rowsAffected = stmt.executeUpdateDelete();
-            }
-
-            db.setTransactionSuccessful();
-            return rowsAffected;
-        } catch (Exception e) {
-            Log.e(TAG, "Error decrementing lap numbers above boundary lap " + boundaryLapNr, e);
-            throw e;
-        } finally {
-            db.endTransaction();
-        }
+        return WorkoutSamplesSwimAndStatsHelper.decrementLapNumbersAbove(
+                getDatabase(), getTableName(fileBaseName), boundaryLapNr);
     }
 
     /**
      * Atomically updates LAP_NR to the specified newLapNr for all samples within [startRowId, endRowId] (inclusive) (REQ-UI-450.4 / ATT-908).
-     *
-     * @param fileBaseName The workout table base name.
-     * @param startRowId The starting _id threshold (inclusive).
-     * @param endRowId The ending _id threshold (inclusive).
-     * @param newLapNr The new lap number to assign.
-     * @return The number of rows affected.
      */
     public int updateLapNumberForSampleRange(@NonNull String fileBaseName, long startRowId, long endRowId, long newLapNr) {
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(fileBaseName);
         if (!existsTable(fileBaseName)) {
             Log.w(TAG, "Table does not exist for " + fileBaseName);
             return 0;
         }
-
-        boolean lapNrAdded = false;
-        boolean committed = false;
-        db.beginTransaction();
-        try {
-            boolean hasLapNr = existsColumnInTable(db, table, SensorType.LAP_NR.name());
-            if (!hasLapNr) {
-                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.LAP_NR.name() + " INTEGER DEFAULT 1");
-                lapNrAdded = true;
-            }
-
-            String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = ? WHERE _id >= ? AND _id <= ?";
-            int rowsAffected;
-            try (SQLiteStatement stmt = db.compileStatement(sql)) {
-                stmt.bindLong(1, newLapNr);
-                stmt.bindLong(2, Math.min(startRowId, endRowId));
-                stmt.bindLong(3, Math.max(startRowId, endRowId));
-                rowsAffected = stmt.executeUpdateDelete();
-            }
-
-            db.setTransactionSuccessful();
-            committed = true;
-            return rowsAffected;
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating lap numbers for sample range [" + startRowId + ", " + endRowId + "] to " + newLapNr, e);
-            throw e;
-        } finally {
-            db.endTransaction();
-            syncLapNrCacheAfterTransaction(db, table, committed, lapNrAdded);
-        }
+        return WorkoutSamplesSwimAndStatsHelper.updateLapNumberForSampleRange(
+                getDatabase(), getTableName(fileBaseName), startRowId, endRowId, newLapNr,
+                (db, table, committed, added) -> {
+                    syncLapNrCacheAfterTransaction(db, table, committed, added);
+                    return kotlin.Unit.INSTANCE;
+                });
     }
 
     public boolean existsTable(String baseFileName) {
@@ -1069,25 +1006,8 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         if (baseFileName == null || !existsTable(baseFileName)) {
             return null;
         }
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(baseFileName);
-        if (!existsColumnInTable(db, table, SensorType.HR.name())) {
-            return null;
-        }
-        String hrCol = SensorType.HR.name();
-        String sql = "SELECT MIN(" + hrCol + "), MAX(" + hrCol + "), AVG(" + hrCol + "), COUNT(" + hrCol + ") FROM " + table
-                + " WHERE " + hrCol + " IS NOT NULL AND " + hrCol + " > 0";
-        try (Cursor cursor = db.rawQuery(sql, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int count = cursor.getInt(3);
-                if (count > 0 && !cursor.isNull(0) && !cursor.isNull(1) && !cursor.isNull(2)) {
-                    return new HrStats(cursor.getDouble(0), cursor.getDouble(1), cursor.getDouble(2), count);
-                }
-            }
-        } catch (Exception e) {
-            if (DEBUG) Log.w(TAG, "Error calculating HR stats for " + baseFileName + ": " + e.getMessage(), e);
-        }
-        return null;
+        return WorkoutSamplesSwimAndStatsHelper.calcHeartRateStats(
+                getDatabase(), getTableName(baseFileName), DEBUG);
     }
 
     /**
@@ -1095,233 +1015,27 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
      * using detected turn timestamps (REQ-SET-111.2, ATT-8001).
      */
     public void patchSwimKinematics(
-            @NonNull String baseFileName,
-            long startTimeMs,
-            long durationMs,
-            @NonNull java.util.List<Long> turnTimestampsMs,
-            double poolLengthM
-    ) {
-        java.util.List<SwimInterval> intervals = new java.util.ArrayList<>();
-        java.util.List<Long> sortedTurns = new java.util.ArrayList<>();
-        for (Long t : turnTimestampsMs) {
-            if (t != null && t > startTimeMs) {
-                sortedTurns.add(t);
-            }
-        }
-        java.util.Collections.sort(sortedTurns);
-
-        if (sortedTurns.isEmpty()) {
-            long endMs = startTimeMs + Math.max(1000L, durationMs);
-            intervals.add(new SwimInterval(startTimeMs, endMs, poolLengthM));
-        } else {
-            intervals.add(new SwimInterval(startTimeMs, sortedTurns.get(0), poolLengthM));
-            for (int i = 0; i < sortedTurns.size() - 1; i++) {
-                intervals.add(new SwimInterval(sortedTurns.get(i), sortedTurns.get(i + 1), poolLengthM));
-            }
-            long lastTurn = sortedTurns.get(sortedTurns.size() - 1);
-            long endMs = Math.max(lastTurn + 1000L, startTimeMs + durationMs);
-            intervals.add(new SwimInterval(lastTurn, endMs, poolLengthM));
-        }
-
-        applySwimKinematicsIntervals(baseFileName, startTimeMs, durationMs, intervals, poolLengthM);
+            @NonNull String baseFileName, long startTimeMs, long durationMs,
+            @NonNull java.util.List<Long> turnTimestampsMs, double poolLengthM) {
+        if (!existsTable(baseFileName)) return;
+        WorkoutSamplesSwimAndStatsHelper.patchSwimKinematics(
+                getDatabase(), getTableName(baseFileName), startTimeMs, durationMs,
+                turnTimestampsMs, poolLengthM, this::ensureColumnForSwim);
     }
 
-    /**
-     * Backfills uniform swim kinematics across a specified number of lengths (REQ-SET-111.3, ATT-8001).
-     */
+    /** Backfills uniform swim kinematics across a specified number of lengths (REQ-SET-111.3, ATT-8001). */
     public void patchSwimKinematicsUniform(
-            @NonNull String baseFileName,
-            long startTimeMs,
-            long durationMs,
-            int lengthCount,
-            double poolLengthM
-    ) {
-        int count = Math.max(1, lengthCount);
-        long totalDur = Math.max(1000L, durationMs);
-        long intervalDur = Math.max(500L, totalDur / count);
-
-        java.util.List<SwimInterval> intervals = new java.util.ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            long s = startTimeMs + i * intervalDur;
-            long e = (i == count - 1) ? (startTimeMs + totalDur) : (startTimeMs + (i + 1) * intervalDur);
-            intervals.add(new SwimInterval(s, Math.max(s + 500L, e), poolLengthM));
-        }
-
-        applySwimKinematicsIntervals(baseFileName, startTimeMs, durationMs, intervals, poolLengthM);
+            @NonNull String baseFileName, long startTimeMs, long durationMs, int lengthCount, double poolLengthM) {
+        if (!existsTable(baseFileName)) return;
+        WorkoutSamplesSwimAndStatsHelper.patchSwimKinematicsUniform(
+                getDatabase(), getTableName(baseFileName), startTimeMs, durationMs,
+                lengthCount, poolLengthM, this::ensureColumnForSwim);
     }
 
-    private static class SwimInterval {
-        final long startMs;
-        final long endMs;
-        final double speedMps;
-
-        SwimInterval(long startMs, long endMs, double poolLengthM) {
-            this.startMs = startMs;
-            this.endMs = Math.max(startMs + 500L, endMs);
-            double durSec = Math.max(0.5, (this.endMs - this.startMs) / 1000.0);
-            this.speedMps = poolLengthM / durSec;
-        }
-    }
-
-    private void applySwimKinematicsIntervals(
-            @NonNull String baseFileName,
-            long startTimeMs,
-            long durationMs,
-            @NonNull java.util.List<SwimInterval> intervals,
-            double poolLengthM
-    ) {
-        if (baseFileName == null || !existsTable(baseFileName) || intervals.isEmpty()) return;
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(baseFileName);
-
-        ensureColumnWithCache(db, table, SensorType.DISTANCE_m.name(), "REAL DEFAULT 0.0");
-        ensureColumnWithCache(db, table, SensorType.SPEED_mps.name(), "REAL DEFAULT 0.0");
-        ensureColumnWithCache(db, table, SensorType.LAP_NR.name(), "INTEGER DEFAULT 1");
-
-        db.beginTransaction();
-        try {
-            java.util.List<Pair<Long, Long>> rows = new java.util.ArrayList<>();
-            try (Cursor cursor = db.rawQuery(
-                    "SELECT " + WorkoutSamplesDbHelper.C_ID + ", " + WorkoutSamplesDbHelper.TIME +
-                    ", CAST(strftime('%s', " + WorkoutSamplesDbHelper.TIME + ") AS INTEGER) FROM " + table +
-                    " ORDER BY " + WorkoutSamplesDbHelper.C_ID + " ASC", null)) {
-                if (cursor != null) {
-                    while (cursor.moveToNext()) {
-                        long rowId = cursor.getLong(0);
-                        String timeStr = cursor.getString(1);
-                        long timeSec = cursor.getLong(2);
-                        long tsMs = (timeSec > 0) ? timeSec * 1000L : parseTimestampMs(timeStr);
-                        rows.add(new Pair<>(rowId, tsMs));
-                    }
-                }
-            }
-
-            int numIntervals = intervals.size();
-            if (!rows.isEmpty()) {
-                try (SQLiteStatement stmt = db.compileStatement(
-                        "UPDATE " + table + " SET " +
-                        SensorType.DISTANCE_m.name() + " = ?, " +
-                        SensorType.SPEED_mps.name() + " = ?, " +
-                        SensorType.LAP_NR.name() + " = ? WHERE " +
-                        WorkoutSamplesDbHelper.C_ID + " = ?")) {
-
-                    for (Pair<Long, Long> row : rows) {
-                        long rowId = row.first;
-                        long tsMs = row.second > 0 ? row.second : startTimeMs;
-
-                        int activeLap = 1;
-                        double cumDist = 0.0;
-                        double speed = intervals.get(0).speedMps;
-
-                        if (tsMs <= intervals.get(0).startMs) {
-                            activeLap = 1;
-                            cumDist = 0.0;
-                            speed = intervals.get(0).speedMps;
-                        } else if (tsMs >= intervals.get(numIntervals - 1).endMs) {
-                            activeLap = numIntervals;
-                            cumDist = numIntervals * poolLengthM;
-                            speed = 0.0;
-                        } else {
-                            for (int i = 0; i < numIntervals; i++) {
-                                SwimInterval inv = intervals.get(i);
-                                if (tsMs >= inv.startMs && tsMs <= inv.endMs) {
-                                    activeLap = i + 1;
-                                    double fraction = (inv.endMs > inv.startMs)
-                                            ? Math.max(0.0, Math.min(1.0, (double) (tsMs - inv.startMs) / (double) (inv.endMs - inv.startMs)))
-                                            : 1.0;
-                                    cumDist = (i * poolLengthM) + (fraction * poolLengthM);
-                                    speed = inv.speedMps;
-                                    break;
-                                } else if (i < numIntervals - 1 && tsMs > inv.endMs && tsMs < intervals.get(i + 1).startMs) {
-                                    activeLap = i + 1;
-                                    cumDist = (i + 1) * poolLengthM;
-                                    speed = inv.speedMps;
-                                    break;
-                                }
-                            }
-                        }
-
-                        stmt.bindDouble(1, cumDist);
-                        stmt.bindDouble(2, speed);
-                        stmt.bindLong(3, activeLap);
-                        stmt.bindLong(4, rowId);
-                        stmt.executeUpdateDelete();
-                    }
-                }
-            } else if (durationMs > 0) {
-                long secCount = Math.max(1L, durationMs / 1000L);
-                try (SQLiteStatement insertStmt = db.compileStatement(
-                        "INSERT INTO " + table + " (" + WorkoutSamplesDbHelper.TIME + ", " +
-                        SensorType.DISTANCE_m.name() + ", " + SensorType.SPEED_mps.name() + ", " + SensorType.LAP_NR.name() +
-                        ") VALUES (datetime(?, 'unixepoch'), ?, ?, ?)")) {
-                    for (int s = 0; s < secCount; s++) {
-                        long currentSec = (startTimeMs / 1000L) + s;
-                        long tsMs = currentSec * 1000L;
-
-                        int activeLap = 1;
-                        double cumDist = 0.0;
-                        double speed = intervals.get(0).speedMps;
-
-                        if (tsMs <= intervals.get(0).startMs) {
-                            activeLap = 1;
-                            cumDist = 0.0;
-                            speed = intervals.get(0).speedMps;
-                        } else if (tsMs >= intervals.get(numIntervals - 1).endMs) {
-                            activeLap = numIntervals;
-                            cumDist = numIntervals * poolLengthM;
-                            speed = 0.0;
-                        } else {
-                            for (int i = 0; i < numIntervals; i++) {
-                                SwimInterval inv = intervals.get(i);
-                                if (tsMs >= inv.startMs && tsMs <= inv.endMs) {
-                                    activeLap = i + 1;
-                                    double fraction = (inv.endMs > inv.startMs)
-                                            ? Math.max(0.0, Math.min(1.0, (double) (tsMs - inv.startMs) / (double) (inv.endMs - inv.startMs)))
-                                            : 1.0;
-                                    cumDist = (i * poolLengthM) + (fraction * poolLengthM);
-                                    speed = inv.speedMps;
-                                    break;
-                                } else if (i < numIntervals - 1 && tsMs > inv.endMs && tsMs < intervals.get(i + 1).startMs) {
-                                    activeLap = i + 1;
-                                    cumDist = (i + 1) * poolLengthM;
-                                    speed = inv.speedMps;
-                                    break;
-                                }
-                            }
-                        }
-
-                        insertStmt.bindLong(1, currentSec);
-                        insertStmt.bindDouble(2, cumDist);
-                        insertStmt.bindDouble(3, speed);
-                        insertStmt.bindLong(4, activeLap);
-                        insertStmt.executeInsert();
-                    }
-                }
-            }
-            db.setTransactionSuccessful();
-        } finally {
-            db.endTransaction();
-        }
-    }
-
-    private static long parseTimestampMs(@Nullable String timeStr) {
-        if (timeStr == null || timeStr.trim().isEmpty()) return 0L;
-        String[] formats = {
-                "yyyy-MM-dd HH:mm:ss",
-                "yyyy-MM-dd'T'HH:mm:ss",
-                "yyyy-MM-dd'T'HH:mm:ss'Z'",
-                "yyyy-MM-dd_HHmmss"
-        };
-        for (String pattern : formats) {
-            try {
-                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat(pattern, java.util.Locale.US);
-                sdf.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-                java.util.Date date = sdf.parse(timeStr);
-                if (date != null) return date.getTime();
-            } catch (Exception ignored) {
-            }
-        }
-        return 0L;
+    private kotlin.Unit ensureColumnForSwim(
+            SQLiteDatabase db, String table, String col, String typeDef) {
+        ensureColumnWithCache(db, table, col, typeDef);
+        return kotlin.Unit.INSTANCE;
     }
 
     private void syncLapNrCacheAfterTransaction(SQLiteDatabase db, String table, boolean committed, boolean lapNrAdded) {

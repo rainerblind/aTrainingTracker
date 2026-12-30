@@ -368,8 +368,8 @@ class LegacyImportEngineCloudRecoveryTest {
 
             val mockPeriodsRepo = mockk<com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository>(relaxed = true)
             com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
-            val mockClusterRepo = mockk<com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository>(relaxed = true)
-            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(mockClusterRepo)
+            val mockClusterRepo = mockk<com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository>(relaxed = true)
+            com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(mockClusterRepo)
 
             val vm = BackupRestoreViewModel(mockApp)
             vm.bulkRecoverLegacyData(mockContext, "tcx", dispatcher)
@@ -381,7 +381,7 @@ class LegacyImportEngineCloudRecoveryTest {
             assertTrue("Summary must report 2 imported, 1 skipped, 3 scanned: $msg", msg.contains("2") && msg.contains("1") && msg.contains("3"))
         } finally {
             com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.resetInstanceForTesting()
-            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+            com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(null)
             Dispatchers.resetMain()
         }
     }

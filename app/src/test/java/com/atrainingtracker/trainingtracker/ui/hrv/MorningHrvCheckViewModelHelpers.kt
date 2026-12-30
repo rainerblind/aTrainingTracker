@@ -28,7 +28,7 @@ import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
-import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository

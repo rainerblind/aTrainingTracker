@@ -24,7 +24,7 @@ import android.content.SharedPreferences
 import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository

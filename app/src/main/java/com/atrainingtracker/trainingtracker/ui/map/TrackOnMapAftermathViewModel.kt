@@ -52,7 +52,7 @@ import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepository
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher

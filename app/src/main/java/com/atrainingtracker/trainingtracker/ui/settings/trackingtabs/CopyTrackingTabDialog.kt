@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.trackingtabs
 
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -51,22 +53,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 /**
- * Modal Bottom Sheet presenting the Multi-Select Copy Tracking Tab dialog (REQ-UI-439 / ATT-5078).
+ * Modal Bottom Sheet presenting the Multi-Select Copy Tracking Tab dialog (`REQ-UI-439` / `ATT-5078`).
  *
  * Allows athletes to select one or more target [ActivityType] profiles to clone an existing tracking tab into.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CopyTrackingTabDialog(
+    @Suppress("UnusedParameter")
     sourceActivityType: ActivityType,
     onConfirm: (List<ActivityType>) -> Unit,
     onDismiss: () -> Unit
@@ -81,7 +86,6 @@ fun CopyTrackingTabDialog(
         modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
     ) {
         CopyTrackingTabContent(
-            sourceActivityType = sourceActivityType,
             onConfirm = onConfirm,
             onDismiss = onDismiss
         )
@@ -89,11 +93,10 @@ fun CopyTrackingTabDialog(
 }
 
 /**
- * Reusable content layout for [CopyTrackingTabDialog], backed by [AppBottomSheetContent].
+ * Reusable content layout for [CopyTrackingTabDialog], backed by [AppBottomSheetContent] (`REQ-SET-159.2`).
  */
 @Composable
 fun CopyTrackingTabContent(
-    sourceActivityType: ActivityType,
     onConfirm: (List<ActivityType>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -116,45 +119,62 @@ fun CopyTrackingTabContent(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            ActivityType.values().forEach { type ->
+            ActivityType.entries.forEach { type ->
                 val isChecked = selectedTypes.contains(type)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            selectedTypes = if (isChecked) {
-                                selectedTypes - type
-                            } else {
-                                selectedTypes + type
-                            }
-                        }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        painter = safePainterResource(id = type.logoId, fallback = Icons.Default.FitnessCenter),
-                        contentDescription = null,
-                        modifier = Modifier.size(32.dp),
-                        tint = Color.Unspecified
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = stringResource(id = type.titleId),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Checkbox(
-                        checked = isChecked,
-                        onCheckedChange = { checked ->
-                            selectedTypes = if (checked) {
-                                selectedTypes + type
-                            } else {
-                                selectedTypes - type
-                            }
-                        }
-                    )
-                }
+                CopyTrackingTabActivityRow(
+                    type = type,
+                    isChecked = isChecked,
+                    onCheckedChange = { checked ->
+                        selectedTypes = if (checked) selectedTypes + type else selectedTypes - type
+                    }
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun CopyTrackingTabActivityRow(
+    type: ActivityType,
+    isChecked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!isChecked) }
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = safePainterResource(id = type.logoId, fallback = Icons.Default.FitnessCenter),
+            contentDescription = null,
+            modifier = Modifier.size(32.dp),
+            tint = Color.Unspecified
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = stringResource(id = type.titleId),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        Checkbox(
+            checked = isChecked,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}
+
+@Preview(name = "CopyTrackingTabContent - Light", showBackground = true)
+@Preview(name = "CopyTrackingTabContent - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun CopyTrackingTabContentPreview() {
+    ATrainingTrackerTheme {
+        Surface {
+            CopyTrackingTabContent(
+                onConfirm = {},
+                onDismiss = {}
+            )
         }
     }
 }

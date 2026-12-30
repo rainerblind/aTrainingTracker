@@ -181,7 +181,9 @@ class WorkoutRepositoryStressTest {
         }
 
         val cursor = MockCursorFactory.create(columns, rows)
-        every { mockSummariesManager.getCursorForAllWorkouts() } returns cursor
+        every { mockSummariesManager.queryAllWorkoutsDesc(any()) } answers {
+            firstArg<WorkoutSummariesDatabaseManager.CursorConsumer>().accept(cursor)
+        }
 
         // Act
         repository.loadAllWorkouts()

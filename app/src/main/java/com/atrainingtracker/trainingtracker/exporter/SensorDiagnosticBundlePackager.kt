@@ -182,11 +182,8 @@ object SensorDiagnosticBundlePackager {
     private fun buildSamplesCsv(context: Context, fileBaseName: String, includeGps: Boolean): String {
         return try {
             val dbManager = WorkoutSamplesDatabaseManager.getInstance(context)
-            val db = dbManager.database
-            val tableName = WorkoutSamplesDatabaseManager.getTableName(fileBaseName)
-
-            db.query(tableName, null, null, null, null, null, null).use { cursor ->
-                if (cursor.columnCount == 0) return@use ""
+            dbManager.queryAllSamples<String, RuntimeException>(fileBaseName) { cursor ->
+                if (cursor == null || cursor.columnCount == 0) return@queryAllSamples ""
 
                 val columnNames = cursor.columnNames
                 val includedColumnIndices = mutableListOf<Int>()

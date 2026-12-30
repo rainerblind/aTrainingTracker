@@ -16,9 +16,8 @@
  * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
-package com.atrainingtracker.trainingtracker.database
+package com.atrainingtracker.trainingtracker.repositories
 
-import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.google.android.gms.maps.model.LatLng
 import kotlin.math.atan2

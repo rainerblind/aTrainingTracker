@@ -108,7 +108,8 @@ class HardcodedStringsAndUnitsContractTest {
 
     @Test
     fun `LapEditBottomSheet and PeriodSummaryCard use string resources`() {
-        val lapSheet = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/LapEditBottomSheet.kt")
+        val lapSheet = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/LapEditBottomSheet.kt") +
+            loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/LapEditFormControls.kt")
         assertTrue("LapEditBottomSheet must use lap_placeholder_format", lapSheet.contains("R.string.lap_placeholder_format"))
         assertTrue("LapEditBottomSheet must use clear content description", lapSheet.contains("R.string.clear"))
 

@@ -27,12 +27,13 @@ import com.atrainingtracker.trainingtracker.climbs.ClimbDetector
 import com.atrainingtracker.trainingtracker.climbs.ClimbScoringFormula
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ClusterPersistencePorts
+import com.atrainingtracker.trainingtracker.database.ClusterRoutesPort
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
@@ -44,6 +45,7 @@ import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,7 +102,12 @@ class RoutesRepository internal constructor(
         Dispatchers.IO
     )
 
-    private val repositoryScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        runCatching { Log.e(TAG, "Uncaught exception in RoutesRepository scope", throwable) }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal val repositoryScope = CoroutineScope(SupervisorJob() + ioDispatcher + scopeExceptionHandler)
     private val syncMutex = Mutex()
     private val refreshMutex = Mutex()
 
@@ -180,7 +187,12 @@ class RoutesRepository internal constructor(
                     .distinctUntilChanged()
                     .drop(1)
                     .collect {
-                        refreshRoutesInternal()
+                        try {
+                            refreshRoutesInternal()
+                        } catch (e: Exception) {
+                            e.rethrowIfCancellation()
+                            runCatching { Log.w(TAG, "Failed to refresh routes after climb formula change", e) }
+                        }
                     }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -226,11 +238,17 @@ class RoutesRepository internal constructor(
     }
 
     /**
-     * Refreshes routes asynchronously from the database, serialized via [refreshMutex] (REQ-STB-044.4).
+     * Refreshes routes asynchronously from the database, serialized via [refreshMutex] (REQ-STB-044.4, REQ-STB-063.1).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun refreshRoutes() {
         repositoryScope.launch {
-            refreshRoutesInternal()
+            try {
+                refreshRoutesInternal()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.w(TAG, "Failed to refresh routes", e) }
+            }
         }
     }
 
@@ -482,12 +500,24 @@ class RoutesRepository internal constructor(
     )
 
     /**
-     * Asynchronously triggers synchronization of routes from Strava.
+     * Asynchronously triggers synchronization of routes from Strava (REQ-STB-063.1).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun syncRoutesFromStravaAsync(onComplete: ((Boolean) -> Unit)? = null) {
         repositoryScope.launch {
-            val result = syncRoutesFromStrava()
-            onComplete?.invoke(result)
+            val result = try {
+                syncRoutesFromStrava()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.e(TAG, "Failed to sync routes from Strava", e) }
+                false
+            }
+            try {
+                onComplete?.invoke(result)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.w(TAG, "Failed in syncRoutesFromStravaAsync completion callback", e) }
+            }
         }
     }
 
@@ -798,6 +828,20 @@ class RoutesRepository internal constructor(
                 val old = instance
                 instance = newInstance
                 old
+            }
+            if (newInstance != null) {
+                ClusterPersistencePorts.registerRoutesPortProvider {
+                    object : ClusterRoutesPort {
+                        override fun getAllRoutesFromDb() = newInstance.getAllRoutesFromDb()
+                        override fun updateRouteSummarySync(summary: RouteSummary) =
+                            newInstance.updateRouteSummarySync(summary)
+                        override fun reassignClusterRoutes(sourceId: Long, targetId: Long) =
+                            newInstance.reassignClusterRoutes(sourceId, targetId)
+                        override fun runInTransaction(block: () -> Unit) = newInstance.runInTransaction(block)
+                    }
+                }
+            } else {
+                ClusterPersistencePorts.registerRoutesPortProvider(null)
             }
             if (previous != null && previous !== newInstance) {
                 runCatching { previous.repositoryScope.cancel() }

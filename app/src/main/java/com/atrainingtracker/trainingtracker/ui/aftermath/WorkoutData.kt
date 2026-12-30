@@ -21,7 +21,9 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
+import com.atrainingtracker.trainingtracker.database.CorridorWorkoutInput
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
+import com.atrainingtracker.trainingtracker.database.WorkoutSummaryUpdate
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
@@ -67,33 +69,33 @@ data class WorkoutDataWithTrack(
 @Immutable
 data class WorkoutData(
     // --- 1. Raw Data (The "Source of Truth") ---
-    val id: Long,
+    override val id: Long,
     val finished: Boolean,
     val fileBaseName: String?,
-    val workoutName: String,
-    val sportId: Long,
+    override val workoutName: String,
+    override val sportId: Long,
     val sportName: String,
-    val bSportType: BSportType,
+    override val bSportType: BSportType,
     val startTimeS: Long,
     val formattedDate: String,
     val formattedTime: String,
     val localDateTime: LocalDateTime,
     val equipmentName: String?,
-    val equipmentId: Long,
-    val commute: Boolean,
-    val trainer: Boolean,
-    val race: Boolean = false,
-    val epic: Boolean = false,
-    val excludeFromPrs: Boolean = false,
-    val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE,
-    val source: WorkoutSource = WorkoutSource.TRACKED,
-    val mapPolyline: String,
+    override val equipmentId: Long,
+    override val commute: Boolean,
+    override val trainer: Boolean,
+    override val race: Boolean = false,
+    override val epic: Boolean = false,
+    override val excludeFromPrs: Boolean = false,
+    override val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE,
+    override val source: WorkoutSource = WorkoutSource.TRACKED,
+    override val mapPolyline: String,
     val encodedAltitudes: String,
     val encodedDistances: String,
 
-    val uploadToStrava: Int, // -1: check prefs, 0: no, 1: yes
+    override val uploadToStrava: Int, // -1: check prefs, 0: no, 1: yes
 
-    val totalDistance: Double,
+    override val totalDistance: Double,
     val maxDisplacement: Double?,
     val activeTimeSec: Long,
     val totalTimeSec: Long,
@@ -108,32 +110,32 @@ data class WorkoutData(
     val startLatLng: LatLng? = null,
     val endLatLng: LatLng? = null,
 
-    val description: String?,
-    val goal: String?,
-    val method: String?,
+    override val description: String?,
+    override val goal: String?,
+    override val method: String?,
     val calories: Int? = null,
 
     val stravaSportName: String?,
 
     val stravaActivityData: String? = null,
     val recordingErrors: String? = null,
-    val rpe: Int? = null,
-    val feel: Int? = null,
+    override val rpe: Int? = null,
+    override val feel: Int? = null,
     val polarSyncPending: Boolean = false,
     val polarDeviceId: String? = null,
     val polarExerciseId: String? = null,
     val polarExpectedStartMs: Long = 0L,
     val polarExpectedEndMs: Long = 0L,
-    val clusterId: Long = -1,
+    override val clusterId: Long = -1,
     val clusterName: String? = null,
     val startLocationName: String? = null,
     val endLocationName: String? = null,
 
     // --- 2. Persisted Spatial Bounds (ATT-352) ---
-    val minLat: Double? = null,
-    val minLng: Double? = null,
-    val maxLat: Double? = null,
-    val maxLng: Double? = null,
+    override val minLat: Double? = null,
+    override val minLng: Double? = null,
+    override val maxLat: Double? = null,
+    override val maxLng: Double? = null,
 
     // --- 2b. Anaerobic Battery (W'bal), Aerobic Efficiency & Power Training Summary (REQ-UI-399.3, REQ-UI-400.3, REQ-UI-402.1) ---
     val minWPrimeBalKj: Double? = null,
@@ -167,7 +169,7 @@ data class WorkoutData(
 
     // Per-workout transient Health Connect sync flag (REQ-REV-014.1 / ATT-7669)
     val syncToHealthConnect: Boolean? = null
-) {
+) : WorkoutSummaryUpdate, CorridorWorkoutInput {
 
     // --- 3. Computed Component Properties ---
     // These replace the previous nested constructor objects.

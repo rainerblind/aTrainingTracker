@@ -30,7 +30,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
-import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
@@ -483,7 +483,7 @@ class MorningHrvSleepViewModelTest {
                 )
 
             val persistedEvents = mutableListOf<Pair<com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry, Boolean>>()
-            val hookedRepo = com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository(
+            val hookedRepo = com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository(
                 databaseManager = com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager.getInstance(
                     androidx.test.core.app.ApplicationProvider.getApplicationContext()
                 ),

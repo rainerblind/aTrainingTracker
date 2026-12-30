@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
+import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
@@ -33,6 +34,7 @@ import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
  * Fallback heart-rate thresholds read from [SettingsDataStore] when historical
@@ -54,6 +56,7 @@ data class HrThresholdFallbacks(
  */
 internal object TrainingLoadThresholdResolver {
 
+    private const val TAG = "LoadThresholdResolver"
     private const val MILLIS_PER_SECOND = 1000L
 
     data class HrMetricEntries(
@@ -67,14 +70,25 @@ internal object TrainingLoadThresholdResolver {
     fun loadHrMetricEntries(db: AthleteMetricsDatabaseManager?): HrMetricEntries {
         if (db == null) return HrMetricEntries()
         return HrMetricEntries(
-            hrRest = safeQuery { db.getEntriesByType(AthleteMetricType.HR_REST_BPM) },
-            hrMaxRun = safeQuery { db.getEntriesByType(AthleteMetricType.HR_MAX_RUN_BPM) },
-            hrMaxBike = safeQuery { db.getEntriesByType(AthleteMetricType.HR_MAX_BIKE_BPM) },
-            lthrRun = safeQuery { db.getEntriesByType(AthleteMetricType.LTHR_RUN_BPM) },
-            lthrBike = safeQuery { db.getEntriesByType(AthleteMetricType.LTHR_BIKE_BPM) }
+            hrRest = safeQuery(AthleteMetricType.HR_REST_BPM) {
+                db.getEntriesByType(AthleteMetricType.HR_REST_BPM)
+            },
+            hrMaxRun = safeQuery(AthleteMetricType.HR_MAX_RUN_BPM) {
+                db.getEntriesByType(AthleteMetricType.HR_MAX_RUN_BPM)
+            },
+            hrMaxBike = safeQuery(AthleteMetricType.HR_MAX_BIKE_BPM) {
+                db.getEntriesByType(AthleteMetricType.HR_MAX_BIKE_BPM)
+            },
+            lthrRun = safeQuery(AthleteMetricType.LTHR_RUN_BPM) {
+                db.getEntriesByType(AthleteMetricType.LTHR_RUN_BPM)
+            },
+            lthrBike = safeQuery(AthleteMetricType.LTHR_BIKE_BPM) {
+                db.getEntriesByType(AthleteMetricType.LTHR_BIKE_BPM)
+            }
         )
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun readSettingsFallbacks(context: Context): HrThresholdFallbacks = try {
         val store = SettingsDataStore.getInstance(context)
         HrThresholdFallbacks(
@@ -85,7 +99,9 @@ internal object TrainingLoadThresholdResolver {
             lthrRunBpm = store.getLthrRunSync().toPositiveDouble(),
             lthrBikeBpm = store.getLthrBikeSync().toPositiveDouble()
         )
-    } catch (_: Throwable) {
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        runCatching { Log.w(TAG, "Failed to read HR threshold fallbacks from SettingsDataStore", e) }
         HrThresholdFallbacks()
     }
 
@@ -102,6 +118,7 @@ internal object TrainingLoadThresholdResolver {
         return WorkoutThresholds(hrRestBpm = hrRest, hrMaxBpm = hrMax, lthrBpm = lthr)
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun resolveEffectiveFtpAndWeight(
         context: Context,
         startTimeS: Long,
@@ -111,11 +128,19 @@ internal object TrainingLoadThresholdResolver {
         val ftp = athleteMetric?.effectiveFtpWatts ?: try {
             com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
                 .resolveEffectiveFtpAt(context, tsMs)?.toDouble() ?: 0.0
-        } catch (_: Throwable) { 0.0 }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Failed to resolve effective FTP at $tsMs", e) }
+            0.0
+        }
         val weight = athleteMetric?.effectiveWeightKg ?: try {
             com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
                 .resolveEffectiveWeightKgAt(context, tsMs).toDouble()
-        } catch (_: Throwable) { 0.0 }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Failed to resolve effective weight at $tsMs", e) }
+            0.0
+        }
         return ftp to weight
     }
 
@@ -141,6 +166,7 @@ internal object TrainingLoadThresholdResolver {
      * Recomputes [ResolvedTrainingLoad] after a workout metadata edit (`saveWorkoutWithRaceResult`)
      * whenever `rpe`, `bSportType`, or `sportId` changed (`REQ-WKO-047.2`, `ATT-10896`).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun resolveAfterEdit(
         context: Context,
         summariesManager: WorkoutSummariesDatabaseManager,
@@ -158,12 +184,16 @@ internal object TrainingLoadThresholdResolver {
         val timestampMs = startTimeS * MILLIS_PER_SECOND
         val extrema = try {
             summariesManager.getExtremaForWorkouts(listOf(editedWorkout.id)).orEmpty()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Failed to load extrema for workout ${editedWorkout.id}", e) }
             emptyList()
         }
         val db = try {
             AthleteMetricsDatabaseManager.getInstance(context)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "AthleteMetricsDatabaseManager unavailable during resolveAfterEdit", e) }
             null
         }
         val hrThresholds = resolveHrThresholdsAt(
@@ -303,9 +333,15 @@ internal object TrainingLoadThresholdResolver {
         return entry?.value.cleanPositive()
     }
 
-    private fun safeQuery(block: () -> List<AthleteMetricEntry>): List<AthleteMetricEntry> = try {
+    @Suppress("TooGenericExceptionCaught")
+    private fun safeQuery(
+        metricType: AthleteMetricType,
+        block: () -> List<AthleteMetricEntry>
+    ): List<AthleteMetricEntry> = try {
         block()
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        runCatching { Log.w(TAG, "Failed to query athlete metric $metricType", e) }
         emptyList()
     }
 

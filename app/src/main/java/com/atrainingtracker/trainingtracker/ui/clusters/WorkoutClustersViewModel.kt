@@ -25,15 +25,14 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.util.BaseMappableListViewModel
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.ClusterMutationEvent
+import com.atrainingtracker.trainingtracker.repositories.ClusterMutationEvent
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
 import com.atrainingtracker.trainingtracker.database.ClusterCorridorVariant
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterCorridorDetector
 import com.atrainingtracker.util.safeEnumValueOfOrNull
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
@@ -243,8 +242,8 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     private val _splitCorridorThreshold = MutableStateFlow(500.0)
     val splitCorridorThreshold: StateFlow<Double> = _splitCorridorThreshold.asStateFlow()
 
-    private val _detectedVariants = MutableStateFlow<List<ClusterCorridorVariant>>(emptyList())
-    val detectedVariants: StateFlow<List<ClusterCorridorVariant>> = _detectedVariants.asStateFlow()
+    private val _detectedVariants = MutableStateFlow<List<ClusterCorridorVariant<WorkoutData>>>(emptyList())
+    val detectedVariants: StateFlow<List<ClusterCorridorVariant<WorkoutData>>> = _detectedVariants.asStateFlow()
 
     private val _isSplitPreviewActive = MutableStateFlow(false)
     val isSplitPreviewActive: StateFlow<Boolean> = _isSplitPreviewActive.asStateFlow()

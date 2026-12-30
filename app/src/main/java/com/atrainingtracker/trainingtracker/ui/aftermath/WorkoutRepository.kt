@@ -56,10 +56,13 @@ import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.climbs.WorkoutClimbIngestionCoordinator
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.CardioPowerTrendSample
+import com.atrainingtracker.trainingtracker.database.BatchedClusterWorkoutDataPort
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPort
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPortRegistry
 import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
 import com.atrainingtracker.trainingtracker.database.SummariesManagerClusterWorkoutDataPort
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRepositoryPort
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRepositoryRegistry
 import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
@@ -68,8 +71,8 @@ import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -184,9 +187,18 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     private val context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
-) : CoroutineScope, ClusterWorkoutDataPort {
+) : CoroutineScope, BatchedClusterWorkoutDataPort, HrvPostWorkoutRepositoryPort {
 
-    init { ClusterWorkoutDataPortRegistry.registerProvider({ ctx -> getInstance(ctx) }, { resetForTesting(null) }) }
+    override fun getClusterExtremaPositionsForWorkouts(
+        workoutIds: Collection<Long>
+    ) = clusterDataPort.getClusterExtremaPositionsForWorkouts(workoutIds)
+
+    override fun getWorkoutClusterIds(
+        workoutIds: Collection<Long>
+    ) = clusterDataPort.getWorkoutClusterIds(workoutIds)
+
+    override suspend fun getBestOrTelemetryTrackPoints(workoutId: Long): List<PathPoint> =
+        getWorkoutTrackPoints(workoutId, TrackType.BEST).ifEmpty { getWorkoutTelemetryPoints(workoutId) }
 
     private constructor(application: Application) : this(application as Context)
 
@@ -208,6 +220,10 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
 
         @Volatile
         private var INSTANCE: WorkoutRepository? = null
+
+        init {
+            com.atrainingtracker.trainingtracker.repositories.PersistencePortBootstrap.registerWorkoutPorts()
+        }
 
         /**
          * Provides a thread-safe singleton instance of the repository.
@@ -236,6 +252,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         fun resetForTesting(newInstance: WorkoutRepository? = null) {
             val prev = synchronized(this) { INSTANCE.also { INSTANCE = newInstance } }
             ClusterWorkoutDataPortRegistry.setTestOverride(newInstance)
+            HrvPostWorkoutRepositoryRegistry.setTestOverride(newInstance)
             if (prev == null || prev === newInstance) return
             runCatching { prev.recentHrvThresholdsCache.evictAll() }
             runCatching {
@@ -1845,7 +1862,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         clusterDataPort.getWorkoutBounds(workoutId)
 
     fun forEachWorkoutAsc(block: (ClusterWorkoutCandidateDto) -> Unit) {
-        summariesManager.getCursorForAllWorkoutsAsc()?.use { cursor ->
+        summariesManager.queryAllWorkoutsAsc { cursor ->
             while (cursor.moveToNext()) {
                 val candidate = ClusterWorkoutCandidateDto.fromCursor(cursor)
                 block(candidate)
@@ -1973,13 +1990,19 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     fun getWorkoutDataDirect(workoutId: Long): WorkoutData? {
         val cached = _allWorkouts.value.find { it.id == workoutId }
         if (cached != null) return cached
-        return summariesManager.getWorkoutCursor(workoutId)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                mapper.fromCursor(cursor)
-            } else {
-                null
-            }
+        return queryWorkoutById(workoutId)
+    }
+
+    /**
+     * Reads and maps a single workout row via [WorkoutSummariesDatabaseManager.queryWorkoutById]
+     * using an erased [Any?] type argument so unstubbed relaxed MockK doubles returning `Object()`
+     * degrade to `null` instead of throwing [ClassCastException] on background dispatchers.
+     */
+    private fun queryWorkoutById(workoutId: Long): WorkoutData? {
+        val mapped: Any? = summariesManager.queryWorkoutById<Any?>(workoutId) { cursor ->
+            mapper.fromCursor(cursor)
         }
+        return mapped as? WorkoutData
     }
 
     /**
@@ -2126,9 +2149,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             val stravaActivityData = stravaUploadDbHelper.getStravaActivityData(fileName)
 
             val current = allWorkouts.value.find { it.fileBaseName == fileName } ?: return@launch
-            val freshWorkout = summariesManager.getWorkoutCursor(current.id)?.use { cursor ->
-                if (cursor.moveToFirst()) mapper.fromCursor(cursor) else null
-            }
+            val freshWorkout = queryWorkoutById(current.id)
             Log.i(TAG, "update from reloadExportStatusesFor")
             if (freshWorkout != null) {
                 updateWorkoutInList(current.id, freshWorkout.copy(
@@ -3155,7 +3176,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         if (value != null && pos != null) {
             val title = application.getString(
                 R.string.location_extrema_format,
-                extremaType.toString(), // Use localized name ("Max", "Min")
+                extremaType.getDisplayName(application), // Use localized name ("Max", "Min")
                 sensor.getFullName(application),
                 sensor.myFormatter.format(value),
                 application.getString(MyHelper.getShortUnitsId(sensor))
@@ -3765,20 +3786,15 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
      */
     suspend fun loadWorkout(id: Long) {
         withContext(ioDispatcher) {
-            summariesManager.getWorkoutCursor(id).use { cursor ->
-                if (cursor?.moveToFirst() == true) {
-                    val rawWorkout = mapper.fromCursor(cursor)
-                    val workout = if (rawWorkout.radarTrafficSummary != null && !rawWorkout.fileBaseName.isNullOrBlank()) {
-                        val fullRadar = getRadarTrafficSummary(rawWorkout.fileBaseName)
-                        if (fullRadar != null) rawWorkout.copy(radarTrafficSummary = fullRadar) else rawWorkout
-                    } else {
-                        rawWorkout
-                    }
-                    _initialWorkoutLoaded.postValue(workout)
-
-                    addOrUpdateWorkout(workout)
-                }
+            val rawWorkout = queryWorkoutById(id) ?: return@withContext
+            val workout = if (rawWorkout.radarTrafficSummary != null && !rawWorkout.fileBaseName.isNullOrBlank()) {
+                val fullRadar = getRadarTrafficSummary(rawWorkout.fileBaseName)
+                if (fullRadar != null) rawWorkout.copy(radarTrafficSummary = fullRadar) else rawWorkout
+            } else {
+                rawWorkout
             }
+            _initialWorkoutLoaded.postValue(workout)
+            addOrUpdateWorkout(workout)
         }
     }
 
@@ -3843,11 +3859,12 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         deletedDuringLoadIds.clear()
         try {
             withContext(ioDispatcher) {
-                val cursor = summariesManager.getCursorForAllWorkouts()
                 val allLoadedWorkouts = mutableListOf<WorkoutData>()
-                
-                cursor?.use { c ->
-                    if (!c.moveToFirst()) return@withContext
+                var hasRows = false
+
+                summariesManager.queryAllWorkoutsDesc { c ->
+                    if (!c.moveToFirst()) return@queryAllWorkoutsDesc
+                    hasRows = true
 
                     val batchSize = 50
                     var processedCount = 0
@@ -3929,6 +3946,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                         }
                     }
                 }
+                if (!hasRows) return@withContext
                 // Unconditional terminal batch publication (REQ-STB-018.2)
                 emitMergedWorkouts(allLoadedWorkouts)
                 Log.i(TAG, "Load complete. Total workouts: ${allLoadedWorkouts.size}")
@@ -4389,18 +4407,14 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
 
         // Workout is NOT in the list yet (e.g. background worker finished before UI load)
         launch(ioDispatcher) {
-            summariesManager.getWorkoutCursor(workoutId).use { cursor ->
-                if (cursor?.moveToFirst() == true) {
-                    val freshWorkout = mapper.fromCursor(cursor)
-                    val updatedWorkout = block(freshWorkout)
+            val freshWorkout = queryWorkoutById(workoutId) ?: return@launch
+            val updatedWorkout = block(freshWorkout)
 
-                    _allWorkouts.update { list ->
-                        if (list.any { it.id == workoutId }) {
-                            list.map { if (it.id == workoutId) updatedWorkout else it }
-                        } else {
-                            (list + updatedWorkout).sortedByDescending { it.headerData.startTimeS }
-                        }
-                    }
+            _allWorkouts.update { list ->
+                if (list.any { it.id == workoutId }) {
+                    list.map { if (it.id == workoutId) updatedWorkout else it }
+                } else {
+                    (list + updatedWorkout).sortedByDescending { it.headerData.startTimeS }
                 }
             }
         }
@@ -4472,7 +4486,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     /**
      * Dispatches an asynchronous reload of in-memory workout data for the specified workout ID (REQ-PER-034.3).
      */
-    fun refreshWorkout(workoutId: Long) {
+    override fun refreshWorkout(workoutId: Long) {
         recentHrvThresholdsCache.remove(workoutId)
         launch {
             reloadWorkoutData(workoutId)
@@ -4599,38 +4613,35 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                 if (DEBUG) Log.i(TAG, "reloadWorkoutData: executing pass for workoutId=$workoutId (notifyInitialLoaded=$notifyThisPass)")
 
                 withContext(ioDispatcher) {
-                    summariesManager.getWorkoutCursor(workoutId).use { cursor ->
-                        if (cursor?.moveToFirst() == true) {
-                            // Get the fresh data from the database.
-                            val rawWorkoutData = mapper.fromCursor(cursor)
-                            val freshWorkoutData = if (notifyThisPass && rawWorkoutData.radarTrafficSummary != null && !rawWorkoutData.fileBaseName.isNullOrBlank()) {
-                                val fullRadar = getRadarTrafficSummary(rawWorkoutData.fileBaseName)
-                                if (fullRadar != null) rawWorkoutData.copy(radarTrafficSummary = fullRadar) else rawWorkoutData
-                            } else {
-                                rawWorkoutData
-                            }
-                            
-                            // --- SURGICAL PERIOD UPDATE (ATT-346) & CLUSTER UPDATE (ATT-354 / REQ-MIG-025) ---
-                            val existing = _allWorkouts.value.find { it.id == workoutId }
-                            val isLiveSessionFinish = (existing != null && !existing.finished) && freshWorkoutData.finished
-                            val isNewImportOrFinish = (existing == null || !existing.finished) && freshWorkoutData.finished
-                            
-                            if (isNewImportOrFinish) {
-                                extractAndPersistClimbsFromWorkout(workoutId)
-                            }
+                    val rawWorkoutData = queryWorkoutById(workoutId)
+                    if (rawWorkoutData != null) {
+                        val freshWorkoutData = if (notifyThisPass && rawWorkoutData.radarTrafficSummary != null && !rawWorkoutData.fileBaseName.isNullOrBlank()) {
+                            val fullRadar = getRadarTrafficSummary(rawWorkoutData.fileBaseName)
+                            if (fullRadar != null) rawWorkoutData.copy(radarTrafficSummary = fullRadar) else rawWorkoutData
+                        } else {
+                            rawWorkoutData
+                        }
+                        
+                        // --- SURGICAL PERIOD UPDATE (ATT-346) & CLUSTER UPDATE (ATT-354 / REQ-MIG-025) ---
+                        val existing = _allWorkouts.value.find { it.id == workoutId }
+                        val isLiveSessionFinish = (existing != null && !existing.finished) && freshWorkoutData.finished
+                        val isNewImportOrFinish = (existing == null || !existing.finished) && freshWorkoutData.finished
+                        
+                        if (isNewImportOrFinish) {
+                            extractAndPersistClimbsFromWorkout(workoutId)
+                        }
 
-                            if (isLiveSessionFinish && freshWorkoutData.clusterId != -1L) {
-                                WorkoutClusterEngine.getInstance(application).onWorkoutFinished(application, freshWorkoutData.toClusterWorkoutSnapshot())
-                            }
+                        if (isLiveSessionFinish && freshWorkoutData.clusterId != -1L) {
+                            WorkoutClusterEngine.getInstance(application).onWorkoutFinished(application, freshWorkoutData.toClusterWorkoutSnapshot())
+                        }
 
-                            if (notifyThisPass) {
-                                _initialWorkoutLoaded.postValue(freshWorkoutData)
-                            }
+                        if (notifyThisPass) {
+                            _initialWorkoutLoaded.postValue(freshWorkoutData)
+                        }
 
-                            addOrUpdateWorkout(freshWorkoutData)
-                            if (isNewImportOrFinish) {
-                                _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
-                            }
+                        addOrUpdateWorkout(freshWorkoutData)
+                        if (isNewImportOrFinish) {
+                            _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
                         }
                     }
                 }
@@ -4686,13 +4697,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
      * smoothed telemetry are guaranteed fresh (`REQ-TRK-091.2`, `ATT-9154`).
      */
     suspend fun loadFreshWorkoutForExport(workoutId: Long): WorkoutData? = withContext(ioDispatcher) {
-        summariesManager.getWorkoutCursor(workoutId).use { cursor ->
-            if (cursor?.moveToFirst() == true) {
-                mapper.fromCursor(cursor)
-            } else {
-                null
-            }
-        }
+        queryWorkoutById(workoutId)
     }
 
     /**

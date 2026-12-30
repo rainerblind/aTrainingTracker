@@ -738,5 +738,9 @@ internal class ItpmsSessionCoordinator(
             meters.isFinite() && meters in MIN_VALID_CIRCUMFERENCE_METERS..MAX_VALID_CIRCUMFERENCE_METERS
         internal fun notifyBaselineCircumferenceLearned(deviceId: Long, circumferenceMeters: Double) =
             DeviceDataRepository.notifyBaselineCircumferenceLearned(deviceId, circumferenceMeters)
+
+        init {
+            PersistencePortBootstrap.registerItpmsPorts()
+        }
     }
 }

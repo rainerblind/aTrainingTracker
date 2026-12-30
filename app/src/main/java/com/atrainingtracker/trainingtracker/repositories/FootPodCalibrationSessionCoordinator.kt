@@ -34,8 +34,10 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.FootPodCalibrationSource
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
@@ -82,23 +84,48 @@ class FootPodCalibrationSessionCoordinator private constructor(private val appCo
     private val stateLock = Any()
     private val deviceStates = LinkedHashMap<Long, DeviceSessionState>()
     private val workoutInitialLiveFactors = LinkedHashMap<Pair<Long, Long>, Double>()
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        runCatching { Log.e(TAG, "Uncaught exception in FootPodCalibrationSessionCoordinator", throwable) }
+    }
     private var observerScope: CoroutineScope? = null
+    private var observerJob: Job? = null
+    private var isObserving: Boolean = false
 
     @Volatile internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     @Volatile internal var clockMsProvider: () -> Long = System::currentTimeMillis
     @Volatile internal var broadcastDispatcher: (Context, Intent) -> Unit = { ctx, intent -> ctx.sendBroadcast(intent) }
 
+    private fun getOrCreateManagedScopeLocked(): CoroutineScope =
+        observerScope ?: CoroutineScope(SupervisorJob() + scopeExceptionHandler).also { observerScope = it }
+
     fun startObserving() {
         val scope = synchronized(stateLock) {
-            if (observerScope != null) return
-            CoroutineScope(SupervisorJob() + ioDispatcher).also { observerScope = it }
+            if (isObserving) return
+            isObserving = true
+            getOrCreateManagedScopeLocked()
         }
-        scope.launch { EquipmentRepository.equipmentLinksChanged.collectLatest { syncActiveFactorsNow() } }
+        val job = scope.launch(ioDispatcher) {
+            EquipmentRepository.equipmentLinksChanged.collectLatest { syncActiveFactorsNow() }
+        }
+        val shouldCancel = synchronized(stateLock) {
+            if (!isObserving || observerScope !== scope) {
+                true
+            } else {
+                observerJob = job
+                false
+            }
+        }
+        if (shouldCancel) {
+            job.cancel()
+            return
+        }
         syncActiveFactorsAsync()
     }
 
     fun stopObservingAndReset() {
         val scopeToCancel = synchronized(stateLock) {
+            isObserving = false
+            observerJob = null
             observerScope.also {
                 observerScope = null
                 deviceStates.clear()
@@ -327,8 +354,8 @@ class FootPodCalibrationSessionCoordinator private constructor(private val appCo
     }
 
     private fun launchIoTask(block: suspend () -> Unit) {
-        val scope = synchronized(stateLock) { observerScope }
-        (scope ?: CoroutineScope(SupervisorJob() + ioDispatcher)).launch { block() }
+        val scope = synchronized(stateLock) { getOrCreateManagedScopeLocked() }
+        scope.launch(ioDispatcher) { block() }
     }
 
     private fun sanitizeFactor(raw: Double): Double =
@@ -343,6 +370,10 @@ class FootPodCalibrationSessionCoordinator private constructor(private val appCo
         private const val BROADCAST_EPSILON = 1e-6
         private const val MAX_CACHED_WORKOUT_FACTORS = 16
         @Volatile private var instance: FootPodCalibrationSessionCoordinator? = null
+
+        init {
+            PersistencePortBootstrap.registerFootPodPorts()
+        }
 
         @JvmStatic fun getInstance(context: Context): FootPodCalibrationSessionCoordinator =
             instance ?: synchronized(this) {

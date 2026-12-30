@@ -58,7 +58,12 @@ class RrBeatTimestampReconstructor(
      */
     @Synchronized
     fun reconstruct(packetArrivalMs: Long, rrMs: Double): ReconstructedBeat {
-        val roundedRrMs = if (rrMs.isFinite()) rrMs.roundToLong() else 0L
+        val effectiveRrMs = if (rrMs.isFinite() && rrMs > 0.0) rrMs else lastNormalRrMs
+        val effectiveRoundedRrMs = if (effectiveRrMs.isFinite() && effectiveRrMs > 0.0) {
+            effectiveRrMs.roundToLong()
+        } else {
+            0L
+        }
         val beatTimestampMs: Long
         var gapBeats = 0
         var artifactFlag = RrBeatEvent.ARTIFACT_NORMAL
@@ -66,13 +71,17 @@ class RrBeatTimestampReconstructor(
         if (lastBeatTimestampMs == 0L) {
             beatTimestampMs = packetArrivalMs
         } else {
-            val candidateTimestampMs = max(lastBeatTimestampMs, lastBeatTimestampMs + roundedRrMs)
+            val candidateTimestampMs = max(lastBeatTimestampMs, lastBeatTimestampMs + effectiveRoundedRrMs)
             val drift = abs(packetArrivalMs - candidateTimestampMs)
 
             if (drift > driftThresholdMs) {
                 val elapsedSinceLast = packetArrivalMs - lastBeatTimestampMs
-                if (roundedRrMs > 0 && elapsedSinceLast > roundedRrMs) {
-                    gapBeats = max(0, (elapsedSinceLast.toDouble() / rrMs).roundToLong().toInt() - 1)
+                if (effectiveRrMs.isFinite() && effectiveRrMs > 0.0 && elapsedSinceLast > effectiveRrMs) {
+                    gapBeats = (elapsedSinceLast.toDouble() / effectiveRrMs)
+                        .roundToLong()
+                        .minus(1L)
+                        .coerceIn(0L, Int.MAX_VALUE.toLong())
+                        .toInt()
                 }
                 beatTimestampMs = max(lastBeatTimestampMs, packetArrivalMs)
                 if (gapBeats > 0) {

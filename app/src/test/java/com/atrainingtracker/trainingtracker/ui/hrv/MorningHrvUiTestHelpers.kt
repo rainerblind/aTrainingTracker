@@ -191,7 +191,6 @@ internal object MorningHrvUiTestHelpers {
             swcLower = null,
             swcUpper = null,
             calibrationDaysCount = calibrationDaysCount,
-            calibrationProgressMessage = "Day $calibrationDaysCount of 14 baseline calibration",
             todayEntry = entry,
             calibrationState = CalibrationProgressState.BASELINE_60D
         )

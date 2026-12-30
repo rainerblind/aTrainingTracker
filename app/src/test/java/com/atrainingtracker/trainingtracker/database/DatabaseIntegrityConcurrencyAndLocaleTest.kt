@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+
 import android.app.Application
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -186,10 +188,10 @@ class DatabaseIntegrityConcurrencyAndLocaleTest {
         insertWorkout("nine_digit", "2001-09-09 01:46:39", 42L)
         insertWorkout("ten_digit", "2001-09-09 01:46:40", 42L)
 
-        manager.getWorkoutsInRangeCursor(999_999_990L, 1_000_000_010L).use { c ->
+        manager.queryWorkoutsInRange(999_999_990L, 1_000_000_010L) { c ->
             assertEquals("Both 9-digit and 10-digit workouts must match numeric span", 2, c.count)
         }
-        manager.getWorkoutsInRangeCursor(1_000_000_000L, 1_000_000_010L).use { c ->
+        manager.queryWorkoutsInRange(1_000_000_000L, 1_000_000_010L) { c ->
             assertEquals("Only 10-digit workout must match >= 1000000000", 1, c.count)
             assertTrue(c.moveToFirst())
             assertEquals("ten_digit", c.getString(c.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME)))

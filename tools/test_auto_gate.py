@@ -365,11 +365,12 @@ class TestAutoGate(unittest.TestCase):
 
         live_adv, live_thr, live_baseline = auto_gate._load_monolith_loc_config()
         self.assertEqual((live_adv, live_thr), (1500, 3000))
-        self.assertEqual(len(live_baseline), 3)
+        self.assertEqual(len(live_baseline), 2)
         self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt"], 5117)
         self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/tracker/TrackerService.java"], 3342)
-        self.assertEqual(
-            live_baseline["com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java"], 3148
+        self.assertNotIn(
+            "com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java",
+            live_baseline,
         )
 
     def test_partition_test_batches_deterministic_and_validated(self):

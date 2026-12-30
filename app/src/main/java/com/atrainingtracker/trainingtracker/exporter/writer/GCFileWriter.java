@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.exporter.writer;
 
 import android.content.Context;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -180,14 +179,8 @@ public class GCFileWriter extends BaseFileWriter {
             bufferedWriter.write("    \"SAMPLES\":[\n");
 
             WorkoutSamplesDatabaseManager databaseManager = WorkoutSamplesDatabaseManager.getInstance(mContext);
-            SQLiteDatabase db = databaseManager.getDatabase();
-            try (Cursor cursor = db.query(WorkoutSamplesDatabaseManager.getTableName(exportInfo.getFileBaseName()),
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null)) {
+            final JSONException[] jsonErrorHolder = new JSONException[1];
+            databaseManager.<Void, IOException>queryAllSamples(exportInfo.getFileBaseName(), cursor -> {
 
                 if (cursor != null) {
                     JSONObject sample;
@@ -203,68 +196,73 @@ public class GCFileWriter extends BaseFileWriter {
                             throw new CancellationException("Export cancelled by WorkManager");
                         }
                         if (dataValid(cursor, SensorType.TIME_TOTAL.name())) {
-                            sample = new JSONObject();
+                            try {
+                                sample = new JSONObject();
 
-                            sample.put(SECS, cursor.getInt(cursor.getColumnIndexOrThrow(SensorType.TIME_TOTAL.name())));
+                                sample.put(SECS, cursor.getInt(cursor.getColumnIndexOrThrow(SensorType.TIME_TOTAL.name())));
 
-                            if (haveDistance && dataValid(cursor, SensorType.DISTANCE_m.name())) {
-                                sample.put(KM, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.DISTANCE_m.name())) / 1000.0));
-                            }
-
-                            if (haveSpeed && dataValid(cursor, SensorType.SPEED_mps.name())) {
-                                sample.put(KPH, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.SPEED_mps.name())) * 3.6));
-                            }
-
-                            if (havePower && dataValid(cursor, SensorType.POWER.name())) {
-                                sample.put(WATTS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.POWER.name()))));
-                            }
-                            if (havePower && dataValid(cursor, SensorType.PEDAL_POWER_BALANCE.name())) {
-                                sample.put(LRBALANCE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_POWER_BALANCE.name()))));
-                            }
-                            if (havePower && dataValid(cursor, SensorType.TORQUE_EFFECTIVENESS_L.name())) {
-                                sample.put(LTE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE_EFFECTIVENESS_L.name()))));
-                            }
-                            if (havePower && dataValid(cursor, SensorType.TORQUE_EFFECTIVENESS_R.name())) {
-                                sample.put(RTE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE_EFFECTIVENESS_R.name()))));
-                            }
-                            if (havePower && dataValid(cursor, SensorType.PEDAL_SMOOTHNESS_L.name())) {
-                                sample.put(LPS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_SMOOTHNESS_L.name()))));
-                            }
-                            if (havePower && dataValid(cursor, SensorType.PEDAL_SMOOTHNESS_R.name())) {
-                                sample.put(RPS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_SMOOTHNESS_R.name()))));
-                            }
-
-                            if (haveHR && dataValid(cursor, SensorType.HR.name())) {
-                                sample.put(HR, cursor.getInt(cursor.getColumnIndexOrThrow(SensorType.HR.name())));
-                            }
-
-                            if (haveCadence && dataValid(cursor, SensorType.CADENCE.name())) {
-                                sample.put(CAD, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.CADENCE.name()))));
-                            }
-
-                            if (haveTorque && dataValid(cursor, SensorType.TORQUE.name())) {
-                                sample.put(NM, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE.name()))));
-                            }
-
-                            if (haveAltitude && dataValid(cursor, SensorType.ALTITUDE.name())) {
-                                sample.put(ALT, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.ALTITUDE.name()))));
-                            }
-
-                            // We do not write location data when it was an (indoor) trainer session.
-                            // Both LATITUDE and LONGITUDE are validated (REQ-DAT-027).
-                            if (!indoorTrainerSession && haveGeo
-                                    && dataValid(cursor, SensorType.LATITUDE.name())
-                                    && dataValid(cursor, SensorType.LONGITUDE.name())) {
-                                latitudeOld = latitude;
-                                longitudeOld = longitude;
-                                latitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LATITUDE.name()));
-                                longitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name()));
-                                if (WRITE_ONLY_ON_NEW_GEO_DATA && latitude == latitudeOld && longitude == longitudeOld) {
-                                    // do nothing
-                                } else {
-                                    sample.put(LAT, latitude);
-                                    sample.put(LON, longitude);
+                                if (haveDistance && dataValid(cursor, SensorType.DISTANCE_m.name())) {
+                                    sample.put(KM, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.DISTANCE_m.name())) / 1000.0));
                                 }
+
+                                if (haveSpeed && dataValid(cursor, SensorType.SPEED_mps.name())) {
+                                    sample.put(KPH, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.SPEED_mps.name())) * 3.6));
+                                }
+
+                                if (havePower && dataValid(cursor, SensorType.POWER.name())) {
+                                    sample.put(WATTS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.POWER.name()))));
+                                }
+                                if (havePower && dataValid(cursor, SensorType.PEDAL_POWER_BALANCE.name())) {
+                                    sample.put(LRBALANCE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_POWER_BALANCE.name()))));
+                                }
+                                if (havePower && dataValid(cursor, SensorType.TORQUE_EFFECTIVENESS_L.name())) {
+                                    sample.put(LTE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE_EFFECTIVENESS_L.name()))));
+                                }
+                                if (havePower && dataValid(cursor, SensorType.TORQUE_EFFECTIVENESS_R.name())) {
+                                    sample.put(RTE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE_EFFECTIVENESS_R.name()))));
+                                }
+                                if (havePower && dataValid(cursor, SensorType.PEDAL_SMOOTHNESS_L.name())) {
+                                    sample.put(LPS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_SMOOTHNESS_L.name()))));
+                                }
+                                if (havePower && dataValid(cursor, SensorType.PEDAL_SMOOTHNESS_R.name())) {
+                                    sample.put(RPS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_SMOOTHNESS_R.name()))));
+                                }
+
+                                if (haveHR && dataValid(cursor, SensorType.HR.name())) {
+                                    sample.put(HR, cursor.getInt(cursor.getColumnIndexOrThrow(SensorType.HR.name())));
+                                }
+
+                                if (haveCadence && dataValid(cursor, SensorType.CADENCE.name())) {
+                                    sample.put(CAD, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.CADENCE.name()))));
+                                }
+
+                                if (haveTorque && dataValid(cursor, SensorType.TORQUE.name())) {
+                                    sample.put(NM, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE.name()))));
+                                }
+
+                                if (haveAltitude && dataValid(cursor, SensorType.ALTITUDE.name())) {
+                                    sample.put(ALT, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.ALTITUDE.name()))));
+                                }
+
+                                // We do not write location data when it was an (indoor) trainer session.
+                                // Both LATITUDE and LONGITUDE are validated (REQ-DAT-027).
+                                if (!indoorTrainerSession && haveGeo
+                                        && dataValid(cursor, SensorType.LATITUDE.name())
+                                        && dataValid(cursor, SensorType.LONGITUDE.name())) {
+                                    latitudeOld = latitude;
+                                    longitudeOld = longitude;
+                                    latitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LATITUDE.name()));
+                                    longitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name()));
+                                    if (WRITE_ONLY_ON_NEW_GEO_DATA && latitude == latitudeOld && longitude == longitudeOld) {
+                                        // do nothing
+                                    } else {
+                                        sample.put(LAT, latitude);
+                                        sample.put(LON, longitude);
+                                    }
+                                }
+                            } catch (JSONException e) {
+                                jsonErrorHolder[0] = e;
+                                return null;
                             }
 
                             bufferedWriter.write(getSamplePrefix(isFirst) + sample.toString());
@@ -275,6 +273,10 @@ public class GCFileWriter extends BaseFileWriter {
                         }
                     }
                 }
+                return null;
+            });
+            if (jsonErrorHolder[0] != null) {
+                throw jsonErrorHolder[0];
             }
 
             bufferedWriter.write("\n    ]\n");

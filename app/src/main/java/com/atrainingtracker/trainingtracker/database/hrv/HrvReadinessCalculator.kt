@@ -44,7 +44,6 @@ enum class CalibrationProgressState {
  * @property swcLower Lower Smallest Worthwhile Change boundary (`mu60d - 0.5 * sigma60d`).
  * @property swcUpper Upper Smallest Worthwhile Change boundary (`mu60d + 0.5 * sigma60d`).
  * @property calibrationDaysCount Count of baseline days recorded in the 60-day window.
- * @property calibrationProgressMessage Formatted calibration progress indicator.
  * @property todayEntry Primary measurement recorded on [targetDateIso], if present.
  * @property calibrationState Structured calibration phase indicator for 9-locale UI rendering.
  */
@@ -60,7 +59,6 @@ data class HrvReadinessResult(
     val swcLower: Double?,
     val swcUpper: Double?,
     val calibrationDaysCount: Int,
-    val calibrationProgressMessage: String,
     val todayEntry: HrvReadinessEntry?,
     val calibrationState: CalibrationProgressState = CalibrationProgressState.COMPLETE
 )
@@ -178,20 +176,16 @@ object HrvReadinessCalculator {
         }
 
         val status: ReadinessStatus
-        val progressMsg: String
         val calibrationState: CalibrationProgressState
 
         if (n60d < MIN_60D_DAYS) {
             status = ReadinessStatus.CALIBRATING
             calibrationState = CalibrationProgressState.BASELINE_60D
-            progressMsg = "Day $n60d of $MIN_60D_DAYS baseline calibration"
         } else if (n7d < MIN_7D_DAYS || mu7d == null || swcLower == null || swcUpper == null) {
             status = ReadinessStatus.CALIBRATING
             calibrationState = CalibrationProgressState.WEEKLY_7D
-            progressMsg = "Day $n7d of $MIN_7D_DAYS weekly readings"
         } else {
             calibrationState = CalibrationProgressState.COMPLETE
-            progressMsg = "Calibration complete"
             status = when {
                 mu7d < swcLower -> ReadinessStatus.FATIGUED_LOW
                 mu7d > swcUpper -> ReadinessStatus.ABOVE_NORMAL
@@ -211,7 +205,6 @@ object HrvReadinessCalculator {
             swcLower = swcLower,
             swcUpper = swcUpper,
             calibrationDaysCount = n60d,
-            calibrationProgressMessage = progressMsg,
             todayEntry = todayEntry,
             calibrationState = calibrationState
         )

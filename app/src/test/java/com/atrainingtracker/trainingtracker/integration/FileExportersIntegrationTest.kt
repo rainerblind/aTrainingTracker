@@ -281,7 +281,7 @@ class FileExportersIntegrationTest {
         )
 
         val result = ExportManager.getExporter(context, gpxInfo).export(gpxInfo)
-        assertTrue(result.success())
+        assertTrue("ExportManager GPX export must succeed: ${result.answer()}", result.success())
 
         val doneCv = ContentValues().apply {
             put(ExportStatusDatabaseManager.EXPORT_STATUS, ExportStatus.FINISHED_SUCCESS.name)

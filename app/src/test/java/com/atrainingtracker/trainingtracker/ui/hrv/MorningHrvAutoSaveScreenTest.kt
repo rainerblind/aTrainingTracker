@@ -381,7 +381,6 @@ class MorningHrvAutoSaveScreenTest {
         swcLower = SAMPLE_SWC_LOWER,
         swcUpper = SAMPLE_SWC_UPPER,
         calibrationDaysCount = SAMPLE_N_60D,
-        calibrationProgressMessage = "Calibration complete",
         todayEntry = entry
     )
 }

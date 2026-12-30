@@ -3,13 +3,11 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.Context
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager.MyLocation
 import com.atrainingtracker.trainingtracker.location.LocationNameResolver
-import java.util.Locale
-import kotlin.math.abs
 
 /**
  * Helper object providing intelligent, localized workout and cluster proposal naming
@@ -31,25 +29,10 @@ object WorkoutAutoNamingHelper {
     @JvmStatic
     @JvmOverloads
     fun formatSessionDistance(
-        context: Context,
+        @Suppress("UNUSED_PARAMETER") context: Context,
         distanceMeters: Double,
         unit: MyUnits = TrainingApplication.getUnit()
-    ): String {
-        val isImperial = unit == MyUnits.IMPERIAL
-        val dist = if (isImperial) distanceMeters / BANALService.METER_PER_MILE else distanceMeters / 1000.0
-        val unitStr = if (isImperial) "mi" else "km"
-
-        return if (dist < 10.0) {
-            String.format(Locale.getDefault(), "%.1f %s", dist, unitStr)
-        } else {
-            val rounded = Math.round(dist)
-            if (abs(dist - rounded) < 0.05) {
-                String.format(Locale.getDefault(), "%d %s", rounded, unitStr)
-            } else {
-                String.format(Locale.getDefault(), "%.1f %s", dist, unitStr)
-            }
-        }
-    }
+    ): String = DistanceFormatter.formatSessionDistance(distanceMeters, unit)
 
     /**
      * Generates a localized workout name based on sport type and start/destination favorite locations.

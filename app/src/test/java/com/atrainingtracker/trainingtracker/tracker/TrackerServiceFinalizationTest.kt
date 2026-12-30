@@ -2715,7 +2715,7 @@ class TrackerServiceFinalizationTest {
         val discoveryMock = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
         val clusterEngineMock = mockk<com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine>(relaxed = true)
         val knownLocMock = mockk<com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository>(relaxed = true)
-        val clusterRepoMock = mockk<com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository>(relaxed = true)
+        val clusterRepoMock = mockk<com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository>(relaxed = true)
 
         try {
             mockkConstructor(Intent::class)

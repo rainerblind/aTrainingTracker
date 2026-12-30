@@ -57,12 +57,8 @@ class RepositoryEngineCleanlinessContractTest {
             matches.isEmpty()
         )
         assertTrue(
-            "WorkoutClusterEngine.kt must route through WorkoutClusterRepository",
-            content.contains("WorkoutClusterRepository.getInstance")
-        )
-        assertTrue(
-            "WorkoutClusterEngine.kt must route through SportTypesRepository",
-            content.contains("SportTypesRepository.getInstance")
+            "WorkoutClusterEngine.kt must route persistence through ClusterPersistencePorts (REQ-DAT-041.1, REQ-DAT-055.1)",
+            content.contains("ClusterPersistencePorts.")
         )
     }
 
@@ -154,7 +150,7 @@ class RepositoryEngineCleanlinessContractTest {
 
     @Test
     fun testWorkoutDeletionHelper_zeroDatabaseManagerInstantiation() {
-        val file = resolveFile("src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutDeletionHelper.java")
+        val file = resolveFile("src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutDeletionHelper.java")
         assertTrue("WorkoutDeletionHelper.java must exist", file.exists())
         val content = file.readText()
 
@@ -186,7 +182,7 @@ class RepositoryEngineCleanlinessContractTest {
     fun testTST_DAT_038_1_repositoryReflection_zeroPublicDatabaseBackdoors() {
         val repoClasses = listOf(
             com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository::class.java,
-            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository::class.java,
+            com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository::class.java,
             com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository::class.java,
             com.atrainingtracker.trainingtracker.repositories.RoutesRepository::class.java
         )
@@ -234,7 +230,7 @@ class RepositoryEngineCleanlinessContractTest {
             else
                 "src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/BaseFileWriter.java",
             "src/main/java/com/atrainingtracker/trainingtracker/migration/LegacyImportEngine.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutDeletionHelper.java",
+            "src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutDeletionHelper.java",
             "src/main/java/com/atrainingtracker/trainingtracker/exporter/uploader/StravaUploader.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt"
         )

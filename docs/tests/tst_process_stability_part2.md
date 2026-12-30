@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.284  
+**Version**: 1.0.286  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 191
+**Total Tests**: 192
 **Total Tests**: 169
 
 ---
@@ -2883,6 +2883,28 @@
 
 ---
 
+### TST-STB-063: **`repositories/` Residual Stability Hardening Suite (`ATT-11001`)** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-063` (`REQ-STB-063.1`–`REQ-STB-063.4`)
+- **Component**: `RoutesRepository.kt`, `FootPodCalibrationSessionCoordinator.kt`, `BANALServiceRepository.kt`, `TrainingLoadThresholdResolver.kt`, `KnownLocationsRepository.kt`, `RepositoriesResidualStabilityHardeningTest.kt`
+- **Jira**: `ATT-11001`
+- **Test Description**:
+  1. *`RoutesRepository` Scope Handler & Uncaught Async Launch Isolation (`TST-STB-063.1`, `RepositoriesResidualStabilityHardeningTest.kt`, `RoutesRepositorySyncTest.kt`)*:
+     • Verify `RoutesRepository.repositoryScope` carries a `CoroutineExceptionHandler` without private-field reflection and isolates uncaught coroutine failures without terminating sibling tasks.
+     • Trigger `SQLiteException`/runtime exceptions in `refreshRoutes()`, failing `syncRoutesFromStravaAsync(onComplete)` (verifying `onComplete(false)`, `isSyncing == false`, and `Log.e`), and throwing `onComplete` callbacks (verifying `Log.w` and zero uncaught crash), plus verify `CancellationException` propagates cleanly without invoking `onComplete`. Tag `@Tst("TST-STB-063.1")`.
+  2. *`FootPodCalibrationSessionCoordinator` Managed Scope & Cancellation (`TST-STB-063.2`, `RepositoriesResidualStabilityHardeningTest.kt`, `FootPodCalibrationSessionCoordinatorTest.kt`)*:
+     • Enqueue multiple `syncFactorForDeviceAsync` and `syncActiveFactorsAsync` tasks on a `StandardTestDispatcher` **without** calling `startObserving()`, invoke `stopObservingAndReset()`, advance the scheduler, and assert all queued tasks were cancelled with zero DB/broadcast execution (proving zero per-call orphan scopes).
+     • Verify tasks launched without `startObserving()` still complete normally when `stopObservingAndReset()` is not called, and verify `startObserving()` -> `stopObservingAndReset()` -> `startObserving()` lifecycle restart works cleanly. Tag `@Tst("TST-STB-063.2")`.
+  3. *`BANALServiceRepository` `bindService(false)` Unbind & Rollback (`TST-STB-063.3`, `RepositoriesResidualStabilityHardeningTest.kt`, `BANALServiceRepositoryResilienceTest.kt`, `BANALServiceRepositoryHotpathTest.kt`)*:
+     • Verify `bindToBANALService()` and `acquireForegroundHostBinding()` invoke `appContext.unbindService(conn)` once when `bindService(...)` returns `false`, recover cleanly if `unbindService` throws `IllegalArgumentException`, and roll back state so a subsequent bind retries cleanly.
+     • Verify throwing `SecurityException` propagates without calling `unbindService`, and synchronous re-entrant `onServiceConnected` retains binding without calling `unbindService` (all without private-field reflection or `Thread.sleep`). Tag `@Tst("TST-STB-063.3")`.
+  4. *`TrainingLoadThresholdResolver` & `KnownLocationsRepository` Narrowed Logged Exception Guards (`TST-STB-063.4`, `RepositoriesResidualStabilityHardeningTest.kt`, `KnownLocationsRepositoryTest.kt`)*:
+     • Exercise all 6 catch sites in `TrainingLoadThresholdResolver` (`readSettingsFallbacks`, `resolveEffectiveFtpAndWeight` FTP & weight, `resolveAfterEdit` extrema & DB, `loadHrMetricEntries` `safeQuery`) and the 3 narrowed catch sites + `init` in `KnownLocationsRepository` (`summariesDbManager`, `routesDbManager`, `getInstance` `applicationContext`): assert recoverable `Exception`s degrade safely with `Log.w` called while `CancellationException` and JVM `Error` (`AssertionError`) propagate uncaught. Tag `@Tst("TST-STB-063.4")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3861,3 +3883,5 @@
 | `1.0.282` | 2026-12-28 | Lane 1 Author (`ATT-10978`, `--as agent1`) | `ATT-10978` | Promoted `TST-STB-061` (`TST-STB-061.1`–`.3`, symmetric with `REQ-STB-061` `v1.0.156`, `@Tst`-linked in `DatabaseContextExceptionAndHygieneHardeningTest.kt`, corrected `WORKOUT_LIST_COLUMNS` count `35 -> 41`) to `[Verified]` after `220/220 PASS` across `25` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `check_static_analysis_baselines.py --require-pmd` PASS, Python safety linters PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10978/`. |
 | `1.0.283` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Added `[Planned]` `TST-STB-062` (`TST-STB-062.1`–`.3`, symmetric with `REQ-STB-062` `v1.0.157`) verifying non-monolithic short-batch cluster history commits, lock/tx-free polyline decode & scoring, crash-safe `recalculateHistory`, incremental resumability / orphan healing (`clearExistingClusters == false`), and `TrainingApplication` startup short-circuit / exception / null-prefs safety. |
 | `1.0.284` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Promoted `TST-STB-062` (`TST-STB-062.1`–`.3`, symmetric with `REQ-STB-062` `v1.0.158`, `@Tst`-linked in `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`) to `[Verified]` after `210/210 PASS` across `32` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11015/`. |
+| `1.0.285` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Added `[Planned]` `TST-STB-063` (`TST-STB-063.1`–`.4`, symmetric with `REQ-STB-063` `v1.0.159`) verifying `RoutesRepository` scope handler & uncaught async launch isolation, `FootPodCalibrationSessionCoordinator` managed scope cancellation without orphan scopes, `BANALServiceRepository.bindLocked()` guarded `unbindService` on `bindService(...) == false`, and `TrainingLoadThresholdResolver`/`KnownLocationsRepository` narrowed logged `Exception` guards propagating `CancellationException` and JVM `Error`. |
+| `1.0.286` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Promoted `TST-STB-063` (`TST-STB-063.1`–`.4`, symmetric with `REQ-STB-063` `v1.0.160`, `@Tst`-linked in `RepositoriesResidualStabilityHardeningTest.kt`) to `[Verified]` after `84/84 PASS` across `7` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, live `emulator-5554` smoke verification (`ZERO_FATAL_EXCEPTIONS`, inspected `01_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11001/`. |

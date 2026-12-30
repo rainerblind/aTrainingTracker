@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.database.hrv
 
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -117,5 +118,25 @@ class RrBeatTimestampReconstructionTest {
 
         val shortBeat = reconstructor.reconstruct(105_396L, 200.0)
         assertEquals(RrBeatEvent.ARTIFACT_GAP, shortBeat.artifactFlag)
+    }
+
+    @Test
+    @Tst("TST-DAT-055.5")
+    fun reconstruct_nonPositiveRrUsesLastNormalRr_andExtremeGapClampsToIntMaxWithoutOverflow() {
+        reconstructor.reconstruct(100_000L, 800.0)
+
+        // Zero / negative RR must not corrupt timestamps or divide by zero (REQ-DAT-055.8)
+        val zeroRrBeat = reconstructor.reconstruct(100_800L, 0.0)
+        assertEquals(100_800L, zeroRrBeat.beatTimestampMs)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, zeroRrBeat.artifactFlag)
+
+        val negativeRrBeat = reconstructor.reconstruct(101_600L, -50.0)
+        assertEquals(101_600L, negativeRrBeat.beatTimestampMs)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, negativeRrBeat.artifactFlag)
+
+        // Huge wall-clock jump (1e15 ms) must clamp gapBeats to Int.MAX_VALUE rather than overflowing negative
+        val extremeJump = reconstructor.reconstruct(1_000_000_000_000_000L, 800.0)
+        assertEquals(Int.MAX_VALUE, extremeJump.gapBeats)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, extremeJump.artifactFlag)
     }
 }

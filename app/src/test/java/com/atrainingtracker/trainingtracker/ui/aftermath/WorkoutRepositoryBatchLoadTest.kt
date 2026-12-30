@@ -196,7 +196,9 @@ class WorkoutRepositoryBatchLoadTest {
             )
         }
         val cursor = MockCursorFactory.create(columns, rows)
-        every { mockSummariesManager.getCursorForAllWorkouts() } returns cursor
+        every { mockSummariesManager.queryAllWorkoutsDesc(any()) } answers {
+            firstArg<WorkoutSummariesDatabaseManager.CursorConsumer>().accept(cursor)
+        }
 
         val startPos = LatLng(48.1370, 11.5760)
         val outsidePos = LatLng(49.0000, 12.0000)

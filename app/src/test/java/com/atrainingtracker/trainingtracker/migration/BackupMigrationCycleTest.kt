@@ -78,7 +78,7 @@ class BackupMigrationCycleTest {
         )
         DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
         WorkoutRepository.resetForTesting(null)
-        com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(null)
         com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.resetForTesting(null)
         com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
         com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting(null)
@@ -100,7 +100,7 @@ class BackupMigrationCycleTest {
         MigrationEngine.appRestarter = originalRestarter
         DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
         WorkoutRepository.resetForTesting(null)
-        com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(null)
         com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.resetForTesting(null)
         com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
         com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting(null)

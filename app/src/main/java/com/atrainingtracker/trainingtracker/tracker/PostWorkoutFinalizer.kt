@@ -31,7 +31,7 @@ import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierInput
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator

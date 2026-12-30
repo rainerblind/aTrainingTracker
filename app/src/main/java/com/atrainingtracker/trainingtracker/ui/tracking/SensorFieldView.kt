@@ -103,9 +103,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.LocalCockpitTypography
 
 
-enum class ViewSize {
-    XSMALL, SMALL, NORMAL, LARGE, XLARGE, HUGE, XHUGE, XXHUGE, XXXHUGE
-}
+typealias ViewSize = com.atrainingtracker.trainingtracker.database.ViewSize
 
 /**
  * An extension function that returns the localized display name for a ViewSize from string resources.

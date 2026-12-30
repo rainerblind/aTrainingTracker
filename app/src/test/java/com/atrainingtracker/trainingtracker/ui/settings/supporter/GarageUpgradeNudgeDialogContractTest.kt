@@ -29,7 +29,7 @@ import java.lang.reflect.Modifier
  * Verifies via programmatic reflection (strictly adhering to docs/coding_standards.md §5.4):
  * 1. GarageUpgradeNudgeDialogKt class exists and exposes a public composable function.
  * 2. Composable accepts GarageNudgeEvent and the required callback lambdas (onUpgrade, onDismiss).
- * 3. GarageDetectorDialog alias exists and preserves identical parameter contracts.
+ * 3. Zero-caller GarageDetectorDialog dead alias is excised per §1.12 / REQ-SET-159.2.
  */
 class GarageUpgradeNudgeDialogContractTest {
 
@@ -62,28 +62,16 @@ class GarageUpgradeNudgeDialogContractTest {
     }
 
     @Test
-    fun testGarageDetectorDialog_aliasComposableContract() {
+    fun testGarageDetectorDialog_deadAliasRemoved() {
         val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialogKt")
         assertNotNull("GarageUpgradeNudgeDialogKt class must exist", clazz)
 
         val methods = clazz.declaredMethods.filter {
-            it.name.startsWith("GarageDetectorDialog") && Modifier.isPublic(it.modifiers)
+            it.name.startsWith("GarageDetectorDialog")
         }
-        assertTrue("GarageDetectorDialog composable function alias must exist and be public", methods.isNotEmpty())
-
-        val method = methods.first()
-        val paramTypes = method.parameterTypes
-
-        val eventClass = Class.forName("com.atrainingtracker.trainingtracker.monetization.GarageNudgeEvent")
         assertTrue(
-            "Must accept event parameter of type GarageNudgeEvent",
-            paramTypes.any { it == eventClass }
-        )
-
-        val functionTypes = paramTypes.filter { it.name.startsWith("kotlin.jvm.functions.Function") }
-        assertTrue(
-            "Must accept at least 2 callback functions (onUpgrade, onDismiss)",
-            functionTypes.size >= 2
+            "Zero-caller GarageDetectorDialog alias must be removed per §1.12 / REQ-SET-159.2",
+            methods.isEmpty()
         )
     }
 }

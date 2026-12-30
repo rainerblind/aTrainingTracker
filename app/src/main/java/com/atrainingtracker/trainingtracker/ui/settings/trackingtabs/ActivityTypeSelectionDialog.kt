@@ -18,25 +18,35 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.trackingtabs
 
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.ui.res.stringResource
-import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
-
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 @Composable
 fun ActivityTypeSelectionDialog(
@@ -52,7 +62,7 @@ fun ActivityTypeSelectionDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            ActivityType.values().forEach { type ->
+            ActivityType.entries.forEach { type ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -76,6 +86,17 @@ fun ActivityTypeSelectionDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "ActivityTypeSelectionDialog - Light", showBackground = true)
+@Preview(name = "ActivityTypeSelectionDialog - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun ActivityTypeSelectionDialogPreview() {
+    ATrainingTrackerTheme {
+        Surface {
+            ActivityTypeSelectionDialog(onTypeSelected = {}, onDismiss = {})
         }
     }
 }

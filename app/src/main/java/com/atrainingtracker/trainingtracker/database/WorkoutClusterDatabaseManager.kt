@@ -205,7 +205,8 @@ data class WorkoutCluster(
     val maxAltLatLng: LatLng? get() = if (maxAltLat != null && maxAltLng != null) LatLng(maxAltLat, maxAltLng) else null
 
     /**
-     * Determines whether this cluster represents a point-to-point (A->B) route rather than a closed loop (REQ-SET-097.5, ATT-7315).
+     * Determines whether this cluster represents a point-to-point (A->B) route rather than a closed loop
+     * (REQ-SET-097.5, ATT-7315).
      */
     val isPointToPoint: Boolean
         get() = WorkoutClusterEngine.distanceBetween(
@@ -385,32 +386,48 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
             val maxAltLngIdx = cursor.getColumnIndex(WorkoutClusterContract.COLUMN_MAX_ALT_LNG)
             val hasCounterIdx = cursor.getColumnIndex(WorkoutClusterContract.COLUMN_HAS_COUNTER)
 
+            val sportRaw = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_SPORT_TYPE))
+            val previewPaths = if (previewIdx != -1 && !cursor.isNull(previewIdx)) {
+                deserializePreviewPaths(cursor.getString(previewIdx))
+            } else {
+                emptyList()
+            }
+            val hasCounter = if (hasCounterIdx != -1 && !cursor.isNull(hasCounterIdx)) {
+                cursor.getInt(hasCounterIdx) == 1
+            } else {
+                true
+            }
+            val probableSportCol = cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_PROBABLE_SPORT_ID)
+            val refDistCol = cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_REF_DISTANCE)
             return WorkoutCluster(
                 id = cursor.getLong(cursor.getColumnIndexOrThrow(BaseColumns._ID)),
                 name = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_NAME)),
-                probableSportId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_PROBABLE_SPORT_ID)),
+                probableSportId = cursor.getLong(probableSportCol),
                 startLat = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_START_LAT)),
                 startLng = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_START_LNG)),
                 endLat = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_END_LAT)),
                 endLng = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_END_LNG)),
                 maxDispLat = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_MAX_DISP_LAT)),
                 maxDispLng = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_MAX_DISP_LNG)),
-                refDistance = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_REF_DISTANCE)),
+                refDistance = cursor.getDouble(refDistCol),
                 hitCount = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_HIT_COUNT)),
-                bSportType = safeEnumValueOf(cursor.getString(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_SPORT_TYPE)), BSportType.UNKNOWN),
-                previewPaths = if (previewIdx != -1 && !cursor.isNull(previewIdx)) deserializePreviewPaths(cursor.getString(previewIdx)) else emptyList(),
+                bSportType = safeEnumValueOf(sportRaw, BSportType.UNKNOWN),
+                previewPaths = previewPaths,
                 routePolyline = if (routeIdx != -1 && !cursor.isNull(routeIdx)) cursor.getString(routeIdx) else null,
                 minLat = if (minLatIdx != -1 && !cursor.isNull(minLatIdx)) cursor.getDouble(minLatIdx) else null,
                 minLng = if (minLngIdx != -1 && !cursor.isNull(minLngIdx)) cursor.getDouble(minLngIdx) else null,
                 maxLat = if (maxLatIdx != -1 && !cursor.isNull(maxLatIdx)) cursor.getDouble(maxLatIdx) else null,
                 maxLng = if (maxLngIdx != -1 && !cursor.isNull(maxLngIdx)) cursor.getDouble(maxLngIdx) else null,
-                minAltLat = if (minAltLatIdx != -1 && !cursor.isNull(minAltLatIdx)) cursor.getDouble(minAltLatIdx) else null,
-                minAltLng = if (minAltLngIdx != -1 && !cursor.isNull(minAltLngIdx)) cursor.getDouble(minAltLngIdx) else null,
-                maxAltLat = if (maxAltLatIdx != -1 && !cursor.isNull(maxAltLatIdx)) cursor.getDouble(maxAltLatIdx) else null,
-                maxAltLng = if (maxAltLngIdx != -1 && !cursor.isNull(maxAltLngIdx)) cursor.getDouble(maxAltLngIdx) else null,
-                hasCounter = if (hasCounterIdx != -1 && !cursor.isNull(hasCounterIdx)) cursor.getInt(hasCounterIdx) == 1 else true
+                minAltLat = readNullableDouble(cursor, minAltLatIdx),
+                minAltLng = readNullableDouble(cursor, minAltLngIdx),
+                maxAltLat = readNullableDouble(cursor, maxAltLatIdx),
+                maxAltLng = readNullableDouble(cursor, maxAltLngIdx),
+                hasCounter = hasCounter
             )
         }
+
+        private fun readNullableDouble(cursor: Cursor, idx: Int): Double? =
+            if (idx != -1 && !cursor.isNull(idx)) cursor.getDouble(idx) else null
 
         /**
          * Authoritative batch key extraction mapping open cursor to [WorkoutBatchKeys].
@@ -842,50 +859,50 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             // Relational Integrity Migration (v7: Ensuring consistent schema after v4 drop)
+            val table = WorkoutClusterContract.TABLE_NAME
             if (oldVersion < 2) {
-                addColumnIfNotExists(
-                    db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_SPORT_TYPE, "TEXT", "'UNKNOWN'"
-                )
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_SPORT_TYPE, "TEXT", "'UNKNOWN'")
             }
             if (oldVersion < 3) {
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MIN_LAT, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MIN_LNG, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MAX_LAT, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MAX_LNG, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MIN_LAT, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MIN_LNG, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MAX_LAT, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MAX_LNG, "REAL")
             }
             // v4 was destructive (dropped table). 
             // v5/v6 tried to reconstruct.
             // v7 ensures all columns exist and triggers a repository-led re-aggregation if empty.
             if (oldVersion < 7) {
                 // Final safety check: ensure all spatial columns exist without dropping
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MIN_LAT, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MIN_LNG, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MAX_LAT, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_BOUND_MAX_LNG, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MIN_LAT, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MIN_LNG, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MAX_LAT, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_BOUND_MAX_LNG, "REAL")
             }
-            
+
             if (oldVersion < 8) {
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_PREVIEW_PATHS, "TEXT")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_ROUTE_POLYLINE, "TEXT")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_PREVIEW_PATHS, "TEXT")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_ROUTE_POLYLINE, "TEXT")
             }
 
             if (oldVersion < 9) {
                 // Clear corrupted piped-strings from v8 to force clean JSON re-enrichment
-                db.execSQL("UPDATE ${WorkoutClusterContract.TABLE_NAME} SET ${WorkoutClusterContract.COLUMN_PREVIEW_PATHS} = NULL")
+                db.execSQL("UPDATE $table SET ${WorkoutClusterContract.COLUMN_PREVIEW_PATHS} = NULL")
             }
 
             // ATT-502 / REQ-SET-065: Upgrade to Version 10 with 3D altitude extrema columns and automated backfill
             if (oldVersion < 10) {
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_MIN_ALT_LAT, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_MIN_ALT_LNG, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_MAX_ALT_LAT, "REAL")
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_MAX_ALT_LNG, "REAL")
-                // REQ-MIG-046.2: Heavy backfill excised from synchronous onUpgrade; managed asynchronously by DatabaseBackfillManager.
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_MIN_ALT_LAT, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_MIN_ALT_LNG, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_MAX_ALT_LAT, "REAL")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_MAX_ALT_LNG, "REAL")
+                // REQ-MIG-046.2: Heavy backfill excised from synchronous onUpgrade;
+                // managed asynchronously by DatabaseBackfillManager.
             }
 
             // ATT-714 / REQ-SET-067: Upgrade to Version 11 with has_counter column
             if (oldVersion < 11) {
-                addColumnIfNotExists(db, WorkoutClusterContract.TABLE_NAME, WorkoutClusterContract.COLUMN_HAS_COUNTER, "INTEGER", "1")
+                addColumnIfNotExists(db, table, WorkoutClusterContract.COLUMN_HAS_COUNTER, "INTEGER", "1")
             }
         }
 

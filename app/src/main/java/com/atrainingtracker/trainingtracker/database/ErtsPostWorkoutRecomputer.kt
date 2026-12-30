@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.database
 
-import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
@@ -26,7 +25,6 @@ import android.database.sqlite.SQLiteStatement
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
@@ -38,21 +36,14 @@ import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.util.EnumUtils
-import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.sqrt
-import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
-import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
-import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import kotlin.math.max
 
 /**
  * Post-workout Extended Rauch-Tung-Striebel (ERTS/RTS) recomputation engine (REQ-FIL-017.3, TST-FIL-017.3, ATT-7750).
@@ -88,8 +79,6 @@ object ErtsPostWorkoutRecomputer {
         SensorType.STEP_LENGTH.name,
         SensorType.VERTICAL_RATIO.name
     )
-
-    private const val POLYLINE_SIMPLIFY_TOLERANCE_M = 10.0
 
     // 9-locale defaults for R.string.devices_altitude_from_pressure + ATT-5073 legacy names
     // (mirrors WorkoutSamplesDatabaseManager.resolveBarometricDeviceNames).
@@ -127,10 +116,6 @@ object ErtsPostWorkoutRecomputer {
     const val MAX_DISTANCE_DIVERGENCE_FACTOR = 3.0
     const val MIN_DISTANCE_DIVERGENCE_FACTOR = 0.85
     const val MIN_RAW_DISTANCE_FOR_DIVERGENCE_CHECK_M = 500.0
-    private const val MAX_ACTIVE_SAMPLE_GAP_SEC = 5.0
-    private const val PAUSE_GAP_THRESHOLD_MS = 5_000L
-    private const val PAUSE_TIME_TOTAL_GAP_SEC = 5L
-    private const val PAUSE_TIME_DIFF_THRESHOLD_SEC = 2L
     internal const val MAX_CARRIAGE_BORROW_WINDOW_MS = 60_000L
     const val MIN_PLAUSIBLE_ALTITUDE_M = -1000.0
     const val MAX_PLAUSIBLE_ALTITUDE_M = 9000.0
@@ -436,415 +421,43 @@ object ErtsPostWorkoutRecomputer {
         val pauseGapMask: BooleanArray
     )
 
-    private fun isPauseBoundary(rows: List<RawSampleRow>, idx: Int): Boolean {
-        return idx > 0 && (
-            rows[idx].isPauseGap ||
-                ExtendedRtsOdometrySmoother.isTimestampPauseGap(rows[idx - 1].timestampMs, rows[idx].timestampMs)
-            )
-    }
+    private fun isPauseBoundary(rows: List<RawSampleRow>, idx: Int): Boolean =
+        ErtsSampleTimingReconstructor.isPauseBoundary(rows, idx)
 
-    /**
-     * Reconstructs monotonic 1-Hz sample timestamps in milliseconds from `(parsedWallTsMs, timeTotalSec)`
-     * pairs without ratcheting on asynchronous `ClockDevice`/`TrackerService` `TIME_TOTAL` `{0, 2}`
-     * clock-beat pairs in any ordering, while preserving genuine `> 5 s` wall-clock or `TIME_TOTAL`
-     * pauses and `<= 6 s` SQLite batch-flush stalls (`REQ-FIL-027.1`, `REQ-FIL-032.1`).
-     */
     internal fun reconstructTimestamps(
         samples: List<Pair<Long?, Long?>>,
         fallbackStartMs: Long = System.currentTimeMillis()
-    ): LongArray {
-        return reconstructTimingWithPauses(
-            parsedWallTsMs = samples.map { it.first },
-            timeTotalSecs = samples.map { it.second },
-            timeActiveSecs = emptyList(),
-            fallbackStartMs = fallbackStartMs
-        ).timestampsMs
-    }
+    ): LongArray = ErtsSampleTimingReconstructor.reconstructTimestamps(samples, fallbackStartMs)
 
-    /**
-     * Reconstructs monotonic 1-Hz timestamps alongside an authoritative [ReconstructedTiming.pauseGapMask]
-     * detecting `> 5 s` wall-clock/`TIME_TOTAL` pauses AND short auto-pauses (`>= 3 s`) where paired
-     * `TIME_TOTAL` advances more than `2 s` ahead of `TIME_ACTIVE` with missing rows (`REQ-FIL-045.1`).
-     */
     internal fun reconstructTimingWithPauses(
         parsedWallTsMs: List<Long?>,
         timeTotalSecs: List<Long?>,
         timeActiveSecs: List<Long?>,
         fallbackStartMs: Long = System.currentTimeMillis()
-    ): ReconstructedTiming {
-        val n = parsedWallTsMs.size
-        val result = LongArray(n)
-        val pauseGapMask = BooleanArray(n)
-        var prevTs = 0L
-        var prevTimeTotalSec: Long? = null
-        var prevTimeTotalIdx = -1
-        var prevPairTotalSec: Long? = null
-        var prevPairActiveSec: Long? = null
-        var prevPairIdx = -1
+    ): ReconstructedTiming = ErtsSampleTimingReconstructor.reconstructTimingWithPauses(
+        parsedWallTsMs, timeTotalSecs, timeActiveSecs, fallbackStartMs
+    )
 
-        for (i in 0 until n) {
-            val parsedTs = parsedWallTsMs[i]
-            val timeTotalSec = timeTotalSecs.getOrNull(i)
-            val timeActiveSec = timeActiveSecs.getOrNull(i)
-            val ts: Long
-            if (i == 0) {
-                ts = parsedTs ?: fallbackStartMs
-                pauseGapMask[0] = false
-            } else {
-                val oneHzTs = prevTs + 1000L
-                val wallPauseTs = if (
-                    parsedTs != null &&
-                    parsedTs > oneHzTs &&
-                    oneHzTs <= Long.MAX_VALUE - PAUSE_GAP_THRESHOLD_MS &&
-                    parsedTs > oneHzTs + PAUSE_GAP_THRESHOLD_MS
-                ) {
-                    parsedTs
-                } else {
-                    null
-                }
-                val timeTotalPauseTs = if (timeTotalSec != null && prevTimeTotalSec != null) {
-                    val extraGapSec = (timeTotalSec - prevTimeTotalSec) - (i - prevTimeTotalIdx).toLong()
-                    if (extraGapSec >= PAUSE_TIME_TOTAL_GAP_SEC) {
-                        oneHzTs + extraGapSec * 1000L
-                    } else {
-                        null
-                    }
-                } else {
-                    null
-                }
-                val timeActivePauseTs = if (
-                    timeTotalSec != null &&
-                    timeActiveSec != null &&
-                    prevPairTotalSec != null &&
-                    prevPairActiveSec != null
-                ) {
-                    val deltaTotal = timeTotalSec - prevPairTotalSec
-                    val deltaActive = timeActiveSec - prevPairActiveSec
-                    val pauseDiffSec = deltaTotal - deltaActive
-                    val extraPairGapSec = deltaTotal - (i - prevPairIdx).toLong()
-                    if (
-                        deltaTotal > 0L &&
-                        deltaActive >= 0L &&
-                        pauseDiffSec > PAUSE_TIME_DIFF_THRESHOLD_SEC &&
-                        extraPairGapSec >= PAUSE_TIME_DIFF_THRESHOLD_SEC
-                    ) {
-                        oneHzTs + extraPairGapSec * 1000L
-                    } else {
-                        null
-                    }
-                } else {
-                    null
-                }
-
-                var resolvedPauseTs: Long? = null
-                if (wallPauseTs != null) resolvedPauseTs = wallPauseTs
-                if (timeTotalPauseTs != null) {
-                    resolvedPauseTs = if (resolvedPauseTs != null) max(resolvedPauseTs, timeTotalPauseTs) else timeTotalPauseTs
-                }
-                if (timeActivePauseTs != null) {
-                    resolvedPauseTs = if (resolvedPauseTs != null) max(resolvedPauseTs, timeActivePauseTs) else timeActivePauseTs
-                }
-                ts = resolvedPauseTs ?: oneHzTs
-                pauseGapMask[i] = resolvedPauseTs != null ||
-                    ExtendedRtsOdometrySmoother.isTimestampPauseGap(prevTs, ts)
-            }
-
-            result[i] = ts
-            prevTs = ts
-            if (timeTotalSec != null) {
-                prevTimeTotalSec = timeTotalSec
-                prevTimeTotalIdx = i
-            } else if (i > 0 && ts > result[i - 1] + 1000L) {
-                // Re-anchor TIME_TOTAL reference after a wall-clock pause on a null TIME_TOTAL row
-                prevTimeTotalSec = null
-                prevTimeTotalIdx = -1
-            }
-            if (timeTotalSec != null && timeActiveSec != null) {
-                prevPairTotalSec = timeTotalSec
-                prevPairActiveSec = timeActiveSec
-                prevPairIdx = i
-            } else if (pauseGapMask[i]) {
-                // Re-anchor paired TIME_TOTAL/TIME_ACTIVE reference across any pause landing on a null row
-                prevPairTotalSec = null
-                prevPairActiveSec = null
-                prevPairIdx = -1
-            }
-        }
-        return ReconstructedTiming(result, pauseGapMask)
-    }
-
-    /**
-     * Resolves recorded 1-Hz [PhoneCarriageMode] entries (falling back to sport-aware deterministic
-     * 1-Hz kinematic/barometric inference and pause-bounded adjacent persisted-mode borrowing on
-     * missing/`UNKNOWN` rows) and pre-filters raw barometer columns using each epoch's adaptive
-     * median/slew parameters (`REQ-FIL-028.4`, `REQ-FIL-045.1`, `REQ-FIL-055.2`).
-     */
     internal fun resolveCarriageModesAndFilterBaro(
         rows: List<RawSampleRow>,
         sportType: BSportType = BSportType.UNKNOWN,
         usedSidecarRawBaro: Boolean = false
-    ): List<RawSampleRow> {
-        if (rows.isEmpty()) return rows
-        // Strip MSL rawAltitude when sidecar ISA baro is authoritative so isolated missing-baro gap rows
-        // never mix MSL (~438 m) with ISA (~497 m) in either filtering or inferLegacyCarriageModeAt (REQ-FIL-093.2).
-        val inputRows = if (usedSidecarRawBaro) rows.map { it.copy(rawAltitude = null) } else rows
-        val (compensatedBaro, resetStepIndices) = detectAndCompensateBaroResetSteps(inputRows)
-        val hasPersistedModes = inputRows.any {
-            it.recordedCarriageMode != null && it.recordedCarriageMode != PhoneCarriageMode.UNKNOWN
-        }
-        val baroFilter = BarometricAltitudeFilter()
-        val n = inputRows.size
-        val resolved = ArrayList<RawSampleRow>(n)
-        for (i in 0 until n) {
-            val row = inputRows[i]
-            if (isPauseBoundary(inputRows, i)) {
-                // Reset median/slew buffer across pause boundaries so pre-pause pressure never smears into resume
-                baroFilter.reset()
-            }
-            val mode = row.recordedCarriageMode?.takeIf { it != PhoneCarriageMode.UNKNOWN }
-                ?: inferLegacyCarriageModeAt(inputRows, i, sportType, hasPersistedModes)
-            val epochSpeedMps = row.wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
-                ?: row.speedMps?.takeIf { it.isFinite() && it >= 0.0 }
-                ?: 0.0
-            val baroInput = compensatedBaro[i]
-            val filteredAlt = when {
-                baroInput != null -> {
-                    baroFilter.setFilterParameters(mode.profile.baroMaxSlewRateMps, mode.profile.baroMedianWindowSize)
-                    baroFilter.filterSlewOnly(baroInput, row.timestampMs, epochSpeedMps).takeIf { it.isFinite() }
-                }
-                else -> row.rawAltitude
-            }
-            resolved.add(
-                row.copy(
-                    rawAltitude = filteredAlt,
-                    effectiveCarriageMode = mode,
-                    baroResetStep = resetStepIndices.contains(i)
-                )
-            )
-        }
-        return resolved
-    }
+    ): List<RawSampleRow> = ErtsSampleTimingReconstructor.resolveCarriageModesAndFilterBaro(
+        rows, sportType, usedSidecarRawBaro
+    )
 
-    /**
-     * Detects sustained barometer reset/calibration steps (e.g., `+20.2 m` after mid-workout crash
-     * recovery) on raw un-slewed barometer readings independently per pause-delimited active segment
-     * BEFORE [BarometricAltitudeFilter.filterSlewOnly] can smear the step (`REQ-STB-025.4`, `REQ-FIL-045.1`).
-     *
-     * Distinguishes sustained steps (`>= 3` shifted post-step samples) from transient 1–2 sample
-     * pocket-compression pulses (`REQ-TRK-057.1`) and genuine alpine climbs (`REQ-FIL-033.2`), while
-     * preventing null-baro pause masking, cross-pause medians, and cross-pause `cumulativeShift` leakage.
-     */
     internal fun detectAndCompensateBaroResetSteps(
         rows: List<RawSampleRow>
-    ): Pair<List<Double?>, Set<Int>> {
-        val compensated = rows.map { it.rawBaroAltitude }.toMutableList()
-        val resetIndices = mutableSetOf<Int>()
-        val n = rows.size
-        var segStart = 0
+    ): Pair<List<Double?>, Set<Int>> = ErtsSampleTimingReconstructor.detectAndCompensateBaroResetSteps(rows)
 
-        while (segStart < n) {
-            var segEnd = segStart + 1
-            while (segEnd < n && !isPauseBoundary(rows, segEnd)) {
-                segEnd++
-            }
-            val validIndices = (segStart until segEnd).filter { rows[it].rawBaroAltitude?.isFinite() == true }
-            if (validIndices.size >= 4) {
-                var cumulativeShift = 0.0
-                for (pos in 1 until validIndices.size) {
-                    val prevIdx = validIndices[pos - 1]
-                    val currIdx = validIndices[pos]
-                    val prevRaw = rows[prevIdx].rawBaroAltitude!!
-                    val currRaw = rows[currIdx].rawBaroAltitude!!
-
-                    val dtSec = max(1.0, (rows[currIdx].timestampMs - rows[prevIdx].timestampMs) / 1000.0)
-                    val vPrev = rows[prevIdx].wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
-                        ?: rows[prevIdx].speedMps?.takeIf { it.isFinite() && it >= 0.0 }
-                        ?: 0.0
-                    val vCurr = rows[currIdx].wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
-                        ?: rows[currIdx].speedMps?.takeIf { it.isFinite() && it >= 0.0 }
-                        ?: 0.0
-                    val refSpeed = max(max(vPrev, vCurr), 2.0)
-                    val stepThresholdM = max(
-                        ExtendedRtsAltitudeSlopeSmoother.BARO_RESET_STEP_MIN_M,
-                        ExtendedRtsAltitudeSlopeSmoother.MAX_PHYSICAL_SLOPE * refSpeed * min(dtSec, 15.0) + 3.0
-                    )
-
-                    val jump = currRaw - prevRaw
-                    if (abs(jump) >= stepThresholdM) {
-                        val preStart = max(0, pos - 5)
-                        val preVals = (preStart until pos).map { rows[validIndices[it]].rawBaroAltitude!! }.sorted()
-                        val preMedian = (preVals[(preVals.size - 1) / 2] + preVals[preVals.size / 2]) / 2.0
-                        val preStableCount = preVals.count { abs(it - preMedian) <= 0.5 * stepThresholdM }
-                        val preBaselineStable = preStableCount >= min(3, preVals.size) &&
-                            abs(prevRaw - preMedian) <= 0.5 * stepThresholdM
-
-                        val postEnd = min(validIndices.size, pos + 4)
-                        if (preBaselineStable && postEnd - pos >= 3) {
-                            val postVals = (pos until postEnd).map { rows[validIndices[it]].rawBaroAltitude!! }
-                            val sortedPost = postVals.sorted()
-                            val postMedian = (sortedPost[(sortedPost.size - 1) / 2] + sortedPost[sortedPost.size / 2]) / 2.0
-                            val stepOffset = postMedian - preMedian
-
-                            val sustainedCount = postVals.count { v ->
-                                (v - preMedian) * stepOffset > 0.0 && abs(v - preMedian) >= 0.5 * abs(stepOffset)
-                            }
-                            if (abs(stepOffset) >= stepThresholdM && stepOffset * jump > 0.0 && sustainedCount >= 3) {
-                                cumulativeShift += stepOffset
-                                resetIndices.add(currIdx)
-                                Log.i(
-                                    TAG,
-                                    "Compensated sustained barometric reset step of ${"%.2f".format(Locale.US, stepOffset)} m " +
-                                        "at row=${rows[currIdx].rowId} (dt=${"%.1f".format(Locale.US, dtSec)} s)"
-                                )
-                            }
-                        }
-                    }
-                    compensated[currIdx] = currRaw - cumulativeShift
-                }
-            }
-            segStart = segEnd
-        }
-        return compensated to resetIndices
-    }
-
-    private fun isBorrowableCarriageMode(mode: PhoneCarriageMode, sportType: BSportType): Boolean = when (sportType) {
-        BSportType.RUN -> mode.isRunningMode() || mode == PhoneCarriageMode.WALKING_TRANSITION
-        BSportType.BIKE -> mode.isCyclingMode()
-        BSportType.UNKNOWN, BSportType.CONFLICT -> mode.isRunningMode() || mode.isCyclingMode()
-    }
-
-    private fun findNearestPersistedCarriageMode(
-        rows: List<RawSampleRow>,
-        idx: Int,
-        sportType: BSportType
-    ): PhoneCarriageMode? {
-        val rowTs = rows[idx].timestampMs
-        var backMode: PhoneCarriageMode? = null
-        var backDt = Long.MAX_VALUE
-        for (j in idx - 1 downTo 0) {
-            if (isPauseBoundary(rows, j + 1)) break
-            val dt = abs(rowTs - rows[j].timestampMs)
-            if (dt > MAX_CARRIAGE_BORROW_WINDOW_MS) break
-            val candidate = rows[j].recordedCarriageMode
-                ?.takeIf { it != PhoneCarriageMode.UNKNOWN && isBorrowableCarriageMode(it, sportType) }
-            if (candidate != null) {
-                backMode = candidate
-                backDt = dt
-                break
-            }
-        }
-        var fwdMode: PhoneCarriageMode? = null
-        var fwdDt = Long.MAX_VALUE
-        for (j in idx + 1 until rows.size) {
-            if (isPauseBoundary(rows, j)) break
-            val dt = abs(rows[j].timestampMs - rowTs)
-            if (dt > MAX_CARRIAGE_BORROW_WINDOW_MS) break
-            val candidate = rows[j].recordedCarriageMode
-                ?.takeIf { it != PhoneCarriageMode.UNKNOWN && isBorrowableCarriageMode(it, sportType) }
-            if (candidate != null) {
-                fwdMode = candidate
-                fwdDt = dt
-                break
-            }
-        }
-        return when {
-            backMode == null -> fwdMode
-            fwdMode == null -> backMode
-            fwdDt < backDt -> fwdMode
-            backDt < fwdDt -> backMode
-            sportType == BSportType.RUN && !backMode.isRunningMode() && fwdMode.isRunningMode() -> fwdMode
-            else -> backMode
-        }
-    }
-
-    /**
-     * Infers a sport-aware fallback [PhoneCarriageMode] for rows missing persisted carriage telemetry
-     * (`REQ-FIL-028.4`, `REQ-FIL-055.2`). Never infers `BIKE_*` modes for [BSportType.RUN].
-     */
     internal fun inferLegacyCarriageModeAt(
         rows: List<RawSampleRow>,
         idx: Int,
         sportType: BSportType = BSportType.UNKNOWN,
         hasPersistedModes: Boolean = true
-    ): PhoneCarriageMode {
-        if (idx !in rows.indices) return PhoneCarriageMode.UNKNOWN
-        val row = rows[idx]
-        val speed = row.speedMps?.takeIf { it.isFinite() }
-        val wheel = row.wheelSpeedMps?.takeIf { it.isFinite() }
-
-        if (speed != null && speed <= 0.05 && (wheel == null || wheel <= 0.05)) {
-            return PhoneCarriageMode.STATIONARY
-        }
-
-        var lo = idx
-        while (lo > max(0, idx - 3) && !isPauseBoundary(rows, lo)) {
-            lo--
-        }
-        var hi = idx
-        while (hi < min(rows.size - 1, idx + 3) && !isPauseBoundary(rows, hi + 1)) {
-            hi++
-        }
-        var yawSumSq = 0.0
-        var yawCount = 0
-        val baros = mutableListOf<Pair<Long, Double>>()
-        for (j in lo..hi) {
-            if (abs(rows[j].timestampMs - row.timestampMs) > 4_000L) continue
-            val y = rows[j].yawRateRadPerSec
-            if (y != null && y.isFinite()) {
-                yawSumSq += y * y
-                yawCount++
-            }
-            val b = rows[j].rawBaroAltitude ?: rows[j].rawAltitude
-            if (b != null && b.isFinite()) {
-                baros.add(rows[j].timestampMs to b)
-            }
-        }
-        val yawRms = if (yawCount > 0) sqrt(yawSumSq / yawCount) else null
-        var baroSecondDiffSq = 0.0
-        var baroDiffCount = 0
-        for (k in 2 until baros.size) {
-            val dt1 = (baros[k - 1].first - baros[k - 2].first) / 1000.0
-            val dt2 = (baros[k].first - baros[k - 1].first) / 1000.0
-            if (dt1 in 0.5..3.0 && dt2 in 0.5..3.0) {
-                val vz1 = (baros[k - 1].second - baros[k - 2].second) / dt1
-                val vz2 = (baros[k].second - baros[k - 1].second) / dt2
-                val d2 = vz2 - vz1
-                baroSecondDiffSq += d2 * d2
-                baroDiffCount++
-            }
-        }
-        val baroJitterRms = if (baroDiffCount > 0) sqrt(baroSecondDiffSq / baroDiffCount) else null
-
-        if (wheel == null && speed != null && speed in 0.35..2.05 &&
-            (yawRms == null || yawRms in 0.08..0.45) && (baroJitterRms == null || baroJitterRms < 0.65)
-        ) {
-            return PhoneCarriageMode.WALKING_TRANSITION
-        }
-
-        if (sportType == BSportType.RUN) {
-            if (speed != null && speed > 2.05) {
-                val borrowed = if (hasPersistedModes) findNearestPersistedCarriageMode(rows, idx, sportType) else null
-                return borrowed ?: PhoneCarriageMode.RUN_WAIST_HIP
-            }
-            return PhoneCarriageMode.UNKNOWN
-        }
-
-        val isMovingCycling = (wheel != null && wheel > 0.5) || (speed != null && speed > 2.2)
-        if (isMovingCycling) {
-            val borrowed = if (hasPersistedModes) findNearestPersistedCarriageMode(rows, idx, sportType) else null
-            if (borrowed != null) return borrowed
-            if ((yawRms != null && yawRms >= 0.35) || (baroJitterRms != null && baroJitterRms >= 0.65)) {
-                return PhoneCarriageMode.BIKE_FRONT_POCKET
-            }
-            if ((yawRms != null && yawRms in 0.08..0.28) || (baroJitterRms != null && baroJitterRms in 0.22..0.50)) {
-                return PhoneCarriageMode.BIKE_JERSEY_BACK
-            }
-            if (yawRms != null && yawRms < 0.06 && (baroJitterRms == null || baroJitterRms < 0.16)) {
-                return PhoneCarriageMode.BIKE_HANDLEBAR
-            }
-        }
-        return PhoneCarriageMode.UNKNOWN
-    }
+    ): PhoneCarriageMode = ErtsSampleTimingReconstructor.inferLegacyCarriageModeAt(
+        rows, idx, sportType, hasPersistedModes
+    )
 
     private fun runOdometrySmoothing(
         context: Context,
@@ -866,56 +479,11 @@ object ErtsPostWorkoutRecomputer {
         return RawSidecarPdrRtsRefiner.smoothOrRefine(context, baseFileName, rawSamples, sportType)
     }
 
-    private fun resolveGnssFixAt(
-        rawRows: List<RawSampleRow>,
-        smoothedOdometry: List<SmoothedOdometryPoint>?,
-        idx: Int
-    ): Pair<Double, Double>? {
-        val row = rawRows[idx]
-        if (!ExtendedRtsOdometrySmoother.hasValidGnssFix(row.latitude, row.longitude)) return null
-        val odom = smoothedOdometry?.getOrNull(idx)
-        return if (odom != null && ExtendedRtsOdometrySmoother.hasValidGnssFix(odom.latitude, odom.longitude)) {
-            odom.latitude to odom.longitude
-        } else {
-            row.latitude!! to row.longitude!!
-        }
-    }
-
-    /**
-     * Computes horizontal GNSS displacement (m) across a pause boundary at [pauseIdx] via pure-JVM
-     * [GeoUtils.haversineDistanceMeters], bounded by adjacent [isPauseBoundary] limits and
-     * [ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS] (`REQ-FIL-060.4`).
-     */
     internal fun computePauseDisplacementMeters(
         rawRows: List<RawSampleRow>,
         smoothedOdometry: List<SmoothedOdometryPoint>?,
         pauseIdx: Int
-    ): Double? {
-        if (pauseIdx !in 1 until rawRows.size) return null
-        var preFix: Pair<Double, Double>? = null
-        var j = pauseIdx - 1
-        while (j >= 0 && preFix == null) {
-            if (j < pauseIdx - 1 && isPauseBoundary(rawRows, j + 1)) break
-            preFix = resolveGnssFixAt(rawRows, smoothedOdometry, j)
-            j--
-        }
-        var postFix: Pair<Double, Double>? = null
-        if (preFix != null) {
-            val pauseTs = rawRows[pauseIdx].timestampMs
-            val winMs = ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS
-            var k = pauseIdx
-            while (k < rawRows.size && postFix == null) {
-                val ts = rawRows[k].timestampMs
-                val expired = ts > pauseTs && pauseTs <= Long.MAX_VALUE - winMs && ts > pauseTs + winMs
-                if (expired || (k > pauseIdx && isPauseBoundary(rawRows, k))) break
-                postFix = resolveGnssFixAt(rawRows, smoothedOdometry, k)
-                k++
-            }
-        }
-        return if (preFix != null && postFix != null) {
-            GeoUtils.haversineDistanceMeters(preFix.first, preFix.second, postFix.first, postFix.second)
-        } else null
-    }
+    ): Double? = ErtsSampleTimingReconstructor.computePauseDisplacementMeters(rawRows, smoothedOdometry, pauseIdx)
 
     private fun runAltitudeSmoothing(
         rawRows: List<RawSampleRow>,
@@ -946,96 +514,9 @@ object ErtsPostWorkoutRecomputer {
         smoothedOdometry: List<SmoothedOdometryPoint>?,
         smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
         rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan? = null
-    ): Boolean {
-        // Query column names of the table to update only existing columns
-        val existingColumns = db.query(tableName, null, "1=0", null, null, null, null).use {
-            it.columnNames.toSet()
-        }
-
-        val colsToUpdate = mutableListOf<String>()
-        if (smoothedOdometry != null) {
-            if (existingColumns.contains(SensorType.LATITUDE.name)) colsToUpdate.add(SensorType.LATITUDE.name)
-            if (existingColumns.contains(SensorType.LONGITUDE.name)) colsToUpdate.add(SensorType.LONGITUDE.name)
-            if (existingColumns.contains(SensorType.SPEED_mps.name)) colsToUpdate.add(SensorType.SPEED_mps.name)
-            if (existingColumns.contains(SensorType.PACE_spm.name)) colsToUpdate.add(SensorType.PACE_spm.name)
-            if (existingColumns.contains(SensorType.DISTANCE_m.name)) colsToUpdate.add(SensorType.DISTANCE_m.name)
-            if (existingColumns.contains(SensorType.DISTANCE_m_LAP.name)) colsToUpdate.add(SensorType.DISTANCE_m_LAP.name)
-            if (existingColumns.contains(SensorType.BEARING.name)) colsToUpdate.add(SensorType.BEARING.name)
-        }
-        if (smoothedAltitude != null) {
-            if (existingColumns.contains(SensorType.ALTITUDE.name)) colsToUpdate.add(SensorType.ALTITUDE.name)
-            if (existingColumns.contains(SensorType.SLOPE.name)) colsToUpdate.add(SensorType.SLOPE.name)
-            if (existingColumns.contains(SensorType.VERTICAL_SPEED.name)) colsToUpdate.add(SensorType.VERTICAL_SPEED.name)
-            if (existingColumns.contains(SensorType.ASCENT.name)) colsToUpdate.add(SensorType.ASCENT.name)
-            if (existingColumns.contains(SensorType.DESCENT.name)) colsToUpdate.add(SensorType.DESCENT.name)
-        }
-        if ((smoothedOdometry != null || smoothedAltitude != null) &&
-            existingColumns.contains(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name)
-        ) {
-            colsToUpdate.add(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name)
-        }
-        if (rdPlan != null) {
-            ErtsRunningDynamicsRecomputer.ensureAndCollectCanonicalColumns(
-                db, tableName, existingColumns, rdPlan, colsToUpdate
-            )
-        }
-
-        // Enforce strict canonical invariant: every column must be in whitelist and MUST NOT contain " ("
-        for (col in colsToUpdate) {
-            if (!ALLOWED_CANONICAL_COLUMNS.contains(col) || col.contains(" (")) {
-                throw IllegalStateException("Strict Column Invariant Violation: attempt to update non-canonical column $col")
-            }
-        }
-
-        if (colsToUpdate.isEmpty()) {
-            return false
-        }
-
-        val sql = "UPDATE $tableName SET " + colsToUpdate.joinToString(", ") { "$it = ?" } +
-            " WHERE ${WorkoutSamplesDbHelper.C_ID} = ?"
-
-        var cumulativeDist = 0.0
-        var lapCumulativeDist = 0.0
-        var currentLapNr: Long? = null
-
-        return db.inTransaction {
-            db.compileStatement(sql).use { stmt ->
-                for (i in rawRows.indices) {
-                    val row = rawRows[i]
-                    val odom = smoothedOdometry?.getOrNull(i)
-                    val alt = smoothedAltitude?.getOrNull(i)
-
-                    if (row.lapNr != null) {
-                        if (currentLapNr != null && row.lapNr != currentLapNr) {
-                            lapCumulativeDist = 0.0
-                        }
-                        currentLapNr = row.lapNr
-                    }
-
-                    if (odom != null) {
-                        cumulativeDist += odom.deltaDistanceMeters
-                        lapCumulativeDist += odom.deltaDistanceMeters
-                    }
-
-                    var bindIdx = 1
-                    for (col in colsToUpdate) {
-                        val boundRd = rdPlan != null &&
-                            ErtsRunningDynamicsRecomputer.bindRdColumn(stmt, bindIdx, col, rdPlan, i)
-                        if (!boundRd) {
-                            bindColumnValue(stmt, bindIdx, col, odom, alt, cumulativeDist, row, lapCumulativeDist)
-                        }
-                        bindIdx++
-                    }
-                    stmt.bindLong(bindIdx, row.rowId)
-                    stmt.executeUpdateDelete()
-                }
-            }
-            true
-        }
-    }
-
-    private fun hasOutputGnssFix(row: RawSampleRow): Boolean =
-        ExtendedRtsOdometrySmoother.hasValidGnssFix(row.latitude, row.longitude) || row.hasCanonicalGnssFix
+    ): Boolean = ErtsSummaryPersistenceHelper.updateSamplesDatabase(
+        db, tableName, rawRows, smoothedOdometry, smoothedAltitude, rdPlan
+    )
 
     internal fun bindColumnValue(
         stmt: SQLiteStatement,
@@ -1046,67 +527,9 @@ object ErtsPostWorkoutRecomputer {
         cumulativeDist: Double,
         row: RawSampleRow,
         lapCumulativeDist: Double = cumulativeDist
-    ) {
-        val hasRawFix = hasOutputGnssFix(row)
-        when (columnName) {
-            SensorType.LATITUDE.name -> {
-                // REQ-FIL-019.3: Pre-fix / missing-fix rows preserve SQLite NULL; never populate (0.0, 0.0)
-                if (odom != null && hasRawFix) stmt.bindDouble(bindIdx, odom.latitude) else stmt.bindNull(bindIdx)
-            }
-            SensorType.LONGITUDE.name -> {
-                if (odom != null && hasRawFix) stmt.bindDouble(bindIdx, odom.longitude) else stmt.bindNull(bindIdx)
-            }
-            SensorType.SPEED_mps.name -> {
-                if (odom != null) stmt.bindDouble(bindIdx, odom.speedMps) else stmt.bindNull(bindIdx)
-            }
-            SensorType.PACE_spm.name -> {
-                if (odom != null && odom.speedMps > 0.1) {
-                    stmt.bindDouble(bindIdx, 1.0 / odom.speedMps)
-                } else {
-                    stmt.bindNull(bindIdx)
-                }
-            }
-            SensorType.DISTANCE_m.name -> {
-                stmt.bindDouble(bindIdx, cumulativeDist)
-            }
-            SensorType.DISTANCE_m_LAP.name -> {
-                stmt.bindDouble(bindIdx, lapCumulativeDist)
-            }
-            SensorType.BEARING.name -> {
-                if (odom != null && hasRawFix) stmt.bindDouble(bindIdx, odom.bearingDeg) else stmt.bindNull(bindIdx)
-            }
-            SensorType.ALTITUDE.name -> {
-                if (alt != null) stmt.bindDouble(bindIdx, alt.altitudeM) else stmt.bindNull(bindIdx)
-            }
-            SensorType.SLOPE.name -> {
-                if (alt != null) stmt.bindDouble(bindIdx, alt.slopePercent) else stmt.bindNull(bindIdx)
-            }
-            SensorType.VERTICAL_SPEED.name -> {
-                if (alt != null && alt.verticalSpeedMps.isFinite()) {
-                    val clampedVam = (alt.verticalSpeedMps * 3600.0)
-                        .coerceIn(SensorType.MIN_VERTICAL_SPEED_MPH, SensorType.MAX_VERTICAL_SPEED_MPH)
-                    stmt.bindLong(bindIdx, Math.round(clampedVam))
-                } else {
-                    stmt.bindNull(bindIdx)
-                }
-            }
-            SensorType.ASCENT.name -> {
-                if (alt != null) stmt.bindDouble(bindIdx, alt.ascentM) else stmt.bindNull(bindIdx)
-            }
-            SensorType.DESCENT.name -> {
-                if (alt != null) stmt.bindDouble(bindIdx, alt.descentM) else stmt.bindNull(bindIdx)
-            }
-            SensorType.ACTIVITY_AND_CARRIAGE_MODE.name -> {
-                val persistedMode = row.recordedCarriageMode
-                    ?.takeIf { it != PhoneCarriageMode.UNKNOWN }
-                    ?: row.effectiveCarriageMode
-                stmt.bindLong(bindIdx, persistedMode.code.toLong())
-            }
-            else -> {
-                stmt.bindNull(bindIdx)
-            }
-        }
-    }
+    ) = ErtsSummaryPersistenceHelper.bindColumnValue(
+        stmt, bindIdx, columnName, odom, alt, cumulativeDist, row, lapCumulativeDist
+    )
 
     private fun updateWorkoutSummaries(
         context: Context,
@@ -1115,343 +538,27 @@ object ErtsPostWorkoutRecomputer {
         smoothedOdometry: List<SmoothedOdometryPoint>?,
         smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
         rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan? = null
-    ) {
-        val summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
-        val summariesDb = summariesDbManager.database
+    ) = ErtsSummaryPersistenceHelper.updateWorkoutSummaries(
+        context, workoutId, rawRows, smoothedOdometry, smoothedAltitude, rdPlan
+    )
 
-        // Compute polyline and distance stream
-        var polyline: String? = null
-        var distanceStream: String? = null
-        var cumulativeDistances: List<Double>? = null
-        var totalDistance = 0.0
-
-        if (smoothedOdometry != null && smoothedOdometry.isNotEmpty()) {
-            // REQ-FIL-019.3: Exclude invalid/Null-Island coordinates from mapPolyline
-            val validLatLngs = rawRows.indices.mapNotNull { i ->
-                val row = rawRows[i]
-                val odom = smoothedOdometry.getOrNull(i)
-                if (odom != null && hasOutputGnssFix(row)) {
-                    LatLng(odom.latitude, odom.longitude)
-                } else null
-            }
-            if (validLatLngs.isNotEmpty()) {
-                polyline = StreamSummaryCalculator.encodePolyline(validLatLngs, POLYLINE_SIMPLIFY_TOLERANCE_M)
-            }
-
-            var cumDist = 0.0
-            val distances = smoothedOdometry.map { pt ->
-                cumDist += pt.deltaDistanceMeters
-                cumDist
-            }
-            cumulativeDistances = distances
-            distanceStream = StreamSummaryCalculator.encodeDoubleStreamOrEmpty(subsampleStream(distances))
-            totalDistance = cumDist
-        }
-
-        // Compute altitude stream, ascent, descent
-        var altitudeStream: String? = null
-        var totalAscent = 0.0
-        var totalDescent = 0.0
-
-        if (smoothedAltitude != null && smoothedAltitude.isNotEmpty()) {
-            val altitudes = smoothedAltitude.map { it.altitudeM }
-            altitudeStream = StreamSummaryCalculator.encodeDoubleStreamOrEmpty(subsampleStream(altitudes))
-            totalAscent = smoothedAltitude.last().ascentM
-            totalDescent = smoothedAltitude.last().descentM
-        }
-
-        // Pre-compute authoritative average speed & scalars before single WorkoutSummaries.db tx (REQ-STB-048.4)
-        val pauseGapMask = BooleanArray(rawRows.size) { i -> isPauseBoundary(rawRows, i) }
-        val authoritativeAvgSpeed = if (smoothedOdometry != null && smoothedOdometry.isNotEmpty()) {
-            val timeActiveSec = summariesDbManager.getInt(workoutId, WorkoutSummaries.TIME_ACTIVE_s)
-            computeAuthoritativeAverageSpeedMps(totalDistance, timeActiveSec, smoothedOdometry, pauseGapMask)
-        } else null
-        val cv = ContentValues()
-        if (smoothedOdometry != null) {
-            cv.put(WorkoutSummaries.DISTANCE_TOTAL_m, totalDistance)
-            if (authoritativeAvgSpeed != null) cv.put(WorkoutSummaries.SPEED_AVERAGE_mps, authoritativeAvgSpeed)
-        }
-        if (smoothedAltitude != null) {
-            cv.put(WorkoutSummaries.ASCENDING, totalAscent)
-            cv.put(WorkoutSummaries.DESCENDING, totalDescent)
-        }
-
-        // Commit map/streams, scalar summary totals, extrema, and RD summary extrema atomically in one transaction
-        summariesDb.inTransaction {
-            summariesDbManager.updateMapAndStreams(workoutId, polyline, altitudeStream, distanceStream)
-            if (cv.size() > 0) {
-                summariesDb.update(WorkoutSummaries.TABLE, cv, "${WorkoutSummaries.C_ID} = ?", arrayOf(workoutId.toString()))
-            }
-            updateExtrema(
-                summariesDbManager, summariesDb, workoutId, rawRows,
-                smoothedOdometry, smoothedAltitude, authoritativeAvgSpeed, pauseGapMask
-            )
-            if (rdPlan != null) {
-                ErtsRunningDynamicsRecomputer.persistSummaryExtrema(summariesDbManager, summariesDb, workoutId, rdPlan)
-            }
-            ErtsFootPodOdometryHelper.syncPausesIfAnchored(
-                summariesDbManager, summariesDb, workoutId, rawRows,
-                smoothedOdometry, cumulativeDistances, ::hasOutputGnssFix
-            )
-        }
-
-        // REQ-FIL-025.4 / REQ-STB-048.4: Sync Laps.db strictly post-commit (never nested inside WorkoutSummaries.db tx)
-        if (smoothedOdometry != null && smoothedOdometry.isNotEmpty()) {
-            val smoothedLapDistances = mutableMapOf<Long, Double>()
-            for (i in rawRows.indices) {
-                val lapNr = rawRows[i].lapNr
-                val pt = smoothedOdometry.getOrNull(i)
-                if (lapNr != null && lapNr > 0L && pt != null) {
-                    smoothedLapDistances[lapNr] = (smoothedLapDistances[lapNr] ?: 0.0) + pt.deltaDistanceMeters
-                }
-            }
-            LapsDatabaseManager.getInstance(context)
-                .syncLapDistancesAndSpeeds(workoutId, smoothedLapDistances, totalDistance)
-        }
-        if (rdPlan != null) {
-            ErtsRunningDynamicsRecomputer.syncLaps(context, workoutId, rawRows, rdPlan)
-        }
-    }
-
-    /**
-     * Resolves one authoritative finite non-negative workout average speed in m/s shared across
-     * `WorkoutSummaries.SPEED_AVERAGE_mps` and `ExtremumValues(SPEED_mps, AVG)` (`REQ-FIL-032.2`).
-     *
-     * Precedence:
-     * 1. `totalDistanceM / timeActiveSec` when persisted `WorkoutSummaries.TIME_ACTIVE_s > 0`
-     *    (matching `TrackerService.getAverageSpeed()` and `LapsDatabaseManager.syncLapDistancesAndSpeeds()`).
-     * 2. Matched active-step ratio `activeDist / activeDt` summed strictly over consecutive samples
-     *    with `dt in (0.0, MAX_ACTIVE_SAMPLE_GAP_SEC]` (preventing pause-gap `deltaDistanceMeters`
-     *    inflation when `TIME_ACTIVE_s` is `NULL` or `<= 0`).
-     * 3. Finite non-negative unweighted mean of finite `speedMps` values (`0.0` if empty/non-finite).
-     */
     internal fun computeAuthoritativeAverageSpeedMps(
         totalDistanceM: Double,
         timeActiveSec: Int?,
         smoothedOdometry: List<SmoothedOdometryPoint>,
         pauseGapMask: BooleanArray? = null
-    ): Double {
-        if (timeActiveSec != null && timeActiveSec > 0 && totalDistanceM.isFinite() && totalDistanceM >= 0.0) {
-            val speed = totalDistanceM / timeActiveSec.toDouble()
-            if (speed.isFinite() && speed >= 0.0) return speed
-        }
+    ): Double = ErtsSummaryPersistenceHelper.computeAuthoritativeAverageSpeedMps(
+        totalDistanceM, timeActiveSec, smoothedOdometry, pauseGapMask
+    )
 
-        if (smoothedOdometry.size >= 2) {
-            var activeDistM = 0.0
-            var activeDtSec = 0.0
-            for (i in 1 until smoothedOdometry.size) {
-                if (pauseGapMask != null && i < pauseGapMask.size && pauseGapMask[i]) continue
-                val dtSec = (smoothedOdometry[i].timestampMs - smoothedOdometry[i - 1].timestampMs) / 1000.0
-                if (dtSec > 0.0 && dtSec <= MAX_ACTIVE_SAMPLE_GAP_SEC) {
-                    val stepDist = smoothedOdometry[i].deltaDistanceMeters
-                    if (stepDist.isFinite() && stepDist >= 0.0) {
-                        activeDistM += stepDist
-                        activeDtSec += dtSec
-                    }
-                }
-            }
-            if (activeDtSec > 0.0) {
-                val matchedSpeed = activeDistM / activeDtSec
-                if (matchedSpeed.isFinite() && matchedSpeed >= 0.0) return matchedSpeed
-            }
-        }
-
-        var finiteSum = 0.0
-        var finiteCount = 0
-        for (pt in smoothedOdometry) {
-            if (pt.speedMps.isFinite() && pt.speedMps >= 0.0) {
-                finiteSum += pt.speedMps
-                finiteCount++
-            }
-        }
-        return if (finiteCount > 0) finiteSum / finiteCount else 0.0
-    }
-
-    private fun updateExtrema(
-        summariesManager: WorkoutSummariesDatabaseManager,
-        summariesDb: SQLiteDatabase,
-        workoutId: Long,
-        rawRows: List<RawSampleRow>,
-        smoothedOdometry: List<SmoothedOdometryPoint>?,
-        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
-        authoritativeAvgSpeed: Double? = null,
-        pauseGapMask: BooleanArray? = null
-    ) {
-        summariesDb.inTransaction {
-            if (smoothedOdometry != null && smoothedOdometry.isNotEmpty()) {
-                val speeds = smoothedOdometry.map { it.speedMps }
-                val maxSpeed = speeds.maxOrNull() ?: 0.0
-                val avgSpeed = authoritativeAvgSpeed
-                    ?: computeAuthoritativeAverageSpeedMps(
-                        totalDistanceM = smoothedOdometry.sumOf { it.deltaDistanceMeters },
-                        timeActiveSec = null,
-                        smoothedOdometry = smoothedOdometry,
-                        pauseGapMask = pauseGapMask
-                    )
-
-                summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.SPEED_mps, ExtremaType.MAX, maxSpeed, null)
-                summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.SPEED_mps, ExtremaType.AVG, avgSpeed, null)
-
-                // REQ-FIL-019.3 / REQ-FIL-088.3: Exclude Null Island / pre-fix rows from START and END extrema
-                val validIndices = rawRows.indices.filter { i -> hasOutputGnssFix(rawRows[i]) }
-                if (validIndices.isNotEmpty()) {
-                    val startPt = smoothedOdometry[validIndices.first()]
-                    val endPt = smoothedOdometry[validIndices.last()]
-                    val startPos = LatLng(startPt.latitude, startPt.longitude)
-                    val endPos = LatLng(endPt.latitude, endPt.longitude)
-                    summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.LATITUDE, ExtremaType.START, startPos.latitude, startPos)
-                    summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.LONGITUDE, ExtremaType.START, startPos.longitude, startPos)
-                    summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.LATITUDE, ExtremaType.END, endPos.latitude, endPos)
-                    summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.LONGITUDE, ExtremaType.END, endPos.longitude, endPos)
-                }
-            }
-
-            if (smoothedAltitude != null && smoothedAltitude.isNotEmpty()) {
-                val alts = smoothedAltitude.map { it.altitudeM }
-                val minAlt = alts.minOrNull() ?: 0.0
-                val maxAlt = alts.maxOrNull() ?: 0.0
-                val avgAlt = alts.average()
-
-                summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.ALTITUDE, ExtremaType.MIN, minAlt, null)
-                summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.ALTITUDE, ExtremaType.MAX, maxAlt, null)
-                summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.ALTITUDE, ExtremaType.AVG, avgAlt, null)
-
-                val slopes = smoothedAltitude.map { it.slopePercent }
-                val minSlope = slopes.minOrNull() ?: 0.0
-                val maxSlope = slopes.maxOrNull() ?: 0.0
-                summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.SLOPE, ExtremaType.MIN, minSlope, null)
-                summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.SLOPE, ExtremaType.MAX, maxSlope, null)
-            }
-        }
-    }
-
-    /**
-     * Enforces the post-workout ERTS output sanity guard (REQ-FIL-019.4).
-     *
-     * Verifies that smoothed odometry and altitude results are finite, plausible, and do not
-     * exhibit non-physical divergence before committing to SQLite.
-     */
     internal fun isSmoothedOutputSane(
         rawRows: List<RawSampleRow>,
         smoothedOdometry: List<SmoothedOdometryPoint>?,
         smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
         odometryRefinement: RawSidecarPdrRtsRefiner.RefinementResult? = null
-    ): Boolean = (smoothedOdometry == null || isOdometrySane(rawRows, smoothedOdometry, odometryRefinement)) &&
-        (smoothedAltitude == null || isAltitudeSane(smoothedAltitude))
-
-    private fun isNonFinite(vararg values: Double): Boolean = values.any { it.isNaN() || it.isInfinite() }
-
-    @Suppress("ReturnCount")
-    private fun isOdometrySane(
-        rawRows: List<RawSampleRow>,
-        smoothedOdometry: List<SmoothedOdometryPoint>,
-        odometryRefinement: RawSidecarPdrRtsRefiner.RefinementResult? = null
-    ): Boolean {
-        var cumulativeDist = 0.0
-        for (pt in smoothedOdometry) {
-            if (isNonFinite(pt.speedMps, pt.latitude, pt.longitude, pt.deltaDistanceMeters)) {
-                Log.w(TAG, "Sanity check failed: Non-finite value in smoothed odometry point")
-                return false
-            }
-
-            if (pt.speedMps > MAX_PLAUSIBLE_SPEED_MPS || pt.speedMps < 0.0) {
-                Log.w(TAG, "Sanity check failed: Non-physical smoothed speed: ${pt.speedMps} m/s")
-                return false
-            }
-
-            val inBounds = pt.latitude in -90.0..90.0 && pt.longitude in -180.0..180.0
-            if (!inBounds) {
-                Log.w(TAG, "Sanity check failed: Smoothed coordinates out of bounds: (${pt.latitude}, ${pt.longitude})")
-                return false
-            }
-
-            cumulativeDist += pt.deltaDistanceMeters
-        }
-
-        if (cumulativeDist > MAX_PLAUSIBLE_WORKOUT_DISTANCE_M) {
-            Log.w(TAG, "Sanity check failed: Total smoothed distance exceeds 1,000 km: $cumulativeDist m")
-            return false
-        }
-
-        val rawRefDist = estimateRawReferenceDistanceMeters(rawRows)
-        if (odometryRefinement?.usedRawSidecarPdr == true) {
-            return RawSidecarPdrRtsRefiner.isRefinedDistanceSane(
-                cumulativeDist, rawRefDist, MIN_RAW_DISTANCE_FOR_DIVERGENCE_CHECK_M, odometryRefinement
-            )
-        }
-        if (rawRefDist != null && rawRefDist >= MIN_RAW_DISTANCE_FOR_DIVERGENCE_CHECK_M) {
-            if (cumulativeDist > rawRefDist * MAX_DISTANCE_DIVERGENCE_FACTOR) {
-                Log.w(
-                    TAG,
-                    "Sanity check failed: Smoothed distance ($cumulativeDist m) diverges > ${MAX_DISTANCE_DIVERGENCE_FACTOR}x from raw estimate ($rawRefDist m)"
-                )
-                return false
-            }
-            if (cumulativeDist < rawRefDist * MIN_DISTANCE_DIVERGENCE_FACTOR) {
-                Log.w(
-                    TAG,
-                    "Sanity check failed: Smoothed distance ($cumulativeDist m) collapsed < ${MIN_DISTANCE_DIVERGENCE_FACTOR}x of raw estimate ($rawRefDist m)"
-                )
-                return false
-            }
-        }
-        return true
-    }
-
-    /**
-     * Estimates raw reference distance in meters from `DISTANCE_m` delta when populated, or via
-     * pause-aware step-by-step speed integration over active gaps (`<= 5 s`) so pauses do not
-     * inflate expected distance (REQ-FIL-025.3, ATT-8705).
-     */
-    private fun estimateRawReferenceDistanceMeters(rawRows: List<RawSampleRow>): Double? {
-        if (rawRows.size < 2) return null
-
-        val validDistances = rawRows.mapNotNull { row ->
-            row.rawDistanceM?.takeIf { it.isFinite() && it >= 0.0 }
-        }
-        if (validDistances.size >= 2) {
-            val deltaDist = validDistances.last() - validDistances.first()
-            if (deltaDist > 0.0) {
-                return deltaDist
-            }
-        }
-
-        var integratedDist = 0.0
-        var hasValidSpeed = false
-        for (i in 1 until rawRows.size) {
-            if (isPauseBoundary(rawRows, i)) continue
-            val dtSec = (rawRows[i].timestampMs - rawRows[i - 1].timestampMs) / 1000.0
-            if (dtSec > 0.0 && dtSec <= MAX_ACTIVE_SAMPLE_GAP_SEC) {
-                val speed = rawRows[i].speedMps ?: rawRows[i - 1].speedMps
-                if (speed != null && speed.isFinite() && speed > 0.0) {
-                    integratedDist += speed * dtSec
-                    hasValidSpeed = true
-                }
-            }
-        }
-        return if (hasValidSpeed && integratedDist > 0.0) integratedDist else null
-    }
-
-    private fun isAltitudeSane(smoothedAltitude: List<SmoothedAltitudeSlopePoint>): Boolean {
-        for (alt in smoothedAltitude) {
-            if (isNonFinite(alt.altitudeM, alt.slopePercent, alt.verticalSpeedMps, alt.ascentM, alt.descentM)) {
-                Log.w(TAG, "Sanity check failed: Non-finite value in smoothed altitude point")
-                return false
-            }
-
-            val altInBounds = alt.altitudeM in MIN_PLAUSIBLE_ALTITUDE_M..MAX_PLAUSIBLE_ALTITUDE_M
-            if (!altInBounds) {
-                Log.w(TAG, "Sanity check failed: Smoothed altitude out of physical bounds: ${alt.altitudeM} m")
-                return false
-            }
-
-            if (alt.ascentM > MAX_PLAUSIBLE_ASCENT_M || alt.descentM > MAX_PLAUSIBLE_ASCENT_M) {
-                Log.w(TAG, "Sanity check failed: Smoothed ascent/descent exceeds 20,000 m")
-                return false
-            }
-        }
-        return true
-    }
+    ): Boolean = ErtsSummaryPersistenceHelper.isSmoothedOutputSane(
+        rawRows, smoothedOdometry, smoothedAltitude, odometryRefinement
+    )
 
     internal fun parseTimestampMs(timeStr: String?): Long? =
         HrvPostWorkoutRecomputer.parseTimestampMs(timeStr)

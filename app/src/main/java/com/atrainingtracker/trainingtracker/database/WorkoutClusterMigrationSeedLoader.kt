@@ -9,10 +9,8 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.Context
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
-import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
-import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
-import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.android.gms.maps.model.LatLng
 
@@ -33,24 +31,22 @@ internal data class MigrationSpatialSeed(
 internal object WorkoutClusterMigrationSeedLoader {
     internal const val MIN_CLUSTER_DISTANCE_M = 100.0
     private const val SEED_PREFIX_LEN = 10
-    private const val WORKOUT_REPOSITORY_FQCN =
-        "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository"
 
     fun hasPendingHistoryMigration(context: Context, engine: WorkoutClusterEngine): Boolean {
         val existingIds = engine.getAllClustersSync().mapTo(HashSet()) { it.id }
-        val pendingRoute = RoutesRepository.getInstance(context).getAllRoutesFromDb().any {
+        val pendingRoute = ClusterPersistencePorts.resolveRoutesPort(context).getAllRoutesFromDb().any {
             it.path.size >= 2 && (it.summary.clusterId <= 0L || it.summary.clusterId !in existingIds)
         }
         if (pendingRoute) return true
         val repo = ClusterWorkoutDataPortRegistry.resolve(context)
         val distEligible = collectCandidates(repo).filter { it.distance > MIN_CLUSTER_DISTANCE_M }
-        val cids = if (distEligible.isEmpty()) emptyMap() else loadClusterIds(context, repo, distEligible)
+        val cids = if (distEligible.isEmpty()) emptyMap() else loadClusterIds(repo, distEligible)
         val unclustered = distEligible.filter {
             val cid = cids[it.workoutId] ?: -1L
             cid <= 0L || cid !in existingIds
         }
         return unclustered.chunked(WorkoutClusterHistoryMigrator.MIGRATION_BATCH_SIZE).any { chunk ->
-            val batched = resolveBatchedPort(context, repo)
+            val batched = (repo as? BatchedClusterWorkoutDataPort)
                 ?.getClusterExtremaPositionsForWorkouts(chunk.map { it.workoutId })
             chunk.any { readExtrema(repo, it.workoutId, batched, includeAlt = false) != null }
         }
@@ -63,11 +59,12 @@ internal object WorkoutClusterMigrationSeedLoader {
             pts.minOf { it.latitude }, pts.minOf { it.longitude },
             pts.maxOf { it.latitude }, pts.maxOf { it.longitude }
         )
-        val sportId = SportTypesRepository.getSportTypeId(route.summary.bSportType)
+        val sportId = SportTypeDatabaseManager.getSportTypeId(route.summary.bSportType)
         val norm = WorkoutClusterEngine.stripHitCount(route.summary.name).trim().ifBlank { null }
         return MigrationSpatialSeed(
             pts.first(), pts.last(), WorkoutClusterEngine.findApexFromPoints(pts.first(), pts, pts.last()),
-            route.summary.distance, bounds, sportId, SportTypesRepository.getInstance(context).getBSportType(sportId),
+            route.summary.distance, bounds, sportId,
+            ClusterPersistencePorts.resolveSportTypePort(context).getBSportType(sportId),
             isDefault = false, normalizedName = norm, seedName = norm ?: "", polyline = pts, incrementHitCount = false
         )
     }
@@ -79,9 +76,9 @@ internal object WorkoutClusterMigrationSeedLoader {
         candidates: List<ClusterWorkoutCandidateDto>
     ): List<Pair<Long, MigrationSpatialSeed>> {
         if (candidates.isEmpty()) return emptyList()
-        val batched = resolveBatchedPort(context, workoutRepo)
+        val batched = (workoutRepo as? BatchedClusterWorkoutDataPort)
             ?.getClusterExtremaPositionsForWorkouts(candidates.map { it.workoutId })
-        val sportRepo = SportTypesRepository.getInstance(context)
+        val sportPort = ClusterPersistencePorts.resolveSportTypePort(context)
         return candidates.mapNotNull { c ->
             val wId = c.workoutId
             val ex = readExtrema(workoutRepo, wId, batched, includeAlt = true) ?: return@mapNotNull null
@@ -101,7 +98,7 @@ internal object WorkoutClusterMigrationSeedLoader {
             val seedName = normName ?: resolveSeedName(context, ex.start!!, c.fileBaseName)
             wId to MigrationSpatialSeed(
                 ex.start!!, ex.end!!, ex.apex!!, c.distance, bounds, c.sportId,
-                sportRepo.getBSportType(c.sportId), isDefault, normName, seedName, rawPoly,
+                sportPort.getBSportType(c.sportId), isDefault, normName, seedName, rawPoly,
                 StreamSummaryCalculator.decodePolylineOrNull(rawPoly),
                 ex.minAlt, ex.maxAlt, minA, maxA, incrementHitCount = true
             )
@@ -114,18 +111,10 @@ internal object WorkoutClusterMigrationSeedLoader {
         }
 
     fun loadClusterIds(
-        context: Context,
         repo: ClusterWorkoutDataPort,
         candidates: List<ClusterWorkoutCandidateDto>
-    ): Map<Long, Long> = resolveBatchedPort(context, repo)?.getWorkoutClusterIds(candidates.map { it.workoutId })
+    ): Map<Long, Long> = (repo as? BatchedClusterWorkoutDataPort)?.getWorkoutClusterIds(candidates.map { it.workoutId })
         ?: candidates.associate { it.workoutId to repo.getWorkoutClusterId(it.workoutId) }
-
-    private fun resolveBatchedPort(context: Context, repo: ClusterWorkoutDataPort): BatchedClusterWorkoutDataPort? =
-        when {
-            repo is BatchedClusterWorkoutDataPort -> repo
-            repo.javaClass.name == WORKOUT_REPOSITORY_FQCN -> SummariesManagerClusterWorkoutDataPort(context)
-            else -> null
-        }
 
     private fun readExtrema(
         repo: ClusterWorkoutDataPort, wId: Long,
@@ -142,9 +131,10 @@ internal object WorkoutClusterMigrationSeedLoader {
         )
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun resolveSeedName(context: Context, start: LatLng, fileBaseName: String?): String {
         val seedName = try {
-            val loc = KnownLocationsRepository.getInstance(context).getMyLocation(start)
+            val loc = ClusterPersistencePorts.resolveKnownLocationsPort(context).getMyLocation(start)
             WorkoutAutoNamingHelper.generateClusterSeedName(context, loc)
         } catch (_: Exception) { null }
         val fallback = fileBaseName?.take(SEED_PREFIX_LEN) ?: "Workout"

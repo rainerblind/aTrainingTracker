@@ -80,22 +80,22 @@ class TestCheckStaticAnalysisBaselines(unittest.TestCase):
         self.assertLessEqual(details["detekt_baseline_count"], DEFAULT_DETEKT_CEILING)
         self.assertEqual(details["lint_baseline_count"], DEFAULT_LINT_CEILING)
         self.assertEqual(details["lint_recycle_count"], 0)
-        self.assertLessEqual(DEFAULT_DETEKT_CEILING, 5746)
+        self.assertLessEqual(DEFAULT_DETEKT_CEILING, 5377)
         self.assertLessEqual(DEFAULT_LINT_CEILING, 128)
-        self.assertLessEqual(DEFAULT_PMD_CEILING, 58)
+        self.assertLessEqual(DEFAULT_PMD_CEILING, 50)
 
     @tst("TST-PRO-149.3")
     def test_ratcheted_detekt_and_pruned_lint_ceilings_c49_09(self):
-        """TST-PRO-149.3 (ATT-10125 / C49-09, ratcheted ATT-10262): Ratcheted Detekt (5746), Lint (128) and PMD (58) ceilings hold on live repo."""
-        self.assertEqual(DEFAULT_DETEKT_CEILING, 5746)
+        """TST-PRO-149.3 (ATT-10125 / C49-09, ratcheted ATT-10256): Ratcheted Detekt (5377), Lint (128) and PMD (50) ceilings hold on live repo."""
+        self.assertEqual(DEFAULT_DETEKT_CEILING, 5377)
         self.assertEqual(DEFAULT_LINT_CEILING, 128)
-        self.assertEqual(DEFAULT_PMD_CEILING, 58)
+        self.assertEqual(DEFAULT_PMD_CEILING, 50)
         passed, details, messages = check_baseline_ratchet(require_pmd=True)
         self.assertTrue(passed, messages)
-        self.assertEqual(details["detekt_baseline_count"], 5746)
+        self.assertEqual(details["detekt_baseline_count"], 5377)
         self.assertEqual(details["lint_baseline_count"], 128)
         self.assertEqual(details["lint_recycle_count"], 0)
-        self.assertEqual(details["pmd_baseline_count"], 58)
+        self.assertEqual(details["pmd_baseline_count"], 50)
 
     def test_ratchet_fails_when_recycle_issue_present(self):
         """TST-PRO-133.4: Any Recycle suppression in app/lint-baseline.xml must fail ratchet."""

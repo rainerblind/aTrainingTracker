@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
 import com.atrainingtracker.trainingtracker.database.FootPodCalibrationSource
 import com.atrainingtracker.trainingtracker.database.FootPodCalibrationStore
 import com.atrainingtracker.trainingtracker.database.FootPodShoeCalibrationFactor
+import com.atrainingtracker.trainingtracker.database.PostWorkoutEquipmentPort
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
@@ -45,12 +46,18 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Domain alias for persisted equipment rows so UI ViewModels reference `repositories.EquipmentItem`
+ * rather than `EquipmentDbHelper.EquipmentData` directly (`REQ-DAT-055.3`).
+ */
+typealias EquipmentItem = EquipmentDbHelper.EquipmentData
+
 @Suppress("TooManyFunctions")
 open class EquipmentRepository internal constructor(
     private val context: Context,
     private val dbHelper: EquipmentDbHelper? = null,
     private val linkManager: SportTypeEquipmentLinkManager? = null
-) : CoroutineScope {
+) : CoroutineScope, PostWorkoutEquipmentPort {
 
     private val job = SupervisorJob()
     override val coroutineContext = Dispatchers.IO + job
@@ -83,7 +90,7 @@ open class EquipmentRepository internal constructor(
     open fun updateDeviceLinkWheelPosition(equipmentId: Long, sensorId: Long, wheelPosition: WheelPosition) =
         equipmentDbHelper.updateDeviceLinkWheelPosition(equipmentId, sensorId, wheelPosition)
 
-    open fun getWheelPosition(equipmentId: Long, sensorId: Long): WheelPosition? =
+    override fun getWheelPosition(equipmentId: Long, sensorId: Long): WheelPosition? =
         equipmentDbHelper.getWheelPosition(equipmentId, sensorId)
 
     open fun getDeviceWheelPositionsForEquipment(equipmentId: Long): Map<Long, WheelPosition> =
@@ -95,12 +102,12 @@ open class EquipmentRepository internal constructor(
     open fun getWheelPositionForDevice(sensorId: Long): WheelPosition =
         equipmentDbHelper.getWheelPositionForDevice(sensorId)
 
-    open fun addCircumferenceHistory(
+    override fun addCircumferenceHistory(
         equipmentId: Long,
         timestampMs: Long,
         wheelPosition: WheelPosition,
         circumferenceMm: Int,
-        source: String? = null
+        source: String?
     ): Long {
         val rowId = equipmentDbHelper.addCircumferenceHistory(
             equipmentId, timestampMs, wheelPosition, circumferenceMm, source
@@ -111,7 +118,7 @@ open class EquipmentRepository internal constructor(
         return rowId
     }
 
-    open fun getCircumferenceHistory(equipmentId: Long): List<WheelCircumferenceRecord> =
+    override fun getCircumferenceHistory(equipmentId: Long): List<WheelCircumferenceRecord> =
         equipmentDbHelper.getCircumferenceHistory(equipmentId)
 
     open fun clearCircumferenceHistory(equipmentId: Long): Int {
@@ -123,7 +130,7 @@ open class EquipmentRepository internal constructor(
     }
 
     /** Resolves unique active `RUN` shoe linked to [deviceId], or `null` (`REQ-SEN-044.3`). */
-    open fun resolveUniqueActiveRunShoeForDevice(deviceId: Long): ActiveRunShoe? {
+    override fun resolveUniqueActiveRunShoeForDevice(deviceId: Long): ActiveRunShoe? {
         val linkedIds = if (deviceId > 0L) {
             equipmentDbHelper.getLinkedEquipmentIdsFromDeviceId(deviceId).toSet()
         } else {
@@ -139,13 +146,13 @@ open class EquipmentRepository internal constructor(
         return unique?.let { ActiveRunShoe(id = it.id, name = it.name) }
     }
 
-    open fun getFootPodShoeCalibrationFactor(deviceId: Long, equipmentId: Long): FootPodShoeCalibrationFactor? =
+    override fun getFootPodShoeCalibrationFactor(deviceId: Long, equipmentId: Long): FootPodShoeCalibrationFactor? =
         FootPodCalibrationStore.getShoeCalibrationFactor(equipmentDbHelper.readableDatabase, deviceId, equipmentId)
 
-    open fun recordFootPodCalibration(
+    override fun recordFootPodCalibration(
         deviceId: Long, equipmentId: Long?, calibrationFactor: Double, timestampMs: Long,
-        source: FootPodCalibrationSource, workoutId: Long? = null,
-        qualifiedDistanceMeters: Double? = null, updateActiveFactor: Boolean = true
+        source: FootPodCalibrationSource, workoutId: Long?,
+        qualifiedDistanceMeters: Double?, updateActiveFactor: Boolean
     ): Long {
         if (deviceId <= 0L || !calibrationFactor.isFinite()) return -1L
         val db = equipmentDbHelper.writableDatabase
@@ -170,25 +177,25 @@ open class EquipmentRepository internal constructor(
 
     open fun getFootPodCalibrationHistoryForEquipment(equipmentId: Long): List<FootPodCalibrationRecord> =
         FootPodCalibrationStore.getHistoryForEquipment(equipmentDbHelper.readableDatabase, equipmentId)
-    open fun getFootPodCalibrationHistoryForDevice(
-        deviceId: Long, equipmentId: Long? = null
+    override fun getFootPodCalibrationHistoryForDevice(
+        deviceId: Long, equipmentId: Long?
     ): List<FootPodCalibrationRecord> =
         FootPodCalibrationStore.getHistoryForDevice(equipmentDbHelper.readableDatabase, deviceId, equipmentId)
     open fun getFootPodFallbackHistoryForDevice(deviceId: Long): List<FootPodCalibrationRecord> =
         FootPodCalibrationStore.getFallbackHistoryForDevice(equipmentDbHelper.readableDatabase, deviceId)
-    open fun hasPostWorkoutFootPodCalibration(deviceId: Long, workoutId: Long): Boolean =
+    override fun hasPostWorkoutFootPodCalibration(deviceId: Long, workoutId: Long): Boolean =
         FootPodCalibrationStore.hasPostWorkoutHistory(equipmentDbHelper.readableDatabase, deviceId, workoutId)
     open fun getLatestFootPodHistoryTimestampMs(deviceId: Long, equipmentId: Long?): Long? =
         FootPodCalibrationStore.getLatestHistoryTimestampMs(equipmentDbHelper.readableDatabase, deviceId, equipmentId)
-    open fun isRunShoeEquipment(equipmentId: Long): Boolean =
+    override fun isRunShoeEquipment(equipmentId: Long): Boolean =
         equipmentId > 0L && equipmentDbHelper.getEquipmentItems(BSportType.RUN).any { it.id == equipmentId }
 
     /** Returns true if [equipmentId] identifies a cycling bike equipment row (`REQ-SEN-049.2`). */
-    open fun isBikeEquipment(equipmentId: Long): Boolean =
+    override fun isBikeEquipment(equipmentId: Long): Boolean =
         equipmentId > 0L && equipmentDbHelper.getEquipmentItems(BSportType.BIKE).any { it.id == equipmentId }
 
     /** Resolves unique active (non-retired) `BIKE` linked to [deviceId], or `null` (`REQ-SEN-049.2`). */
-    open fun resolveUniqueActiveBikeIdForDevice(deviceId: Long): Long? {
+    override fun resolveUniqueActiveBikeIdForDevice(deviceId: Long): Long? {
         val linkedIds = if (deviceId > 0L) {
             equipmentDbHelper.getLinkedEquipmentIdsFromDeviceId(deviceId).toSet()
         } else {
@@ -455,6 +462,10 @@ open class EquipmentRepository internal constructor(
         // @Volatile guarantees that writes to this field are immediately visible to other threads.
         @Volatile
         private var INSTANCE: EquipmentRepository? = null
+
+        init {
+            PersistencePortBootstrap.registerEquipmentPorts()
+        }
 
         /**
          * Gets the singleton instance of the EquipmentRepository.

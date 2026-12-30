@@ -18,12 +18,12 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.tuning.categories
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -74,8 +74,21 @@ import com.atrainingtracker.trainingtracker.ui.dialogs.FirstJubileeCelebrationDi
 import com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialog
 import kotlinx.coroutines.launch
 
+private const val DEBUG_CARD_ALPHA = 0.5f
+private const val DEBUG_SUBTITLE_ALPHA = 0.8f
+private const val DEBUG_DIVIDER_ALPHA = 0.2f
+private const val PREVIEW_JUBILEE_COUNT = 100
+private const val GOLD_BIKES = 3
+private const val GOLD_SHOES = 2
+private const val GOLD_SENSORS = 5
+private const val GOLD_POWER_METERS = 1
+private const val DIAMOND_BIKES = 4
+private const val DIAMOND_SHOES = 3
+private const val DIAMOND_SENSORS = 8
+private const val DIAMOND_POWER_METERS = 2
+
 /**
- * Diagnostic Supporter Tier Override UI strictly compiled and exposed in BuildConfig.DEBUG (REQ-SET-087.2).
+ * Diagnostic Supporter Tier Override UI strictly compiled and exposed in BuildConfig.DEBUG (`REQ-SET-087.2`).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,7 +105,7 @@ fun SupporterDebugSection() {
 
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = DEBUG_CARD_ALPHA)
         ),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
@@ -100,143 +113,17 @@ fun SupporterDebugSection() {
             .padding(vertical = 8.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = stringResource(R.string.debug_supporter_override_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.debug_supporter_override_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SupporterTierOverride.values().forEach { override ->
-                    val isSelected = currentOverride == override
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            scope.launch {
-                                settingsDataStore.setSupporterTierOverride(override)
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = override.name.removePrefix("FORCE_"),
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.tertiary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onTertiary
-                        )
-                    )
+            SupporterTierOverrideControls(
+                currentOverride = currentOverride,
+                onSelectOverride = { override ->
+                    scope.launch { settingsDataStore.setSupporterTierOverride(override) }
                 }
-            }
-
-            // Jubilee Celebration Dialog 1-Tap Preview (ATT-2308 / REQ-REV-005)
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.2f))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = stringResource(R.string.debug_jubilee_preview_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.debug_jubilee_preview_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            FilledTonalButton(
-                onClick = { showPreviewJubileeDialog = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.EmojiEvents,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(text = stringResource(R.string.debug_jubilee_preview_button))
-            }
-
-            // N+1 Garage Detector 1-Tap Preview & Flag Reset (ATT-5299 / REQ-SET-088.6)
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.2f))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = stringResource(R.string.debug_garage_nudge_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.debug_garage_nudge_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = { showPreviewGoldGarageDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.DirectionsBike,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = stringResource(R.string.debug_garage_preview_gold),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                FilledTonalButton(
-                    onClick = { showPreviewDiamondGarageDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Diamond,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = stringResource(R.string.debug_garage_preview_diamond),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedButton(
-                onClick = {
+            SupporterJubileePreviewControls(onPreviewClick = { showPreviewJubileeDialog = true })
+            SupporterGaragePreviewControls(
+                onPreviewGold = { showPreviewGoldGarageDialog = true },
+                onPreviewDiamond = { showPreviewDiamondGarageDialog = true },
+                onResetFlags = {
                     scope.launch {
                         settingsDataStore.resetGarageNudgeFlags()
                         Toast.makeText(
@@ -245,70 +132,208 @@ fun SupporterDebugSection() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(text = stringResource(R.string.debug_garage_reset_flags))
-            }
+                }
+            )
         }
     }
 
+    SupporterDebugPreviewDialogs(
+        context = context,
+        showPreviewJubileeDialog = showPreviewJubileeDialog,
+        showPreviewGoldGarageDialog = showPreviewGoldGarageDialog,
+        showPreviewDiamondGarageDialog = showPreviewDiamondGarageDialog,
+        onDismissJubilee = { showPreviewJubileeDialog = false },
+        onDismissGold = { showPreviewGoldGarageDialog = false },
+        onDismissDiamond = { showPreviewDiamondGarageDialog = false }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SupporterTierOverrideControls(
+    currentOverride: SupporterTierOverride,
+    onSelectOverride: (SupporterTierOverride) -> Unit
+) {
+    Text(
+        text = stringResource(R.string.debug_supporter_override_title),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onTertiaryContainer
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = stringResource(R.string.debug_supporter_override_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = DEBUG_SUBTITLE_ALPHA)
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        SupporterTierOverride.entries.forEach { override ->
+            val isSelected = currentOverride == override
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelectOverride(override) },
+                label = {
+                    Text(
+                        text = override.name.removePrefix("FORCE_"),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun SupporterJubileePreviewControls(onPreviewClick: () -> Unit) {
+    Spacer(modifier = Modifier.height(14.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = DEBUG_DIVIDER_ALPHA))
+    Spacer(modifier = Modifier.height(10.dp))
+    Text(
+        text = stringResource(R.string.debug_jubilee_preview_title),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onTertiaryContainer
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = stringResource(R.string.debug_jubilee_preview_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = DEBUG_SUBTITLE_ALPHA)
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    FilledTonalButton(onClick = onPreviewClick, modifier = Modifier.fillMaxWidth()) {
+        Icon(imageVector = Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(text = stringResource(R.string.debug_jubilee_preview_button))
+    }
+}
+
+@Composable
+private fun SupporterGaragePreviewControls(
+    onPreviewGold: () -> Unit,
+    onPreviewDiamond: () -> Unit,
+    onResetFlags: () -> Unit
+) {
+    Spacer(modifier = Modifier.height(14.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = DEBUG_DIVIDER_ALPHA))
+    Spacer(modifier = Modifier.height(10.dp))
+    Text(
+        text = stringResource(R.string.debug_garage_nudge_title),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onTertiaryContainer
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = stringResource(R.string.debug_garage_nudge_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = DEBUG_SUBTITLE_ALPHA)
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = onPreviewGold, modifier = Modifier.fillMaxWidth()) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.DirectionsBike,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(
+                text = stringResource(R.string.debug_garage_preview_gold),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        FilledTonalButton(onClick = onPreviewDiamond, modifier = Modifier.fillMaxWidth()) {
+            Icon(imageVector = Icons.Default.Diamond, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(
+                text = stringResource(R.string.debug_garage_preview_diamond),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    OutlinedButton(onClick = onResetFlags, modifier = Modifier.fillMaxWidth()) {
+        Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(text = stringResource(R.string.debug_garage_reset_flags))
+    }
+}
+
+@Composable
+private fun SupporterDebugPreviewDialogs(
+    context: Context,
+    showPreviewJubileeDialog: Boolean,
+    showPreviewGoldGarageDialog: Boolean,
+    showPreviewDiamondGarageDialog: Boolean,
+    onDismissJubilee: () -> Unit,
+    onDismissGold: () -> Unit,
+    onDismissDiamond: () -> Unit
+) {
     if (showPreviewJubileeDialog) {
         val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
         val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
-
         FirstJubileeCelebrationDialog(
-            count = 100,
+            count = PREVIEW_JUBILEE_COUNT,
             sportName = stringResource(R.string.sport_types),
             supporterTier = effectiveTier,
             onRequestInAppReview = {
-                showPreviewJubileeDialog = false
+                onDismissJubilee()
                 FirstJubileeActionHelper.launchInAppReviewOrStore(context)
             },
             onSendFeedbackEmail = {
-                showPreviewJubileeDialog = false
+                onDismissJubilee()
                 FirstJubileeActionHelper.launchFeedbackEmail(context)
             },
-            onNavigateToSupporter = {
-                showPreviewJubileeDialog = false
-            },
-            onDismiss = {
-                showPreviewJubileeDialog = false
-            }
+            onNavigateToSupporter = onDismissJubilee,
+            onDismiss = onDismissJubilee
         )
     }
-
     if (showPreviewGoldGarageDialog) {
-        val dummyGoldEvent = GarageNudgeEvent(
-            league = GarageLeague.GOLD,
-            stats = GarageStats(bikeCount = 3, shoeCount = 2, sensorCount = 5, powerMeterCount = 1),
-            recommendedPlanId = GarageNudgeEvaluator.PLAN_GOLD,
-            currentTier = SupporterTier.SILVER
-        )
         GarageUpgradeNudgeDialog(
-            event = dummyGoldEvent,
-            onUpgrade = { showPreviewGoldGarageDialog = false },
-            onDismiss = { showPreviewGoldGarageDialog = false }
+            event = GarageNudgeEvent(
+                league = GarageLeague.GOLD,
+                stats = GarageStats(
+                    bikeCount = GOLD_BIKES,
+                    shoeCount = GOLD_SHOES,
+                    sensorCount = GOLD_SENSORS,
+                    powerMeterCount = GOLD_POWER_METERS
+                ),
+                recommendedPlanId = GarageNudgeEvaluator.PLAN_GOLD,
+                currentTier = SupporterTier.SILVER
+            ),
+            onUpgrade = { onDismissGold() },
+            onDismiss = onDismissGold
         )
     }
-
     if (showPreviewDiamondGarageDialog) {
-        val dummyDiamondEvent = GarageNudgeEvent(
-            league = GarageLeague.DIAMOND,
-            stats = GarageStats(bikeCount = 4, shoeCount = 3, sensorCount = 8, powerMeterCount = 2),
-            recommendedPlanId = GarageNudgeEvaluator.PLAN_DIAMOND,
-            currentTier = SupporterTier.GOLD
-        )
         GarageUpgradeNudgeDialog(
-            event = dummyDiamondEvent,
-            onUpgrade = { showPreviewDiamondGarageDialog = false },
-            onDismiss = { showPreviewDiamondGarageDialog = false }
+            event = GarageNudgeEvent(
+                league = GarageLeague.DIAMOND,
+                stats = GarageStats(
+                    bikeCount = DIAMOND_BIKES,
+                    shoeCount = DIAMOND_SHOES,
+                    sensorCount = DIAMOND_SENSORS,
+                    powerMeterCount = DIAMOND_POWER_METERS
+                ),
+                recommendedPlanId = GarageNudgeEvaluator.PLAN_DIAMOND,
+                currentTier = SupporterTier.GOLD
+            ),
+            onUpgrade = { onDismissDiamond() },
+            onDismiss = onDismissDiamond
         )
     }
 }

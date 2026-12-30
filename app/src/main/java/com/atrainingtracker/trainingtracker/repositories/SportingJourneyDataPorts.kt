@@ -32,7 +32,6 @@ import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
-import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.ActiveDeviceLink
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.ClimbMeta
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.ClusterMeta

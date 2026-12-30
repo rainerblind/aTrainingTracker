@@ -18,7 +18,9 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.strava
 
+import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,12 +38,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
@@ -75,22 +80,34 @@ import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.segments.StravaSegmentsSyncWorker
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val STRAVA_SWITCH_SCALE = 0.8f
+private const val KEY_UPLOAD_STRAVA_GPS = "uploadStravaGPS"
+private const val KEY_UPLOAD_STRAVA_ALTITUDE = "uploadStravaAltitude"
+private const val KEY_UPLOAD_STRAVA_HR = "uploadStravaHR"
+private const val KEY_UPLOAD_STRAVA_POWER = "uploadStravaPower"
+private const val KEY_UPLOAD_STRAVA_CADENCE = "uploadStravaCadence"
+
+private data class StravaUploadDraft(
+    val uploadGps: Boolean = true,
+    val uploadAltitude: Boolean = true,
+    val uploadHr: Boolean = true,
+    val uploadPower: Boolean = true,
+    val uploadCadence: Boolean = true,
+    val downloadStravaPhotos: Boolean = false
+)
+
 /**
- * Bottom sheet composable for configuring Strava integration, synchronizations, and selective upload settings.
+ * Bottom sheet composable for configuring Strava integration, synchronizations, and selective upload settings
+ * (`REQ-UI-488`, `REQ-EXP-050`, `REQ-SET-156.4`, `REQ-SET-159.1`, `REQ-RAD-007.1`).
  *
- * Architectural Role:
- * - Replaces the legacy full-screen [StravaUploadFragment] outlier with an [AppBottomSheetContent] dialog.
- * - Provides connection controls (OAuth initiation, disconnection, and loading indicator) using authentic brand assets.
- * - Provides manual synchronization triggers for Strava equipment and routes with formatted timestamp summaries.
- * - Provides interactive toggles for selective telemetry upload (GPS, Altitude, Heart Rate, Power, Cadence).
- * - Integrates standard [AppDialogActions.SaveCancel] to stage selective upload preference changes transactionally.
- *
- * @param onDismiss Callback invoked to dismiss the modal bottom sheet dialog.
+ * Note: `uploadStravaRadarSummary` is exclusively governed by `RadarSettingsSection` (`§3.2`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,108 +118,308 @@ fun StravaSettingsDialog(
     val appContext = remember(context) { context.applicationContext ?: context }
     val coroutineScope = rememberCoroutineScope()
     val prefs = remember(appContext) { PreferenceManager.getDefaultSharedPreferences(appContext) }
-
-    var isConnected by remember { mutableStateOf(TrainingApplication.getStravaAccessToken() != null) }
     val authState by StravaAuthRepository.getInstance().authState.collectAsState()
+    val syncState = rememberStravaSyncState(appContext = appContext, prefs = prefs)
+    var uploadDraft by remember(prefs, context) { mutableStateOf(loadStravaUploadDraft(prefs, context)) }
+    var showDisconnectConfirmation by remember { mutableStateOf(false) }
 
-    var equipmentLastUpdate by remember {
-        mutableStateOf(TrainingApplication.getLastUpdateTimeOfStravaEquipment())
+    HandleStravaAuthSuccess(
+        authState = authState,
+        appContext = appContext,
+        isEquipmentSyncing = syncState.isEquipmentSyncing,
+        segmentsRepo = syncState.segmentsRepo,
+        routesRepo = syncState.routesRepo,
+        onReposResolved = syncState::onReposResolved,
+        onConnected = { syncState.isConnected = true }
+    )
+
+    StravaSettingsSheetHost(
+        context = context,
+        appContext = appContext,
+        prefs = prefs,
+        coroutineScope = coroutineScope,
+        syncState = syncState,
+        isConnecting = authState is StravaAuthState.Loading,
+        uploadDraft = uploadDraft,
+        onUploadDraftChange = { uploadDraft = it },
+        onDisconnectClick = { showDisconnectConfirmation = true },
+        onDismiss = onDismiss
+    )
+
+    if (showDisconnectConfirmation) {
+        StravaDisconnectConfirmationDialog(
+            onConfirm = {
+                showDisconnectConfirmation = false
+                StravaDataPurgeManager.purgeAllStravaData(appContext, alsoRevokeRemote = true) {
+                    syncState.isConnected = false
+                }
+                syncState.isConnected = false
+            },
+            onDismiss = { showDisconnectConfirmation = false }
+        )
     }
-    var routesLastUpdate by remember {
-        mutableStateOf(TrainingApplication.getLastUpdateTimeOfStravaRoutes())
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun StravaSettingsSheetHost(
+    context: Context,
+    appContext: Context,
+    prefs: android.content.SharedPreferences,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    syncState: StravaSyncUiState,
+    isConnecting: Boolean,
+    uploadDraft: StravaUploadDraft,
+    onUploadDraftChange: (StravaUploadDraft) -> Unit,
+    onDisconnectClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    StravaSettingsSheetBody(
+        isConnected = syncState.isConnected,
+        isConnecting = isConnecting,
+        equipmentLastUpdate = syncState.equipmentLastUpdate,
+        routesLastUpdate = syncState.routesLastUpdate,
+        segmentsLastUpdate = syncState.segmentsLastUpdate,
+        isEquipmentSyncing = syncState.isEquipmentSyncing,
+        isRoutesSyncing = syncState.isRoutesSyncing,
+        isSegmentsSyncing = syncState.isSegmentsSyncing,
+        uploadDraft = uploadDraft,
+        onUploadDraftChange = onUploadDraftChange,
+        onConnectClick = { StravaHelper.requestAccessToken(context) },
+        onDisconnectClick = onDisconnectClick,
+        onSyncEquipment = {
+            if (!syncState.isEquipmentSyncing) StravaEquipmentSynchronizeThread(appContext).start()
+        },
+        onSyncRoutes = {
+            triggerRoutesSync(syncState.isRoutesSyncing, syncState.routesRepo, appContext, coroutineScope) {
+                syncState.routesRepo = it
+            }
+        },
+        onSyncSegments = {
+            triggerSegmentsSync(syncState.isSegmentsSyncing, syncState.segmentsRepo, appContext, coroutineScope) {
+                syncState.segmentsRepo = it
+            }
+        },
+        onSave = {
+            persistStravaDraft(prefs, uploadDraft, syncState.isConnected, appContext)
+            onDismiss()
+        },
+        onDismiss = onDismiss
+    )
+}
+
+private class StravaSyncMutableState {
+    var isConnected by mutableStateOf(TrainingApplication.getStravaAccessToken() != null)
+    var equipmentLastUpdate by mutableStateOf(TrainingApplication.getLastUpdateTimeOfStravaEquipment())
+    var routesLastUpdate by mutableStateOf(TrainingApplication.getLastUpdateTimeOfStravaRoutes())
+    var segmentsLastUpdate by mutableStateOf(TrainingApplication.getLastUpdateTimeOfStravaSegments())
+    var segmentsRepo by mutableStateOf<SegmentsRepository?>(null)
+    var routesRepo by mutableStateOf<RoutesRepository?>(null)
+
+    fun onReposResolved(segments: SegmentsRepository, routes: RoutesRepository) {
+        segmentsRepo = segments
+        routesRepo = routes
     }
-    var segmentsLastUpdate by remember {
-        mutableStateOf(TrainingApplication.getLastUpdateTimeOfStravaSegments())
+}
+
+private class StravaSyncUiState(
+    private val backing: StravaSyncMutableState,
+    private val equipmentSyncingState: State<Boolean>,
+    private val segmentsSyncingState: State<Boolean>,
+    private val routesSyncingState: State<Boolean>
+) {
+    var isConnected: Boolean
+        get() = backing.isConnected
+        set(value) { backing.isConnected = value }
+    val equipmentLastUpdate: String get() = backing.equipmentLastUpdate.orEmpty()
+    val routesLastUpdate: String get() = backing.routesLastUpdate.orEmpty()
+    val segmentsLastUpdate: String get() = backing.segmentsLastUpdate.orEmpty()
+    var segmentsRepo: SegmentsRepository?
+        get() = backing.segmentsRepo
+        set(value) { backing.segmentsRepo = value }
+    var routesRepo: RoutesRepository?
+        get() = backing.routesRepo
+        set(value) { backing.routesRepo = value }
+    val isEquipmentSyncing: Boolean get() = equipmentSyncingState.value
+    val isSegmentsSyncing: Boolean get() = segmentsSyncingState.value
+    val isRoutesSyncing: Boolean get() = routesSyncingState.value
+
+    fun onReposResolved(segments: SegmentsRepository, routes: RoutesRepository) {
+        backing.onReposResolved(segments, routes)
     }
-    val isEquipmentSyncing by EquipmentRepository.isSyncing.collectAsState()
-    var segmentsRepo by remember { mutableStateOf<SegmentsRepository?>(null) }
-    var routesRepo by remember { mutableStateOf<RoutesRepository?>(null) }
+}
+
+@Composable
+private fun rememberStravaSyncState(appContext: Context, prefs: SharedPreferences): StravaSyncUiState {
+    val backing = remember { StravaSyncMutableState() }
+    val idleSyncFlow = remember { MutableStateFlow(false) }
+    val equipmentSyncingState = EquipmentRepository.isSyncing.collectAsState()
+    val segmentsSyncingState = (backing.segmentsRepo?.isSyncing ?: idleSyncFlow).collectAsState()
+    val routesSyncingState = (backing.routesRepo?.isSyncing ?: idleSyncFlow).collectAsState()
+
     LaunchedEffect(appContext) {
         val (resolvedSegments, resolvedRoutes) = withContext(Dispatchers.IO) {
             SegmentsRepository.getInstance(appContext) to RoutesRepository.getInstance(appContext)
         }
-        segmentsRepo = resolvedSegments
-        routesRepo = resolvedRoutes
+        backing.onReposResolved(resolvedSegments, resolvedRoutes)
     }
-    val idleSyncFlow = remember { MutableStateFlow(false) }
-    val isSegmentsSyncing by (segmentsRepo?.isSyncing ?: idleSyncFlow).collectAsState()
-    val isRoutesSyncing by (routesRepo?.isSyncing ?: idleSyncFlow).collectAsState()
+    ObserveStravaPreferenceChanges(
+        prefs = prefs,
+        onEquipmentUpdate = { backing.equipmentLastUpdate = TrainingApplication.getLastUpdateTimeOfStravaEquipment() },
+        onRoutesUpdate = { backing.routesLastUpdate = TrainingApplication.getLastUpdateTimeOfStravaRoutes() },
+        onSegmentsUpdate = { backing.segmentsLastUpdate = TrainingApplication.getLastUpdateTimeOfStravaSegments() },
+        onTokenChange = { backing.isConnected = TrainingApplication.getStravaAccessToken() != null }
+    )
+    return remember(backing, equipmentSyncingState, segmentsSyncingState, routesSyncingState) {
+        StravaSyncUiState(backing, equipmentSyncingState, segmentsSyncingState, routesSyncingState)
+    }
+}
 
-    var uploadGps by remember {
-        mutableStateOf(prefs.getBoolean("uploadStravaGPS", true))
-    }
-    var uploadAltitude by remember {
-        mutableStateOf(prefs.getBoolean("uploadStravaAltitude", true))
-    }
-    var uploadHr by remember {
-        mutableStateOf(prefs.getBoolean("uploadStravaHR", true))
-    }
-    var uploadPower by remember {
-        mutableStateOf(prefs.getBoolean("uploadStravaPower", true))
-    }
-    var uploadCadence by remember {
-        mutableStateOf(prefs.getBoolean("uploadStravaCadence", true))
-    }
-    var uploadRadarSummary by remember {
-        mutableStateOf(TrainingApplication.uploadStravaRadarSummary())
-    }
-    var downloadStravaPhotos by remember {
-        mutableStateOf(StravaPhotoPreferences.isDownloadEnabled(context))
-    }
-    var showDisconnectConfirmation by remember {
-        mutableStateOf(false)
-    }
+private fun loadStravaUploadDraft(prefs: SharedPreferences, context: Context): StravaUploadDraft =
+    StravaUploadDraft(
+        uploadGps = prefs.getBoolean(KEY_UPLOAD_STRAVA_GPS, true),
+        uploadAltitude = prefs.getBoolean(KEY_UPLOAD_STRAVA_ALTITUDE, true),
+        uploadHr = prefs.getBoolean(KEY_UPLOAD_STRAVA_HR, true),
+        uploadPower = prefs.getBoolean(KEY_UPLOAD_STRAVA_POWER, true),
+        uploadCadence = prefs.getBoolean(KEY_UPLOAD_STRAVA_CADENCE, true),
+        downloadStravaPhotos = StravaPhotoPreferences.isDownloadEnabled(context)
+    )
 
-    // Observer for SharedPreferences updates (e.g. sync timestamps, token changes)
-    DisposableEffect(context) {
+private fun persistStravaDraft(
+    prefs: SharedPreferences,
+    draft: StravaUploadDraft,
+    isConnected: Boolean,
+    appContext: Context
+) {
+    prefs.edit()
+        .putBoolean(KEY_UPLOAD_STRAVA_GPS, draft.uploadGps)
+        .putBoolean(KEY_UPLOAD_STRAVA_ALTITUDE, draft.uploadAltitude)
+        .putBoolean(KEY_UPLOAD_STRAVA_HR, draft.uploadHr)
+        .putBoolean(KEY_UPLOAD_STRAVA_POWER, draft.uploadPower)
+        .putBoolean(KEY_UPLOAD_STRAVA_CADENCE, draft.uploadCadence)
+        .putBoolean(StravaPhotoPreferences.SP_DOWNLOAD_STRAVA_PHOTOS, draft.downloadStravaPhotos)
+        .apply()
+    if (isConnected) {
+        StravaSegmentsSyncWorker.schedule(appContext)
+        StravaRoutesSyncWorker.schedule(appContext)
+        StravaEquipmentSyncWorker.schedule(appContext)
+    }
+}
+
+private fun triggerRoutesSync(
+    isSyncing: Boolean,
+    repo: RoutesRepository?,
+    appContext: Context,
+    scope: CoroutineScope,
+    onHydrated: (RoutesRepository) -> Unit
+) {
+    if (isSyncing) return
+    if (repo != null) {
+        repo.syncRoutesFromStravaAsync()
+    } else {
+        scope.launch {
+            val hydrated = withContext(Dispatchers.IO) { RoutesRepository.getInstance(appContext) }
+            onHydrated(hydrated)
+            hydrated.syncRoutesFromStravaAsync()
+        }
+    }
+}
+
+private fun triggerSegmentsSync(
+    isSyncing: Boolean,
+    repo: SegmentsRepository?,
+    appContext: Context,
+    scope: CoroutineScope,
+    onHydrated: (SegmentsRepository) -> Unit
+) {
+    if (isSyncing) return
+    if (repo != null) {
+        repo.syncSegmentsAsync(BSportType.UNKNOWN)
+    } else {
+        scope.launch {
+            val hydrated = withContext(Dispatchers.IO) { SegmentsRepository.getInstance(appContext) }
+            onHydrated(hydrated)
+            hydrated.syncSegmentsAsync(BSportType.UNKNOWN)
+        }
+    }
+}
+
+@Composable
+private fun ObserveStravaPreferenceChanges(
+    prefs: SharedPreferences,
+    onEquipmentUpdate: () -> Unit,
+    onRoutesUpdate: () -> Unit,
+    onSegmentsUpdate: () -> Unit,
+    onTokenChange: () -> Unit
+) {
+    DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
-                TrainingApplication.SP_LAST_UPDATE_TIME_OF_STRAVA_EQUIPMENT -> {
-                    equipmentLastUpdate = TrainingApplication.getLastUpdateTimeOfStravaEquipment()
-                }
-                TrainingApplication.SP_LAST_UPDATE_TIME_OF_STRAVA_ROUTES -> {
-                    routesLastUpdate = TrainingApplication.getLastUpdateTimeOfStravaRoutes()
-                }
-                TrainingApplication.SP_LAST_UPDATE_TIME_OF_STRAVA_SEGMENTS -> {
-                    segmentsLastUpdate = TrainingApplication.getLastUpdateTimeOfStravaSegments()
-                }
-                TrainingApplication.SP_STRAVA_TOKEN -> {
-                    isConnected = TrainingApplication.getStravaAccessToken() != null
-                }
+                TrainingApplication.SP_LAST_UPDATE_TIME_OF_STRAVA_EQUIPMENT -> onEquipmentUpdate()
+                TrainingApplication.SP_LAST_UPDATE_TIME_OF_STRAVA_ROUTES -> onRoutesUpdate()
+                TrainingApplication.SP_LAST_UPDATE_TIME_OF_STRAVA_SEGMENTS -> onSegmentsUpdate()
+                TrainingApplication.SP_STRAVA_TOKEN -> onTokenChange()
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose {
-            prefs.unregisterOnSharedPreferenceChangeListener(listener)
-        }
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+}
 
-    // React to OAuth authentication completion
+@Composable
+private fun HandleStravaAuthSuccess(
+    authState: StravaAuthState,
+    appContext: Context,
+    isEquipmentSyncing: Boolean,
+    segmentsRepo: SegmentsRepository?,
+    routesRepo: RoutesRepository?,
+    onReposResolved: (SegmentsRepository, RoutesRepository) -> Unit,
+    onConnected: () -> Unit
+) {
     LaunchedEffect(authState) {
         if (authState is StravaAuthState.Success) {
             if (!isEquipmentSyncing) {
                 StravaEquipmentSynchronizeThread(appContext).start()
             }
-
             val resolvedSegments = segmentsRepo ?: withContext(Dispatchers.IO) {
                 SegmentsRepository.getInstance(appContext)
-            }.also { segmentsRepo = it }
-            resolvedSegments.syncSegmentsAsync(BSportType.UNKNOWN)
-
+            }
             val resolvedRoutes = routesRepo ?: withContext(Dispatchers.IO) {
                 RoutesRepository.getInstance(appContext)
-            }.also { routesRepo = it }
+            }
+            onReposResolved(resolvedSegments, resolvedRoutes)
+            resolvedSegments.syncSegmentsAsync(BSportType.UNKNOWN)
             resolvedRoutes.syncRoutesFromStravaAsync()
-
             StravaSegmentsSyncWorker.schedule(appContext)
             StravaRoutesSyncWorker.schedule(appContext)
             StravaEquipmentSyncWorker.schedule(appContext)
-
             StravaAuthRepository.getInstance().resetState()
-            isConnected = true
+            onConnected()
         }
     }
+}
 
+@Suppress("LongParameterList")
+@Composable
+private fun StravaSettingsSheetBody(
+    isConnected: Boolean,
+    isConnecting: Boolean,
+    equipmentLastUpdate: String,
+    routesLastUpdate: String,
+    segmentsLastUpdate: String,
+    isEquipmentSyncing: Boolean,
+    isRoutesSyncing: Boolean,
+    isSegmentsSyncing: Boolean,
+    uploadDraft: StravaUploadDraft,
+    onUploadDraftChange: (StravaUploadDraft) -> Unit,
+    onConnectClick: () -> Unit,
+    onDisconnectClick: () -> Unit,
+    onSyncEquipment: () -> Unit,
+    onSyncRoutes: () -> Unit,
+    onSyncSegments: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
     AppBottomSheetContent(
         title = stringResource(R.string.Strava),
         iconPainter = painterResource(id = R.drawable.logo_square_strava),
@@ -210,23 +427,7 @@ fun StravaSettingsDialog(
         onDismissRequest = onDismiss,
         actions = {
             AppDialogActions.SaveCancel(
-                onSave = {
-                    prefs.edit()
-                        .putBoolean("uploadStravaGPS", uploadGps)
-                        .putBoolean("uploadStravaAltitude", uploadAltitude)
-                        .putBoolean("uploadStravaHR", uploadHr)
-                        .putBoolean("uploadStravaPower", uploadPower)
-                        .putBoolean("uploadStravaCadence", uploadCadence)
-                        .putBoolean("uploadStravaRadarSummary", uploadRadarSummary)
-                        .putBoolean(StravaPhotoPreferences.SP_DOWNLOAD_STRAVA_PHOTOS, downloadStravaPhotos)
-                        .apply()
-                    if (isConnected) {
-                        StravaSegmentsSyncWorker.schedule(appContext)
-                        StravaRoutesSyncWorker.schedule(appContext)
-                        StravaEquipmentSyncWorker.schedule(appContext)
-                    }
-                    onDismiss()
-                },
+                onSave = onSave,
                 onCancel = onDismiss,
                 saveText = stringResource(R.string.save)
             )
@@ -238,200 +439,178 @@ fun StravaSettingsDialog(
                 .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Connection Status & Actions
             StravaConnectionHeader(
                 isConnected = isConnected,
-                isConnecting = authState is StravaAuthState.Loading,
-                onConnectClick = {
-                    StravaHelper.requestAccessToken(context)
-                },
-                onDisconnectClick = {
-                    showDisconnectConfirmation = true
-                }
+                isConnecting = isConnecting,
+                onConnectClick = onConnectClick,
+                onDisconnectClick = onDisconnectClick
             )
-
-            if (showDisconnectConfirmation) {
-                AlertDialog(
-                    onDismissRequest = { showDisconnectConfirmation = false },
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp,
-                    title = {
-                        Text(text = stringResource(R.string.strava_disconnect_dialog_title))
-                    },
-                    text = {
-                        Text(text = stringResource(R.string.strava_disconnect_dialog_message))
-                    },
-                    confirmButton = {
-                        AppDialogActions.DestructiveConfirmButton(
-                            onClick = {
-                                showDisconnectConfirmation = false
-                                StravaDataPurgeManager.purgeAllStravaData(appContext, alsoRevokeRemote = true) {
-                                    isConnected = false
-                                }
-                                isConnected = false
-                            },
-                            text = stringResource(R.string.strava_disconnect_dialog_confirm)
-                        )
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = { showDisconnectConfirmation = false }
-                        ) {
-                            Text(text = stringResource(R.string.Cancel))
-                        }
-                    }
-                )
-            }
-
             if (isConnected) {
                 HorizontalDivider()
-
-                // Manual Synchronization Actions
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StravaManualSyncCard(
-                        title = stringResource(R.string.updateStravaEquipment),
-                        subtitle = if (isEquipmentSyncing) {
-                            stringResource(R.string.lastUpdateOfEquipmentNow)
-                        } else {
-                            equipmentLastUpdate
-                        },
-                        isSyncing = isEquipmentSyncing,
-                        onClick = {
-                            if (!isEquipmentSyncing) {
-                                StravaEquipmentSynchronizeThread(appContext).start()
-                            }
-                        }
-                    )
-
-                    StravaManualSyncCard(
-                        title = stringResource(R.string.updateStravaRoutes),
-                        subtitle = if (isRoutesSyncing) {
-                            stringResource(R.string.lastUpdateOfRoutesNow)
-                        } else {
-                            routesLastUpdate
-                        },
-                        isSyncing = isRoutesSyncing,
-                        onClick = {
-                            if (!isRoutesSyncing) {
-                                val repo = routesRepo
-                                if (repo != null) {
-                                    repo.syncRoutesFromStravaAsync()
-                                } else {
-                                    coroutineScope.launch {
-                                        val hydrated = withContext(Dispatchers.IO) {
-                                            RoutesRepository.getInstance(appContext)
-                                        }
-                                        routesRepo = hydrated
-                                        hydrated.syncRoutesFromStravaAsync()
-                                    }
-                                }
-                            }
-                        }
-                    )
-
-                    StravaManualSyncCard(
-                        title = stringResource(R.string.updateStravaSegments),
-                        subtitle = if (isSegmentsSyncing) {
-                            stringResource(R.string.lastUpdateOfSegmentsNow)
-                        } else {
-                            segmentsLastUpdate
-                        },
-                        isSyncing = isSegmentsSyncing,
-                        onClick = {
-                            if (!isSegmentsSyncing) {
-                                val repo = segmentsRepo
-                                if (repo != null) {
-                                    repo.syncSegmentsAsync(BSportType.UNKNOWN)
-                                } else {
-                                    coroutineScope.launch {
-                                        val hydrated = withContext(Dispatchers.IO) {
-                                            SegmentsRepository.getInstance(appContext)
-                                        }
-                                        segmentsRepo = hydrated
-                                        hydrated.syncSegmentsAsync(BSportType.UNKNOWN)
-                                    }
-                                }
-                            }
-                        }
-                    )
-                }
-
+                StravaManualSyncSection(
+                    equipmentLastUpdate = equipmentLastUpdate,
+                    routesLastUpdate = routesLastUpdate,
+                    segmentsLastUpdate = segmentsLastUpdate,
+                    isEquipmentSyncing = isEquipmentSyncing,
+                    isRoutesSyncing = isRoutesSyncing,
+                    isSegmentsSyncing = isSegmentsSyncing,
+                    onSyncEquipment = onSyncEquipment,
+                    onSyncRoutes = onSyncRoutes,
+                    onSyncSegments = onSyncSegments
+                )
                 HorizontalDivider()
-
-                // Selective Upload Configuration
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.selectiveUpload),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    SelectiveUploadToggleRow(
-                        title = stringResource(R.string.uploadGPS),
-                        checked = uploadGps,
-                        onCheckedChange = { uploadGps = it }
-                    )
-
-                    SelectiveUploadToggleRow(
-                        title = stringResource(R.string.uploadAltitude),
-                        checked = uploadAltitude,
-                        onCheckedChange = { uploadAltitude = it }
-                    )
-
-                    SelectiveUploadToggleRow(
-                        title = stringResource(R.string.uploadHR),
-                        checked = uploadHr,
-                        onCheckedChange = { uploadHr = it }
-                    )
-
-                    SelectiveUploadToggleRow(
-                        title = stringResource(R.string.uploadPower),
-                        checked = uploadPower,
-                        onCheckedChange = { uploadPower = it }
-                    )
-
-                    SelectiveUploadToggleRow(
-                        title = stringResource(R.string.uploadCadence),
-                        checked = uploadCadence,
-                        onCheckedChange = { uploadCadence = it }
-                    )
-
-                    SelectiveUploadToggleRow(
-                        title = stringResource(R.string.radar_strava_summary_title),
-                        checked = uploadRadarSummary,
-                        onCheckedChange = { uploadRadarSummary = it }
-                    )
-                }
-
+                StravaSelectiveUploadSection(
+                    draft = uploadDraft,
+                    onDraftChange = onUploadDraftChange
+                )
                 HorizontalDivider()
-
-                // Activity Photos Download Configuration
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.strava_activity_photos_section),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    SelectiveUploadToggleRow(
-                        title = stringResource(R.string.strava_download_photos_title),
-                        subtitle = stringResource(R.string.strava_download_photos_desc),
-                        checked = downloadStravaPhotos,
-                        onCheckedChange = { downloadStravaPhotos = it },
-                        switchTestTag = "strava_download_photos_switch"
-                    )
-                }
+                StravaPhotoDownloadSection(
+                    downloadStravaPhotos = uploadDraft.downloadStravaPhotos,
+                    onDownloadChange = { onUploadDraftChange(uploadDraft.copy(downloadStravaPhotos = it)) }
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun StravaDisconnectConfirmationDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        title = { Text(text = stringResource(R.string.strava_disconnect_dialog_title)) },
+        text = { Text(text = stringResource(R.string.strava_disconnect_dialog_message)) },
+        confirmButton = {
+            AppDialogActions.DestructiveConfirmButton(
+                onClick = onConfirm,
+                text = stringResource(R.string.strava_disconnect_dialog_confirm)
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.Cancel))
+            }
+        }
+    )
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun StravaManualSyncSection(
+    equipmentLastUpdate: String,
+    routesLastUpdate: String,
+    segmentsLastUpdate: String,
+    isEquipmentSyncing: Boolean,
+    isRoutesSyncing: Boolean,
+    isSegmentsSyncing: Boolean,
+    onSyncEquipment: () -> Unit,
+    onSyncRoutes: () -> Unit,
+    onSyncSegments: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        StravaManualSyncCard(
+            title = stringResource(R.string.updateStravaEquipment),
+            subtitle = if (isEquipmentSyncing) {
+                stringResource(R.string.lastUpdateOfEquipmentNow)
+            } else {
+                equipmentLastUpdate
+            },
+            isSyncing = isEquipmentSyncing,
+            onClick = onSyncEquipment
+        )
+        StravaManualSyncCard(
+            title = stringResource(R.string.updateStravaRoutes),
+            subtitle = if (isRoutesSyncing) {
+                stringResource(R.string.lastUpdateOfRoutesNow)
+            } else {
+                routesLastUpdate
+            },
+            isSyncing = isRoutesSyncing,
+            onClick = onSyncRoutes
+        )
+        StravaManualSyncCard(
+            title = stringResource(R.string.updateStravaSegments),
+            subtitle = if (isSegmentsSyncing) {
+                stringResource(R.string.lastUpdateOfSegmentsNow)
+            } else {
+                segmentsLastUpdate
+            },
+            isSyncing = isSegmentsSyncing,
+            onClick = onSyncSegments
+        )
+    }
+}
+
+@Composable
+private fun StravaSelectiveUploadSection(
+    draft: StravaUploadDraft,
+    onDraftChange: (StravaUploadDraft) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.selectiveUpload),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        SelectiveUploadToggleRow(
+            title = stringResource(R.string.uploadGPS),
+            checked = draft.uploadGps,
+            onCheckedChange = { onDraftChange(draft.copy(uploadGps = it)) }
+        )
+        SelectiveUploadToggleRow(
+            title = stringResource(R.string.uploadAltitude),
+            checked = draft.uploadAltitude,
+            onCheckedChange = { onDraftChange(draft.copy(uploadAltitude = it)) }
+        )
+        SelectiveUploadToggleRow(
+            title = stringResource(R.string.uploadHR),
+            checked = draft.uploadHr,
+            onCheckedChange = { onDraftChange(draft.copy(uploadHr = it)) }
+        )
+        SelectiveUploadToggleRow(
+            title = stringResource(R.string.uploadPower),
+            checked = draft.uploadPower,
+            onCheckedChange = { onDraftChange(draft.copy(uploadPower = it)) }
+        )
+        SelectiveUploadToggleRow(
+            title = stringResource(R.string.uploadCadence),
+            checked = draft.uploadCadence,
+            onCheckedChange = { onDraftChange(draft.copy(uploadCadence = it)) }
+        )
+    }
+}
+
+@Composable
+private fun StravaPhotoDownloadSection(
+    downloadStravaPhotos: Boolean,
+    onDownloadChange: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.strava_activity_photos_section),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        SelectiveUploadToggleRow(
+            title = stringResource(R.string.strava_download_photos_title),
+            subtitle = stringResource(R.string.strava_download_photos_desc),
+            checked = downloadStravaPhotos,
+            onCheckedChange = onDownloadChange,
+            switchTestTag = "strava_download_photos_switch"
+        )
     }
 }
 
@@ -473,7 +652,7 @@ private fun SelectiveUploadToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             modifier = Modifier
-                .scale(0.8f)
+                .scale(STRAVA_SWITCH_SCALE)
                 .then(if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier)
         )
     }
@@ -497,13 +676,8 @@ private fun StravaManualSyncCard(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium
-                )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -525,6 +699,39 @@ private fun StravaManualSyncCard(
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
+        }
+    }
+}
+
+@Preview(name = "StravaSettingsDialog Connected - Light", showBackground = true)
+@Preview(
+    name = "StravaSettingsDialog Connected - Dark",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
+@Composable
+private fun StravaSettingsDialogPreview() {
+    ATrainingTrackerTheme {
+        Surface {
+            StravaSettingsSheetBody(
+                isConnected = true,
+                isConnecting = false,
+                equipmentLastUpdate = "2026-12-29",
+                routesLastUpdate = "2026-12-29",
+                segmentsLastUpdate = "2026-12-29",
+                isEquipmentSyncing = false,
+                isRoutesSyncing = false,
+                isSegmentsSyncing = false,
+                uploadDraft = StravaUploadDraft(),
+                onUploadDraftChange = {},
+                onConnectClick = {},
+                onDisconnectClick = {},
+                onSyncEquipment = {},
+                onSyncRoutes = {},
+                onSyncSegments = {},
+                onSave = {},
+                onDismiss = {}
+            )
         }
     }
 }

@@ -25,13 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.*
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySyncCoordinator
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
-import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.EquipmentData
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.repositories.EquipmentItem
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
@@ -93,7 +92,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     @Volatile
     private var cachedSportTypesList: List<SimpleSportTypeInfo> = emptyList()
     @Volatile
-    private var cachedEquipmentList: List<EquipmentData> = emptyList()
+    private var cachedEquipmentList: List<EquipmentItem> = emptyList()
     private var sportTypesById by mutableStateOf<Map<Long, SimpleSportTypeInfo>>(emptyMap())
     private val initialSnapshotsReady = CompletableDeferred<Unit>()
     private var sportChangeJob: Job? = null
@@ -397,7 +396,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     private fun resolveInitialEquipment(
         data: WorkoutData,
         linkedEquipment: List<String>,
-        equipmentSnapshot: List<EquipmentData>
+        equipmentSnapshot: List<EquipmentItem>
     ): Pair<String?, Long> {
         val currentEquip = data.equipmentName?.let { name -> equipmentSnapshot.find { it.name == name } }
         return when {
@@ -578,7 +577,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
 
     private data class SportChangeResolution(
         val sports: List<SimpleSportTypeInfo>,
-        val equipment: List<EquipmentData>,
+        val equipment: List<EquipmentItem>,
         val sportId: Long,
         val bSportType: BSportType,
         val stravaSportName: String?,
@@ -610,7 +609,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun applySelectedEquipment(newName: String, equipmentSnapshot: List<EquipmentData>) {
+    private fun applySelectedEquipment(newName: String, equipmentSnapshot: List<EquipmentItem>) {
         val equipment = equipmentSnapshot.find { it.name == newName }
         val newId = equipment?.id ?: -1L
         val resolvedName = if (newId == -1L) null else newName
@@ -642,7 +641,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
         _sportTypeNames.value = suggestedSports
     }
 
-    private fun isEligibleEquipment(eq: EquipmentData): Boolean {
+    private fun isEligibleEquipment(eq: EquipmentItem): Boolean {
         val currentEquipId = workoutData.value?.equipmentId
         val currentEquipName = workoutData.value?.equipmentName
         return !eq.isRetired || (currentEquipId != null && currentEquipId > 0 && eq.id == currentEquipId) ||
@@ -652,7 +651,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     private fun filterLinkedEquipment(
         rawLinkedNames: Set<String>,
         bSportType: BSportType,
-        equipmentSnapshot: List<EquipmentData>
+        equipmentSnapshot: List<EquipmentItem>
     ): List<String> = rawLinkedNames.filter { name ->
         val eq = equipmentSnapshot.find { it.name == name }
         eq != null && (bSportType == BSportType.UNKNOWN || eq.sportType == bSportType) && isEligibleEquipment(eq)
@@ -661,7 +660,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     private suspend fun getFilteredLinkedEquipment(
         sportName: String,
         bSportType: BSportType,
-        equipmentSnapshot: List<EquipmentData> = cachedEquipmentList
+        equipmentSnapshot: List<EquipmentItem> = cachedEquipmentList
     ): List<String> {
         val rawNames = withContext(ioDispatcher) { discoveryManager.getEquipmentNamesForSport(sportName) }
         return filterLinkedEquipment(rawNames, bSportType, equipmentSnapshot)
@@ -711,7 +710,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     }
 
     private fun showAllEquipmentFor(sportType: BSportType) {
-        val publish: (List<EquipmentData>) -> Unit = { snapshot ->
+        val publish: (List<EquipmentItem>) -> Unit = { snapshot ->
             val options = mutableListOf(noEquipment)
             options.addAll(snapshot.filter { it.sportType == sportType && isEligibleEquipment(it) }.map { it.name })
             _equipmentNames.value = options.distinct()

@@ -16,29 +16,42 @@
  * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
-package com.atrainingtracker.trainingtracker.database
+package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
 import android.database.Cursor
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.inTransaction
-import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
-import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
-import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
-import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.database.ClusterMigrationListener
+import com.atrainingtracker.trainingtracker.database.ClusterPersistencePorts
+import com.atrainingtracker.trainingtracker.database.ClusterStoragePort
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutSnapshot
+import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutBatchKeys
+import com.atrainingtracker.trainingtracker.database.WorkoutCluster
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterReconciler
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapshot
-import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
-import com.atrainingtracker.trainingtracker.ui.util.ProgressPhase
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
+import com.atrainingtracker.trainingtracker.ui.util.ProgressPhase
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.maps.android.PolyUtil
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -79,7 +92,7 @@ class WorkoutClusterRepository internal constructor(
     private val repositoryScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val ownsRepositoryScope: Boolean = false
-) {
+) : ClusterStoragePort {
 
     @androidx.annotation.VisibleForTesting
     internal fun getRepositoryScopeForTesting(): CoroutineScope = repositoryScope
@@ -283,6 +296,10 @@ class WorkoutClusterRepository internal constructor(
         @Volatile
         private var instance: WorkoutClusterRepository? = null
 
+        init {
+            PersistencePortBootstrap.registerClusterPorts()
+        }
+
         @JvmStatic
         fun getInstance(context: Context): WorkoutClusterRepository {
             return instance ?: synchronized(this) {
@@ -332,6 +349,11 @@ class WorkoutClusterRepository internal constructor(
         fun resetForTesting(testInstance: WorkoutClusterRepository? = null) {
             val prev = synchronized(this) {
                 instance.also { instance = testInstance }
+            }
+            if (testInstance != null) {
+                ClusterPersistencePorts.registerStoragePortProvider { testInstance }
+            } else {
+                ClusterPersistencePorts.registerStoragePortProvider { ctx -> getInstance(ctx) }
             }
             val sameScope = testInstance != null && runCatching {
                 prev?.repositoryScope === testInstance.repositoryScope
@@ -446,7 +468,9 @@ class WorkoutClusterRepository internal constructor(
             val phase1Finished = ProgressPhase(1, msgHealing, 1.0f)
 
             // --- PHASE 2: PREVIEW PREPARATION (batched outside loop, REQ-STB-046.4) ---
-            val phase2Batch = loadPhase2RefreshBatch(rawClusters, actualCounts, routesDb, summariesManager.database)
+            val phase2Batch = WorkoutClusterPreviewQueryHelper.loadPhase2RefreshBatch(
+                rawClusters, actualCounts, routesDb, summariesManager.database
+            )
             val linkedClusterIds = phase2Batch.linkedClusterIds
             val linkedRoutePathsByCluster = phase2Batch.linkedRoutePathsByCluster
             val recentPreviewsByCluster = phase2Batch.recentPreviewsByCluster
@@ -584,7 +608,7 @@ class WorkoutClusterRepository internal constructor(
     /**
      * Asynchronously refreshes clusters and stats on the repository scope ([ioDispatcher]) (ATT-7754 / REQ-SET-059).
      */
-    fun refreshClustersAsync() {
+    override fun refreshClustersAsync() {
         repositoryScope.launch(ioDispatcher) {
             refreshClusters()
         }
@@ -990,33 +1014,16 @@ class WorkoutClusterRepository internal constructor(
      * Efficiently loads workouts and their associated metadata in batches (ATT-359).
      * Reduces hundreds of sequential DB queries to just 3 per batch.
      */
-    private suspend fun loadWorkoutsWithBatchMetadata(selection: String, args: Array<String>?): List<WorkoutData> = withContext(ioDispatcher) {
-        val workouts = mutableListOf<WorkoutData>()
-        val db = summariesManager.database
-        
-        db.query(
-            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
-            null, selection, args, null, null, 
-            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} DESC"
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) return@withContext emptyList<WorkoutData>()
-
-            // 1. Gather raw snapshots in a single forward pass (ATT-6038)
-            val snapshots = mutableListOf<WorkoutDataMapper.RawCursorSnapshot>()
-            do {
-                snapshots.add(mapper.readCursorSnapshot(cursor))
-            } while (cursor.moveToNext())
-
-            // 2. Perform complete Batch Metadata lookup via shared BatchMetadataLoader
-            val batchMetadata = batchMetadataLoader.loadForSnapshots(snapshots)
-
-            // 3. Map everything using pre-fetched metadata without N+1 queries
-            for (snapshot in snapshots) {
-                workouts.add(mapper.fromSnapshot(snapshot, batchMetadata, reconcile = false))
-            }
+    private suspend fun loadWorkoutsWithBatchMetadata(selection: String, args: Array<String>?): List<WorkoutData> =
+        withContext(ioDispatcher) {
+            WorkoutClusterPreviewQueryHelper.loadClusterWorkoutsWithBatchMetadata(
+                db = summariesManager.database,
+                mapper = mapper,
+                batchMetadataLoader = batchMetadataLoader,
+                selection = selection,
+                args = args
+            )
         }
-        workouts
-    }
 
     suspend fun getWorkoutTrackPoints(workoutId: Long, trackType: TrackType): List<PathPoint> {
         return WorkoutRepository.getInstance(context).getWorkoutTrackPoints(workoutId, trackType)
@@ -1042,33 +1049,8 @@ class WorkoutClusterRepository internal constructor(
      * extrema are present and falling back to all known clusters with [Double.NaN] scores
      * for indoor/non-GPS workouts (`REQ-UI-2786.3`).
      */
-    fun getCandidateClustersForWorkout(workout: WorkoutData): List<Pair<WorkoutCluster, Double>> {
-        val start = workout.startLatLng
-        val end = workout.endLatLng
-        val apex = workout.maxDisplacementLatLng
-        if (start != null && end != null && apex != null) {
-            return WorkoutClusterEngine.getInstance(context)
-                .getClusterScores(
-                    start = start,
-                    end = end,
-                    apex = apex,
-                    distance = workout.totalDistance,
-                    workoutName = workout.workoutName,
-                    workoutSportType = workout.bSportType,
-                    minAltPos = workout.minAltitudeLatLng,
-                    maxAltPos = workout.maxAltitudeLatLng,
-                    workoutPolyline = StreamSummaryCalculator.decodePolylineOrNull(workout.mapPolyline),
-                    minAltValue = workout.minAltitude,
-                    maxAltValue = workout.maxAltitude
-                )
-        }
-        return getAllClustersSync()
-            .sortedWith(
-                compareByDescending<WorkoutCluster> { it.bSportType == workout.bSportType }
-                    .thenBy { it.name.lowercase(java.util.Locale.ROOT) }
-            )
-            .map { it to Double.NaN }
-    }
+    fun getCandidateClustersForWorkout(workout: WorkoutData): List<Pair<WorkoutCluster, Double>> =
+        WorkoutClusterPreviewQueryHelper.findCandidateClustersForWorkout(context, workout, ::getAllClustersSync)
 
     /**
      * Moves a GPS workout or assigns an indoor/non-GPS workout to [targetClusterId],
@@ -1124,29 +1106,29 @@ class WorkoutClusterRepository internal constructor(
     }
 
     private val databaseManager: WorkoutClusterDatabaseManager get() = clusterDb
-    fun getAllClustersSync(): List<WorkoutCluster> = clusterDb.getAllClusters()
-    fun getClusterByIdSync(id: Long): WorkoutCluster? = clusterDb.getClusterById(id)
-    fun getClusterByName(name: String): WorkoutCluster? = clusterDb.getClusterByName(name)
+    override fun getAllClustersSync(): List<WorkoutCluster> = clusterDb.getAllClusters()
+    override fun getClusterByIdSync(id: Long): WorkoutCluster? = clusterDb.getClusterById(id)
+    override fun getClusterByName(name: String): WorkoutCluster? = clusterDb.getClusterByName(name)
     fun getClusterNameById(id: Long): String? = clusterDb.getClusterNameById(id)
-    fun insertCluster(cluster: WorkoutCluster): Long = clusterDb.insertCluster(cluster).also { id ->
+    override fun insertCluster(cluster: WorkoutCluster): Long = clusterDb.insertCluster(cluster).also { id ->
         if (id > 0L) WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(id)
     }
-    fun updateClusterSync(cluster: WorkoutCluster) {
+    override fun updateClusterSync(cluster: WorkoutCluster) {
         val trimmedName = cluster.name.trim()
         if (trimmedName.isEmpty()) return
         clusterDb.updateCluster(cluster.copy(name = trimmedName))
         WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(cluster.id)
     }
-    fun deleteClusterSync(id: Long) {
+    override fun deleteClusterSync(id: Long) {
         clusterDb.deleteCluster(id)
         WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(id)
     }
-    fun deleteAllClustersSync() {
+    override fun deleteAllClustersSync() {
         clusterDb.deleteAllClusters()
         WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(null)
     }
-    fun isNameTaken(name: String, excludeId: Long = -1): Boolean = clusterDb.isNameTaken(name, excludeId)
-    fun getWorkoutExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): Double? =
+    override fun isNameTaken(name: String, excludeId: Long): Boolean = clusterDb.isNameTaken(name, excludeId)
+    override fun getWorkoutExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): Double? =
         summariesManager.getExtremaValue(workoutId, sensorType, extremaType)
 
     private fun healZeroHitCountIfStillCurrent(
@@ -1173,82 +1155,12 @@ class WorkoutClusterRepository internal constructor(
         return updated
     }
 
-    fun <T> runInTransaction(block: () -> T): T {
+    override fun <T> runInTransaction(block: () -> T): T {
         clusterStateVersion.incrementAndGet()
         return try {
             clusterDb.getDatabase().inTransaction { block() }
         } finally {
             clusterStateVersion.incrementAndGet()
-        }
-    }
-}
-
-private class Phase2ClusterRefreshBatch(
-    val linkedClusterIds: Set<Long>,
-    val linkedRoutePathsByCluster: Map<Long, List<PathPoint>>,
-    val recentPreviewsByCluster: Map<Long, List<String>>
-)
-
-private fun loadPhase2RefreshBatch(
-    rawClusters: List<WorkoutCluster>,
-    actualCounts: Map<Long, Int>,
-    routesDb: RoutesDatabaseManager,
-    summariesDb: android.database.sqlite.SQLiteDatabase
-): Phase2ClusterRefreshBatch {
-    val linkedClusterIds = routesDb.getLinkedClusterIds()
-    val clusterIdsNeedingPreviews = rawClusters.mapNotNull { cluster ->
-        val realCount = actualCounts[cluster.id] ?: 0
-        val preservedHitCount = if (realCount > 0) maxOf(cluster.hitCount, realCount) else 0
-        val hasPreviews = realCount > 0 && cluster.previewPaths.isNotEmpty()
-        if (!hasPreviews && preservedHitCount > 0) cluster.id else null
-    }
-    val linkedNeedingPaths = clusterIdsNeedingPreviews.filter { it in linkedClusterIds }
-    val linkedRoutePaths = if (linkedNeedingPaths.isNotEmpty()) {
-        routesDb.getRoutePathsForClusterIds(linkedNeedingPaths)
-    } else {
-        emptyMap()
-    }
-    val recentPreviews = loadBatchPreviewPolylines(summariesDb, clusterIdsNeedingPreviews)
-    return Phase2ClusterRefreshBatch(linkedClusterIds, linkedRoutePaths, recentPreviews)
-}
-
-private fun loadBatchPreviewPolylines(
-    db: android.database.sqlite.SQLiteDatabase,
-    clusterIds: List<Long>
-): Map<Long, List<String>> {
-    if (clusterIds.isEmpty()) return emptyMap()
-    val result = LinkedHashMap<Long, MutableList<String>>(clusterIds.size)
-    val clusterCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID
-    val polyCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE
-    val projection = arrayOf(clusterCol, polyCol)
-    val orderBy = "${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} DESC"
-    for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(clusterIds)) {
-        val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
-        val selection = "$clusterCol IN ($placeholders) AND $polyCol IS NOT NULL AND $polyCol != ''"
-        db.query(
-            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
-            projection,
-            selection,
-            chunkArgs,
-            null,
-            null,
-            orderBy,
-            null
-        ).use { cursor -> collectClusterPreviewRows(cursor, result) }
-    }
-    return result
-}
-
-private fun collectClusterPreviewRows(
-    cursor: Cursor,
-    result: MutableMap<Long, MutableList<String>>
-) {
-    while (cursor.moveToNext()) {
-        val clusterId = cursor.getLong(0)
-        val list = result.getOrPut(clusterId) { ArrayList(WorkoutClusterReconciler.MAX_PREVIEW_PATHS) }
-        val polyline = if (list.size < WorkoutClusterReconciler.MAX_PREVIEW_PATHS) cursor.getString(1) else null
-        if (!polyline.isNullOrEmpty()) {
-            list.add(polyline)
         }
     }
 }

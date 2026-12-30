@@ -77,7 +77,6 @@ class HrvReadinessCalculatorTest {
         assertEquals(ReadinessStatus.CALIBRATING, supineResult.status)
         assertEquals(CalibrationProgressState.BASELINE_60D, supineResult.calibrationState)
         assertEquals(10, supineResult.calibrationDaysCount)
-        assertEquals("Day 10 of 14 baseline calibration", supineResult.calibrationProgressMessage)
         assertNull(supineResult.mu60d)
         assertNull(supineResult.sigma60d)
         assertNull(supineResult.swcLower)
@@ -110,8 +109,8 @@ class HrvReadinessCalculatorTest {
 
         assertEquals("OVERNIGHT_WEARABLE readings must not leak into SUPINE baseline", 10, supineResult.n60d)
         assertEquals(ReadinessStatus.CALIBRATING, supineResult.status)
+        assertEquals(CalibrationProgressState.BASELINE_60D, supineResult.calibrationState)
         assertEquals(10, supineResult.calibrationDaysCount)
-        assertEquals("Day 10 of 14 baseline calibration", supineResult.calibrationProgressMessage)
 
         // And OVERNIGHT_WEARABLE has 14 readings -> can compute baseline in isolation
         val overnightResult = HrvReadinessCalculator.calculateReadiness("2026-11-10", HrvPosture.OVERNIGHT_WEARABLE, entries)
@@ -244,7 +243,7 @@ class HrvReadinessCalculatorTest {
         // Only 9 readings pass the <= 5.0% artifact gate -> 9 < 14 -> CALIBRATING
         assertEquals(9, result.n60d)
         assertEquals(ReadinessStatus.CALIBRATING, result.status)
-        assertEquals("Day 9 of 14 baseline calibration", result.calibrationProgressMessage)
+        assertEquals(CalibrationProgressState.BASELINE_60D, result.calibrationState)
     }
 
     @Test
@@ -269,7 +268,6 @@ class HrvReadinessCalculatorTest {
         assertEquals(2, result.n7d)
         assertEquals(ReadinessStatus.CALIBRATING, result.status)
         assertEquals(CalibrationProgressState.WEEKLY_7D, result.calibrationState)
-        assertEquals("Day 2 of 3 weekly readings", result.calibrationProgressMessage)
         assertNull(result.mu7d)
     }
 
@@ -286,7 +284,6 @@ class HrvReadinessCalculatorTest {
         val result = HrvReadinessCalculator.calculateReadiness("2026-11-10", HrvPosture.SUPINE, entries)
         assertEquals(CalibrationProgressState.COMPLETE, result.calibrationState)
         assertEquals(ReadinessStatus.OPTIMAL, result.status)
-        assertEquals("Calibration complete", result.calibrationProgressMessage)
     }
 
     @Test

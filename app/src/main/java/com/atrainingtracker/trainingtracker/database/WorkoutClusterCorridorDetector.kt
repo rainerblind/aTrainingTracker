@@ -16,7 +16,6 @@
 package com.atrainingtracker.trainingtracker.database
 
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 
@@ -26,17 +25,17 @@ import com.google.maps.android.PolyUtil
  * @param groupId 1-based index of the detected variant group (Group 1 is primary).
  * @param isPrimary true if this group represents the largest route corridor retained under the original cluster.
  * @param workoutIds list of member workout IDs in this variant group.
- * @param workouts list of member [WorkoutData] instances.
+ * @param workouts list of member [CorridorWorkoutInput] instances.
  * @param avgDistance mean total distance of workouts in this variant group in meters.
  * @param suggestedName auto-generated cluster name suggestion for the variant.
  * @param representativePath medoid/seed polyline coordinates representing the corridor on the map.
  * @param allPaths all member workout polylines belonging to this variant group.
  */
-data class ClusterCorridorVariant(
+data class ClusterCorridorVariant<T : CorridorWorkoutInput>(
     val groupId: Int,
     val isPrimary: Boolean,
     val workoutIds: List<Long>,
-    val workouts: List<WorkoutData>,
+    val workouts: List<T>,
     val avgDistance: Double,
     val suggestedName: String,
     val representativePath: List<LatLng> = emptyList(),
@@ -101,8 +100,8 @@ object WorkoutClusterCorridorDetector {
         return maxDeviation
     }
 
-    internal data class WorkoutPathItem(
-        val workout: WorkoutData,
+    internal data class WorkoutPathItem<T : CorridorWorkoutInput>(
+        val workout: T,
         val path: List<LatLng>,
         val stations: List<LatLng>
     )
@@ -116,53 +115,65 @@ object WorkoutClusterCorridorDetector {
      * @param decodedPaths optional cache of already decoded polylines to avoid redundant decoding.
      * @return list of [ClusterCorridorVariant]s ordered descending by member count (Group 1 is primary).
      */
-    fun detectCorridors(
-        workouts: List<WorkoutData>,
+    fun <T : CorridorWorkoutInput> detectCorridors(
+        workouts: List<T>,
         baseClusterName: String,
         corridorThresholdMeters: Double = 500.0,
         decodedPaths: Map<Long, List<LatLng>>? = null
-    ): List<ClusterCorridorVariant> {
+    ): List<ClusterCorridorVariant<T>> {
         if (workouts.isEmpty()) return emptyList()
+        val (validItems, unspatialWorkouts) = partitionSpatialWorkouts(workouts, decodedPaths)
+        return if (validItems.isEmpty()) {
+            listOf(buildUnspatialFallbackVariant(workouts, baseClusterName))
+        } else {
+            val sortedGroups = groupCorridorItems(validItems, corridorThresholdMeters)
+                .sortedByDescending { it.size }
+            buildCorridorVariants(sortedGroups, unspatialWorkouts, baseClusterName)
+        }
+    }
 
-        val validItems = mutableListOf<WorkoutPathItem>()
-        val unspatialWorkouts = mutableListOf<WorkoutData>()
-
+    private fun <T : CorridorWorkoutInput> partitionSpatialWorkouts(
+        workouts: List<T>,
+        decodedPaths: Map<Long, List<LatLng>>?
+    ): Pair<List<WorkoutPathItem<T>>, List<T>> {
+        val validItems = mutableListOf<WorkoutPathItem<T>>()
+        val unspatialWorkouts = mutableListOf<T>()
         for (w in workouts) {
-            val path = decodedPaths?.get(w.id) ?: if (w.mapPolyline.isNotEmpty()) {
-                try {
-                    PolyUtil.decode(w.mapPolyline)
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            } else emptyList()
-
+            val path = decodedPaths?.get(w.id) ?: decodePolylineSafe(w.mapPolyline)
             if (path.size >= 2) {
-                val stations = samplePolylineStations(path)
-                validItems.add(WorkoutPathItem(w, path, stations))
+                validItems.add(WorkoutPathItem(w, path, samplePolylineStations(path)))
             } else {
                 unspatialWorkouts.add(w)
             }
         }
+        return validItems to unspatialWorkouts
+    }
 
-        if (validItems.isEmpty()) {
-            return listOf(
-                ClusterCorridorVariant(
-                    groupId = 1,
-                    isPrimary = true,
-                    workoutIds = workouts.map { it.id },
-                    workouts = workouts,
-                    avgDistance = workouts.map { it.totalDistance }.average().takeIf { !it.isNaN() } ?: 0.0,
-                    suggestedName = baseClusterName,
-                    representativePath = emptyList(),
-                    allPaths = emptyList()
-                )
-            )
-        }
+    private fun decodePolylineSafe(encoded: String): List<LatLng> {
+        if (encoded.isEmpty()) return emptyList()
+        return runCatching { PolyUtil.decode(encoded) }.getOrDefault(emptyList())
+    }
 
-        // Greedy medoid corridor clustering
+    private fun <T : CorridorWorkoutInput> buildUnspatialFallbackVariant(
+        workouts: List<T>,
+        baseClusterName: String
+    ): ClusterCorridorVariant<T> = ClusterCorridorVariant(
+        groupId = 1,
+        isPrimary = true,
+        workoutIds = workouts.map { it.id },
+        workouts = workouts,
+        avgDistance = workouts.map { it.totalDistance }.average().takeIf { !it.isNaN() } ?: 0.0,
+        suggestedName = baseClusterName,
+        representativePath = emptyList(),
+        allPaths = emptyList()
+    )
+
+    private fun <T : CorridorWorkoutInput> groupCorridorItems(
+        validItems: List<WorkoutPathItem<T>>,
+        corridorThresholdMeters: Double
+    ): List<List<WorkoutPathItem<T>>> {
         val unassigned = validItems.toMutableList()
-        val groups = mutableListOf<MutableList<WorkoutPathItem>>()
-
+        val groups = mutableListOf<List<WorkoutPathItem<T>>>()
         while (unassigned.isNotEmpty()) {
             val seed = unassigned.removeAt(0)
             val currentGroup = mutableListOf(seed)
@@ -176,13 +187,17 @@ object WorkoutClusterCorridorDetector {
             }
             groups.add(currentGroup)
         }
+        return groups
+    }
 
-        val sortedGroups = groups.sortedByDescending { it.size }
-        val result = mutableListOf<ClusterCorridorVariant>()
-
-        for (i in sortedGroups.indices) {
-            val isPrimary = (i == 0)
-            val groupItems = sortedGroups[i]
+    private fun <T : CorridorWorkoutInput> buildCorridorVariants(
+        sortedGroups: List<List<WorkoutPathItem<T>>>,
+        unspatialWorkouts: List<T>,
+        baseClusterName: String
+    ): List<ClusterCorridorVariant<T>> {
+        val cleanBase = baseClusterName.replace(WorkoutClusterSimilarityMath.TRAILING_VARIANT_REGEX, "").trim()
+        return sortedGroups.mapIndexed { index, groupItems ->
+            val isPrimary = index == 0
             val groupWorkouts = if (isPrimary) {
                 groupItems.map { it.workout } + unspatialWorkouts
             } else {
@@ -190,28 +205,17 @@ object WorkoutClusterCorridorDetector {
             }
             val groupPaths = groupItems.map { it.path }
             val avgDist = groupWorkouts.map { it.totalDistance }.average().takeIf { !it.isNaN() } ?: 0.0
-            val cleanBase = baseClusterName.replace(WorkoutClusterSimilarityMath.TRAILING_VARIANT_REGEX, "").trim()
-            val suggestedName = if (isPrimary) {
-                baseClusterName
-            } else {
-                "$cleanBase var ${i + 1}"
-            }
-
-            result.add(
-                ClusterCorridorVariant(
-                    groupId = i + 1,
-                    isPrimary = isPrimary,
-                    workoutIds = groupWorkouts.map { it.id },
-                    workouts = groupWorkouts,
-                    avgDistance = avgDist,
-                    suggestedName = suggestedName,
-                    representativePath = groupPaths.firstOrNull() ?: emptyList(),
-                    allPaths = groupPaths
-                )
+            ClusterCorridorVariant(
+                groupId = index + 1,
+                isPrimary = isPrimary,
+                workoutIds = groupWorkouts.map { it.id },
+                workouts = groupWorkouts,
+                avgDistance = avgDist,
+                suggestedName = if (isPrimary) baseClusterName else "$cleanBase var ${index + 1}",
+                representativePath = groupPaths.firstOrNull() ?: emptyList(),
+                allPaths = groupPaths
             )
         }
-
-        return result
     }
 
     /**

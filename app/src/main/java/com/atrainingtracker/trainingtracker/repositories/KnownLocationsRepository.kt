@@ -21,9 +21,10 @@ package com.atrainingtracker.trainingtracker.repositories
 import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.trainingtracker.database.ClusterKnownLocationsPort
+import com.atrainingtracker.trainingtracker.database.ClusterPersistencePorts
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.KnownLocationsGeometryMath
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
@@ -31,6 +32,7 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.location.LocationNameResolver
 import com.atrainingtracker.trainingtracker.routes.HomeLocationResolver
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
@@ -109,14 +111,18 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     @Suppress("TooGenericExceptionCaught")
     private val summariesDbManager: WorkoutSummariesDatabaseManager? = workoutSummariesDatabaseManager ?: try {
         WorkoutSummariesDatabaseManager.getInstance(context)
-    } catch (_: Throwable) {
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        runCatching { Log.w(TAG, "WorkoutSummariesDatabaseManager unavailable during init", e) }
         null
     }
 
     @Suppress("TooGenericExceptionCaught")
     private val routesDbManager: RoutesDatabaseManager? = routesDatabaseManager ?: try {
         RoutesDatabaseManager.getInstance(context)
-    } catch (_: Throwable) {
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        runCatching { Log.w(TAG, "RoutesDatabaseManager unavailable during init", e) }
         null
     }
 
@@ -128,11 +134,19 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
 
     init {
         repositoryScope.launch {
-            runCatchingCancellable {
-                reconcileHitCounts()
-                loadLocations()
-                healLegacyNames()
-            }
+            runInitialSync()
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun runInitialSync() {
+        try {
+            reconcileHitCounts()
+            loadLocations()
+            healLegacyNames()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Initial known-locations synchronization failed", e) }
         }
     }
 
@@ -440,16 +454,21 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
 
     companion object {
         private const val TAG = "KnownLocationsRepo"
+        /** Default geofence radius in meters (aligned with persistence schema default). */
+        const val DEFAULT_RADIUS: Int = 200
 
         @Volatile
         private var INSTANCE: KnownLocationsRepository? = null
 
         @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
         fun getInstance(context: Context): KnownLocationsRepository {
             return INSTANCE ?: synchronized(this) {
                 val safeContext = try {
                     context.applicationContext ?: context
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    runCatching { Log.w(TAG, "applicationContext unavailable; falling back to caller context", e) }
                     context
                 }
                 INSTANCE ?: KnownLocationsRepository(
@@ -465,6 +484,17 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
                 val old = INSTANCE
                 INSTANCE = repository
                 old
+            }
+            if (repository != null) {
+                ClusterPersistencePorts.registerKnownLocationsPortProvider {
+                    object : ClusterKnownLocationsPort {
+                        override fun getMyLocation(latLng: LatLng) = repository.getMyLocation(latLng)
+                        override fun recordWorkoutStart(latLng: LatLng, altitude: Double?) =
+                            repository.recordWorkoutStart(latLng, altitude)
+                    }
+                }
+            } else {
+                ClusterPersistencePorts.registerKnownLocationsPortProvider(null)
             }
             if (previous != null && previous !== repository) {
                 runCatching { previous.cancelScopeForTesting() }

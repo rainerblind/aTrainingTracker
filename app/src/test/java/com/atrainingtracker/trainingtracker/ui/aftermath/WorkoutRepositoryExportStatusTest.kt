@@ -81,6 +81,12 @@ class WorkoutRepositoryExportStatusTest {
 
         mockkStatic(WorkoutSummariesDatabaseManager::class)
         every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
+        every {
+            mockSummariesDb.queryWorkoutById(
+                any(),
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>(),
+            )
+        } returns null
 
         val mockStravaHelper = mockk<StravaUploadDbHelper>(relaxed = true)
         every { mockStravaHelper.getStravaActivityData(any()) } returns null
@@ -236,7 +242,15 @@ class WorkoutRepositoryExportStatusTest {
         val mockCursor = mockk<Cursor>(relaxed = true) {
             every { moveToFirst() } returns true
         }
-        every { mockSummariesDb.getWorkoutCursor(101L) } returns mockCursor
+        every {
+            mockSummariesDb.queryWorkoutById(
+                eq(101L),
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            )
+        } answers {
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            if (mockCursor.moveToFirst()) mapper.map(mockCursor) else null
+        }
 
         val mockMapper = mockk<WorkoutDataMapper>()
         every { mockMapper.fromCursor(mockCursor) } returns dbWorkout
@@ -282,7 +296,15 @@ class WorkoutRepositoryExportStatusTest {
         val mockCursor = mockk<Cursor>(relaxed = true) {
             every { moveToFirst() } returns true
         }
-        every { mockSummariesDb.getWorkoutCursor(150L) } returns mockCursor
+        every {
+            mockSummariesDb.queryWorkoutById(
+                eq(150L),
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            )
+        } answers {
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            if (mockCursor.moveToFirst()) mapper.map(mockCursor) else null
+        }
 
         val mockMapper = mockk<WorkoutDataMapper>()
         every { mockMapper.fromCursor(mockCursor) } returns middleFromDb

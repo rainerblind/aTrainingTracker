@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.database.hrv
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,6 +31,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * TST-PER-042.1 / TST-PER-042.2: Unit tests for [WorkoutRrRepository] CRUD,
@@ -113,5 +117,29 @@ class WorkoutRrRepositoryTest {
         val cleared = repository.getIntervalsForWorkout(workoutId)
         assertEquals(0, cleared[1].artifactFlag)
         assertEquals(0, cleared[1].gapBeats)
+    }
+
+    @Test
+    @Tst("TST-DAT-055.5")
+    fun repository_usesInjectedIoDispatcherForSuspendCalls() = runBlocking {
+        val dispatchCount = AtomicInteger(0)
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread {
+                dispatchCount.incrementAndGet()
+                runnable.run()
+            }.apply { name = "rr-injected-io-test" }
+        }
+        try {
+            val injectedDispatcher = executor.asCoroutineDispatcher()
+            val injectedRepo = WorkoutRrRepository(WorkoutRrDatabaseManager.getInstance(context), injectedDispatcher)
+            injectedRepo.insertIntervals(
+                listOf(WorkoutRrInterval(workoutId = 99L, beatIndex = 0, beatTimestampMs = 1000L, rrMs = 815f))
+            )
+            val rows = injectedRepo.getIntervalsForWorkout(99L)
+            assertEquals(1, rows.size)
+            assertTrue("Injected dispatcher must execute suspend calls (REQ-DAT-055.8)", dispatchCount.get() >= 1)
+        } finally {
+            executor.shutdownNow()
+        }
     }
 }

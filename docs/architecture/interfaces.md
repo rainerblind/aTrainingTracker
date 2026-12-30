@@ -1,11 +1,11 @@
 # Software Interface Specifications: aTrainingTracker (ASPICE 4.0 SWE.2.BP1)
 
 **Document ID**: `DOC-ARC-IF`  
-**Version**: 1.0.6  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.7  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 This document formalizes the software interface specifications of **aTrainingTracker** in accordance with **Automotive SPICE (ASPICE v4.0) SWE.2 Base Practice 1 (Specify static aspects of the software architecture — interfaces of software elements)**.
 
@@ -135,7 +135,7 @@ Each architectural interface defines its provider, consumer, operations, data sc
 * **Operations / Method Signatures**:
   * `fun recordLiveSample(baseFileName: String, workoutId: Long, samplingValues: ContentValues, summaryValues: ContentValues, extremaUpdates: List<ExtremaUpdate>, streamIncrement: StreamIncrement?, name2Type: Map<String, SensorValueType>?, onSampleFailure: LiveSampleFailureCallback? = null): Boolean`: 1-Hz bulk time-series insert (`WorkoutRepository`, using acyclic `tracker.model` DTOs `ExtremaUpdate` and `StreamIncrement`, `REQ-PRO-143.4`).
   * `fun createNewTable(workoutName: String, sensorTypes: List<SensorType>)`: Creates dynamic SQLite table for new workout telemetry (`WorkoutSamplesDatabaseManager`).
-  * `fun updateWorkoutData(workoutData: WorkoutData)`: Atomic update of aggregate workout summary record (`WorkoutSummariesDatabaseManager`).
+  * `fun updateWorkoutData(workoutData: WorkoutSummaryUpdate)`: Atomic update of aggregate workout summary record (`WorkoutSummariesDatabaseManager`).
   * `fun insertCluster(cluster: WorkoutCluster): Long`: Inserts spatial route cluster definition (`WorkoutClusterDatabaseManager`).
   * `fun saveCardioPowerDynamics(workoutId: Long, record: CardioPowerDynamicsRecord)`: Persists identified dynamical parameters (`WorkoutRepository`).
 * **Data Payloads / Schemas**:
@@ -189,3 +189,4 @@ Each architectural interface defines its provider, consumer, operations, data sc
 | `1.0.4` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Updated `IF-SWE-06` `WorkoutRepository.recordLiveSample()` DTO parameter types to acyclic `tracker.model.ExtremaUpdate` and `tracker.model.StreamIncrement` (`REQ-PRO-143.4`). |
 | `1.0.5` | 2026-12-01 | Lane 2 Author (`ATT-9949`, `--as agent1`) | `ATT-9949` | Updated `IF-SWE-03` `DualWheelTpmsEstimator.processTelemetry()` parameter `yawRateRadPerSec` to nullable `Double?` to prevent silent `0.0` cornering-gate bypass (`REQ-SEN-037.3`, `REQ-SEN-037.4`). |
 | `1.0.6` | 2026-12-22 | Lane 1 Author (`ATT-10860`, `--as agent1`) | `ATT-10860` | Grounded `HealthConnectMorningCheckExporter` (`exportEntryAsync`) and `HealthConnectMorningCheckMapper` under `IF-SWE-08` for opt-in Morning Check HRV, resting HR, and sleep export (`REQ-SET-153`, `Rule 8.7`). |
+| `1.0.7` | 2026-12-29 | Lane 3 Author (`ATT-10139`, `--as agent1`) | `ATT-10139` | Updated `IF-SWE-06` `WorkoutSummariesDatabaseManager.updateWorkoutData()` parameter type to decoupled `database.WorkoutSummaryUpdate` (`REQ-DAT-055.1`, `Rule 8.7`). |

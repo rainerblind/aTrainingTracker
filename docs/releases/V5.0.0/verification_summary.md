@@ -2,9 +2,9 @@
 
 **Release Tag**: `V5.0.0`  
 **Release Dossier**: `docs/releases/V5.0.0/`  
-**Baseline Commit**: `8e31de353019fb3bbf08847e894b168eb088e32f`  
-**Generation Timestamp**: `2026-12-29 19:53:38 UTC`  
-**Overall Verification Status**: **PASS (READY FOR RELEASE)**  
+**Baseline Commit**: `6d8259f45fab381e6ac5da4900205d7a027de395`  
+**Generation Timestamp**: `2026-12-30 04:15:41 UTC`  
+**Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**  
 
 ---
 
@@ -14,8 +14,8 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 | Verification Dimension | Governed Standard | Evidence Artifact / Source | Status / Metric | Gating Verdict |
 | :--- | :--- | :--- | :--- | :--- |
-| **Unit & Regression Tests** | ASPICE SWE.6 BP3, BP4 | `build-evidence/junit-test-results-V5.0.0.zip` | 258/258 passed (0 failed) | [ PASS ] |
-| **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: 100.0%, TST-Code: 36.0% | [ PASS ] |
+| **Unit & Regression Tests** | ASPICE SWE.6 BP3, BP4 | `build-evidence/junit-test-results-V5.0.0.zip` | 924/926 passed (2 failed) | [ FAIL ] |
+| **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: 100.0%, TST-Code: 51.3% | [ PASS ] |
 | **System Interface Integration (SYS.4)** | ASPICE SYS.4 BP1–BP5 | `docs/releases/V5.0.0/system_integration_results.json` | 6/6 real APK interface checks (emulator) | [ PASS — APK SYS.4 ] |
 | **System Protocol (SYS.5)** | ASPICE SYS.5 BP5, BP6 | `docs/releases/V5.0.0/sys_verification_record.md` | Verdict: PASS, Sign-off: Signed | [ PASS ] |
 
@@ -23,12 +23,16 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 ## 2. Unit & Regression Testing Evidence (SWE.6 BP3, BP4 / ATT-6137)
 
-* **Total Tests Executed**: `258`
-* **Passed**: `258`
-* **Failed / Errors**: `0`
+* **Total Tests Executed**: `926`
+* **Passed**: `924`
+* **Failed / Errors**: `2`
 * **Skipped**: `0`
-* **Execution Duration**: `349.11 s`
+* **Execution Duration**: `919.67 s`
 * **Versioned JUnit Archive**: [`build-evidence/junit-test-results-V5.0.0.zip`](../../../build-evidence/junit-test-results-V5.0.0.zip) (Archived per ATT-6137)
+
+### Failed Test Cases:
+* `com.atrainingtracker.trainingtracker.build.DeadCodeEliminationContractTest.testComposePreviewsVisibilityAudit`: java.lang.AssertionError: All Compose @Preview functions must have private visibility. Violations: [StatsSummaryBlock.kt: PreviewStatsSummaryFull (declared: public/default), StatsSummaryBlock.kt: PreviewStatsSummaryMinimal (declared: public/default), MmpDensityHeatmapRenderer.kt: rememberMmpDensityHeatmapBitmap (declared: public/default)]
+* `com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest.LapEditBottomSheet and PeriodSummaryCard use string resources`: java.lang.AssertionError: LapEditBottomSheet must use lap_placeholder_format
 
 ---
 
@@ -36,10 +40,10 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 | Category | Traceability Dimension | Covered / Total | Coverage % | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Category 1** | REQs citing at least one TST in living docs | 1664 / 1664 | 100.00% | PASS |
-| **Category 2** | TSTs backed by executable test code | 604 / 1677 | 36.02% | DEFICIT |
-| **Category 3** | Code test tags matching living doc specification | 604 / 604 | 100.00% | PASS |
-| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1677 / 1677 | 100.00% | PASS |
+| **Category 1** | REQs citing at least one TST in living docs | 1714 / 1714 | 100.00% | PASS |
+| **Category 2** | TSTs backed by executable test code | 886 / 1727 | 51.30% | PASS |
+| **Category 3** | Code test tags matching living doc specification | 886 / 886 | 100.00% | PASS |
+| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1727 / 1727 | 100.00% | PASS |
 
 * **Gate Diagnostics**: PASS: Coverage calculated successfully (no thresholds configured).
 
@@ -90,8 +94,10 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 ## 6. Deviations Requiring Human Approval
 
-> [!NOTE]
-> **Zero Open Deviations**: All unit/integration tests (`INT-SWE-01..08`), traceability coverage thresholds, and on-device protocol sign-offs (SYS.5) passed without deviations. Production release is approved for distribution.
+> [!CAUTION]
+> **RELEASE GATING ALERT**: The following open deviations were detected. Under **REQ-PRO-074** and **REQ-PRO-072**, production release tag creation and Google Play Store distribution are **BLOCKED** until all deviations are remediated or formally approved by the human Quality Gatekeeper.
+
+- [ ] **DEVIATION**: Unit test failures: 2 test(s) failed out of 926 executed.
 
 ---
 

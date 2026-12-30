@@ -585,8 +585,8 @@ class SqliteSchemaParityContractTest {
             initialVersion = 3,
             targetVersion = TrackingViewsDbHelper.DB_VERSION
         ) { db ->
-            db.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V3)
-            db.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V3)
+            db.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V3)
+            db.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V3)
             db.execSQL("INSERT INTO ${TrackingViewsDbHelper.VIEWS_TABLE} (ActivityType, Name, LayoutNr, NextPosition, ShowLapButton, ShowMap) VALUES ('BIKE_POWER', 'Standard', 1, -1, 0, 0)")
             db.execSQL("INSERT INTO ${TrackingViewsDbHelper.ROWS_TABLE} (ViewId, SensorType, TextSize) VALUES (1, 'POWER', 50)")
         }

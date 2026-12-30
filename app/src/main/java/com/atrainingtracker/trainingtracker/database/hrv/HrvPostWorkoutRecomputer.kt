@@ -43,10 +43,8 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesHrRrBackfillHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator
-import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityStatus
-import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.physiology.HrvDurabilityCalculator
+import com.atrainingtracker.trainingtracker.physiology.HrvDurabilityStatus
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -343,7 +341,7 @@ object HrvPostWorkoutRecomputer {
                 if (sessionSdnn != null) {
                     hrvAccumulated.add(SensorType.HRV_SDNN)
                 }
-                WorkoutRepository.getInstance(context).addAccumulatedSensorTypes(workoutId, hrvAccumulated)
+                summariesDbManager.saveAccumulatedSensorTypes(workoutId, hrvAccumulated)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 Log.w(TAG, "Could not upsert HRV accumulated sensor types for workout $workoutId: ${e.message}")
@@ -351,9 +349,8 @@ object HrvPostWorkoutRecomputer {
 
             // 4. Compute and persist Autonomic Durability & Drift (REQ-PER-038, ATT-4970)
             try {
-                val repo = WorkoutRepository.getInstance(context)
-                val trackPoints = repo.getWorkoutTrackPoints(workoutId, TrackType.BEST)
-                    .ifEmpty { repo.getWorkoutTelemetryPoints(workoutId) }
+                val repoPort = HrvPostWorkoutRepositoryRegistry.resolveOrNull(context)
+                val trackPoints = repoPort?.getBestOrTelemetryTrackPoints(workoutId).orEmpty()
                 if (trackPoints.isNotEmpty()) {
                     val durability = HrvDurabilityCalculator.calculateDurability(trackPoints)
                     if (durability.status == HrvDurabilityStatus.VALID) {
@@ -382,7 +379,7 @@ object HrvPostWorkoutRecomputer {
             }
 
             try {
-                WorkoutRepository.getInstance(context).refreshWorkout(workoutId)
+                HrvPostWorkoutRepositoryRegistry.resolveOrNull(context)?.refreshWorkout(workoutId)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 Log.w(TAG, "Could not refresh WorkoutRepository after HRV recomputation: ${e.message}")

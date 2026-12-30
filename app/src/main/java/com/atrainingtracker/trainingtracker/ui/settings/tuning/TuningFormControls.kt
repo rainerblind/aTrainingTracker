@@ -20,11 +20,35 @@ package com.atrainingtracker.trainingtracker.ui.settings.tuning
 
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +66,11 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
+
+private const val PRIMARY_SWITCH_SCALE = 0.8f
+private const val SUBORDINATE_SWITCH_SCALE = 0.6f
+private const val SUBORDINATE_TRACK_ALPHA = 0.45f
+private const val WARNING_CONTAINER_ALPHA = 0.5f
 
 /**
  * Reusable slider form control for advanced tuning options (REQ-UI-262, REQ-SET-077).
@@ -61,33 +90,21 @@ fun TuningSliderItem(
     modifier: Modifier = Modifier
 ) {
     val contentAlpha = if (enabled) 1f else TTAlpha.Disabled
+    val valueColor = if (enabled) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
+    }
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .padding(end = 8.dp)
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
-            )
-        }
+        TuningSliderHeaderRow(
+            title = title,
+            valueText = valueText,
+            contentAlpha = contentAlpha,
+            valueColor = valueColor
+        )
         if (helperText.isNotEmpty()) {
             Text(
                 text = helperText,
@@ -116,6 +133,38 @@ fun TuningSliderItem(
     }
 }
 
+@Composable
+private fun TuningSliderHeaderRow(
+    title: String,
+    valueText: String,
+    contentAlpha: Float,
+    valueColor: androidx.compose.ui.graphics.Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .padding(end = 8.dp)
+        )
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            color = valueColor
+        )
+    }
+}
+
 /**
  * Reusable toggle switch form control for advanced tuning options (REQ-UI-262, REQ-SET-077).
  */
@@ -133,6 +182,7 @@ fun TuningToggleItem(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
+            .clickable(enabled = enabled) { onCheckedChange(!isChecked) }
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -159,7 +209,7 @@ fun TuningToggleItem(
             checked = isChecked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            modifier = Modifier.scale(0.8f)
+            modifier = Modifier.scale(PRIMARY_SWITCH_SCALE)
         )
     }
 }
@@ -170,11 +220,15 @@ fun TuningToggleItem(
 @Composable
 fun TuningWarningNotice(modifier: Modifier = Modifier) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = WARNING_CONTAINER_ALPHA)
+        ),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top
         ) {
@@ -201,45 +255,8 @@ fun TuningWarningNotice(modifier: Modifier = Modifier) {
     }
 }
 
-@Preview(name = "TuningWarningNotice - Light", showBackground = true)
-@Preview(name = "TuningWarningNotice - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
-@Composable
-private fun TuningWarningNoticePreview() {
-    ATrainingTrackerTheme {
-        Surface {
-            Box(modifier = Modifier.padding(16.dp)) {
-                TuningWarningNotice()
-            }
-        }
-    }
-}
-
-/**
- * Prominent factory reset button for tuning configuration.
- */
-@Composable
-fun TuningResetDefaultsButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Icon(
-            imageVector = Icons.Default.RestartAlt,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(stringResource(R.string.reset_to_defaults))
-    }
-}
-
 /**
  * Compact subordinate toggle switch for secondary child settings (Rule 59, ATT-4432, ATT-4464, ATT-4513).
- * Displays lighter typography without a heavy subtitle and a significantly downscaled switch
- * with compact vertical height and lighter primary alpha color tokens.
  */
 @Composable
 fun SubordinateTuningToggleItem(
@@ -272,35 +289,12 @@ fun SubordinateTuningToggleItem(
             checked = isChecked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            modifier = Modifier.scale(0.6f),
+            modifier = Modifier.scale(SUBORDINATE_SWITCH_SCALE),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.primary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = SUBORDINATE_TRACK_ALPHA)
             )
         )
-    }
-}
-
-@Preview(name = "SubordinateTuningToggleItem - Light", showBackground = true)
-@Preview(name = "SubordinateTuningToggleItem - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
-@Composable
-private fun SubordinateTuningToggleItemPreview() {
-    ATrainingTrackerTheme {
-        Surface {
-            Column(modifier = Modifier.padding(16.dp)) {
-                SubordinateTuningToggleItem(
-                    title = "Show in Workout Summary",
-                    isChecked = true,
-                    onCheckedChange = {}
-                )
-                SubordinateTuningToggleItem(
-                    title = "Show in Workout Summary (Disabled)",
-                    isChecked = false,
-                    onCheckedChange = {},
-                    enabled = false
-                )
-            }
-        }
     }
 }
 
@@ -317,38 +311,29 @@ fun <T> TuningSegmentedButtonRow(
     labelProvider: @Composable (T) -> String,
     modifier: Modifier = Modifier,
     helperText: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    optionTestTagProvider: ((T) -> String)? = null
 ) {
     val contentAlpha = if (enabled) 1f else TTAlpha.Disabled
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
-        )
-        if (!helperText.isNullOrEmpty()) {
-            Text(
-                text = helperText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
-            )
-        }
+        TuningControlHeader(title = title, helperText = helperText, contentAlpha = contentAlpha)
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth()
         ) {
             options.forEachIndexed { index, option ->
                 val isSelected = option == selectedOption
+                val tag = optionTestTagProvider?.invoke(option)
                 SegmentedButton(
                     selected = isSelected,
                     onClick = { onOptionSelected(option) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                     enabled = enabled,
                     icon = {},
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = if (tag != null) Modifier.testTag(tag) else Modifier
                 ) {
                     Text(
                         text = labelProvider(option),
@@ -383,27 +368,13 @@ fun <T> TuningDropdownRow(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val contentAlpha = if (enabled) 1f else TTAlpha.Disabled
+    val menuModifier = if (testTag != null) Modifier.fillMaxWidth().testTag(testTag) else Modifier.fillMaxWidth()
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
-        )
-        if (!helperText.isNullOrEmpty()) {
-            Text(
-                text = helperText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
-            )
-        }
-        val menuModifier = Modifier.fillMaxWidth().let {
-            if (testTag != null) it.testTag(testTag) else it
-        }
+        TuningControlHeader(title = title, helperText = helperText, contentAlpha = contentAlpha)
         ExposedDropdownMenuBox(
             expanded = expanded && enabled,
             onExpandedChange = { if (enabled) expanded = !expanded },
@@ -417,33 +388,111 @@ fun <T> TuningDropdownRow(
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .menuAnchor(),
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
                 textStyle = MaterialTheme.typography.bodyMedium
             )
-            ExposedDropdownMenu(
+            TuningDropdownItemsMenu(
                 expanded = expanded && enabled,
-                onDismissRequest = { expanded = false }
-            ) {
-                options.forEach { option ->
-                    val itemModifier = Modifier.let {
-                        if (itemTestTagPrefix != null) it.testTag("${itemTestTagPrefix}_$option") else it
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = labelProvider(option),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        },
-                        onClick = {
-                            onOptionSelected(option)
-                            expanded = false
-                        },
-                        modifier = itemModifier
+                options = options,
+                labelProvider = labelProvider,
+                itemTestTagPrefix = itemTestTagPrefix,
+                onOptionSelected = { option ->
+                    onOptionSelected(option)
+                    expanded = false
+                },
+                onDismiss = { expanded = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TuningControlHeader(
+    title: String,
+    helperText: String?,
+    contentAlpha: Float
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
+    )
+    if (!helperText.isNullOrEmpty()) {
+        Text(
+            text = helperText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> androidx.compose.material3.ExposedDropdownMenuBoxScope.TuningDropdownItemsMenu(
+    expanded: Boolean,
+    options: List<T>,
+    labelProvider: @Composable (T) -> String,
+    itemTestTagPrefix: String?,
+    onOptionSelected: (T) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ExposedDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss
+    ) {
+        options.forEach { option ->
+            val itemModifier = if (itemTestTagPrefix != null) {
+                Modifier.testTag("${itemTestTagPrefix}_$option")
+            } else {
+                Modifier
+            }
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = labelProvider(option),
+                        style = MaterialTheme.typography.bodyMedium
                     )
-                }
+                },
+                onClick = { onOptionSelected(option) },
+                modifier = itemModifier
+            )
+        }
+    }
+}
+
+@Preview(name = "TuningWarningNotice - Light", showBackground = true)
+@Preview(name = "TuningWarningNotice - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun TuningWarningNoticePreview() {
+    ATrainingTrackerTheme {
+        Surface {
+            Box(modifier = Modifier.padding(16.dp)) {
+                TuningWarningNotice()
             }
         }
     }
 }
 
+@Preview(name = "SubordinateTuningToggleItem - Light", showBackground = true)
+@Preview(name = "SubordinateTuningToggleItem - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun SubordinateTuningToggleItemPreview() {
+    ATrainingTrackerTheme {
+        Surface {
+            Column(modifier = Modifier.padding(16.dp)) {
+                SubordinateTuningToggleItem(
+                    title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
+                    isChecked = true,
+                    onCheckedChange = {}
+                )
+                SubordinateTuningToggleItem(
+                    title = stringResource(R.string.tuning_physiology_show_in_workout_summary),
+                    isChecked = false,
+                    onCheckedChange = {},
+                    enabled = false
+                )
+            }
+        }
+    }
+}
