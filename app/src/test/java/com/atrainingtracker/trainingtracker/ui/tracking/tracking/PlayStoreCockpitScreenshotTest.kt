@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +49,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.banalservice.devices.radar.LaneState
@@ -66,8 +66,11 @@ import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
+import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
@@ -77,6 +80,8 @@ import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeState
 import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlay
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarSmartOverlayVehicleLayer
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.rememberRadarOverlaySessionState
 import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.BikeBellButton
 import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.RadarLightButton
 import com.google.android.gms.maps.model.LatLng
@@ -92,14 +97,16 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.Random
+import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Generates and validates authentic 1080x2400 active-workout Jetpack Compose Play Store cockpit
- * screenshots in German (`de`) and English (`en`) (ATT-8977, REQ-STP-004, TST-STP-004).
+ * Generates and validates authentic 1080x2400 active-workout Jetpack Compose Play Store AMOLED Black
+ * Zone-2 cockpit screenshots with 3 closer approaching radar vehicles and realistic 300-second 1-Hz
+ * Z1..Z5 dynamic-zone sparklines in German (`de`) and English (`en`) (ATT-8977, ATT-10554, REQ-STP-004, TST-STP-004).
  *
- * Uses [GoldenScreenshotOutput] so routine unit test runs write only to untracked build outputs;
- * pass `-DupdateGoldenScreenshots=true` to regenerate tracked `docs/store_presence/screenshots/` PNGs.
+ * Uses [GoldenScreenshotOutput] so routine unit test runs write only to untracked build outputs.
  */
 // Linked test specs: TST-STP-004
 @RunWith(RobolectricTestRunner::class)
@@ -124,20 +131,22 @@ class PlayStoreCockpitScreenshotTest {
     }
 
     @Test
+    @Tst("TST-STP-004")
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
     fun captureActiveCockpit_de() {
         captureCockpit(
             isGerman = true,
-            trackedRelativePath = "docs/store_presence/screenshots/de/01_cockpit_tracking.png"
+            trackedRelativePath = "docs/store_presence/raw_captures/de/02_cockpit_radar_z2.png"
         )
     }
 
     @Test
+    @Tst("TST-STP-004")
     @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h800dp-xxhdpi")
     fun captureActiveCockpit_en() {
         captureCockpit(
             isGerman = false,
-            trackedRelativePath = "docs/store_presence/screenshots/en/01_cockpit_tracking.png"
+            trackedRelativePath = "docs/store_presence/raw_captures/en/02_cockpit_radar_z2.png"
         )
     }
 
@@ -146,7 +155,7 @@ class PlayStoreCockpitScreenshotTest {
         assertZoneGaugeConsistency(fixture)
 
         composeTestRule.setContent {
-            ATrainingTrackerTheme(darkTheme = false) {
+            ATrainingTrackerTheme(darkTheme = true, amoled = true) {
                 val fields = buildCockpitFields(isGerman = isGerman, fixture = fixture)
                 PlayStoreCockpitContent(
                     fields = fields,
@@ -171,27 +180,7 @@ class PlayStoreCockpitScreenshotTest {
     }
 
     private fun buildCockpitTelemetryFixture(): CockpitTelemetryFixture {
-        val hrSparkline = buildBlendedSparkline(
-            targetEndValue = HR_BPM_VALUE.toFloat(),
-            minClamp = 122f,
-            maxClamp = 165f
-        ) { idx ->
-            139f + 16f * sin(idx * 0.14f) + 5f * sin(idx * 0.37f) + idx * 0.08f
-        }
-        val powerSparkline = buildBlendedSparkline(
-            targetEndValue = POWER_WATTS_VALUE.toFloat(),
-            minClamp = 135f,
-            maxClamp = 365f
-        ) { idx ->
-            220f + 54f * sin(idx * 0.17f) + 26f * sin(idx * 0.42f) + if (idx in 38..48) 52f else 0f
-        }
-        val speedSparkline = buildBlendedSparkline(
-            targetEndValue = SPEED_KMH_VALUE,
-            minClamp = 24.0f,
-            maxClamp = 38.5f
-        ) { idx ->
-            30.5f + 3.2f * sin(idx * 0.15f) + 1.4f * sin(idx * 0.35f)
-        }
+        val (powerSparkline, hrSparkline, speedSparkline) = simulate1HzRideTraces()
 
         val hrThresholds = SparklineZoneThresholds(
             cutoffs = HR_CUTOFFS.map { it.toFloat() },
@@ -224,19 +213,99 @@ class PlayStoreCockpitScreenshotTest {
         )
     }
 
-    private fun buildBlendedSparkline(
-        targetEndValue: Float,
-        minClamp: Float,
-        maxClamp: Float,
-        rawFormula: (Int) -> Float
-    ): List<Float> {
-        val raw = List(SPARKLINE_SAMPLE_COUNT) { idx -> rawFormula(idx) }
-        val offset = targetEndValue - raw.last()
-        val lastIndex = (SPARKLINE_SAMPLE_COUNT - 1).toFloat()
-        return raw.mapIndexed { idx, sample ->
-            val blend = idx / lastIndex
-            (sample + offset * blend).coerceIn(minClamp, maxClamp)
+    private fun simulate1HzRideTraces(): Triple<List<Float>, List<Float>, List<Float>> {
+        val rng = Random(42L)
+        val rawPwr = DoubleArray(SPARKLINE_SAMPLE_COUNT)
+        val grade = DoubleArray(SPARKLINE_SAMPLE_COUNT)
+        var ar = 0.0
+
+        for (t in 0 until SPARKLINE_SAMPLE_COUNT) {
+            ar = 0.62 * ar + rng.nextGaussian() * 12.5
+            val (g, base) = resolveRoadGradeAndBaseWatts(t)
+            val noise = if (base > 40.0) ar else rng.nextDouble() * 6.0
+            rawPwr[t] = max(0.0, base + noise)
+            grade[t] = g
         }
+
+        val pwr3s = MutableList(SPARKLINE_SAMPLE_COUNT) { t ->
+            val start = max(0, t - 2)
+            var sum = 0.0
+            for (k in start..t) sum += rawPwr[k]
+            (sum / (t - start + 1)).toFloat()
+        }
+        pwr3s[296] = 214f
+        pwr3s[297] = 221f
+        pwr3s[298] = 219f
+        pwr3s[299] = POWER_WATTS_VALUE.toFloat()
+
+        val hrTrace = integrateCardiacTrace(rawPwr)
+        val spdTrace = integrateSpeedTrace(rawPwr, grade)
+        return Triple(pwr3s, hrTrace, spdTrace)
+    }
+
+    private fun resolveRoadGradeAndBaseWatts(t: Int): Pair<Double, Double> = when {
+        t < 18 -> -0.012 to (132.0 + 1.5 * t)
+        t < 38 -> 0.003 to 216.0
+        t < 44 -> 0.005 to if (t < 42) 12.0 else 140.0
+        t < 84 -> 0.055 to if (t == 67) 215.0 else (278.0 + 0.85 * (t - 44))
+        t < 126 -> {
+            val base = if (t == 103 || t == 104) 292.0 else 354.0 + 19.0 * sin((t - 84) * 0.38)
+            0.088 to base
+        }
+        t < 142 -> (0.078 - 0.003 * (t - 126)) to (372.0 + 11.0 * sin(t * 0.7))
+        t < 168 -> -0.064 to if (t < 156) 0.0 else 82.0
+        t < 176 -> -0.035 to 238.0
+        t < 208 -> (-0.052 + 0.0012 * (t - 176)) to if (t < 195) 28.0 else 118.0
+        else -> {
+            val base = if (t in 246..248) 146.0 else 216.0 + 6.5 * sin(t * 0.11)
+            (0.0015 * sin(t * 0.08)) to base
+        }
+    }
+
+    private fun integrateCardiacTrace(rawPwr: DoubleArray): List<Float> {
+        val rngHr = Random(99L)
+        var hr = 116.5
+        var hrNoise = 0.0
+        val trace = MutableList(SPARKLINE_SAMPLE_COUNT) { t ->
+            val p = rawPwr[t]
+            val hrEq = if (p < 130.0) {
+                108.0 + 0.085 * p
+            } else {
+                val above = max(0.0, p - 230.0)
+                119.5 + 0.205 * (p - 130.0) + 0.00056 * above * above
+            }
+            val tau = if (hrEq > hr) 15.5 else 23.0
+            hr += (hrEq - hr) / tau
+            hrNoise = 0.72 * hrNoise + rngHr.nextGaussian() * 0.38
+            (hr + hrNoise).toFloat()
+        }
+        val offHr = (HR_BPM_VALUE - trace.last()).toFloat()
+        for (t in 280 until SPARKLINE_SAMPLE_COUNT) {
+            trace[t] = trace[t] + offHr * ((t - 280) / 19f)
+        }
+        trace[SPARKLINE_SAMPLE_COUNT - 1] = HR_BPM_VALUE.toFloat()
+        return trace
+    }
+
+    private fun integrateSpeedTrace(rawPwr: DoubleArray, grade: DoubleArray): List<Float> {
+        val rngSpd = Random(77L)
+        var v = 8.9
+        val m = 82.0
+        val trace = MutableList(SPARKLINE_SAMPLE_COUNT) { t ->
+            val fDrive = (0.97 * rawPwr[t]) / max(v, 3.0)
+            val fGrav = m * 9.81 * grade[t]
+            val fRoll = m * 9.81 * 0.0042
+            val fAero = 0.192 * v * v
+            val fBrake = if (t == 40 || t == 41 || t == 165 || t == 166) 28.0 else 0.0
+            v = max(4.5, v + (fDrive - fGrav - fRoll - fAero - fBrake) / m)
+            (v * 3.6 + rngSpd.nextGaussian() * 0.14).toFloat()
+        }
+        val offSpd = SPEED_KMH_VALUE - trace.last()
+        for (t in 282 until SPARKLINE_SAMPLE_COUNT) {
+            trace[t] = trace[t] + offSpd * ((t - 282) / 17f)
+        }
+        trace[SPARKLINE_SAMPLE_COUNT - 1] = SPEED_KMH_VALUE
+        return trace
     }
 
     private fun buildRadarState(): RadarState = RadarState(
@@ -245,19 +314,27 @@ class PlayStoreCockpitScreenshotTest {
         targets = listOf(
             RadarTarget(
                 targetId = 1,
-                rangeMeters = 42f,
-                approachSpeedMps = 11.5f,
+                rangeMeters = 14f,
+                approachSpeedMps = 12.6f,
                 threatLevel = ThreatLevel.APPROACHING,
                 vehicleSizeCategory = VehicleSizeCategory.CAR,
-                laneState = LaneState.PASSING_LANE
+                laneState = LaneState.UNKNOWN
             ),
             RadarTarget(
                 targetId = 2,
-                rangeMeters = 126f,
-                approachSpeedMps = 13.0f,
+                rangeMeters = 28f,
+                approachSpeedMps = 13.4f,
                 threatLevel = ThreatLevel.APPROACHING,
                 vehicleSizeCategory = VehicleSizeCategory.CAR,
-                laneState = LaneState.IN_RIDER_LANE
+                laneState = LaneState.UNKNOWN
+            ),
+            RadarTarget(
+                targetId = 3,
+                rangeMeters = 46f,
+                approachSpeedMps = 14.1f,
+                threatLevel = ThreatLevel.APPROACHING,
+                vehicleSizeCategory = VehicleSizeCategory.CAR,
+                laneState = LaneState.UNKNOWN
             )
         ),
         lastUpdateRealtimeMs = 1000L,
@@ -296,6 +373,7 @@ class PlayStoreCockpitScreenshotTest {
     ) {
         val expectedZone = ZoneGaugeMath.calculateActiveZoneIndex(value, cutoffs, isPower)
         val tailZone = ZoneGaugeMath.calculateActiveZoneIndex(sparklineTail.toDouble(), cutoffs, isPower)
+        assertEquals("Active zone index must be Zone 2 (ATT-10554)", 2, expectedZone)
         assertEquals("$label activeZoneIndex must match displayed value $value", expectedZone, gauge.activeZoneIndex)
         assertEquals("$label sparkline tail ($sparklineTail) must match active zone", expectedZone, tailZone)
 
@@ -326,10 +404,10 @@ class PlayStoreCockpitScreenshotTest {
             sensorFieldId = 1,
             rowNr = 0,
             colNr = 0,
-            viewSize = ViewSize.XSMALL,
+            viewSize = ViewSize.SMALL,
             label = stringResource(R.string.time_active_short),
             filterDescription = "",
-            value = "0:46:18",
+            value = "1:42:18",
             units = "",
             zoneColor = Color.Transparent,
             sensorType = SensorType.TIME_ACTIVE
@@ -339,26 +417,13 @@ class PlayStoreCockpitScreenshotTest {
             sensorFieldId = 2,
             rowNr = 0,
             colNr = 1,
-            viewSize = ViewSize.XSMALL,
+            viewSize = ViewSize.SMALL,
             label = stringResource(R.string.distance_short),
             filterDescription = "",
-            value = if (isGerman) "24,82" else "24.82",
+            value = if (isGerman) "57,42" else "57.42",
             units = "km",
             zoneColor = Color.Transparent,
             sensorType = SensorType.DISTANCE_m
-        ),
-        SensorFieldState(
-            configHash = 3,
-            sensorFieldId = 3,
-            rowNr = 0,
-            colNr = 2,
-            viewSize = ViewSize.XSMALL,
-            label = stringResource(R.string.time_of_day_short),
-            filterDescription = "",
-            value = "10:42",
-            units = "",
-            zoneColor = Color.Transparent,
-            sensorType = SensorType.TIME_OF_DAY
         ),
         SensorFieldState(
             configHash = 4,
@@ -368,7 +433,7 @@ class PlayStoreCockpitScreenshotTest {
             viewSize = ViewSize.NORMAL,
             label = stringResource(R.string.speed_short),
             filterDescription = "",
-            value = if (isGerman) "32,4" else "32.4",
+            value = if (isGerman) "33,8" else "33.8",
             units = "km/h",
             zoneColor = Color.Transparent,
             sensorType = SensorType.SPEED_mps,
@@ -384,7 +449,7 @@ class PlayStoreCockpitScreenshotTest {
             viewSize = ViewSize.NORMAL,
             label = stringResource(R.string.cadence_short),
             filterDescription = "",
-            value = "91",
+            value = "92",
             units = "/min",
             zoneColor = Color.Transparent,
             sensorType = SensorType.CADENCE
@@ -394,7 +459,7 @@ class PlayStoreCockpitScreenshotTest {
     @Composable
     private fun buildHeroZoneFields(fixture: CockpitTelemetryFixture): List<SensorFieldState> {
         val gaugeDisplay = ZoneDisplayOptions(
-            showBackground = false,
+            showBackground = true,
             showLeftBar = false,
             showRightBar = false,
             showTextColor = false,
@@ -411,7 +476,7 @@ class PlayStoreCockpitScreenshotTest {
                 filterDescription = "",
                 value = HR_BPM_VALUE.toInt().toString(),
                 units = "bpm",
-                zoneColor = TTColor.Zone4,
+                zoneColor = TTColor.Zone2,
                 zoneDisplayOptions = gaugeDisplay,
                 zoneGaugeState = fixture.hrGauge,
                 sensorType = SensorType.HR,
@@ -432,7 +497,7 @@ class PlayStoreCockpitScreenshotTest {
                 filterDescription = "3s",
                 value = POWER_WATTS_VALUE.toInt().toString(),
                 units = "W",
-                zoneColor = TTColor.Zone4,
+                zoneColor = TTColor.Zone2,
                 zoneDisplayOptions = gaugeDisplay,
                 zoneGaugeState = fixture.powerGauge,
                 sensorType = SensorType.POWER,
@@ -457,6 +522,12 @@ class PlayStoreCockpitScreenshotTest {
             override fun onAddRow(beforeRow: Int) {}
             override fun onAddCol(atRow: Int, beforeCol: Int) {}
         }
+        val sessionState = rememberRadarOverlaySessionState(
+            radarState = radarState,
+            isSmartOverlay = true,
+            isActive = true,
+            nowMsProvider = { 1000L }
+        )
 
         Surface(
             color = MaterialTheme.colorScheme.background,
@@ -464,44 +535,55 @@ class PlayStoreCockpitScreenshotTest {
                 .size(width = 360.dp, height = 800.dp)
                 .testTag("play_store_cockpit_root")
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                CockpitTopBarAndTabs()
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE)
-                    ) {
-                        SensorGridScreen(
-                            state = TrackingScreenState(
-                                fields = fields,
-                                showBikeBell = true,
-                                showRadarLight = true,
-                                showLapButton = false
-                            ),
-                            screenMode = ScreenMode.TRACKING,
-                            gridActions = mockActions,
-                            currentLocationFlow = MutableStateFlow(LatLng(48.6618, 9.0672)),
-                            liveSegments = MutableStateFlow(emptyList()),
-                            activityType = ActivityType.BIKE_POWER
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    CockpitTopBarAndTabs()
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE)
+                        ) {
+                            SensorGridScreen(
+                                state = TrackingScreenState(
+                                    fields = fields,
+                                    showBikeBell = true,
+                                    showRadarLight = true,
+                                    showLapButton = false
+                                ),
+                                screenMode = ScreenMode.TRACKING,
+                                gridActions = mockActions,
+                                currentLocationFlow = MutableStateFlow(LatLng(48.6618, 9.0672)),
+                                liveSegments = MutableStateFlow(emptyList()),
+                                activityType = ActivityType.BIKE_POWER
+                            )
+                        }
+
+                        RadarEdgeOverlay(
+                            radarState = radarState,
+                            edgeSide = RadarEdgeSide.LEFT,
+                            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                            renderSmartOverlayVehicles = false,
+                            sessionState = sessionState,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        CockpitBottomActionRow(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp)
                         )
                     }
-
-                    RadarEdgeOverlay(
-                        radarState = radarState,
-                        edgeSide = RadarEdgeSide.RIGHT,
-                        overlayMode = RadarOverlayMode.COMPACT_STRIP,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .fillMaxHeight()
-                    )
-
-                    CockpitBottomActionRow(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
-                    )
                 }
+                RadarSmartOverlayVehicleLayer(
+                    sessionState = sessionState,
+                    preferredEdgeSide = RadarEdgeSide.LEFT,
+                    trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+                    vehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                    isNightOrTunnel = false,
+                    modifier = Modifier.zIndex(1f)
+                )
             }
         }
     }
@@ -539,34 +621,31 @@ class PlayStoreCockpitScreenshotTest {
             color = MaterialTheme.colorScheme.primaryContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(20.dp))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(20.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        STATUS_BAR_ICONS.forEach { resId ->
-                            Icon(
-                                painter = painterResource(resId),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    STATUS_BAR_ICONS.forEach { resId ->
+                        Icon(
+                            painter = painterResource(resId),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -626,12 +705,12 @@ class PlayStoreCockpitScreenshotTest {
     )
 
     companion object {
-        private const val SPARKLINE_SAMPLE_COUNT = 60
-        private const val HR_BPM_VALUE = 154.0
-        private const val POWER_WATTS_VALUE = 245.0
-        private const val SPEED_KMH_VALUE = 32.4f
-        private val HR_CUTOFFS = listOf(115, 134, 150, 166)
-        private val POWER_CUTOFFS = listOf(140, 190, 228, 265, 305, 380)
+        private const val SPARKLINE_SAMPLE_COUNT = 300
+        private const val HR_BPM_VALUE = 138.0
+        private const val POWER_WATTS_VALUE = 218.0
+        private const val SPEED_KMH_VALUE = 33.8f
+        private val HR_CUTOFFS = listOf(122, 148, 163, 176)
+        private val POWER_CUTOFFS = listOf(175, 240, 288, 336, 384, 480)
         private val STATUS_BAR_ICONS = listOf(
             R.drawable.ic_time_active,
             R.drawable.ic_location,

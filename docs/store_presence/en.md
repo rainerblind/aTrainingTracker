@@ -1,38 +1,42 @@
 # Google Play Store Presence - English
 
-**App Title**: aTrainingTracker: Bike & Sport (30/30)
+**App Title**: aTrainingTracker (ANT+ & BLE) (29/30)
 
 **Short Description**:
-Smart bike computer & sports tracker with ANT+, BLE, Radar, HRV & privacy. (74/80)
+Smart bike computer & workout tracker: GPS, ANT+, BLE, Radar & 100% privacy (75/80)
 
 **Full Description**:
-<b>aTrainingTracker – The Intelligent Sports Tracker for Your Smartphone</b>
+<b>aTrainingTracker – Real Workout Tracking for Your Smartphone</b>
 
-Focus on your training. We'll handle the technology.
+For everyone who wants an app that does far more than just count steps and analyze sleep.
 
-aTrainingTracker turns your Android device into a privacy-first bike computer and multi-sport tracker. Built for cyclists, runners, and endurance athletes who want precise telemetry, thoughtful automation, and complete data sovereignty. No mandatory cloud, no account required, and 100% ad-free.
+Whether you are heading out for your very first run, tracking a weekend bike tour, or training systematically for a marathon, gran fondo, or Ironman: aTrainingTracker grows with you. Start right away with just your phone—press Start and go—or pair external sensors to turn your Android device into a full-featured bike computer and multisport cockpit. No mandatory account, no forced cloud, and 100% ad-free.
 
-<b>SENSOR MANAGEMENT, RADAR & POLAR ECOSYSTEM</b>
-Connect Bluetooth® LE and ANT+® sensors for heart rate, cadence, speed, cycling power, temperature, and BLE iTPMS tire pressure.
-• <b>Hardware Priority & Failover</b>: Dedicated wheel speed sensors are preferred over GPS automatically; if a sensor drops out, GPS takes over seamlessly.
-• <b>ATT-Fused Odometry & Barometric EKF</b>: Sensor fusion with Barometric EKF, ERTS smoothing, and altitude calibration anchored by Known Locations.
-• <b>Cycling Rearview Radar & Smart Tail Light</b>: BLE & ANT+ bike radar support (Garmin Varia, Magene, Bryton, Wahoo) with live vehicle approach overlay, audio/haptic alerts, and smart tail/brake light control.
-• <b>Polar H10 & Verity Sense</b>: Offline flash backup with automatic stop-time backfill, 200 Hz live IMU running dynamics and cadence, plus pool and open-water swim mode.
+<b>SIMPLE TO START, SMART AUTOMATION</b><br>
+• <b>Press Start & Go</b>: Track walks, runs, hikes, and rides immediately with your phone's built-in GPS and barometer—zero setup required.<br>
+• <b>Automatic Sport & Gear Detection</b>: With paired sensors, the app recognizes whether you are running or cycling and selects the matching shoes or bike automatically.<br>
+• <b>Easily Configurable Cockpit & AMOLED Black</b>: Customize your own data grids, tabs, field sizes, zone gauges, and live charts per sport in just a few taps—plus battery-saving Dark and AMOLED Black modes.
 
-<b>SPORTS SCIENCE, HRV & REAL-TIME DFA ALPHA 1</b>
-In-depth performance analytics directly on your phone:
-• <b>HRV & Live DFA-a1 Threshold Tracking</b>: Beat-to-beat RR intervals, live DFA-a1 and rMSSD with 3-zone display, guided DFA-a1 step test, plus Morning HRV Readiness and Health Connect sync.
-• <b>Coggan Power Suite</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS), and Variability Index (VI).
-• <b>Skiba W' Balance & PMC</b>: Real-time anaerobic battery (2-point CP/W'), longitudinal PMC (CTL, ATL, TSB, ACWR), Efficiency Factor (EF), and Aerobic Decoupling (Pw:Hr %).
+<b>SENSORS, BIKE RADAR & POLAR SUPPORT</b><br>
+Connect Bluetooth® LE and ANT+® sensors for heart rate, cadence, speed, cycling power (incl. L/R pedal balance), temperature, and tire pressure.<br>
+• <b>Sensor Fusion & GPS Fallback</b>: Wheel speed sensors take priority automatically and hand over smoothly to GPS if a signal drops; barometric altitude calibrates itself at Known Locations.<br>
+• <b>Rearview Bike Radar & Smart Light</b>: Supports BLE & ANT+ cycling radars (Garmin Varia, Magene, Bryton, Wahoo) with a live approaching-car overlay, audio/vibration alerts, and smart tail/brake light control.<br>
+• <b>Polar H10 & Verity Sense</b>: Built-in sensor memory fills in Bluetooth dropouts and pool swims after stopping, plus live Running Dynamics and swim mode.
 
-<b>NAVIGATION, LIEBLINGSSTRECKEN & PERIODS 2.0</b>
-• <b>Route Clusters (Lieblingsstrecken)</b>: Repeated training loops are recognized, auto-named, and compared against your personal bests.
-• <b>Strava Live Segments & Climbs</b>: Real-time progress against PR and KOM with elevation scrubbers, GPX/Strava route guidance, and an integrated electronic bike bell.
-• <b>Periods 2.0 & Compose UI</b>: Yearly activity heatmaps per sport in a modern Jetpack Compose Material 3 interface with AMOLED Dark mode.
+<b>TRAINING INSIGHTS THAT GROW WITH YOU</b><br>
+Clear post-workout summaries—plus deep physiology whenever you are ready:<br>
+• <b>Heart Rate, HRV & Readiness</b>: Zone histograms, beat-to-beat HRV, live aerobic threshold guidance (DFA-a1 & rMSSD), Morning HRV Readiness, and Health Connect sync.<br>
+• <b>Power, W' Balance & Form</b>: Weighted Power, Relative Intensity, multi-sport Training Load, Skiba W' anaerobic reserve, Power Curve, Efficiency Factor, and Fitness, Fatigue & Form trends.
 
-<b>DATA SOVEREIGNTY, FREE CORE & SUPPORTER MODEL</b>
-You own your data. All workouts stay in a local SQLite database on your device.
-• <b>Native .FIT Support & Cloud Backup Triad</b>: Offline .FIT, TCX, GPX, and CSV export/import plus automatic sync to Google Drive, Dropbox, and Strava whenever you choose.
-• <b>Transparent Free Core vs. Supporter</b>: Core workout recording, maps, all internal smartphone sensors (GPS, Google Fused, ATT-Fused, barometer/altitude), 1 external BLE/ANT+ sensor (e.g. heart rate strap), and offline GPX/TCX/FIT export are 100% free and ad-free. Any Pay-What-You-Want Supporter tier unlocks unlimited external sensors and directly funds ongoing development.
+<b>OFFLINE MAPS, FAVORITE ROUTES & HEATMAPS</b><br>
+• <b>Google Maps & Sport-Specific Offline OSM</b>: Switch between Google Maps and offline OpenStreetMap vector maps with hillshading—automatically styled for Cycling & Gravel or Running & Trails.<br>
+• <b>Favorite Routes (Lieblingsstrecken)</b>: Regular loops and commutes are grouped automatically to compare personal bests and progress over time.<br>
+• <b>Routes, Climbs & Live Segments</b>: GPX/Strava route guidance, climb profiles, real-time PR/KOM pacing on Live Segments, and an electronic bike bell.<br>
+• <b>Periods 2.0</b>: Weekly, monthly, and yearly activity heatmaps per sport at a glance.
 
-Developed continuously for over 15 years by endurance athletes, for endurance athletes.
+<b>YOUR DATA, 100% PRIVACY & SUPPORTER MODEL</b><br>
+Your workouts stay stored locally on your phone with full privacy—you decide if and where they are shared.<br>
+• <b>Open Formats & Cloud Sync</b>: Offline .FIT, TCX, GPX, and CSV export/import, full-app backup, plus automatic sync to Google Drive, Dropbox, and Strava whenever you choose.<br>
+• <b>Honest Free Core vs. Supporter</b>: Workout recording, maps, all built-in phone sensors (GPS, fused speed/altitude, barometer), 1 external BLE/ANT+ sensor (e.g. heart rate strap), and offline GPX/TCX/FIT export are 100% free and ad-free. Any Pay-What-You-Want Supporter contribution unlocks unlimited external sensors and directly funds ongoing independent development.
+
+Started in 2011 and completely modernized—independently developed by an endurance athlete, for athletes of every level.

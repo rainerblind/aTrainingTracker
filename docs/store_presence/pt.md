@@ -1,38 +1,42 @@
 # Google Play Store Presence - Portuguese
 
-**App Title**: aTrainingTracker: Bici & Sport (30/30)
+**App Title**: aTrainingTracker (ANT+ & BLE) (29/30)
 
 **Short Description**:
-Ciclocomputador com ANT+, BLE, Radar, HRV, .FIT, Strava e privacidade. (70/80)
+Ciclocomputador e tracker com GPS, ANT+, BLE, Radar, HRV e 100% privacidade (75/80)
 
 **Full Description**:
-<b>aTrainingTracker – O tracker desportivo inteligente para o seu smartphone</b>
+<b>aTrainingTracker – Registo desportivo real para o seu smartphone</b>
 
-Concentre-se no seu treino. Nós tratamos da tecnologia.
+Para todos os que procuram uma app que faça muito mais do que apenas contar passos e analisar o sono.
 
-aTrainingTracker transforma o seu smartphone Android num ciclocomputador e rastreador multidesportivo focado na privacidade e precisão. Feito para ciclistas, corredores e atletas de resistência que valorizam telemetria fiável, automação útil e soberania total dos dados. Sem conta obrigatória, sem nuvem forçada e 100% sem anúncios.
+Quer saia para a sua primeira corrida, registe um passeio de bicicleta ao fim de semana ou treine para uma maratona, granfondo ou Ironman: o aTrainingTracker cresce consigo. Comece já apenas com o telemóvel — toque em Iniciar e siga — ou emparelhe sensores externos para transformar o seu Android num ciclocomputador completo e cockpit multidesportivo. Sem conta obrigatória, sem nuvem forçada e 100% sem anúncios.
 
-<b>GESTÃO DE SENSORES, RADAR E ECOSSISTEMA POLAR</b>
-Ligue sensores Bluetooth® LE e ANT+®: frequência cardíaca, cadência, velocidade, potência, temperatura e pressão de pneus BLE iTPMS.
-• <b>Prioridade de hardware e failover</b>: Sensores de velocidade na roda têm prioridade automática sobre o GPS; em caso de falha, o GPS assume de imediato.
-• <b>Odometria ATT-Fused e EKF barométrico</b>: Fusão de sensores com EKF barométrico, suavização ERTS e calibração de altitude por locais conhecidos.
-• <b>Radar traseiro de bicicleta e luz inteligente</b>: Suporte BLE e ANT+ (Garmin Varia, Magene, Bryton, Wahoo) com sobreposição de veículos em aproximação ao vivo, alertas sonoros/táteis e controlo de luz traseira e de travagem.
-• <b>Polar H10 e Verity Sense</b>: Gravação offline em memória flash com preenchimento automático ao parar, dinâmica de corrida e cadência IMU a 200 Hz em tempo real e modo de natação (piscina e águas abertas).
+<b>SIMPLES DE COMEÇAR, AUTOMAÇÃO INTELIGENTE</b><br>
+• <b>Toque em Iniciar e siga</b>: Registe caminhadas, corridas, trilhos e voltas de bicicleta com o GPS e barómetro do telemóvel, sem configuração prévia.<br>
+• <b>Deteção automática de desporto e equipamento</b>: Com sensores emparelhados, a app reconhece se corre ou pedala e escolhe automaticamente as sapatilhas ou a bicicleta certa.<br>
+• <b>Cockpit fácil de personalizar e preto AMOLED</b>: Configure em poucos toques os seus campos de dados, separadores, tamanhos, barras de zona e gráficos ao vivo por desporto, com modo escuro e preto AMOLED.
 
-<b>CIÊNCIA DESPORTIVA, HRV E DFA ALPHA 1 EM DIRETO</b>
-Análises fisiológicas avançadas diretamente no telemóvel:
-• <b>HRV e limiar DFA-a1 em tempo real</b>: Intervalos RR batimento a batimento, DFA-a1 e rMSSD ao vivo com 3 zonas, teste em patamares guiado DFA-a1, Morning HRV Readiness e sincronização Health Connect.
-• <b>Métricas Coggan</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) e Variability Index (VI).
-• <b>Bateria Skiba W' e gráfico PMC</b>: Reserva anaeróbica em tempo real (CP/W' de 2 pontos), gráfico PMC longitudinal (CTL, ATL, TSB, ACWR), fator de eficiência (EF) e desacoplamento aeróbico (Pw:Hr %).
+<b>SENSORES, RADAR DE BICICLETA E SUPORTE POLAR</b><br>
+Ligue sensores Bluetooth® LE e ANT+® de frequência cardíaca, cadência, velocidade, potência (incl. equilíbrio E/D), temperatura e pressão de pneus.<br>
+• <b>Fusão de sensores e reserva GPS</b>: Os sensores na roda têm prioridade automática e passam para o GPS sem falhas se o sinal cair; a altitude barométrica calibra-se nos seus locais conhecidos.<br>
+• <b>Radar traseiro e luz inteligente</b>: Compatível com radares BLE e ANT+ (Garmin Varia, Magene, Bryton, Wahoo) com sobreposição ao vivo de veículos, alertas sonoros/vibração e controlo de luz traseira/travagem.<br>
+• <b>Polar H10 e Verity Sense</b>: Memória interna contra quebras Bluetooth e para natação em piscina, dinâmica de corrida ao vivo e modo de natação.
 
-<b>NAVEGAÇÃO, ROTAS HABITUAIS E PERIODS 2.0</b>
-• <b>Rotas frequentes (Lieblingsstrecken)</b>: Reconhecimento e nomeação automáticos de percursos habituais com comparação de recordes pessoais.
-• <b>Strava Live Segments e subidas</b>: Acompanhe o progresso face ao PR e KOM com perfil altimétrico, navegação de rotas GPX/Strava e campainha eletrónica integrada.
-• <b>Periods 2.0 e UI Compose</b>: Grelhas anuais de atividade por modalidade em Jetpack Compose Material 3 com modo escuro AMOLED.
+<b>ANÁLISE QUE CRESCE CONSIGO</b><br>
+Resumos claros após cada treino e fisiologia avançada sempre que quiser aprofundar:<br>
+• <b>Cardio, HRV e prontidão</b>: Histogramas de zonas, HRV batimento a batimento, limiar aeróbico ao vivo (DFA-a1 e rMSSD), Morning HRV Readiness e sincronização Health Connect.<br>
+• <b>Potência, reserva W' e forma</b>: Potência ponderada, intensidade relativa, carga de treino, reserva anaeróbica Skiba W', curva de potência, eficiência e evolução de forma e fadiga.
 
-<b>SOBERANIA DOS DADOS, FREE CORE E APOIADORES</b>
-Os seus dados pertencem-lhe. Todos os treinos ficam guardados localmente numa base de dados SQLite no seu equipamento.
-• <b>Suporte nativo .FIT e tríade na nuvem</b>: Exportação e importação offline em .FIT, TCX, GPX e CSV, com sincronização automática para o Google Drive, Dropbox e Strava à sua escolha.
-• <b>Modelo transparente Free Core vs. Supporter</b>: A gravação de treinos, os mapas, todos os sensores internos do smartphone (GPS, Google Fused, ATT-Fused, barómetro/altitude), 1 sensor externo BLE/ANT+ (ex. banda cardíaca) e a exportação offline GPX/TCX/FIT são 100% gratuitos e sem anúncios. Qualquer plano Supporter «pague o que quiser» desbloqueia sensores externos ilimitados e financia diretamente o desenvolvimento contínuo.
+<b>MAPAS OFFLINE, ROTAS FAVORITAS E MAPAS DE CALOR</b><br>
+• <b>Google Maps e estilos OSM offline por desporto</b>: Alterne entre Google Maps e mapas vetoriais OpenStreetMap offline com relevo sombreado, ajustados automaticamente para ciclismo/gravel ou corrida/trilhos.<br>
+• <b>Rotas favoritas (Lieblingsstrecken)</b>: Percursos habituais agrupados automaticamente para comparar recordes e evolução.<br>
+• <b>Rotas, subidas e Live Segments</b>: Navegação GPX/Strava, perfis de subida, ritmo em direto face a PR/KOM nos Live Segments e campainha eletrónica.<br>
+• <b>Periods 2.0</b>: Mapas de calor semanais, mensais e anuais por modalidade.
 
-Desenvolvido continuamente há mais de 15 anos por e para atletas de resistência.
+<b>OS SEUS DADOS, 100% PRIVACIDADE E SUPPORTER</b><br>
+Privacidade total: os treinos ficam guardados localmente no telemóvel e só você decide se os partilha.<br>
+• <b>Formatos abertos e sincronização</b>: Exportação e importação offline em .FIT, TCX, GPX e CSV, cópia completa e sincronização à sua escolha para Google Drive, Dropbox e Strava.<br>
+• <b>Modelo transparente Free Core vs. Supporter</b>: Gravação, mapas, todos os sensores internos do smartphone (GPS, fusão, barómetro), 1 sensor externo BLE/ANT+ (ex. banda cardíaca) e exportação offline GPX/TCX/FIT são 100% gratuitos e sem anúncios. Qualquer contribuição Supporter «pague o que quiser» desbloqueia sensores externos ilimitados e financia o desenvolvimento independente.
+
+Criado em 2011 e totalmente modernizado — desenvolvido de forma independente por um atleta de resistência, para todos os níveis.

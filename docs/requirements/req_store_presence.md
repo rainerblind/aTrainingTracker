@@ -1,11 +1,11 @@
 # Living Requirements: Store Presence
 
 **Document ID**: `DOC-REQ-STP`  
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `store_presence`  
 **Prefixes**: `STP`  
@@ -39,12 +39,12 @@
 - **Description**:
   - **REQ-STP-002.1** (*File Format Messaging*): Store listing descriptions across all 9 languages SHALL highlight native `.FIT` file export/import (`ATT-1117`) alongside `.TCX`, `.GPX`, and `.CSV`.
   - **REQ-STP-002.2** (*Cloud Backup Messaging*): Descriptions SHALL feature the automatic cloud backup triad: Strava, Dropbox, and Google Drive.
-  - **REQ-STP-002.3** (*Sports Science Telemetry Messaging*): Descriptions SHALL highlight advanced sports science & physiology telemetry: Coggan Normalized Power ($\text{NP}$), Intensity Factor ($\text{IF}$), Training Stress Score ($\text{TSS}$), Variability Index ($\text{VI}$), Skiba Anaerobic Battery ($W'_{\text{bal}}$) with 2-point $\text{CP}/W'$ estimator, Efficiency Factor ($\text{EF}$), Aerobic Decoupling ($\text{Pw:Hr }\%$), and longitudinal Performance Management Chart ($\text{PMC}$: $\text{CTL}$, $\text{ATL}$, $\text{TSB}$, $\text{ACWR}$).
-  - **REQ-STP-002.4** (*Unimplemented Feature Exclusion*): Descriptions SHALL strictly refrain from claiming unimplemented backlog features (*Radar*, *Mader-Heck*, *glycogen depletion*) (`Rule 71`).
-  - **REQ-STP-002.5** (*Verified Implementation Backing*): Store listing descriptions SHALL market exclusively features backed by implemented, verified code in `app/src/main/`.
+  - **REQ-STP-002.3** (*Sports Science Telemetry Messaging*): Descriptions SHALL highlight trademark-free sports science and physiology telemetry (`ATT-5678`, `ATT-10554`): Weighted Power, Relative Intensity, multi-sport Training Load, Skiba Anaerobic Battery ($W'_{\text{bal}}$), Power Curve, Efficiency Factor, beat-to-beat HRV with live DFA-a1 and rMSSD guidance, Morning HRV Readiness, Health Connect sync, and Fitness, Fatigue & Form trends.
+  - **REQ-STP-002.4** (*Unimplemented Feature & Trademark Exclusion*): Descriptions SHALL omit unimplemented backlog features (*Mader-Heck*, *glycogen depletion*) (`Rule 71`) and Peaksware registered trademarks (`Normalized Power`, `NP`, `Intensity Factor`, `IF`, `Training Stress Score`, `TSS`, `PMC`, `CTL`, `ATL`, `TSB`).
+  - **REQ-STP-002.5** (*Verified Implementation Backing*): Store listing descriptions SHALL market exclusively features backed by implemented, verified code in `app/src/main/`, including BLE & ANT+ Rearview Bike Radar (`ATT-1286`), Polar H10 & Verity Sense memory/dynamics (`ATT-5910`), Google Maps plus sport-specific Offline OpenStreetMap vector styles, and beginner-to-Ironman accessibility (`ATT-10554`).
   - **REQ-STP-002.6** (*Periods 2.0 Messaging*): Descriptions SHALL feature Periods 2.0 (`ATT-4474`) with multi-year analytics and Yearly Activity Contribution Grids.
   - **REQ-STP-002.7** (*Altitude Calibration & Bike Bell Messaging*): Descriptions SHALL feature Barometric altitude calibration with known locations (`ATT-508`) and the integrated Electronic Bike Bell.
-  - **REQ-STP-002.8** (*Privacy Sovereignty Messaging*): Descriptions SHALL emphasize core privacy values: 100% ad-free, no mandatory account/cloud, local SQLite data sovereignty, and unmonetized core tracking with optional Pay-What-You-Want Supporter tier (`ATT-51`).
+  - **REQ-STP-002.8** (*Privacy Sovereignty & Supporter Disclosure*): Descriptions SHALL emphasize 100% ad-free local data privacy, no mandatory account/cloud, transparent Free Core (including 1 external BLE/ANT+ sensor) vs. Pay-What-You-Want Supporter disclosure without permanence promises (`ATT-10564`), and restrict `Made in Germany` strictly to `de.md` (`ATT-10554`).
 
 ### REQ-STP-003: Automated Play Store Listing Regression Contract Test [Verified]
 - **Tests**: `TST-STP-003`
@@ -59,8 +59,8 @@
   - **REQ-STP-003.3** (*App Title Bound Assertion*): The test SHALL assert that App Title is non-empty and has length $\le 30$.
   - **REQ-STP-003.4** (*Short Description Bound Assertion*): The test SHALL assert that Short Description is non-empty and has length $\le 80$.
   - **REQ-STP-003.5** (*Full Description Bound Assertion*): The test SHALL assert that Full Description is non-empty and has length $\le 4000$.
-  - **REQ-STP-003.6** (*Formatting & Headings Assertion*): The test SHALL assert that all mandatory section headings are present and valid HTML formatting tags (e.g. `<b>`, `•`) are well-formed.
-  - **REQ-STP-003.7** (*Unimplemented Term Guard*): The test SHALL assert that no store presence file in `docs/store_presence/*.md` contains references to unimplemented backlog features: `'Radar'`, `'Mader'`, `'Glykogen'`, or `'Glycogen'` (case-insensitive) (`Rule 71`).
+  - **REQ-STP-003.6** (*Formatting & Explicit Line-Break Assertion*): The test SHALL assert that valid HTML formatting tags (`<b>`, `<i>`) are balanced and every single-line break inside sections ends with an explicit `<br>` tag so Google Play's HTML parser preserves line breaks (`ATT-10554`).
+  - **REQ-STP-003.7** (*Unimplemented Term Guard*): The test SHALL assert that no store presence file in `docs/store_presence/*.md` contains references to unimplemented backlog features: `'Mader'`, `'Glykogen'`, or `'Glycogen'` (case-insensitive) (`Rule 71`).
 
 ### REQ-STP-004: Modernized Jetpack Compose Material 3 & AMOLED Device Store Screenshots [Verified]
 - **Tests**: `TST-STP-004`
@@ -70,9 +70,9 @@
 - **Implementation**: `docs/store_presence/screenshots/`, `images/Screenshots/`
 - **Rationale**: Existing screenshots depicted legacy pre-Compose views. Modern store presence requires high-resolution screenshots of the Jetpack Compose Material 3 and AMOLED Dark UI.
 - **Description**:
-  - **REQ-STP-004.1** (*Store Screenshot Directories*): The project SHALL maintain high-resolution Play Store screenshots in `docs/store_presence/screenshots/` and update `images/Screenshots/`.
-  - **REQ-STP-004.2** (*Primary App Surface Coverage*): Store screenshots SHALL capture key app surfaces: Cockpit, Sensor Matrix, Live Map & Elevation Profile, Lieblingsstrecken, Physiology/PMC, and Periods 2.0.
-  - **REQ-STP-004.3** (*Screenshot Uniqueness & Visual Fidelity*): All 6 primary screenshots in `docs/store_presence/screenshots/` (`01_cockpit_tracking.png`, `02_sensor_management.png`, `03_live_map.png`, `04_lieblingsstrecken.png`, `05_physiology_zones.png`, `06_periods_analytics.png`) SHALL have distinct SHA-256 hashes (zero duplicate files) and be visually verified via `read_file` to display their respective screens without mislabeling (`Rule 71`).
+  - **REQ-STP-004.1** (*Store Screenshot Directories*): The project SHALL maintain high-resolution localized Play Store showcase cards ($1080 \times 2400$) in `docs/store_presence/screenshots/`, `docs/store_presence/screenshots/de/`, and `docs/store_presence/screenshots/en/` (`ATT-8977`, `ATT-10554`).
+  - **REQ-STP-004.2** (*Primary App Surface & Map Style Coverage*): Store screenshots SHALL showcase 8 key surfaces across a continuous panoramic header: Clean Control Tracking (`Start` & paired sensors), AMOLED Black Zone-2 Custom Cockpit with 3-car Live Radar & `Z1`–`Z5` dynamic sparklines, BLE & ANT+ Sensor Management, Offline OSM Bike Map & Elevation Profile, Google Maps Terrain Segment (`Alpe d'Huez`), Offline OSM Run Favorite Route (`Prinzessin Runde`), AMOLED Zone Histograms, and Periods 2.0 Heatmaps (`ATT-10554`).
+  - **REQ-STP-004.3** (*Screenshot Uniqueness & Localization Fidelity*): All 8 primary screenshots (`01_control_tracking.png`, `02_cockpit_radar_z2.png`, `03_sensor_management.png`, `04_live_map.png`, `05_alpe_dhuez.png`, `06_prinzessin_runde.png`, `07_amoled_zones.png`, `08_periods_analytics.png`) SHALL have distinct SHA-256 hashes with genuinely localized `de/` vs `en/` renders verified via `read_file` (`Rule 71`).
   - **REQ-STP-004.4** (*Light & AMOLED Dark Hardware Capture*): Screenshots SHALL capture both Light and AMOLED Dark modes from connected Android hardware (Pixel 10, $1080 \times 2424$).
   - **REQ-STP-004.5** (*Human Console Upload Prerequisite*): Updating store listings and screenshots in the Google Play Console SHALL remain designated as a Human Prerequisite (`Rule 22`).
 
@@ -228,3 +228,4 @@
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-REQ-STP` work-product control header and Change History. |
 | `1.0.1` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Added `REQ-STP-010.5` (`ATT-9524` / Finding C-10): weekly live-Jira risk re-scoring cadence and named human owner (`Rainer Blind (PO)`) across `RISK-001`..`RISK-012`. |
 | `1.0.2` | 2026-12-16 | Lane 3 Author (`ATT-10444`, `--as agent1`) | `ATT-10444` | Wave 1 feature-structured `Q1`–`Q5` restructuring (`REQ-PRO-161` / `ATT-9522`): grouped `11` REQs into `3` functional capability sections + `1` archive section, decomposed all `15` bundled multi-`SHALL`/`MUST` clauses into atomic single-`SHALL` numbered sub-requirements (`0` violations), and preserved 100% of `REQ-STP-*` and `TST-STP-*` traceability links. |
+| `1.0.3` | 2026-12-31 | Interactive PO Session (`ATT-10554`, Rainer Blind) | `ATT-10554` | Refined V5.0.0 store presence (`aTrainingTracker (ANT+ & BLE)` title, beginner-to-Ironman messaging, easy cockpit configuration, trademark-free physiology, `<br>` HTML newline preservation, DE-only `Made in Germany`, honest 2011 independent athlete origin) and expanded `REQ-STP-004` to the 8-card panoramic EN/DE showcase covering Google Maps, Offline OSM Bike, and Offline OSM Run styles plus AMOLED Zone-2 3-car radar cockpit. |

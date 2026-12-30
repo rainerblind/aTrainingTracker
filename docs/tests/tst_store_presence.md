@@ -1,11 +1,11 @@
 # Living Test Specification: Store Presence
 
 **Document ID**: `DOC-TST-STP`  
-**Version**: 1.0.1  
+**Version**: 1.0.2  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `store_presence`  
 **Prefixes**: `STP`  
@@ -34,11 +34,11 @@
 - **Type**: Functional
 - **Verification Method**: Unit / Review
 - **Component**: `docs/store_presence/*.md`, `PlayStoreListingContractTest.kt`
-- **Jira**: `ATT-4853`
+- **Jira**: `ATT-4853`, `ATT-8977`, `ATT-10554`
 - **Test Description**:
-  1. Verify each language file highlights: .FIT export/import, Google Drive cloud backup, Coggan/Skiba sports science ($\text{NP}$, $\text{IF}$, $\text{TSS}$, $W'_{\text{bal}}$, $\text{PMC}$), Periods 2.0 contribution grids, Barometer calibration & Electronic Bike Bell.
-  2. Verify zero occurrences of unimplemented features (Radar, Mader-Heck, glycogen depletion) across all 9 locales.
-  3. Verify privacy sovereignty promises (100% ad-free, local SQLite, no mandatory account) are preserved across all 9 translations.
+  1. Verify each language file highlights: `.FIT` export/import, Google Drive/Dropbox/Strava sync, BLE & ANT+ Rearview Bike Radar, Polar H10 & Verity Sense, trademark-free sports science (Weighted Power, Relative Intensity, Training Load, $W'_{\text{bal}}$, DFA-a1 & rMSSD, Health Connect, Fitness/Fatigue/Form), Google Maps & sport-specific Offline OpenStreetMap styles, Periods 2.0 heatmaps, Barometer calibration & Electronic Bike Bell, and beginner-to-Ironman accessibility.
+  2. Verify zero occurrences of unimplemented features (Mader-Heck, glycogen depletion) or Peaksware trademarks (`NP`, `IF`, `TSS`, `PMC`, `CTL`, `ATL`, `TSB`), and confirm `Made in Germany` appears strictly in `de.md` only.
+  3. Verify privacy sovereignty and factual Free Core (1 external BLE/ANT+ sensor) vs. Pay-What-You-Want Supporter disclosures without permanence promises (`ATT-10564`) across all 9 translations.
 
 ### TST-STP-003: Automated Play Store Listing Regression Contract Test [Verified]
 - **Requirement(s)**: `REQ-STP-001`, `REQ-STP-002`, `REQ-STP-003`
@@ -46,25 +46,25 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit
 - **Component**: `app/src/test/java/com/atrainingtracker/trainingtracker/build/PlayStoreListingContractTest.kt`
-- **Jira**: `ATT-4853`, `ATT-490`
+- **Jira**: `ATT-4853`, `ATT-490`, `ATT-10554`
 - **Test Description**:
-  1. Execute `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.build.PlayStoreListingContractTest"`.
-  2. Test asserts existence of all 9 files, parses App Title ($\le 30$), Short Description ($\le 80$), and Full Description ($\le 4000$), and validates section header presence.
-  3. Test asserts negative checks: zero occurrences of 'Radar', 'Mader', 'Glykogen', or 'Glycogen' across all 9 files (Rule 71).
+  1. Execute `./gradlew testPlayDebugUnitTest --tests "com.atrainingtracker.trainingtracker.build.PlayStoreListingContractTest"`.
+  2. Test asserts existence of all 9 files, parses App Title ($\le 30$), Short Description ($\le 80$), and Full Description ($\le 4000$), validates balanced HTML formatting tags (`<b>`, `<i>`), and confirms every single-line break inside sections ends with `<br>`.
+  3. Test asserts negative checks: zero occurrences of `'Mader'`, `'Glykogen'`, `'Glycogen'`, Peaksware trademarks, or permanent-free promises across all 9 files (`Rule 71`, `ATT-10564`).
   4. Ensure 100% pass rate in CI.
 
-### TST-STP-004: Jetpack Compose Material 3 & AMOLED Device Store Screenshots [Verified]
+### TST-STP-004: Jetpack Compose Material 3, Map Styles & AMOLED Store Showcase Cards [Verified]
 - **Requirement(s)**: `REQ-STP-004`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Component**: `docs/store_presence/screenshots/`, `images/Screenshots/`, `PlayStoreListingContractTest.kt`
-- **Jira**: `ATT-4853`
+- **Component**: `docs/store_presence/screenshots/`, `PlayStoreListingContractTest.kt`, `PlayStoreCockpitScreenshotTest.kt`
+- **Jira**: `ATT-4853`, `ATT-8977`, `ATT-10554`
 - **Test Description**:
-  1. Capture high-resolution $1080 \times 2424$ screenshots via ADB from connected Pixel 10 hardware.
-  2. Verify images cover Cockpit, Sensor Matrix, Live Map, Lieblingsstrecken, Physiology/PMC, and Periods 2.0 in Light and AMOLED Dark modes.
-  3. Confirm all 6 primary screenshot files (`01_cockpit_tracking.png` through `06_periods_analytics.png`) have distinct SHA-256 hashes (zero duplicate files) and visually verify via `read_file` that each displays its intended screen without mislabeling (Rule 71).
-  4. Confirm images are saved in `docs/store_presence/screenshots/` and reflected in `images/Screenshots/`.
+  1. Capture and frame $1080 \times 2400$ localized (`de` and `en`) 8-card panoramic showcase sets combining real Pixel 10 captures and Jetpack Compose renders.
+  2. Verify the 8 cards cover Control Tracking (`01_control_tracking.png`), daytime AMOLED Black Zone-2 Custom Cockpit with 3 closer radar cars & `Z1`–`Z5` 1-Hz sparklines (`02_cockpit_radar_z2.png`), BLE/ANT+ Sensor Management (`03_sensor_management.png`), Offline OSM Bike Map (`04_live_map.png`), Google Maps Terrain Segment (`05_alpe_dhuez.png`), Offline OSM Run Favorite Route (`06_prinzessin_runde.png`), AMOLED Zone Histograms (`07_amoled_zones.png`), and Periods 2.0 Heatmaps (`08_periods_analytics.png`).
+  3. Confirm all 8 screenshot files in root, `de/`, and `en/` have distinct SHA-256 hashes, `de/` and `en/` hashes differ for every card, and visually verify via `read_file` that each displays its intended screen cleanly (`Rule 71`).
+  4. Execute `PlayStoreCockpitScreenshotTest` and `PlayStoreListingContractTest.storeScreenshotsAreUniqueAndValid` asserting 100% pass rate.
 
 ### TST-STP-005: README Play Store Badge Asset, Link Integrity, Trademark-Free & Screenshot Showcase Contract Test [Verified]
 - **Requirement(s)**: `REQ-STP-005`
@@ -224,3 +224,4 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-TST-STP` work-product control header and Change History. |
 | `1.0.1` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Added `TST-STP-010.5` (`ATT-9524` / Finding C-10): verification of weekly live-Jira re-scoring, `Rainer Blind (PO)` ownership across `RISK-001`..`RISK-012`, and `ReleaseCiAndLintConfigContractTest` compatibility. |
+| `1.0.2` | 2026-12-31 | Interactive PO Session (`ATT-10554`, Rainer Blind) | `ATT-10554` | Updated `TST-STP-002`..`TST-STP-004` for trademark-free physiology, `<br>` HTML newline preservation, DE-only `Made in Germany`, and the 8-card EN/DE panoramic screenshot showcase (`01_control_tracking.png`..`08_periods_analytics.png`). |

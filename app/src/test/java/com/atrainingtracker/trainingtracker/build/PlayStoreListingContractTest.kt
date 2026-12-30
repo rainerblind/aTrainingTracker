@@ -18,8 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -28,16 +28,18 @@ import java.util.regex.Pattern
 
 /**
  * Validates Google Play Store presence listings across all 9 supported locales:
- * DE, EN, ES, FR, IT, JA, NL, PL, PT (REQ-STP-001, REQ-STP-002, REQ-STP-003, REQ-STP-004, TST-STP-001, TST-STP-002, TST-STP-003, TST-STP-004, ATT-4853, ATT-490, ATT-6135).
+ * DE, EN, ES, FR, IT, JA, NL, PL, PT (REQ-STP-001..004, TST-STP-001..004, ATT-4853, ATT-8977, ATT-10554).
  *
  * Asserts strict Google Play character bounds:
  * - App Title: <= 30 UTF-16 code units
  * - Short Description: <= 80 UTF-16 code units
  * - Full Description: <= 4000 UTF-16 code units
  *
- * Also validates V5.0 core capability messaging, screenshot uniqueness, and HTML tag hygiene.
+ * Also validates V5.0 core capability messaging, trademark-free sports science terminology,
+ * explicit `<br>` HTML line-break preservation, DE-only `Made in Germany` localization,
+ * and 8-card localized screenshot uniqueness.
  */
-// Linked test specs: TST-PRO-084
+// Linked test specs: TST-PRO-084, TST-STP-001, TST-STP-002, TST-STP-003, TST-STP-004
 class PlayStoreListingContractTest {
 
     private fun findRepoRootFile(relativePath: String): File {
@@ -53,12 +55,12 @@ class PlayStoreListingContractTest {
     private val supportedLocales = listOf("de", "en", "es", "fr", "it", "ja", "nl", "pl", "pt")
 
     private val titlePattern = Pattern.compile(
-        """\*\*App[- ](?:Title|Titel|Título|Titulo)\*\*:\s*([^\n\(]+?)(?:\s*\(\d+/\d+\))?$""",
+        """\*\*App[- ](?:Title|Titel|Título|Titulo)\*\*:\s*([^\n]+?)(?:\s*\(\d+/\d+\))?$""",
         Pattern.MULTILINE or Pattern.CASE_INSENSITIVE
     )
 
     private val shortDescPattern = Pattern.compile(
-        """\*\*(?:Short Description|Kurzbeschreibung|Descripción corta|Description courte|Descrizione breve|簡単な説明|Korte beschrijving|Krótki opis|Descrição curta)\*\*:\s*\n?([^\n\(]+?)(?:\s*\(\d+/\d+\))?$""",
+        """\*\*(?:Short Description|Kurzbeschreibung|Descripción corta|Description courte|Descrizione breve|簡単な説明|Korte beschrijving|Krótki opis|Descrição curta)\*\*:\s*\n?([^\n]+?)(?:\s*\(\d+/\d+\))?$""",
         Pattern.MULTILINE or Pattern.CASE_INSENSITIVE
     )
 
@@ -96,6 +98,7 @@ class PlayStoreListingContractTest {
     }
 
     @Test
+    @Tst("TST-STP-001")
     fun allSupportedLanguageFilesExist() {
         for (locale in supportedLocales) {
             val file = findRepoRootFile("docs/store_presence/$locale.md")
@@ -104,6 +107,7 @@ class PlayStoreListingContractTest {
     }
 
     @Test
+    @Tst("TST-STP-001")
     fun allTitlesDoNotExceedGooglePlayCharacterLimit() {
         for (locale in supportedLocales) {
             val listing = loadListing(locale)
@@ -117,6 +121,7 @@ class PlayStoreListingContractTest {
     }
 
     @Test
+    @Tst("TST-STP-001")
     fun allShortDescriptionsDoNotExceedGooglePlayCharacterLimit() {
         for (locale in supportedLocales) {
             val listing = loadListing(locale)
@@ -130,6 +135,7 @@ class PlayStoreListingContractTest {
     }
 
     @Test
+    @Tst("TST-STP-001")
     fun allFullDescriptionsDoNotExceedGooglePlayCharacterLimit() {
         for (locale in supportedLocales) {
             val listing = loadListing(locale)
@@ -143,10 +149,18 @@ class PlayStoreListingContractTest {
     }
 
     /**
-     * Asserts mandatory V5.0 feature messaging, cloud backup triad, and privacy sovereignty (REQ-STP-002, TST-STP-002).
+     * Asserts mandatory V5.0 feature messaging, map styles, trademark-free physiology,
+     * DE-only Made in Germany localization, and transparent Supporter disclosure (REQ-STP-002, TST-STP-002, ATT-10554).
      */
     @Test
+    @Tst("TST-STP-002")
     fun fullDescriptionsContainMandatoryV5Features() {
+        val trademarkPatterns = listOf(
+            Pattern.compile("""\bNormalized Power\b""", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("""\bIntensity Factor\b""", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("""\bTraining Stress Score\b""", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("""\b(?:NP|TSS|PMC|CTL|ATL|TSB)\b""")
+        )
         for (locale in supportedLocales) {
             val listing = loadListing(locale)
             val full = listing.fullDescription
@@ -156,6 +170,8 @@ class PlayStoreListingContractTest {
             assertTrue("Locale '$locale' must mention Bluetooth/BLE", full.contains("BLE") || full.contains("Bluetooth", ignoreCase = true))
             assertTrue("Locale '$locale' must mention Strava", full.contains("Strava"))
             assertTrue("Locale '$locale' must mention Google Drive cloud backup", full.contains("Drive", ignoreCase = true))
+            assertTrue("Locale '$locale' must mention Google Maps & Offline OpenStreetMap (ATT-10554)", full.contains("Google") && full.contains("OpenStreetMap"))
+            assertTrue("Locale '$locale' must mention Ironman training scope (ATT-10554)", full.contains("Ironman", ignoreCase = true))
 
             val hasPrivacy = full.contains("priva", ignoreCase = true) ||
                     full.contains("datenschutz", ignoreCase = true) ||
@@ -164,14 +180,33 @@ class PlayStoreListingContractTest {
                     full.contains("プライバシー")
             assertTrue("Locale '$locale' must emphasize privacy / local data sovereignty", hasPrivacy)
 
-            // V5.0.0 headline features (ATT-8977: ATT-1286, ATT-3539, ATT-5910, ATT-166, iTPMS)
+            // V5.0.0 headline features (ATT-1286, ATT-3539, ATT-5910, ATT-166, tire pressure)
             val hasRadar = full.contains("radar", ignoreCase = true) || full.contains("レーダー")
             assertTrue("Locale '$locale' must highlight Cycling Rearview Radar (ATT-1286)", hasRadar)
             assertTrue("Locale '$locale' must highlight HRV & live DFA-a1 (ATT-3539)", full.contains("DFA-a1", ignoreCase = true) && full.contains("rMSSD", ignoreCase = true))
             assertTrue("Locale '$locale' must mention Health Connect HRV sync (ATT-3539)", full.contains("Health Connect", ignoreCase = true))
             assertTrue("Locale '$locale' must highlight Polar H10 & Verity Sense (ATT-5910)", full.contains("Polar H10", ignoreCase = true) && full.contains("Verity Sense", ignoreCase = true))
-            assertTrue("Locale '$locale' must highlight ATT-Fused / EKF / ERTS (ATT-166)", full.contains("ATT-Fused", ignoreCase = true) && full.contains("EKF", ignoreCase = true) && full.contains("ERTS", ignoreCase = true))
-            assertTrue("Locale '$locale' must mention BLE iTPMS tire pressure sensors", full.contains("iTPMS", ignoreCase = true))
+
+            val hasTirePressure = listOf(
+                "tire pressure", "reifendruck", "presión de neumáticos", "pression des pneus",
+                "pressione gomme", "空気圧", "bandenspanning", "ciśnienie w oponach", "pressão de pneus"
+            ).any { full.contains(it, ignoreCase = true) }
+            assertTrue("Locale '$locale' must mention tire pressure sensor support", hasTirePressure)
+
+            // Made in Germany strictly in de.md only (ATT-10554)
+            if (locale == "de") {
+                assertTrue("German listing must include 'Made in Germany' (ATT-10554)", full.contains("Made in Germany"))
+            } else {
+                assertTrue("Non-German locale '$locale' must omit 'Made in Germany' (ATT-10554)", !full.contains("Made in Germany", ignoreCase = true))
+            }
+
+            // Peaksware trademark exclusion (ATT-5678, ATT-10554)
+            for (pat in trademarkPatterns) {
+                assertTrue(
+                    "Locale '$locale' must omit Peaksware trademark matching '${pat.pattern()}' (ATT-5678, ATT-10554)",
+                    !pat.matcher(full).find()
+                )
+            }
 
             // Transparent Free Core vs. Supporter disclosure (ATT-8977 / ATT-9881 / REQ-SET-084)
             val fullLower = full.lowercase()
@@ -183,6 +218,7 @@ class PlayStoreListingContractTest {
     }
 
     @Test
+    @Tst("TST-STP-002")
     fun freeCoreBulletsOmitPermanentFreePromiseAcrossAllLocales() {
         val forbiddenPermanentTerms = listOf(
             "forever", "dauerhaft", "voor altijd", "今後もずっと",
@@ -215,6 +251,7 @@ class PlayStoreListingContractTest {
     }
 
     @Test
+    @Tst("TST-STP-003")
     fun storeListingsContainZeroEmojis() {
         for (locale in supportedLocales) {
             val listing = loadListing(locale)
@@ -233,7 +270,8 @@ class PlayStoreListingContractTest {
     }
 
     @Test
-    fun htmlFormattingTagsAreBalanced() {
+    @Tst("TST-STP-003")
+    fun htmlFormattingTagsAndExplicitLineBreaksAreValid() {
         for (locale in supportedLocales) {
             val listing = loadListing(locale)
             val full = listing.fullDescription
@@ -245,10 +283,22 @@ class PlayStoreListingContractTest {
             val openICount = countOccurrences(full, "<i>")
             val closeICount = countOccurrences(full, "</i>")
             assertEquals("Mismatched <i> and </i> tags in locale '$locale'", openICount, closeICount)
+
+            // Ensure single newlines inside sections end with explicit <br> so Google Play HTML parser never collapses bullets (ATT-10554)
+            val lines = full.lines()
+            for (idx in 0 until lines.lastIndex) {
+                if (lines[idx].isNotEmpty() && lines[idx + 1].isNotEmpty()) {
+                    assertTrue(
+                        "Single newline in '$locale' at line ${idx + 1} must end with <br> so Google Play preserves the break: '${lines[idx]}'",
+                        lines[idx].endsWith("<br>")
+                    )
+                }
+            }
         }
     }
 
     @Test
+    @Tst("TST-STP-003")
     fun storeListingsDoNotContainUnimplementedBacklogFeatures() {
         val bannedKeywords = listOf("mader", "glykogen", "glycogen", "stoffwechselmodell")
         for (locale in supportedLocales) {
@@ -267,18 +317,21 @@ class PlayStoreListingContractTest {
     }
 
     /**
-     * Asserts screenshot resolution (1080x2400/2424), SHA-256 uniqueness across root, de/, and en/,
-     * and distinct localization between de/ and en/ screenshots (REQ-STP-004, TST-STP-004, ATT-8977).
+     * Asserts screenshot resolution (1080x2400), SHA-256 uniqueness across root, de/, and en/,
+     * and distinct localization between de/ and en/ across all 8 showcase cards (REQ-STP-004, TST-STP-004, ATT-10554).
      */
     @Test
+    @Tst("TST-STP-004")
     fun storeScreenshotsAreUniqueAndValid() {
         val screenshotNames = listOf(
-            "01_cockpit_tracking.png",
-            "02_sensor_management.png",
-            "03_live_map.png",
-            "04_lieblingsstrecken.png",
-            "05_physiology_zones.png",
-            "06_periods_analytics.png"
+            "01_control_tracking.png",
+            "02_cockpit_radar_z2.png",
+            "03_sensor_management.png",
+            "04_live_map.png",
+            "05_alpe_dhuez.png",
+            "06_prinzessin_runde.png",
+            "07_amoled_zones.png",
+            "08_periods_analytics.png"
         )
         val screenshotDir = findRepoRootFile("docs/store_presence/screenshots")
         assertTrue("Screenshots directory must exist", screenshotDir.isDirectory)
@@ -304,7 +357,7 @@ class PlayStoreListingContractTest {
                 assertTrue("Screenshot '$name' in $label height must be 2400 or 2424 px (actual: $height)", height in listOf(2400, 2424))
             }
 
-            assertEquals("Must have exactly 6 distinct screenshot hashes in $label", 6, uniqueHashes.size)
+            assertEquals("Must have exactly 8 distinct screenshot hashes in $label", 8, uniqueHashes.size)
             return hashesByName
         }
 
@@ -314,7 +367,7 @@ class PlayStoreListingContractTest {
 
         for (name in screenshotNames) {
             assertTrue(
-                "English screenshot 'en/$name' must be genuinely localized and NOT an identical copy of 'de/$name' (ATT-8977)",
+                "English screenshot 'en/$name' must be genuinely localized and NOT an identical copy of 'de/$name' (ATT-8977, ATT-10554)",
                 deHashes[name] != enHashes[name]
             )
         }
