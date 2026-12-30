@@ -287,21 +287,6 @@ object TelemetryMetricUtils {
     }
 
     /**
-     * Checks whether [path] contains valid non-coasting L/R Pedal Power Balance telemetry (`REQ-REV-030.3`).
-     */
-    fun hasPedalPowerBalanceData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        val hasPowerChannel = path.any { it.power != null }
-        return path.any {
-            PedalPowerBalanceMath.isValidActiveBalanceSample(
-                balancePct = it.pedalPowerBalancePct,
-                powerWatts = it.power?.toDouble(),
-                hasPowerChannel = hasPowerChannel
-            )
-        }
-    }
-
-    /**
      * Extracts scalar value for a given [PathPoint] according to [metricType] and [unit].
      * Returns null if sample is invalid or unrecorded.
      */

@@ -150,6 +150,7 @@ class TelemetryChartOrderAndSheetTest {
                 TelemetryChartKind.SPEED_PACE,
                 TelemetryChartKind.SLOPE,
                 TelemetryChartKind.CADENCE,
+                TelemetryChartKind.PEDAL_POWER_BALANCE,
                 TelemetryChartKind.W_PRIME_BAL,
                 TelemetryChartKind.HRV_DFA_A1,
                 TelemetryChartKind.HRV_RMSSD,
@@ -187,6 +188,7 @@ class TelemetryChartOrderAndSheetTest {
                 TelemetryChartKind.SLOPE,
                 TelemetryChartKind.CADENCE,
                 TelemetryChartKind.POWER,
+                TelemetryChartKind.PEDAL_POWER_BALANCE,
                 TelemetryChartKind.W_PRIME_BAL,
                 TelemetryChartKind.HRV_DFA_A1,
                 TelemetryChartKind.HRV_RMSSD,
@@ -240,7 +242,8 @@ class TelemetryChartOrderAndSheetTest {
             TelemetryChartKind.STEP_LENGTH,
             TelemetryChartKind.VERTICAL_RATIO,
             TelemetryChartKind.GROUND_CONTACT_BALANCE,
-            TelemetryChartKind.TEMPERATURE
+            TelemetryChartKind.TEMPERATURE,
+            TelemetryChartKind.PEDAL_POWER_BALANCE
         )
         prefManager.setTelemetryChartOrder(customOrder)
         assertEquals(customOrder, prefManager.telemetryChartOrderFlow.first())
