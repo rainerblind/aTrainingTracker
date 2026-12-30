@@ -278,32 +278,24 @@ class TestGovernanceParity(unittest.TestCase):
         self.assertIn("REQ-TST-004", content)
 
     def test_pixel10_debug_heap_hygiene_workflow_documented(self):
-        """TST-STB-022.4: Periodic Pixel 10 debug_heap & debug_hprof triage/cleanup rules & skills."""
-        for rel_path in (
-            os.path.join(".agents", "rules", "aspice_governance.md"),
-            os.path.join(".agents", "skills", "sprint-planner", "SKILL.md"),
-        ):
-            full_path = os.path.join(REPO_ROOT, rel_path)
-            with open(full_path, "r", encoding="utf-8") as f:
-                content = f.read()
-            self.assertIn("files/debug_hprof/", content)
-            self.assertIn("files/debug_heap/", content)
-            self.assertIn("ATT-235", content)
-            self.assertIn("run-as com.atrainingtracker.debug rm", content)
+        """TST-STB-022.4: Periodic Pixel 10 debug_heap & debug_hprof triage/cleanup CLI recipe in sprint-planner skill (ATT-10410)."""
+        skill_path = os.path.join(REPO_ROOT, ".agents", "skills", "sprint-planner", "SKILL.md")
+        with open(skill_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("files/debug_hprof/", content)
+        self.assertIn("files/debug_heap/", content)
+        self.assertIn("ATT-235", content)
+        self.assertIn("run-as com.atrainingtracker.debug rm", content)
 
     def test_stage6_warm_worktree_non_ui_skip_and_telemetry_documented(self):
-        """ATT-9581: Governance rules and Stage 6 skill document warm verify, non-UI skip, and lock telemetry."""
-        for rel_path in (
-            os.path.join(".agents", "rules", "aspice_governance.md"),
-            os.path.join(".agents", "skills", "stage6-final-review", "SKILL.md"),
-        ):
-            full_path = os.path.join(REPO_ROOT, rel_path)
-            with open(full_path, "r", encoding="utf-8") as f:
-                content = f.read()
-            self.assertIn("--verify-warm", content)
-            self.assertIn("att_wt_verify_warm", content)
-            self.assertIn("check-install-required", content)
-            self.assertIn("att_emulator_lock_telemetry.jsonl", content)
+        """ATT-9581 / ATT-10410: Stage 6 skill documents warm verify, non-UI skip, and lock telemetry CLI recipes."""
+        skill_path = os.path.join(REPO_ROOT, ".agents", "skills", "stage6-final-review", "SKILL.md")
+        with open(skill_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("--verify-warm", content)
+        self.assertIn("att_wt_verify_warm", content)
+        self.assertIn("check-install-required", content)
+        self.assertIn("att_emulator_lock_telemetry.jsonl", content)
 
 
 class TestStdlibCompliance(unittest.TestCase):

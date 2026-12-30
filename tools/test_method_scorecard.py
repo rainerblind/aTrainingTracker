@@ -3456,6 +3456,71 @@ class TestAtt10279BerlinDstAndVendorImport(unittest.TestCase):
         )
         self.assertGreaterEqual(flakes["total_events"], 1)
 
+    @tst("TST-PRO-190.1")
+    def test_scorecard_async_first_po_oversight_suppresses_not_performed_deviation(self):
+        """TST-PRO-190.1 / ATT-10665: Async PO acceptances (>=1 with PO comment) resolve ASYNC_ACTIVE with zero deviations."""
+        import datetime as dt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            po_path = os.path.join(tmp, "po_sessions.jsonl")
+            with open(po_path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"iso_week": "2026-KW51", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+            fake_jira = {
+                "process_escape_bugs_count": 0, "process_escape_bug_keys": [],
+                "escaped_regressions_count": 0, "escaped_regression_bug_keys": [], "escaped_regression_source_keys": [],
+                "total_process_escapes_count": 0, "field_escape_bugs_count": 0, "field_escape_bug_keys": [],
+                "po_review_bug_followup_parent_keys": [], "po_review_bug_followup_bug_keys": [],
+                "tiers": {t: {"tickets": 0, "story_points": 0.0} for t in ("tier-a", "tier-b", "tier-c", "unclassified")},
+                "tier_cohort_breakdown": None, "tier_status_breakdown": None,
+                "independent_stage6_rate": None, "stage_6_provenance": None, "stage6_by_reviewer_model": None,
+                "po_acceptance_split": {"total_accepted": 2, "clean_accepted": 2, "accepted_with_refinement": 0, "accepted_with_bug_escape": 0, "with_po_comment": 2, "po_comment_coverage_percent": 100.0},
+                "po_review_yield": None,
+                "continuous_po_reviews": {
+                    "individually_reviewed_tickets_count": 2,
+                    "individually_reviewed_ticket_keys": ["ATT-1", "ATT-2"],
+                    "accepted_with_po_comment_count": 2,
+                    "non_accepted_with_po_comment_count": 0,
+                },
+            }
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("method_scorecard.collect_jira_metrics", return_value=fake_jira):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW51", repo_root=tmp, po_sessions_path=po_path,
+                    process_metrics_path=os.path.join(tmp, "none.jsonl"), query_jira=True,
+                    today=dt.date(2026, 12, 22),
+                )
+            self.assertEqual(card["po_session_status"], "ASYNC_ACTIVE")
+            self.assertEqual(card["open_po_deviations"], [])
+            self.assertTrue(card["continuous_po_reviews"]["sup10_oversight_active"])
+            self.assertEqual(card["continuous_po_reviews"]["sup10_oversight_mode"], "ASYNC_ACTIVE")
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("ASYNC_ACTIVE", md)
+            self.assertNotIn("OPEN DEVIATION", md)
+
+    @tst("TST-PRO-190.2")
+    def test_scorecard_po_away_planned_absence_suppresses_deviation_and_renders_truthfully(self):
+        """TST-PRO-190.2 / ATT-10665: Active PO_AWAY window reports PLANNED_ABSENCE with zero deviation warnings."""
+        import datetime as dt
+        import po_weekly_session
+
+        with tempfile.TemporaryDirectory() as tmp:
+            po_path = os.path.join(tmp, "po_sessions.jsonl")
+            po_weekly_session.set_po_away_window("2026-12-28", "2027-01-10", note="Vacation", po_sessions_path=po_path)
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW53", repo_root=tmp, po_sessions_path=po_path,
+                    process_metrics_path=os.path.join(tmp, "none.jsonl"), query_jira=False,
+                    today=dt.date(2026, 12, 30),
+                )
+            self.assertEqual(card["po_session_status"], "PLANNED_ABSENCE")
+            self.assertEqual(card["open_po_deviations"], [])
+            self.assertEqual(card["continuous_po_reviews"]["sup10_oversight_mode"], "PLANNED_ABSENCE")
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("PLANNED_ABSENCE", md)
+            self.assertNotIn("OPEN DEVIATION", md)
+
 
 if __name__ == "__main__":
     unittest.main()

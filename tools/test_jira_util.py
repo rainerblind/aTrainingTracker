@@ -3740,16 +3740,21 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
         self.assertIsNotNone(ver_match)
         self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 51))
 
-        for name, text in (("aspice_governance.md", gov_text), ("stage6-final-review/SKILL.md", skill_text)):
-            self.assertIn("0%", text, name)
-            self.assertIn("0s", text, name)
-            self.assertIn("3-minute", text, name)
-            self.assertIn("in parallel", text.lower(), name)
-            self.assertIn("60-minute", text.lower(), name)
-            self.assertIn("--circuit-breaker", text, name)
-            self.assertIn("--probe-ts", text, name)
-            self.assertIn("claude_quota_exhausted", text, name)
-            self.assertIn("anthropic_upstream_outage", text, name)
+        # Condensed Rule 3.3 retains core fast-path/probe/breaker policy; exact CLI flags live in stage6-final-review/SKILL.md (ATT-10410).
+        for tok in ("0%", "0s", "3-minute", "in parallel", "60-minute", "claude_quota_exhausted", "anthropic_upstream_outage"):
+            self.assertIn(tok, gov_text.lower() if tok in ("in parallel", "60-minute") else gov_text, "aspice_governance.md")
+        for tok in (
+            "0%",
+            "0s",
+            "3-minute",
+            "in parallel",
+            "60-minute",
+            "--circuit-breaker",
+            "--probe-ts",
+            "claude_quota_exhausted",
+            "anthropic_upstream_outage",
+        ):
+            self.assertIn(tok, skill_text.lower() if tok in ("in parallel", "60-minute") else skill_text, "stage6-final-review/SKILL.md")
 
     @tst("TST-PRO-160.3")
     @patch("jira_util.assign_issue")
@@ -6706,6 +6711,51 @@ class TestAtt10282JiraModularizationAndHygiene(unittest.TestCase):
             if re.search(rf"\b{pytest_word}\b", txt):
                 hits.append(os.path.relpath(path, REPO_ROOT))
         self.assertEqual(hits, [], f"Unexpected {pytest_word} references found: {hits}")
+
+    @tst("TST-PRO-190.2")
+    def test_po_away_suppresses_monday_po_session_routing_and_annotates_handoff_preserving_453(self):
+        """TST-PRO-190.2 / ATT-10665: PO_AWAY suppresses Monday PO-session routing (force=False), annotates post_schicht_handoff (<=15 lines), and keeps archive_po_acceptance (453) working."""
+        import po_weekly_session
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sessions = os.path.join(tmp, "po_sessions.jsonl")
+            po_weekly_session.set_po_away_window("2026-12-28", "2027-01-10", note="Winter break", po_sessions_path=sessions)
+
+            # 1. ensure_weekly_po_session_ticket suppresses routing during PO_AWAY without touching Jira
+            with patch("jira_util.paged_jql_search", side_effect=AssertionError("Must not query/route Jira while PO_AWAY")):
+                res = jira_util.ensure_weekly_po_session_ticket(
+                    role="coordinator", force=False, now=date(2027, 1, 4), po_sessions_path=sessions,
+                )
+            self.assertIsNone(res)
+
+            # 2. post_schicht_handoff annotates PLANNED_ABSENCE within <= 15 lines
+            posted_bodies = []
+            with patch("jira_util.ensure_weekly_retro_ticket", return_value="ATT-11020"), \
+                 patch("jira_util.find_weekly_rollup_comment", return_value=None), \
+                 patch("jira_util.add_comment", side_effect=lambda k, b, role="coordinator": posted_bodies.append(b)):
+                out = jira_util.post_schicht_handoff(
+                    schicht_name="2026-12-30_01_Früh", develop_sha="abcdef123456",
+                    delivered=["ATT-10665"], archived_453=1, po_sessions_path=sessions,
+                )
+            self.assertTrue(out["posted"])
+            self.assertEqual(len(posted_bodies), 1)
+            non_empty = [ln for ln in posted_bodies[0].splitlines() if ln.strip()]
+            self.assertLessEqual(len(non_empty), 15)
+            self.assertIn("PLANNED_ABSENCE", posted_bodies[0])
+            self.assertIn("453", posted_bodies[0])
+
+            # 3. archive_po_acceptance continues queuing finished Final Review (Human) tickets into 453 unaffected
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", return_value={"values": [{"id": 1}]}), \
+                 patch("jira_util.resolve_sprint_object", return_value={"id": 617, "name": "2026-12-30_01_Früh"}), \
+                 patch("jira_util.fetch_all_sprint_issues", return_value=[{
+                     "key": "ATT-10665",
+                     "fields": {"summary": "Done ticket", "status": {"name": "Final Review (Human)"}, "issuetype": {"subtask": False}, "labels": ["tier-a"]},
+                 }]), \
+                 patch("jira_util.move_issues_to_sprint_guarded", return_value=["ATT-10665"]) as mock_move:
+                moved = jira_util.archive_po_acceptance(sprint_arg="617", role="coordinator")
+            self.assertEqual(moved, ["ATT-10665"])
+            mock_move.assert_called_once_with(jira_util.PO_REVIEW_QUEUE_SPRINT_ID, ["ATT-10665"], role="coordinator", source_sprint_id=617)
 
 
 if __name__ == "__main__":

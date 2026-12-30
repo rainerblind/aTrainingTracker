@@ -763,14 +763,19 @@ class TestSecondVendorStage6(unittest.TestCase):
         self.assertIsNotNone(ver_match)
         self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 48))
 
-        for name, text in (("aspice_governance.md", gov_text), ("stage6-final-review/SKILL.md", skill_text)):
-            self.assertIn("claude-opus-5-5-high", text, name)
-            self.assertIn("MODEL_PLACEHOLDER_M402", text, name)
-            self.assertIn("anthropic_upstream_outage", text, name)
-            self.assertIn("forward-looking", text, name)
-            self.assertIn("retroactively", text, name)
-            self.assertIn("post_hoc_claude_rereview_queue.md", text, name)
-            self.assertIn("--probe-conv-id", text, name)
+        # Condensed Rule 3.3 retains core policy invariants; exact CLI flags live in stage6-final-review/SKILL.md (ATT-10410).
+        for tok in ("anthropic_upstream_outage", "forward-looking", "post_hoc_claude_rereview_queue.md"):
+            self.assertIn(tok, gov_text, "aspice_governance.md")
+        for tok in (
+            "claude-opus-5-5-high",
+            "MODEL_PLACEHOLDER_M402",
+            "anthropic_upstream_outage",
+            "forward-looking",
+            "retroactively",
+            "post_hoc_claude_rereview_queue.md",
+            "--probe-conv-id",
+        ):
+            self.assertIn(tok, skill_text, "stage6-final-review/SKILL.md")
 
     @tst("TST-PRO-160.3")
     @patch("jira_util.assign_issue")

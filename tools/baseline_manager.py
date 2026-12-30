@@ -4119,6 +4119,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     for flg, kw in (("--release", {"required": True}), ("--target-ref", {"required": True}), ("--approver", {"required": True}), ("--decision", {"required": True, "choices": sorted(ALLOWED_APPROVAL_DECISIONS)}), ("--rationale", {"required": True}), ("--from-ref", {"default": None}), ("--cutline-key", {"default": DEFAULT_CUTLINE_KEY}), ("--release-ticket", {"default": None}), ("--advance-cutline", {"default": None}), ("--require-sys5", {"action": "store_true"}), ("--require-verification-summary", {"action": "store_true"}), ("--out", {"default": None}), ("--as", {"dest": "role", "default": "coordinator"}), ("--json", {"action": "store_true"})):
         p_rra.add_argument(flg, **kw)
 
+    p_away = sub.add_parser("po-away", help="Manage explicit append-only PO_AWAY (PLANNED_ABSENCE) windows in po_sessions.jsonl (ATT-10665).")
+    p_away.add_argument("action", choices=("set", "status", "clear"), help="Action: set, status, or clear")
+    p_away.add_argument("--start", default=None, help="Start date YYYY-MM-DD (required for 'set')")
+    p_away.add_argument("--end", default=None, help="End date YYYY-MM-DD (required for 'set')")
+    p_away.add_argument("--date", default=None, help="Target/effective date YYYY-MM-DD (for 'status' or 'clear'; defaults to today)")
+    p_away.add_argument("--note", default="", help="Optional absence or return note")
+    p_away.add_argument("--po-sessions", default=None, help="Optional override path to po_sessions.jsonl")
+    p_away.add_argument("--json", action="store_true", help="Print JSON output")
+
+    p_sb_doc = sub.add_parser("stamp-baseline", help="Milestone-scoped or on-demand human-gated Last-Approved-Baseline batch doc stamping (ATT-10665).")
+    p_sb_doc.add_argument("--milestone", default=None, help="Release milestone label (e.g. V5.0.0-rc1, V5.0.0)")
+    p_sb_doc.add_argument("--week", default=None, help="Optional ISO week label (YYYY-KWww) when stamping an on-demand weekly session")
+    p_sb_doc.add_argument("--baseline-sha", required=True, help="Git commit SHA anchored in po_sessions.jsonl")
+    p_sb_doc.add_argument("--approver", default="", help="Authentic named human PO approver")
+    p_sb_doc.add_argument("--doc", action="append", default=None, help="Specific governed doc path(s) to stamp")
+    p_sb_doc.add_argument("--all", action="store_true", help="Stamp all governed DOC-* work products")
+    p_sb_doc.add_argument("--confirm-human-po", action="store_true", help="Explicit confirmation of live human PO authorization (REQ-PRO-120)")
+    p_sb_doc.add_argument("--as", dest="role", default="human", help="Actor role (default: human; autonomous agent roles rejected)")
+    p_sb_doc.add_argument("--po-sessions", default=None, help="Optional override path to po_sessions.jsonl")
+    p_sb_doc.add_argument("--json", action="store_true", help="Print JSON output")
+
     args = parser.parse_args(argv)
     if args.command is None:
         if args.prune_stale_branches:
@@ -4355,6 +4376,74 @@ def main(argv: Optional[List[str]] = None) -> int:
         out_obj = report if ok else ({**report, "error": msg} if report else {"error": msg})
         print(json.dumps(out_obj, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
+
+    if args.command == "po-away":
+        pws = _import_tool_module("po_weekly_session")
+        sessions_path = args.po_sessions or os.path.join(args.repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+        try:
+            if args.action == "set":
+                if not args.start or not args.end:
+                    print("ERROR: po-away set requires --start YYYY-MM-DD and --end YYYY-MM-DD.", file=sys.stderr)
+                    return 1
+                rec = pws.set_po_away_window(args.start, args.end, note=args.note, po_sessions_path=sessions_path)
+                if args.json:
+                    print(json.dumps(rec, indent=2, ensure_ascii=False, sort_keys=True))
+                else:
+                    print(f"PO_AWAY set: PLANNED_ABSENCE {rec['start_date']}..{rec['end_date']} (weeks={','.join(rec['iso_weeks'])}) — {rec['note'] or 'no note'}")
+                return 0
+            if args.action == "clear":
+                rec = pws.clear_po_away_window(effective_date=args.date, note=args.note, po_sessions_path=sessions_path)
+                if args.json:
+                    print(json.dumps(rec, indent=2, ensure_ascii=False, sort_keys=True))
+                else:
+                    print(f"PO_AWAY cleared from {rec['cleared_date']} — {rec['note'] or 'PO returned'}")
+                return 0
+            active = pws.get_active_po_absence(target_date=args.date, po_sessions_path=sessions_path)
+            payload = {"active": active is not None, "status": "PLANNED_ABSENCE" if active else "ACTIVE", "window": active}
+            if args.json:
+                print(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True))
+            elif active:
+                print(f"PO_AWAY ACTIVE (PLANNED_ABSENCE): {active['start_date']}..{active['end_date']} — {active.get('note') or 'no note'}")
+            else:
+                print("PO_AWAY INACTIVE (PO active / normal async-first mode).")
+            return 0
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.command == "stamp-baseline":
+        if not args.all and not args.doc:
+            print("ERROR: stamp-baseline requires --all or at least one --doc.", file=sys.stderr)
+            return 1
+        if not args.milestone and not args.week:
+            print("ERROR: stamp-baseline requires --milestone or --week.", file=sys.stderr)
+            return 1
+        pws = _import_tool_module("po_weekly_session")
+        sessions_path = args.po_sessions or os.path.join(args.repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+        try:
+            updated = pws.stamp_approved_baseline_in_docs(
+                iso_week=args.week,
+                baseline_sha=args.baseline_sha,
+                approver=args.approver,
+                doc_paths=None if args.all else args.doc,
+                repo_root=args.repo_root,
+                po_sessions_path=sessions_path,
+                require_session_record=True,
+                require_trailer_commit=True,
+                role=args.role,
+                confirm_human_po=args.confirm_human_po,
+                require_explicit_confirm=True,
+                milestone=args.milestone,
+            )
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        out = {"anchor": args.milestone or args.week, "baseline_sha": args.baseline_sha, "stamped_docs": updated, "count": len(updated)}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=False))
+        else:
+            print(f"Stamped {len(updated)} governed document(s) to '{out['anchor']} @ {args.baseline_sha[:8]}'.")
+        return 0
 
     return 1
 

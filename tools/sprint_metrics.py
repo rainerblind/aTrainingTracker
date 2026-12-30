@@ -1031,6 +1031,8 @@ def collect_po_review_yield_and_continuous_stats(
         "individually_reviewed_ticket_keys": reviewed_keys,
         "accepted_with_po_comment_count": len(accepted_reviewed_keys),
         "non_accepted_with_po_comment_count": len(non_accepted_reviewed_keys),
+        "sup10_oversight_active": len(accepted_reviewed_keys) >= 1,
+        "sup10_oversight_mode": "ASYNC_ACTIVE" if len(accepted_reviewed_keys) >= 1 else "NONE",
         "weekly_session_source": "po_sessions.jsonl",
         "note": (
             "Weekly PO Decision Session minutes (po_sessions.jsonl) measure only the weekly baseline "
@@ -1621,12 +1623,27 @@ def parse_sprint_gate_metrics(
         if sa_metrics is not None:
             metrics["static_analysis"] = sa_metrics
 
+    ref_date = ref_now.date()
+    sprint_iso_week = _derive_sprint_iso_week(sprint_name, ref_date)
+    async_acc_cnt = int((continuous_po_reviews or {}).get("accepted_with_po_comment_count") or 0)
+    async_active_weeks = {sprint_iso_week} if async_acc_cnt >= 1 else None
     open_po_devs = _read_open_po_deviations_for_metrics(
         repo_root=repo_root,
-        today=(ref_now.date() if now is not None else None),
+        today=(ref_date if now is not None else None),
+        async_active_weeks=async_active_weeks,
     )
     if open_po_devs:
         metrics["open_po_deviations"] = open_po_devs
+    po_absence = _read_active_po_absence_for_metrics(
+        repo_root=repo_root,
+        target_date=ref_date,
+        iso_week=sprint_iso_week,
+    )
+    if po_absence is not None:
+        metrics["po_absence"] = po_absence
+        metrics["po_oversight_status"] = "ASYNC_ACTIVE" if async_acc_cnt >= 1 else "PLANNED_ABSENCE"
+    elif async_acc_cnt >= 1:
+        metrics["po_oversight_status"] = "ASYNC_ACTIVE"
 
     schedule_timebox = evaluate_schicht_timebox(sprint_name, recorded_at=ref_now)
     if schedule_timebox is not None:
@@ -1637,8 +1654,21 @@ def parse_sprint_gate_metrics(
     return metrics
 
 
-def _read_open_po_deviations_for_metrics(repo_root=None, today=None):
-    """Delegates open weekly PO session deviation surfacing to po_weekly_session (ATT-9516 / AC 3)."""
+def _derive_sprint_iso_week(sprint_name, fallback_date):
+    m = re.match(r"^(20\d{2})-(\d{2})-(\d{2})\b", str(sprint_name or "").strip())
+    if m:
+        try:
+            d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            y, kw, _ = d.isocalendar()
+            return f"{y}-KW{kw:02d}"
+        except ValueError:
+            pass
+    y, kw, _ = fallback_date.isocalendar()
+    return f"{y}-KW{kw:02d}"
+
+
+def _read_open_po_deviations_for_metrics(repo_root=None, today=None, async_active_weeks=None):
+    """Delegates open weekly PO session deviation surfacing to po_weekly_session (ATT-9516 / AC 3, ATT-10665)."""
     if not repo_root:
         return []
     reviews_dir = os.path.join(repo_root, "docs", "engineering", "reviews")
@@ -1651,7 +1681,28 @@ def _read_open_po_deviations_for_metrics(repo_root=None, today=None):
         po_sessions_path=sessions_path,
         reviews_dir=reviews_dir,
         today=today,
+        async_active_weeks=async_active_weeks,
     )
+
+
+def _read_active_po_absence_for_metrics(repo_root=None, target_date=None, iso_week=None):
+    """Checks whether an explicit PLANNED_ABSENCE (PO_AWAY) window covers target_date / iso_week (ATT-10665)."""
+    if not repo_root:
+        return None
+    sessions_path = os.path.join(repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    if not os.path.isfile(sessions_path):
+        return None
+    try:
+        import po_weekly_session
+    except ImportError:
+        return None
+    if target_date is not None:
+        active = po_weekly_session.get_active_po_absence(target_date=target_date, po_sessions_path=sessions_path)
+        if active is not None:
+            return active
+    if iso_week:
+        return po_weekly_session.get_po_absence_for_iso_week(iso_week, po_sessions_path=sessions_path)
+    return None
 
 
 def _compute_percentage_spc_bounds(values, sample_sizes=None):
@@ -2368,6 +2419,22 @@ def format_metrics_markdown(metrics, spc=None, history=None):
             lines.append(f"* ⚠️ *{w}*")
 
     open_po_devs = metrics.get("open_po_deviations") or []
+    po_oversight_status = metrics.get("po_oversight_status")
+    po_absence = metrics.get("po_absence")
+    if po_oversight_status == "PLANNED_ABSENCE" and isinstance(po_absence, dict):
+        lines.extend([
+            "",
+            "h3. PO Oversight Mode (ATT-10665)",
+            f"* *PO Oversight*: `PLANNED_ABSENCE` (`PO_AWAY` `{po_absence.get('start_date', '?')}..{po_absence.get('end_date', '?')}`"
+            f"{': ' + po_absence['note'] if po_absence.get('note') else ''} — zero synthetic approval, zero deviation; finished tickets queued in `453`).",
+        ])
+    elif po_oversight_status == "ASYNC_ACTIVE":
+        acc_cnt = int(((metrics.get("quality_gates") or {}).get("continuous_po_reviews") or {}).get("accepted_with_po_comment_count") or 0)
+        lines.extend([
+            "",
+            "h3. PO Oversight Mode (ATT-10665)",
+            f"* *PO Oversight*: `ASYNC_ACTIVE` — active `SUP.10` oversight via {acc_cnt} async Jira acceptance(s) with PO comment (zero `NOT_PERFORMED` deviation).",
+        ])
     if open_po_devs:
         lines.append("")
         lines.append("h3. Open PO Review Deviations (ATT-9516)")

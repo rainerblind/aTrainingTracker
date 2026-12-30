@@ -10617,6 +10617,82 @@ class TestAtt10282GovernanceModularization(unittest.TestCase):
         self.assertEqual((rows[0]["method"], rows[0]["line"], rows[0]["raw_tag"]), ("testBisectLineAccuracy", 4, "TST-PRO-188.4"))
         self.assertEqual((rows[1]["method"], rows[1]["line"], rows[1]["base_id"]), ("testName_TST_PRO_188_5", 9, "TST-PRO-188"))
 
+    @tst("TST-PRO-190.1")
+    @tst("TST-PRO-190.2")
+    @tst("TST-PRO-190.3")
+    def test_att_10665_ledger_validation_reexports_and_milestone_coexistence(self):
+        """TST-PRO-190.1-.3 / ATT-10665: Re-exports, non-approval zero-fabrication ledger checks, and weekly+milestone coexistence in load_authentic_po_sessions."""
+        from tools import verify_requirement_governance as vrg
+
+        self.assertTrue(vrg.is_valid_milestone_label("V5.0.0-rc1"))
+        self.assertTrue(vrg.is_valid_milestone_label("V5.0.0"))
+        self.assertFalse(vrg.is_valid_milestone_label("2026-KW52"))
+        wins = vrg.parse_po_absence_windows([
+            {"status": "PLANNED_ABSENCE", "start_date": "2026-12-28", "end_date": "2027-01-10", "note": "Vac"},
+            {"status": "PLANNED_ABSENCE_CLEARED", "cleared_date": "2027-01-05"},
+        ])
+        self.assertEqual(len(wins), 1)
+        self.assertEqual(wins[0]["end_date"], "2027-01-04")
+        self.assertTrue(vrg.is_iso_week_covered_by_po_away("2026-KW53", wins))
+        self.assertFalse(vrg.is_iso_week_covered_by_po_away("2027-KW02", wins))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = dict(os.environ)
+            env.update({
+                "GIT_AUTHOR_NAME": "Rainer Blind", "GIT_AUTHOR_EMAIL": "rainer.blind@gmail.com",
+                "GIT_COMMITTER_NAME": "Rainer Blind", "GIT_COMMITTER_EMAIL": "rainer.blind@gmail.com",
+            })
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            doc_rel = "docs/coding_standards.md"
+            os.makedirs(os.path.join(tmpdir, "docs", "engineering", "reviews"), exist_ok=True)
+            with open(os.path.join(tmpdir, doc_rel), "w", encoding="utf-8") as fh:
+                fh.write("# Coding Standards\n\n**Document ID**: `DOC-STD-CODING`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10665: seed"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            sha1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Weekly APPROVED + distinct milestone APPROVED in same iso_week coexist in load_authentic_po_sessions
+            tr1 = f"Human-Approved: Rainer Blind (PO) 2026-12-28 baseline={sha1}"
+            row_wk = {"iso_week": "2026-KW53", "status": "APPROVED", "approver": "Rainer Blind (PO)", "baseline_sha": sha1, "minutes": 20.0, "human_approved_trailer": tr1, "deviation": None, "notes": "Weekly", "recorded_at": "2026-12-28T10:00:00+00:00"}
+            sess_path = os.path.join(tmpdir, "docs", "engineering", "reviews", "po_sessions.jsonl")
+            with open(sess_path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(row_wk, sort_keys=True) + "\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", f"ATT-10665: weekly\n\n{tr1}"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            sha2 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            tr2 = f"Human-Approved: Rainer Blind (PO) 2026-12-30 baseline={sha2}"
+            row_ms = {"iso_week": "2026-KW53", "milestone": "V5.0.0-rc1", "status": "APPROVED", "approver": "Rainer Blind (PO)", "baseline_sha": sha2, "minutes": 15.0, "human_approved_trailer": tr2, "deviation": None, "notes": "RC1", "recorded_at": "2026-12-30T10:00:00+00:00"}
+            row_away = {"iso_week": None, "status": "PLANNED_ABSENCE", "start_date": "2027-01-04", "end_date": "2027-01-10", "note": "Ski", "approver": None, "baseline_sha": None, "human_approved_trailer": None, "deviation": None}
+            row_async = {"iso_week": "2027-KW02", "status": "ASYNC_ACTIVE", "async_accepted_count": 2, "approver": None, "baseline_sha": None, "human_approved_trailer": None, "deviation": None}
+            with open(sess_path, "a", encoding="utf-8") as fh:
+                for r in (row_ms, row_away, row_async):
+                    fh.write(json.dumps(r, sort_keys=True) + "\n")
+            with open(os.path.join(tmpdir, doc_rel), "w", encoding="utf-8") as fh:
+                fh.write(
+                    f"# Coding Standards\n\n**Document ID**: `DOC-STD-CODING`  \n**Version**: 1.0.1  \n"
+                    f"**Status**: Approved  \n**Approver**: Rainer Blind (PO)  \n"
+                    f"**Last-Approved-Baseline**: V5.0.0-rc1 @ {sha2[:8]}  \n"
+                    f"**Working-Tip-State**: Clean  \n\n## Change History\n| Version |\n| :--- |\n| `1.0.1` |\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", f"ATT-10665: rc1\n\n{tr2}"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_l, errs_l, _ = vrg.verify_po_sessions_ledger(repo_root=tmpdir)
+            self.assertTrue(ok_l, errs_l)
+            sessions = vrg.load_authentic_po_sessions(repo_root=tmpdir)
+            self.assertTrue(vrg.is_authentic_baseline_anchor("2026-KW53", sha1, sessions))
+            self.assertTrue(vrg.is_authentic_baseline_anchor("V5.0.0-rc1", sha2, sessions))
+            ok_hdr, errs_hdr = vrg.verify_work_product_headers(repo_root=tmpdir, check_diff=False)
+            self.assertTrue(ok_hdr, errs_hdr)
+
+            # Synthetic approval hidden inside PLANNED_ABSENCE must fail verify_po_sessions_ledger
+            with open(sess_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"iso_week": None, "status": "PLANNED_ABSENCE", "start_date": "2027-02-01", "end_date": "2027-02-05", "approver": "Rainer Blind (PO)"}) + "\n")
+            ok_bad, errs_bad, _ = vrg.verify_po_sessions_ledger(repo_root=tmpdir)
+            self.assertFalse(ok_bad)
+            self.assertTrue(any("must not set 'approver'" in e for e in errs_bad), errs_bad)
+
 
 if __name__ == "__main__":
     unittest.main()

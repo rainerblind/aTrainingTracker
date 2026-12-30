@@ -772,7 +772,8 @@ class TestHostMemoryHygiene(unittest.TestCase):
         self.assertGreaterEqual(ver_tuple, (1, 0, 41), f"Expected aspice_governance.md >= 1.0.41, got {ver_tuple}")
         self.assertGreaterEqual(ver_tuple, (1, 0, 44), f"Expected aspice_governance.md >= 1.0.44, got {ver_tuple}")
         self.assertIn("host_memory_hygiene.py", gov)
-        self.assertIn("ATT-10350", gov)
+        with open(os.path.join(REPO_ROOT, "docs", "engineering", "rule_history_archive.md"), "r", encoding="utf-8") as fh:
+            self.assertIn("ATT-10350", fh.read())
 
         with open(os.path.join(REPO_ROOT, "docs", "management", "tooling_and_doc_inventory.md"), "r", encoding="utf-8") as fh:
             inv = fh.read()

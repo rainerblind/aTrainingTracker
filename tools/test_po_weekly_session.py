@@ -648,6 +648,165 @@ class TestInteractivePoCommitHelper(unittest.TestCase):
         self.assertIn("Enforce banalservice tier-a gate", items[0]["title"])
         self.assertIn("PO Session Agenda Note", items[1]["title"])
 
+    @tst("TST-PRO-190.1")
+    def test_async_first_po_oversight_suppresses_deviations_and_preserves_approved_precedence(self):
+        """TST-PRO-190.1 / ATT-10665: Async PO acceptances record ASYNC_ACTIVE without deviations or synthetic approvals, never overwriting APPROVED."""
+        import datetime as dt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            _, real_sha = self._init_git_repo(tmp)
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "reviews")
+            rec = po_weekly_session.ensure_weekly_session_truthfulness(
+                "2026-KW51",
+                po_sessions_path=jsonl,
+                reviews_dir=reviews,
+                async_accepted_count=3,
+                async_ticket_keys=["ATT-1001", "ATT-1002", "ATT-1003"],
+            )
+            self.assertEqual(rec["status"], "ASYNC_ACTIVE")
+            self.assertEqual(rec["async_accepted_count"], 3)
+            self.assertIsNone(rec["approver"])
+            self.assertIsNone(rec["baseline_sha"])
+            self.assertIsNone(rec["human_approved_trailer"])
+            self.assertIsNone(rec["deviation"])
+            self.assertFalse(os.path.exists(os.path.join(reviews, "po_deviation_2026-KW51.md")))
+
+            devs = po_weekly_session.collect_open_review_deviations(
+                po_sessions_path=jsonl, reviews_dir=reviews, today=dt.date(2026, 12, 22),
+            )
+            self.assertEqual(devs, [])
+
+            # Precedence: APPROVED wins over ASYNC_ACTIVE, and record_async_po_oversight refuses overwriting APPROVED
+            app = po_weekly_session.record_po_session(
+                iso_week="2026-KW51",
+                performed=True,
+                baseline_sha=real_sha,
+                minutes=25.0,
+                approver="Rainer Blind (PO)",
+                po_sessions_path=jsonl,
+                reviews_dir=reviews,
+                repo_root=tmp,
+            )
+            self.assertEqual(app["status"], "APPROVED")
+            with self.assertRaises(ValueError):
+                po_weekly_session.record_async_po_oversight("2026-KW51", accepted_count=2, po_sessions_path=jsonl)
+            kept = po_weekly_session.ensure_weekly_session_truthfulness(
+                "2026-KW51", po_sessions_path=jsonl, reviews_dir=reviews, async_accepted_count=5,
+            )
+            self.assertEqual(kept["status"], "APPROVED")
+
+            # Advisory 3: generate_weekly_digest Section 5 matches card['open_po_deviations'] when async PO acceptance occurs
+            with open(jsonl, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"iso_week": "2026-KW52", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+            fake_card = {
+                "iso_week": "2026-KW52",
+                "continuous_po_reviews": {"accepted_with_po_comment_count": 2},
+                "open_po_deviations": [],
+            }
+            with patch("po_weekly_session.collect_req_diff_headings", return_value=[]), \
+                 patch("po_weekly_session.collect_release_plan_diff", return_value=""), \
+                 patch("po_weekly_session.sample_accepted_tickets", return_value=[]), \
+                 patch("method_scorecard.compute_scorecard", return_value=fake_card), \
+                 patch("method_scorecard.render_scorecard_markdown", return_value="SCORECARD"):
+                dpath, _ = po_weekly_session.generate_weekly_digest(
+                    iso_week="2026-KW52", repo_root=tmp, target_ref="HEAD", base_sha=real_sha,
+                    po_sessions_path=jsonl, out_dir=reviews, query_jira=True,
+                )
+            with open(dpath, "r", encoding="utf-8") as fh:
+                dtext = fh.read()
+            self.assertIn("## 5. Open Deviations\n* None.", dtext)
+            self.assertIn("--milestone <V-MILESTONE>", dtext)
+
+    @tst("TST-PRO-190.2")
+    def test_po_away_window_append_only_early_clear_and_truthfulness(self):
+        """TST-PRO-190.2 / ATT-10665: PO_AWAY records PLANNED_ABSENCE append-only, suppresses deviations, and preserves completed weeks on early clear."""
+        import datetime as dt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "reviews")
+            with self.assertRaises(ValueError):
+                po_weekly_session.set_po_away_window("2027-01-10", "2027-01-01", note="bad", po_sessions_path=jsonl)
+
+            w_rec = po_weekly_session.set_po_away_window(
+                "2026-12-28", "2027-01-10", note="Winter vacation", po_sessions_path=jsonl,
+            )
+            self.assertEqual(w_rec["status"], "PLANNED_ABSENCE")
+            self.assertIsNone(w_rec["iso_week"])
+            self.assertIsNone(w_rec["approver"])
+            self.assertIsNone(w_rec["human_approved_trailer"])
+            self.assertIn("2026-KW53", w_rec["iso_weeks"])
+            self.assertIn("2027-KW01", w_rec["iso_weeks"])
+            with open(jsonl, "rb") as fh_b:
+                raw_before = fh_b.read()
+
+            self.assertIsNotNone(po_weekly_session.get_active_po_absence("2026-12-30", po_sessions_path=jsonl))
+            self.assertIsNone(po_weekly_session.get_active_po_absence("2027-01-11", po_sessions_path=jsonl))
+
+            # Truthfulness during PO_AWAY records PLANNED_ABSENCE (zero po_deviation_*.md)
+            t_rec = po_weekly_session.ensure_weekly_session_truthfulness(
+                "2026-KW53", po_sessions_path=jsonl, reviews_dir=reviews,
+            )
+            self.assertEqual(t_rec["status"], "PLANNED_ABSENCE")
+            self.assertFalse(os.path.exists(os.path.join(reviews, "po_deviation_2026-KW53.md")))
+            self.assertEqual(
+                po_weekly_session.collect_open_review_deviations(
+                    po_sessions_path=jsonl, reviews_dir=reviews, today=dt.date(2027, 1, 8),
+                ),
+                [],
+            )
+
+            # Early return on 2027-01-05 clears active PO_AWAY immediately while preserving completed 2026-KW53
+            po_weekly_session.clear_po_away_window("2027-01-05", note="Returned early", po_sessions_path=jsonl)
+            with open(jsonl, "rb") as fh_a:
+                raw_after = fh_a.read()
+            self.assertTrue(raw_after.startswith(raw_before), "po_sessions.jsonl must remain strictly append-only")
+            self.assertIsNone(po_weekly_session.get_active_po_absence("2027-01-05", po_sessions_path=jsonl))
+            self.assertIsNotNone(po_weekly_session.get_po_absence_for_iso_week("2026-KW53", po_sessions_path=jsonl))
+
+    @tst("TST-PRO-190.3")
+    def test_milestone_scoped_baseline_stamping_and_human_only_guard(self):
+        """TST-PRO-190.3 / ATT-10665: record_po_session & stamp_approved_baseline_in_docs support V* milestones while failing closed on invalid/agent attempts."""
+        with tempfile.TemporaryDirectory() as tmp:
+            _, real_sha = self._init_git_repo(tmp)
+            jsonl = os.path.join(tmp, "docs", "engineering", "reviews", "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "docs", "engineering", "reviews")
+            doc_path = os.path.join(tmp, "docs", "coding_standards.md")
+            os.makedirs(os.path.dirname(doc_path), exist_ok=True)
+            with open(doc_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Coding Standards\n\n"
+                    "**Document ID**: `DOC-STD-CODING`  \n"
+                    "**Version**: 1.0.7  \n"
+                    "**Status**: Reviewed  \n"
+                    "**Approver**: Pending PO Sign-Off  \n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.7` |\n"
+                )
+            with self.assertRaises(ValueError):
+                po_weekly_session.record_po_session(
+                    iso_week="2026-KW53", performed=True, baseline_sha=real_sha, minutes=20.0,
+                    approver="Rainer Blind (PO)", milestone="bad-milestone",
+                    po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                )
+            rec = po_weekly_session.record_po_session(
+                iso_week="2026-KW53", performed=True, baseline_sha=real_sha, minutes=25.0,
+                approver="Rainer Blind (PO)", milestone="V5.0.0-rc1",
+                po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                stamp_docs=[doc_path], role="human", confirm_human_po=True, require_explicit_confirm=True,
+            )
+            self.assertEqual(rec["milestone"], "V5.0.0-rc1")
+            with open(doc_path, "r", encoding="utf-8") as fh:
+                stamped_txt = fh.read()
+            self.assertIn(f"**Last-Approved-Baseline**: V5.0.0-rc1 @ {real_sha}", stamped_txt)
+            self.assertIn("**Working-Tip-State**: Clean", stamped_txt)
+            with self.assertRaises(ValueError):
+                po_weekly_session.stamp_approved_baseline_in_docs(
+                    milestone="V5.0.0-rc1", baseline_sha=real_sha, approver="Rainer Blind (PO)",
+                    doc_paths=[doc_path], repo_root=tmp, po_sessions_path=jsonl,
+                    require_trailer_commit=False, role="agent1", confirm_human_po=True, require_explicit_confirm=True,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

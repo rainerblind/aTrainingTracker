@@ -3,11 +3,11 @@
 **Document ID**: `DOC-MGT-SCHICHT`  
 **Document Identifier**: `SCHICHT-OPS-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.1` / `SUP.8` (Continuous Multi-Agent Shift Operations)  
-**Target Release**: `V5.0.0` | **Version**: 1.2.0  
+**Target Release**: `V5.0.0` | **Version**: 1.2.1  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 **Governing Rules & Skills**: [`.agents/rules/aspice_governance.md`](../.agents/rules/aspice_governance.md) (`Rule 2`, `Rule 7`, `Rule 9`), [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agents/skills/schicht-orchestrator/SKILL.md), [`.agents/skills/sprint-planner/SKILL.md`](../.agents/skills/sprint-planner/SKILL.md), and [`docs/project_protocol.md`](../project_protocol.md)
 
 ---
@@ -47,7 +47,7 @@ Jede Schicht entspricht einem eigenen Jira-Sprint (`YYYY-MM-DD_0x_Schichtname`) 
 * **3 parallele JIT-Lanes & geschützte 4-Tier-Queues (`Rule 7.2`, `Rule 9.1`)**:
   * **Just-in-Time Pull (`pack-sprint <SPRINT_ID> --lanes 3`)**: Zieht streng 1 höchstpriorisiertes Ticket pro freier, Epic-disjunkter Lane aus **`Vom PO Freigegeben` (`447`)** in strikter `ORDER BY rank ASC`-Reihenfolge (kein Upfront-Hoarding, kein Überspringen durch Nachfolger-Epics).
   * **Risiko-Tiers (`tier-a`/`b`/`c`) & Modell-Routing**: Routine-Tickets nutzen `Flash`; komplexe/grafische Aufgaben und Bounce-2–5-Eskalationen nutzen `Neon (High)` (`inherit`); `tier-a` Stage-6-Cold-Review nutzt unabhängiges **Anthropic Claude** (mit dokumentiertem Fallback bei Ausfall/Quota).
-  * **Entkoppelte Menschen-Queues**: Fertige `Final Review (Human)`-Tickets und PO-Action-Items landen in **`Bereit für PO Abnahme` (`453`)**, physische Outdoor-/Hardware-Systemtests in **`Bereit für PO Systemtest` (`454`)** — KI-Schichten blockieren nie auf menschliche Geräte-Tests.
+  * **Entkoppelte Menschen-Queues, Async-First PO-Aufsicht & `PO_AWAY`-Urlaubsmodus (`ATT-10665`, `REQ-PRO-190`)**: Fertige `Final Review (Human)`-Tickets und PO-Action-Items landen in **`Bereit für PO Abnahme` (`453`)**, physische Outdoor-/Hardware-Systemtests in **`Bereit für PO Systemtest` (`454`)** — KI-Schichten blockieren nie auf menschliche Geräte-Tests. Kontinuierliche asynchrone PO-Abnahmen in `453` (`Erledigt` + PO-Kommentar) gelten als vollwertige primäre wöchentliche `MAN.3`/`SUP.10`-Aufsicht (`ASYNC_ACTIVE`, ohne `NOT_PERFORMED`-Fehlalarme). Geplante PO-Abwesenheiten werden append-only über `baseline_manager.py po-away set --start <YYYY-MM-DD> --end <YYYY-MM-DD> --note "<Grund>"` (`PLANNED_ABSENCE` in `po_sessions.jsonl`) deklariert: Abweichungs-Alarme und automatisches Montags-PO-Session-Routing werden wahrheitsgemäß unterdrückt (null synthetische Freigaben; `Erledigt` bleibt 100 % menschlich), während die 3-Schicht-Fabrik weiterhin normal in `453`/`454` liefert und `[Schicht-Handoff]` den `PO_AWAY`-Status kennzeichnet. Das formale `Last-Approved-Baseline`-Batch-Stamping erfolgt meilensteinbezogen (z. B. `V5.0.0-rc1`, GA) oder bei expliziten On-Demand-PO-Sessions.
 
 ---
 
@@ -102,3 +102,4 @@ Ausführbare Routine: [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agent
 | `1.0.3` | 2026-11-19 | Sprint Coordinator (`Interactive-PO`) | `ATT-9055` | Enabled cross-worktree Gradle `FROM-CACHE` stability by keeping debug `versionNameSuffix` constant by default in `app/build.gradle` and scoping `-PstampGitHash=true` (`5.0.0-dev-<sha>`) to `Schichtwechsel` `Pixel 10` deploys (`Rule 8.6`). |
 | `1.1.0` | 2026-12-10 | Review & Method Coordinator (`Interactive-PO`) & Rainer Blind (PO) | `ATT-8499` | Integrated official **`AAA+` (*Automatic Agile Agentic ASPICE*)** branding, 4-stage Progressive Adoption Ladder (`Stage 1A -> 1B -> 2 AAA -> 3 AAA+`), Two-Tier Master $\leftrightarrow$ Per-`Schicht` Coordinator protocol (`schicht-orchestrator/SKILL.md`), canonical persistent Schichtbuch specification, JIT 3-lane pull, pre-`kill_all` WIP snapshot & orphan Gradle cleanup, Abschlussstand APK archiving, and verified multi-Schicht handoff evidence. |
 | `1.2.0` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Streamlined per-`Schicht` ceremony cadence (`21×/wk -> 1×/week` formal ceremony in `Wochen Review & Retro` + per-release, `REQ-PRO-177`): replaced per-`Schicht` retro files/tickets, `risk_register.md` edits, and `sprint/*` tags/manifests with `<= 15`-line `post-schicht-handoff` comments + host-local `record-tier2-pass` (`tier2_state.json`) and consolidated weekly `weekly/YYYY-KWww` `SUP.8` baselines & `weekly_audit_*.md` QA sampling. |
+| `1.2.1` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Documented async-first `MAN.3`/`SUP.10` PO oversight (`ASYNC_ACTIVE`), explicit append-only `PO_AWAY` (`PLANNED_ABSENCE`) vacation mode via `baseline_manager.py po-away` (keeping `453`/`454` delivery & human-only `Erledigt` intact), and milestone-scoped `Last-Approved-Baseline` batch stamping (`REQ-PRO-190`). |

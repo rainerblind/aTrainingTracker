@@ -695,9 +695,9 @@ def post_weekly_retro_rollup(
 def format_schicht_handoff_comment(
     schicht_name, develop_sha="", tier2_mode="merge-safety", tier2_status="PASS",
     delivered=None, delivered_sp=None, wip=None, apk_status="N/A",
-    archived_453=0, blockers=None, max_lines=15,
+    archived_453=0, blockers=None, max_lines=15, po_absence=None,
 ):
-    """ATT-10664 / REQ-PRO-177.1: Concise <= 15-line per-Schicht handoff for rolling Wochen Review & Retro."""
+    """ATT-10664 / REQ-PRO-177.1 & ATT-10665 / REQ-PRO-190.2: Concise <= 15-line per-Schicht handoff for rolling Wochen Review & Retro."""
     s_name = str(schicht_name or "").strip()
     deliv_items = [str(x).strip() for x in (delivered or []) if str(x).strip()]
     deliv_str = (", ".join(deliv_items[:6]) + f" (+{len(deliv_items) - 6} more)") if len(deliv_items) > 6 else (", ".join(deliv_items) or "None")
@@ -714,6 +714,11 @@ def format_schicht_handoff_comment(
         f"* *APK / 453*: {str(apk_status or 'N/A').strip()} | Archived to `453`: {int(archived_453 or 0)}",
         f"* *Blockers / Notes*: {blk_str}",
     ]
+    if isinstance(po_absence, dict) and po_absence.get("start_date") and po_absence.get("end_date"):
+        note_s = f" ({po_absence['note']})" if po_absence.get("note") else ""
+        lines.append(
+            f"* *PO Mode*: `PLANNED_ABSENCE` (`PO_AWAY` `{po_absence['start_date']}..{po_absence['end_date']}`{note_s} — queued in `453`, zero synthetic approval)"
+        )
     cap = max(1, min(int(max_lines or 15), 15))
     return "\n".join([ln for ln in lines if ln.strip()][:cap])
 
@@ -722,8 +727,9 @@ def post_schicht_handoff(
     schicht_name, develop_sha="", tier2_mode="merge-safety", tier2_status="PASS",
     delivered=None, delivered_sp=None, wip=None, apk_status="N/A",
     archived_453=0, blockers=None, target_week=None, role="coordinator",
+    po_sessions_path=None,
 ):
-    """ATT-10664 / REQ-PRO-177.1: Posts idempotent <= 15-line handoff onto rolling Wochen Review & Retro (paginated dedup)."""
+    """ATT-10664 / REQ-PRO-177.1 & ATT-10665 / REQ-PRO-190.2: Posts idempotent <= 15-line handoff onto rolling Wochen Review & Retro (paginated dedup)."""
     s_name = str(schicht_name or "").strip()
     if not s_name:
         raise ValueError("Error: --schicht is required for post-schicht-handoff.")
@@ -734,14 +740,23 @@ def post_schicht_handoff(
     if ju.find_weekly_rollup_comment(weekly_key, marker, role=role) is not None:
         print(f"Schicht handoff for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
         return {"weekly_key": weekly_key, "posted": False, "marker": marker}
+    po_absence = None
+    try:
+        import po_weekly_session as _pws
+        eff_sessions = po_sessions_path or _pws.DEFAULT_PO_SESSIONS_PATH
+        m_d = re.match(r"^(20\d{2}-\d{2}-\d{2})\b", s_name)
+        ref_d = m_d.group(1) if m_d else None
+        po_absence = _pws.get_active_po_absence(target_date=ref_d, po_sessions_path=eff_sessions)
+    except Exception as _exc:
+        _log_swallowed_exception("weekly_retro.post_schicht_handoff:po_away", _exc)
     body = format_schicht_handoff_comment(
         schicht_name=s_name, develop_sha=develop_sha, tier2_mode=tier2_mode, tier2_status=tier2_status,
         delivered=delivered, delivered_sp=delivered_sp, wip=wip, apk_status=apk_status,
-        archived_453=archived_453, blockers=blockers,
+        archived_453=archived_453, blockers=blockers, po_absence=po_absence,
     )
     ju.add_comment(weekly_key, body, role=role)
     print(f"Posted lightweight Schicht handoff for '{s_name}' to {weekly_key}.")
-    return {"weekly_key": weekly_key, "posted": True, "marker": marker, "body": body}
+    return {"weekly_key": weekly_key, "posted": True, "marker": marker, "body": body, "po_absence": po_absence}
 
 
 def _extract_sprint_name_from_retro_issue(fields, summary, base, sprint_arg=None, role="coordinator"):
