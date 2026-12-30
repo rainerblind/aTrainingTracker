@@ -69,8 +69,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
     @androidx.annotation.VisibleForTesting
     protected SportTypeDatabaseManager(@NonNull Context context) {
-        super(new SportTypeDbHelper(SqliteConnectionConfig.normalizeApplicationContext(context)));
-        this.mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
+        super(new SportTypeDbHelper(SqliteConnectionConfig.normalizeLocalizedApplicationContext(context)));
+        this.mContext = SqliteConnectionConfig.normalizeLocalizedApplicationContext(context);
     }
 
     @NonNull
@@ -1049,7 +1049,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         public SportTypeDbHelper(Context context) {
 
             super(SqliteConnectionConfig.normalizeApplicationContext(context), DB_NAME, null, DB_VERSION);
-            mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
+            mContext = SqliteConnectionConfig.normalizeLocalizedApplicationContext(context);
         }
 
         /**

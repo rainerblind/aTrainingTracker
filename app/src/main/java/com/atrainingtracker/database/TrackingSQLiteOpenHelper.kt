@@ -19,6 +19,7 @@
 package com.atrainingtracker.database
 
 import android.content.Context
+import android.content.res.Configuration
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
@@ -154,6 +155,42 @@ object SqliteConnectionConfig {
             context.applicationContext ?: context
         } catch (_: RuntimeException) {
             context
+        }
+    }
+
+    /**
+     * Normalizes [context] to an application-anchored [Context] that never retains an
+     * `Activity`/`Service` reference (`REQ-STB-061.1`, `REQ-STB-065.1`), while preserving any
+     * explicit caller locale override (e.g. `context.createConfigurationContext(cfg)`) by
+     * re-anchoring the caller's differing `LocaleList` onto
+     * `applicationContext.createConfigurationContext(...)`.
+     */
+    @JvmStatic
+    fun normalizeLocalizedApplicationContext(context: Context?): Context? {
+        if (context == null) return null
+        val appContext = normalizeApplicationContext(context) ?: context
+        return if (appContext === context) {
+            appContext
+        } else {
+            reanchorLocaleOverride(context, appContext)
+        }
+    }
+
+    private fun reanchorLocaleOverride(context: Context, appContext: Context): Context {
+        return try {
+            val callerLocales = context.resources?.configuration?.locales
+            val appConfig = appContext.resources?.configuration
+            if (callerLocales == null || callerLocales.isEmpty || appConfig == null) {
+                appContext
+            } else if (callerLocales == appConfig.locales) {
+                appContext
+            } else {
+                val overrideConfig = Configuration(appConfig)
+                overrideConfig.setLocales(callerLocales)
+                appContext.createConfigurationContext(overrideConfig) ?: appContext
+            }
+        } catch (_: RuntimeException) {
+            appContext
         }
     }
 

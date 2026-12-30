@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.169  
+**Version**: 1.0.170  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 79
+**Total Requirements**: 80
 **Total Requirements**: 52
 
 ---
@@ -915,6 +915,31 @@
   • *Given* `-1L` inserts, SQL `NULL` `cluster_id`/`COLUMN_NAME`, corrupt polylines, zero/negative tolerances, or antipodal coordinates, *When* persistence/domain methods run, *Then* failed inserts abort/return `null` with zero orphan `-1` children, `NULL` `cluster_id` maps to `-1L`, corrupt polylines degrade without crash, and math helpers return finite values without `NaN`/`Infinity`.
   • *Given* consecutive `SECTION_DIVIDERS_TABLE` rows during `moveSensorField`, invalid `targetRow < 1`, pre-/post-2001 `timeStart` strings, orphaned `ExtremumValues`, `NULL`-`Retired`/`> Int.MAX_VALUE` equipment rows, or failing `deletePhotosForWorkout` DB delete, *When* executed, *Then* dividers shift collision-free without wiping, invalid coordinates no-op, `MAX(CAST(strftime))` selects the true latest epoch, orphan extrema are excluded by `INNER JOIN`, `EquipmentDbHelper` queries/notifies accurately, and photo files survive a failed DB delete.
 - **Invariants**: `0` `DB_VERSION` bumps; `WorkoutSamplesDatabaseManager.java <= 1,200` LoC; `WorkoutSummariesDatabaseManager.java <= 2,200` LoC; `WorkoutRepository.kt <= 5,117` LoC; all modified Kotlin/Java helpers `<= 1,500` LoC; `0` semicolon-packed lines (`REQ-PRO-129.5`); `0` `strings*.xml` edits; `app/detekt-baseline.xml` untouched.
+
+---
+
+### REQ-STB-065: Locale-Preserving Application-Context Normalization for `SportTypeDbHelper` & `SportTypeDatabaseManager` (`ATT-11043`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-065`
+- **System Requirement(s)**: Derived (SW-only: `SYSREQ-TRK-005`, `SYSREQ-TRK-013`) — Preserves caller locale overrides in `SportTypeDbHelper` / `SportTypeDatabaseManager` while maintaining leak-free application-context anchoring (`REQ-STB-061.1.1`) without altering external sensors, RF protocols, HALs, permissions, foreground services, DB schema versions, or UI strings.
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `TrackingSQLiteOpenHelper.kt`, `SportTypeDatabaseManager.java`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Process-escape regression from `ATT-10978` (`c243ad8b`): replacing `mContext = context` with `SqliteConnectionConfig.normalizeApplicationContext(context)` in `SportTypeDbHelper` unconditionally called `context.getApplicationContext()`, stripping `Locale.FRENCH` (and `pl`/`de`/`ja`) from `context.createConfigurationContext(cfg)` so `resolveLocalizedUiName()` returned English `"Hike"` instead of `"Randonnée"`, breaking v3$\rightarrow$v4 Unicode deduplication (`TST-SET-142.2`).
+- **Description**:
+  1. *Locale-Preserving Application-Context Normalization Helper (`REQ-STB-065.1`, `TrackingSQLiteOpenHelper.kt`)*: `SqliteConnectionConfig.normalizeLocalizedApplicationContext(context)` SHALL return an application-anchored `Context` (never retaining an `Activity`/`Service` reference, returning `appContext` directly when locales match or on plain-JVM `RuntimeException` fallback, and returning `context` when `applicationContext` is `null`) that re-anchors any non-empty caller `LocaleList` differing from `appContext.resources.configuration.locales` via `appContext.createConfigurationContext(overrideConfig)`.
+  2. *`SportTypeDbHelper` & `SportTypeDatabaseManager` Localized Resource Context Retention (`REQ-STB-065.2`, `SportTypeDatabaseManager.java`)*: `SportTypeDbHelper` (passing `SqliteConnectionConfig.normalizeApplicationContext(context)` to `SQLiteOpenHelper` `super(...)`) and `SportTypeDatabaseManager` SHALL normalize their retained `mContext` via `SqliteConnectionConfig.normalizeLocalizedApplicationContext(context)` so localized `onCreate`, v3$\rightarrow$v4 Unicode deduplication (`REQ-SET-142.7`), v4$\rightarrow$v5 / v5$\rightarrow$v6 backfills, and `ensureSwimSportTypeExists()` honor caller locale overrides (`Locale.FRENCH`, `pl`, `de`, `ja`) without leaking `Activity`/`Service` references.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  - *Original Requirement ID & Target*: Net-new `REQ-STB-065` (`.1`–`.2`), reconciling `[Verified]` `REQ-STB-061.1.1` (`ATT-10978`) and `[Verified]` `REQ-SET-142.7` (`ATT-10052`).
+  - *Historical Origin & Commit Trace*: `ATT-10052` introduced Unicode locale-aware v3$\rightarrow$v4 deduplication (`TST-SET-142.2`); `ATT-10978` (`c243ad8b`) introduced `SqliteConnectionConfig.normalizeApplicationContext()` to eliminate raw `Activity`/`Service` retention in `SQLiteOpenHelper` constructors.
+  - *Root Reason for Existing Formulation*: Retaining raw `Activity`/`Service` references causes memory leaks, whereas `SportTypeDbHelper` requires caller locale overrides for localized sport-type seeding and migration deduplication.
+  - *Preservation of Core Invariants*: Re-anchoring differing `LocaleList`s onto `appContext.createConfigurationContext(overrideConfig)` guarantees zero `Activity`/`Service` reference retention while preserving `normalizeApplicationContext()` unchanged for all other callers, `0` `DB_VERSION` bumps (`DB_VERSION = 6`), and `SportTypeDatabaseManager.java <= 1,489` LoC.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `null`, `appContext`, an `ActivityLikeContextWrapper(appContext)` with matching locale, an `ActivityLikeContextWrapper` wrapping a `Locale.FRENCH` configuration context, or a `NullAppContextWrapper` returning `null` `applicationContext`, *When* `SqliteConnectionConfig.normalizeLocalizedApplicationContext(context)` is called, *Then* `null` returns `null`, matching-locale wrappers return `appContext` directly (`=== appContext`), locale-overridden wrappers return a fresh non-wrapper `Context` anchored to `appContext` resolving `R.string.sport_type_hike == "Randonnée"` (`!== wrapper`), and `NullAppContextWrapper` falls back safely without NPE.
+  • *Given* a locale-overridden `Context` (`Locale.FRENCH`, `pl`, `de`, `ja`) or an `ActivityLikeContextWrapper` passed to `SportTypeDbHelper` / `SportTypeDatabaseManager`, *When* `onUpgrade(db, 3, 4)` (and v4$\rightarrow$v5 / v5$\rightarrow$v6) executes, *Then* `SportTypeDbHelper` resolves localized UI names (`"Randonnée"`, `"Wędrówka"`, `"Wandern"`, `"ハイキング"`), deduplicates `"RANDONNÉE"` and `"WĘDRÓWKA"` without inserting duplicates (`TST-SET-142.2`), and never retains the wrapper/Activity reference.
+- **Invariants**: `0` `DB_VERSION` bumps (`SportTypeDbHelper.DB_VERSION == 6`); `SportTypeDatabaseManager.java <= 1,489` LoC (`<= 1,500` cap); `TrackingSQLiteOpenHelper.kt <= 300` LoC; `SqliteConnectionConfig.normalizeApplicationContext()` behavior unchanged; `0` `strings*.xml` edits; `app/detekt-baseline.xml` untouched.
 
 ---
 ## 3. Build, Kover, Lint, Daemon & Auto-Gate Engineering
@@ -2340,3 +2365,4 @@
 | `1.0.167` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Added `[Planned]` `REQ-PRO-192` (`REQ-PRO-192.1`–`.4`, Epic `ATT-10406` Wave 1.5, symmetric with `TST-PRO-192` `v1.0.293`) for relocating 12 Android device/sensor simulator scripts, 11 test suites, and `sample_workout.tcx` from `tools/` to `device_testing/`, updating internal imports/paths & active repo references, extending `verify_requirement_governance`/`auto_gate`/`generate_test_evidence`/`parallel_sprint_lock` discovery to `device_testing/`, and keeping `.agents/rules/aspice_governance.md <= 15,360 B`. |
 | `1.0.168` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Advanced `REQ-PRO-192` (`REQ-PRO-192.1`–`.4`, symmetric with `TST-PRO-192` `v1.0.294`) to `[Implemented]` after relocating all 24 files to `device_testing/`, wiring discovery across `tools/` + `baseline_manager.py`, syncing active refs (incl. `PromoVideoAssetsContractTest.kt` & `SystemInterfaceIntegrationAndroidTest.kt`), and verifying Python suites (`[Verified]` deferred pending `ATT-11045` Kotlin compile unblock). |
 | `1.0.169` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Promoted `REQ-PRO-192` (`REQ-PRO-192.1`–`.4`, symmetric with `TST-PRO-192` `v1.0.295`) to `[Verified]` after rebasing onto `sprint/2026-12-30_02_Spät` (`e3c67aa5`, preserving `ATT-10140` Kover additions and `ATT-10976` living docs), `215/215` `device_testing/` + `1,050/1,050` `tools/` (`1,265/1,265` Python) tests PASS, `PromoVideoAssetsContractTest` `3/3` PASS + `:app:compilePlayDebugAndroidTestKotlin` PASS, `verify_skills.py` `13/13` PASS, `aspice_governance.md` `15,110 B <= 15,360 B`, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10407/`). |
+| `1.0.170` | 2026-12-30 | Lane 1 Author (`ATT-11043`, `--as agent1`) | `ATT-11043` | Added and verified `REQ-STB-065` (`REQ-STB-065.1`–`.2`, symmetric with `TST-STB-065` `v1.0.296`) for leak-free, locale-preserving `SqliteConnectionConfig.normalizeLocalizedApplicationContext(context)` wired into `SportTypeDbHelper` & `SportTypeDatabaseManager` to fix `ATT-10978` French/Polish locale deduplication regression (`TST-SET-142.2`) after Gate 3 (`ATT-11050`) PASS, `81/81` Tier-1 targeted/contract tests + `auto_gate.py` PASS (`@Tst("TST-STB-065.1"`–`.2")`), `:app:detekt` `0`, SWE.3 `persistence_managers.md` (`v1.0.37`) synced, live `emulator-5554` smoke (`0` crashes, `ATT-11043_emulator_smoke.png`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-11043/`. |

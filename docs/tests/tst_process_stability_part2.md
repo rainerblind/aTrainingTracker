@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.295  
+**Version**: 1.0.296  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 196
+**Total Tests**: 197
 **Total Tests**: 169
 
 ---
@@ -2930,6 +2930,23 @@
 
 ---
 
+### TST-STB-065: **Locale-Preserving Application-Context Normalization for `SportTypeDbHelper` & `SportTypeDatabaseManager` Suite (`ATT-11043`)** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-065` (`REQ-STB-065.1`–`REQ-STB-065.2`)
+- **Component**: `TrackingSQLiteOpenHelper.kt`, `SportTypeDatabaseManager.java`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`, `SportTypeRealSqliteMigrationTest.kt`
+- **Jira**: `ATT-11043`
+- **Test Description**:
+  1. *`SqliteConnectionConfig.normalizeLocalizedApplicationContext` Leak-Safety, Locale Preservation & Null/JVM Fallback (`TST-STB-065.1`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`)*:
+     • Assert `normalizeLocalizedApplicationContext(null) == null`, `normalizeLocalizedApplicationContext(appContext) === appContext`, `normalizeLocalizedApplicationContext(ActivityLikeContextWrapper(appContext)) === appContext` (no wrapper retained), and `normalizeLocalizedApplicationContext(NullAppContextWrapper(appContext)) === nullAppWrapper` (no NPE).
+     • Wrap a `Locale.FRENCH` configuration context inside `ActivityLikeContextWrapper` and assert `normalizeLocalizedApplicationContext(frActivityWrapper)` returns a distinct `Context` (`!== frActivityWrapper`, `applicationContext === appContext`) whose `getString(R.string.sport_type_hike)` resolves `"Randonnée"`, while `normalizeApplicationContext(frActivityWrapper)` continues returning `appContext` directly. Tag `@Tst("TST-STB-065.1")`.
+  2. *`SportTypeDbHelper` & `SportTypeDatabaseManager` Localized Migration Deduplication & Leak-Safety (`TST-STB-065.2`, `SportTypeRealSqliteMigrationTest.kt`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`, `SportTypeDatabaseUpgradeTest.kt`)*:
+     • Verify `SportTypeRealSqliteMigrationTest` (`TST-SET-142.2`, `TST-MAP-082.1`, `TST-SET-144.1`) passes 100%, including French `"RANDONNÉE"` & Polish `"WĘDRÓWKA"` v3$\rightarrow$v4 deduplication without duplicate `Hike` seeding and German/Japanese localized v4$\rightarrow$v5 / v5$\rightarrow$v6 backfills (including a custom-named localized row without English/Strava fallback).
+     • Instantiate `SportTypeDbHelper` with both `ActivityLikeContextWrapper(appContext)` and `ActivityLikeContextWrapper(frConfigContext)` and assert retained `mContext` never equals the Activity wrapper (`!== wrapper`) while preserving French `getString(R.string.sport_type_hike) == "Randonnée"`. Tag `@Tst("TST-STB-065.2")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3979,3 +3996,4 @@
 | `1.0.293` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Added `[Planned]` `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.167`) verifying 24-file relocation to `device_testing/`, standalone `python3 -m unittest discover -s device_testing -p 'test_*.py'` pass, governance/`auto_gate`/`generate_test_evidence`/`parallel_sprint_lock` `device_testing/` discovery parity, zero stale active references, and `.agents/rules/aspice_governance.md <= 15,360 B`. |
 | `1.0.294` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Advanced `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.168`, `@tst`-linked across `device_testing/test_agent_emulator.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`) to `[Implemented]` pending `ATT-11045` Kotlin unblock for `PromoVideoAssetsContractTest`. |
 | `1.0.295` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Promoted `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.169`, `@tst`-linked across `device_testing/test_agent_emulator.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`) to `[Verified]` after `215/215` `device_testing/` + `1,050/1,050` `tools/` (`1,265/1,265` Python) tests PASS, `PromoVideoAssetsContractTest` `3/3` PASS + `:app:compilePlayDebugAndroidTestKotlin` PASS, `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle`. |
+| `1.0.296` | 2026-12-30 | Lane 1 Author (`ATT-11043`, `--as agent1`) | `ATT-11043` | Added and verified `TST-STB-065` (`TST-STB-065.1`–`.2`, symmetric with `REQ-STB-065` `v1.0.170`, `@Tst`-linked in `DatabaseContextExceptionAndHygieneHardeningTest.kt` & `SportTypeRealSqliteMigrationTest.kt`) after `81/81` Tier-1 targeted/contract tests + `auto_gate.py` PASS (`0` failed, `0` skipped), `:app:detekt` `0`, live `emulator-5554` smoke (`ATT-11043_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11043/`. |

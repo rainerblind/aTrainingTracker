@@ -24,13 +24,16 @@ import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.SportTypeDbHelper
 import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.database.SqliteConnectionConfig
@@ -71,6 +74,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.lang.reflect.Field
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -127,6 +131,7 @@ class DatabaseContextExceptionAndHygieneHardeningTest {
         RoutesDatabaseManager.resetForTesting(null)
         ElevationCacheDatabaseManager.resetForTesting(null)
         AthleteMetricsDatabaseManager.resetForTesting(null)
+        SportTypeDatabaseManager.resetForTesting(null)
         SportTypeEquipmentLinkManager.resetForTesting()
         ClimbsDatabaseManager.resetForTesting(null)
     }
@@ -608,5 +613,66 @@ class DatabaseContextExceptionAndHygieneHardeningTest {
             assertEquals(48.10, dto.bounds?.minLat ?: Double.NaN, 0.001)
         }
         assertTrue(visitedAsc)
+    }
+
+    // -------------------------------------------------------------------------
+    // TST-STB-065.1 & TST-STB-065.2: Locale-Preserving App-Anchored Context
+    // -------------------------------------------------------------------------
+
+    @Test
+    @Tst("TST-STB-065.1")
+    fun normalizeLocalizedApplicationContext_preservesLocaleOverrideWithoutRetainingActivityWrapper() {
+        val activityWrapper = ActivityLikeContextWrapper(appContext)
+        val nullAppWrapper = NullAppContextWrapper(appContext)
+        assertNull(SqliteConnectionConfig.normalizeLocalizedApplicationContext(null))
+        assertSame(appContext, SqliteConnectionConfig.normalizeLocalizedApplicationContext(appContext))
+        assertSame(appContext, SqliteConnectionConfig.normalizeLocalizedApplicationContext(activityWrapper))
+        assertSame(nullAppWrapper, SqliteConnectionConfig.normalizeLocalizedApplicationContext(nullAppWrapper))
+
+        val frConfig = Configuration(appContext.resources.configuration).apply { setLocale(Locale.FRENCH) }
+        val frActivityWrapper = ActivityLikeContextWrapper(appContext.createConfigurationContext(frConfig))
+        assertSame(appContext, SqliteConnectionConfig.normalizeApplicationContext(frActivityWrapper))
+
+        val normalized = SqliteConnectionConfig.normalizeLocalizedApplicationContext(frActivityWrapper)
+        assertNotNull(normalized)
+        assertNotSame(frActivityWrapper, normalized)
+        assertSame(appContext, normalized!!.applicationContext)
+        assertEquals("Randonnée", normalized.getString(R.string.sport_type_hike))
+    }
+
+    @Test
+    @Tst("TST-STB-065.2")
+    fun sportTypeDbHelperAndManager_preserveLocaleOverrideWithoutRetainingActivityWrapper() {
+        val matchingWrapper = ActivityLikeContextWrapper(appContext)
+        val matchingHelper = SportTypeDbHelper(matchingWrapper)
+        try {
+            assertSame(appContext, readField(matchingHelper, "mContext"))
+            assertNotSame(matchingWrapper, readField(matchingHelper, "mContext"))
+        } finally {
+            matchingHelper.close()
+        }
+
+        val frConfig = Configuration(appContext.resources.configuration).apply { setLocale(Locale.FRENCH) }
+        val frWrapper = ActivityLikeContextWrapper(appContext.createConfigurationContext(frConfig))
+        val frHelper = SportTypeDbHelper(frWrapper)
+        try {
+            val helperContext = readField(frHelper, "mContext") as Context
+            assertNotSame(frWrapper, helperContext)
+            assertSame(appContext, helperContext.applicationContext)
+            assertEquals("Randonnée", helperContext.getString(R.string.sport_type_hike))
+        } finally {
+            frHelper.close()
+        }
+
+        SportTypeDatabaseManager.resetForTesting(null)
+        val frManager = SportTypeDatabaseManager.getInstance(frWrapper)
+        val managerContext = readField(frManager, "mContext") as Context
+        val managerHelperContext = readField(readField(frManager, "mDbHelper") as SportTypeDbHelper, "mContext") as Context
+        assertNotSame(frWrapper, managerContext)
+        assertSame(appContext, managerContext.applicationContext)
+        assertEquals("Randonnée", managerContext.getString(R.string.sport_type_hike))
+        assertNotSame(frWrapper, managerHelperContext)
+        assertSame(appContext, managerHelperContext.applicationContext)
+        assertEquals("Randonnée", managerHelperContext.getString(R.string.sport_type_hike))
     }
 }
