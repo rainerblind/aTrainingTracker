@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
@@ -95,6 +96,7 @@ class WorkoutClusterReconcilerTest {
     )
 
     @Test
+    @Tst("TST-SET-139")
     fun recomputeClusterFromMembers_batchedPath_convergesCentroidsBoundsExtremaAndMajoritySport() {
         val candidatesDesc = listOf(
             ClusterWorkoutCandidateDto(
@@ -172,6 +174,7 @@ class WorkoutClusterReconcilerTest {
     }
 
     @Test
+    @Tst("TST-SET-139")
     fun recomputeClusterFromMembers_nonBatchedFallback_handlesMissingSpatialExtremaAndPreviewCap() {
         val candidatesDesc = (7L downTo 1L).map { id ->
             ClusterWorkoutCandidateDto(
@@ -218,6 +221,7 @@ class WorkoutClusterReconcilerTest {
     }
 
     @Test
+    @Tst("TST-SET-139")
     fun recomputeClusterFromMembers_zeroSurvivingRows_handlesZeroPositiveAndErrorCounts() {
         val port = mockk<ClusterWorkoutDataPort>(relaxed = true)
         every { port.forEachRemainingWorkoutForClusterDesc(10L, any()) } returns Unit
@@ -248,6 +252,7 @@ class WorkoutClusterReconcilerTest {
     }
 
     @Test
+    @Tst("TST-SET-139")
     fun recomputeTargetCluster_skipAndFullRecomputeBranches_handleSameClusterNewClusterAndMissingData() {
         val port = mockk<ClusterWorkoutDataPort>(relaxed = true)
         every { port.getWorkoutPolyline(50L) } returns "poly_50"
@@ -279,6 +284,7 @@ class WorkoutClusterReconcilerTest {
     }
 
     @Test
+    @Tst("TST-SET-139")
     fun reconcileLiveFinish_handlesNewMemberHigherCountNullCoordsAndFallbackExtrema() {
         val port = mockk<ClusterWorkoutDataPort>(relaxed = true)
         every { port.forEachRemainingWorkoutForClusterDesc(10L, any()) } returns Unit

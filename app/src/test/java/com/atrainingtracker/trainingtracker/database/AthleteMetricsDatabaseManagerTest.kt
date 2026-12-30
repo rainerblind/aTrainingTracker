@@ -23,6 +23,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -72,6 +73,7 @@ class AthleteMetricsDatabaseManagerTest {
     }
 
     @Test
+    @Tst("TST-DAT-055.5")
     fun metricCrud_and_effectiveAtLookup_respectsTimestampOrderAndFallback() {
         assertNull(manager.getLatestEntry(AthleteMetricType.FTP_WATTS))
         assertNull(manager.getEntryEffectiveAt(AthleteMetricType.FTP_WATTS, 5_000L))
@@ -99,6 +101,7 @@ class AthleteMetricsDatabaseManagerTest {
     }
 
     @Test
+    @Tst("TST-DAT-055.5")
     fun insertAndUpdate_rejectOutOfRangeAndNonFiniteValues() {
         val invalidCases = listOf(
             Triple(AthleteMetricType.WEIGHT_KG, 0.0, "zero weight"),
@@ -124,6 +127,7 @@ class AthleteMetricsDatabaseManagerTest {
     }
 
     @Test
+    @Tst("TST-DAT-055.5")
     fun zoneSnapshots_crudEffectiveAtAndTransactionalSeeding_skipInvalidAndExisting() {
         val hrBounds = listOf(120, 140, 160, 175)
         val id1 = manager.insertZoneSnapshot(1_000L, SettingsDataStore.ZoneType.HR_RUN, hrBounds)
@@ -154,6 +158,7 @@ class AthleteMetricsDatabaseManagerTest {
     }
 
     @Test
+    @Tst("TST-DAT-055.5")
     fun concurrentWritesAndReads_underContention_preserveAllRowsAndResetClosesCleanly() {
         val threads = 4
         val insertsPerThread = 15

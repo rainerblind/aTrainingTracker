@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
@@ -93,6 +94,7 @@ class EquipmentClusterIdentityRefinerTest {
     )
 
     @Test
+    @Tst("TST-STB-047")
     fun canRefineWithCluster_enforcesAllPreconditions() {
         val identity = baseIdentity()
         val matching = clusterWithSport(102L)
@@ -107,6 +109,7 @@ class EquipmentClusterIdentityRefinerTest {
     }
 
     @Test
+    @Tst("TST-STB-047")
     fun refineIdentityWithCluster_handlesUnknownBSportFallbackAndNullStravaSport() {
         val identity = baseIdentity(bSportType = BSportType.BIKE)
         val cluster = clusterWithSport(102L)
@@ -123,6 +126,7 @@ class EquipmentClusterIdentityRefinerTest {
     }
 
     @Test
+    @Tst("TST-STB-047")
     fun refineIdentityWithCluster_updatesBSportAndEnablesStravaWhenPresent() {
         val identity = baseIdentity(bSportType = BSportType.BIKE)
         val cluster = clusterWithSport(102L)
@@ -139,6 +143,7 @@ class EquipmentClusterIdentityRefinerTest {
     }
 
     @Test
+    @Tst("TST-STB-047")
     fun refineIdentityWithCluster_returnsOriginalIdentityOnVetoes() {
         val identity = baseIdentity()
         val matching = clusterWithSport(102L)
