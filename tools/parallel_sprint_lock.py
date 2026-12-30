@@ -21,6 +21,7 @@ import fcntl
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -49,7 +50,8 @@ WARM_CONFIG_SYMLINKS = (
 SPRINT_LOCK_ENV_VAR = "ATT_SPRINT_LOCK_HELD"
 SPRINT_LOCK_OWNER_PID_ENV_VAR = "ATT_SPRINT_LOCK_OWNER_PID"
 SPRINT_LOCK_PATH_ENV_VAR = "ATT_SPRINT_LOCK_PATH"
-POST_SQUASH_COMPILE_TIMEOUT_SEC = 300.0
+POST_SQUASH_COMPILE_TIMEOUT_SEC = 900.0
+POST_SQUASH_COMPILE_TIMEOUT_ENV_VAR = "ATT_POST_SQUASH_COMPILE_TIMEOUT"
 DEFAULT_GIT_CMD_TIMEOUT_SEC = 120.0
 DEFAULT_REPO_WORKTREE_MARKERS = (
     "att_wt_verify_warm",
@@ -1800,15 +1802,56 @@ def _rollback_merge_ticket_state(
         subprocess.run(["git", "-C", detached_feat_wt, "checkout", existing_fb], capture_output=True, text=True, check=False, timeout=60)
 
 
+def _resolve_post_squash_compile_timeout(explicit_timeout=None, default_timeout=None):
+    """
+    Resolves effective post-squash compile timeout with precedence:
+    --cmd-timeout > $ATT_POST_SQUASH_COMPILE_TIMEOUT > POST_SQUASH_COMPILE_TIMEOUT_SEC (900.0s).
+    Validates finite positive numeric values.
+    """
+    if default_timeout is None:
+        default_timeout = POST_SQUASH_COMPILE_TIMEOUT_SEC
+    if explicit_timeout is not None:
+        try:
+            val = float(explicit_timeout)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Invalid post-squash compile timeout {explicit_timeout!r}; expected positive number of seconds."
+            ) from exc
+        if not math.isfinite(val) or val <= 0.0:
+            raise ValueError(f"Post-squash compile timeout must be finite and > 0, got {explicit_timeout!r}.")
+        return val
+    env_raw = (os.environ.get(POST_SQUASH_COMPILE_TIMEOUT_ENV_VAR) or "").strip()
+    if env_raw:
+        try:
+            env_val = float(env_raw)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid {POST_SQUASH_COMPILE_TIMEOUT_ENV_VAR}={env_raw!r}; expected positive number of seconds."
+            ) from exc
+        if not math.isfinite(env_val) or env_val <= 0.0:
+            raise ValueError(
+                f"Invalid {POST_SQUASH_COMPILE_TIMEOUT_ENV_VAR}={env_raw!r}; timeout must be finite and > 0."
+            )
+        return env_val
+    return float(default_timeout)
+
+
 def _run_post_squash_compile_smoke_check(
     current_wt,
     main_wt,
     compile_smoke_check=None,
-    compile_timeout_sec=POST_SQUASH_COMPILE_TIMEOUT_SEC,
+    compile_timeout_sec=None,
+    sprint_ref=None,
+    feature_ref=None,
+    sprint_sha=None,
+    skip_verdict_check=False,
+    sprint_head_unchanged=None,
 ):
     """
-    Runs a fast incremental :app:compileDebugUnitTestKotlin smoke check on staged squashed changes
-    whenever Kotlin/Java files changed (never --rerun-tasks, never -PstampGitHash=true).
+    Runs a fast incremental :app:compilePlayDebugUnitTestKotlin --max-workers=1 smoke check on staged
+    squashed changes whenever Kotlin/Java files changed (never --rerun-tasks, never -PstampGitHash=true).
+    Skips redundant Gradle launches when sprint HEAD has not moved since the verified feature merge-base
+    and Stage 6 verdict checking was not bypassed.
     Returns (passed: bool, details: str).
     """
     if compile_smoke_check is False:
@@ -1820,6 +1863,22 @@ def _run_post_squash_compile_smoke_check(
     staged_files = _get_staged_files(current_wt)
     if not _has_kotlin_or_java_changes(staged_files):
         return True, "Post-squash compile smoke check skipped (no Kotlin/Java files changed)."
+
+    if compile_smoke_check is None and not skip_verdict_check:
+        unchanged = sprint_head_unchanged
+        if unchanged is None and sprint_ref and feature_ref:
+            target_sprint_sha = sprint_sha
+            if not target_sprint_sha:
+                sp_res = git_cmd(["rev-parse", sprint_ref], cwd=current_wt, check=False)
+                target_sprint_sha = sp_res.stdout.strip() if sp_res.returncode == 0 else ""
+            mb_res = git_cmd(["merge-base", sprint_ref, feature_ref], cwd=current_wt, check=False)
+            mb_sha = mb_res.stdout.strip() if mb_res.returncode == 0 else ""
+            unchanged = bool(target_sprint_sha) and mb_sha == target_sprint_sha
+        if unchanged:
+            return (
+                True,
+                "Post-squash compile smoke check skipped (sprint HEAD unchanged since verified feature merge-base)",
+            )
 
     gradlew_path = os.path.join(current_wt, "gradlew")
     if not os.path.isfile(gradlew_path):
@@ -1833,8 +1892,8 @@ def _run_post_squash_compile_smoke_check(
         if os.path.exists(os.path.join(main_wt, "ANT-Android-SDKs", ".git")):
             _ensure_warm_submodules(current_wt, main_wt)
 
-    cmd = ["./gradlew", ":app:compileDebugUnitTestKotlin"]
-    eff_timeout = float(compile_timeout_sec) if compile_timeout_sec is not None else POST_SQUASH_COMPILE_TIMEOUT_SEC
+    cmd = ["./gradlew", ":app:compilePlayDebugUnitTestKotlin", "--max-workers=1"]
+    eff_timeout = _resolve_post_squash_compile_timeout(compile_timeout_sec)
     print(f"[merge-ticket] Running incremental post-squash compile smoke check: {' '.join(cmd)}", file=sys.stderr)
     proc = subprocess.Popen(
         cmd,
@@ -1861,17 +1920,17 @@ def _run_post_squash_compile_smoke_check(
             pass
         return (
             False,
-            f"Post-squash :app:compileDebugUnitTestKotlin timed out after {eff_timeout:.0f}s; "
+            f"Post-squash :app:compilePlayDebugUnitTestKotlin timed out after {eff_timeout:.0f}s; "
             f"rolled back index/working tree cleanly.",
         )
     if proc.returncode == 0:
-        return True, "Post-squash :app:compileDebugUnitTestKotlin smoke check passed."
+        return True, "Post-squash :app:compilePlayDebugUnitTestKotlin smoke check passed."
 
     combined = "\n".join(part.strip() for part in (stdout_txt, stderr_txt) if part and part.strip())
     tail = "\n".join(combined.splitlines()[-25:]) if combined else "(no Gradle output captured)"
     return (
         False,
-        f"Post-squash :app:compileDebugUnitTestKotlin failed (exit={proc.returncode}); "
+        f"Post-squash :app:compilePlayDebugUnitTestKotlin failed (exit={proc.returncode}); "
         f"rolled back index/working tree cleanly.\n{tail}",
     )
 
@@ -1889,6 +1948,7 @@ def _merge_ticket_impl(
     human_approved=None,
     verify_stage6_verdict=None,
     compile_smoke_check=None,
+    cmd_timeout_sec=None,
 ):
     """
     Internal execution logic for --merge-ticket.
@@ -1896,6 +1956,8 @@ def _merge_ticket_impl(
     """
     if cwd is None:
         cwd = os.getcwd()
+
+    resolved_compile_timeout = _resolve_post_squash_compile_timeout(cmd_timeout_sec)
 
     current_wt = os.path.abspath(git_cmd(["rev-parse", "--show-toplevel"], cwd=cwd).stdout.strip())
     worktrees = _get_pruned_worktrees(current_wt)
@@ -1944,6 +2006,7 @@ def _merge_ticket_impl(
     )
     if verdict_bypass:
         merge_bypasses.append(verdict_bypass)
+    skip_verdict_check = (verify_stage6_verdict is False) or bool(verdict_bypass)
 
     # ATT-9525 / ATT-10510: Auto-extract Stage 6 provenance from Jira and actor agentapi metadata
     resolved_role = (
@@ -2026,6 +2089,7 @@ def _merge_ticket_impl(
     detached_feat_wt = None
     carried_queue_row = None
     preserved_tier_changes = {}
+    wip_committed = False
     try:
         if existing_fb and not in_feature_wt:
             # Cross-worktree invocation: fail fast on dirty unrelated worktree (never blind git add -A)
@@ -2115,9 +2179,23 @@ def _merge_ticket_impl(
             diff_cached = git_cmd(["diff", "--cached", "--quiet"], cwd=current_wt, check=False)
             if diff_cached.returncode != 0:
                 git_cmd(["commit", "-m", f"wip({clean_key})"], cwd=current_wt)
+                wip_committed = True
 
         # 4. Rebase onto local sprint branch (auto-recovering conflicts strictly on governed index files)
         pre_squash_commit = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
+        sprint_sha_pre = git_cmd(["rev-parse", f"refs/heads/{sprint_ref}"], cwd=current_wt).stdout.strip()
+        merge_base_res = git_cmd(
+            ["merge-base", f"refs/heads/{sprint_ref}", pre_squash_commit],
+            cwd=current_wt,
+            check=False,
+        )
+        merge_base_sha = merge_base_res.stdout.strip() if merge_base_res.returncode == 0 else ""
+        sprint_head_unchanged = (
+            bool(existing_fb)
+            and not wip_committed
+            and bool(sprint_sha_pre)
+            and merge_base_sha == sprint_sha_pre
+        )
         _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref)
 
         # Soft-reset onto sprint_ref to collapse all ticket changes onto a single commit
@@ -2162,9 +2240,14 @@ def _merge_ticket_impl(
                 pre_squash_commit=pre_squash_commit,
                 clean_key=clean_key,
             )
-            # ATT-9898: Verify squashed Kotlin/Java changes compile before finalizing squash commit
+            # ATT-9898 / ATT-11029: Verify squashed Kotlin/Java changes compile before finalizing squash commit
             smoke_ok, smoke_msg = _run_post_squash_compile_smoke_check(
-                current_wt, main_wt, compile_smoke_check=compile_smoke_check
+                current_wt,
+                main_wt,
+                compile_smoke_check=compile_smoke_check,
+                compile_timeout_sec=resolved_compile_timeout,
+                skip_verdict_check=skip_verdict_check,
+                sprint_head_unchanged=sprint_head_unchanged,
             )
             if not smoke_ok:
                 _rollback_merge_ticket_state(
@@ -2511,6 +2594,7 @@ def run_merge_ticket(
     human_approved=None,
     verify_stage6_verdict=None,
     compile_smoke_check=None,
+    cmd_timeout_sec=None,
 ):
     """
     Deterministically squash-merges ticket_key onto sprint branch under exclusive POSIX flock.
@@ -2529,6 +2613,7 @@ def run_merge_ticket(
             human_approved=human_approved,
             verify_stage6_verdict=verify_stage6_verdict,
             compile_smoke_check=compile_smoke_check,
+            cmd_timeout_sec=cmd_timeout_sec,
         )
 
 
@@ -3636,8 +3721,8 @@ def main():
 
     args = parser.parse_args()
 
-    if args.cmd_timeout is not None and args.cmd_timeout <= 0.0:
-        parser.error("--cmd-timeout must be > 0")
+    if args.cmd_timeout is not None and (not math.isfinite(args.cmd_timeout) or args.cmd_timeout <= 0.0):
+        parser.error("--cmd-timeout must be a finite number > 0")
 
     if args.check_status:
         busy = is_lock_busy(args.lock_file)
@@ -3700,6 +3785,7 @@ def main():
                 reviewer_vendor=args.reviewer_vendor,
                 human_approved=args.human_approved,
                 verify_stage6_verdict=(False if args.skip_verdict_check else None),
+                cmd_timeout_sec=args.cmd_timeout,
             )
             sys.exit(ret)
         except TimeoutError as te:

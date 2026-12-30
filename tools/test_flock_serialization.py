@@ -1962,6 +1962,76 @@ class TestAtt10279FlockHardening(unittest.TestCase):
                 holder.stdout.close()
                 holder.stderr.close()
 
+    @tst("TST-PRO-125.1")
+    def test_att_11029_merge_ticket_fast_skip_and_timeout_lock_release(self):
+        """
+        ATT-11029: Under flock, unchanged-sprint-HEAD Stage-6-verified merge skips Gradle,
+        whereas timeout via --cmd-timeout rolls back cleanly and releases the flock.
+        """
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lock_f = os.path.join(tmpdir, "att11029.lock")
+            repo = os.path.join(tmpdir, "repo")
+            os.makedirs(repo, exist_ok=True)
+            sprint_branch = "sprint/2026-12-30_02_Spät"
+            subprocess.run(["git", "init", "-b", sprint_branch], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True)
+            with open(os.path.join(repo, ".gitignore"), "w", encoding="utf-8") as fh:
+                fh.write("gradlew_args.log\n")
+            gradlew = os.path.join(repo, "gradlew")
+            with open(gradlew, "w", encoding="utf-8") as fh:
+                fh.write("#!/usr/bin/env bash\necho \"$*\" >> \"$(dirname \"$0\")/gradlew_args.log\"\nsleep 30\n")
+            os.chmod(gradlew, 0o755)
+            subprocess.run(["git", "add", ".gitignore", "gradlew"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "Init"], cwd=repo, check=True, capture_output=True)
+
+            wt = os.path.join(tmpdir, "wt_feat")
+            subprocess.run(
+                ["git", "worktree", "add", "-b", "feature/ATT-11029", wt, sprint_branch],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+            )
+            kt_rel = os.path.join("app", "src", "main", "java", "FlockFast.kt")
+            os.makedirs(os.path.join(wt, os.path.dirname(kt_rel)), exist_ok=True)
+            with open(os.path.join(wt, kt_rel), "w", encoding="utf-8") as fh:
+                fh.write("class FlockFast\n")
+            subprocess.run(["git", "add", kt_rel], cwd=wt, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-11029: kt"], cwd=wt, check=True, capture_output=True)
+
+            # With --skip-verdict-check (verify_stage6_verdict=False) and short cmd_timeout_sec,
+            # smoke check runs, times out, rolls back, and releases the flock.
+            with self.assertRaises(RuntimeError) as ctx:
+                run_merge_ticket(
+                    ticket_key="ATT-11029",
+                    sprint=sprint_branch,
+                    summary="ATT-11029: timeout under flock",
+                    cwd=repo,
+                    lock_path=lock_f,
+                    verify_stage6_verdict=False,
+                    cmd_timeout_sec=0.25,
+                )
+            self.assertIn(":app:compilePlayDebugUnitTestKotlin timed out", str(ctx.exception))
+            self.assertFalse(is_lock_busy(lock_f))
+
+            # With Stage 6 PASS verified and unchanged sprint HEAD, fast-path skips sleeping gradlew and merges cleanly
+            with patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+                 patch("jira_util.get_actor_provenance", return_value={}), \
+                 patch("jira_util.get_stage6_provenance", return_value={}):
+                rc = run_merge_ticket(
+                    ticket_key="ATT-11029",
+                    sprint=sprint_branch,
+                    summary="ATT-11029: fast skip under flock",
+                    cwd=repo,
+                    lock_path=lock_f,
+                    verify_stage6_verdict=True,
+                )
+            self.assertEqual(rc, 0)
+            self.assertFalse(is_lock_busy(lock_f))
+            self.assertTrue(os.path.isfile(os.path.join(repo, kt_rel)))
+
 
 if __name__ == "__main__":
     unittest.main()
