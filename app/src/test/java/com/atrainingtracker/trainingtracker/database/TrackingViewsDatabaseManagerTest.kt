@@ -77,12 +77,7 @@ class TrackingViewsDatabaseManagerTest {
     }
 
     private fun resetSingleton() {
-        try {
-            val instanceField: Field = TrackingViewsDatabaseManager::class.java.getDeclaredField("cInstance")
-            instanceField.isAccessible = true
-            instanceField.set(null, null)
-        } catch (_: Exception) {
-        }
+        TrackingViewsDatabaseManager.resetForTesting()
     }
 
     private fun injectMockDatabase(manager: TrackingViewsDatabaseManager, db: SQLiteDatabase) {

@@ -181,7 +181,12 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         @JvmStatic
         @VisibleForTesting
         fun resetForTesting(newInstance: ElevationCacheDatabaseManager? = null) {
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                runCatching { previous.close() }
+            }
         }
 
         @JvmStatic

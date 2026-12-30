@@ -133,9 +133,16 @@ class RoutesDatabaseManager private constructor(context: Context) {
             }
         }
 
+        @JvmStatic
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: RoutesDatabaseManager? = null) {
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                previous.mDatabase = null
+                runCatching { previous.dbHelper.close() }
+            }
         }
     }
 

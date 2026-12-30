@@ -63,8 +63,19 @@ class WorkoutRrDatabaseManager private constructor(context: Context) {
         @JvmStatic
         @VisibleForTesting
         fun resetForTesting(newInstance: WorkoutRrDatabaseManager? = null) {
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                runCatching { previous.close() }
+            }
         }
+    }
+
+    /** Closes the underlying [WorkoutRrDbHelper] and releases any open SQLite handle. */
+    @Synchronized
+    fun close() {
+        runCatching { dbHelper.close() }
     }
 
     /**

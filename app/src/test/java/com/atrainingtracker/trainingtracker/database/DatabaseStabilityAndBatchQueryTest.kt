@@ -89,10 +89,8 @@ class DatabaseStabilityAndBatchQueryTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
-        setStaticField(
-            TrainingApplication::class.java,
-            "cSharedPreferences",
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
         resetSingletons()
@@ -102,8 +100,8 @@ class DatabaseStabilityAndBatchQueryTest {
     fun tearDown() {
         resetSingletons()
         unmockkAll()
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
     }
 
     private fun resetSingletons() {
@@ -123,14 +121,6 @@ class DatabaseStabilityAndBatchQueryTest {
             TrackingViewsDatabaseManager.TrackingViewsDbHelper.DB_NAME,
             SportTypeEquipmentLinkManager.DB_NAME
         ).forEach { runCatching { context.deleteDatabase(it) } }
-    }
-
-    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
-        runCatching {
-            val field = clazz.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.set(null, value)
-        }
     }
 
     // -------------------------------------------------------------------------

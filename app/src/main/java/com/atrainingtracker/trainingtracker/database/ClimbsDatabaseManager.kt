@@ -930,9 +930,16 @@ class ClimbsDatabaseManager @VisibleForTesting internal constructor(
             }
         }
 
+        @JvmStatic
+        @JvmOverloads
+        @VisibleForTesting
         fun resetForTesting(newInstance: ClimbsDatabaseManager? = null) {
-            runCatching { instance?.close() }
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                runCatching { previous.close() }
+            }
         }
     }
 }

@@ -1932,7 +1932,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.METHOD + " text,"
                 // + WorkoutSummaries.SPORT + " text,"
                 + WorkoutSummaries.B_SPORT + " text,"
-                + WorkoutSummaries.SPORT_ID + " int,"
+                + WorkoutSummaries.SPORT_ID + " int DEFAULT 0,"
                 + WorkoutSummaries.EQUIPMENT_ID + " int,"
                 // + WorkoutSummaries.SAMPLING_TIME + " int,"  // removed in version 12.
                 + WorkoutSummaries.TIME_START + " DATETIME DEFAULT CURRENT_TIMESTAMP,"
@@ -1950,9 +1950,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.UPLOAD_TO_STRAVA + " int DEFAULT -1," // added in Version 16 (-1: check preferences, 0: no, 1: yes)
                 + WorkoutSummaries.ASCENDING + " int,"
                 + WorkoutSummaries.DESCENDING + " int," // end of version 4
-                + WorkoutSummaries.MAP_POLYLINE + " text,"    // added in Version 13
-                + WorkoutSummaries.DISTANCE_STREAM + " text," // added in Version 14
-                + WorkoutSummaries.ALTITUDE_STREAM + " text," // added in Version 14
+                + WorkoutSummaries.MAP_POLYLINE + " text DEFAULT '',"    // added in Version 13
+                + WorkoutSummaries.DISTANCE_STREAM + " text DEFAULT ''," // added in Version 14
+                + WorkoutSummaries.ALTITUDE_STREAM + " text DEFAULT ''," // added in Version 14
                 + WorkoutSummaries.CLUSTER_ID + " int DEFAULT -1," // added in Version 20
                 + WorkoutSummaries.EXTREMA_VALUES_CALCULATED + " int,"
                 + WorkoutSummaries.BOUND_MIN_LAT + " real,"   // added in Version 21

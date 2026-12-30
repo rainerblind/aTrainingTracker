@@ -120,6 +120,50 @@ class TestGenerateTestEvidence(unittest.TestCase):
             # ATT-10947 / REQ-UI-2824.3: ui_map registered in CRITICAL_SUBSYSTEMS
             self.assertIn("ui_map", crit)
             self.assertIn("ui_map", CRITICAL_SUBSYSTEMS)
+            # ATT-10140: database and database.hrv registered in CRITICAL_SUBSYSTEMS
+            self.assertIn("database", crit)
+            self.assertIn("database", CRITICAL_SUBSYSTEMS)
+            self.assertEqual(
+                CRITICAL_SUBSYSTEMS["database"]["packages"],
+                [
+                    "com.atrainingtracker.trainingtracker.database",
+                    "com.atrainingtracker.trainingtracker.database.hrv",
+                ],
+            )
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_parse_kover_xml_report_tracks_database_and_hrv_without_double_counting(self):
+        """ATT-10140: Verify Kover critical_packages aggregates database and database.hrv without double-counting."""
+        xml = """<?xml version="1.0" ?>
+<report name="Kover">
+    <counter type="LINE" missed="20" covered="80"/>
+    <counter type="BRANCH" missed="30" covered="70"/>
+    <package name="com/atrainingtracker/trainingtracker/database">
+        <counter type="LINE" missed="20" covered="80"/>
+        <counter type="BRANCH" missed="40" covered="60"/>
+    </package>
+    <package name="com/atrainingtracker/trainingtracker/database/hrv">
+        <counter type="LINE" missed="40" covered="60"/>
+        <counter type="BRANCH" missed="60" covered="40"/>
+    </package>
+</report>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
+            f.write(xml)
+            tmp_path = f.name
+        try:
+            res = parse_kover_xml_report(tmp_path)
+            self.assertTrue(res["measured"])
+            crit = res["critical_packages"]
+            self.assertIn("database", crit)
+            # Exact combined totals (140/200 = 70.0% line, 100/200 = 50.0% branch);
+            # double-counting database.hrv would wrongly yield 200/300 = 66.67% and 140/300 = 46.67%.
+            self.assertEqual(crit["database"]["line_percent"], 70.0)
+            self.assertEqual(crit["database"]["line_status"], "PASS")
+            self.assertEqual(crit["database"]["branch_percent"], 50.0)
+            self.assertEqual(crit["database"]["branch_status"], "PASS")
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)

@@ -565,6 +565,15 @@ CRITICAL_SUBSYSTEMS = {
         "line_floor": 60.0,
         "branch_floor": 45.0,
     },
+    "database": {
+        "name": "Critical Database & Persistence",
+        "packages": [
+            "com.atrainingtracker.trainingtracker.database",
+            "com.atrainingtracker.trainingtracker.database.hrv",
+        ],
+        "line_floor": 65.0,
+        "branch_floor": 50.0,
+    },
 }
 
 GROUP_B_MANUAL_NFRS = [
@@ -1097,16 +1106,15 @@ def parse_kover_xml_report(
             tot_branch_mis = 0
             matched_any = False
 
-            for pkg_pattern in sub_info["packages"]:
-                for pkg_name, counters in package_counters.items():
-                    if pkg_name == pkg_pattern or pkg_name.startswith(pkg_pattern + "."):
-                        matched_any = True
-                        if "LINE" in counters:
-                            tot_line_cov += counters["LINE"]["covered"]
-                            tot_line_mis += counters["LINE"]["missed"]
-                        if "BRANCH" in counters:
-                            tot_branch_cov += counters["BRANCH"]["covered"]
-                            tot_branch_mis += counters["BRANCH"]["missed"]
+            for pkg_name, counters in package_counters.items():
+                if any(pkg_name == pat or pkg_name.startswith(pat + ".") for pat in sub_info["packages"]):
+                    matched_any = True
+                    if "LINE" in counters:
+                        tot_line_cov += counters["LINE"]["covered"]
+                        tot_line_mis += counters["LINE"]["missed"]
+                    if "BRANCH" in counters:
+                        tot_branch_cov += counters["BRANCH"]["covered"]
+                        tot_branch_mis += counters["BRANCH"]["missed"]
 
             sub_line_tot = tot_line_cov + tot_line_mis
             sub_branch_tot = tot_branch_cov + tot_branch_mis

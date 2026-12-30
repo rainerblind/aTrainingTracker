@@ -71,10 +71,8 @@ class DatabaseSchemaRegistryParityContractTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
-        setStaticField(
-            TrainingApplication::class.java,
-            "cSharedPreferences",
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
         resetAllTrackedState()
@@ -83,8 +81,8 @@ class DatabaseSchemaRegistryParityContractTest {
     @After
     fun tearDown() {
         resetAllTrackedState()
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
     }
 
     private fun resetAllTrackedState() {
@@ -101,8 +99,8 @@ class DatabaseSchemaRegistryParityContractTest {
         StravaUploadDbHelper.resetForTesting()
         EquipmentDbHelper.resetForTesting()
         ActiveDevicesDbHelper.resetForTesting()
-        resetStaticField(AthleteMetricsDatabaseManager::class.java, "INSTANCE")
-        resetStaticField(SportTypeEquipmentLinkManager::class.java, "instance")
+        AthleteMetricsDatabaseManager.resetForTesting(null)
+        SportTypeEquipmentLinkManager.resetForTesting(null)
         DatabaseSchemaRegistry.getSupportedDatabases().forEach { context.deleteDatabase(it) }
     }
 

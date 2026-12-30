@@ -107,7 +107,10 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         }
         if (prev != null) {
             prev.mCachedRowsSchema = null;
-            prev.closeDatabase();
+            try {
+                prev.closeDatabase();
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -993,11 +996,11 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 + NIGHT + " int, "
                 + SHOW_LIVE_SEGMENTS + " int, "
                 + SHOW_ELEVATION_PROFILE + " int, "
-                + SHOW_LIVE_CLIMBS + " int, "
-                + SHOW_NAVIGATION_HINTS + " int, "
-                + ELEVATION_PROFILE_SCOPE + " int, "
-                + ELEVATION_PROFILE_LOOKAHEAD + " int, "
-                + SHOW_BIKE_BELL + " int, "
+                + SHOW_LIVE_CLIMBS + " int DEFAULT 1, "
+                + SHOW_NAVIGATION_HINTS + " int DEFAULT 1, "
+                + ELEVATION_PROFILE_SCOPE + " int DEFAULT 0, "
+                + ELEVATION_PROFILE_LOOKAHEAD + " int DEFAULT 2000, "
+                + SHOW_BIKE_BELL + " int DEFAULT 0, "
                 + SHOW_MMP_CURVE + " int DEFAULT 0, "
                 + SHOW_RADAR_LIGHT + " int DEFAULT 0)";
 

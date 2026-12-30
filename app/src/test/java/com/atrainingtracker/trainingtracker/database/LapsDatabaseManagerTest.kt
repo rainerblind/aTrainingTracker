@@ -71,12 +71,7 @@ class LapsDatabaseManagerTest {
     }
 
     private fun resetSingleton() {
-        try {
-            val instanceField: Field = LapsDatabaseManager::class.java.getDeclaredField("cInstance")
-            instanceField.isAccessible = true
-            instanceField.set(null, null)
-        } catch (_: Exception) {
-        }
+        LapsDatabaseManager.resetForTesting(null)
     }
 
     private fun injectMockDatabase(manager: LapsDatabaseManager, db: SQLiteDatabase) {

@@ -28,7 +28,6 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentDataProvider
 import io.mockk.*
-import java.io.File
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -191,21 +190,70 @@ class WorkoutClusterMapperTest {
     }
 
     @Test
-    fun testSourceCodeContract_zeroManualCursorExtractionsInTargetClasses() {
-        val filesToCheck = listOf(
-            "app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt",
-            "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutClusterRepository.kt",
-            "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/EquipmentDataProvider.kt"
+    fun testCursorMappingContract_dtoDelegationSymmetryAndNoRawCursorApiLeaks() {
+        // 1. Verify single-row WorkoutBatchKey.fromCursor matches batch WorkoutClusterRepository.fromCursorBatchKeys
+        val singleCursor = mockk<Cursor>(relaxed = true)
+        val batchCursor = mockk<Cursor>(relaxed = true)
+        val columnMap = mapOf(
+            WorkoutSummaries.C_ID to 0,
+            WorkoutSummaries.FILE_BASE_NAME to 1,
+            WorkoutSummaries.CLUSTER_ID to 2
         )
+        every { singleCursor.getColumnIndexOrThrow(any()) } answers { columnMap[firstArg()] ?: error("Unexpected column: ${firstArg<String>()}") }
+        every { batchCursor.getColumnIndexOrThrow(any()) } answers { columnMap[firstArg()] ?: error("Unexpected column: ${firstArg<String>()}") }
 
-        for (relPath in filesToCheck) {
-            val file = resolveFile(relPath)
-            assertTrue("Target file must exist: $relPath", file.exists())
-            val text = file.readText()
+        val ids = listOf(10L, 20L, 30L)
+        val names = listOf("run_10.tcx", null, "ride_30.fit")
+        val clusterIds = listOf(-1L, 88L, 99L)
 
-            assertFalse("File $relPath must not contain 'getColumnIndex(' (Rule 20/36)", text.contains("getColumnIndex("))
-            assertFalse("File $relPath must not contain 'getColumnIndexOrThrow(' (Rule 20/36)", text.contains("getColumnIndexOrThrow("))
+        val singleResults = ids.indices.map { i ->
+            every { singleCursor.getLong(0) } returns ids[i]
+            every { singleCursor.isNull(1) } returns (names[i] == null)
+            every { singleCursor.getString(1) } returns (names[i] ?: "")
+            every { singleCursor.getLong(2) } returns clusterIds[i]
+            WorkoutBatchKey.fromCursor(singleCursor)
         }
+
+        var batchRow = -1
+        every { batchCursor.moveToNext() } answers {
+            batchRow++
+            batchRow < ids.size
+        }
+        every { batchCursor.getLong(0) } answers { ids[batchRow] }
+        every { batchCursor.isNull(1) } answers { names[batchRow] == null }
+        every { batchCursor.getString(1) } answers { names[batchRow] ?: "" }
+        every { batchCursor.getLong(2) } answers { clusterIds[batchRow] }
+
+        val batchResult = WorkoutClusterRepository.fromCursorBatchKeys(batchCursor)
+        assertEquals(singleResults.map { it.id }, batchResult.idList)
+        assertEquals(singleResults.mapNotNull { it.fileName }, batchResult.fileNameList)
+        assertEquals(singleResults.map { it.clusterId }.filter { it != -1L }.toSet(), batchResult.clusterIdList)
+
+        // 2. Verify EquipmentDataProvider reads strictly SPORT_ID & EQUIPMENT_ID via WorkoutEquipmentDto and skips lookup when equipmentId <= 0
+        val mockEquipmentDbHelper = mockk<EquipmentDbHelper>(relaxed = true)
+        val mockSportTypeManager = mockk<com.atrainingtracker.banalservice.database.SportTypeDatabaseManager>(relaxed = true)
+        val equipCursor = mockk<Cursor>(relaxed = true)
+        val equipColMap = mapOf(
+            WorkoutSummaries.SPORT_ID to 0,
+            WorkoutSummaries.EQUIPMENT_ID to 1
+        )
+        every { equipCursor.getColumnIndexOrThrow(any()) } answers { equipColMap[firstArg()] ?: error("Unexpected column: ${firstArg<String>()}") }
+        every { equipCursor.getLong(0) } returns 4L
+        every { equipCursor.getLong(1) } returns -1L
+        every { mockSportTypeManager.getBSportType(4L) } returns BSportType.RUN
+
+        val data = EquipmentDataProvider(mockEquipmentDbHelper, mockSportTypeManager).getEquipmentData(equipCursor)
+        assertEquals(BSportType.RUN, data.bSportType)
+        assertEquals(-1L, data.equipmentId)
+        assertNull(data.equipmentName)
+        verify(exactly = 0) { mockEquipmentDbHelper.getEquipmentNameFromId(any()) }
+        verify(exactly = 0) { equipCursor.getColumnIndex(any()) }
+
+        // 3. Verify via programmatic reflection (§5.4) that WorkoutClusterEngine & EquipmentDataProvider expose no Cursor parameters
+        val engineCursorMethods = WorkoutClusterEngine::class.java.declaredMethods.filter { m ->
+            m.parameterTypes.any { it == Cursor::class.java } || m.returnType == Cursor::class.java
+        }
+        assertTrue("WorkoutClusterEngine must not accept/return raw Cursor: $engineCursorMethods", engineCursorMethods.isEmpty())
     }
 
     @Test
@@ -371,12 +419,4 @@ class WorkoutClusterMapperTest {
         verify(exactly = 0) { cursor.close() }
     }
 
-    private fun resolveFile(relPath: String): File {
-        val candidates = listOf(
-            File(relPath),
-            File("../$relPath"),
-            File("../../$relPath")
-        )
-        return candidates.firstOrNull { it.exists() } ?: File(relPath)
-    }
 }

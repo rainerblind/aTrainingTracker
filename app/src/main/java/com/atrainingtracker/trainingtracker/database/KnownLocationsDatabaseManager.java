@@ -87,6 +87,28 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
         }
         return cInstance;
     }
+
+    /**
+     * Closes any active database handle and resets the singleton instance for deterministic tests.
+     */
+    @androidx.annotation.VisibleForTesting
+    public static synchronized void resetForTesting(@Nullable KnownLocationsDatabaseManager newInstance) {
+        if (cInstance != null && (newInstance == null || !cInstance.equals(newInstance))) {
+            try {
+                cInstance.closeDatabase();
+            } catch (Exception ignored) {
+            }
+        }
+        cInstance = newInstance;
+    }
+
+    /**
+     * Convenience overload resetting the singleton instance to {@code null} for tests.
+     */
+    @androidx.annotation.VisibleForTesting
+    public static synchronized void resetForTesting() {
+        resetForTesting(null);
+    }
     // --- End of Singleton Pattern ---
 
     @Deprecated

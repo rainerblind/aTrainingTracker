@@ -114,10 +114,16 @@ class WorkoutClusterEngine private constructor(context: Context) {
             }
         }
 
+        @JvmStatic
+        @JvmOverloads
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: WorkoutClusterEngine? = null) {
-            instance?.invalidatePreviewStationCache()
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                previous.invalidatePreviewStationCache()
+            }
         }
 
         internal fun invalidatePreviewStationCacheIfInitialized(clusterId: Long? = null) {

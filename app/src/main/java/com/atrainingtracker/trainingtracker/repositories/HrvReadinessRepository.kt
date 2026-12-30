@@ -171,27 +171,47 @@ class HrvReadinessRepository(
         @Volatile
         private var instance: HrvReadinessRepository? = null
 
+        @Volatile
+        private var managedDatabaseManager: HrvReadinessDatabaseManager? = null
+
         @JvmStatic
         fun getInstance(context: Context): HrvReadinessRepository {
             val appContext = context.applicationContext ?: context
             return instance ?: synchronized(this) {
-                instance ?: HrvReadinessRepository(
-                    databaseManager = HrvReadinessDatabaseManager.getInstance(appContext),
-                    onEntryPersisted = { persistedEntry, skipSleepExport ->
-                        HealthConnectMorningCheckExporter.exportEntryAsync(
-                            context = appContext,
-                            entry = persistedEntry,
-                            skipSleepExport = skipSleepExport
-                        )
-                    }
-                ).also { instance = it }
+                instance ?: run {
+                    val dbManager = HrvReadinessDatabaseManager.getInstance(appContext)
+                    managedDatabaseManager = dbManager
+                    HrvReadinessRepository(
+                        databaseManager = dbManager,
+                        onEntryPersisted = { persistedEntry, skipSleepExport ->
+                            HealthConnectMorningCheckExporter.exportEntryAsync(
+                                context = appContext,
+                                entry = persistedEntry,
+                                skipSleepExport = skipSleepExport
+                            )
+                        }
+                    ).also { instance = it }
+                }
             }
         }
 
         @JvmStatic
         @VisibleForTesting
         fun resetForTesting(newInstance: HrvReadinessRepository? = null) {
-            instance = newInstance
+            val previousManagedDb: HrvReadinessDatabaseManager?
+            synchronized(this) {
+                val previous = instance
+                instance = newInstance
+                if (previous !== newInstance) {
+                    previousManagedDb = managedDatabaseManager
+                    managedDatabaseManager = null
+                } else {
+                    previousManagedDb = null
+                }
+            }
+            if (previousManagedDb != null) {
+                HrvReadinessDatabaseManager.resetForTesting(null)
+            }
         }
     }
 }

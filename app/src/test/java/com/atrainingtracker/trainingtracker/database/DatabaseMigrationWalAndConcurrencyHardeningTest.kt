@@ -107,10 +107,8 @@ class DatabaseMigrationWalAndConcurrencyHardeningTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
-        setStaticField(
-            TrainingApplication::class.java,
-            "cSharedPreferences",
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
         resetSingletons()
@@ -119,8 +117,8 @@ class DatabaseMigrationWalAndConcurrencyHardeningTest {
     @After
     fun tearDown() {
         resetSingletons()
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
         createdDbNames.forEach { name -> runCatching { context.deleteDatabase(name) } }
         createdDbNames.clear()
         cleanupMarkerFiles()
@@ -157,14 +155,6 @@ class DatabaseMigrationWalAndConcurrencyHardeningTest {
             "power_peak_backfill_after_restore.flag"
         ).forEach { name ->
             File(dir, name).deleteRecursively()
-        }
-    }
-
-    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
-        runCatching {
-            val field = clazz.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.set(null, value)
         }
     }
 
@@ -694,19 +684,17 @@ class DatabaseMigrationWalAndConcurrencyHardeningTest {
                 kotlin.coroutines.Continuation::class.java
             ).apply { isAccessible = true }
             runBlocking {
-                val engineField = WorkoutClusterEngine::class.java.getDeclaredField("instance").apply { isAccessible = true }
-                val prevEngine = engineField.get(null)
                 val probeEngine = mockk<WorkoutClusterEngine>(relaxed = true)
                 every { probeEngine.enrichAllClusterMetadata(any(), any()) } answers {
                     observedThread.set(Thread.currentThread().name)
                 }
-                engineField.set(null, probeEngine)
+                WorkoutClusterEngine.resetForTesting(probeEngine)
                 try {
                     kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { cont ->
                         repairMethod.invoke(repo, cont)
                     }
                 } finally {
-                    engineField.set(null, prevEngine)
+                    WorkoutClusterEngine.resetForTesting(null)
                 }
             }
             assertTrue(

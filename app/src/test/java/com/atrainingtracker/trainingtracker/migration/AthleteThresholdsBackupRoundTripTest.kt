@@ -79,12 +79,7 @@ class AthleteThresholdsBackupRoundTripTest {
     }
 
     private fun resetSingletons() {
-        runCatching {
-            val field = AthleteMetricsDatabaseManager::class.java.getDeclaredField("INSTANCE")
-            field.isAccessible = true
-            (field.get(null) as? AthleteMetricsDatabaseManager)?.database?.close()
-            field.set(null, null)
-        }
+        AthleteMetricsDatabaseManager.resetForTesting(null)
         runCatching {
             val field = AthleteMetricsRepository::class.java.getDeclaredField("INSTANCE")
             field.isAccessible = true
