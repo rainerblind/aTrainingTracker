@@ -252,6 +252,9 @@ WALL_CLOCK_BENCHMARK_METHODS = {
 ISOLATED_HEAVY_SUITES = frozenset({
     "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",
 })
+DEFAULT_ANDROID_BATCH_TIMEOUT_SEC = 1800
+ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC = 2400
+ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_ENV = "ATT_ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC"
 ODOMETRY_REPLAY_SUITES = (
     "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest",
     "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",
@@ -2285,6 +2288,43 @@ def partition_test_batches(test_classes, batch_size=DEFAULT_BATCH_SIZE):
     return batches
 
 
+def resolve_isolated_heavy_suite_min_timeout(env=None):
+    """Resolve minimum command timeout (seconds) for ISOLATED_HEAVY_SUITES batches (ATT-11028)."""
+    env_map = os.environ if env is None else env
+    raw = str(env_map.get(ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_ENV) or "").strip()
+    if not raw:
+        return ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC
+    try:
+        parsed = int(float(raw))
+        if parsed >= 1:
+            return parsed
+    except (ValueError, TypeError, OverflowError):
+        pass
+    print(
+        f"WARNING: Ignoring invalid {ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_ENV}={raw!r}; "
+        f"using default {ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC}s.",
+        file=sys.stderr,
+    )
+    return ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC
+
+
+def resolve_android_batch_timeout(batch, cmd_timeout=None, env=None):
+    """
+    Resolve effective per-batch Gradle timeout (seconds), enforcing >= ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC
+    for ISOLATED_HEAVY_SUITES batches while preserving standard timeouts for non-heavy batches (ATT-11028).
+    """
+    if cmd_timeout is not None:
+        base_timeout = int(cmd_timeout)
+        if base_timeout < 1:
+            raise ValueError(f"cmd_timeout must be >= 1, got {cmd_timeout}")
+    else:
+        base_timeout = DEFAULT_ANDROID_BATCH_TIMEOUT_SEC
+    if any(tc in ISOLATED_HEAVY_SUITES for tc in (batch or ())):
+        heavy_floor = resolve_isolated_heavy_suite_min_timeout(env=env)
+        return max(base_timeout, heavy_floor)
+    return base_timeout
+
+
 def _is_android_build_input(rel_path):
     """Return True if repo-relative rel_path is an Android source, resource, asset, or Gradle build input."""
     norm = rel_path.replace("\\", "/").lstrip("./")
@@ -3687,6 +3727,7 @@ def run_android_tests(
     junit_cache_dir=None,
     junit_cache_max_entries=None,
     deferred_benchmark_methods=None,
+    cmd_timeout=None,
 ):
     """
     Run selected Gradle unit tests in bounded sequential batches via ./gradlew --rerun --tests,
@@ -3697,6 +3738,8 @@ def run_android_tests(
         batch_size = DEFAULT_BATCH_SIZE
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+    if cmd_timeout is not None and int(cmd_timeout) < 1:
+        raise ValueError(f"cmd_timeout must be >= 1, got {cmd_timeout}")
 
     if not test_classes:
         return {
@@ -3707,6 +3750,7 @@ def run_android_tests(
             "batches_executed": 0,
             "batches_total": 0,
             "batch_size": batch_size,
+            "batch_timeouts_sec": [],
             "reused_xml_count": 0,
             "cache_reused_xml_count": 0,
             "details": "No Android tests selected.",
@@ -3773,6 +3817,7 @@ def run_android_tests(
     for batch in partition_test_batches(opensource_pending, batch_size=batch_size):
         task_batches.append((":app:testOpensourceDebugUnitTest", opensource_xml_dir, batch))
     batches_executed = 0
+    batch_timeouts_sec = []
     failed_batch_idx = None
     batch_failure_msgs = []
 
@@ -3784,7 +3829,17 @@ def run_android_tests(
             batch, deferred_benchmark_methods=deferred_benchmark_methods, repo_root=repo_root
         ):
             cmd.extend(["--tests", test_filter])
-        rc, out, err = _run_cmd(cmd, cwd=repo_root, timeout=1800)
+        batch_timeout = resolve_android_batch_timeout(batch, cmd_timeout=cmd_timeout)
+        batch_timeouts_sec.append(batch_timeout)
+        timed_out_msg = None
+        try:
+            rc, out, err = _run_cmd(cmd, cwd=repo_root, timeout=batch_timeout)
+        except subprocess.TimeoutExpired:
+            timed_out_msg = (
+                f"Gradle {gradle_task} batch {batch_idx}/{len(task_batches)} "
+                f"timed out after {batch_timeout}s (rc=124)"
+            )
+            rc, out, err = 124, "", timed_out_msg
         batches_executed += 1
 
         batch_stage_dir = os.path.join(stage_root, f"batch_{batch_idx}")
@@ -3802,16 +3857,19 @@ def run_android_tests(
         batch_failing = list(batch_parsed["failing_tests"])
         if rc != 0 or batch_parsed["failures"] > 0 or batch_parsed["errors"] > 0:
             if rc != 0 and not batch_failing:
-                console_failing = _extract_gradle_console_failing_tests(
-                    f"{out or ''}\n{err or ''}",
-                    batch_classes=batch,
-                )
-                if console_failing:
-                    batch_failing.extend(console_failing)
+                if timed_out_msg:
+                    batch_failing.append(timed_out_msg)
                 else:
-                    batch_failing.append(
-                        f"Gradle {gradle_task} batch {batch_idx}/{len(task_batches)} exited non-zero (rc={rc}; check compilation/test logs)"
+                    console_failing = _extract_gradle_console_failing_tests(
+                        f"{out or ''}\n{err or ''}",
+                        batch_classes=batch,
                     )
+                    if console_failing:
+                        batch_failing.extend(console_failing)
+                    else:
+                        batch_failing.append(
+                            f"Gradle {gradle_task} batch {batch_idx}/{len(task_batches)} exited non-zero (rc={rc}; check compilation/test logs)"
+                        )
             batch_failure_msgs.extend(batch_failing)
             failed_batch_idx = batch_idx
             break
@@ -3879,6 +3937,7 @@ def run_android_tests(
         "batches_executed": batches_executed,
         "batches_total": len(batches),
         "batch_size": batch_size,
+        "batch_timeouts_sec": batch_timeouts_sec,
         "reused_xml_count": reused_count,
         "cache_reused_xml_count": cache_reused_count,
         "stale_xml_rejected_count": stale_rejected_count,
@@ -4740,12 +4799,15 @@ def run_automated_gates(
     junit_cache_max_entries=None,
     defer_wall_clock_benchmarks=True,
     jira_util_diff_text=None,
+    cmd_timeout=None,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
     if batch_size is None:
         batch_size = DEFAULT_BATCH_SIZE
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+    if cmd_timeout is not None and int(cmd_timeout) < 1:
+        raise ValueError(f"cmd_timeout must be >= 1, got {cmd_timeout}")
     if max_dependent_suites is not None and max_dependent_suites < 1:
         raise ValueError(f"max_dependent_suites must be >= 1, got {max_dependent_suites}")
     if max_android_suites is not None and max_android_suites < 0:
@@ -4961,6 +5023,7 @@ def run_automated_gates(
             junit_cache_dir=junit_cache_dir,
             junit_cache_max_entries=junit_cache_max_entries,
             deferred_benchmark_methods=selected.get("deferred_benchmark_methods_by_suite"),
+            cmd_timeout=cmd_timeout,
         )
     else:
         if require_test_evidence and (python_changed or selected["python_tests"]):
@@ -6164,6 +6227,15 @@ def main(argv=None):
         help=f"Maximum Android test classes per ./gradlew invocation (default: {DEFAULT_BATCH_SIZE})",
     )
     parser.add_argument(
+        "--cmd-timeout",
+        type=int,
+        default=None,
+        help=(
+            f"Per-batch Android Gradle command timeout in seconds (default: {DEFAULT_ANDROID_BATCH_TIMEOUT_SEC}; "
+            f"ISOLATED_HEAVY_SUITES enforce >= {ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC}s or ${ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_ENV})"
+        ),
+    )
+    parser.add_argument(
         "--reuse-junit-xmls",
         action="store_true",
         help="Reuse fresh passing JUnit XMLs from per-ticket/SHA cache (~/.cache/att_auto_gate_xmls/) or local test-results",
@@ -6243,6 +6315,8 @@ def main(argv=None):
 
     if args.batch_size < 1:
         parser.error("--batch-size must be >= 1")
+    if args.cmd_timeout is not None and args.cmd_timeout < 1:
+        parser.error("--cmd-timeout must be >= 1")
     if args.max_dependent_suites is not None and args.max_dependent_suites < 1:
         parser.error("--max-dependent-suites must be >= 1")
     if args.max_android_suites is not None and args.max_android_suites < 0:
@@ -6285,6 +6359,8 @@ def main(argv=None):
         gate_kwargs["junit_cache_dir"] = args.junit_cache_dir
     if args.junit_cache_max_entries is not None:
         gate_kwargs["junit_cache_max_entries"] = args.junit_cache_max_entries
+    if args.cmd_timeout is not None:
+        gate_kwargs["cmd_timeout"] = args.cmd_timeout
     result = run_automated_gates(**gate_kwargs)
     bundle_rel = None
     if args.write_bundle:

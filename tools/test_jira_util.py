@@ -6758,5 +6758,172 @@ class TestAtt10282JiraModularizationAndHygiene(unittest.TestCase):
             mock_move.assert_called_once_with(jira_util.PO_REVIEW_QUEUE_SPRINT_ID, ["ATT-10665"], role="coordinator", source_sprint_id=617)
 
 
+class TestATT11028BounceOutageProbeChronology(unittest.TestCase):
+    """ATT-11028 / TST-PRO-193.1 & TST-PRO-193.3: Resumed Stage 6 bounce refreshed outage-probe chronology & skill verifier smoke."""
+
+    VALID_REPORT = TestATT10789DualProbeHygieneAndModelEnum.VALID_REPORT
+
+    @tst("TST-PRO-193.1")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util._enforce_auto_gate_before_stage6")
+    @patch("jira_util.jira_request")
+    def test_resumed_bounce_reviewer_refreshed_outage_probe_chronology(
+        self, mock_req, _mock_ag, _mock_assign, _mock_comment, _mock_trans
+    ):
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        rev_id = "3333cccc-0000-0000-0000-000000011028"
+        other_rev_id = "4444dddd-0000-0000-0000-000000011028"
+        sonnet_old = "1111aaaa-0000-0000-0000-000000000001"
+        opus_old = "2222bbbb-0000-0000-0000-000000000002"
+        sonnet_new = "5555eeee-0000-0000-0000-000000000101"
+        opus_new = "6666ffff-0000-0000-0000-000000000102"
+
+        def _bounce_comment(conv_id, created_ts, bounce_num=1):
+            c = {
+                "body": (
+                    f"[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    f"independent=false fallback=anthropic_upstream_outage sonnet_probe_conv_id={sonnet_old} "
+                    f"opus_probe_conv_id={opus_old} probe_ts=2026-12-29T09:35:00Z conv_id={conv_id} "
+                    f"plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                    f"[FINAL REVIEW (AGENT) — BOUNCE {bounce_num}/5]\n\nNeeds fix."
+                )
+            }
+            if created_ts is not None:
+                c["created"] = created_ts
+            return c
+
+        def _set_comments(comment_list):
+            mock_req.return_value = {
+                "fields": {
+                    "summary": "Tier-A bounce re-review chronology",
+                    "issuetype": {"subtask": False},
+                    "status": {"name": "Final Review (Agent)"},
+                    "labels": ["tier-a"],
+                    "comment": {"comments": comment_list},
+                    "subtasks": [],
+                }
+            }
+
+        def _make_resolver(rev_ts, s_ts, o_ts, target_rev=rev_id, s_id=sonnet_new, o_id=opus_new):
+            mapping = {
+                target_rev: {"plan_model": "MODEL_PLACEHOLDER_M532", "created_at": rev_ts},
+                s_id: {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0, "created_at": s_ts},
+                o_id: {"plan_model": "MODEL_PLACEHOLDER_M402", "planner_steps": 0, "created_at": o_ts},
+            }
+            return lambda cid: mapping.get(cid, {})
+
+        def _call(
+            resolver,
+            probe_ts="2026-12-29T12:58:00Z",
+            now_utc="2026-12-29T13:02:00Z",
+            cb=False,
+            target_rev=rev_id,
+            s_id=sonnet_new,
+            o_id=opus_new,
+        ):
+            return jira_util.final_review_verdict(
+                "ATT-11028", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet=0steps;opus=0steps", reviewer_conv_id=target_rev,
+                sonnet_probe_conv_id=s_id, opus_probe_conv_id=o_id,
+                probe_ts=probe_ts, circuit_breaker=cb, now_utc=now_utc,
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=resolver,
+            )
+
+        # 1. Resumed reviewer R with prior BOUNCE 1/5 PASSES with refreshed post-bounce probes (>= 180s, <= 60m)
+        _set_comments([_bounce_comment(rev_id, "2026-12-29T10:05:00.000+0000")])
+        self.assertEqual(
+            _call(
+                _make_resolver("2026-12-29T09:39:00Z", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z"),
+                probe_ts="2026-12-29T12:58:00Z", now_utc="2026-12-29T13:01:00Z", cb=False,
+            ),
+            "PASS",
+        )
+        # Also passes > 5m later with --circuit-breaker within 60m window
+        self.assertEqual(
+            _call(
+                _make_resolver("2026-12-29T09:39:00Z", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z"),
+                probe_ts="2026-12-29T12:58:00Z", now_utc="2026-12-29T13:15:00Z", cb=True,
+            ),
+            "PASS",
+        )
+
+        # 2. Same-window pre-bounce probe reuse (p_dt <= rev_dt - 180s, within 60m) still passes cleanly
+        self.assertEqual(
+            _call(
+                _make_resolver("2026-12-29T09:39:00Z", "2026-12-29T09:35:00Z", "2026-12-29T09:35:00Z", s_id=sonnet_old, o_id=opus_old),
+                probe_ts="2026-12-29T09:35:00Z", now_utc="2026-12-29T10:25:00Z", cb=True, s_id=sonnet_old, o_id=opus_old,
+            ),
+            "PASS",
+        )
+
+        # 3. Multi-bounce ticket requires probe strictly AFTER the LATEST bounce timestamp
+        _set_comments([
+            _bounce_comment(rev_id, "2026-12-29T10:05:00.000+0000", bounce_num=1),
+            _bounce_comment(rev_id, "2026-12-29T11:30:00.000+0000", bounce_num=2),
+        ])
+        with self.assertRaises(SystemExit) as cm_mid_bounce:
+            _call(
+                _make_resolver("2026-12-29T09:39:00Z", "2026-12-29T11:00:00Z", "2026-12-29T11:00:00Z"),
+                probe_ts="2026-12-29T11:00:00Z", now_utc="2026-12-29T11:45:00Z", cb=True,
+            )
+        self.assertEqual(cm_mid_bounce.exception.code, 1)
+        self.assertEqual(
+            _call(
+                _make_resolver("2026-12-29T09:39:00Z", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z"),
+                probe_ts="2026-12-29T12:58:00Z", now_utc="2026-12-29T13:02:00Z",
+            ),
+            "PASS",
+        )
+
+        # 4. First-time reviewer (no prior bounce comments) MUST still reject probe after reviewer
+        _set_comments([])
+        with self.assertRaises(SystemExit) as cm_first:
+            _call(_make_resolver("2026-12-29T09:39:00Z", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z"))
+        self.assertEqual(cm_first.exception.code, 1)
+
+        # 5. Different replacement reviewer (conv_id != prior bounce conv_id) MUST still be rejected
+        _set_comments([_bounce_comment(rev_id, "2026-12-29T10:05:00.000+0000")])
+        with self.assertRaises(SystemExit) as cm_other:
+            _call(
+                _make_resolver("2026-12-29T09:39:00Z", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z", target_rev=other_rev_id),
+                target_rev=other_rev_id,
+            )
+        self.assertEqual(cm_other.exception.code, 1)
+
+        # 6. Bounce comment missing/unparseable created timestamp fails closed
+        _set_comments([_bounce_comment(rev_id, None)])
+        with self.assertRaises(SystemExit) as cm_no_ts:
+            _call(_make_resolver("2026-12-29T09:39:00Z", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z"))
+        self.assertEqual(cm_no_ts.exception.code, 1)
+
+        # 7. Refreshed probe under-stalled (< 180s), future, expired (> 60m), or mixed asymmetric probe MUST fail
+        _set_comments([_bounce_comment(rev_id, "2026-12-29T10:05:00.000+0000")])
+        for label, s_ts, o_ts, p_ts, now_ts, cb_flag in (
+            ("under_180s", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z", "2026-12-29T12:58:00Z", "2026-12-29T13:00:59Z", False),
+            ("future_probe", "2026-12-29T13:05:00Z", "2026-12-29T13:05:00Z", "2026-12-29T13:01:00Z", "2026-12-29T13:02:00Z", False),
+            ("expired_over_60m", "2026-12-29T11:50:00Z", "2026-12-29T11:50:00Z", "2026-12-29T12:58:00Z", "2026-12-29T13:02:00Z", False),
+            ("pre_bounce_probe", "2026-12-29T09:50:00Z", "2026-12-29T09:50:00Z", "2026-12-29T12:58:00Z", "2026-12-29T13:02:00Z", False),
+            ("asymmetric_opus_pre_bounce", "2026-12-29T12:58:00Z", "2026-12-29T09:50:00Z", "2026-12-29T12:58:00Z", "2026-12-29T13:02:00Z", False),
+        ):
+            with self.subTest(case=label):
+                with self.assertRaises(SystemExit) as cm_bad:
+                    _call(
+                        _make_resolver("2026-12-29T09:39:00Z", s_ts, o_ts),
+                        probe_ts=p_ts, now_utc=now_ts, cb=cb_flag,
+                    )
+                self.assertEqual(cm_bad.exception.code, 1)
+
+    @tst("TST-PRO-193.3")
+    def test_verify_skills_passes_after_att11028_skill_updates(self):
+        """TST-PRO-193.3: Behavioral verify_skills() smoke passes across all registered skills with zero live-markdown grep."""
+        import verify_skills
+        with patch("sys.stdout", io.StringIO()):
+            self.assertTrue(verify_skills.verify_skills(workspace_root=REPO_ROOT))
+
+
 if __name__ == "__main__":
     unittest.main()

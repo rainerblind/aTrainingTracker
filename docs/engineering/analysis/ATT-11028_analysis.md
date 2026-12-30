@@ -1,0 +1,42 @@
+# Stage 1 Analysis: ATT-11028 — Stage 6 Bounce Outage Probes, Heavy Replay Timeout Floor & Parallel Lane Refill
+
+**Ticket**: [ATT-11028](https://atrainingtracker.atlassian.net/browse/ATT-11028) | **Parent Epic**: [ATT-232](https://atrainingtracker.atlassian.net/browse/ATT-232) (*Process*) | **Risk Tier**: `tier-a` (escalated per Rule 8.3)  
+**Target Release**: `V5.0.1` | **Active Sprint**: `2026-12-30_02_Spät` | **Branch**: `feature/ATT-11028` | **Author**: Lane 3 (`agent1`) | **Date**: 2026-12-30
+
+## 1. Problem Statement & Motivation
+`docs/engineering/metrics/method_scorecard.jsonl` (`mean_wall_minutes_per_ticket` `+66%`, `45.6 -> 75.8 min`) and `2026-12-29_{01_Früh,02_Spät}` audits exposed three compounding throughput bottlenecks outside `--merge-ticket`:
+1. **Resumed Stage 6 Bounce Probe Rejection (`tools/_jira/stage_gates.py:1233`)**: When a bounced `tier-a` reviewer (`created_at=T0`) resumes after `> 60m` healing with a fresh 3-min parallel Sonnet+Opus probe (`T1 > prior_bounce_dt`), `rev_dt - p_dt < 0` rejects `PASS`, forcing finished reviewers to be killed and re-run.
+2. **Heavy Corpus Replay Timeout (`tools/auto_gate.py:252,3787`)**: `OfflineTelemetryCorpusSlowReplayTest` legitimately runs `~26–30m` on the 4-core `i5-8250U` host, causing premature timeout kills (`1500s`/`1800s`) at ~90% completion.
+3. **Serialized Lane Refill Behind `--merge-ticket`**: Coordinators waited for `--merge-ticket` (`/tmp/att_build_merge.lock`) before running `pack-sprint --lanes 3` and dispatching the next lane's lock-free Stages 1–3 Author, idling lanes for `86–110 min`.
+
+## 2. Root Cause Analysis & Independent Hypothesis Verification
+* **Independent Peer Review & Verification (Live `sprint/2026-12-30_02_Spät` @ `b263bd0d`)**:
+  * **Bottleneck 1 Verified (`tools/_jira/stage_gates.py:1216-1253`)**: Confirmed unconditional `delta_sec = (rev_dt - p_dt).total_seconds()` rejects `p_dt > rev_dt` even when `comments` contains a prior `[FINAL REVIEW (AGENT) — BOUNCE X/5]` carrying `[STAGE6-PROVENANCE ... conv_id=<norm_conv_id>]`. *Blind spots caught*: (a) must match sanitized `conv_id` case-insensitively (full ID, avoiding 8-hex prefix collisions), (b) must take the **latest** (`max`) bounce timestamp for `norm_conv_id` and fail closed if `comment.created` is missing/unparseable, (c) must enforce `180s <= current_utc - p_dt <= 3600s` on **each** probe (`M405` and `M402`) independently so neither probe can be pre-bounce, future, under-stalled, or forged via `--probe-ts`, and (d) `tools/_jira/stage_gates.py` is `1,450` LoC with a hard `<= 1,500` LoC test cap (`tools/test_jira_util.py:6579`).
+  * **Bottleneck 2 Verified (`tools/auto_gate.py:252,3680-3888,6150-6288`)**: Confirmed `ISOLATED_HEAVY_SUITES` isolates `OfflineTelemetryCorpusSlowReplayTest` (`partition_test_batches:2267`), **and caught three additional gaps**: (a) `run_android_tests()` hardcodes `timeout=1800` at line `3787` (still below `2400s`), (b) `auto_gate.py` has no `--cmd-timeout` CLI/API parameter yet, and (c) `_run_cmd()` does not catch `subprocess.TimeoutExpired` inside `run_android_tests()`, crashing unhandled instead of reporting a clean batch timeout (`rc=124`). Also verified `auto_gate.py` executes `./gradlew` directly while callers wrap it with `parallel_sprint_lock.py`.
+  * **Bottleneck 3 Verified (`.agents/skills/{sprint-planner,schicht-orchestrator,stage6-final-review}/SKILL.md`)**: Confirmed `sprint-planner/SKILL.md:122` states *"(merges to `Final Review (Human)`)"* before `pack-sprint`, encouraging sequential waits; `schicht-orchestrator/SKILL.md:179` and `stage6-final-review/SKILL.md:157-160` omit explicit parallel-refill guidance.
+
+## 3. User Scope Grounding (`ATT-1250`) & Complexity Audit
+* **In-Scope**: (1) Resumed-bounce probe chronology branch in `tools/_jira/stage_gates.py`; (2) `ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC = 2400` (env-overridable) + `--cmd-timeout` floor in `tools/auto_gate.py`; (3) parallel lock-free lane-refill guidance in the 3 skills (`sprint-planner`, `schicht-orchestrator`, `stage6-final-review`); (4) offline behavioral unit tests in `tools/test_jira_util.py` and `tools/test_auto_gate.py`.
+* **Out-of-Scope**: `app/src/**` edits, `tools/parallel_sprint_lock.py` edits, weakening first-pass `ATT-10790` / `ATT-10789` / `ATT-10563` guards, new `tools/*.py` scripts (`Rule 8.10`), live-markdown test assertions (`tools/` Testing Policy).
+* **Sizing & Tier**: `3 SP` (Fibonacci valid, no split required); escalated `tier-b -> tier-a` for control-plane edits (`Rule 8.3`). MedTech profile: N/A.
+
+## 4. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+* **Original Requirement ID & Target**: `REQ-PRO-160` (`.2`, `.3`, `tools/_jira/stage_gates.py`, `.agents/skills/stage6-final-review/SKILL.md`; `ATT-10790` `Q51-03` probe chronology) and `ATT-10797` (`ISOLATED_HEAVY_SUITES` in `tools/auto_gate.py`).
+* **Historical Origin & Commit Trace**: `4232230f` (`ATT-10105`), `54f5f7cc` (`ATT-10563`), `cb21743f` (`ATT-10789`), `a0e3ed8f` (`ATT-10790`, `2026-12-25`), and `24a79e27` (`ATT-10797`, `2026-12-21`).
+* **Root Reason for Existing Formulation**: `ATT-10790` blocked retroactive post-hoc Claude probes spawned *after* a Gemini reviewer had already started; `ATT-10797` isolated slow corpus replay into its own JVM batch to avoid MockK ByteBuddy overhead.
+* **Preservation of Core Invariants**: First-pass reviewers (no prior bounce by same `conv_id`), newly spawned replacement reviewers on bounce, and pre-bounce probes remain strictly bound by `rev_dt - p_dt >= 180s`; `0`-step `M405`/`M402` checks, `<= 60m` freshness, `> 5m` `--circuit-breaker`, and non-heavy standard batch timeouts remain intact.
+
+## 5. Change-Request Impact Analysis (`SUP.10` / `REQ-PRO-064`)
+* **Affected Requirements**: Net-new `REQ-PRO-193` (`.1`–`.3`) refining `REQ-PRO-160` (`ATT-10790` bounce re-review exception) and `ATT-10797` heavy-suite timeout floor. `SYS.2`/`SYS.3` impact: **None** (internal dev-workflow tooling/skills only; zero sensor/HAL/API changes).
+* **Affected Architecture Elements**: `tools/_jira/stage_gates.py`, `tools/auto_gate.py`, `.agents/skills/{sprint-planner,schicht-orchestrator,stage6-final-review}/SKILL.md`. Side-effect check: `tools/jira_util.py` facade delegates to `stage_gates.final_review_verdict`; `method_scorecard.py` already excludes intra-ticket bounce double-counting (`REQ-PRO-160.4`).
+* **Verification Impact & Test Surface**: Net-new `TST-PRO-193` (`.1`–`.3`); offline unit tests in `tools/test_jira_util.py` and `tools/test_auto_gate.py`; `python3 tools/verify_skills.py`; `python3 tools/verify_requirement_governance.py`.
+* **Risk Assessment & Invariants**: **MEDIUM** — edits touch `tier-a` Stage 6 anti-bypass gate and `auto_gate.py` test runner. Mitigated by strict `conv_id`+`created` fail-closed bounce matching, `<= 1,500` LoC submodule cap (`test_jira_util.py:6579`), zero new scripts (`Rule 8.10`), and comprehensive negative/boundary unit tests.
+
+## 6. Architectural Strategy & High-Level Solution
+1. **`stage_gates.py`**: Add `_find_latest_prior_bounce_dt_for_reviewer(comments, norm_conv_id)` (`~15` LoC) and a guarded `prior_bounce_dt is not None and p_dt > prior_bounce_dt` branch inside `final_review_verdict()` enforcing `180s <= current_utc - p_dt <= 3600s` per probe while keeping the strict `rev_dt - p_dt >= 180s` path for all other cases.
+2. **`auto_gate.py`**: Add `DEFAULT_ANDROID_BATCH_TIMEOUT_SEC = 1800`, `ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC = 2400`, `ATT_ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC` env override, `resolve_android_batch_timeout()`, CLI `--cmd-timeout`, and `TimeoutExpired` handling in `run_android_tests()`.
+3. **Skills**: Clarify immediate post-Stage-6-`PASS` parallel `pack-sprint --lanes 3` + Author dispatch alongside background `--merge-ticket` (respecting `pack-barrier`) plus resumed-bounce probe note in `stage6-final-review/SKILL.md`.
+
+## 7. System Invariants & Risk Assessment
+* **Core Invariants**: (1) First-pass `ATT-10790` pre-spawn chronology & 180s parallel `M405`/`M402` stall checks unchanged; (2) `tools/_jira/stage_gates.py <= 1,500` LoC & zero silent `except: pass`; (3) zero new `tools/*.py` scripts (`Rule 8.10`) & pure behavioral offline tests; (4) `app/src/**` & human `Erledigt` gate untouched.
+* **Risk Rating**: **MEDIUM** — Control-plane gate/runner logic with low blast radius outside Python tooling and 100% deterministic offline unit-test coverage.
