@@ -22,6 +22,8 @@ import re
 import subprocess
 import unittest
 
+from tools.verify_requirement_governance import tst
+
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -601,6 +603,49 @@ class TestAspiceSweAudit(unittest.TestCase):
         req_content = _read_repo_file("docs/requirements/req_process_stability_part1.md")
         self.assertIn("REQ-PRO-012", req_content)
         self.assertIn("TST-STR-017", req_content)
+
+    @tst("TST-PRO-191.1")
+    def test_condensed_aspice_governance_byte_cap_and_core_rules_structure(self):
+        """TST-PRO-191.1 / ATT-10410: aspice_governance.md stays <= 15,360 B while retaining all 9 Core Rules & CL1/CL2 invariants."""
+        gov_abs = _repo_path(".agents/rules/aspice_governance.md")
+        size_bytes = os.path.getsize(gov_abs)
+        self.assertLessEqual(size_bytes, 15360, f"aspice_governance.md exceeds 15 KB cap: {size_bytes} B")
+        text = _read_repo_file(".agents/rules/aspice_governance.md")
+        for n in range(1, 10):
+            self.assertRegex(text, rf"(?m)^## Rule {n}\b", f"Missing Core Rule {n} heading")
+        for invariant in ("Code Lock", "Gate 3", "Stage 6", "Erledigt", "3-`Schicht`", "weekly"):
+            self.assertIn(invariant, text)
+
+    @tst("TST-PRO-191.2")
+    def test_rule_history_archive_preserves_legacy_and_v1_0_0_to_v1_0_62_changelog(self):
+        """TST-PRO-191.2 / ATT-10410: rule_history_archive.md preserves Legacy Rules 1-85+ and archived v1.0.0-v1.0.62 rows."""
+        archive = _read_repo_file("docs/engineering/rule_history_archive.md")
+        self.assertIn("## Historical Mapping Cross-Reference Table", archive)
+        self.assertIn("## DOC-GOV-RULES Change History Archive", archive)
+        for ver in ("`1.0.0`", "`1.0.15`", "`1.0.44`", "`1.0.46`", "`1.0.51`", "`1.0.62`"):
+            self.assertIn(ver, archive)
+
+    @tst("TST-PRO-191.3")
+    def test_rule_8_10_three_strikes_cap_and_tools_testing_policy_synced(self):
+        """TST-PRO-191.3 / ATT-10410: Rule 8.10 3-Strikes, <=10 scripts / <=25k LoC cap & tools/ Testing Policy synced."""
+        for rel in (
+            ".agents/rules/aspice_governance.md",
+            ".agents/skills/brainstormer/SKILL.md",
+            ".agents/skills/sprint-planner/SKILL.md",
+            "docs/management/tooling_and_doc_inventory.md",
+        ):
+            txt = _read_repo_file(rel)
+            self.assertIn("3-Strikes", txt, rel)
+            self.assertIn("<= 10", txt, rel)
+            self.assertIn("25,000", txt, rel)
+            self.assertIn("Testing Policy", txt, rel)
+
+    @tst("TST-PRO-191.4")
+    def test_condensed_governance_preserves_kotlin_beta_and_work_product_header_contracts(self):
+        """TST-PRO-191.4 / ATT-10410: Condensed rulebook retains ReleaseCiAndLintConfigContractTest & DOC-GOV-RULES header."""
+        gov = _read_repo_file(".agents/rules/aspice_governance.md")
+        for tok in ("DOC-GOV-RULES", "REQ-PRO-144", "Play Store Open Testing", "stage-beta-bundle"):
+            self.assertIn(tok, gov)
 
 
 if __name__ == "__main__":

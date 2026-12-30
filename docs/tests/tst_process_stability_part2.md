@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.288  
+**Version**: 1.0.290  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 193
+**Total Tests**: 194
 **Total Tests**: 169
 
 ---
@@ -3609,6 +3609,26 @@
 
 ---
 
+### TST-PRO-191: **Condensed Governance Rulebook (`<= 15 KB`), Archive Integrity, 3-Strikes Tooling Cap & `tools/` Testing Policy Verification Suite (`ATT-10410`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-191` (`REQ-PRO-191.1`, `REQ-PRO-191.2`, `REQ-PRO-191.3`, `REQ-PRO-191.4`)
+- **Component**: `tools/test_aspice_swe_audit.py`, `tools/test_verify_requirement_governance.py`, `tools/test_agent_emulator.py`, `tools/test_baseline_manager.py`, `tools/test_flock_serialization.py`, `tools/test_host_memory_hygiene.py`, `tools/test_jira_accounts.py`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`, `tools/test_parallel_sprint_lock.py`, `tools/test_auto_gate.py`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-10410`
+- **Test Description**:
+  1. *15 KB Byte Budget & ASPICE CL1/CL2 Core Invariants Verification (`TST-PRO-191.1`, `tools/test_aspice_swe_audit.py`)*:
+     • Assert `os.path.getsize(".agents/rules/aspice_governance.md") <= 15360`, valid `REQ-PRO-120` `DOC-GOV-RULES` header (`Version >= 1.0.63`, `Status: Approved`, `Approver: Rainer Blind (PO)`, `Last-Approved-Baseline`, `Working-Tip-State`, `## Change History`), presence of all 9 Core Rules (`Rule 1`–`Rule 9`), ASPICE CL1/CL2 invariants (Code Lock, Tier-A Gate 3, Stage 6 Cold Review + Claude, Human Decision Gate `Erledigt`, 3-`Schicht` cadence, weekly dual-vendor audits), Wave 1.1–1.3 rules, and KW52 hardening rules. Tag `@tst("TST-PRO-191.1")`.
+  2. *Zero-Loss Archive Integrity Verification (`TST-PRO-191.2`, `tools/test_aspice_swe_audit.py`)*:
+     • Assert `docs/engineering/rule_history_archive.md` preserves Legacy Rules `1–85+` AND contains the archived `v1.0.0`–`v1.0.62` `DOC-GOV-RULES` Change History section (including key milestones `1.0.0`, `1.0.15`, `1.0.44`, `1.0.46`, `1.0.51`, `1.0.57`–`1.0.62`). Tag `@tst("TST-PRO-191.2")`.
+  3. *Rule 8.10 3-Strikes, Hard Cap & `tools/` Testing Policy Sync Verification (`TST-PRO-191.3`, `tools/test_aspice_swe_audit.py`)*:
+     • Assert `Rule 8.10` in `.agents/rules/aspice_governance.md` and synchronized references in `.agents/skills/brainstormer/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, and `docs/management/tooling_and_doc_inventory.md` explicitly specify the 3-Strikes & Rule-First Policy (`>= 3` recurrences), hard process tooling cap (`<= 10` non-test scripts and `<= 25,000` LoC total post-`ATT-10406`), and `tools/` Testing Policy (prohibiting live-markdown/PO-status/historical-retro assertions). Tag `@tst("TST-PRO-191.3")`.
+  4. *Full Python, Kotlin & Governance Contract Regression Verification (`TST-PRO-191.4`, `tools/test_*.py`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Run all 11 affected Python test suites (with Group B assertions cleanly scoped to authoritative `SKILL.md` / `rule_history_archive.md` files), `./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest"`, `python3 tools/verify_skills.py`, and `python3 tools/verify_requirement_governance.py`, confirming 100% PASS with zero regressions and `0` new `tools/*.py` scripts. Tag `@tst("TST-PRO-191.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3907,3 +3927,5 @@
 | `1.0.286` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Promoted `TST-STB-063` (`TST-STB-063.1`–`.4`, symmetric with `REQ-STB-063` `v1.0.160`, `@Tst`-linked in `RepositoriesResidualStabilityHardeningTest.kt`) to `[Verified]` after `84/84 PASS` across `7` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, live `emulator-5554` smoke verification (`ZERO_FATAL_EXCEPTIONS`, inspected `01_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11001/`. |
 | `1.0.287` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Added `[Planned]` `TST-PRO-190` (`TST-PRO-190.1`–`.4`, symmetric with `REQ-PRO-190` `v1.0.161`) covering async-first `SUP.10` PO oversight, append-only `PO_AWAY` (`PLANNED_ABSENCE`) vacation mode, milestone-scoped `Last-Approved-Baseline` batch stamping (`V*` & `YYYY-KWww`) + `test_baseline_manager.py:2937` header contract fix, and governance/management doc sync. |
 | `1.0.288` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Promoted `TST-PRO-190` (`TST-PRO-190.1`–`.4`, symmetric with `REQ-PRO-190` `v1.0.162`, `@tst`-linked across `test_po_weekly_session.py`, `test_baseline_manager.py`, `test_method_scorecard.py`, `test_sprint_metrics.py`, `test_jira_util.py`, `test_verify_requirement_governance.py`) to `[Verified]` after `473/473` Python tests PASS (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |
+| `1.0.289` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Added `[Planned]` `TST-PRO-191` (`TST-PRO-191.1`–`.4`, symmetric with `REQ-PRO-191` `v1.0.163`) verifying `.agents/rules/aspice_governance.md` `<= 15,360 B` budget + ASPICE CL1/CL2 invariants, `docs/engineering/rule_history_archive.md` zero-loss archival (`v1.0.0`–`v1.0.62`), `Rule 8.10` 3-Strikes / `<= 10` scripts / `<= 25,000` LoC cap / `tools/` Testing Policy sync, and 100% Python + Kotlin (`ReleaseCiAndLintConfigContractTest`) + `verify_skills.py` + `verify_requirement_governance.py` regression parity. |
+| `1.0.290` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Promoted `TST-PRO-191` (`TST-PRO-191.1`–`.4`, symmetric with `REQ-PRO-191` `v1.0.164`, `@tst`-linked in `tools/test_aspice_swe_audit.py`) to `[Verified]` after `789/789` Python unit tests PASS across all `11` suites (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |

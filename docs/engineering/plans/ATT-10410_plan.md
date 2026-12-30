@@ -1,0 +1,59 @@
+# Stage 3 Implementation Plan: ATT-10410 — Condense `aspice_governance.md` (`<= 15 KB`) & Install 3-Strikes Tooling Cap + `tools/` Testing Policy
+
+**Ticket**: [ATT-10410](https://rainerblind.atlassian.net/browse/ATT-10410) | **Parent Epic**: [ATT-10406](https://rainerblind.atlassian.net/browse/ATT-10406) (Wave 1.4) | **Target Release**: `V5.0.1` | **Risk Tier**: `tier-a`  
+**Requirements**: `REQ-PRO-191` (`.1`–`.4`, refining `REQ-PRO-141`, `REQ-PRO-120`) | **Tests**: `TST-PRO-191` (`.1`–`.4`) | **Code Lock**: Active (`0` edits in `.agents/**`, `docs/engineering/rule_history_archive.md`, `docs/management/**`, `tools/*.py`)  
+**Author**: AI Agent 1 (Lane 3 Author) | **Date**: 2026-12-30
+
+---
+
+## 1. Architectural Design & `<= 15,360 B` Target Structure (`REQ-PRO-191.1`–`.4`)
+* **1A. Condensed `.agents/rules/aspice_governance.md` (`v1.0.63`, Target `<= 14,500 B`, Hard Ceiling `<= 15,360 B`)**:
+  Replace `111,342 B` of dense paragraphs, inline `ATT-*` rationales, duplicated skill CLI recipes, and 62 historical changelog rows with a structured, scannable rulebook preserving **all 9 Core Rules** and **100% of ASPICE CL1/CL2 invariants** (`Code Lock`, `Tier-A Gate 3`, `Stage 6 Cold Review` + Claude second-vendor independence, `Human Decision Gate` `Erledigt`, 3-`Schicht` cadence, weekly dual-vendor audits, `REQ-PRO-117` Rule 2.7 allowlist bijection, `REQ-PRO-120` `DOC-GOV-RULES` header), Wave 1.1–1.3 rules, KW52 rules, and new `Rule 8.10`:
+
+| Section | Current Bytes | Target Bytes | Preserved Binding Invariants & Required Group A Tokens |
+| :--- | ---: | ---: | :--- |
+| Header + Intro | `1,655` | `<= 650` | `DOC-GOV-RULES`, `Version: 1.0.63`, `Status: Approved`, `Approver: Rainer Blind (PO)`, `Last-Approved-Baseline: 2026-KW52 @ 5c891d1c`, `Working-Tip-State: Reviewed (delta since 5c891d1c)`, `9 Core Rules`, links to Domain Standards, Skills & `docs/engineering/rule_history_archive.md` |
+| **Rule 1** (1.1–1.5) | `4,623` | `<= 1,150` | Context refresh (`read_file`), intra-ticket skill injection, constructive resistance, no change without ticket (`[PO-OVERRIDE: NO-TICKET]`), `Interactive-PO:` direct-commit lane + first-parent `develop` audit |
+| **Rule 2** (2.1–2.7) | `11,502` | `<= 2,200` | Master (Helium Med) $\leftrightarrow$ fresh `Schicht` Coordinator (`gemini-4-neon-high`), 3-`Schicht` (`05:00`/`15:00`/`22:00`) lightweight handoff (`post-schicht-handoff`, `record-tier2-pass`, `weekly/YYYY-KWww`, `host_memory_hygiene.py`, `Ceremony 2`), rollover priority, live JIT `Rule 2.4` transitions, mid-sprint additions, post-compaction resume, **Rule 2.7 (`REQ-PRO-117`) exact allowlist & protected-path bijection** (incl. `risk_register_archive_2026.md`, `Wochen Review & Retro`) |
+| **Rule 3** (3.1–3.5) | `26,842` | `<= 2,900` | Human-only `Erledigt` (`453` queue, latest `develop` APK on `Pixel 10`, async-first `ATT-10665` `ASYNC_ACTIVE` / `PO_AWAY` / `PLANNED_ABSENCE` / `po-away` / `stamp-baseline`, `[PO-AGENDA]`, `--follow-up-of` vs `--beifang-of`, `set-fixversion --comment`, `develop` vs `Erledigt`-only `release/*`), `auto_gate.py` + Tier-A Gate 3, Stage 6 Cold Review (Claude `M405`/`M402` on `tier-a`, `0%`-quota `0s` fast-path, `3-minute` parallel probe, `60-minute` circuit breaker, `claude_quota_exhausted`/`anthropic_upstream_outage`, `post_hoc_claude_rereview_queue.md`, `G52-04` XML/crypto/backup/migration emulator `androidTest`, 5 bounces, post-PASS `--merge-ticket`), 3 Stage 6 questions, 8 weekly pillars (`REQ-PRO-144` `Play Store Open Testing` + `stage-beta-bundle`, `CL1/CL2 Pragmatism Filter`, `3-Strikes`, `Wochen Review & Retro`, weekly formal ceremony) |
+| **Rule 4–6** | `3,516` | `<= 900` | `Rule 4.1` Code Lock (`check-gate` before `tier-a` edits; `tier-b` combined doc; `tier-c` Fast Lane), `Rule 5.1`–`5.2` stop on ticket creation + Socratic 3–5 questions, `Rule 6.1` unattended Jira escalation |
+| **Rule 7** (7.1–7.10) | `15,950` | `<= 2,400` | `REQ-PRO-107` `Separated Review Authorship`, 3-tier Google routing (`flash`/`pro`/`inherit`), **1-of-3 Process-Lane** cap, 3-ticket rotation, Two-Tier tests (`Rule 7.5`, `--rerun` never `--rerun-tasks`, `Fast Merge-Safety Gate` vs `Daily Tier-2 Gate`, `:app:lintDebug`, `check_static_analysis_baselines.py`, `file-process-escape`), `Two-Tier Device Policy` (`REQ-TST-004`, `emulator-5554`, `agent_emulator.py ensure`, `Pixel 10`, `453`/`454`, `:app:assemblePlayDebug`, `:app:bundlePlayRelease`, debug heap & raw-sensor archival), data protection, Hub-and-Spoke, watchdog, cleanup |
+| **Rule 8** (8.1–8.10) | `13,588` | `<= 2,900` | `submit-stage`/`gate-verdict`, `Rule 8.2` atomic `--merge-ticket` & branch hygiene, Fibonacci SP + Risk Tiers A/B/C + control-plane & `banalservice/` auto-escalation, canonical `docs/engineering/` layout (`docs/engineering/community/`, SHA-256 bundles, `<= 250 KB` PNG cap), `read_file` 4-point visual checklist & canonical `Z1..Z6` palette, `flock` & `kotlin.daemon.jvmargs=-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError`, `Documentation Code-Grounding`, `SWE.2` `Architecture Maintenance`, living req status, **new `Rule 8.10`** (3-Strikes & Rule-First `>= 3`, `<= 10` non-test scripts / `<= 25,000` LoC cap post-`ATT-10406`, `tools/` Testing Policy) |
+| **Rule 9** (9.1–9.5) | `4,722` | `<= 950` | 3-lane JIT `pack-sprint` (`447`, `1-of-3 Process-Lane` cap, protected `453`/`454`), worktree isolation (`ANT-Android-SDKs`), POSIX `flock` & `/tmp/att_emulator.lock` lock ordering, domain-partitioned strings, `--sync-indexes` |
+| Change History | `28,944` | `<= 450` | Single `v1.0.63` (`ATT-10410`) row + pointer to `docs/engineering/rule_history_archive.md` for verbatim `v1.0.0`–`v1.0.62` archive |
+| **Total** | **`111,342`** | **`<= 14,500`** | **Hard cap `<= 15,360 B` (`>= 860 B` headroom; `>= 86%` reduction)** |
+
+* **1B. Zero-Loss Archival (`docs/engineering/rule_history_archive.md`, `REQ-PRO-191.2`)**: Preserve existing Legacy Rules `1–85+` table verbatim and append `## DOC-GOV-RULES Change History Archive (v1.0.0–v1.0.62)` containing all 62 archived rows from `aspice_governance.md` (`1.0.0`–`1.0.62`) plus a compact cross-reference note pointing CLI recipes to `.agents/skills/*/SKILL.md`.
+* **1C. Companion `Rule 8.10` Sync (`REQ-PRO-191.3`)**: Update `.agents/skills/brainstormer/SKILL.md:50`, `.agents/skills/sprint-planner/SKILL.md:89`, and `docs/management/tooling_and_doc_inventory.md` (`v1.0.5`, `Working-Tip-State: Reviewed (delta since 5c891d1c)`, preserving `ATT-10241`/`2026-12-06/07`/`community` assertions) to enforce the **3-Strikes & Rule-First Policy**, **`<= 10` non-test scripts / `<= 25,000` LoC cap**, and **`tools/` Testing Policy**.
+* **1D. Contract Test Hygiene (`REQ-PRO-191.4`)**:
+  * **Group A (`10` test methods, incl. Kotlin `ReleaseCiAndLintConfigContractTest.kt:1369` & `test_verify_requirement_governance.py:5180` Rule 2.7 bijection)**: Untouched — pass verbatim against the condensed `<= 15 KB` rulebook.
+  * **Group B (`7` brittle live-markdown methods across `6` Python test files)**: Scope exact CLI/historical-tag assertions off `aspice_governance.md` onto their authoritative `SKILL.md` / `rule_history_archive.md` files (`test_agent_emulator.py:280,294`, `test_baseline_manager.py:2018,2624`, `test_flock_serialization.py:1821`, `test_host_memory_hygiene.py:742`, `test_jira_story_points.py:753`, `test_jira_util.py:3728`).
+  * **New `@tst("TST-PRO-191.1"`–`.4")` Tests (`tools/test_aspice_swe_audit.py`)**: Assert `os.path.getsize(".agents/rules/aspice_governance.md") <= 15360`, core CL1/CL2 invariants, `rule_history_archive.md` `v1.0.0`–`v1.0.62` archival, and `Rule 8.10` 3-Strikes / cap / testing-policy parity. **UI Consistency**: `N/A — 0 UI/string changes`.
+
+---
+
+## 2. Target Budgets (`REQ-PRO-129.2`)
+*Zero new `tools/*.py` scripts; zero `app/src/main/` edits; zero `tools/hoechstmass/` edits.*
+* `.agents/rules/aspice_governance.md`: `111,342 B` (`189` lines) $\rightarrow$ **`<= 15,360 B`** (target `<= 14,500 B`, `<= 160` lines).
+* `docs/engineering/rule_history_archive.md`: `99` lines $\rightarrow$ `<= 180` lines (verbatim archival of `62` changelog rows).
+* `tools/test_aspice_swe_audit.py`: `607` LoC $\rightarrow$ `<= 690` LoC (`<= 1,500` LoC ceiling); Group B test files (`6` files): net `<= 0` LoC delta (removing redundant live-markdown assertions).
+* `.agents/skills/{brainstormer,sprint-planner}/SKILL.md`, `docs/management/tooling_and_doc_inventory.md`: `<= +15` LoC total.
+
+---
+
+## 3. Atomic Implementation Sequence (Stage 4 — Strictly Post-Gate-3 `PASS`)
+1. **Step 0 (`Rule 4.1` Code Lock)**: Run `python3 tools/jira_util.py check-gate <IMPL_PLAN_SUBTASK_KEY>` (`GATE_PASSED`) before modifying any control-plane, archive, skill, management doc, or test file.
+2. **Step 1 (`REQ-PRO-191.2`)**: Archive the complete `v1.0.0`–`v1.0.62` Change History table and historical `ATT-*` rationales verbatim into `docs/engineering/rule_history_archive.md`.
+3. **Step 2 (`REQ-PRO-191.1`, `REQ-PRO-191.3`)**: Rewrite `.agents/rules/aspice_governance.md` (`v1.0.63`) to `<= 14,500 B` (`<= 15,360 B` verified via `wc -c`) retaining all 9 Core Rules, ASPICE CL1/CL2 invariants, Wave 1.1–1.3 rules, KW52 rules, Group A tokens, Rule 2.7 allowlist bijection, and new `Rule 8.10`.
+4. **Step 3 (`REQ-PRO-191.3`)**: Synchronize `Rule 8.10` in `.agents/skills/brainstormer/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, and `docs/management/tooling_and_doc_inventory.md` (`v1.0.5`).
+5. **Step 4 (`REQ-PRO-191.4`, `TST-PRO-191.1`–`.4`)**: Scope the 7 Group B brittle assertions in `tools/test_{agent_emulator,baseline_manager,flock_serialization,host_memory_hygiene,jira_story_points,jira_util}.py` and add `@tst("TST-PRO-191.1"`–`.4")` tests in `tools/test_aspice_swe_audit.py`.
+6. **Step 5 (Verification & Stage 5)**: Run all 11 Python test suites, `./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest"`, `verify_skills.py`, `verify_requirement_governance.py`, and `auto_gate.py --ticket ATT-10410 --tier tier-a --write-bundle`; promote `REQ-PRO-191`/`TST-PRO-191` to `[Verified]` and author `docs/engineering/walkthroughs/ATT-10410_walkthrough.md`.
+
+---
+
+## 4. Pre-Submission Architectural Self-Check (`ATT-10186`)
+* **Invariants**: Zero `app/src/main/`, `values*/strings*.xml`, or `tools/hoechstmass/` edits; zero new `tools/*.py` scripts; `os.path.getsize(".agents/rules/aspice_governance.md") <= 15360`; `REQ-PRO-120` headers valid on `DOC-GOV-RULES` and `DOC-MGT-INVENTORY`; `REQ-PRO-117` Rule 2.7 bijection intact; live callers (`verify_requirement_governance.py`, `verify_skills.py`, `auto_gate.py` control-plane escalation) intact (`Rule 81`).
+* **Concurrency & File-I/O Ownership**: Pure static documentation & read-only unit test edits; zero concurrent runtime state, locks, or threads altered (`./gradlew` test run uses `./gradlew` built-in POSIX flock).
+* **Failure & Rollback Behavior**: Any byte-budget breach (`> 15,360 B`), missing core invariant, or broken Rule 2.7 bijection fails deterministically in `test_aspice_swe_audit.py` / `test_verify_requirement_governance.py`; all edits remain isolated on `feature/ATT-10410` until Stage 6 Claude Cold Review `PASS`.
+* **Explicit Test Contract & `@tst` Linkage (`TST-PRO-191.1`–`.4`)**:
+  `python3 -m unittest tools/test_aspice_swe_audit.py tools/test_agent_emulator.py tools/test_auto_gate.py tools/test_baseline_manager.py tools/test_flock_serialization.py tools/test_host_memory_hygiene.py tools/test_jira_accounts.py tools/test_jira_story_points.py tools/test_jira_util.py tools/test_parallel_sprint_lock.py tools/test_verify_requirement_governance.py && python3 tools/verify_skills.py && python3 tools/verify_requirement_governance.py --base-ref sprint/2026-12-30_01_Früh && ./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest"`

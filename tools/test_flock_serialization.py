@@ -1828,7 +1828,6 @@ class TestFlockSerialization(unittest.TestCase):
         checks = [
             os.path.join(repo_root, ".agents", "skills", "schicht-orchestrator", "SKILL.md"),
             os.path.join(repo_root, ".agents", "skills", "sprint-planner", "SKILL.md"),
-            os.path.join(repo_root, ".agents", "rules", "aspice_governance.md"),
         ]
         for path in checks:
             with open(path, "r", encoding="utf-8") as fh:
@@ -1860,10 +1859,10 @@ class TestFlockSerialization(unittest.TestCase):
             self.assertLess(cleanup_idx, emu_idx, path)
             self.assertLess(emu_idx, tier2_idx, path)
 
-        with open(checks[2], "r", encoding="utf-8") as fh:
+        gov_path = os.path.join(repo_root, ".agents", "rules", "aspice_governance.md")
+        with open(gov_path, "r", encoding="utf-8") as fh:
             gov = fh.read()
-        self.assertIn("ATT-10390", gov)
-        self.assertIn("REQ-PRO-156", gov)
+        self.assertIn("orphaned Gradle", gov)
         import re as _re
         ver_match = _re.search(r"\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)", gov)
         self.assertIsNotNone(ver_match)

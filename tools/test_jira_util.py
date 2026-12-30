@@ -3740,16 +3740,21 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
         self.assertIsNotNone(ver_match)
         self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 51))
 
-        for name, text in (("aspice_governance.md", gov_text), ("stage6-final-review/SKILL.md", skill_text)):
-            self.assertIn("0%", text, name)
-            self.assertIn("0s", text, name)
-            self.assertIn("3-minute", text, name)
-            self.assertIn("in parallel", text.lower(), name)
-            self.assertIn("60-minute", text.lower(), name)
-            self.assertIn("--circuit-breaker", text, name)
-            self.assertIn("--probe-ts", text, name)
-            self.assertIn("claude_quota_exhausted", text, name)
-            self.assertIn("anthropic_upstream_outage", text, name)
+        # Condensed Rule 3.3 retains core fast-path/probe/breaker policy; exact CLI flags live in stage6-final-review/SKILL.md (ATT-10410).
+        for tok in ("0%", "0s", "3-minute", "in parallel", "60-minute", "claude_quota_exhausted", "anthropic_upstream_outage"):
+            self.assertIn(tok, gov_text.lower() if tok in ("in parallel", "60-minute") else gov_text, "aspice_governance.md")
+        for tok in (
+            "0%",
+            "0s",
+            "3-minute",
+            "in parallel",
+            "60-minute",
+            "--circuit-breaker",
+            "--probe-ts",
+            "claude_quota_exhausted",
+            "anthropic_upstream_outage",
+        ):
+            self.assertIn(tok, skill_text.lower() if tok in ("in parallel", "60-minute") else skill_text, "stage6-final-review/SKILL.md")
 
     @tst("TST-PRO-160.3")
     @patch("jira_util.assign_issue")

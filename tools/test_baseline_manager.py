@@ -2021,8 +2021,6 @@ class TestCeremony2TwoModeTier2Cadence(unittest.TestCase):
         gov_path = os.path.join(repo_root, ".agents", "rules", "aspice_governance.md")
         with open(gov_path, "r", encoding="utf-8") as f:
             gov = f.read()
-        self.assertIn("ATT-10424", gov)
-        self.assertIn("REQ-PRO-162", gov)
         self.assertIn("Fast Merge-Safety Gate", gov)
         self.assertIn("Daily Tier-2 Gate", gov)
         self.assertIn("file-process-escape", gov)
@@ -2636,7 +2634,7 @@ class TestDualFlavorReleaseAndDailyTooling(unittest.TestCase):
                 ":app:assemblePlayDebug", "app/build/outputs/apk/play/debug/app-play-debug.apk",
             ),
             os.path.join(".agents", "rules", "aspice_governance.md"): (
-                ":app:assemblePlayDebug", ":app:bundlePlayRelease", "stage-release-artifacts", "ATT-10385",
+                ":app:assemblePlayDebug", ":app:bundlePlayRelease",
             ),
         }
         for rel, tokens in expected.items():

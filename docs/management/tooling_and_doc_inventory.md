@@ -3,17 +3,20 @@
 **Document ID**: `DOC-MGT-INVENTORY`  
 **Document Identifier**: `INV-TOOL-DOC-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.8` (Process Infrastructure & Documentation Hygiene)  
-**Target Release**: `V5.0.0` | **Version**: 1.0.4  
-**Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-27  
+**Target Release**: `V5.0.1` | **Version**: 1.0.5  
+**Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-30  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
-**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241), [ATT-10282](https://rainerblind.atlassian.net/browse/ATT-10282) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
+**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241), [ATT-10282](https://rainerblind.atlassian.net/browse/ATT-10282), [ATT-10410](https://rainerblind.atlassian.net/browse/ATT-10410) (Parent Epics [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537), [ATT-10406](https://rainerblind.atlassian.net/browse/ATT-10406))  
 
 ---
 
-## 1. Anti-Bloat Governance Rule (`Rule 8.10` / `ATT-9547`)
+## 1. Anti-Bloat Governance Rule (`Rule 8.10` / `ATT-10410`, Superseding `ATT-9547`)
 
-> **Measured-Problem Gate**: Any ticket proposing new process tooling (`tools/*.py`) or a new engineering document category (`docs/engineering/*`) **MUST** cite a concrete measured problem (a weekly `docs/engineering/metrics/method_scorecard.jsonl` metric, a `process_metrics.jsonl` SPC alert, or an archived ASPICE/QA audit finding). Unbacked process-tooling proposals SHALL be rejected at backlog refinement / Ceremony 1.
+> **3-Strikes & Rule-First Policy, Hard Cap & `tools/` Testing Policy**:
+> 1. **3-Strikes & Rule-First**: Default response to a rare process slip is fixing the instance + clarifying a 1-line rule or Stage 6 checklist item. No new `tools/*.py` script or Python enforcement check is permitted unless the exact same failure occurs `>= 3` times after a clear rule exists AND cannot be covered by existing Gradle/Detekt/Lint/Stage 6.
+> 2. **Hard Process Tooling Cap**: Post-`ATT-10406`, Höchstmaß process tooling in `tools/*.py` is hard-capped at **`<= 10` non-test scripts** and **`<= 25,000` LoC total** (scripts + behavioral smoke tests).
+> 3. **`tools/` Testing Policy**: Python unit tests MUST NOT assert live repository markdown state, current PO approval status, or historical retros; limit `tools/test_*.py` to concise behavioral smoke tests covering genuinely risky logic (Jira role/gate guards, git flock/merge, traceability parser core, CI/release gates).
 
 ---
 
@@ -87,3 +90,4 @@
 | `1.0.2` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Registered `docs/engineering/community/` (`weekly_reddit_*.md`) for the 7th `ensure-weekly-reviews` pillar (`REQ-PRO-145`); zero new `tools/*.py` scripts added. |
 | `1.0.3` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Registered `tools/host_memory_hygiene.py` (`36` tools total) under `Rule 8.10` Measured-Problem Gate citing the `2026-12-06/07` `2026-12-06_03_Nacht` kernel OOM outage (`10.35 GiB` `language_server` + `12.92 GiB` Gradle + `4.10 GiB` emulator), and updated `archive_schicht_chats.py` & `agent_emulator.py` entries. |
 | `1.0.4` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Updated `jira_util.py` + `tools/_jira/` and `verify_requirement_governance.py` + `tools/_governance/` modularized inventory entries, recorded repaired `tools/archive/` paths and `review_agent.py` `Rule 7.1`/`Rule 7.2` alignment, and documented the standalone MIT non-fork boundary & `auto_gate.py` test wiring for `tools/hoechstmass/` in §2.1 (`REQ-PRO-188`). |
+| `1.0.5` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Replaced `Rule 8.10` Measured-Problem Gate with the 3-Strikes & Rule-First Policy (`>= 3` recurrences), post-`ATT-10406` hard cap (`<= 10` non-test scripts, `<= 25,000` LoC total), and `tools/` Testing Policy (`REQ-PRO-191.3`). |
