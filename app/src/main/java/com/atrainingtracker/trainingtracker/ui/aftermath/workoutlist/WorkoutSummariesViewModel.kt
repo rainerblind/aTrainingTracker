@@ -283,6 +283,16 @@ class WorkoutSummariesViewModel @JvmOverloads constructor(
     }
 
     /**
+     * Loads a single workout directly from SQLite when [workoutId] is requested for Workout Detail
+     * before [allWorkouts] finishes hydrating or when [allWorkouts] does not yet contain it
+     * (`REQ-SET-138.4`, `ATT-10997`).
+     */
+    suspend fun loadWorkoutByIdDirect(workoutId: Long): WorkoutData? =
+        withContext(Dispatchers.IO) {
+            workoutRepo.getWorkoutDataDirect(workoutId)
+        }
+
+    /**
      * Returns a LiveData of workouts
      * If null, returns all workouts.
      */

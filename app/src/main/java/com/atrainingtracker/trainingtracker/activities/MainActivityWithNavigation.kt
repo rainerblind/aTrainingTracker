@@ -979,7 +979,7 @@ class MainActivityWithNavigation :
                         saveState = true
                     }
                     launchSingleTop = true
-                    restoreState = true
+                    restoreState = route != NavRoutes.START_TRACKING
                 }
             }
             if (itemId == R.id.drawer_start_tracking && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {

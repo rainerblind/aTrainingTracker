@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "49a47985758a5105c14b1344fcd530efe6a6b9f1",
+  "files": {
+    "android_test_junit_summary.json": "67520ee4cbde7ead2572663fad93a95be11bfea0e3f6415fd2e501a77cb5b707",
+    "evidence_summary.json": "fe67614146f010111f7753aa03bf884b1846c9d8ee57ee8bb59b9d25c000d3e3",
+    "junit_summary.json": "fa07d9d63c85ce35f0295bbea809f47a4a41a2c959814dc7a3b991ee7e30b097",
+    "screenshots/01_workout_detail_map_graphs_de_portrait.png": "a3b7daabbcbcd75b643ad5c044f2bf2dde1e90b18db87ece5dabe791a959a430",
+    "screenshots/02_workout_detail_map_graphs_de_landscape.png": "74141c5176b4eabb1d761657a02ee253c2b32c73111543150a44ac75ba4de338",
+    "screenshots/03_advanced_tuning_de_portrait.png": "973a12a17613d72e044f9df1baa9d8204df68be908f56395264921d41d6f0995"
+  },
+  "generated_by": {
+    "script_sha256": "7bbf3ff6f351b8d1cf59abd44a7709a2f83f6c955cefac4dfcb8233f16528401",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "239cf9a82a94f16d7800e26672e1847e0db9bb2b",
+  "integrated_source_tree_sha": "a8ce8676db85b546b8f8f2123293701b5f2c7410a3bc3b7b810b647a8eab550e",
+  "integrated_sprint": "sprint/2026-12-30_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "49a47985758a5105c14b1344fcd530efe6a6b9f1",
+  "run_started_utc": "2026-12-30T19:45:37.308508+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10997"
+}

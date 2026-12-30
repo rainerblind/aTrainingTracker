@@ -313,4 +313,43 @@ class MainActivityWithNavigationInteropTest {
             unmockkAll()
         }
     }
+
+    @Test
+    @Tst("TST-TST-005.3")
+    fun testNavigateToDrawerItem_disablesRestoreStateOnlyForStartTracking_att10997() {
+        try {
+            val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+            val mockStartDest = mockk<NavDestination>(relaxed = true)
+            every { mockStartDest.id } returns 42
+            val mockGraph = mockk<NavGraph>(relaxed = true)
+            every { mockGraph.startDestinationId } returns 42
+            every { mockGraph.findNode(42) } returns mockStartDest
+
+            val capturedRestoreState = mutableListOf<Pair<String, Boolean>>()
+            val mockNav = mockk<NavHostController>(relaxed = true)
+            every { mockNav.graph } returns mockGraph
+            every { mockNav.navigate(any<String>(), any<NavOptionsBuilder.() -> Unit>()) } answers {
+                val route = firstArg<String>()
+                val builderFn = secondArg<NavOptionsBuilder.() -> Unit>()
+                val options = NavOptionsBuilder().apply(builderFn)
+                capturedRestoreState.add(route to options.restoreState)
+            }
+            activity.navController = mockNav
+
+            assertTrue(activity.navigateToDrawerItem(R.id.drawer_start_tracking))
+            assertTrue(activity.navigateToDrawerItem(R.id.drawer_workouts))
+            assertTrue(activity.navigateToDrawerItem(R.id.drawer_advanced_tuning))
+
+            assertEquals(
+                listOf(
+                    NavRoutes.START_TRACKING to false,
+                    NavRoutes.WORKOUTS to true,
+                    NavRoutes.ADVANCED_SETTINGS to true
+                ),
+                capturedRestoreState
+            )
+        } finally {
+            unmockkAll()
+        }
+    }
 }
