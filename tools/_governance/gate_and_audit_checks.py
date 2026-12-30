@@ -1104,17 +1104,95 @@ def verify_qa_audits(sprint_name=None, repo_root=None):
         return True, [f"PASS: Verified {valid_files} sprint QA process-compliance audit record(s) in {qa_dir}."]
 
 
+def _parse_iso_date_strict(val):
+    s = str(val or "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        return None
+    try:
+        return datetime.date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def parse_po_absence_windows(records):
+    """
+    Folds append-only PLANNED_ABSENCE / PLANNED_ABSENCE_CLEARED rows in po_sessions.jsonl into
+    effective date windows (REQ-PRO-190.2). Early-return clears cap overlapping active end_date to
+    cleared_date - 1 day (removing future windows where start_date >= cleared_date) so completed
+    past vacation weeks remain truthfully recorded as PLANNED_ABSENCE.
+    """
+    active = []
+    for rec in records or ():
+        if not isinstance(rec, dict):
+            continue
+        st = str(rec.get("status") or "").strip().upper()
+        if st == "PLANNED_ABSENCE":
+            sd = _parse_iso_date_strict(rec.get("start_date"))
+            ed = _parse_iso_date_strict(rec.get("end_date"))
+            if sd is not None and ed is not None and sd <= ed:
+                active.append({
+                    "_start": sd,
+                    "_end": ed,
+                    "note": str(rec.get("note") or rec.get("notes") or "").strip(),
+                    "recorded_at": rec.get("recorded_at"),
+                })
+        elif st == "PLANNED_ABSENCE_CLEARED":
+            cd = _parse_iso_date_strict(rec.get("cleared_date"))
+            if cd is None:
+                continue
+            updated = []
+            for win in active:
+                if win["_start"] >= cd:
+                    continue
+                if win["_end"] >= cd:
+                    win = dict(win)
+                    win["_end"] = cd - datetime.timedelta(days=1)
+                if win["_start"] <= win["_end"]:
+                    updated.append(win)
+            active = updated
+    return [
+        {
+            "start_date": win["_start"].isoformat(),
+            "end_date": win["_end"].isoformat(),
+            "note": win["note"],
+            "recorded_at": win["recorded_at"],
+        }
+        for win in active
+    ]
+
+
+def is_iso_week_covered_by_po_away(iso_week, windows):
+    """Returns True if ISO week YYYY-KWww overlaps any effective PLANNED_ABSENCE window (REQ-PRO-190.2)."""
+    m_w = re.match(r"^(\d{4})-KW(\d{2})$", str(iso_week or "").strip())
+    if not m_w or not windows:
+        return False
+    try:
+        mon = datetime.date.fromisocalendar(int(m_w.group(1)), int(m_w.group(2)), 1)
+    except ValueError:
+        return False
+    sun = mon + datetime.timedelta(days=6)
+    for win in windows:
+        sd = _parse_iso_date_strict(win.get("start_date"))
+        ed = _parse_iso_date_strict(win.get("end_date"))
+        if sd is not None and ed is not None and sd <= sun and ed >= mon:
+            return True
+    return False
+
+
 def collect_open_po_session_deviations(
     po_sessions_path=None,
     reviews_dir=None,
     today=None,
+    async_active_weeks=None,
 ):
     """
-    Collects all open weekly PO review deviations (ATT-9516 / AC 3):
-      1. Latest per-week records in po_sessions.jsonl with status in ('NOT_PERFORMED', 'NOT PERFORMED', 'SKIPPED').
-      2. Unapproved po_deviation_<YYYY-KWnn>.md files in reviews_dir.
-      3. Completed prior ISO weeks between the earliest recorded week and today lacking
-         an APPROVED or NOT_PERFORMED record in po_sessions.jsonl.
+    Collects all open weekly PO review deviations (ATT-9516 / AC 3, refined by ATT-10665 / REQ-PRO-190):
+      1. Latest per-week records in po_sessions.jsonl with status in ('NOT_PERFORMED', 'NOT PERFORMED', 'SKIPPED'),
+         unless covered by async PO acceptance (async_active_weeks) or an active PLANNED_ABSENCE window.
+      2. Unapproved po_deviation_<YYYY-KWnn>.md files in reviews_dir (unless APPROVED, ASYNC_ACTIVE, or PLANNED_ABSENCE).
+      3. Completed prior ISO weeks between the earliest recorded week and today lacking an APPROVED,
+         ASYNC_ACTIVE, PLANNED_ABSENCE, or NOT_PERFORMED record in po_sessions.jsonl (and not covered by
+         async_active_weeks or a PLANNED_ABSENCE window).
     Returns a list of dicts sorted by iso_week.
     """
     if reviews_dir and not po_sessions_path:
@@ -1138,13 +1216,20 @@ def collect_open_po_session_deviations(
         except OSError as _exc:
             _log_swallowed_exception("gate_and_audit_checks.collect_open_po_session_deviations:1115", _exc)
 
-    by_week = {str(r.get("iso_week")): r for r in records if r.get("iso_week")}
+    active_windows = parse_po_absence_windows(records)
+    async_weeks = {str(w).strip() for w in (async_active_weeks or ()) if str(w).strip()}
+    by_week = {str(r.get("iso_week")).strip(): r for r in records if isinstance(r, dict) and r.get("iso_week")}
+    non_dev_statuses = ("APPROVED", "ASYNC_ACTIVE", "PLANNED_ABSENCE")
     deviations = []
 
     for week in sorted(by_week.keys()):
         rec = by_week[week]
         st = str(rec.get("status") or "").strip().upper()
+        if st in non_dev_statuses:
+            continue
         if st in ("NOT_PERFORMED", "NOT PERFORMED", "SKIPPED"):
+            if week in async_weeks or is_iso_week_covered_by_po_away(week, active_windows):
+                continue
             deviations.append({
                 "iso_week": week,
                 "status": st,
@@ -1160,7 +1245,9 @@ def collect_open_po_session_deviations(
                 continue
             w = m_dev.group(1)
             rec = by_week.get(w)
-            if rec and str(rec.get("status") or "").strip().upper() == "APPROVED":
+            if rec and str(rec.get("status") or "").strip().upper() in non_dev_statuses:
+                continue
+            if w in async_weeks or is_iso_week_covered_by_po_away(w, active_windows):
                 continue
             if not rec:
                 deviations.append({
@@ -1189,7 +1276,12 @@ def collect_open_po_session_deviations(
             while probe < cur_mon:
                 py, pk, _ = probe.isocalendar()
                 pw_label = f"{py}-KW{pk:02d}"
-                if pw_label != cur_label and pw_label not in by_week:
+                if (
+                    pw_label != cur_label
+                    and pw_label not in by_week
+                    and pw_label not in async_weeks
+                    and not is_iso_week_covered_by_po_away(pw_label, active_windows)
+                ):
                     deviations.append({
                         "iso_week": pw_label,
                         "status": "NOT_PERFORMED",

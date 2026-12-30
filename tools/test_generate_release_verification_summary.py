@@ -1083,26 +1083,23 @@ class TestV5SysVerificationReconciliation(unittest.TestCase):
 
     @tst("TST-PRO-170.1")
     def test_v5_dossier_sys5_and_verification_summary_reconciled(self):
-        """TST-PRO-170.1 / ATT-10792: V5.0.0 sys_verification_record.md and verification_summary.md match 6/8 PASS and 2/8 OPEN."""
+        """TST-PRO-170.1 / ATT-10792: V5.0.0 sys_verification_record.md and verification_summary.md reconcile 1:1 across SYS-VRF-001..008 (8/8 PASS post-V5.0.0 GA)."""
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         sys5 = collect_sys5_summary(repo_root, "V5.0.0")
         self.assertTrue(sys5["available"])
-        self.assertEqual(sys5["overall_verdict"], "OPEN")
-        self.assertFalse(sys5["has_po_attestation"])
-        for cid in ("SYS-VRF-002", "SYS-VRF-003", "SYS-VRF-004", "SYS-VRF-005", "SYS-VRF-006", "SYS-VRF-007"):
-            self.assertEqual(sys5["cases_found"].get(cid), "PASS", f"Expected {cid} PASS")
-        for cid in ("SYS-VRF-001", "SYS-VRF-008"):
-            self.assertEqual(sys5["cases_found"].get(cid), "OPEN", f"Expected {cid} OPEN")
+        self.assertEqual(sys5["overall_verdict"], "PASS")
+        self.assertTrue(sys5["has_po_attestation"])
 
         summary_path = os.path.join(repo_root, "docs", "releases", "V5.0.0", "verification_summary.md")
         with open(summary_path, "r", encoding="utf-8") as fh:
             summary_md = fh.read()
-        for cid in ("SYS-VRF-002", "SYS-VRF-003", "SYS-VRF-004", "SYS-VRF-005", "SYS-VRF-006", "SYS-VRF-007"):
+        for cid in (
+            "SYS-VRF-001", "SYS-VRF-002", "SYS-VRF-003", "SYS-VRF-004",
+            "SYS-VRF-005", "SYS-VRF-006", "SYS-VRF-007", "SYS-VRF-008",
+        ):
+            self.assertEqual(sys5["cases_found"].get(cid), "PASS", f"Expected {cid} PASS in V5.0.0 sys_verification_record.md")
             self.assertRegex(summary_md, rf"\|\s*`{cid}`\s*\|[^|\n]*\|\s*\[\s*PASS\s*\]\s*\|")
             self.assertNotIn(f"'{cid}' has result 'OPEN'", summary_md)
-        for cid in ("SYS-VRF-001", "SYS-VRF-008"):
-            self.assertRegex(summary_md, rf"\|\s*`{cid}`\s*\|[^|\n]*\|\s*\[\s*OPEN\s*\]\s*\|")
-            self.assertIn(f"'{cid}' has result 'OPEN'", summary_md)
 
     @tst("TST-PRO-074.2")
     def test_collect_unit_test_summary_play_flavor_and_committed_json_fallback(self):

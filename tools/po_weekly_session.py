@@ -220,16 +220,170 @@ def collect_open_review_deviations(
     po_sessions_path=DEFAULT_PO_SESSIONS_PATH,
     reviews_dir=DEFAULT_REVIEWS_DIR,
     today=None,
+    async_active_weeks=None,
 ):
     """
-    Collects all open weekly PO review deviations (ATT-9516 / AC 3) via the shared
-    canonical implementation in verify_requirement_governance.collect_open_po_session_deviations.
+    Collects all open weekly PO review deviations (ATT-9516 / AC 3, refined by ATT-10665 / REQ-PRO-190)
+    via the shared canonical implementation in verify_requirement_governance.collect_open_po_session_deviations.
     """
     return verify_requirement_governance.collect_open_po_session_deviations(
         po_sessions_path=po_sessions_path,
         reviews_dir=reviews_dir,
         today=today,
+        async_active_weeks=async_active_weeks,
     )
+
+
+def _parse_iso_date_strict(val, field_name="date"):
+    if isinstance(val, dt.datetime):
+        return val.date()
+    if isinstance(val, dt.date):
+        return val
+    s = str(val or "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        raise ValueError(f"Invalid {field_name} '{val}' (expected YYYY-MM-DD).")
+    try:
+        return dt.date.fromisoformat(s)
+    except ValueError as exc:
+        raise ValueError(f"Invalid {field_name} '{val}': {exc}") from exc
+
+
+def parse_po_absence_windows(rows):
+    """Delegates append-only PLANNED_ABSENCE window resolution to verify_requirement_governance."""
+    return verify_requirement_governance.parse_po_absence_windows(rows)
+
+
+def get_active_po_absence(target_date=None, po_sessions_path=DEFAULT_PO_SESSIONS_PATH):
+    """Returns the effective PLANNED_ABSENCE window covering target_date (default today), or None (REQ-PRO-190.2)."""
+    ref_date = _parse_iso_date_strict(target_date, "target_date") if target_date is not None else dt.date.today()
+    windows = parse_po_absence_windows(load_po_sessions(po_sessions_path))
+    matched = None
+    for win in windows:
+        sd = _parse_iso_date_strict(win["start_date"], "start_date")
+        ed = _parse_iso_date_strict(win["end_date"], "end_date")
+        if sd <= ref_date <= ed:
+            matched = win
+    return matched
+
+
+def get_po_absence_for_iso_week(iso_week, po_sessions_path=DEFAULT_PO_SESSIONS_PATH):
+    """Returns the effective PLANNED_ABSENCE window overlapping iso_week (YYYY-KWww), or None (REQ-PRO-190.2)."""
+    week_label, start_date, end_date = method_scorecard.parse_iso_week(iso_week)
+    rows = load_po_sessions(po_sessions_path)
+    windows = parse_po_absence_windows(rows)
+    for win in reversed(windows):
+        sd = _parse_iso_date_strict(win["start_date"], "start_date")
+        ed = _parse_iso_date_strict(win["end_date"], "end_date")
+        if sd <= end_date and ed >= start_date:
+            return win
+    latest = resolve_latest_po_sessions_by_week(rows).get(week_label)
+    if latest and str(latest.get("status") or "").strip().upper() == "PLANNED_ABSENCE":
+        return {
+            "start_date": latest.get("start_date") or start_date.isoformat(),
+            "end_date": latest.get("end_date") or end_date.isoformat(),
+            "note": str(latest.get("note") or latest.get("notes") or "").strip(),
+            "recorded_at": latest.get("recorded_at"),
+        }
+    return None
+
+
+def _iso_weeks_in_date_range(start_d, end_d):
+    weeks = []
+    seen = set()
+    cur = start_d
+    while cur <= end_d:
+        y, w, _ = cur.isocalendar()
+        lbl = f"{y}-KW{w:02d}"
+        if lbl not in seen:
+            seen.add(lbl)
+            weeks.append(lbl)
+        cur += dt.timedelta(days=1)
+    return weeks
+
+
+def set_po_away_window(start_date, end_date, note="", po_sessions_path=DEFAULT_PO_SESSIONS_PATH):
+    """Appends a truthful PLANNED_ABSENCE (PO_AWAY) window to po_sessions.jsonl with zero synthetic approval (REQ-PRO-190.2)."""
+    sd = _parse_iso_date_strict(start_date, "start_date")
+    ed = _parse_iso_date_strict(end_date, "end_date")
+    if sd > ed:
+        raise ValueError(f"start_date '{sd.isoformat()}' must be <= end_date '{ed.isoformat()}'.")
+    recorded_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    record = {
+        "schema_version": "1.0.0",
+        "record_type": "po_away",
+        "iso_week": None,
+        "iso_weeks": _iso_weeks_in_date_range(sd, ed),
+        "status": "PLANNED_ABSENCE",
+        "start_date": sd.isoformat(),
+        "end_date": ed.isoformat(),
+        "note": str(note or "").strip(),
+        "approver": None,
+        "baseline_sha": None,
+        "minutes": None,
+        "human_approved_trailer": None,
+        "deviation": None,
+        "recorded_at": recorded_at,
+    }
+    save_po_session_record(record, po_sessions_path)
+    return record
+
+
+def clear_po_away_window(effective_date=None, note="", po_sessions_path=DEFAULT_PO_SESSIONS_PATH):
+    """Appends a truthful PLANNED_ABSENCE_CLEARED event capping active PO_AWAY windows from effective_date onward (REQ-PRO-190.2)."""
+    cd = _parse_iso_date_strict(effective_date, "effective_date") if effective_date is not None else dt.date.today()
+    recorded_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    record = {
+        "schema_version": "1.0.0",
+        "record_type": "po_away",
+        "iso_week": None,
+        "status": "PLANNED_ABSENCE_CLEARED",
+        "cleared_date": cd.isoformat(),
+        "note": str(note or "").strip(),
+        "approver": None,
+        "baseline_sha": None,
+        "minutes": None,
+        "human_approved_trailer": None,
+        "deviation": None,
+        "recorded_at": recorded_at,
+    }
+    save_po_session_record(record, po_sessions_path)
+    return record
+
+
+def record_async_po_oversight(
+    iso_week,
+    accepted_count,
+    ticket_keys=None,
+    notes="",
+    po_sessions_path=DEFAULT_PO_SESSIONS_PATH,
+):
+    """Appends truthful ASYNC_ACTIVE SUP.10 oversight record (zero synthetic approval; refuses overwriting APPROVED) (REQ-PRO-190.1)."""
+    week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
+    if isinstance(accepted_count, bool) or not isinstance(accepted_count, int) or accepted_count < 1:
+        raise ValueError("accepted_count must be an integer >= 1 to record ASYNC_ACTIVE PO oversight.")
+    latest = resolve_latest_po_sessions_by_week(load_po_sessions(po_sessions_path)).get(week_label)
+    if latest is not None and str(latest.get("status") or "").strip().upper() == "APPROVED":
+        raise ValueError(
+            f"Refusing to append ASYNC_ACTIVE over existing APPROVED PO session for {week_label}."
+        )
+    keys = [str(k).strip().upper() for k in (ticket_keys or []) if str(k).strip()]
+    recorded_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    record = {
+        "schema_version": "1.0.0",
+        "iso_week": week_label,
+        "status": "ASYNC_ACTIVE",
+        "async_accepted_count": accepted_count,
+        "async_ticket_keys": keys,
+        "approver": None,
+        "baseline_sha": None,
+        "minutes": None,
+        "human_approved_trailer": None,
+        "deviation": None,
+        "notes": notes or f"Active async SUP.10 PO oversight via {accepted_count} Jira acceptance(s) with PO comment (no synthetic baseline approval).",
+        "recorded_at": recorded_at,
+    }
+    save_po_session_record(record, po_sessions_path)
+    return record
 
 
 PO_AGENDA_MARKERS = (
@@ -327,10 +481,6 @@ def generate_weekly_digest(
     doc_deltas = collect_governed_doc_deltas(resolved_base, target_ref, repo_root)
     rel_diff = collect_release_plan_diff(resolved_base, target_ref, repo_root)
     sampled = sample_accepted_tickets(resolved_base, target_ref, repo_root, sample_count=2, seed=seed)
-    open_deviations = collect_open_review_deviations(
-        po_sessions_path=po_sessions_path,
-        reviews_dir=out_dir,
-    )
     po_agenda_items = collect_po_agenda_items(week_label, query_jira=query_jira)
     card = method_scorecard.compute_scorecard(
         iso_week=week_label,
@@ -338,6 +488,14 @@ def generate_weekly_digest(
         ref=target_ref,
         po_sessions_path=po_sessions_path,
         query_jira=query_jira,
+    )
+    cont_po = card.get("continuous_po_reviews") or {}
+    async_acc = int(cont_po.get("accepted_with_po_comment_count") or 0)
+    async_weeks = {week_label} if async_acc >= 1 else None
+    open_deviations = collect_open_review_deviations(
+        po_sessions_path=po_sessions_path,
+        reviews_dir=out_dir,
+        async_active_weeks=async_weeks,
     )
     scorecard_md = method_scorecard.render_scorecard_markdown(card)
 
@@ -418,8 +576,8 @@ def generate_weekly_digest(
         "## 6. Weekly Method Scorecard",
         scorecard_md,
         "",
-        "## 7. PO Decision Record Command",
-        f"```bash\npython3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha {candidate_sha} --minutes <MINUTES> --tag --post-jira --stamp-all --notes \"<Decisions>\"\n```",
+        "## 7. PO Decision Record Command (On-Demand / Release Milestone Batch Stamping)",
+        f"```bash\n# On-demand PO session (without mandatory weekly doc re-stamping):\npython3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha {candidate_sha} --minutes <MINUTES> --approver \"<Human Name>\" --confirm-human-po --tag --post-jira --notes \"<Decisions>\"\n# Release milestone batch DOC-* stamping (e.g. V5.0.0-rc1 / V5.0.0):\npython3 tools/po_weekly_session.py record-session --week {week_label} --milestone <V-MILESTONE> --baseline-sha {candidate_sha} --minutes <MINUTES> --approver \"<Human Name>\" --confirm-human-po --stamp-all --notes \"<Milestone Decisions>\"\n```",
         "",
     ])
 
@@ -430,22 +588,28 @@ def generate_weekly_digest(
     return out_path, candidate_sha
 
 
-def stamp_work_product_baseline_header(text, iso_week, baseline_sha, approver):
+def stamp_work_product_baseline_header(text, iso_week, baseline_sha, approver, milestone=None):
     """
     Stamps two-field PO baseline approval headers onto a governed DOC-* document:
       - **Status**: Approved
       - **Approver**: <human approver>
-      - **Last-Approved-Baseline**: <YYYY-KWww @ short_sha>
+      - **Last-Approved-Baseline**: <YYYY-KWww|V-milestone @ short_sha>
       - **Working-Tip-State**: Clean
     """
-    week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
+    if milestone is not None and str(milestone).strip():
+        ms_clean = str(milestone).strip()
+        if not verify_requirement_governance.is_valid_milestone_label(ms_clean):
+            raise ValueError(f"Invalid milestone '{milestone}' (expected V<major>.<minor>.<patch>[-<pre>]).")
+        anchor_label = ms_clean
+    else:
+        anchor_label, _, _ = method_scorecard.parse_iso_week(iso_week)
     sha_clean = str(baseline_sha or "").strip()
     if not HEX_SHA_RE.match(sha_clean):
         raise ValueError(f"Invalid baseline_sha '{baseline_sha}' (expected 7-40 hex chars).")
     if not verify_requirement_governance._is_human_approver(approver):
         raise ValueError(f"Approver '{approver}' must be an authentic human approver.")
     short_sha = sha_clean[:8] if len(sha_clean) > 12 else sha_clean
-    baseline_val = f"{week_label} @ {short_sha}"
+    baseline_val = f"{anchor_label} @ {short_sha}"
 
     updated = verify_requirement_governance._upsert_header_field(text, "Status", "Approved")
     updated = verify_requirement_governance._upsert_header_field(updated, "Approver", approver.strip())
@@ -492,8 +656,8 @@ def _validate_human_po_authority(role, approver, require_explicit_confirm=False,
 
 
 def stamp_approved_baseline_in_docs(
-    iso_week,
-    baseline_sha,
+    iso_week=None,
+    baseline_sha=None,
     approver="Human PO",
     doc_paths=None,
     repo_root=REPO_ROOT,
@@ -503,12 +667,23 @@ def stamp_approved_baseline_in_docs(
     role="human",
     confirm_human_po=False,
     require_explicit_confirm=False,
+    milestone=None,
 ):
     """
-    Stamps Last-Approved-Baseline and resets Working-Tip-State: Clean across target governed
-    documents, verifying an authentic Human-Approved record in po_sessions.jsonl first.
+    Stamps Last-Approved-Baseline (milestone V* or ISO week YYYY-KWww) and resets Working-Tip-State: Clean
+    across target governed documents, verifying an authentic Human-Approved record in po_sessions.jsonl first.
     """
-    week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
+    ms_clean = str(milestone or "").strip() or None
+    if ms_clean is not None:
+        if not verify_requirement_governance.is_valid_milestone_label(ms_clean):
+            raise ValueError(f"Invalid milestone '{milestone}' (expected V<major>.<minor>.<patch>[-<pre>]).")
+        anchor_label = ms_clean
+        week_label = None
+    else:
+        if not iso_week:
+            raise ValueError("Either iso_week or milestone is required for baseline stamping.")
+        week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
+        anchor_label = week_label
     sha_clean = str(baseline_sha or "").strip()
     if not HEX_SHA_RE.match(sha_clean):
         raise ValueError(f"Invalid baseline_sha '{baseline_sha}' (expected 7-40 hex chars).")
@@ -525,9 +700,9 @@ def stamp_approved_baseline_in_docs(
             po_sessions_path=po_sessions_path,
             require_trailer_commit=require_trailer_commit,
         )
-        if not verify_requirement_governance.is_authentic_baseline_anchor(week_label, sha_clean, sessions):
+        if not verify_requirement_governance.is_authentic_baseline_anchor(anchor_label, sha_clean, sessions):
             raise ValueError(
-                f"Baseline '{week_label} @ {sha_clean}' is not anchored to an authentic "
+                f"Baseline '{anchor_label} @ {sha_clean}' is not anchored to an authentic "
                 f"Human-Approved record in {po_sessions_path}."
             )
 
@@ -543,7 +718,7 @@ def stamp_approved_baseline_in_docs(
             continue
         with open(abs_path, "r", encoding="utf-8") as fh:
             orig = fh.read()
-        stamped = stamp_work_product_baseline_header(orig, week_label, sha_clean, approver)
+        stamped = stamp_work_product_baseline_header(orig, week_label, sha_clean, approver, milestone=ms_clean)
         if stamped != orig:
             with open(abs_path, "w", encoding="utf-8") as fh:
                 fh.write(stamped)
@@ -568,14 +743,18 @@ def record_po_session(
     stamp_all=False,
     confirm_human_po=False,
     require_explicit_confirm=False,
+    milestone=None,
 ):
     """
-    Record an authentic PO weekly decision session (Human-Approved) OR an explicit
+    Record an authentic PO weekly/milestone decision session (Human-Approved) OR an explicit
     'PO session not performed' deviation. Never fabricates a synthetic approval.
     """
     week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
     today = dt.date.today().isoformat()
     recorded_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    ms_clean = str(milestone or "").strip() or None
+    if ms_clean is not None and not verify_requirement_governance.is_valid_milestone_label(ms_clean):
+        raise ValueError(f"Invalid milestone '{milestone}' (expected V<major>.<minor>.<patch>[-<pre>]).")
 
     if performed:
         if not baseline_sha:
@@ -611,6 +790,8 @@ def record_po_session(
             "notes": notes,
             "recorded_at": recorded_at,
         }
+        if ms_clean is not None:
+            record["milestone"] = ms_clean
         save_po_session_record(record, po_sessions_path)
         if stamp_all or stamp_docs:
             stamp_approved_baseline_in_docs(
@@ -625,6 +806,7 @@ def record_po_session(
                 role=role,
                 confirm_human_po=confirm_human_po,
                 require_explicit_confirm=require_explicit_confirm,
+                milestone=ms_clean,
             )
         if tag_git:
             tag_name = f"po-approved/{week_label}"
@@ -668,26 +850,69 @@ def record_po_session(
         return record
 
 
-def ensure_weekly_session_truthfulness(iso_week, po_sessions_path=DEFAULT_PO_SESSIONS_PATH, reviews_dir=DEFAULT_REVIEWS_DIR):
-    """Ceremony 2 check: if no APPROVED session exists for iso_week, record truthful NOT_PERFORMED deviation idempotently."""
+def ensure_weekly_session_truthfulness(
+    iso_week,
+    po_sessions_path=DEFAULT_PO_SESSIONS_PATH,
+    reviews_dir=DEFAULT_REVIEWS_DIR,
+    async_accepted_count=0,
+    async_ticket_keys=None,
+):
+    """
+    Weekly truthfulness check aligned with method_scorecard precedence (ATT-10665 / REQ-PRO-190):
+      APPROVED > ASYNC_ACTIVE > PLANNED_ABSENCE > NOT_PERFORMED.
+    Never fabricates a synthetic PO approval.
+    """
     week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
     latest = resolve_latest_po_sessions_by_week(load_po_sessions(po_sessions_path)).get(week_label)
-    if latest is not None:
-        st = str(latest.get("status") or "").strip().upper()
-        if st == "APPROVED":
+    latest_st = str((latest or {}).get("status") or "").strip().upper()
+    if latest is not None and latest_st == "APPROVED":
+        return latest
+
+    if not isinstance(async_accepted_count, bool) and isinstance(async_accepted_count, int) and async_accepted_count >= 1:
+        if latest is not None and latest_st == "ASYNC_ACTIVE" and int(latest.get("async_accepted_count") or 0) >= async_accepted_count:
             return latest
-        if st == "NOT_PERFORMED":
-            os.makedirs(reviews_dir, exist_ok=True)
-            dev_path = os.path.join(reviews_dir, f"po_deviation_{week_label}.md")
-            if not os.path.isfile(dev_path):
-                with open(dev_path, "w", encoding="utf-8") as f:
-                    f.write(
-                        f"# Open Deviation: PO session not performed ({week_label})\n\n"
-                        f"* **Status**: `NOT_PERFORMED` (Zero synthetic approval generated — `ATT-9545`)\n"
-                        f"* **Recorded At**: `{latest.get('recorded_at', '')}`\n"
-                        f"* **Notes**: {latest.get('notes', '')}\n"
-                    )
+        return record_async_po_oversight(
+            week_label,
+            accepted_count=async_accepted_count,
+            ticket_keys=async_ticket_keys,
+            po_sessions_path=po_sessions_path,
+        )
+    if latest is not None and latest_st == "ASYNC_ACTIVE":
+        return latest
+
+    absence = get_po_absence_for_iso_week(week_label, po_sessions_path=po_sessions_path)
+    if absence is not None or latest_st == "PLANNED_ABSENCE":
+        if latest is not None and latest_st == "PLANNED_ABSENCE":
             return latest
+        rec = {
+            "schema_version": "1.0.0",
+            "iso_week": week_label,
+            "status": "PLANNED_ABSENCE",
+            "start_date": absence["start_date"],
+            "end_date": absence["end_date"],
+            "note": absence.get("note", ""),
+            "approver": None,
+            "baseline_sha": None,
+            "minutes": None,
+            "human_approved_trailer": None,
+            "deviation": None,
+            "recorded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        }
+        save_po_session_record(rec, po_sessions_path)
+        return rec
+
+    if latest is not None and latest_st == "NOT_PERFORMED":
+        os.makedirs(reviews_dir, exist_ok=True)
+        dev_path = os.path.join(reviews_dir, f"po_deviation_{week_label}.md")
+        if not os.path.isfile(dev_path):
+            with open(dev_path, "w", encoding="utf-8") as f:
+                f.write(
+                    f"# Open Deviation: PO session not performed ({week_label})\n\n"
+                    f"* **Status**: `NOT_PERFORMED` (Zero synthetic approval generated — `ATT-9545`)\n"
+                    f"* **Recorded At**: `{latest.get('recorded_at', '')}`\n"
+                    f"* **Notes**: {latest.get('notes', '')}\n"
+                )
+        return latest
     return record_po_session(
         week_label,
         performed=False,
@@ -798,6 +1023,7 @@ def main(argv=None):
 
     p_rec = sub.add_parser("record-session", help="Record PO session approval or truthful NOT_PERFORMED deviation")
     p_rec.add_argument("--week", default=method_scorecard.current_iso_week())
+    p_rec.add_argument("--milestone", default=None, help="Optional release milestone anchor (e.g. V5.0.0-rc1, V5.0.0) for milestone-scoped batch stamping")
     p_rec.add_argument("--baseline-sha", default=None)
     p_rec.add_argument("--minutes", type=float, default=None)
     p_rec.add_argument("--approver", default="")
@@ -810,8 +1036,9 @@ def main(argv=None):
     p_rec.add_argument("--confirm-human-po", action="store_true", help="Explicit confirmation that this approval was authorized live by the human PO (REQ-PRO-120)")
     p_rec.add_argument("--as", dest="role", default="coordinator")
 
-    p_stamp = sub.add_parser("stamp-baseline", help="Stamp Last-Approved-Baseline & Working-Tip-State: Clean against an existing Human-Approved session")
-    p_stamp.add_argument("--week", required=True)
+    p_stamp = sub.add_parser("stamp-baseline", help="Stamp Last-Approved-Baseline (milestone V* or week) & Working-Tip-State: Clean against an existing Human-Approved session")
+    p_stamp.add_argument("--week", default=None)
+    p_stamp.add_argument("--milestone", default=None, help="Release milestone label (e.g. V5.0.0-rc1, V5.0.0)")
     p_stamp.add_argument("--baseline-sha", required=True)
     p_stamp.add_argument("--approver", default="")
     p_stamp.add_argument("--doc", action="append", default=None, help="Specific governed doc path(s) to stamp")
@@ -823,8 +1050,10 @@ def main(argv=None):
     p_dev.add_argument("--json", action="store_true", help="Print JSON output")
     p_dev.add_argument("--strict", action="store_true", help="Exit 1 if any open deviation exists")
 
-    p_truth = sub.add_parser("ensure-truthfulness", help="Record truthful NOT_PERFORMED deviation if target week lacks an APPROVED session")
+    p_truth = sub.add_parser("ensure-truthfulness", help="Record truthful ASYNC_ACTIVE, PLANNED_ABSENCE, or NOT_PERFORMED status if target week lacks an APPROVED session")
     p_truth.add_argument("--week", default=method_scorecard.current_iso_week())
+    p_truth.add_argument("--async-accepted-count", type=int, default=0, help="Count of in-window async PO acceptances (Erledigt + PO comment)")
+    p_truth.add_argument("--async-ticket-key", action="append", default=None, help="Optional Jira key(s) of async PO-accepted tickets")
 
     p_poc = sub.add_parser("po-commit", help="Commit staged changes with validated Rule 1.5 Interactive-PO & Agent-Model trailers (ATT-10795)")
     p_poc.add_argument("--ticket", default="", help="Jira ticket key (ATT-<N>) unless --no-ticket is set")
@@ -861,11 +1090,14 @@ def main(argv=None):
                 stamp_all=args.stamp_all,
                 confirm_human_po=args.confirm_human_po,
                 require_explicit_confirm=(not args.not_performed),
+                milestone=args.milestone,
             )
             print(json.dumps(rec, indent=2, sort_keys=True))
         elif args.cmd == "stamp-baseline":
             if not args.all and not args.doc:
                 parser.error("stamp-baseline requires --all or at least one --doc")
+            if not args.week and not args.milestone:
+                parser.error("stamp-baseline requires --milestone or --week")
             updated = stamp_approved_baseline_in_docs(
                 iso_week=args.week,
                 baseline_sha=args.baseline_sha,
@@ -874,6 +1106,7 @@ def main(argv=None):
                 role=args.role,
                 confirm_human_po=args.confirm_human_po,
                 require_explicit_confirm=True,
+                milestone=args.milestone,
             )
             print(json.dumps({"stamped_docs": updated}, indent=2))
         elif args.cmd == "check-deviations":
@@ -888,7 +1121,11 @@ def main(argv=None):
                 print("PASS: Zero open weekly PO review deviations.")
             return 1 if (args.strict and devs) else 0
         elif args.cmd == "ensure-truthfulness":
-            rec = ensure_weekly_session_truthfulness(args.week)
+            rec = ensure_weekly_session_truthfulness(
+                args.week,
+                async_accepted_count=args.async_accepted_count,
+                async_ticket_keys=args.async_ticket_key,
+            )
             print(json.dumps(rec, indent=2, sort_keys=True))
         elif args.cmd == "po-commit":
             res = run_interactive_po_commit(

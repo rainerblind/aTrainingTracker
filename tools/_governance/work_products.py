@@ -94,15 +94,24 @@ _HUMAN_TRAILER_RE = re.compile(
     r"^\s*(?:Human-Approved|Interactive-PO)\s*:\s*\S+",
     re.MULTILINE | re.IGNORECASE,
 )
-_BASELINE_VALUE_RE = re.compile(r"^\s*(\d{4}-KW\d{2})\s*@\s*([0-9a-fA-F]{7,40})\s*$")
+_MILESTONE_LABEL_RE = re.compile(r"^V\d+\.\d+\.\d+(?:-[A-Za-z0-9._-]+)?$")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_BASELINE_VALUE_RE = re.compile(
+    r"^\s*(\d{4}-KW\d{2}|V\d+\.\d+\.\d+(?:-[A-Za-z0-9._-]+)?)\s*@\s*([0-9a-fA-F]{7,40})\s*$"
+)
 _WORKING_TIP_CLEAN_RE = re.compile(r"^\s*Clean(?:\s*@\s*([0-9a-fA-F]{7,40}))?\s*$")
 _WORKING_TIP_DELTA_RE = re.compile(
     r"^\s*(Reviewed|Draft)\s*\(\s*delta\s+since\s+([0-9a-fA-F]{7,40})\s*\)\s*$"
 )
 
 
+def is_valid_milestone_label(val):
+    """Returns True for canonical release milestone labels (e.g. 'V5.0.0-rc1', 'V5.0.0') (REQ-PRO-190.3)."""
+    return bool(val and _MILESTONE_LABEL_RE.match(str(val).strip()))
+
+
 def parse_last_approved_baseline(val):
-    """Parses '**Last-Approved-Baseline**: <YYYY-KWww @ SHA>' into (iso_week, sha_lower) or None."""
+    """Parses '**Last-Approved-Baseline**: <YYYY-KWww|V-milestone> @ <SHA>' into (anchor_label, sha_lower) or None."""
     if not val:
         return None
     clean = str(val).strip().strip("`").strip()
@@ -152,6 +161,9 @@ def _is_syntactic_po_session_record(rec):
     approver = str(rec.get("approver") or "").strip()
     if not (re.match(r"^\d{4}-KW\d{2}$", iso_week) and re.match(r"^[0-9a-fA-F]{7,40}$", baseline_sha) and _is_human_approver(approver)):
         return False
+    milestone = str(rec.get("milestone") or "").strip()
+    if milestone and not is_valid_milestone_label(milestone):
+        return False
     raw_trailer = rec.get("human_approved_trailer")
     if not isinstance(raw_trailer, str) or "\n" in raw_trailer or "\r" in raw_trailer:
         return False
@@ -189,7 +201,16 @@ def _resolve_require_signed(require_signed):
 
 def _po_session_row_signature(rec):
     """Canonical tuple binding all security-relevant fields of a syntactically valid APPROVED row."""
-    return (str(rec.get("iso_week") or "").strip(), str(rec.get("baseline_sha") or "").strip().lower(), str(rec.get("approver") or "").strip(), str(rec.get("human_approved_trailer") or "").strip(), round(float(rec.get("minutes")), 1), str(rec.get("notes") or ""), rec.get("recorded_at"))
+    return (
+        str(rec.get("iso_week") or "").strip(),
+        str(rec.get("baseline_sha") or "").strip().lower(),
+        str(rec.get("approver") or "").strip(),
+        str(rec.get("human_approved_trailer") or "").strip(),
+        round(float(rec.get("minutes")), 1),
+        str(rec.get("notes") or ""),
+        rec.get("recorded_at"),
+        str(rec.get("milestone") or "").strip(),
+    )
 
 
 def _snapshot_matches_approved_row(snap_text, rec, resolved_sha):
@@ -301,8 +322,42 @@ def resolve_latest_po_sessions(records):
     return latest
 
 
+def _parse_strict_iso_date(val):
+    s = str(val or "").strip()
+    if not _ISO_DATE_RE.match(s):
+        return None
+    try:
+        return datetime.date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def _validate_non_approval_po_row(rec, st, lineno):
+    """Enforces zero synthetic approvals and valid schema on PLANNED_ABSENCE / PLANNED_ABSENCE_CLEARED / ASYNC_ACTIVE rows (REQ-PRO-190)."""
+    for forbidden in ("approver", "human_approved_trailer", "baseline_sha", "deviation"):
+        if rec.get(forbidden) not in (None, ""):
+            return f"ERROR: po_sessions.jsonl line {lineno} ({st}) must not set '{forbidden}' (zero synthetic approvals; REQ-PRO-190)."
+    if st == "PLANNED_ABSENCE":
+        s_raw, e_raw = rec.get("start_date"), rec.get("end_date")
+        if s_raw is not None or e_raw is not None:
+            sd, ed = _parse_strict_iso_date(s_raw), _parse_strict_iso_date(e_raw)
+            if sd is None or ed is None or sd > ed:
+                return f"ERROR: po_sessions.jsonl line {lineno} (PLANNED_ABSENCE) has invalid date range '{s_raw}'..'{e_raw}' (expected YYYY-MM-DD with start_date <= end_date; REQ-PRO-190.2)."
+        elif not re.match(r"^\d{4}-KW\d{2}$", str(rec.get("iso_week") or "").strip()):
+            return f"ERROR: po_sessions.jsonl line {lineno} (PLANNED_ABSENCE) requires start_date/end_date or valid iso_week (REQ-PRO-190.2)."
+    elif st == "PLANNED_ABSENCE_CLEARED":
+        if _parse_strict_iso_date(rec.get("cleared_date")) is None:
+            return f"ERROR: po_sessions.jsonl line {lineno} (PLANNED_ABSENCE_CLEARED) requires valid ISO cleared_date YYYY-MM-DD (REQ-PRO-190.2)."
+    elif st == "ASYNC_ACTIVE":
+        wk = str(rec.get("iso_week") or "").strip()
+        cnt = rec.get("async_accepted_count")
+        if not re.match(r"^\d{4}-KW\d{2}$", wk) or isinstance(cnt, bool) or not isinstance(cnt, int) or cnt < 1:
+            return f"ERROR: po_sessions.jsonl line {lineno} (ASYNC_ACTIVE) requires valid iso_week and integer async_accepted_count >= 1 (REQ-PRO-190.1)."
+    return None
+
+
 def load_authentic_po_sessions(repo_root=None, po_sessions_path=None, require_trailer_commit=True, require_signed=None, allow_legacy_cumulative=True):
-    """Loads authentic git-backed Human-Approved baseline records (latest row per week) from po_sessions.jsonl."""
+    """Loads authentic git-backed Human-Approved baseline records (latest per week + distinct milestone anchors) from po_sessions.jsonl."""
     root = repo_root or os.path.abspath(os.path.join(os.path.dirname(_facade_file()), ".."))
     path = po_sessions_path or os.path.join(root, "docs", "engineering", "reviews", "po_sessions.jsonl")
     if not os.path.isfile(path):
@@ -320,12 +375,42 @@ def load_authentic_po_sessions(repo_root=None, po_sessions_path=None, require_tr
                         _log_swallowed_exception("work_products.load_authentic_po_sessions:301", _exc)
     except OSError:
         return []
+    latest_weekly_by_week = {}
+    latest_by_milestone = {}
     latest_by_week = resolve_latest_po_sessions(raw_records)
-    return [latest_by_week[w] for w in sorted(latest_by_week) if gov._is_authentic_po_session_record(latest_by_week[w], repo_root=root, require_trailer_commit=require_trailer_commit, require_signed=require_signed, allow_legacy_cumulative=allow_legacy_cumulative)]
+    for rec in raw_records:
+        wk = str(rec.get("iso_week") or "").strip()
+        ms = str(rec.get("milestone") or "").strip()
+        if ms:
+            latest_by_milestone[ms] = rec
+        elif wk:
+            latest_weekly_by_week[wk] = rec
+    candidates = []
+    seen_ids = set()
+    for wk in sorted(latest_by_week):
+        rec = latest_weekly_by_week.get(wk) or latest_by_week[wk]
+        if id(rec) not in seen_ids:
+            seen_ids.add(id(rec))
+            candidates.append(rec)
+    for ms in sorted(latest_by_milestone):
+        rec = latest_by_milestone[ms]
+        if id(rec) not in seen_ids:
+            seen_ids.add(id(rec))
+            candidates.append(rec)
+    return [
+        rec for rec in candidates
+        if gov._is_authentic_po_session_record(
+            rec,
+            repo_root=root,
+            require_trailer_commit=require_trailer_commit,
+            require_signed=require_signed,
+            allow_legacy_cumulative=allow_legacy_cumulative,
+        )
+    ]
 
 
 def verify_po_sessions_ledger(repo_root=None, po_sessions_path=None, require_signed=None, allow_legacy_cumulative=True):
-    """Audits every row in po_sessions.jsonl (all APPROVED rows, malformed JSON, cross-week replay; skips git on NOT_PERFORMED)."""
+    """Audits every row in po_sessions.jsonl (APPROVED authenticity, PLANNED_ABSENCE/ASYNC_ACTIVE zero-approval schema, malformed JSON, cross-week replay)."""
     root = repo_root or os.path.abspath(os.path.join(os.path.dirname(_facade_file()), ".."))
     path = po_sessions_path or os.path.join(root, "docs", "engineering", "reviews", "po_sessions.jsonl")
     if not os.path.isfile(path):
@@ -351,6 +436,11 @@ def verify_po_sessions_ledger(repo_root=None, po_sessions_path=None, require_sig
         st = str(rec.get("status") or "").strip().upper()
         if st in ("NOT_PERFORMED", "NOT PERFORMED", "SKIPPED"):
             continue
+        if st in ("PLANNED_ABSENCE", "PLANNED_ABSENCE_CLEARED", "ASYNC_ACTIVE"):
+            row_err = _validate_non_approval_po_row(rec, st, lineno)
+            if row_err:
+                errors.append(row_err)
+            continue
         if st != "APPROVED":
             errors.append(f"ERROR: po_sessions.jsonl line {lineno} has unsupported status '{rec.get('status')}' (REQ-PRO-165.1).")
             continue
@@ -370,12 +460,14 @@ def verify_po_sessions_ledger(repo_root=None, po_sessions_path=None, require_sig
     return len(errors) == 0, errors, advisories
 
 
-def is_authentic_baseline_anchor(iso_week, sha, po_sessions):
-    """Checks whether (iso_week, sha) matches an authentic Human-Approved po_sessions.jsonl record."""
-    if not iso_week or not sha:
+def is_authentic_baseline_anchor(anchor_label, sha, po_sessions):
+    """Checks whether (iso_week|milestone, sha) matches an authentic Human-Approved po_sessions.jsonl record."""
+    if not anchor_label or not sha:
         return False
+    lbl = str(anchor_label).strip()
     for rec in po_sessions or ():
-        if rec.get("iso_week") == iso_week and _sha_prefix_match(sha, rec.get("baseline_sha", "")):
+        rec_ms = str(rec.get("milestone") or "").strip()
+        if (rec.get("iso_week") == lbl or (rec_ms and rec_ms == lbl)) and _sha_prefix_match(sha, rec.get("baseline_sha", "")):
             return True
     return False
 
@@ -970,7 +1062,7 @@ def verify_work_product_headers(
             if not parsed_baseline:
                 errors.append(
                     f"ERROR: {rel_path} has invalid Last-Approved-Baseline '{hdr['last_approved_baseline']}' "
-                    f"(expected '<YYYY-KWww> @ <SHA>') (REQ-PRO-120.2)."
+                    f"(expected '<YYYY-KWww> @ <SHA>' or '<V-milestone> @ <SHA>') (REQ-PRO-120.2)."
                 )
             elif not is_authentic_baseline_anchor(parsed_baseline[0], parsed_baseline[1], authentic_sessions):
                 errors.append(

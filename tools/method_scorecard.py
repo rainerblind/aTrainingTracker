@@ -393,10 +393,17 @@ def read_po_minutes(po_sessions_path, iso_week):
     return round(mins, 1)
 
 
-def read_po_session_status_and_deviations(po_sessions_path, iso_week, reviews_dir=None, today=None):
+def read_po_session_status_and_deviations(
+    po_sessions_path,
+    iso_week,
+    reviews_dir=None,
+    today=None,
+    async_active_weeks=None,
+):
     """
     Inspect po_sessions.jsonl and companion po_deviation_*.md / missing prior weeks for
-    iso_week's session status and open deviations via shared po_weekly_session logic (ATT-9516 / AC 3).
+    iso_week's session status and open deviations via shared po_weekly_session logic
+    (ATT-9516 / AC 3, refined by ATT-10665 / REQ-PRO-190: APPROVED > ASYNC_ACTIVE > PLANNED_ABSENCE > NOT_PERFORMED).
     """
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
@@ -404,11 +411,26 @@ def read_po_session_status_and_deviations(po_sessions_path, iso_week, reviews_di
     import po_weekly_session
 
     rows = po_weekly_session.load_po_sessions(po_sessions_path) if po_sessions_path else []
-    week_status = None
+    raw_status = None
     for rec in rows:
         if rec.get("iso_week") == iso_week:
             st = str(rec.get("status") or "").strip().upper()
-            week_status = st or None
+            raw_status = st or None
+    async_set = {str(w).strip() for w in (async_active_weeks or ()) if str(w).strip()}
+    absence = (
+        po_weekly_session.get_po_absence_for_iso_week(iso_week, po_sessions_path=po_sessions_path)
+        if po_sessions_path and iso_week
+        else None
+    )
+    if raw_status == "APPROVED":
+        week_status = "APPROVED"
+    elif raw_status == "ASYNC_ACTIVE" or iso_week in async_set:
+        week_status = "ASYNC_ACTIVE"
+    elif raw_status == "PLANNED_ABSENCE" or absence is not None:
+        week_status = "PLANNED_ABSENCE"
+    else:
+        week_status = raw_status
+
     effective_reviews_dir = (
         reviews_dir if reviews_dir is not None else (os.path.dirname(po_sessions_path) if po_sessions_path else None)
     )
@@ -416,6 +438,7 @@ def read_po_session_status_and_deviations(po_sessions_path, iso_week, reviews_di
         po_sessions_path=po_sessions_path,
         reviews_dir=effective_reviews_dir,
         today=today,
+        async_active_weeks=async_set or None,
     )
     return week_status, open_devs
 
@@ -1585,9 +1608,6 @@ def compute_scorecard(
         process_version=process_version if filter_process_version else None,
     )
     po_minutes = po_minutes_override if po_minutes_override is not None else read_po_minutes(po_sessions_path, week_label)
-    po_session_status, open_po_deviations = read_po_session_status_and_deviations(
-        po_sessions_path, week_label, today=today
-    )
     flake_summary = summarize_flake_register(
         flake_register_path=flake_register_path,
         iso_week=week_label,
@@ -1797,8 +1817,33 @@ def compute_scorecard(
     po_split = jira_stats.get("po_acceptance_split")
     po_review_yield = jira_stats.get("po_review_yield")
     continuous_po_reviews = dict(jira_stats.get("continuous_po_reviews") or {})
+    async_acc_count = int(continuous_po_reviews.get("accepted_with_po_comment_count") or 0)
+    async_active_weeks = {week_label} if async_acc_count >= 1 else None
+    po_session_status, open_po_deviations = read_po_session_status_and_deviations(
+        po_sessions_path, week_label, today=today, async_active_weeks=async_active_weeks
+    )
+    po_absence = None
+    if po_sessions_path:
+        try:
+            import po_weekly_session as _pws_sc
+            po_absence = _pws_sc.get_po_absence_for_iso_week(week_label, po_sessions_path=po_sessions_path)
+        except Exception:
+            po_absence = None
     continuous_po_reviews["weekly_session_minutes"] = po_minutes
     continuous_po_reviews.setdefault("weekly_session_source", "po_sessions.jsonl")
+    continuous_po_reviews["sup10_oversight_active"] = bool(
+        po_session_status in ("APPROVED", "ASYNC_ACTIVE") or async_acc_count >= 1
+    )
+    if po_session_status == "APPROVED" and async_acc_count >= 1:
+        continuous_po_reviews["sup10_oversight_mode"] = "SESSION_AND_ASYNC"
+    elif po_session_status == "APPROVED":
+        continuous_po_reviews["sup10_oversight_mode"] = "WEEKLY_SESSION"
+    elif po_session_status == "ASYNC_ACTIVE":
+        continuous_po_reviews["sup10_oversight_mode"] = "ASYNC_ACTIVE"
+    elif po_session_status == "PLANNED_ABSENCE":
+        continuous_po_reviews["sup10_oversight_mode"] = "PLANNED_ABSENCE"
+    else:
+        continuous_po_reviews["sup10_oversight_mode"] = "NONE"
     tiers = jira_stats["tiers"]
     tier_total_tickets = sum(int((v or {}).get("tickets", 0) or 0) for v in tiers.values())
     tier_total_sp = round(sum(float((v or {}).get("story_points", 0.0) or 0.0) for v in tiers.values()), 1)
@@ -1869,6 +1914,7 @@ def compute_scorecard(
         "continuous_po_reviews": continuous_po_reviews,
         "human_po_minutes": po_minutes,
         "po_session_status": po_session_status,
+        "po_absence": po_absence,
         "open_po_deviations": open_po_deviations,
         "flakes": flake_summary,
         "verified_tst_ratchet": ratchet_summary,
@@ -2146,6 +2192,7 @@ def render_scorecard_markdown(card):
         )
     po_sess_status = card.get("po_session_status")
     open_po_devs = card.get("open_po_deviations") or []
+    cont_po_meta = card.get("continuous_po_reviews") or {}
     if po_sess_status in ("NOT_PERFORMED", "NOT PERFORMED", "SKIPPED"):
         lines.append(
             f"⚠️ **OPEN DEVIATION — Weekly PO Session ({card['iso_week']})**: `{po_sess_status}` "
@@ -2153,6 +2200,20 @@ def render_scorecard_markdown(card):
         )
     elif po_sess_status == "APPROVED":
         lines.append(f"**Weekly PO Session ({card['iso_week']})**: `APPROVED`")
+    elif po_sess_status == "ASYNC_ACTIVE":
+        acc_cnt = int(cont_po_meta.get("accepted_with_po_comment_count") or 0)
+        lines.append(
+            f"**Weekly PO Oversight ({card['iso_week']})**: `ASYNC_ACTIVE` — active `SUP.10` oversight via "
+            f"continuous async Jira PO acceptance ({acc_cnt} accepted with PO comment; standalone weekly meeting not required — `ATT-10665`)."
+        )
+    elif po_sess_status == "PLANNED_ABSENCE":
+        abs_info = card.get("po_absence") or {}
+        rng = f"`{abs_info.get('start_date', '?')}..{abs_info.get('end_date', '?')}`" if abs_info else "`PO_AWAY`"
+        note_s = f": {abs_info['note']}" if abs_info.get("note") else ""
+        lines.append(
+            f"**Weekly PO Oversight ({card['iso_week']})**: `PLANNED_ABSENCE` (PO away {rng}{note_s} — "
+            f"zero synthetic approval, zero deviation — `ATT-10665`)."
+        )
     if open_po_devs:
         dev_str = ", ".join(f"{d.get('iso_week')} ({d.get('status')})" for d in open_po_devs)
         lines.append(f"⚠️ **Open PO Review Deviations (`po_sessions.jsonl`)**: {dev_str}")

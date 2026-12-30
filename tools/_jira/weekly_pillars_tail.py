@@ -846,14 +846,17 @@ def _issue_in_sprint_id(fields, target_sprint_id):
     return False
 
 
-def ensure_weekly_po_session_ticket(role="coordinator", force=False, now=None):
+def ensure_weekly_po_session_ticket(role="coordinator", force=False, now=None, po_sessions_path=None):
     """
-    REQ-PRO-146 / ATT-10137 / ATT-10163:
+    REQ-PRO-146 / ATT-10137 / ATT-10163 / REQ-PRO-190.2 (ATT-10665):
     Unified Weekly Review, Retro & PO Decision Session routing (replaces separate
     Weekly PO Decision Session ticket creation and floating 5-day weekend trigger):
     - Never creates a second 'Weekly PO Decision Session (<YYYY>-KW<ww>)' ticket.
     - Keeps the active Mon-Sun 'Wochen Review & Retro - <YYYY>-KW<current>' ticket
       in Product Backlog without human-execution throughout its active ISO week.
+    - When force=False and ref_date falls inside an active PO_AWAY (PLANNED_ABSENCE) window,
+      suppresses automated weekly PO-session routing cleanly so zero duplicate PO-session
+      tickets accumulate while finished work continues queuing normally in 453/454.
     - Inspects open 'Wochen Review & Retro - <YYYY>-KW<ww>' tickets under ATT-232
       whose ISO week is strictly prior to the current ISO week (ticket_iso_week < current_iso_week),
       guarded (when force=False) so routing is skipped while any active Jira sprint
@@ -868,6 +871,21 @@ def ensure_weekly_po_session_ticket(role="coordinator", force=False, now=None):
         ref_date = now.date()
     else:
         ref_date = now
+
+    if not force:
+        try:
+            import po_weekly_session as _pws
+            eff_sessions = po_sessions_path or _pws.DEFAULT_PO_SESSIONS_PATH
+            active_away = _pws.get_active_po_absence(target_date=ref_date, po_sessions_path=eff_sessions)
+            if active_away is not None:
+                print(
+                    f"PO_AWAY active ({active_away['start_date']}..{active_away['end_date']}: "
+                    f"{active_away.get('note') or 'PLANNED_ABSENCE'}): suppressing weekly PO session routing until PO return."
+                )
+                return None
+        except Exception as _exc:
+            _log_swallowed_exception("weekly_pillars_tail.ensure_weekly_po_session_ticket:po_away", _exc)
+
     cur_y, cur_w, _ = ref_date.isocalendar()
     current_week_tuple = (cur_y, cur_w)
     current_week_label = f"{cur_y}-KW{cur_w:02d}"

@@ -2929,17 +2929,30 @@ class TestAtt10664Tier2StateAndWeeklyBaseline(unittest.TestCase):
 
     @tst("TST-PRO-177.5")
     def test_governance_skills_and_schichtbetrieb_streamlined_cadence_contracts(self):
+        from tools import verify_requirement_governance as vrg
+
         live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         for rel, tokens in (
             (".agents/rules/aspice_governance.md", ("post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww", "risk_register_archive_2026.md")),
             (".agents/skills/schicht-orchestrator/SKILL.md", ("post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww")),
             (".agents/skills/sprint-planner/SKILL.md", ("post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww", "weekly_audit_", "Mandatory Per-Sprint Risk Review", "No Change / Risks Monitored & Stable")),
-            ("docs/management/schichtbetrieb.md", ("**Status**: Approved", "**Approver**: Rainer Blind (PO)", "**Working-Tip-State**: Reviewed (delta since d05af810)", "post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww")),
+            ("docs/management/schichtbetrieb.md", ("**Status**: Approved", "**Approver**: Rainer Blind (PO)", "post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww")),
         ):
             with open(os.path.join(live_root, rel), "r", encoding="utf-8") as fh:
                 txt = fh.read()
             for tok in tokens:
                 self.assertIn(tok, txt, f"{rel} missing expected ATT-10664 token: {tok}")
+        with open(os.path.join(live_root, "docs", "management", "schichtbetrieb.md"), "r", encoding="utf-8") as fh:
+            sb_hdr = vrg.parse_work_product_header(fh.read())
+        parsed_base = vrg.parse_last_approved_baseline(sb_hdr.get("last_approved_baseline"))
+        parsed_tip = vrg.parse_working_tip_state(sb_hdr.get("working_tip_state"))
+        self.assertIsNotNone(parsed_base, f"schichtbetrieb.md invalid Last-Approved-Baseline: {sb_hdr}")
+        self.assertIsNotNone(parsed_tip, f"schichtbetrieb.md invalid Working-Tip-State: {sb_hdr}")
+        if parsed_tip[1] is not None:
+            self.assertTrue(
+                vrg._sha_prefix_match(parsed_tip[1], parsed_base[1]),
+                f"schichtbetrieb.md Working-Tip-State SHA {parsed_tip[1]} must match baseline {parsed_base[1]}",
+            )
 
 
     @tst("TST-PRO-180.2")
@@ -3228,6 +3241,148 @@ class TestAtt10508ManifestLintTracking(unittest.TestCase):
                 self.assertIn("- **lint_status**: `SKIPPED`", txt)
                 self.assertIn("- **lint_errors**: `0`", txt)
                 self.assertIn("- **lint_seconds**: `N/A`", txt)
+
+
+class TestAtt10665AsyncPoAwayAndMilestoneStamping(unittest.TestCase):
+    """ATT-10665 / TST-PRO-190.2-.4: baseline_manager po-away CLI, milestone stamp-baseline CLI & governance doc parity."""
+
+    @tst("TST-PRO-190.2")
+    def test_po_away_cli_set_status_clear_and_validation(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sessions = os.path.join(tmpdir, "docs", "engineering", "reviews", "po_sessions.jsonl")
+            # Invalid date range fails closed
+            rc_bad = baseline_main([
+                "--repo-root", tmpdir, "po-away", "set",
+                "--start", "2027-01-10", "--end", "2027-01-01",
+                "--po-sessions", sessions,
+            ])
+            self.assertEqual(rc_bad, 1)
+
+            buf_set = io.StringIO()
+            with redirect_stdout(buf_set):
+                rc_set = baseline_main([
+                    "--repo-root", tmpdir, "po-away", "set",
+                    "--start", "2026-12-28", "--end", "2027-01-10",
+                    "--note", "Ski trip", "--po-sessions", sessions, "--json",
+                ])
+            self.assertEqual(rc_set, 0)
+            payload_set = json.loads(buf_set.getvalue())
+            self.assertEqual(payload_set["status"], "PLANNED_ABSENCE")
+            self.assertIsNone(payload_set["approver"])
+
+            buf_st = io.StringIO()
+            with redirect_stdout(buf_st):
+                rc_st = baseline_main([
+                    "--repo-root", tmpdir, "po-away", "status",
+                    "--date", "2026-12-30", "--po-sessions", sessions, "--json",
+                ])
+            self.assertEqual(rc_st, 0)
+            st_obj = json.loads(buf_st.getvalue())
+            self.assertTrue(st_obj["active"])
+            self.assertEqual(st_obj["status"], "PLANNED_ABSENCE")
+
+            rc_clr = baseline_main([
+                "--repo-root", tmpdir, "po-away", "clear",
+                "--date", "2027-01-04", "--note", "Back early", "--po-sessions", sessions,
+            ])
+            self.assertEqual(rc_clr, 0)
+
+            buf_after = io.StringIO()
+            with redirect_stdout(buf_after):
+                rc_after = baseline_main([
+                    "--repo-root", tmpdir, "po-away", "status",
+                    "--date", "2027-01-04", "--po-sessions", sessions, "--json",
+                ])
+            self.assertEqual(rc_after, 0)
+            self.assertFalse(json.loads(buf_after.getvalue())["active"])
+
+    @tst("TST-PRO-190.3")
+    def test_baseline_manager_stamp_baseline_milestone_cli_and_guards(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _init_temp_git_repo(tmpdir)
+            env = dict(os.environ)
+            env.update({
+                "GIT_AUTHOR_NAME": "Rainer Blind", "GIT_AUTHOR_EMAIL": "rainer.blind@gmail.com",
+                "GIT_COMMITTER_NAME": "Rainer Blind", "GIT_COMMITTER_EMAIL": "rainer.blind@gmail.com",
+            })
+            doc_rel = "docs/coding_standards.md"
+            doc_abs = os.path.join(tmpdir, doc_rel)
+            os.makedirs(os.path.dirname(doc_abs), exist_ok=True)
+            with open(doc_abs, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Coding Standards\n\n"
+                    "**Document ID**: `DOC-STD-CODING`  \n"
+                    "**Version**: 1.0.7  \n"
+                    "**Status**: Reviewed  \n"
+                    "**Approver**: Pending PO Sign-Off  \n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.7` |\n"
+                )
+            subprocess.run(["git", "add", doc_rel], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10665: seed doc"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            trailer = f"Human-Approved: Rainer Blind (PO) 2026-12-30 baseline={base_sha}"
+            sessions_rel = os.path.join("docs", "engineering", "reviews", "po_sessions.jsonl")
+            sessions_abs = os.path.join(tmpdir, sessions_rel)
+            os.makedirs(os.path.dirname(sessions_abs), exist_ok=True)
+            row = {
+                "schema_version": "1.0.0", "iso_week": "2026-KW53", "milestone": "V5.0.0-rc1",
+                "status": "APPROVED", "approver": "Rainer Blind (PO)", "baseline_sha": base_sha,
+                "minutes": 20.0, "human_approved_trailer": trailer, "deviation": None,
+                "notes": "Milestone RC1", "recorded_at": "2026-12-30T10:00:00+00:00",
+            }
+            with open(sessions_abs, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, sort_keys=True) + "\n")
+            subprocess.run(["git", "add", sessions_rel], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", f"ATT-10665: milestone approval\n\n{trailer}"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            # Fails closed without --confirm-human-po and for agent1
+            self.assertEqual(baseline_main([
+                "--repo-root", tmpdir, "stamp-baseline", "--milestone", "V5.0.0-rc1",
+                "--baseline-sha", base_sha, "--approver", "Rainer Blind (PO)", "--doc", doc_rel,
+            ]), 1)
+            self.assertEqual(baseline_main([
+                "--repo-root", tmpdir, "stamp-baseline", "--milestone", "V5.0.0-rc1",
+                "--baseline-sha", base_sha, "--approver", "Rainer Blind (PO)", "--doc", doc_rel,
+                "--confirm-human-po", "--as", "agent1",
+            ]), 1)
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_ok = baseline_main([
+                    "--repo-root", tmpdir, "stamp-baseline", "--milestone", "V5.0.0-rc1",
+                    "--baseline-sha", base_sha, "--approver", "Rainer Blind (PO)", "--doc", doc_rel,
+                    "--confirm-human-po", "--as", "human", "--json",
+                ])
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(json.loads(buf.getvalue())["count"], 1)
+            with open(doc_abs, "r", encoding="utf-8") as fh:
+                stamped = fh.read()
+            self.assertIn(f"**Last-Approved-Baseline**: V5.0.0-rc1 @ {base_sha[:8]}", stamped)
+            self.assertIn("**Working-Tip-State**: Clean", stamped)
+
+    @tst("TST-PRO-190.4")
+    def test_governance_and_management_docs_att_10665_parity(self):
+        from tools import verify_requirement_governance as vrg
+
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        for rel, tokens in (
+            (".agents/rules/aspice_governance.md", ("ATT-10665", "ASYNC_ACTIVE", "PO_AWAY", "PLANNED_ABSENCE", "po-away", "stamp-baseline")),
+            ("docs/management/schichtbetrieb.md", ("ATT-10665", "ASYNC_ACTIVE", "PO_AWAY", "PLANNED_ABSENCE", "Last-Approved-Baseline")),
+            ("docs/management/cm_plan.md", ("ATT-10665", "ASYNC_ACTIVE", "PO_AWAY", "PLANNED_ABSENCE", "stamp-baseline")),
+        ):
+            with open(os.path.join(live_root, rel), "r", encoding="utf-8") as fh:
+                txt = fh.read()
+            for tok in tokens:
+                self.assertIn(tok, txt, f"{rel} missing ATT-10665 token: {tok}")
+            hdr = vrg.parse_work_product_header(txt)
+            self.assertIsNotNone(vrg.parse_last_approved_baseline(hdr.get("last_approved_baseline")))
+            self.assertIsNotNone(vrg.parse_working_tip_state(hdr.get("working_tip_state")))
 
 
 if __name__ == "__main__":

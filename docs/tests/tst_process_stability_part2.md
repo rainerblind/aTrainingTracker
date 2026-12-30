@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.286  
+**Version**: 1.0.288  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 192
+**Total Tests**: 193
 **Total Tests**: 169
 
 ---
@@ -3589,6 +3589,26 @@
 
 ---
 
+### TST-PRO-190: **Async-First PO Governance, Explicit `PO_AWAY` Vacation Mode & Milestone-Scoped Baseline Stamping Verification Suite (`ATT-10665`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-190` (`REQ-PRO-190.1`, `REQ-PRO-190.2`, `REQ-PRO-190.3`, `REQ-PRO-190.4`)
+- **Component**: `tools/test_po_weekly_session.py`, `tools/test_baseline_manager.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`, `tools/test_jira_util.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10665`
+- **Test Description**:
+  1. *Async-First Weekly PO Oversight Verification (`TST-PRO-190.1`, `tools/test_po_weekly_session.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that an ISO week with `>= 1` async PO ticket acceptance (`Erledigt` with PO comment) and no standalone weekly PO meeting emits zero `NOT_PERFORMED` deviations across `collect_open_po_session_deviations()`, `method_scorecard.compute_scorecard()` / `render_scorecard_markdown()`, `sprint_metrics.parse_sprint_gate_metrics()` / `format_metrics_markdown()`, and `ensure_weekly_session_truthfulness()`, reports `po_session_status == "ASYNC_ACTIVE"` / active `SUP.10` oversight with zero synthetic `APPROVED` fields, and still raises `NOT_PERFORMED` when `0` async acceptances and no `PLANNED_ABSENCE` exist. Tag `@tst("TST-PRO-190.1")`.
+  2. *Explicit `PO_AWAY` Planned Absence Verification (`TST-PRO-190.2`, `tools/test_baseline_manager.py`, `tools/test_po_weekly_session.py`, `tools/test_jira_util.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `baseline_manager.py po-away set|status|clear` appends valid `PLANNED_ABSENCE` / `PLANNED_ABSENCE_CLEARED` records preserving prior `po_sessions.jsonl` bytes verbatim (`REQ-PRO-165.2`), rejects invalid date ranges or synthetic approval fields in `verify_po_sessions_ledger()`, suppresses `NOT_PERFORMED` deviations and Monday `ensure_weekly_po_session_ticket()` routing (`force=False`) during the active window (while preserving early-return historical coverage and allowing `force=True` override), annotates `post_schicht_handoff` truthfully (`<= 15` lines), and leaves `archive_po_acceptance` (`453`) intact. Tag `@tst("TST-PRO-190.2")`.
+  3. *Milestone-Scoped `Last-Approved-Baseline` Stamping & Header Contract Verification (`TST-PRO-190.3`, `tools/test_po_weekly_session.py`, `tools/test_baseline_manager.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify milestone stamping (`V5.0.0-rc1 @ <sha>` and `<YYYY-KWww> @ <sha>`) via `po_weekly_session.py` and `baseline_manager.py stamp-baseline` updates governed `DOC-*` headers cleanly (`Working-Tip-State: Clean`), passes `verify_work_product_headers()` and `bump_work_product_header_on_edit()`, rejects non-human/unconfirmed/unanchored/tampered milestone stamps fail-closed, and passes the fixed `test_governance_skills_and_schichtbetrieb_streamlined_cadence_contracts` in `tools/test_baseline_manager.py:2937`. Tag `@tst("TST-PRO-190.3")`.
+  4. *Governing Docs & Regression Suite Verification (`TST-PRO-190.4`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify updated `.agents/rules/aspice_governance.md`, `docs/management/schichtbetrieb.md`, and `docs/management/cm_plan.md` document async-first oversight, `PO_AWAY`, and milestone-scoped stamping with valid `REQ-PRO-120` headers, zero new standalone `tools/*.py` scripts, and 100% pass across targeted Python test suites, `verify_skills.py`, and `verify_requirement_governance.py`. Tag `@tst("TST-PRO-190.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3885,3 +3905,5 @@
 | `1.0.284` | 2026-12-29 | Lane 1 Author (`ATT-11015`, `--as agent1`) | `ATT-11015` | Promoted `TST-STB-062` (`TST-STB-062.1`–`.3`, symmetric with `REQ-STB-062` `v1.0.158`, `@Tst`-linked in `WorkoutClusterMigrationBatchingAndResumabilityTest.kt`) to `[Verified]` after `210/210 PASS` across `32` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11015/`. |
 | `1.0.285` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Added `[Planned]` `TST-STB-063` (`TST-STB-063.1`–`.4`, symmetric with `REQ-STB-063` `v1.0.159`) verifying `RoutesRepository` scope handler & uncaught async launch isolation, `FootPodCalibrationSessionCoordinator` managed scope cancellation without orphan scopes, `BANALServiceRepository.bindLocked()` guarded `unbindService` on `bindService(...) == false`, and `TrainingLoadThresholdResolver`/`KnownLocationsRepository` narrowed logged `Exception` guards propagating `CancellationException` and JVM `Error`. |
 | `1.0.286` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Promoted `TST-STB-063` (`TST-STB-063.1`–`.4`, symmetric with `REQ-STB-063` `v1.0.160`, `@Tst`-linked in `RepositoriesResidualStabilityHardeningTest.kt`) to `[Verified]` after `84/84 PASS` across `7` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, live `emulator-5554` smoke verification (`ZERO_FATAL_EXCEPTIONS`, inspected `01_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11001/`. |
+| `1.0.287` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Added `[Planned]` `TST-PRO-190` (`TST-PRO-190.1`–`.4`, symmetric with `REQ-PRO-190` `v1.0.161`) covering async-first `SUP.10` PO oversight, append-only `PO_AWAY` (`PLANNED_ABSENCE`) vacation mode, milestone-scoped `Last-Approved-Baseline` batch stamping (`V*` & `YYYY-KWww`) + `test_baseline_manager.py:2937` header contract fix, and governance/management doc sync. |
+| `1.0.288` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Promoted `TST-PRO-190` (`TST-PRO-190.1`–`.4`, symmetric with `REQ-PRO-190` `v1.0.162`, `@tst`-linked across `test_po_weekly_session.py`, `test_baseline_manager.py`, `test_method_scorecard.py`, `test_sprint_metrics.py`, `test_jira_util.py`, `test_verify_requirement_governance.py`) to `[Verified]` after `473/473` Python tests PASS (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |

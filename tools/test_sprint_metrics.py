@@ -2075,6 +2075,68 @@ class TestAtt10279AtomicJsonlPersistence(unittest.TestCase):
             leftovers = [n for n in os.listdir(tmpdir) if n.endswith(".tmp")]
             self.assertEqual(leftovers, [])
 
+    @tst("TST-PRO-190.1")
+    def test_sprint_metrics_async_po_acceptance_suppresses_not_performed_deviation(self):
+        """TST-PRO-190.1 / ATT-10665: Async PO ticket acceptance (Erledigt + PO comment) clears NOT_PERFORMED deviation in sprint_metrics."""
+        import datetime
+        import json
+        import sprint_metrics as sm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rev_dir = os.path.join(tmp, "docs", "engineering", "reviews")
+            os.makedirs(rev_dir, exist_ok=True)
+            with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"iso_week": "2026-KW51", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+            issues = [{
+                "key": "ATT-9901",
+                "fields": {
+                    "summary": "Async accepted feature",
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "status": {"name": "Erledigt"},
+                    "labels": ["tier-b"],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-18, FixVersion V5.0.0): i.O.", "created": "2026-12-18T10:00:00+0000"}]},
+                },
+            }]
+            metrics = sm.parse_sprint_gate_metrics(
+                issues,
+                {"id": 600, "name": "2026-12-18_01_Früh"},
+                repo_root=tmp,
+                now=datetime.datetime(2026, 12, 18, 14, 0, tzinfo=datetime.timezone.utc),
+            )
+            self.assertNotIn("open_po_deviations", metrics)
+            self.assertEqual(metrics.get("po_oversight_status"), "ASYNC_ACTIVE")
+            self.assertTrue(metrics["quality_gates"]["continuous_po_reviews"]["sup10_oversight_active"])
+            md = sm.format_metrics_markdown(metrics)
+            self.assertIn("ASYNC_ACTIVE", md)
+            self.assertNotIn("OPEN DEVIATION", md)
+
+    @tst("TST-PRO-190.2")
+    def test_sprint_metrics_po_away_logs_planned_absence_without_deviations(self):
+        """TST-PRO-190.2 / ATT-10665: Active PO_AWAY window logs PLANNED_ABSENCE with zero open_po_deviations."""
+        import datetime
+        import po_weekly_session
+        import sprint_metrics as sm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rev_dir = os.path.join(tmp, "docs", "engineering", "reviews")
+            os.makedirs(rev_dir, exist_ok=True)
+            po_weekly_session.set_po_away_window(
+                "2026-12-28", "2027-01-10", note="Holiday",
+                po_sessions_path=os.path.join(rev_dir, "po_sessions.jsonl"),
+            )
+            metrics = sm.parse_sprint_gate_metrics(
+                [],
+                {"id": 617, "name": "2026-12-30_01_Früh"},
+                repo_root=tmp,
+                now=datetime.datetime(2026, 12, 30, 14, 0, tzinfo=datetime.timezone.utc),
+            )
+            self.assertNotIn("open_po_deviations", metrics)
+            self.assertEqual(metrics.get("po_oversight_status"), "PLANNED_ABSENCE")
+            self.assertEqual(metrics["po_absence"]["start_date"], "2026-12-28")
+            md = sm.format_metrics_markdown(metrics)
+            self.assertIn("PLANNED_ABSENCE", md)
+            self.assertNotIn("OPEN DEVIATION", md)
+
 
 if __name__ == "__main__":
     unittest.main()
