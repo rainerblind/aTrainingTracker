@@ -63,6 +63,7 @@ internal object ErtsSummaryPersistenceHelper {
         smoothedOdometry: List<SmoothedOdometryPoint>?,
         smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
         rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan? = null,
+        ensureColumn: (SQLiteDatabase, String, String, String, String?) -> Boolean = ::defaultEnsureColumn,
     ): Boolean {
         val existingColumns = db.query(tableName, null, "1=0", null, null, null, null).use {
             it.columnNames.toSet()
@@ -74,6 +75,7 @@ internal object ErtsSummaryPersistenceHelper {
             smoothedOdometry,
             smoothedAltitude,
             rdPlan,
+            ensureColumn,
         )
         for (col in colsToUpdate) {
             if (!ErtsPostWorkoutRecomputer.ALLOWED_CANONICAL_COLUMNS.contains(col) || col.contains(" (")) {
@@ -145,6 +147,7 @@ internal object ErtsSummaryPersistenceHelper {
         smoothedOdometry: List<SmoothedOdometryPoint>?,
         smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
         rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan?,
+        ensureColumn: (SQLiteDatabase, String, String, String, String?) -> Boolean,
     ): List<String> {
         val colsToUpdate = mutableListOf<String>()
         if (smoothedOdometry != null) {
@@ -179,10 +182,21 @@ internal object ErtsSummaryPersistenceHelper {
                 existingColumns,
                 rdPlan,
                 colsToUpdate,
+                ensureColumn,
             )
         }
         return colsToUpdate
     }
+
+    private fun defaultEnsureColumn(
+        db: SQLiteDatabase,
+        table: String,
+        col: String,
+        sqlType: String,
+        defaultSql: String?,
+    ): Boolean = com.atrainingtracker.database.SqliteSchemaUtils.addColumnIfNotExistsLenient(
+        db, table, col, sqlType, defaultSql
+    ) || com.atrainingtracker.database.SqliteSchemaUtils.hasColumn(db, table, col)
 
     @Suppress("LongParameterList", "CyclomaticComplexMethod")
     fun bindColumnValue(

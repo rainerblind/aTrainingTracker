@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.290  
+**Version**: 1.0.292  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 194
+**Total Tests**: 195
 **Total Tests**: 169
 
 ---
@@ -2905,6 +2905,31 @@
 
 ---
 
+### TST-STB-064: **`database/` Finalization Propagation, Crop Baseline Integrity, Cache-Synced DDL & Query/Sentinel Hardening Suite (`ATT-10976`)** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-064` (`REQ-STB-064.1`–`REQ-STB-064.5`)
+- **Component**: `WorkoutSummariesDatabaseManager.java`, `WorkoutSummariesClusterStatsQueries.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesCropHelper.kt`, `WorkoutSamplesHrRrBackfillHelper.kt`, `ErtsRunningDynamicsRecomputer.kt`, `ErtsSummaryPersistenceHelper.kt`, `hrv/HrvPostWorkoutRecomputer.kt`, `RoutesDatabaseManager.kt`, `KnownLocationsDatabaseManager.java`, `TrackingViewsDefaultLayoutSeeder.kt`, `TrackingViewsGridMutationHelper.kt`, `hrv/WorkoutRrDatabaseManager.kt`, `WorkoutClusterCorridorDetector.kt`, `WorkoutClusterDatabaseManager.kt`, `WorkoutClusterEngine.kt`, `WorkoutClusterSimilarityMath.kt`, `repositories/KnownLocationsGeometryMath.kt`, `WorkoutMmpBenchmarkQueries.kt`, `EquipmentDbHelper.java`, `WorkoutRepository.kt`, `MainActivityWithNavigation.kt`, `WorkoutPauseStore.kt`, `WorkoutPauseRepository.kt`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`
+- **Jira**: `ATT-10976`
+- **Test Description**:
+  1. *Workout Finalization Status Propagation & Active-Recording Exclusion (`TST-STB-064.1`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `WorkoutSummariesDatabaseManagerTest.kt`, `WorkoutSummariesPauseMigrationTest.kt`)*:
+     • Verify on real SQLite and failing mocked DB that `setWorkoutFinished(workoutId)` returns `true` on updated row, `false` on missing/`<= 0` ID, throws `IllegalStateException` on closed/null DB, and propagates `SQLiteException` rather than swallowing; verify `WorkoutRepository.markWorkoutFinished` does NOT flip in-memory `finished = true` or emit `WorkoutMutationEvent.Finalized` on failure.
+     • Verify `discardOrFinishUnfinishedWorkout(activeId)` updates only stale unfinished rows (`FINISHED IS NULL OR FINISHED = 0`), returns exact updated row count, leaves `activeId` (`FINISHED = 0`) and its open `workout_pauses` row untouched, preserves exact 0-arg `whereClause` when `excludeWorkoutId == null`, and propagates SQLite exceptions. Tag `@Tst("TST-STB-064.1")`.
+  2. *Crop `pruneAndShiftSamples` NULL/Missing Baselines, Bind Parameters, Non-GPS `LINE_DISTANCE_m` & Post-Conditions (`TST-STB-064.2`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `WorkoutSamplesDatabaseManagerTest.kt`)*:
+     • Exercise real SQLite sample tables covering: (a) absent `startRowId` throwing `IllegalStateException` with full rollback leaving all rows intact; (b) `NULL` cumulative columns at `startRowId` rebasing cleanly from the first non-null retained value while preserving SQL `NULL` cells and all-`NULL` columns; (c) retained non-GPS rows (`LATITUDE/LONGITUDE IS NULL`) clearing stale pre-crop `LINE_DISTANCE_m` to `NULL` while GPS rows compute Haversine distance; (d) single-`PRAGMA` schema lookup preserved (`TST-DAT-044.2`) and post-conditions rejecting mismatched `MIN(_id)`/`MAX(_id)` or negative rebased cumulatives. Tag `@Tst("TST-STB-064.2")`.
+  3. *Cache-Synchronized `WorkoutSamples.db` Dynamic DDL, Failure Gating & Sorted HRV Anchor (`TST-STB-064.3`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `WorkoutSamplesColumnCacheTest.kt`, `WorkoutSamplesHrBackfillTest.kt`, `ErtsRunningDynamicsRecomputerTest.kt`, `HrvPostWorkoutRecomputerTest.kt`)*:
+     • Verify `WorkoutSamplesDatabaseManager.ensureColumnExists` updates `WorkoutSamplesColumnCache` (`getCachedTableColumnsForTesting`) across `WorkoutSamplesHrRrBackfillHelper`, `ErtsRunningDynamicsRecomputer`, `WorkoutSamplesSwimAndStatsHelper`, and `HrvPostWorkoutRecomputer`, and invalidates cache + returns `false` on DDL failure without compiling broken `UPDATE` SQL.
+     • Verify `HrvPostWorkoutRecomputer` anchors unparseable sample timestamps to `sortedBeats.first().beatTimestampMs` when raw `beats` are out of chronological order. Tag `@Tst("TST-STB-064.3")`.
+  4. *Checked `-1L` Inserts, Null-Safe Sentinels, Polyline Decode & Math Guards (`TST-STB-064.4`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `RrBeatTimestampReconstructionTest.kt`)*:
+     • Verify `RoutesDatabaseManager.saveOrUpdateRoute`/`insertWaypointsInternal`, `TrackingViewsDefaultLayoutSeeder.addDefaultActivity`/`insertDefaultRowData`, `TrackingViewsGridMutationHelper.insertClonedChildren`, and `WorkoutRrDatabaseManager.insertIntervals` abort/roll back on `insert() == -1L` with zero orphan `-1` child rows, and `KnownLocationsDatabaseManager.addNewLocation` returns `null` on `-1L`.
+     • Verify `RoutesDatabaseManager.mapCursorToRouteSummary` maps SQL `NULL` `cluster_id` to `-1L`; `ClusterPreviewStationCache.getOrCompute` degrades cleanly on corrupt polylines; `WorkoutClusterDatabaseManager.mapCursorToCluster`/`getClusterNamesForIds` guard SQL `NULL` `COLUMN_NAME`; `WorkoutClusterEngine` & `WorkoutClusterSimilarityMath.computeDistanceRatio` return finite scores for `tol <= 0`; `KnownLocationsGeometryMath.interpolateGeodesic` returns finite `LatLng` for antipodal coordinates `(0, 0) <-> (0, 180)`; and re-run `RrBeatTimestampReconstructionTest` verifying 32-bit `Int` overflow clamp regression (`ATT-10139`). Tag `@Tst("TST-STB-064.4")`.
+  5. *Divider-Synced `moveSensorField`, Numeric `MAX(CAST(strftime))`, `INNER JOIN` MMP PRs, `EquipmentDbHelper` & DB-First Photo Deletion (`TST-STB-064.5`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `WorkoutMmpBenchmarkQueriesTest.kt`)*:
+     • Verify on real SQLite `TrackingViews.db` that `moveSensorField` rejects `targetRow < 1` / invalid `targetCol` as safe no-op, and shifts consecutive `SECTION_DIVIDERS_TABLE` rows (`UNIQUE(ViewId, RowNr) ON CONFLICT REPLACE`) collision-free across both origin-row collapse and `targetCol == -1` new-row insertion without wiping adjacent dividers.
+     • Verify `WorkoutSummariesClusterStatsQueries` returns numeric max epoch (`2025` > `2001` despite `"999..." > "170..."`); `WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks` excludes orphaned `ExtremumValues` lacking a `WorkoutSummaries` parent in `ALL_TIME` mode; `EquipmentDbHelper` matches `Retired IS NULL` in `getWheelPositionForDevice(long)`, handles `EQUIPMENT_ID > Int.MAX_VALUE` in `getLinkedEquipmentFromDeviceId`, and notifies `EquipmentMutationNotifier` on `setEquipmentRetired` & `unlinkAllStravaEquipment`; and `WorkoutSummariesDatabaseManager.deletePhotosForWorkout` preserves physical photo files when `db.delete` throws and deletes them after DB deletion succeeds. Tag `@Tst("TST-STB-064.5")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3929,3 +3954,5 @@
 | `1.0.288` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Promoted `TST-PRO-190` (`TST-PRO-190.1`–`.4`, symmetric with `REQ-PRO-190` `v1.0.162`, `@tst`-linked across `test_po_weekly_session.py`, `test_baseline_manager.py`, `test_method_scorecard.py`, `test_sprint_metrics.py`, `test_jira_util.py`, `test_verify_requirement_governance.py`) to `[Verified]` after `473/473` Python tests PASS (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |
 | `1.0.289` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Added `[Planned]` `TST-PRO-191` (`TST-PRO-191.1`–`.4`, symmetric with `REQ-PRO-191` `v1.0.163`) verifying `.agents/rules/aspice_governance.md` `<= 15,360 B` budget + ASPICE CL1/CL2 invariants, `docs/engineering/rule_history_archive.md` zero-loss archival (`v1.0.0`–`v1.0.62`), `Rule 8.10` 3-Strikes / `<= 10` scripts / `<= 25,000` LoC cap / `tools/` Testing Policy sync, and 100% Python + Kotlin (`ReleaseCiAndLintConfigContractTest`) + `verify_skills.py` + `verify_requirement_governance.py` regression parity. |
 | `1.0.290` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Promoted `TST-PRO-191` (`TST-PRO-191.1`–`.4`, symmetric with `REQ-PRO-191` `v1.0.164`, `@tst`-linked in `tools/test_aspice_swe_audit.py`) to `[Verified]` after `789/789` Python unit tests PASS across all `11` suites (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |
+| `1.0.291` | 2026-12-30 | Lane 3 Author (`ATT-10976`, `--as agent1`) | `ATT-10976` | Added `[Planned]` `TST-STB-064` (`TST-STB-064.1`–`.5`, symmetric with `REQ-STB-064` `v1.0.165`) covering workout finalization status/error propagation & active-ID exclusion (`M-2`), crop NULL/missing baseline rebasing, bind args, non-GPS `LINE_DISTANCE_m` & post-conditions (`M-6`/`G-15`), cache-synchronized dynamic `WorkoutSamples.db` DDL & sorted HRV anchor (`G-03`/`G-08`), checked `-1L` inserts / sentinels / polyline / math guards (`G-06`), and collision-free divider-synced `moveSensorField`, numeric `MAX(CAST(strftime))`, `INNER JOIN` MMP PRs, `EquipmentDbHelper` integrity & DB-first photo deletion (`G-08`). |
+| `1.0.292` | 2026-12-30 | Lane 3 Author (`ATT-10976`, `--as agent1`) | `ATT-10976` | Promoted `TST-STB-064` (`TST-STB-064.1`–`.5`, symmetric with `REQ-STB-064` `v1.0.166`, `@Tst`-linked in `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`) to `[Verified]` after `216/216 PASS` across `18` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `4/4` Python safety linters PASS, `check_static_analysis_baselines.py --require-pmd` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10976/`. |

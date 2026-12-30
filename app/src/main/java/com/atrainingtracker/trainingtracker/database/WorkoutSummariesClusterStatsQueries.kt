@@ -51,7 +51,7 @@ internal object WorkoutSummariesClusterStatsQueries {
     private fun clusterStatsSelectColumns(): String =
         "${WorkoutSummaries.CLUSTER_ID}, " +
             "COUNT(*) AS cnt, " +
-            "MAX(strftime('%s', ${WorkoutSummaries.TIME_START})) AS lastHitEpochS, " +
+            "MAX(CAST(strftime('%s', ${WorkoutSummaries.TIME_START}) AS INTEGER)) AS lastHitEpochS, " +
             "MAX(${WorkoutSummaries.TIME_START}) AS lastHitDateStr, " +
             "AVG(${WorkoutSummaries.SPEED_AVERAGE_mps}) AS avgSpeedMps, " +
             "AVG(${WorkoutSummaries.TIME_ACTIVE_s}) AS avgDurationSec, " +

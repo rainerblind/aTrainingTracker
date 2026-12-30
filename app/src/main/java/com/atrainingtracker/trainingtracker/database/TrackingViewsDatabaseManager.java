@@ -496,12 +496,8 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                         " AND " + TrackingViewsDbHelper.ROW_NR + " >= ?";
                 db.execSQL(shiftRowsSql, new Object[]{tabViewId, rowNr});
 
-                // Shift section dividers at or below rowNr down by 1 (REQ-UI-411.2, REQ-UI-413.4)
-                String shiftDividersSql = "UPDATE " + TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE +
-                        " SET " + TrackingViewsDbHelper.ROW_NR + "=" + TrackingViewsDbHelper.ROW_NR + "+1" +
-                        " WHERE " + TrackingViewsDbHelper.VIEW_ID + "=?" +
-                        " AND " + TrackingViewsDbHelper.ROW_NR + " >= ?";
-                db.execSQL(shiftDividersSql, new Object[]{tabViewId, rowNr});
+                // Shift section dividers at or below rowNr down by 1 without UNIQUE(ViewId, RowNr) collisions (REQ-UI-411.2, REQ-STB-064.5)
+                TrackingViewsGridMutationHelper.shiftSectionDividersCollisionSafe(db, tabViewId, ">= ?", rowNr, 1);
 
                 colNr = 1;  // now, that this row is freed, we can give the colNr the correct value.
             } else {  // new col -> add 1 to all cols with a larger colNr and the same rowNr

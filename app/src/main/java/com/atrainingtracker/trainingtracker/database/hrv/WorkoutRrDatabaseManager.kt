@@ -94,7 +94,12 @@ class WorkoutRrDatabaseManager private constructor(context: Context) {
                     stmt.bindDouble(4, interval.rrMs.toDouble())
                     stmt.bindLong(5, interval.artifactFlag.toLong())
                     stmt.bindLong(6, interval.gapBeats.toLong())
-                    stmt.executeInsert()
+                    val rowId = stmt.executeInsert()
+                    if (rowId == -1L) {
+                        throw android.database.sqlite.SQLiteException(
+                            "Failed to insert RR interval for workout=${interval.workoutId}, beat=${interval.beatIndex}"
+                        )
+                    }
                     count++
                 }
             }

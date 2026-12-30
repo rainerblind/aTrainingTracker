@@ -25,12 +25,10 @@ import android.database.sqlite.SQLiteDatabase;
 import com.atrainingtracker.database.BaseDatabaseManager;
 import com.atrainingtracker.database.SqliteConnectionConfig;
 import com.atrainingtracker.database.SqliteSchemaUtils;
-import android.database.sqlite.SQLiteFullException;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.database.sqlite.SQLiteStatement;
 import android.location.Location;
 import android.provider.BaseColumns;
-import android.text.TextUtils;
 import android.util.Log;
 import android.util.Pair;
 
@@ -46,7 +44,6 @@ import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.banalservice.sensor.SensorValueType;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries;
-import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath;
 import com.google.android.gms.maps.model.LatLng;
 
 import java.util.ArrayList;
@@ -482,121 +479,9 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
      */
     public int pruneAndShiftSamples(@NonNull String fileBaseName, long startRowId, long endRowId,
                                     int expectedRetainedRows, int lapOffset, @Nullable LatLng newStartLatLng) {
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(fileBaseName);
-        db.beginTransaction();
-        int deletedRows = 0;
-        try {
-            // 1. Delete rows outside [startRowId, endRowId]
-            deletedRows = db.delete(table, "_id < ? OR _id > ?", new String[]{String.valueOf(startRowId), String.valueOf(endRowId)});
-
-            // 2. Query baseline cumulative values at startRowId
-            double baseDist = 0.0;
-            long baseTimeTotal = 0L;
-            long baseTimeActive = 0L;
-            double baseAscent = 0.0;
-            double baseDescent = 0.0;
-            long baseCalories = 0L;
-
-            Set<String> cols = SqliteSchemaUtils.getTableColumnNames(db, table);
-            boolean hasDist = cols.contains(SensorType.DISTANCE_m.name());
-            boolean hasTimeTotal = cols.contains(SensorType.TIME_TOTAL.name());
-            boolean hasTimeActive = cols.contains(SensorType.TIME_ACTIVE.name());
-            boolean hasAscent = cols.contains(SensorType.ASCENT.name());
-            boolean hasDescent = cols.contains(SensorType.DESCENT.name());
-            boolean hasCalories = cols.contains(SensorType.CALORIES.name());
-            boolean hasLineDist = cols.contains(SensorType.LINE_DISTANCE_m.name());
-            boolean hasLapNr = cols.contains(SensorType.LAP_NR.name());
-            boolean hasLat = cols.contains(SensorType.LATITUDE.name());
-            boolean hasLon = cols.contains(SensorType.LONGITUDE.name());
-
-            try (Cursor baselineCursor = db.query(table, null, "_id = ?", new String[]{String.valueOf(startRowId)}, null, null, null)) {
-                if (baselineCursor != null && baselineCursor.moveToFirst()) {
-                    if (hasDist) baseDist = baselineCursor.getDouble(baselineCursor.getColumnIndexOrThrow(SensorType.DISTANCE_m.name()));
-                    if (hasTimeTotal) baseTimeTotal = baselineCursor.getLong(baselineCursor.getColumnIndexOrThrow(SensorType.TIME_TOTAL.name()));
-                    if (hasTimeActive) baseTimeActive = baselineCursor.getLong(baselineCursor.getColumnIndexOrThrow(SensorType.TIME_ACTIVE.name()));
-                    if (hasAscent) baseAscent = baselineCursor.getDouble(baselineCursor.getColumnIndexOrThrow(SensorType.ASCENT.name()));
-                    if (hasDescent) baseDescent = baselineCursor.getDouble(baselineCursor.getColumnIndexOrThrow(SensorType.DESCENT.name()));
-                    if (hasCalories) baseCalories = baselineCursor.getLong(baselineCursor.getColumnIndexOrThrow(SensorType.CALORIES.name()));
-                }
-            }
-
-            // 3. Vectorized bulk update for retained rows:
-            // Shift cumulative fields (DISTANCE_m, TIME_TOTAL, TIME_ACTIVE, ASCENT, DESCENT, CALORIES, LAP_NR) in a single atomic SQL statement
-            List<String> setClauses = new ArrayList<>();
-            if (hasDist) setClauses.add(SensorType.DISTANCE_m.name() + " = MAX(0.0, " + SensorType.DISTANCE_m.name() + " - " + baseDist + ")");
-            if (hasTimeTotal) setClauses.add(SensorType.TIME_TOTAL.name() + " = MAX(0, " + SensorType.TIME_TOTAL.name() + " - " + baseTimeTotal + ")");
-            if (hasTimeActive) setClauses.add(SensorType.TIME_ACTIVE.name() + " = MAX(0, " + SensorType.TIME_ACTIVE.name() + " - " + baseTimeActive + ")");
-            if (hasAscent) setClauses.add(SensorType.ASCENT.name() + " = MAX(0.0, " + SensorType.ASCENT.name() + " - " + baseAscent + ")");
-            if (hasDescent) setClauses.add(SensorType.DESCENT.name() + " = MAX(0.0, " + SensorType.DESCENT.name() + " - " + baseDescent + ")");
-            if (hasCalories) setClauses.add(SensorType.CALORIES.name() + " = MAX(0, " + SensorType.CALORIES.name() + " - " + baseCalories + ")");
-            if (hasLapNr && lapOffset > 0) setClauses.add(SensorType.LAP_NR.name() + " = MAX(1, " + SensorType.LAP_NR.name() + " - " + lapOffset + ")");
-
-            if (!setClauses.isEmpty()) {
-                String bulkUpdateSql = "UPDATE " + table + " SET " + TextUtils.join(", ", setClauses)
-                        + " WHERE _id >= ? AND _id <= ?";
-                db.execSQL(bulkUpdateSql, new Object[]{startRowId, endRowId});
-            }
-
-            // Recalculate LINE_DISTANCE_m: 0.0 at startRowId, and Haversine distance from newStartLatLng if GPS is available
-            if (hasLineDist) {
-                if (newStartLatLng != null && hasLat && hasLon) {
-                    db.execSQL("UPDATE " + table + " SET " + SensorType.LINE_DISTANCE_m.name() + " = 0.0 WHERE _id = ?",
-                            new Object[]{startRowId});
-                    SQLiteStatement stmt = db.compileStatement(
-                            "UPDATE " + table + " SET " + SensorType.LINE_DISTANCE_m.name() + " = ? WHERE _id = ?");
-                    try (Cursor cursor = db.query(table, new String[]{"_id", SensorType.LATITUDE.name(), SensorType.LONGITUDE.name()},
-                            "_id > ? AND _id <= ?", new String[]{String.valueOf(startRowId), String.valueOf(endRowId)},
-                            null, null, "_id ASC")) {
-                        if (cursor != null && cursor.moveToFirst()) {
-                            int idIdx = cursor.getColumnIndexOrThrow("_id");
-                            int latIdx = cursor.getColumnIndexOrThrow(SensorType.LATITUDE.name());
-                            int lonIdx = cursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name());
-                            do {
-                                if (!cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                                    double rowLat = cursor.getDouble(latIdx);
-                                    double rowLon = cursor.getDouble(lonIdx);
-                                    double lineDist = CropWorkoutMath.INSTANCE.haversineDistanceMeters(newStartLatLng, new LatLng(rowLat, rowLon));
-                                    stmt.bindDouble(1, lineDist);
-                                    stmt.bindLong(2, cursor.getLong(idIdx));
-                                    stmt.executeUpdateDelete();
-                                }
-                            } while (cursor.moveToNext());
-                        }
-                    } finally {
-                        stmt.close();
-                    }
-                } else {
-                    db.execSQL("UPDATE " + table + " SET " + SensorType.LINE_DISTANCE_m.name() + " = 0.0 WHERE _id >= ? AND _id <= ?",
-                            new Object[]{startRowId, endRowId});
-                }
-            }
-
-            // 4. Verify post-op checksum
-            int remainingRows = 0;
-            try (Cursor countCursor = db.rawQuery("SELECT COUNT(*) FROM " + table, null)) {
-                if (countCursor != null && countCursor.moveToFirst()) {
-                    remainingRows = countCursor.getInt(0);
-                }
-            }
-
-            if (remainingRows != expectedRetainedRows || remainingRows < 2) {
-                throw new IllegalStateException("Crop checksum failure: expected " + expectedRetainedRows
-                        + " remaining rows, but found " + remainingRows);
-            }
-
-            db.setTransactionSuccessful();
-        } catch (SQLiteFullException e) {
-            Log.e(TAG, "Disk full during pruneAndShiftSamples, rolling back cleanly: " + e.getMessage(), e);
-            throw e;
-        } catch (Exception e) {
-            Log.e(TAG, "Transaction aborted during pruneAndShiftSamples, rolling back cleanly: " + e.getMessage(), e);
-            throw e;
-        } finally {
-            db.endTransaction();
-        }
-
-        return deletedRows;
+        return WorkoutSamplesCropHelper.pruneAndShiftSamples(
+                getDatabase(), getTableName(fileBaseName), startRowId, endRowId,
+                expectedRetainedRows, lapOffset, newStartLatLng);
     }
 
     /**
@@ -958,7 +843,8 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             return 0;
         }
         return WorkoutSamplesHrRrBackfillHelper.patchMissingHrSamples(
-                getDatabase(), getTableName(baseFileName), startTimeMs, hrSamples, MAX_HR_MATCH_TOLERANCE_MS);
+                getDatabase(), getTableName(baseFileName), startTimeMs, hrSamples,
+                MAX_HR_MATCH_TOLERANCE_MS, this::ensureColumnExists);
     }
 
     /**
@@ -976,7 +862,8 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             return new WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(0, 0, 0);
         }
         return WorkoutSamplesHrRrBackfillHelper.patchMissingHrAndRrSamples(
-                getDatabase(), getTableName(baseFileName), startTimeMs, samples, deviceName, MAX_HR_MATCH_TOLERANCE_MS);
+                getDatabase(), getTableName(baseFileName), startTimeMs, samples, deviceName,
+                MAX_HR_MATCH_TOLERANCE_MS, this::ensureColumnExists);
     }
 
     /**
@@ -1032,10 +919,9 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
                 lengthCount, poolLengthM, this::ensureColumnForSwim);
     }
 
-    private kotlin.Unit ensureColumnForSwim(
+    private boolean ensureColumnForSwim(
             SQLiteDatabase db, String table, String col, String typeDef) {
-        ensureColumnWithCache(db, table, col, typeDef);
-        return kotlin.Unit.INSTANCE;
+        return ensureColumnExists(db, table, col, typeDef, null);
     }
 
     private void syncLapNrCacheAfterTransaction(SQLiteDatabase db, String table, boolean committed, boolean lapNrAdded) {
@@ -1044,13 +930,41 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         else mColumnCache.invalidateTable(table);
     }
 
-    private void ensureColumnWithCache(SQLiteDatabase db, String table, String colName, String sqlTypeAndDefault) {
-        if (!existsColumnInTable(db, table, colName)) {
-            try {
-                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + colName + " " + sqlTypeAndDefault);
+    /**
+     * Cache-synchronized dynamic {@code ALTER TABLE ADD COLUMN} helper for {@code WorkoutSamples.db}
+     * ({@code REQ-STB-064.3}). Returns {@code true} whenever the column is verified present (newly added
+     * or already existing) and records it in {@link #mColumnCache}; on DDL failure invalidates the table
+     * cache entry, logs a warning, and returns {@code false} (rethrowing {@code CancellationException}).
+     */
+    public boolean ensureColumnExists(
+            @NonNull SQLiteDatabase db,
+            @NonNull String table,
+            @NonNull String colName,
+            @NonNull String sqlType,
+            @Nullable String defaultSqlLiteral) {
+        try {
+            boolean added = SqliteSchemaUtils.addColumnIfNotExists(db, table, colName, sqlType, defaultSqlLiteral);
+            if (added || SqliteSchemaUtils.hasColumn(db, table, colName)) {
                 mColumnCache.recordColumnAdded(db, table, colName);
-            } catch (Exception ignored) {}
+                return true;
+            }
+            return false;
+        } catch (Exception e) {
+            if (e instanceof java.util.concurrent.CancellationException) {
+                throw (java.util.concurrent.CancellationException) e;
+            }
+            Log.w(TAG, "ensureColumnExists failed for column [" + colName + "] on [" + table + "]: " + e.getMessage(), e);
+            mColumnCache.invalidateTable(table);
+            return false;
         }
+    }
+
+    public boolean ensureColumnExists(
+            @NonNull SQLiteDatabase db,
+            @NonNull String table,
+            @NonNull String colName,
+            @NonNull String sqlType) {
+        return ensureColumnExists(db, table, colName, sqlType, null);
     }
 
     private static boolean existsColumnInTable(@NonNull SQLiteDatabase inDatabase, String inTable, String columnToCheck) {

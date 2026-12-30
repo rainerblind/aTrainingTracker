@@ -160,7 +160,8 @@ object HrvPostWorkoutRecomputer {
                     while (cursor.moveToNext()) {
                         val rowId = cursor.getLong(idCol)
                         val timeStr = cursor.getString(timeCol)
-                        val parsedTs = parseTimestampMs(timeStr) ?: (if (prevTs > 0) prevTs + 1000L else beats.first().beatTimestampMs)
+                        val parsedTs = parseTimestampMs(timeStr)
+                            ?: (if (prevTs > 0) prevTs + 1000L else sortedBeats.first().beatTimestampMs)
                         prevTs = parsedTs
                         sampleRows.add(SampleTimeRow(rowId, parsedTs))
                     }
@@ -176,22 +177,40 @@ object HrvPostWorkoutRecomputer {
             val rmssdValues = mutableListOf<Double>()
             val dfaValues = mutableListOf<Double>()
 
-            SqliteSchemaUtils.addColumnIfNotExistsLenient(samplesDb, tableName, SensorType.HRV_DFA_A1.name, "real")
-            SqliteSchemaUtils.addColumnIfNotExistsLenient(samplesDb, tableName, SensorType.HRV_RMSSD.name, "real")
-            SqliteSchemaUtils.addColumnIfNotExistsLenient(
-                samplesDb, tableName, SensorType.HRV_ARTIFACT_RATE.name, "real"
+            val hasDfaCol = samplesDbManager.ensureColumnExists(
+                samplesDb, tableName, SensorType.HRV_DFA_A1.name, "real", null
             )
-            SqliteSchemaUtils.addColumnIfNotExistsLenient(samplesDb, tableName, SensorType.HRV_SDNN.name, "real")
+            val hasRmssdCol = samplesDbManager.ensureColumnExists(
+                samplesDb, tableName, SensorType.HRV_RMSSD.name, "real", null
+            )
+            val hasArtifactCol = samplesDbManager.ensureColumnExists(
+                samplesDb, tableName, SensorType.HRV_ARTIFACT_RATE.name, "real", null
+            )
+            val hasSdnnCol = samplesDbManager.ensureColumnExists(
+                samplesDb, tableName, SensorType.HRV_SDNN.name, "real", null
+            )
 
             val existingCols = SqliteSchemaUtils.getTableColumnNames(samplesDb, tableName)
             val targetHrvCols = buildList {
-                add(HrvColumnBinding(SensorType.HRV_DFA_A1.name, HrvMetricKind.DFA_A1))
-                add(HrvColumnBinding(SensorType.HRV_RMSSD.name, HrvMetricKind.RMSSD))
-                add(HrvColumnBinding(SensorType.HRV_ARTIFACT_RATE.name, HrvMetricKind.ARTIFACT_RATE))
-                add(HrvColumnBinding(SensorType.HRV_SDNN.name, HrvMetricKind.SDNN))
+                if (hasDfaCol && existingCols.contains(SensorType.HRV_DFA_A1.name)) {
+                    add(HrvColumnBinding(SensorType.HRV_DFA_A1.name, HrvMetricKind.DFA_A1))
+                }
+                if (hasRmssdCol && existingCols.contains(SensorType.HRV_RMSSD.name)) {
+                    add(HrvColumnBinding(SensorType.HRV_RMSSD.name, HrvMetricKind.RMSSD))
+                }
+                if (hasArtifactCol && existingCols.contains(SensorType.HRV_ARTIFACT_RATE.name)) {
+                    add(HrvColumnBinding(SensorType.HRV_ARTIFACT_RATE.name, HrvMetricKind.ARTIFACT_RATE))
+                }
+                if (hasSdnnCol && existingCols.contains(SensorType.HRV_SDNN.name)) {
+                    add(HrvColumnBinding(SensorType.HRV_SDNN.name, HrvMetricKind.SDNN))
+                }
                 addAll(resolveTargetH10PerDeviceHrvColumns(context, tableName, existingCols))
                 addAll(resolveTargetVirtualHrvMetricsColumns(context, existingCols))
             }.distinctBy { it.columnName }
+            if (targetHrvCols.isEmpty()) {
+                Log.w(TAG, "No writable HRV columns available on $tableName; skipping sample UPDATE")
+                return@withContext false
+            }
             val setClause = targetHrvCols.joinToString(", ") {
                 "${WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier(it.columnName)} = ?"
             }

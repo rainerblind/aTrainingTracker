@@ -159,9 +159,15 @@ object WorkoutSamplesHrRrBackfillHelper {
 
     /** Backwards-compatible HR-only backfill delegate for `patchMissingHeartRateSamples()`. */
     @JvmStatic
+    @JvmOverloads
+    @Suppress("LongParameterList")
     fun patchMissingHrSamples(
-        db: SQLiteDatabase, table: String, startTimeMs: Long,
-        hrSamples: List<Pair<Long, Int>?>, maxToleranceMs: Long
+        db: SQLiteDatabase,
+        table: String,
+        startTimeMs: Long,
+        hrSamples: List<Pair<Long, Int>?>,
+        maxToleranceMs: Long,
+        ensureColumn: (SQLiteDatabase, String, String, String, String?) -> Boolean = ::defaultEnsureColumn
     ): Int {
         if (hrSamples.isEmpty()) return 0
         val mapped = ArrayList<HrRrSample>(hrSamples.size)
@@ -170,7 +176,9 @@ object WorkoutSamplesHrRrBackfillHelper {
             val bpm = sample?.second
             if (ts != null && bpm != null && bpm > 0) mapped.add(HrRrSample(ts, bpm, null))
         }
-        return patchMissingHrAndRrSamples(db, table, startTimeMs, mapped, null, maxToleranceMs).patchedRowCount
+        return patchMissingHrAndRrSamples(
+            db, table, startTimeMs, mapped, null, maxToleranceMs, ensureColumn
+        ).patchedRowCount
     }
 
     /**
@@ -178,16 +186,22 @@ object WorkoutSamplesHrRrBackfillHelper {
      * values exist), and existing per-device H10 `HR`/`RR_INTERVAL` cells in one transaction (`REQ-SET-141.1`).
      */
     @JvmStatic
+    @JvmOverloads
     @Suppress("LongParameterList")
     fun patchMissingHrAndRrSamples(
-        db: SQLiteDatabase, table: String, startTimeMs: Long,
-        samples: List<HrRrSample>, deviceName: String?, maxToleranceMs: Long
+        db: SQLiteDatabase,
+        table: String,
+        startTimeMs: Long,
+        samples: List<HrRrSample>,
+        deviceName: String?,
+        maxToleranceMs: Long,
+        ensureColumn: (SQLiteDatabase, String, String, String, String?) -> Boolean = ::defaultEnsureColumn
     ): BackfillPatchResult {
         val sampleMap = buildValidSampleMap(samples)
         if (sampleMap.isEmpty()) return BackfillPatchResult(0, 0, 0)
         val hasRrData = sampleMap.values.any { it.rrMs != null && it.rrMs > 0 }
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, table, SensorType.HR.name, "int")
-        if (hasRrData) SqliteSchemaUtils.addColumnIfNotExistsLenient(db, table, SensorType.RR_INTERVAL.name, "int")
+        ensureColumn(db, table, SensorType.HR.name, "int", null)
+        if (hasRrData) ensureColumn(db, table, SensorType.RR_INTERVAL.name, "int", null)
         val targetCols = buildTargetColumns(SqliteSchemaUtils.getTableColumnNames(db, table), deviceName, hasRrData)
         return if (targetCols.isEmpty()) {
             BackfillPatchResult(0, 0, 0)
@@ -202,6 +216,15 @@ object WorkoutSamplesHrRrBackfillHelper {
             }
         }
     }
+
+    private fun defaultEnsureColumn(
+        db: SQLiteDatabase,
+        table: String,
+        col: String,
+        sqlType: String,
+        defaultSql: String?
+    ): Boolean = SqliteSchemaUtils.addColumnIfNotExistsLenient(db, table, col, sqlType, defaultSql) ||
+        SqliteSchemaUtils.hasColumn(db, table, col)
 
     private fun buildValidSampleMap(samples: List<HrRrSample>): TreeMap<Long, HrRrSample> {
         val sampleMap = TreeMap<Long, HrRrSample>()

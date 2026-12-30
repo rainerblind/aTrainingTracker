@@ -1,16 +1,16 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.29  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.30  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,112 LOC)  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,111 LOC)  
 **Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapSplitAndMoveCalculator`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `WorkoutPowerOutlierQueries`, `PowerOutlierBackfillHelper`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `RadarTrafficSummaryCalculator`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `HrvDurabilityCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `DatabaseBackfillManager`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-DAT-054`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-DAT-054`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-STB-064`, `REQ-TRK-091`
 
 ---
 
@@ -66,7 +66,7 @@ stateDiagram-v2
 | :--- | :--- | :--- |
 | `IF-SWE-02` | ViewModels <-> `WorkoutRepository` | Exposes `allWorkouts`, `getWorkoutById`, `getWorkoutDataDirect`, `initialWorkoutLoaded`, `deletionProgress`, `saveFinishedEvent`, `loadAllWorkouts`, `refreshWorkout`, `cropWorkout`, `deleteWorkout`, `hasWorkoutOnDate`, `raceResultsVersion`, `saveWorkoutWithRaceResult`, `getRaceResultForWorkout`, `loadRaceResultForWorkout`, `upsertRaceResult`, `deleteRaceResultForWorkout`, `getAllRaceResults`, `getHistoricalPowerBenchmarks`, `setWorkoutExcludedFromPrs`, `dismissSoftPowerAnomaly`, `applyHardPowerOutlierIfNotOverridden`, `onHistoricalPowerOutliersExcluded` |
 | `IF-SWE-05` | `WorkoutRepository` -> Domain | Invokes `ZoneDistributionCalculator`, `PowerHrDynamicsCalculator`, `ClimbDetector`, `WorkoutClimbIngestionCoordinator` (`extractAndPersistClimbsFromWorkout`, `extractAndPersistClimbsWithoutRefresh`, `backfillHistoricalClimbs`), `WorkoutClusterEngine`, `WorkoutMultiSourceSampleDiscovery` (`discoverNamedSourceColumns`, `discoverMultiSourceOverlayColumns`), `ActivityCarriageTimelineCalculator` (`WorkoutDetailTelemetry.activityCarriageTimeline` pre-decimation 1-Hz cursor coalescing), `HrvDurabilityCalculator` (`WorkoutDetailTelemetry.hrvTelemetryPath` & `WorkoutDetailTelemetry.hrvDurabilityResult` pre-simplification 1-Hz HRV extraction) |
-| `IF-SWE-06` | `TrackerService` / Repo -> SQLite | Executes `recordLiveSample`, `handleMissingColumns`, `getResumedWorkoutState`, `markWorkoutFinishedBlocking`, `getLaps`, `deleteWorkoutCascade` against `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager` |
+| `IF-SWE-06` | `TrackerService` / Repo -> SQLite | Executes `recordLiveSample`, `handleMissingColumns`, `getResumedWorkoutState`, `markWorkoutFinishedBlocking` (`Boolean`), `discardOrFinishUnfinishedWorkout` (`Int`, active-ID excluded), `getLaps`, `deleteWorkoutCascade` against `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager` |
 | `IF-SWE-07` | `WorkoutRepository` -> Exporters | Coordinates `ExportManager` and `StravaUploadDbHelper` post-finalization |
 
 ### 4.2 Threading & Concurrency Contract
@@ -84,7 +84,7 @@ stateDiagram-v2
 
 ### 4.4 Resource Constraints
 * **Memory & Cache Ceilings (`REQ-PRO-130.1`)**: `_allWorkouts` retains encoded polylines/scalars only (lazy track loading, zero eager `LatLng` lists); multi-source overlays decimated to `MAX_OVERLAY_POINTS = 800`; `recentHrvThresholdsCache` capped via `LruCache(64)` (`HRV_THRESHOLD_CACHE_SIZE = 64`); `_workoutMutationEvents` bounded to `replay = 0`, `extraBufferCapacity = 64`, `BufferOverflow.DROP_OLDEST` (`REQ-DAT-049.3`).
-* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,112 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `244 / 480` LoC, `ArchitectureConformanceContractTest`).
+* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,111 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `244 / 480` LoC, `ArchitectureConformanceContractTest`).
 
 ---
 
@@ -134,3 +134,4 @@ stateDiagram-v2
 | `1.0.27` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Updated `hasRadarData()` (`5,071 / 5,117` LoC) and `RadarTrafficSummaryCalculator` (`241 / 480` LoC, adding `fromExtrema()`/`RADAR_PRESENCE_COLUMNS`) to recognize finite `0`-overtake radar extrema (`RADAR_VEHICLE_COUNT >= 0.0`, `RADAR_APPROACH_SPEED_mps >= 0.0`) and radar sample columns while omitting non-radar workouts (`REQ-RAD-005.1`, `REQ-RAD-005.2.1`, `TST-RAD-005`). |
 | `1.0.28` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Stage 6 Bounce 1/5 heal: tightened `hasRadarData()` (`5,101 / 5,117` LoC) to verify at least one non-`NULL` finite value across all 6 `RADAR_PRESENCE_COLUMNS` (`244 / 480` LoC) via row-1 fast path + `WHERE col IS NOT NULL LIMIT 1` mid-ride fallback, rejecting empty and pre-created all-`NULL` non-radar sample tables. |
 | `1.0.29` | 2026-12-25 | Lane 2 Author (`ATT-10915`, `--as agent1`) | `ATT-10915` | Added 3-arg `assignClusterToWorkout(workoutId, clusterId, customWorkoutName)` overload preserving the 2-arg signature and forwarding `customWorkoutName` to `WorkoutClusterEngine.assignClusterToWorkout()` (`<= 5,117` LoC ceiling preserved, `REQ-SET-059.7`). |
+| `1.0.30` | 2026-12-30 | Lane 3 Author (`ATT-10976`, `--as agent1`) | `ATT-10976` | Hardened `markWorkoutFinishedBlocking(workoutId): Boolean` and `markWorkoutFinished(workoutId)` to gate `LiveWorkoutCardStateStore.Default.clearIfMatches`, in-memory `finished = true`, and `WorkoutMutationEvent.Finalized` strictly on confirmed SQLite finalization (`REQ-STB-064.1`), and updated `discardOrFinishUnfinishedWorkout()` (preserving explicit 0-arg ABI alongside `discardOrFinishUnfinishedWorkout(excludeWorkoutId: Long?): Int`) to exclude any active recording ID from both `WorkoutPauseRepository.closeOpenPausesForUnfinishedWorkouts` and `WorkoutSummariesDatabaseManager.discardOrFinishUnfinishedWorkout` (`5,111 / 5,117` LoC). |

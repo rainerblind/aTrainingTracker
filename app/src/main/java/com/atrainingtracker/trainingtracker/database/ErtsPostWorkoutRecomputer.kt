@@ -196,7 +196,8 @@ object ErtsPostWorkoutRecomputer {
                 samplesDb, tableName, sportType, rawRows, smoothedOdometry, pauseMask
             )
             val updated = updateSamplesDatabase(
-                samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, rdPlan
+                samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, rdPlan,
+                samplesDbManager::ensureColumnExists
             )
             if (!updated) {
                 Log.w(TAG, "Failed to update samples table for workout $workoutId")
@@ -507,6 +508,7 @@ object ErtsPostWorkoutRecomputer {
         return ExtendedRtsAltitudeSlopeSmoother.smooth(rawAltSamples)
     }
 
+    @Suppress("LongParameterList")
     private fun updateSamplesDatabase(
         db: SQLiteDatabase,
         tableName: String,
@@ -514,8 +516,30 @@ object ErtsPostWorkoutRecomputer {
         smoothedOdometry: List<SmoothedOdometryPoint>?,
         smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
         rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan? = null
+    ): Boolean = updateSamplesDatabase(
+        db,
+        tableName,
+        rawRows,
+        smoothedOdometry,
+        smoothedAltitude,
+        rdPlan,
+        ensureColumn = { d, t, c, typ, def ->
+            com.atrainingtracker.database.SqliteSchemaUtils.addColumnIfNotExistsLenient(d, t, c, typ, def) ||
+                com.atrainingtracker.database.SqliteSchemaUtils.hasColumn(d, t, c)
+        }
+    )
+
+    @Suppress("LongParameterList")
+    private fun updateSamplesDatabase(
+        db: SQLiteDatabase,
+        tableName: String,
+        rawRows: List<RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>?,
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan?,
+        ensureColumn: (SQLiteDatabase, String, String, String, String?) -> Boolean
     ): Boolean = ErtsSummaryPersistenceHelper.updateSamplesDatabase(
-        db, tableName, rawRows, smoothedOdometry, smoothedAltitude, rdPlan
+        db, tableName, rawRows, smoothedOdometry, smoothedAltitude, rdPlan, ensureColumn
     )
 
     internal fun bindColumnValue(

@@ -93,8 +93,15 @@ class WorkoutClusterEngine private constructor(context: Context) {
     companion object {
         private const val TAG = "WorkoutClusterEngine"
         private const val RECENT_ASSIGNMENTS_CAPACITY = 32
+        private const val DEFAULT_TOL_ENDPOINTS_M = 500f
+        private const val DEFAULT_TOL_APEX_M = 500f
+        private const val DEFAULT_TOL_DISTANCE_RATIO = 0.25f
+        private const val DEFAULT_TOL_ALT_M = 400f
         private val DEBUG = TrainingApplication.getDebug(true)
         const val MIN_VERTICAL_RELIEF_M = WorkoutClusterSimilarityMath.MIN_VERTICAL_RELIEF_M
+
+        private fun safePositiveTolerance(raw: Float, fallback: Float): Float =
+            if (raw.isFinite() && raw > 0f) raw else fallback
 
         @Volatile
         private var instance: WorkoutClusterEngine? = null
@@ -929,14 +936,19 @@ class WorkoutClusterEngine private constructor(context: Context) {
             WorkoutClusterSimilarityMath.hasSufficientVerticalRelief(minAltValue, maxAltValue) &&
             try { TrainingApplication.useAltitudePosForClustering() } catch (e: Exception) { true }
 
-        val tolEndpoints = TrainingApplication.getClusterTolEndpoints()
-        val tolApex = TrainingApplication.getClusterTolApex()
-        val tolDistance = TrainingApplication.getClusterTolDistance()
+        val tolEndpoints = safePositiveTolerance(TrainingApplication.getClusterTolEndpoints(), DEFAULT_TOL_ENDPOINTS_M)
+        val tolApex = safePositiveTolerance(TrainingApplication.getClusterTolApex(), DEFAULT_TOL_APEX_M)
+        val tolDistance = safePositiveTolerance(TrainingApplication.getClusterTolDistance(), DEFAULT_TOL_DISTANCE_RATIO)
         val distRatio = WorkoutClusterSimilarityMath.computeDistanceRatio(
             distance, cluster.refDistance, tolDistance.toDouble()
         )
         var totalScore = if (useAlt) {
-            val tolAlt = try { TrainingApplication.getClusterTolAltitudePos() } catch (e: Exception) { 400f }
+            val rawTolAlt = try {
+                TrainingApplication.getClusterTolAltitudePos()
+            } catch (e: Exception) {
+                DEFAULT_TOL_ALT_M
+            }
+            val tolAlt = safePositiveTolerance(rawTolAlt, DEFAULT_TOL_ALT_M)
             val s1 = (distanceBetween(start, LatLng(cluster.startLat, cluster.startLng)) / tolEndpoints) * 0.20
             val s2 = (distanceBetween(end, LatLng(cluster.endLat, cluster.endLng)) / tolEndpoints) * 0.20
             val s3 = (distanceBetween(apex, LatLng(cluster.maxDispLat, cluster.maxDispLng)) / tolApex) * 0.20

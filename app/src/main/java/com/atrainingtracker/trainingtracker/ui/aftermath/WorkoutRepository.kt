@@ -616,11 +616,14 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         setRecordingErrors(workoutId, errorJson)
     }
 
-    fun markWorkoutFinishedBlocking(workoutId: Long) {
+    fun markWorkoutFinishedBlocking(workoutId: Long): Boolean {
         runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
-        summariesManager.setWorkoutFinished(workoutId)
-        LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
-        ProFeatureManager.notifyWorkoutPersisted(application)
+        val finished = summariesManager.setWorkoutFinished(workoutId)
+        if (finished) {
+            LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
+            ProFeatureManager.notifyWorkoutPersisted(application)
+        }
+        return finished
     }
 
     fun warmUp() {
@@ -2028,12 +2031,20 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
      */
     fun hasUnfinishedWorkout(): Boolean = summariesManager.hasUnfinishedWorkout()
 
-    /**
-     * Discards or finishes any unfinished workout in SQLite (REQ-UI-507.5).
-     */
-    fun discardOrFinishUnfinishedWorkout() {
-        runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForUnfinishedWorkouts() }
-        summariesManager.discardOrFinishUnfinishedWorkout()
+    /** Discards or finishes stale unfinished workouts, excluding any active recording (REQ-UI-507.5, REQ-STB-064.1). */
+    fun discardOrFinishUnfinishedWorkout(): Int {
+        val activeId = if (TrainingApplication.isTracking()) {
+            LiveWorkoutCardStateStore.Default.snapshot.value?.workoutId?.takeIf { it > 0L }
+        } else null
+        return discardOrFinishUnfinishedWorkout(activeId)
+    }
+
+    fun discardOrFinishUnfinishedWorkout(excludeWorkoutId: Long?): Int {
+        runCatching {
+            WorkoutPauseRepository.getInstance(application)
+                .closeOpenPausesForUnfinishedWorkouts(excludeWorkoutId = excludeWorkoutId)
+        }
+        return summariesManager.discardOrFinishUnfinishedWorkout(excludeWorkoutId)
     }
 
     /**
@@ -3992,9 +4003,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         }
     }
 
-    /**
-     * Updates the commute and trainer flags for a workout in memory.
-     */
+    /** Updates the commute and trainer flags for a workout in memory. */
     fun setCommuteAndTrainer(workoutId: Long, commute: Boolean, trainer: Boolean) {
         val values = ContentValues().apply {
             put(WorkoutSummariesDatabaseManager.WorkoutSummaries.COMMUTE, commute)
@@ -4004,23 +4013,17 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         updateWorkoutInMemory(workoutId) { it.copy(commute = commute, trainer = trainer) }
     }
 
-    /**
-     * Updates the display name of a workout in memory.
-     */
+    /** Updates the display name of a workout in memory. */
     fun setWorkoutName(workoutId: Long, name: String) {
         updateWorkoutInMemory(workoutId) { it.copy(workoutName = name) }
     }
 
-    /**
-     * Updates the diagnostic recording errors payload for a workout in memory (REQ-TRK-053.3).
-     */
+    /** Updates the diagnostic recording errors payload for a workout in memory (REQ-TRK-053.3). */
     fun setRecordingErrors(workoutId: Long, recordingErrors: String?) {
         updateWorkoutInMemory(workoutId) { it.copy(recordingErrors = recordingErrors) }
     }
 
-    /**
-     * Clears diagnostic recording errors for a workout both in database and in memory (REQ-TRK-053.1, REQ-TRK-053.3).
-     */
+    /** Clears diagnostic recording errors for a workout in DB and memory (REQ-TRK-053.1, REQ-TRK-053.3). */
     suspend fun clearRecordingErrors(workoutId: Long) {
         withContext(ioDispatcher) {
             summariesManager.clearRecordingErrors(workoutId)
@@ -4028,33 +4031,28 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         updateWorkoutInMemory(workoutId) { it.copy(recordingErrors = null) }
     }
 
-    /**
-     * Marks an old unfinished workout as finished in database and memory,
-     * and rolls its metrics into historical period summaries (ATT-987 / REQ-UI-146).
-     */
+    /** Marks an unfinished workout as finished in DB and memory strictly on DB success (REQ-UI-146, REQ-STB-064.1). */
     fun markWorkoutFinished(workoutId: Long) {
-        LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
         launch {
-            withContext(ioDispatcher) {
-                runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
-                summariesManager.setWorkoutFinished(workoutId)
+            val finished = try {
+                withContext(ioDispatcher) {
+                    runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
+                    summariesManager.setWorkoutFinished(workoutId)
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.e(TAG, "Failed to mark workout $workoutId finished in SQLite", e)
+                false
             }
-            updateWorkoutInMemory(workoutId) { current ->
-                current.copy(finished = true)
+            if (finished) {
+                LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
+                updateWorkoutInMemory(workoutId) { it.copy(finished = true) }
+                _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
             }
-            _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
         }
     }
 
-    /**
-     * Updates a specific sensor peak (Extremum) for a workout in memory.
-     *
-     * Implementation: Updates both the flat [WorkoutData] fields and the specific
-     * row in the [WorkoutData.extremaRows] list to ensure the UI reflects the change immediately.
-     */
-    /**
-     * Updates an extrema value in SQLite and in the reactive in-memory [_allWorkouts] cache.
-     */
+    /** Updates an extrema value in SQLite and in the reactive in-memory [_allWorkouts] cache. */
     override fun updateExtremaValue(
         workoutId: Long,
         sensorType: SensorType,

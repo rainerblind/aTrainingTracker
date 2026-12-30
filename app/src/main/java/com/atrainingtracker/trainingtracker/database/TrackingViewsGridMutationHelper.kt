@@ -39,6 +39,13 @@ internal object TrackingViewsGridMutationHelper {
 
     @JvmStatic
     fun moveSensorField(db: SQLiteDatabase, sensorFieldId: Long, initialTargetRow: Int, initialTargetCol: Int) {
+        if (initialTargetRow < 1 || (initialTargetCol != -1 && initialTargetCol < 1)) {
+            Log.w(
+                TAG,
+                "moveSensorField ignored invalid target ($initialTargetRow, $initialTargetCol) for $sensorFieldId",
+            )
+            return
+        }
         db.beginTransaction()
         try {
             val origin = queryFieldOrigin(db, sensorFieldId) ?: return
@@ -89,6 +96,13 @@ internal object TrackingViewsGridMutationHelper {
                     "WHERE ${TrackingViewsDbHelper.VIEW_ID}=? AND ${TrackingViewsDbHelper.ROW_NR} > ?",
                 arrayOf<Any>(tabViewId, oldRow),
             )
+            // Keep SECTION_DIVIDERS_TABLE synchronized without UNIQUE(ViewId, RowNr) ON CONFLICT REPLACE collisions.
+            db.delete(
+                TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE,
+                "${TrackingViewsDbHelper.VIEW_ID}=? AND ${TrackingViewsDbHelper.ROW_NR}=?",
+                arrayOf(tabViewId.toString(), oldRow.toString()),
+            )
+            shiftSectionDividersCollisionSafe(db, tabViewId, "> ?", oldRow, -1)
             if (targetRow > oldRow) targetRow--
         }
         return targetRow
@@ -102,6 +116,7 @@ internal object TrackingViewsGridMutationHelper {
                     "WHERE ${TrackingViewsDbHelper.VIEW_ID}=? AND ${TrackingViewsDbHelper.ROW_NR} >= ?",
                 arrayOf<Any>(tabViewId, targetRow),
             )
+            shiftSectionDividersCollisionSafe(db, tabViewId, ">= ?", targetRow, +1)
             1
         } else {
             db.execSQL(
@@ -113,6 +128,33 @@ internal object TrackingViewsGridMutationHelper {
             )
             initialTargetCol
         }
+    }
+
+    /**
+     * Two-pass negative-temp shift for `SECTION_DIVIDERS_TABLE` to prevent SQLite
+     * `UNIQUE(ViewId, RowNr) ON CONFLICT REPLACE` from silently dropping adjacent consecutive dividers.
+     */
+    @JvmStatic
+    fun shiftSectionDividersCollisionSafe(
+        db: SQLiteDatabase,
+        tabViewId: Long,
+        rowPredicate: String,
+        thresholdRow: Int,
+        delta: Int,
+    ) {
+        val deltaExpr = if (delta >= 0) "+$delta" else "$delta"
+        db.execSQL(
+            "UPDATE ${TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE} " +
+                "SET ${TrackingViewsDbHelper.ROW_NR}=-(${TrackingViewsDbHelper.ROW_NR}$deltaExpr) " +
+                "WHERE ${TrackingViewsDbHelper.VIEW_ID}=? AND ${TrackingViewsDbHelper.ROW_NR} $rowPredicate",
+            arrayOf<Any>(tabViewId, thresholdRow),
+        )
+        db.execSQL(
+            "UPDATE ${TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE} " +
+                "SET ${TrackingViewsDbHelper.ROW_NR}=-${TrackingViewsDbHelper.ROW_NR} " +
+                "WHERE ${TrackingViewsDbHelper.VIEW_ID}=? AND ${TrackingViewsDbHelper.ROW_NR} < 0",
+            arrayOf<Any>(tabViewId),
+        )
     }
 
     private fun queryFieldOrigin(db: SQLiteDatabase, sensorFieldId: Long): Triple<Long, Int, Int>? {
@@ -214,41 +256,46 @@ internal object TrackingViewsGridMutationHelper {
     }
 
     private fun remapSectionDividers(db: SQLiteDatabase, tabViewId: Long, distinctRows: List<Int>) {
+        val dividers = ArrayList<Pair<Long, Int>>()
         db.query(
             TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE,
-            arrayOf(TrackingViewsDbHelper.C_ID, TrackingViewsDbHelper.ROW_NR, TrackingViewsDbHelper.TITLE),
+            arrayOf(TrackingViewsDbHelper.C_ID, TrackingViewsDbHelper.ROW_NR),
             "${TrackingViewsDbHelper.VIEW_ID}=?",
             arrayOf(tabViewId.toString()),
             null,
             null,
-            null,
+            "${TrackingViewsDbHelper.ROW_NR} ASC",
         ).use { divCursor ->
             while (divCursor.moveToNext()) {
-                updateOrDeleteDivider(db, divCursor.getLong(0), divCursor.getInt(1), distinctRows)
+                dividers.add(divCursor.getLong(0) to divCursor.getInt(1))
             }
         }
-    }
-
-    private fun updateOrDeleteDivider(
-        db: SQLiteDatabase,
-        divId: Long,
-        origRow: Int,
-        distinctRows: List<Int>,
-    ) {
-        val newRowIndex = distinctRows.indexOf(origRow) + 1
-        if (newRowIndex <= 1) {
-            db.delete(
-                TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE,
-                "${TrackingViewsDbHelper.C_ID}=?",
-                arrayOf(divId.toString()),
-            )
-        } else if (newRowIndex != origRow) {
-            val divVal = ContentValues().apply { put(TrackingViewsDbHelper.ROW_NR, newRowIndex) }
-            db.update(
-                TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE,
-                divVal,
-                "${TrackingViewsDbHelper.C_ID}=?",
-                arrayOf(divId.toString()),
+        var parkedNegative = false
+        for ((divId, origRow) in dividers) {
+            val newRowIndex = distinctRows.indexOf(origRow) + 1
+            if (newRowIndex <= 1) {
+                db.delete(
+                    TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE,
+                    "${TrackingViewsDbHelper.C_ID}=?",
+                    arrayOf(divId.toString()),
+                )
+            } else if (newRowIndex != origRow) {
+                val divVal = ContentValues().apply { put(TrackingViewsDbHelper.ROW_NR, -newRowIndex) }
+                db.update(
+                    TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE,
+                    divVal,
+                    "${TrackingViewsDbHelper.C_ID}=?",
+                    arrayOf(divId.toString()),
+                )
+                parkedNegative = true
+            }
+        }
+        if (parkedNegative) {
+            db.execSQL(
+                "UPDATE ${TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE} " +
+                    "SET ${TrackingViewsDbHelper.ROW_NR}=-${TrackingViewsDbHelper.ROW_NR} " +
+                    "WHERE ${TrackingViewsDbHelper.VIEW_ID}=? AND ${TrackingViewsDbHelper.ROW_NR} < 0",
+                arrayOf<Any>(tabViewId),
             )
         }
     }
@@ -536,7 +583,11 @@ internal object TrackingViewsGridMutationHelper {
     ) {
         for (rowVals in rows) {
             val cloned = ContentValues(rowVals).apply { put(TrackingViewsDbHelper.VIEW_ID, newViewId) }
-            db.insert(table, null, cloned)
+            if (db.insert(table, null, cloned) == -1L) {
+                throw android.database.sqlite.SQLiteException(
+                    "Failed to clone row into $table for viewId=$newViewId"
+                )
+            }
         }
     }
 

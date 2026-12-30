@@ -83,15 +83,20 @@ internal object WorkoutClusterSimilarityMath {
         return HIT_COUNT_TIEBREAKER_MAX_BONUS * hitFactor * spatialGate
     }
 
+    private const val DEFAULT_TOL_DISTANCE_RATIO = 0.25
+
     /**
-     * Computes normalized distance ratio term against [refDistance] with zero-distance edge guards.
+     * Computes normalized distance ratio term against [refDistance] with zero-distance and
+     * non-positive/non-finite tolerance guards (`REQ-STB-064.4`).
      */
-    fun computeDistanceRatio(distance: Double, refDistance: Double, tolDistance: Double): Double =
-        when {
-            refDistance > 0.0 -> kotlin.math.abs(distance - refDistance) / refDistance / tolDistance
+    fun computeDistanceRatio(distance: Double, refDistance: Double, tolDistance: Double): Double {
+        val safeTol = if (tolDistance.isFinite() && tolDistance > 0.0) tolDistance else DEFAULT_TOL_DISTANCE_RATIO
+        return when {
+            refDistance > 0.0 -> kotlin.math.abs(distance - refDistance) / refDistance / safeTol
             distance == 0.0 -> 0.0
             else -> 1.0
         }
+    }
 
     /**
      * Normalizes a workout or cluster name by stripping trailing hit/variant counters (`#N`, `var N`).

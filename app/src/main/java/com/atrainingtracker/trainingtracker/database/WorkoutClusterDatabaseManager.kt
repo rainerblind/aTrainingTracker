@@ -399,9 +399,10 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
             }
             val probableSportCol = cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_PROBABLE_SPORT_ID)
             val refDistCol = cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_REF_DISTANCE)
+            val nameCol = cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_NAME)
             return WorkoutCluster(
                 id = cursor.getLong(cursor.getColumnIndexOrThrow(BaseColumns._ID)),
-                name = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_NAME)),
+                name = if (!cursor.isNull(nameCol)) cursor.getString(nameCol) ?: "" else "",
                 probableSportId = cursor.getLong(probableSportCol),
                 startLat = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_START_LAT)),
                 startLng = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_START_LNG)),
@@ -721,7 +722,7 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
                 selection, chunkArgs, null, null, null
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    results[cursor.getLong(0)] = cursor.getString(1)
+                    results[cursor.getLong(0)] = cursor.getString(1).orEmpty()
                 }
             }
         }

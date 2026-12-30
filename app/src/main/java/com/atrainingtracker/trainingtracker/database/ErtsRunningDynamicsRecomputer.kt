@@ -148,24 +148,50 @@ object ErtsRunningDynamicsRecomputer {
         }
         return ErtsRunningDynamicsPlan(hasHwSl, hasHwVr, updSl, updVr, effSl, effVr, vos, gcts, gctbs, anyRd)
     }
+    @Suppress("LongParameterList")
     internal fun ensureAndCollectCanonicalColumns(
-        db: SQLiteDatabase, table: String, existing: Set<String>,
-        plan: ErtsRunningDynamicsPlan, outCols: MutableList<String>
+        db: SQLiteDatabase,
+        table: String,
+        existing: Set<String>,
+        plan: ErtsRunningDynamicsPlan,
+        outCols: MutableList<String>,
+        ensureColumn: (SQLiteDatabase, String, String, String, String?) -> Boolean = ::defaultEnsureColumn
     ) {
-        val sl = SensorType.STEP_LENGTH.name; val vr = SensorType.VERTICAL_RATIO.name
-        ensureCol(db, table, existing, sl, plan.shouldUpdateStepLength, plan.stepLengthSeries, outCols)
-        ensureCol(db, table, existing, vr, plan.shouldUpdateVerticalRatio, plan.verticalRatioSeries, outCols)
+        val sl = SensorType.STEP_LENGTH.name
+        val vr = SensorType.VERTICAL_RATIO.name
+        ensureCol(db, table, existing, sl, plan.shouldUpdateStepLength, plan.stepLengthSeries, outCols, ensureColumn)
+        ensureCol(
+            db, table, existing, vr, plan.shouldUpdateVerticalRatio, plan.verticalRatioSeries, outCols, ensureColumn
+        )
     }
+
+    @Suppress("LongParameterList")
     private fun ensureCol(
-        db: SQLiteDatabase, table: String, existing: Set<String>, col: String,
-        shouldUpdate: Boolean, series: Array<Double?>, outCols: MutableList<String>
+        db: SQLiteDatabase,
+        table: String,
+        existing: Set<String>,
+        col: String,
+        shouldUpdate: Boolean,
+        series: Array<Double?>,
+        outCols: MutableList<String>,
+        ensureColumn: (SQLiteDatabase, String, String, String, String?) -> Boolean
     ) {
         if (!shouldUpdate) return
-        if (existing.contains(col)) outCols.add(col)
-        else if (series.any { it != null }) {
-            SqliteSchemaUtils.addColumnIfNotExistsLenient(db, table, col, "real", null); outCols.add(col)
+        if (existing.contains(col)) {
+            outCols.add(col)
+        } else if (series.any { it != null } && ensureColumn(db, table, col, "real", null)) {
+            outCols.add(col)
         }
     }
+
+    private fun defaultEnsureColumn(
+        db: SQLiteDatabase,
+        table: String,
+        col: String,
+        sqlType: String,
+        defaultSql: String?
+    ): Boolean = SqliteSchemaUtils.addColumnIfNotExistsLenient(db, table, col, sqlType, defaultSql) ||
+        SqliteSchemaUtils.hasColumn(db, table, col)
     internal fun bindRdColumn(
         stmt: SQLiteStatement, bindIdx: Int, col: String, plan: ErtsRunningDynamicsPlan, rowIndex: Int
     ): Boolean {

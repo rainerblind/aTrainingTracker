@@ -147,6 +147,10 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
 
         try {
             long id = getDatabase().insert(KnownLocationsDbHelper.TABLE, null, values);
+            if (id == -1L) {
+                Log.e(TAG, "Failed to insert known location: " + name);
+                return null;
+            }
             myLocation = new MyLocation(id, latitude, longitude, name, altitude, radius, sanitizedHitCount, isLocked, source);
         } catch (SQLException e) {
             Log.e(TAG, "Error while writing" + e);

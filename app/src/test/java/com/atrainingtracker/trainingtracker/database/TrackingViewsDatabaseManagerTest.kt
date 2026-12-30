@@ -957,8 +957,14 @@ class TrackingViewsDatabaseManagerTest {
         }
         verify(atLeast = 1) {
             mockDb.execSQL(
-                match { it.contains("UPDATE SectionDividersTable SET RowNr=RowNr+1 WHERE ViewId=? AND RowNr >= ?") },
+                match { it.contains("UPDATE SectionDividersTable SET RowNr=-(RowNr+1) WHERE ViewId=? AND RowNr >= ?") },
                 match<Array<Any>> { it.size == 2 && it[0] == 10L && it[1] == 2 }
+            )
+        }
+        verify(atLeast = 1) {
+            mockDb.execSQL(
+                match { it.contains("UPDATE SectionDividersTable SET RowNr=-RowNr WHERE ViewId=? AND RowNr < 0") },
+                match<Array<Any>> { it.size == 1 && it[0] == 10L }
             )
         }
         verify(exactly = 1) { mockDb.setTransactionSuccessful() }

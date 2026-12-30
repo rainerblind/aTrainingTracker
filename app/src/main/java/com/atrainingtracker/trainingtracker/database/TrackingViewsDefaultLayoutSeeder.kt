@@ -249,6 +249,10 @@ internal object TrackingViewsDefaultLayoutSeeder {
             showMmpCurve = showMmpCurve,
         )
         val newViewId = db.insert(TrackingViewsDbHelper.VIEWS_TABLE, null, values)
+        if (newViewId == -1L) {
+            Log.e(TAG, "addDefaultActivity: failed to insert view for $activityType (layoutNr=$layoutNr)")
+            return -1L
+        }
         for (rowData in rowDataList) {
             insertDefaultRowData(db, newViewId, activityType, rowData, values)
         }
@@ -319,7 +323,11 @@ internal object TrackingViewsDefaultLayoutSeeder {
         values.put(TrackingViewsDbHelper.SHOW_GRAPH, rowData.showGraph.toSqliteInt())
         values.put(TrackingViewsDbHelper.GRAPH_HORIZON_S, rowData.graphHorizonS)
         values.put(TrackingViewsDbHelper.GRAPH_COLOR, rowData.graphColor)
-        db.insert(TrackingViewsDbHelper.ROWS_TABLE, null, values)
+        if (db.insert(TrackingViewsDbHelper.ROWS_TABLE, null, values) == -1L) {
+            throw android.database.sqlite.SQLiteException(
+                "Failed to insert default row ${rowData.sensorType.name} for viewId=$newViewId"
+            )
+        }
     }
 
     private fun createUnifiedRow1(): MutableList<RowData> = LinkedList<RowData>().apply {

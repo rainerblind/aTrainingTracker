@@ -1405,7 +1405,13 @@ class MainActivityWithNavigation :
         }
         TrainingApplication.setResumeFromCrash(false)
         lifecycleScope.launch(ioDispatcher) {
-            WorkoutRepository.getInstance(applicationContext).discardOrFinishUnfinishedWorkout()
+            try {
+                WorkoutRepository.getInstance(applicationContext).discardOrFinishUnfinishedWorkout()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "chooseStart: failed to finalize unfinished workouts: ${e.message}", e)
+            }
             evaluateColdLaunchBatteryCheck()
         }
     }
