@@ -232,6 +232,7 @@
 | P2 | `ATT-10410` | `d824bc61` | 2026-12-30 | `tier-a` · Condense aspice_governance.md (98.6 KB -> <=15 KB) and install 3-Strikes Tooling Cap & tools/ Testing Policy | `anthropic_upstream_outage` (probe `f6d23727-c459-435b-b65c-0fb7f2017bdd`, opus `0dd4d655-0b3b-4774-a0eb-f868f3eb562c`, rev `6ba75071-8d9e-4eab-9fe3-a26372d30013`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10976` | `Pending merge` | 2026-12-30 | `severity-major` · Fix WorkoutSummaries finalization swallow, crop NULL baseline rebasing, WorkoutSamplesColumnCache drift, and query integrity bugs | `anthropic_upstream_outage` (probe `ad87b803-8cf9-4078-b7ea-b1084a705d51`, opus `06a9c82c-6627-4114-b085-d2d8ce2b87ed`, rev `46d16b97-6cd0-4a71-a854-d68bdc5ecc88`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10407` | `Pending merge` | 2026-12-30 | `tier-a` · Move app device testing and sensor simulator scripts from tools/ to device_testing/ | `anthropic_upstream_outage` (probe `7fdeb157-78de-4560-ab03-f28584fcc819`, opus `2a81a7c8-ccf4-49a6-9df9-c84238637b2c`, rev `49a7bdc2-597d-4da8-ba26-e6d14000c289`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-11043` | `Pending merge` | 2026-12-30 | `severity-major` · Process-Escape: SportTypeDbHelper normalizeApplicationContext breaks French locale deduplication in SportTypeRealSqliteMigrationTest (fro... | `anthropic_upstream_outage` (probe `7fdeb157-78de-4560-ab03-f28584fcc819`, opus `2a81a7c8-ccf4-49a6-9df9-c84238637b2c`, rev `b3daf4b9-cb8e-4337-926d-7468dd98ab8c`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
