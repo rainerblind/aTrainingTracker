@@ -39,7 +39,7 @@ import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrv
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessCalculator
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
-import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository

@@ -19,7 +19,11 @@
 package com.atrainingtracker.trainingtracker.database
 
 /**
- * Encapsulates performance, volume, and recency statistics for a Workout Cluster (REQ-SET-068 / REQ-SET-070).
+ * Encapsulates performance, volume, and recency statistics for a Workout Cluster
+ * (`REQ-SET-068`, `REQ-SET-070`, `REQ-DAT-055.4`).
+ *
+ * Pure persistence DTO without Android `Context` or string-resource formatting; localized
+ * relative recency formatting lives in `ui/clusters/WorkoutClusterRecencyFormatter`.
  */
 data class WorkoutClusterStats @JvmOverloads constructor(
     val clusterId: Long = 0L,
@@ -34,7 +38,7 @@ data class WorkoutClusterStats @JvmOverloads constructor(
     val totalActiveTimeSec: Long = 0L
 ) {
     val avgSpeedKmh: Double
-        get() = avgSpeedMps * 3.6
+        get() = avgSpeedMps * MPS_TO_KMH
 
     val avgDistanceMeters: Double
         get() = if (workoutCount > 0) totalDistanceMeters / workoutCount else 0.0
@@ -43,39 +47,13 @@ data class WorkoutClusterStats @JvmOverloads constructor(
         get() = if (workoutCount > 0) totalAscentMeters / workoutCount else 0L
 
     val avgPaceSecPerKm: Double
-        get() = if (avgSpeedMps > 0.0) 1000.0 / avgSpeedMps else 0.0
+        get() = if (avgSpeedMps > 0.0) METERS_PER_KM / avgSpeedMps else 0.0
 
     companion object {
+        private const val MPS_TO_KMH = 3.6
+        private const val METERS_PER_KM = 1000.0
+
         @JvmField
         val EMPTY = WorkoutClusterStats()
-
-        /**
-         * Formats a unix timestamp (seconds) into a localized medium date string with relative recency.
-         * (e.g., "14.09.2026 (Today)", "13.09.2026 (Yesterday)", "10.09.2026 (4 days ago)", "24.08.2026 (2 weeks ago)")
-         */
-        @JvmStatic
-        fun formatRelativeRecency(
-            context: android.content.Context,
-            timestampS: Long?,
-            nowS: Long = System.currentTimeMillis() / 1000L
-        ): String {
-            if (timestampS == null || timestampS <= 0L) return ""
-            val date = java.util.Date(timestampS * 1000L)
-            val dateStr = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(date)
-            val diffS = maxOf(0L, nowS - timestampS)
-            val days = (diffS / 86400L).toInt()
-
-            val relativeStr = when {
-                days == 0 -> context.getString(com.atrainingtracker.R.string.cluster_stats_today)
-                days == 1 -> context.getString(com.atrainingtracker.R.string.cluster_stats_yesterday)
-                days in 2..6 -> context.getString(com.atrainingtracker.R.string.cluster_stats_days_ago, days)
-                else -> {
-                    val weeks = maxOf(1, days / 7)
-                    context.getString(com.atrainingtracker.R.string.cluster_stats_weeks_ago, weeks)
-                }
-            }
-            return "$dateStr ($relativeStr)"
-        }
     }
 }
-

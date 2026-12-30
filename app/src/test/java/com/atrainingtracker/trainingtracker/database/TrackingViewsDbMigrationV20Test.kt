@@ -62,8 +62,8 @@ class TrackingViewsDbMigrationV20Test {
     @Test
     fun testTrackingViewsDbHelper_v19ToV20Migration_addsShowMmpCurveColumn() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDatabaseManager.TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V15)
-        database.execSQL(TrackingViewsDatabaseManager.TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V19)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V15)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V19)
         database.execSQL(TrackingViewsDatabaseManager.TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 19
 

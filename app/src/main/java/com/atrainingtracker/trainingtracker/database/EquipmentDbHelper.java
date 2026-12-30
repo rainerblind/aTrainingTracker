@@ -34,7 +34,7 @@ import androidx.annotation.Nullable;
 import com.atrainingtracker.banalservice.BSportType;
 import com.atrainingtracker.util.CursorUtils;
 import com.atrainingtracker.util.EnumUtils;
-import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository;
+import com.atrainingtracker.trainingtracker.database.EquipmentMutationNotifier;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -129,7 +129,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
     @androidx.annotation.VisibleForTesting
     public static void resetForTesting(EquipmentDbHelper newInstance) {
         synchronized (EquipmentDbHelper.class) {
-            if (sInstance != null && sInstance != newInstance) {
+            if (sInstance != null && (newInstance == null || !sInstance.equals(newInstance))) {
                 try {
                     sInstance.close();
                 } catch (Exception ignored) {
@@ -333,7 +333,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             db.endTransaction();
         }
         if (succeeded) {
-            EquipmentRepository.notifyEquipmentLinksChanged(null);
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged(null);
         }
     }
 
@@ -414,7 +414,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             db.endTransaction();
         }
         if (succeeded) {
-            EquipmentRepository.notifyEquipmentLinksChanged(deviceId);
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged(deviceId);
         }
     }
 
@@ -434,7 +434,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                     new String[]{String.valueOf(equipmentId), String.valueOf(deviceId)});
             if (DEBUG) Log.d(TAG, "removeDeviceLink: unlinked eq " + equipmentId + " from device " + deviceId);
             if (deleted > 0) {
-                EquipmentRepository.notifyEquipmentLinksChanged(deviceId);
+                EquipmentMutationNotifier.notifyEquipmentLinksChanged(deviceId);
             }
         } catch (Exception e) {
             Log.e(TAG, "Error removing device link: eq=" + equipmentId + ", dev=" + deviceId, e);
@@ -565,9 +565,9 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         }
         if (committed) {
             if (swappedSensorId > 0L) {
-                EquipmentRepository.notifyEquipmentLinksChanged(swappedSensorId);
+                EquipmentMutationNotifier.notifyEquipmentLinksChanged(swappedSensorId);
             }
-            EquipmentRepository.notifyEquipmentLinksChanged(sensorId);
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged(sensorId);
         }
         return committed;
     }
@@ -587,7 +587,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                     new String[]{String.valueOf(equipmentId), String.valueOf(deviceId)});
             if (DEBUG) Log.d(TAG, "updateDeviceLinkWheelPosition: eq " + equipmentId + ", dev " + deviceId + " -> " + wheelPosition + " (rows: " + updated + ")");
             if (updated > 0) {
-                EquipmentRepository.notifyEquipmentLinksChanged(deviceId);
+                EquipmentMutationNotifier.notifyEquipmentLinksChanged(deviceId);
             }
         } catch (Exception e) {
             Log.e(TAG, "Error updating device link wheel position: eq=" + equipmentId + ", dev=" + deviceId, e);
@@ -834,15 +834,15 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
-        EquipmentRepository.notifyEquipmentLinksChanged(null);
-        EquipmentRepository.notifyFootPodCalibrationHistoryChanged(id);
+        EquipmentMutationNotifier.notifyEquipmentLinksChanged(null);
+        EquipmentMutationNotifier.notifyFootPodCalibrationHistoryChanged(id);
     }
 
     /** Deletes all foot pod calibration factors & history rows for a deleted device (`REQ-SEN-044.3`). */
     public void deleteFootPodCalibrationForDevice(long deviceId) {
         if (deviceId <= 0L) return;
         FootPodCalibrationStore.deleteForDevice(this.getWritableDatabase(), deviceId);
-        EquipmentRepository.notifyFootPodCalibrationHistoryChanged(null);
+        EquipmentMutationNotifier.notifyFootPodCalibrationHistoryChanged(null);
     }
 
 
@@ -1120,7 +1120,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
 
         if (succeeded) {
             if (DEBUG) Log.d(TAG, "inserted");
-            EquipmentRepository.notifyEquipmentLinksChanged((long) antDeviceId);
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged((long) antDeviceId);
         }
     }
 
@@ -1341,7 +1341,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         }
 
         if (newId != -1) {
-            EquipmentRepository.notifyEquipmentLinksChanged(null);
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged(null);
         }
         if (DEBUG) Log.i(TAG, "added equipment with id: " + newId);
         return newId;

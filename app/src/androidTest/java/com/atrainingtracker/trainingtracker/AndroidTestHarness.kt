@@ -25,7 +25,7 @@ import android.os.Build
 import android.os.ConditionVariable
 import android.os.SystemClock
 import androidx.test.rule.GrantPermissionRule
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.tracker.TrackerService

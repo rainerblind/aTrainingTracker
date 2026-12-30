@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+
 import android.app.Application
 import android.content.ContentValues
 import android.content.Context
@@ -554,9 +556,10 @@ class DatabaseContextExceptionAndHygieneHardeningTest {
         val workoutId = db.insertOrThrow(WorkoutSummaries.TABLE, null, values)
         assertTrue(workoutId > 0L)
 
-        // 1. getCursorForAllWorkouts() omits unused legacy columns while satisfying WorkoutDataMapper.readCursorSnapshot
-        summariesMgr.cursorForAllWorkouts.use { cursor ->
-            assertNotNull(cursor)
+        // 1. queryAllWorkoutsDesc() omits unused legacy columns while satisfying WorkoutDataMapper.readCursorSnapshot
+        var visitedDesc = false
+        summariesMgr.queryAllWorkoutsDesc { cursor ->
+            visitedDesc = true
             val cols = cursor.columnNames.toSet()
             assertEquals(WorkoutSummariesDatabaseManager.WORKOUT_LIST_COLUMNS.toSet(), cols)
             assertFalse(WorkoutSummaries.GC_DATA in cols)
@@ -579,10 +582,12 @@ class DatabaseContextExceptionAndHygieneHardeningTest {
             assertEquals("alt_blob", snapshot.encodedAltitudes)
             assertEquals("dist_blob", snapshot.encodedDistances)
         }
+        assertTrue(visitedDesc)
 
-        // 2. getCursorForAllWorkoutsAsc() projects strictly the 10 cluster-candidate columns (no streams/GC/text)
-        summariesMgr.cursorForAllWorkoutsAsc.use { cursor ->
-            assertNotNull(cursor)
+        // 2. queryAllWorkoutsAsc() projects strictly the 10 cluster-candidate columns (no streams/GC/text)
+        var visitedAsc = false
+        summariesMgr.queryAllWorkoutsAsc { cursor ->
+            visitedAsc = true
             val cols = cursor.columnNames.toSet()
             assertEquals(10, cols.size)
             assertEquals(WorkoutSummariesDatabaseManager.CLUSTER_CANDIDATE_COLUMNS.toSet(), cols)
@@ -602,5 +607,6 @@ class DatabaseContextExceptionAndHygieneHardeningTest {
             assertEquals("_p~iF~ps|U_ulLnnqC", dto.mapPolyline)
             assertEquals(48.10, dto.bounds?.minLat ?: Double.NaN, 0.001)
         }
+        assertTrue(visitedAsc)
     }
 }

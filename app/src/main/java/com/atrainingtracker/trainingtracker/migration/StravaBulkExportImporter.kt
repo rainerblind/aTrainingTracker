@@ -464,8 +464,9 @@ object StravaBulkExportImporter {
                     val baseFileName = summariesDb.getBaseFileName(workoutId)
                     if (baseFileName != null) {
                         try {
-                            val samplesDb = com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.getInstance(context).database
-                            val interpolated = WorkoutPhotoManager.interpolateCoordinatesAtTimestamp(samplesDb, baseFileName, takenAtMs)
+                            val interpolated = WorkoutPhotoManager.interpolateCoordinatesAtTimestamp(
+                                context, baseFileName, takenAtMs
+                            )
                             if (interpolated != null) {
                                 latitude = interpolated.latitude
                                 longitude = interpolated.longitude

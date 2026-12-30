@@ -265,8 +265,8 @@ class DatabaseSchemaMigrationAndLayoutIntegrityTest {
         val db = openFreshDb("tv_v3_to_latest.db")
         val helper = TrackingViewsDbHelper(context)
         try {
-            db.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V3)
-            db.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V3)
+            db.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V3)
+            db.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V3)
 
             val v1 = db.insertOrThrow(TrackingViewsDbHelper.VIEWS_TABLE, null, ContentValues().apply {
                 put(TrackingViewsDbHelper.ACTIVITY_TYPE, ActivityType.BIKE_POWER.name)

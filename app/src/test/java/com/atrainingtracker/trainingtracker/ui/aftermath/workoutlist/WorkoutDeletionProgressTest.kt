@@ -24,8 +24,8 @@ import android.content.Context
 import androidx.core.app.NotificationManagerCompat
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.DeletionProgress
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData

@@ -22,7 +22,7 @@ import com.atrainingtracker.trainingtracker.repositories.AthleteMetricsRepositor
 
 import android.app.Application
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
-import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig

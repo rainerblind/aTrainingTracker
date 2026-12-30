@@ -18,12 +18,20 @@
 
 package com.atrainingtracker.trainingtracker.database;
 
+import android.content.Context;
+
 import androidx.annotation.NonNull;
+import androidx.annotation.StringRes;
 
 import com.atrainingtracker.R;
-import com.atrainingtracker.trainingtracker.TrainingApplication;
 
-
+/**
+ * Persisted extrema metric types recorded in {@code WorkoutSummaries.db} ({@code EXTREMA_VALUES}).
+ *
+ * Decoupled from global {@code TrainingApplication.getAppContext()} (`REQ-DAT-055.4`, `ATT-10139`):
+ * {@link #toString()} returns the canonical enum {@link #name()}, while UI callers format localized
+ * labels explicitly via {@link #getNameId()} or {@link #getDisplayName(Context)}.
+ */
 public enum ExtremaType {
     MAX(R.string.max),
     MIN(R.string.min),
@@ -37,15 +45,33 @@ public enum ExtremaType {
     DFA_A1_LATE_MEAN(R.string.hrv_durability_late_mean),
     DFA_A1_DRIFT_PCT(R.string.hrv_durability_drift);
 
+    @StringRes
     private final int nameId;
 
-    ExtremaType(int nameId) {
+    ExtremaType(@StringRes int nameId) {
         this.nameId = nameId;
+    }
+
+    /**
+     * Returns the string resource ID for localized UI rendering (`REQ-DAT-055.4`).
+     */
+    @StringRes
+    public int getNameId() {
+        return nameId;
+    }
+
+    /**
+     * Resolves the localized display label for this extrema type using an explicit {@link Context}
+     * (`REQ-DAT-055.4`).
+     */
+    @NonNull
+    public String getDisplayName(@NonNull Context context) {
+        return context.getString(nameId);
     }
 
     @NonNull
     @Override
     public String toString() {
-        return TrainingApplication.getAppContext().getString(nameId);
+        return name();
     }
 }

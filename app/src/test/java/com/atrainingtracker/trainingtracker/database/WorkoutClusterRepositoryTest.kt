@@ -15,6 +15,10 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.repositories.ClusterMutationEvent
+
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.Cursor

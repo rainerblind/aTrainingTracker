@@ -41,7 +41,7 @@ import com.atrainingtracker.database.DatabaseConstants;
 import com.atrainingtracker.util.CursorUtils;
 import com.atrainingtracker.util.EnumUtils;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
-import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository;
+import com.atrainingtracker.banalservice.database.SportTypeMutationNotifier;
 
 import java.util.ArrayList;
 import com.atrainingtracker.database.BaseDatabaseManager;
@@ -290,7 +290,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         values.put(SportType.GOLDEN_CHEETAH_SUB_SPORT, normalizeGcSubSport(gcSubSport));
         int updatedRows = getDatabase().update(SportType.TABLE, values, SportType.C_ID + "=?", new String[]{Long.toString(id)});
         if (updatedRows > 0) {
-            SportTypesRepository.notifySportTypesChanged();
+            SportTypeMutationNotifier.notifySportTypesChanged();
             return true;
         }
         return false;
@@ -376,7 +376,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                 new String[]{Long.toString(id)}
         );
         if (updatedRows > 0) {
-            SportTypesRepository.notifySportTypesChanged();
+            SportTypeMutationNotifier.notifySportTypesChanged();
             return true;
         }
         return false;
@@ -560,7 +560,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         }
 
         if (mutated) {
-            SportTypesRepository.notifySportTypesChanged();
+            SportTypeMutationNotifier.notifySportTypesChanged();
         }
         return resultId;
     }
@@ -855,7 +855,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         cv.put(SportType.IS_PLACEHOLDER, 0);
         long insertedId = db.insert(SportType.TABLE, null, cv);
         if (insertedId != -1L) {
-            SportTypesRepository.notifySportTypesChanged();
+            SportTypeMutationNotifier.notifySportTypesChanged();
         }
         return insertedId;
     }
@@ -869,7 +869,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                 SportType.C_ID + "=?",
                 new String[]{Long.toString(id)});
         if (deletedRows > 0) {
-            SportTypesRepository.notifySportTypesChanged();
+            SportTypeMutationNotifier.notifySportTypesChanged();
         }
     }
 

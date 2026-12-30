@@ -21,16 +21,23 @@ package com.atrainingtracker.trainingtracker.database.hrv
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.database.SqliteConnectionConfig
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Repository coordinating workout beat-to-beat RR persistence and retrieval (`REQ-PER-034.1`).
+ * Repository coordinating workout beat-to-beat RR persistence and retrieval (`REQ-PER-034.1`,
+ * `REQ-DAT-055.7`).
  */
 class WorkoutRrRepository private constructor(
-    private val databaseManagerProvider: () -> WorkoutRrDatabaseManager
+    private val databaseManagerProvider: () -> WorkoutRrDatabaseManager,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
-    constructor(databaseManager: WorkoutRrDatabaseManager) : this({ databaseManager })
+    @JvmOverloads
+    constructor(
+        databaseManager: WorkoutRrDatabaseManager,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ) : this({ databaseManager }, ioDispatcher)
 
     private val databaseManager: WorkoutRrDatabaseManager
         get() = databaseManagerProvider()
@@ -50,11 +57,11 @@ class WorkoutRrRepository private constructor(
     fun getMaxBeatIndexBlocking(workoutId: Long): Int =
         databaseManager.getMaxBeatIndex(workoutId)
 
-    suspend fun getMaxBeatIndex(workoutId: Long): Int = withContext(Dispatchers.IO) {
+    suspend fun getMaxBeatIndex(workoutId: Long): Int = withContext(ioDispatcher) {
         databaseManager.getMaxBeatIndex(workoutId)
     }
 
-    suspend fun insertIntervals(intervals: List<WorkoutRrInterval>): Int = withContext(Dispatchers.IO) {
+    suspend fun insertIntervals(intervals: List<WorkoutRrInterval>): Int = withContext(ioDispatcher) {
         databaseManager.insertIntervals(intervals)
     }
 
@@ -62,29 +69,29 @@ class WorkoutRrRepository private constructor(
      * Persists post-workout beat-level artifact and gap flags into `WorkoutRr.db` (`REQ-HRV-048.2`).
      */
     suspend fun updateBeatQualityFlags(workoutId: Long, updates: List<BeatQualityFlagUpdate>): Int =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             databaseManager.updateBeatQualityFlags(workoutId, updates)
         }
 
-    suspend fun getIntervalsForWorkout(workoutId: Long): List<WorkoutRrInterval> = withContext(Dispatchers.IO) {
+    suspend fun getIntervalsForWorkout(workoutId: Long): List<WorkoutRrInterval> = withContext(ioDispatcher) {
         databaseManager.getIntervalsForWorkout(workoutId)
     }
 
-    suspend fun hasIntervalsForWorkout(workoutId: Long): Boolean = withContext(Dispatchers.IO) {
+    suspend fun hasIntervalsForWorkout(workoutId: Long): Boolean = withContext(ioDispatcher) {
         databaseManager.hasIntervalsForWorkout(workoutId)
     }
 
     /** Deletes RR beats for [workoutId] strictly after [cutoffTimestampMs] (`REQ-WKO-041.3`). */
     suspend fun deleteIntervalsAfterTimestamp(workoutId: Long, cutoffTimestampMs: Long): Int =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             databaseManager.deleteIntervalsAfterTimestamp(workoutId, cutoffTimestampMs)
         }
 
-    suspend fun deleteWorkout(workoutId: Long): Int = withContext(Dispatchers.IO) {
+    suspend fun deleteWorkout(workoutId: Long): Int = withContext(ioDispatcher) {
         databaseManager.deleteWorkout(workoutId)
     }
 
-    suspend fun deleteAll(): Int = withContext(Dispatchers.IO) {
+    suspend fun deleteAll(): Int = withContext(ioDispatcher) {
         databaseManager.deleteAll()
     }
 
@@ -96,9 +103,9 @@ class WorkoutRrRepository private constructor(
         fun getInstance(context: Context): WorkoutRrRepository {
             val appContext = SqliteConnectionConfig.normalizeApplicationContext(context) ?: context
             return instance ?: synchronized(this) {
-                instance ?: WorkoutRrRepository {
-                    WorkoutRrDatabaseManager.getInstance(appContext)
-                }.also { instance = it }
+                instance ?: WorkoutRrRepository(
+                    databaseManagerProvider = { WorkoutRrDatabaseManager.getInstance(appContext) }
+                ).also { instance = it }
             }
         }
 

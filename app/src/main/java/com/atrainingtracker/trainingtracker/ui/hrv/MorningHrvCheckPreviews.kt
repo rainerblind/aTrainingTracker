@@ -241,7 +241,6 @@ private fun MorningHrvCheckScreenPreviewAmoled() {
                     swcLower = 4.005,
                     swcUpper = 4.155,
                     calibrationDaysCount = 42,
-                    calibrationProgressMessage = "Calibration complete",
                     todayEntry = null
                 ),
                 isSaved = true,
@@ -288,7 +287,6 @@ private fun MorningHrvCheckCompletedAutoSavedPreviewLight() {
                     swcLower = 4.005,
                     swcUpper = 4.155,
                     calibrationDaysCount = 42,
-                    calibrationProgressMessage = "Calibration complete",
                     todayEntry = sampleEntry
                 ),
                 savedEntryId = 42L,
@@ -341,7 +339,6 @@ private fun MorningHrvCheckCompletedPoorQualityPreviewDark() {
                     swcLower = 4.005,
                     swcUpper = 4.155,
                     calibrationDaysCount = 42,
-                    calibrationProgressMessage = "Calibration complete",
                     todayEntry = sampleEntry
                 ),
                 savedEntryId = null,
@@ -624,7 +621,6 @@ private fun MorningHrvCheckCompletedUnifiedPinnedPreviewLight() {
                     swcLower = 4.005,
                     swcUpper = 4.155,
                     calibrationDaysCount = 42,
-                    calibrationProgressMessage = "Calibration complete",
                     todayEntry = entry
                 ),
                 isSaved = true,

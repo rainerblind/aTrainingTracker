@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+
 import android.app.Application
 import android.content.ContentValues
 import android.content.Context

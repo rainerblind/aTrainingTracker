@@ -38,8 +38,7 @@ import com.atrainingtracker.banalservice.BSportType;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData;
-import com.atrainingtracker.database.CursorProvider;
+import com.atrainingtracker.trainingtracker.database.WorkoutSummaryUpdate;
 import com.atrainingtracker.util.CursorUtils;
 import com.atrainingtracker.util.EnumUtils;
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils;
@@ -121,7 +120,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
     public static void setInstanceForTesting(@Nullable WorkoutSummariesDatabaseManager instance) {
         synchronized (WorkoutSummariesDatabaseManager.class) {
-            if (cInstance != null && cInstance != instance) {
+            if (cInstance != null && (instance == null || !cInstance.equals(instance))) {
                 try {
                     cInstance.closeDatabase();
                 } catch (Exception ignored) {
@@ -143,7 +142,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      *
      * @param workoutData The exhaustive session data to persist.
      */
-    public void updateWorkoutData(WorkoutData workoutData) {
+    public void updateWorkoutData(WorkoutSummaryUpdate workoutData) {
         if (DEBUG) Log.i(TAG, "updateWorkoutData for workoutId: " + workoutData.getId());
 
         ContentValues values = new ContentValues();
@@ -212,8 +211,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
         getDatabase().update(WorkoutSummaries.TABLE,
                 values,
-                WorkoutSummaries.C_ID + "=" + workoutData.getId(),
-                null);
+                WorkoutSummaries.C_ID + "=?",
+                new String[]{String.valueOf(workoutData.getId())});
     }
 
     /**
@@ -432,69 +431,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @NonNull
     public Map<Long, WorkoutClusterStats> getWorkoutClusterStatsForAllClusters() {
-        Map<Long, WorkoutClusterStats> results = new HashMap<>();
-        String sql = "SELECT " +
-                WorkoutSummaries.CLUSTER_ID + ", " +
-                "COUNT(*) AS cnt, " +
-                "MAX(strftime('%s', " + WorkoutSummaries.TIME_START + ")) AS lastHitEpochS, " +
-                "MAX(" + WorkoutSummaries.TIME_START + ") AS lastHitDateStr, " +
-                "AVG(" + WorkoutSummaries.SPEED_AVERAGE_mps + ") AS avgSpeedMps, " +
-                "AVG(" + WorkoutSummaries.TIME_ACTIVE_s + ") AS avgDurationSec, " +
-                "MIN(CASE WHEN " + WorkoutSummaries.FINISHED + " = 1 AND " + WorkoutSummaries.TIME_ACTIVE_s + " > 0 THEN " + WorkoutSummaries.TIME_ACTIVE_s + " ELSE NULL END) AS bestDurationSec, " +
-                "SUM(" + WorkoutSummaries.DISTANCE_TOTAL_m + ") AS totalDistanceMeters, " +
-                "SUM(" + WorkoutSummaries.ASCENDING + ") AS totalAscentMeters, " +
-                "SUM(" + WorkoutSummaries.TIME_ACTIVE_s + ") AS totalActiveTimeSec " +
-                "FROM " + WorkoutSummaries.TABLE + " " +
-                "WHERE " + WorkoutSummaries.CLUSTER_ID + " > 0 " +
-                "GROUP BY " + WorkoutSummaries.CLUSTER_ID;
-
-        try (Cursor cursor = getDatabase().rawQuery(sql, null)) {
-            while (cursor.moveToNext()) {
-                long clusterId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.CLUSTER_ID));
-                int workoutCount = cursor.getInt(cursor.getColumnIndexOrThrow("cnt"));
-
-                int epochCol = cursor.getColumnIndexOrThrow("lastHitEpochS");
-                Long lastHitEpochS = cursor.isNull(epochCol) ? null : cursor.getLong(epochCol);
-
-                int dateCol = cursor.getColumnIndexOrThrow("lastHitDateStr");
-                String lastHitDateStr = cursor.isNull(dateCol) ? null : cursor.getString(dateCol);
-
-                int speedCol = cursor.getColumnIndexOrThrow("avgSpeedMps");
-                double avgSpeedMps = cursor.isNull(speedCol) ? 0.0 : cursor.getDouble(speedCol);
-
-                int avgDurCol = cursor.getColumnIndexOrThrow("avgDurationSec");
-                long avgDurationSec = cursor.isNull(avgDurCol) ? 0L : cursor.getLong(avgDurCol);
-
-                int bestDurCol = cursor.getColumnIndexOrThrow("bestDurationSec");
-                Long bestDurationSec = cursor.isNull(bestDurCol) ? null : cursor.getLong(bestDurCol);
-
-                int distCol = cursor.getColumnIndexOrThrow("totalDistanceMeters");
-                double totalDistanceMeters = cursor.isNull(distCol) ? 0.0 : cursor.getDouble(distCol);
-
-                int ascentCol = cursor.getColumnIndexOrThrow("totalAscentMeters");
-                long totalAscentMeters = cursor.isNull(ascentCol) ? 0L : cursor.getLong(ascentCol);
-
-                int activeTimeCol = cursor.getColumnIndexOrThrow("totalActiveTimeSec");
-                long totalActiveTimeSec = cursor.isNull(activeTimeCol) ? 0L : cursor.getLong(activeTimeCol);
-
-                WorkoutClusterStats stats = new WorkoutClusterStats(
-                        clusterId,
-                        workoutCount,
-                        lastHitEpochS,
-                        lastHitDateStr,
-                        avgSpeedMps,
-                        avgDurationSec,
-                        bestDurationSec,
-                        totalDistanceMeters,
-                        totalAscentMeters,
-                        totalActiveTimeSec
-                );
-                results.put(clusterId, stats);
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error calculating workout cluster stats", e);
-        }
-        return results;
+        return WorkoutSummariesClusterStatsQueries.getWorkoutClusterStatsForAllClusters(getDatabase());
     }
 
     /**
@@ -505,86 +442,49 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @NonNull
     public WorkoutClusterStats getWorkoutClusterStats(long clusterId) {
-        if (clusterId <= 0) {
-            return new WorkoutClusterStats(clusterId, 0, null, null, 0.0, 0L, null, 0.0, 0L, 0L);
-        }
-        String sql = "SELECT " +
-                WorkoutSummaries.CLUSTER_ID + ", " +
-                "COUNT(*) AS cnt, " +
-                "MAX(strftime('%s', " + WorkoutSummaries.TIME_START + ")) AS lastHitEpochS, " +
-                "MAX(" + WorkoutSummaries.TIME_START + ") AS lastHitDateStr, " +
-                "AVG(" + WorkoutSummaries.SPEED_AVERAGE_mps + ") AS avgSpeedMps, " +
-                "AVG(" + WorkoutSummaries.TIME_ACTIVE_s + ") AS avgDurationSec, " +
-                "MIN(CASE WHEN " + WorkoutSummaries.FINISHED + " = 1 AND " + WorkoutSummaries.TIME_ACTIVE_s + " > 0 THEN " + WorkoutSummaries.TIME_ACTIVE_s + " ELSE NULL END) AS bestDurationSec, " +
-                "SUM(" + WorkoutSummaries.DISTANCE_TOTAL_m + ") AS totalDistanceMeters, " +
-                "SUM(" + WorkoutSummaries.ASCENDING + ") AS totalAscentMeters, " +
-                "SUM(" + WorkoutSummaries.TIME_ACTIVE_s + ") AS totalActiveTimeSec " +
-                "FROM " + WorkoutSummaries.TABLE + " " +
-                "WHERE " + WorkoutSummaries.CLUSTER_ID + " = ?";
-
-        try (Cursor cursor = getDatabase().rawQuery(sql, new String[]{String.valueOf(clusterId)})) {
-            if (cursor.moveToFirst()) {
-                int countCol = cursor.getColumnIndexOrThrow("cnt");
-                int workoutCount = cursor.getInt(countCol);
-                if (workoutCount > 0) {
-                    int epochCol = cursor.getColumnIndexOrThrow("lastHitEpochS");
-                    Long lastHitEpochS = cursor.isNull(epochCol) ? null : cursor.getLong(epochCol);
-
-                    int dateCol = cursor.getColumnIndexOrThrow("lastHitDateStr");
-                    String lastHitDateStr = cursor.isNull(dateCol) ? null : cursor.getString(dateCol);
-
-                    int speedCol = cursor.getColumnIndexOrThrow("avgSpeedMps");
-                    double avgSpeedMps = cursor.isNull(speedCol) ? 0.0 : cursor.getDouble(speedCol);
-
-                    int avgDurCol = cursor.getColumnIndexOrThrow("avgDurationSec");
-                    long avgDurationSec = cursor.isNull(avgDurCol) ? 0L : cursor.getLong(avgDurCol);
-
-                    int bestDurCol = cursor.getColumnIndexOrThrow("bestDurationSec");
-                    Long bestDurationSec = cursor.isNull(bestDurCol) ? null : cursor.getLong(bestDurCol);
-
-                    int distCol = cursor.getColumnIndexOrThrow("totalDistanceMeters");
-                    double totalDistanceMeters = cursor.isNull(distCol) ? 0.0 : cursor.getDouble(distCol);
-
-                    int ascentCol = cursor.getColumnIndexOrThrow("totalAscentMeters");
-                    long totalAscentMeters = cursor.isNull(ascentCol) ? 0L : cursor.getLong(ascentCol);
-
-                    int activeTimeCol = cursor.getColumnIndexOrThrow("totalActiveTimeSec");
-                    long totalActiveTimeSec = cursor.isNull(activeTimeCol) ? 0L : cursor.getLong(activeTimeCol);
-
-                    return new WorkoutClusterStats(
-                            clusterId,
-                            workoutCount,
-                            lastHitEpochS,
-                            lastHitDateStr,
-                            avgSpeedMps,
-                            avgDurationSec,
-                            bestDurationSec,
-                            totalDistanceMeters,
-                            totalAscentMeters,
-                            totalActiveTimeSec
-                    );
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error calculating stats for cluster " + clusterId, e);
-        }
-        return new WorkoutClusterStats(clusterId, 0, null, null, 0.0, 0L, null, 0.0, 0L, 0L);
+        return WorkoutSummariesClusterStatsQueries.getWorkoutClusterStats(getDatabase(), clusterId);
     }
 
     /**
-     * Retrieves a cursor for a specific workout ID.
+     * Functional row-mapper callback executed while a {@link Cursor} is positioned on a matching row;
+     * the manager closes the underlying cursor deterministically via try-with-resources (`REQ-DAT-055.3`).
      */
-    @CursorProvider
-    public Cursor getWorkoutCursor(long workoutId) {
-        return getDatabase().query(WorkoutSummaries.TABLE,
+    @FunctionalInterface
+    public interface CursorRowMapper<T> {
+        @Nullable
+        T map(@NonNull Cursor cursor);
+    }
+
+    /**
+     * Functional cursor consumer executed inside a try-with-resources scope so callers never assume
+     * manual {@link Cursor} close ownership (`REQ-DAT-055.3`).
+     */
+    @FunctionalInterface
+    public interface CursorConsumer {
+        void accept(@NonNull Cursor cursor);
+    }
+
+    /**
+     * Queries a single workout summary row by ID and maps it inside an internally-closed cursor
+     * scope (`REQ-DAT-055.3`, retiring `@CursorProvider getWorkoutCursor`).
+     */
+    @Nullable
+    public <T> T queryWorkoutById(long workoutId, @NonNull CursorRowMapper<T> mapper) {
+        try (Cursor cursor = getDatabase().query(
+                WorkoutSummaries.TABLE,
                 null,
                 WorkoutSummaries.C_ID + "=?",
                 new String[]{Long.toString(workoutId)},
-                null, null, null);
+                null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                return mapper.map(cursor);
+            }
+            return null;
+        }
     }
 
     /**
-     * Explicit column projection for workout list hydration ({@link #getCursorForAllWorkouts()}),
+     * Explicit column projection for workout list hydration ({@link #queryAllWorkoutsDesc(CursorConsumer)}),
      * matching every column read by {@code WorkoutDataMapper.readCursorSnapshot} while excluding
      * unused legacy columns ({@code GC_DATA}, {@code B_SPORT}, {@code LAPS}, {@code EXTREMA_VALUES_CALCULATED})
      * ({@code REQ-STB-061.3}).
@@ -634,7 +534,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     };
 
     /**
-     * Explicit 10-column projection for ascending full-history cluster scans ({@link #getCursorForAllWorkoutsAsc()}),
+     * Explicit 10-column projection for ascending full-history cluster scans ({@link #queryAllWorkoutsAsc(CursorConsumer)}),
      * matching {@code ClusterWorkoutCandidateDto.fromCursor} and omitting large {@code ALTITUDE_STREAM},
      * {@code DISTANCE_STREAM}, {@code GC_DATA}, and text columns from 2 MB {@code CursorWindow}s ({@code REQ-STB-061.3}).
      */
@@ -652,29 +552,33 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     };
 
     /**
-     * Returns a cursor for all workouts sorted descending (newest first), projecting only
-     * {@link #WORKOUT_LIST_COLUMNS}.
+     * Streams all workouts sorted descending (newest first) projecting only {@link #WORKOUT_LIST_COLUMNS}
+     * inside an internally-closed cursor scope (`REQ-DAT-055.3`).
      */
-    @CursorProvider
-    public Cursor getCursorForAllWorkouts() {
-        return getDatabase().query(
+    public void queryAllWorkoutsDesc(@NonNull CursorConsumer consumer) {
+        try (Cursor cursor = getDatabase().query(
                 WorkoutSummaries.TABLE,
                 WORKOUT_LIST_COLUMNS, null, null, null, null,
-                WorkoutSummaries.TIME_START + " DESC"
-        );
+                WorkoutSummaries.TIME_START + " DESC")) {
+            if (cursor != null) {
+                consumer.accept(cursor);
+            }
+        }
     }
 
     /**
-     * Returns a cursor for all workouts sorted ascending (oldest first), projecting only
-     * {@link #CLUSTER_CANDIDATE_COLUMNS}.
+     * Streams all workouts sorted ascending (oldest first) projecting only {@link #CLUSTER_CANDIDATE_COLUMNS}
+     * inside an internally-closed cursor scope (`REQ-DAT-055.3`).
      */
-    @CursorProvider
-    public Cursor getCursorForAllWorkoutsAsc() {
-        return getDatabase().query(
+    public void queryAllWorkoutsAsc(@NonNull CursorConsumer consumer) {
+        try (Cursor cursor = getDatabase().query(
                 WorkoutSummaries.TABLE,
                 CLUSTER_CANDIDATE_COLUMNS, null, null, null, null,
-                WorkoutSummaries.TIME_START + " ASC"
-        );
+                WorkoutSummaries.TIME_START + " ASC")) {
+            if (cursor != null) {
+                consumer.accept(cursor);
+            }
+        }
     }
 
     /**
@@ -742,24 +646,26 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
-     * Returns a cursor for all workouts within a specific time range.
-     * Used for hierarchical periods (ATT-346) and analytical rollups.
+     * Streams all finished workouts within {@code [startTimeS, endTimeS]} sorted by start time
+     * ascending inside an internally-closed cursor scope (`REQ-DAT-055.3`).
      *
      * @param startTimeS Start of range in seconds.
      * @param endTimeS End of range in seconds.
-     * @return A cursor sorted by start time ascending.
+     * @param consumer Callback consuming the cursor before automatic closure.
      */
-    @CursorProvider
-    public Cursor getWorkoutsInRangeCursor(long startTimeS, long endTimeS) {
+    public void queryWorkoutsInRange(long startTimeS, long endTimeS, @NonNull CursorConsumer consumer) {
         String selection = "CAST(strftime('%s', " + WorkoutSummaries.TIME_START + ") AS INTEGER) >= CAST(? AS INTEGER) AND " +
                 "CAST(strftime('%s', " + WorkoutSummaries.TIME_START + ") AS INTEGER) <= CAST(? AS INTEGER) AND " +
                 WorkoutSummaries.FINISHED + " = 1";
         String[] selectionArgs = {String.valueOf(startTimeS), String.valueOf(endTimeS)};
-        return getDatabase().query(
+        try (Cursor cursor = getDatabase().query(
                 WorkoutSummaries.TABLE,
                 null, selection, selectionArgs, null, null,
-                WorkoutSummaries.TIME_START + " ASC"
-        );
+                WorkoutSummaries.TIME_START + " ASC")) {
+            if (cursor != null) {
+                consumer.accept(cursor);
+            }
+        }
     }
 
     @Nullable
@@ -1068,30 +974,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @NonNull
     public List<LatLng> getAllWorkoutStartLocations() {
-        SQLiteDatabase db = getDatabase();
-        if (db == null) {
-            throw new IllegalStateException("WorkoutSummaries database is unavailable");
-        }
-        List<LatLng> locations = new LinkedList<>();
-        String selection = WorkoutSummaries.SENSOR_TYPE + "=? AND " + WorkoutSummaries.EXTREMA_TYPE + "=? AND "
-                + WorkoutSummaries.LATITUDE + " IS NOT NULL AND " + WorkoutSummaries.LONGITUDE + " IS NOT NULL";
-        String[] selectionArgs = new String[]{SensorType.LATITUDE.name(), ExtremaType.START.name()};
-
-        try (Cursor cursor = db.query(WorkoutSummaries.TABLE_EXTREMA_VALUES,
-                new String[]{WorkoutSummaries.LATITUDE, WorkoutSummaries.LONGITUDE},
-                selection, selectionArgs, null, null, null)) {
-
-            if (cursor != null) {
-                int latIdx = cursor.getColumnIndex(WorkoutSummaries.LATITUDE);
-                int lonIdx = cursor.getColumnIndex(WorkoutSummaries.LONGITUDE);
-                while (cursor.moveToNext()) {
-                    if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                        locations.add(new LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)));
-                    }
-                }
-            }
-        }
-        return locations;
+        return WorkoutSummariesExtremaQueries.getAllWorkoutStartLocations(getDatabase());
     }
 
     /**
@@ -1100,71 +983,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @NonNull
     public List<com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample> getWorkoutTrainingLoadRecords() {
-        List<com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample> results = new ArrayList<>();
-        SQLiteDatabase db = getDatabase();
-        if (db == null || !db.isOpen()) {
-            return results;
-        }
-
-        String sql = "SELECT w." + WorkoutSummaries.C_ID + ", "
-                + "CAST(strftime('%s', w." + WorkoutSummaries.TIME_START + ") AS INTEGER) * 1000 AS start_ms, "
-                + "IFNULL(w." + WorkoutSummaries.TIME_ACTIVE_s + ", 0) AS active_s, "
-                + "w." + WorkoutSummaries.RPE + " AS workout_rpe, "
-                + "w." + WorkoutSummaries.B_SPORT + " AS workout_bsport, "
-                + "MAX(CASE WHEN e." + WorkoutSummaries.SENSOR_TYPE + " = 'TSS' AND e." + WorkoutSummaries.EXTREMA_TYPE + " IN ('END', 'AVG', 'MAX') THEN e." + WorkoutSummaries.VALUE + " END) AS power_tss, "
-                + "MAX(CASE WHEN e." + WorkoutSummaries.SENSOR_TYPE + " = 'NORMALIZED_POWER' AND e." + WorkoutSummaries.EXTREMA_TYPE + " IN ('END', 'AVG') THEN e." + WorkoutSummaries.VALUE + " END) AS np_watts, "
-                + "MAX(CASE WHEN e." + WorkoutSummaries.SENSOR_TYPE + " = 'POWER' AND e." + WorkoutSummaries.EXTREMA_TYPE + " = 'AVG' THEN e." + WorkoutSummaries.VALUE + " END) AS avg_power, "
-                + "MAX(CASE WHEN e." + WorkoutSummaries.SENSOR_TYPE + " = 'HR' AND e." + WorkoutSummaries.EXTREMA_TYPE + " = 'AVG' THEN e." + WorkoutSummaries.VALUE + " END) AS avg_hr "
-                + "FROM " + WorkoutSummaries.TABLE + " w "
-                + "LEFT JOIN " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " e ON w." + WorkoutSummaries.C_ID + " = e." + WorkoutSummaries.WORKOUT_ID + " "
-                + "WHERE w." + WorkoutSummaries.FINISHED + " = 1 "
-                + "GROUP BY w." + WorkoutSummaries.C_ID + " "
-                + "ORDER BY start_ms ASC";
-
-        try (Cursor cursor = db.rawQuery(sql, null)) {
-            if (cursor != null) {
-                int startMsIdx = cursor.getColumnIndex("start_ms");
-                int activeSIdx = cursor.getColumnIndex("active_s");
-                int rpeIdx = cursor.getColumnIndex("workout_rpe");
-                int bSportIdx = cursor.getColumnIndex("workout_bsport");
-                int tssIdx = cursor.getColumnIndex("power_tss");
-                int npIdx = cursor.getColumnIndex("np_watts");
-                int pwrIdx = cursor.getColumnIndex("avg_power");
-                int hrIdx = cursor.getColumnIndex("avg_hr");
-
-                while (cursor.moveToNext()) {
-                    long startMs = (startMsIdx != -1 && !cursor.isNull(startMsIdx)) ? cursor.getLong(startMsIdx) : 0L;
-                    int activeS = (activeSIdx != -1 && !cursor.isNull(activeSIdx)) ? cursor.getInt(activeSIdx) : 0;
-                    Integer rpe = (rpeIdx != -1 && !cursor.isNull(rpeIdx)) ? cursor.getInt(rpeIdx) : null;
-                    String rawBSport = (bSportIdx != -1 && !cursor.isNull(bSportIdx)) ? cursor.getString(bSportIdx) : null;
-                    BSportType bSportType = BSportType.UNKNOWN;
-                    if (rawBSport != null) {
-                        try { bSportType = BSportType.valueOf(rawBSport); } catch (IllegalArgumentException ignored) { bSportType = BSportType.UNKNOWN; }
-                    }
-                    Double powerTss = (tssIdx != -1 && !cursor.isNull(tssIdx)) ? cursor.getDouble(tssIdx) : null;
-                    Double npWatts = (npIdx != -1 && !cursor.isNull(npIdx)) ? cursor.getDouble(npIdx) : null;
-                    Double avgPower = (pwrIdx != -1 && !cursor.isNull(pwrIdx)) ? cursor.getDouble(pwrIdx) : null;
-                    Double avgHr = (hrIdx != -1 && !cursor.isNull(hrIdx)) ? cursor.getDouble(hrIdx) : null;
-
-                    if (startMs > 0L) {
-                        results.add(new com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample(
-                                startMs,
-                                activeS,
-                                powerTss,
-                                npWatts,
-                                avgPower,
-                                avgHr,
-                                rpe,
-                                bSportType
-                        ));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error querying workout training load records: " + e.getMessage(), e);
-        }
-
-        return results;
+        return WorkoutSummariesExtremaQueries.getWorkoutTrainingLoadRecords(getDatabase());
     }
 
     /**
@@ -1191,25 +1010,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @Nullable
     public EncodedStreams getEncodedStreams(long workoutId) {
-        try (Cursor cursor = getDatabase().query(
-                WorkoutSummaries.TABLE,
-                new String[]{WorkoutSummaries.MAP_POLYLINE, WorkoutSummaries.ALTITUDE_STREAM, WorkoutSummaries.DISTANCE_STREAM},
-                WorkoutSummaries.C_ID + "=?",
-                new String[]{String.valueOf(workoutId)},
-                null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int polyIdx = cursor.getColumnIndex(WorkoutSummaries.MAP_POLYLINE);
-                int altIdx = cursor.getColumnIndex(WorkoutSummaries.ALTITUDE_STREAM);
-                int distIdx = cursor.getColumnIndex(WorkoutSummaries.DISTANCE_STREAM);
-                String poly = (polyIdx != -1 && !cursor.isNull(polyIdx)) ? cursor.getString(polyIdx) : null;
-                String alt = (altIdx != -1 && !cursor.isNull(altIdx)) ? cursor.getString(altIdx) : null;
-                String dist = (distIdx != -1 && !cursor.isNull(distIdx)) ? cursor.getString(distIdx) : null;
-                return new EncodedStreams(poly, alt, dist);
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error querying encoded streams for workout " + workoutId, e);
-        }
-        return null;
+        return WorkoutSummariesExtremaQueries.getEncodedStreams(getDatabase(), workoutId);
     }
 
     /**
@@ -1245,35 +1046,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      * @return A list of [ExtremaRecord] objects.
      */
     public List<ExtremaRecord> getExtremaForWorkouts(java.util.Collection<Long> workoutIds) {
-        List<ExtremaRecord> records = new ArrayList<>();
-        if (workoutIds == null || workoutIds.isEmpty()) return records;
-        SQLiteDatabase db = getDatabase();
-        for (String[] chunkArgs : SqliteSchemaUtils.chunkLongIdsAsStrings(workoutIds)) {
-            String selection = WorkoutSummaries.WORKOUT_ID + " IN (" + SqliteSchemaUtils.buildInPlaceholders(chunkArgs.length) + ")";
-            try (Cursor cursor = db.query(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, selection, chunkArgs, null, null, null)) {
-                int wIdIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_ID);
-                int sensorIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.SENSOR_TYPE);
-                int typeIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.EXTREMA_TYPE);
-                int valIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.VALUE);
-                int latIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.LATITUDE);
-                int lonIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.LONGITUDE);
-                int countIdx = cursor.getColumnIndex(WorkoutSummaries.COUNT);
-
-                while (cursor.moveToNext()) {
-                    LatLng pos = (!cursor.isNull(latIdx) && !cursor.isNull(lonIdx))
-                            ? new LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)) : null;
-                    Integer count = (countIdx != -1 && !cursor.isNull(countIdx)) ? cursor.getInt(countIdx) : null;
-                    SensorType sensorType = EnumUtils.safeValueOfOrNull(SensorType.class, cursor.getString(sensorIdx), TAG);
-                    ExtremaType extremaType = EnumUtils.safeValueOfOrNull(ExtremaType.class, cursor.getString(typeIdx), TAG);
-                    if (sensorType == null || extremaType == null) {
-                        Log.w(TAG, "Skipping corrupted or unrecognized extrema record at cursor pos " + cursor.getPosition());
-                        continue;
-                    }
-                    records.add(new ExtremaRecord(cursor.getLong(wIdIdx), sensorType, extremaType, cursor.getDouble(valIdx), pos, count));
-                }
-            }
-        }
-        return records;
+        return WorkoutSummariesExtremaQueries.getExtremaForWorkouts(getDatabase(), workoutIds);
     }
 
     /**
@@ -1861,130 +1634,24 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
     public long insertPhoto(long workoutId, @NonNull String filePath, @Nullable Long takenAtMs,
                             @Nullable Double latitude, @Nullable Double longitude, @Nullable String caption) {
-        SQLiteDatabase db = getDatabase();
-        ContentValues cv = new ContentValues();
-        cv.put(WorkoutSummaries.WORKOUT_ID, workoutId);
-        cv.put(WorkoutSummaries.PHOTO_FILE_PATH, filePath);
-        if (takenAtMs != null) {
-            cv.put(WorkoutSummaries.PHOTO_TAKEN_AT_MS, takenAtMs);
-        } else {
-            cv.putNull(WorkoutSummaries.PHOTO_TAKEN_AT_MS);
-        }
-        if (latitude != null) {
-            cv.put(WorkoutSummaries.PHOTO_LATITUDE, latitude);
-        } else {
-            cv.putNull(WorkoutSummaries.PHOTO_LATITUDE);
-        }
-        if (longitude != null) {
-            cv.put(WorkoutSummaries.PHOTO_LONGITUDE, longitude);
-        } else {
-            cv.putNull(WorkoutSummaries.PHOTO_LONGITUDE);
-        }
-        if (caption != null) {
-            cv.put(WorkoutSummaries.PHOTO_CAPTION, caption);
-        } else {
-            cv.putNull(WorkoutSummaries.PHOTO_CAPTION);
-        }
-        return db.insert(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, null, cv);
+        return WorkoutSummariesMapStreamQueries.insertPhoto(
+                getDatabase(), workoutId, filePath, takenAtMs, latitude, longitude, caption);
     }
 
     @NonNull
     public List<WorkoutPhotoEntry> getPhotosForWorkout(long workoutId) {
-        List<WorkoutPhotoEntry> photos = new ArrayList<>();
-        SQLiteDatabase db = getDatabase();
-        String[] columns = {
-                WorkoutSummaries.C_ID,
-                WorkoutSummaries.WORKOUT_ID,
-                WorkoutSummaries.PHOTO_FILE_PATH,
-                WorkoutSummaries.PHOTO_TAKEN_AT_MS,
-                WorkoutSummaries.PHOTO_LATITUDE,
-                WorkoutSummaries.PHOTO_LONGITUDE,
-                WorkoutSummaries.PHOTO_CAPTION
-        };
-        try (Cursor cursor = db.query(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, columns,
-                WorkoutSummaries.WORKOUT_ID + "=?", new String[]{String.valueOf(workoutId)},
-                null, null, WorkoutSummaries.C_ID + " ASC")) {
-            if (cursor != null) {
-                int idCol = cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID);
-                int wIdCol = cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_ID);
-                int fileCol = cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_FILE_PATH);
-                int timeCol = cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_TAKEN_AT_MS);
-                int latCol = cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_LATITUDE);
-                int lngCol = cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_LONGITUDE);
-                int capCol = cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_CAPTION);
-
-                while (cursor.moveToNext()) {
-                    long id = cursor.getLong(idCol);
-                    long wId = cursor.getLong(wIdCol);
-                    String filePath = cursor.getString(fileCol);
-                    Long takenAtMs = cursor.isNull(timeCol) ? null : cursor.getLong(timeCol);
-                    Double lat = cursor.isNull(latCol) ? null : cursor.getDouble(latCol);
-                    Double lng = cursor.isNull(lngCol) ? null : cursor.getDouble(lngCol);
-                    String caption = cursor.isNull(capCol) ? null : cursor.getString(capCol);
-
-                    photos.add(new WorkoutPhotoEntry(id, wId, filePath, takenAtMs, lat, lng, caption));
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error fetching photos for workout " + workoutId, e);
-        }
-        return photos;
+        return WorkoutSummariesMapStreamQueries.getPhotosForWorkout(getDatabase(), workoutId);
     }
 
     /**
      * Updates the geographic coordinates of a persisted photo entry (REQ-UI-448.4 / ATT-5479).
-     *
-     * @param photoId Database row ID (_id) of the photo in workout_photos.
-     * @param latitude New latitude, or null if invalid or unassigned.
-     * @param longitude New longitude, or null if invalid or unassigned.
-     * @return true if exactly one row was updated, false otherwise.
      */
     public boolean updatePhotoCoordinates(long photoId, @Nullable Double latitude, @Nullable Double longitude) {
-        SQLiteDatabase db = getDatabase();
-        ContentValues cv = new ContentValues();
-        if (latitude != null) {
-            cv.put(WorkoutSummaries.PHOTO_LATITUDE, latitude);
-        } else {
-            cv.putNull(WorkoutSummaries.PHOTO_LATITUDE);
-        }
-        if (longitude != null) {
-            cv.put(WorkoutSummaries.PHOTO_LONGITUDE, longitude);
-        } else {
-            cv.putNull(WorkoutSummaries.PHOTO_LONGITUDE);
-        }
-        int rows = db.update(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, cv,
-                WorkoutSummaries.C_ID + "=?", new String[]{String.valueOf(photoId)});
-        return rows > 0;
+        return WorkoutSummariesMapStreamQueries.updatePhotoCoordinates(getDatabase(), photoId, latitude, longitude);
     }
 
     public boolean deletePhoto(long photoId) {
-        SQLiteDatabase db = getDatabase();
-        String filePath = null;
-        try (Cursor cursor = db.query(WorkoutSummaries.TABLE_WORKOUT_PHOTOS,
-                new String[]{WorkoutSummaries.PHOTO_FILE_PATH},
-                WorkoutSummaries.C_ID + "=?", new String[]{String.valueOf(photoId)},
-                null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                filePath = cursor.getString(0);
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error querying photo file path before deletion: " + photoId, e);
-        }
-
-        int deleted = db.delete(WorkoutSummaries.TABLE_WORKOUT_PHOTOS,
-                WorkoutSummaries.C_ID + "=?", new String[]{String.valueOf(photoId)});
-
-        if (filePath != null) {
-            try {
-                java.io.File file = new java.io.File(filePath);
-                if (file.exists()) {
-                    file.delete();
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "Could not delete physical photo file: " + filePath, e);
-            }
-        }
-        return deleted > 0;
+        return WorkoutSummariesMapStreamQueries.deletePhoto(getDatabase(), photoId);
     }
 
     public boolean deletePhotosForWorkout(long workoutId) {
@@ -1999,48 +1666,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      * Saves or updates 1st-order dynamical Power-HR parameters for a workout (REQ-REV-009 / ATT-3904).
      */
     public void saveCardioPowerDynamics(long workoutId, @NonNull CardioPowerDynamicsRecord record) {
-        SQLiteDatabase db = getDatabase();
-        ContentValues cv = new ContentValues();
-        cv.put(WorkoutSummaries.CPD_WORKOUT_ID, workoutId);
-        cv.put(WorkoutSummaries.CPD_TAU_START, record.getTauStart());
-        cv.put(WorkoutSummaries.CPD_HR0_START, record.getHr0Start());
-        cv.put(WorkoutSummaries.CPD_K_START, record.getKStart());
-        cv.put(WorkoutSummaries.CPD_HR200_START, record.getHr200Start());
-        cv.put(WorkoutSummaries.CPD_R2_START, record.getR2Start());
-        cv.put(WorkoutSummaries.CPD_RMSE_START, record.getRmseStart());
-
-        if (record.getTauEnd() != null) cv.put(WorkoutSummaries.CPD_TAU_END, record.getTauEnd());
-        else cv.putNull(WorkoutSummaries.CPD_TAU_END);
-
-        if (record.getHr0End() != null) cv.put(WorkoutSummaries.CPD_HR0_END, record.getHr0End());
-        else cv.putNull(WorkoutSummaries.CPD_HR0_END);
-
-        if (record.getKEnd() != null) cv.put(WorkoutSummaries.CPD_K_END, record.getKEnd());
-        else cv.putNull(WorkoutSummaries.CPD_K_END);
-
-        if (record.getHr200End() != null) cv.put(WorkoutSummaries.CPD_HR200_END, record.getHr200End());
-        else cv.putNull(WorkoutSummaries.CPD_HR200_END);
-
-        if (record.getR2End() != null) cv.put(WorkoutSummaries.CPD_R2_END, record.getR2End());
-        else cv.putNull(WorkoutSummaries.CPD_R2_END);
-
-        if (record.getRmseEnd() != null) cv.put(WorkoutSummaries.CPD_RMSE_END, record.getRmseEnd());
-        else cv.putNull(WorkoutSummaries.CPD_RMSE_END);
-
-        if (record.getDeltaHr200() != null) cv.put(WorkoutSummaries.CPD_DELTA_HR200, record.getDeltaHr200());
-        else cv.putNull(WorkoutSummaries.CPD_DELTA_HR200);
-
-        if (record.getDeltaTau() != null) cv.put(WorkoutSummaries.CPD_DELTA_TAU, record.getDeltaTau());
-        else cv.putNull(WorkoutSummaries.CPD_DELTA_TAU);
-
-        if (record.getDeltaHr0() != null) cv.put(WorkoutSummaries.CPD_DELTA_HR0, record.getDeltaHr0());
-        else cv.putNull(WorkoutSummaries.CPD_DELTA_HR0);
-
-        int updated = db.update(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, cv,
-                WorkoutSummaries.CPD_WORKOUT_ID + "=?", new String[]{String.valueOf(workoutId)});
-        if (updated == 0) {
-            db.insertWithOnConflict(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
-        }
+        WorkoutSummariesMapStreamQueries.saveCardioPowerDynamics(getDatabase(), workoutId, record);
     }
 
     /**
@@ -2048,19 +1674,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @Nullable
     public CardioPowerDynamicsRecord getCardioPowerDynamics(long workoutId) {
-        SQLiteDatabase db = getDatabase();
-        String selection = WorkoutSummaries.CPD_WORKOUT_ID + "=?";
-        String[] selectionArgs = new String[]{String.valueOf(workoutId)};
-
-        try (Cursor cursor = db.query(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, null,
-                selection, selectionArgs, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                return parseCardioPowerDynamicsRecord(cursor, workoutId);
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error querying cardio_power_dynamics for workout " + workoutId, e);
-        }
-        return null;
+        return WorkoutSummariesMapStreamQueries.getCardioPowerDynamics(getDatabase(), workoutId);
     }
 
     /**
@@ -2068,77 +1682,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @NonNull
     public java.util.Map<Long, CardioPowerDynamicsRecord> getCardioPowerDynamicsForWorkouts(@NonNull java.util.Collection<Long> workoutIds) {
-        java.util.Map<Long, CardioPowerDynamicsRecord> result = new java.util.HashMap<>();
-        if (workoutIds.isEmpty()) return result;
-        SQLiteDatabase db = getDatabase();
-        for (String[] chunkArgs : SqliteSchemaUtils.chunkLongIdsAsStrings(workoutIds)) {
-            String selection = WorkoutSummaries.CPD_WORKOUT_ID + " IN (" + SqliteSchemaUtils.buildInPlaceholders(chunkArgs.length) + ")";
-            try (Cursor cursor = db.query(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, null,
-                    selection, chunkArgs, null, null, null)) {
-                while (cursor != null && cursor.moveToNext()) {
-                    long workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_WORKOUT_ID));
-                    result.put(workoutId, parseCardioPowerDynamicsRecord(cursor, workoutId));
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Error querying batch cardio_power_dynamics", e);
-            }
-        }
-        return result;
-    }
-
-    private CardioPowerDynamicsRecord parseCardioPowerDynamicsRecord(Cursor cursor, long workoutId) {
-        double tauStart = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_TAU_START));
-        double hr0Start = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_HR0_START));
-        double kStart = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_K_START));
-        double hr200Start = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_HR200_START));
-        double r2Start = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_R2_START));
-        double rmseStart = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_RMSE_START));
-
-        int tauEndIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_TAU_END);
-        Double tauEnd = cursor.isNull(tauEndIdx) ? null : cursor.getDouble(tauEndIdx);
-
-        int hr0EndIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_HR0_END);
-        Double hr0End = cursor.isNull(hr0EndIdx) ? null : cursor.getDouble(hr0EndIdx);
-
-        int kEndIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_K_END);
-        Double kEnd = cursor.isNull(kEndIdx) ? null : cursor.getDouble(kEndIdx);
-
-        int hr200EndIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_HR200_END);
-        Double hr200End = cursor.isNull(hr200EndIdx) ? null : cursor.getDouble(hr200EndIdx);
-
-        int r2EndIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_R2_END);
-        Double r2End = cursor.isNull(r2EndIdx) ? null : cursor.getDouble(r2EndIdx);
-
-        int rmseEndIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_RMSE_END);
-        Double rmseEnd = cursor.isNull(rmseEndIdx) ? null : cursor.getDouble(rmseEndIdx);
-
-        int deltaHr200Idx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_DELTA_HR200);
-        Double deltaHr200 = cursor.isNull(deltaHr200Idx) ? null : cursor.getDouble(deltaHr200Idx);
-
-        int deltaTauIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_DELTA_TAU);
-        Double deltaTau = cursor.isNull(deltaTauIdx) ? null : cursor.getDouble(deltaTauIdx);
-
-        int deltaHr0Idx = cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_DELTA_HR0);
-        Double deltaHr0 = cursor.isNull(deltaHr0Idx) ? null : cursor.getDouble(deltaHr0Idx);
-
-        return new CardioPowerDynamicsRecord(
-                workoutId,
-                tauStart,
-                hr0Start,
-                kStart,
-                hr200Start,
-                r2Start,
-                rmseStart,
-                tauEnd,
-                hr0End,
-                kEnd,
-                hr200End,
-                r2End,
-                rmseEnd,
-                deltaHr200,
-                deltaTau,
-                deltaHr0
-        );
+        return WorkoutSummariesMapStreamQueries.getCardioPowerDynamicsForWorkouts(getDatabase(), workoutIds);
     }
 
     /**
@@ -2152,52 +1696,10 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
     /**
      * Retrieves longitudinal fitness trend samples for workouts with model fit R^2 >= minR2 (REQ-REV-011 / ATT-3906).
-     *
-     * @param minR2 Minimum model fit quality threshold (typically 0.50).
-     * @return List of CardioPowerTrendSample sorted ascending by start timestamp.
      */
     @NonNull
     public java.util.List<CardioPowerTrendSample> getCardioPowerDynamicsFitnessTrendSamples(double minR2) {
-        java.util.List<CardioPowerTrendSample> samples = new java.util.ArrayList<>();
-        SQLiteDatabase db = getDatabase();
-        if (db == null || !db.isOpen()) {
-            return samples;
-        }
-
-        String sql = "SELECT w." + WorkoutSummaries.C_ID + " AS workout_id, "
-                + "w." + WorkoutSummaries.TIME_START + " AS time_start_str, "
-                + "cpd.* "
-                + "FROM " + WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS + " cpd "
-                + "INNER JOIN " + WorkoutSummaries.TABLE + " w ON w." + WorkoutSummaries.C_ID + " = cpd." + WorkoutSummaries.CPD_WORKOUT_ID + " "
-                + "WHERE cpd." + WorkoutSummaries.CPD_R2_START + " >= ? "
-                + "ORDER BY w." + WorkoutSummaries.TIME_START + " ASC";
-
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
-        sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
-
-        String[] selectionArgs = new String[]{String.valueOf(minR2)};
-        try (Cursor cursor = db.rawQuery(sql, selectionArgs)) {
-            while (cursor != null && cursor.moveToNext()) {
-                long workoutId = cursor.getLong(cursor.getColumnIndexOrThrow("workout_id"));
-                String timeStartStr = cursor.getString(cursor.getColumnIndexOrThrow("time_start_str"));
-                long startMs = 0L;
-                if (timeStartStr != null && !timeStartStr.trim().isEmpty()) {
-                    try {
-                        Date d = sdf.parse(timeStartStr);
-                        if (d != null) {
-                            startMs = d.getTime();
-                        }
-                    } catch (Exception e) {
-                        Log.e(TAG, "Error parsing time_start: " + timeStartStr, e);
-                    }
-                }
-                CardioPowerDynamicsRecord record = parseCardioPowerDynamicsRecord(cursor, workoutId);
-                samples.add(new CardioPowerTrendSample(workoutId, startMs, record));
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error querying cardio power dynamics fitness trend samples", e);
-        }
-        return samples;
+        return WorkoutSummariesMapStreamQueries.getCardioPowerDynamicsFitnessTrendSamples(getDatabase(), minR2);
     }
 
     /**
@@ -2216,37 +1718,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      * Internal helper to calculate total statistics for a specific column/ID pair.
      */
     private Stats getStatsForColumn(String column, long id) {
-        String safeColumn = WorkoutSummariesSchemaAndAltitudeHelper.requireAllowedStatsColumn(column);
-        Stats stats = new Stats();
-        SQLiteDatabase db = getDatabase();
-
-        String[] columns = {
-                "SUM(" + WorkoutSummaries.DISTANCE_TOTAL_m + ")",
-                "SUM(" + WorkoutSummaries.TIME_ACTIVE_s + ")",
-                "SUM(" + WorkoutSummaries.ASCENDING + ")",
-                "MIN(" + WorkoutSummaries.TIME_START + ")",
-                "MAX(" + WorkoutSummaries.TIME_START + ")",
-                "COUNT(*)" // count of workouts
-        };
-
-        try (Cursor cursor = db.query(
-                WorkoutSummaries.TABLE,
-                columns,
-                safeColumn + "=?",
-                new String[]{String.valueOf(id)},
-                null, null, null)) {
-
-            if (cursor != null && cursor.moveToFirst()) {
-                stats.totalDistanceM = cursor.getDouble(0);
-                stats.totalActiveTimeS = cursor.getLong(1);
-                stats.totalAscentM = cursor.getInt(2);
-                stats.firstUsage = cursor.getString(3);
-                stats.lastUsage = cursor.getString(4);
-                stats.count = cursor.getInt(5); // Extract count
-            }
-        }
-
-        return stats;
+        return WorkoutSummariesClusterStatsQueries.getStatsForColumn(getDatabase(), column, id);
     }
 
     /**
@@ -2265,49 +1737,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
     /**
      * Aggregates statistics for a specific category within a time range.
-     *
-     * @param column The database column to filter by (e.g., EQUIPMENT_ID).
-     * @param id The value of the column (e.g., specific equipment ID).
-     * @param startTimeS Start of range in seconds.
-     * @param endTimeS End of range in seconds.
-     * @return A [Stats] object containing the totals for the period.
      */
     public Stats getStatsForPeriod(String column, long id, long startTimeS, long endTimeS) {
-        String safeColumn = WorkoutSummariesSchemaAndAltitudeHelper.requireAllowedStatsColumn(column);
-        Stats stats = new Stats();
-        SQLiteDatabase db = getDatabase();
-
-        String[] columns = {
-                "SUM(" + WorkoutSummaries.DISTANCE_TOTAL_m + ")",
-                "SUM(" + WorkoutSummaries.TIME_ACTIVE_s + ")",
-                "SUM(" + WorkoutSummaries.ASCENDING + ")",
-                "MIN(" + WorkoutSummaries.TIME_START + ")",
-                "MAX(" + WorkoutSummaries.TIME_START + ")",
-                "COUNT(*)"
-        };
-
-        // Compare DATETIME column against numeric unix timestamps via explicit INTEGER cast on both sides (REQ-STB-047.1)
-        String selection = safeColumn + "=? AND " +
-                "CAST(strftime('%s', " + WorkoutSummaries.TIME_START + ") AS INTEGER) >= CAST(? AS INTEGER) AND " +
-                "CAST(strftime('%s', " + WorkoutSummaries.TIME_START + ") AS INTEGER) <= CAST(? AS INTEGER)";
-
-        String[] selectionArgs = {
-                String.valueOf(id),
-                String.valueOf(startTimeS),
-                String.valueOf(endTimeS)
-        };
-
-        try (Cursor cursor = db.query(WorkoutSummaries.TABLE, columns, selection, selectionArgs, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                stats.totalDistanceM = cursor.getDouble(0);
-                stats.totalActiveTimeS = cursor.getLong(1);
-                stats.totalAscentM = cursor.getInt(2);
-                stats.firstUsage = cursor.getString(3);
-                stats.lastUsage = cursor.getString(4);
-                stats.count = cursor.getInt(5);
-            }
-        }
-        return stats;
+        return WorkoutSummariesClusterStatsQueries.getStatsForPeriod(getDatabase(), column, id, startTimeS, endTimeS);
     }
 
     /**
@@ -2635,264 +2067,10 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             db.execSQL(WorkoutPauseSchema.CREATE_INDEX_WORKOUT_START_SQL);
         }
 
-        private void addColumn(@NonNull SQLiteDatabase db, String table, String column, String type, String defaultValue) {
-            SqliteSchemaUtils.addColumnIfNotExists(db, table, column, type, defaultValue);
-        }
-
-        /**
-         * Safely and fail-fast adds a column to a table only if it does not already exist (REQ-STB-049.3).
-         */
-        private void addColumnIfNotExists(SQLiteDatabase db, String tableName, String columnName, String columnType, String defaultValue) {
-            SqliteSchemaUtils.addColumnIfNotExists(db, tableName, columnName, columnType, defaultValue);
-        }
-
-        private boolean doesTableExist(@NonNull SQLiteDatabase db, @NonNull String tableName) {
-            try (Cursor cursor = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", new String[]{tableName})) {
-                return cursor != null && cursor.moveToFirst();
-            } catch (Exception e) {
-                return false;
-            }
-        }
-
-        private boolean doesColumnExist(@NonNull SQLiteDatabase db, @NonNull String tableName, @NonNull String columnName) {
-            return SqliteSchemaUtils.hasColumn(db, tableName, columnName);
-        }
-
         //Called whenever newVersion != oldVersion
         @Override
         public void onUpgrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-            if (oldVersion < 4) {
-                Log.i(TAG, "upgrading to DB version 4");
-                // addColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.PRIVATE, "int");  // removed in version 12
-                addColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.COMMUTE, "int", "0");
-                addColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.TRAINER, "int", "0");
-                addColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.ASCENDING, "int", "0");
-                addColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.DESCENDING, "int", "0");
-
-                db.execSQL(CREATE_TABLE_EXTREMA_VALUES);
-                db.execSQL(CREATE_TABLE_ACCUMULATED_SENSORS);
-            }
-
-            if (oldVersion < 5) {  // this version of the database was never released.
-                Log.i(TAG, "upgrading to DB version 5");
-
-                addColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXTREMA_VALUES_CALCULATED, "int", "0");
-            }
-
-            if (oldVersion < 6) {
-                Log.i(TAG, "upgrading to DB version 6");
-
-                // must not be executed because when upgrading from version 4, this column is already present!
-                // addColumn(db, WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.SAMPLES_COLUMN_ID, "int");
-            }
-
-            if (oldVersion < 7) {
-                Log.i(TAG, "upgrading to DB version 7");
-
-                // add MaxLineDistance Stuff but this did not work as expected
-            }
-
-            if (oldVersion < 10 && doesTableExist(db, "WorkoutNamePatterns")) {
-                addColumnIfNotExists(db, "WorkoutNamePatterns", "counter", "int", "0");
-            }
-
-            if (oldVersion < 11) {
-                Log.i(TAG, "upgrading to DB version 11");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.SPORT_ID, "int", "0");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.B_SPORT, "text", null);
-
-                if (doesColumnExist(db, WorkoutSummaries.TABLE, "sport")) {
-                    ContentValues contentValues = new ContentValues();
-                    try (Cursor cursor = db.query(WorkoutSummaries.TABLE,
-                            new String[]{WorkoutSummaries.C_ID, "sport"},
-                            null, null,
-                            null, null, null)) {
-                        if (cursor != null) {
-                            int idCol = cursor.getColumnIndex(WorkoutSummaries.C_ID);
-                            int sportCol = cursor.getColumnIndex("sport");
-                            while (cursor.moveToNext()) {
-                                contentValues.clear();
-                                long id = idCol != -1 ? cursor.getLong(idCol) : -1L;
-                                String sport = sportCol != -1 ? cursor.getString(sportCol) : "";
-                                contentValues.put(WorkoutSummaries.SPORT_ID, SportTypeDatabaseManager.getSportTypeIdFromTTSportTypeName(sport));
-                                contentValues.put(WorkoutSummaries.B_SPORT, SportTypeDatabaseManager.getBSportType(sport).name());
-                                db.update(WorkoutSummaries.TABLE, contentValues,
-                                        WorkoutSummaries.C_ID + "=?", new String[]{Long.toString(id)});
-                            }
-                        }
-                    }
-                }
-
-                if (doesTableExist(db, "WorkoutNamePatterns")) {
-                    addColumnIfNotExists(db, "WorkoutNamePatterns", "sportId", "text", "'???'");
-
-                    if (doesColumnExist(db, "WorkoutNamePatterns", "sport")) {
-                        ContentValues contentValues = new ContentValues();
-                        try (Cursor cursor = db.query("WorkoutNamePatterns",
-                                new String[]{WorkoutSummaries.C_ID, "sport"},
-                                null, null,
-                                null, null, null)) {
-                            if (cursor != null) {
-                                int idCol = cursor.getColumnIndex(WorkoutSummaries.C_ID);
-                                int sportCol = cursor.getColumnIndex("sport");
-                                while (cursor.moveToNext()) {
-                                    contentValues.clear();
-                                    long id = idCol != -1 ? cursor.getLong(idCol) : -1L;
-                                    String sport = sportCol != -1 ? cursor.getString(sportCol) : "";
-                                    contentValues.put("sportId", String.valueOf(SportTypeDatabaseManager.getSportTypeIdFromTTSportTypeName(sport)));
-                                    db.update("WorkoutNamePatterns", contentValues,
-                                            WorkoutSummaries.C_ID + "=?", new String[]{Long.toString(id)});
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (oldVersion < 12) {
-                // do nothing.  The removed rows does not matter.
-            }
-
-            if (oldVersion < 13) {
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.MAP_POLYLINE, "text", "''");
-            }
-
-            if (oldVersion < 14) {
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.DISTANCE_STREAM, "text", "''");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.ALTITUDE_STREAM, "text", "''");
-            }
-
-            if (oldVersion < 16) {
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.UPLOAD_TO_STRAVA, "int", "-1");
-            }
-
-            if (oldVersion < 17) {
-                // Bugfix for version 14 error: ensure columns exist
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.DISTANCE_STREAM, "text", "''");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.ALTITUDE_STREAM, "text", "''");
-
-                // REQ-MIG-046.2: Heavy cross-database backfill excised from synchronous onUpgrade.
-                // Dispatched asynchronously off UI thread by DatabaseBackfillManager.
-            }
-
-            // 18 failed due ot a bug
-            if (oldVersion < 19) {
-                Log.i(TAG, "upgrading to DB version 19");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.LATITUDE, "real", null);
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.LONGITUDE, "real", null);
-
-                // REQ-MIG-046.2: Heavy cross-database backfill excised from synchronous onUpgrade.
-                // Dispatched asynchronously off UI thread by DatabaseBackfillManager.
-            }
-
-            if (oldVersion < 20) {
-                Log.i(TAG, "upgrading to DB version 20");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.CLUSTER_ID, "int", "-1");
-
-                // Trigger re-learning to populate clusterIds
-                // We'll run migration logic after upgrade finished in TrainingApplication or here?
-                // It's safer to do it in RouteClusterEngine.migrateHistory
-            }
-
-            if (oldVersion < 21) {
-                Log.i(TAG, "upgrading to DB version 21 (Adding spatial bounds)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.BOUND_MIN_LAT, "real", null);
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.BOUND_MIN_LNG, "real", null);
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.BOUND_MAX_LAT, "real", null);
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.BOUND_MAX_LNG, "real", null);
-
-                // REQ-MIG-046.2: Heavy cross-database backfill excised from synchronous onUpgrade.
-                // Dispatched asynchronously off UI thread by DatabaseBackfillManager.
-            }
-
-            if (oldVersion < 22) {
-                Log.i(TAG, "upgrading to DB version 22 (Adding composite index on extrema table for start locations)");
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_extrema_sensor_extrema ON " + WorkoutSummaries.TABLE_EXTREMA_VALUES
-                        + " (" + WorkoutSummaries.SENSOR_TYPE + ", " + WorkoutSummaries.EXTREMA_TYPE + ")");
-            }
-
-            if (oldVersion < 23) {
-                Log.i(TAG, "upgrading to DB version 23 (Adding race column)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.RACE, "int", "0");
-            }
-
-            if (oldVersion < 24) {
-                Log.i(TAG, "upgrading to DB version 24 (Adding source column)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.SOURCE, "text", "'TRACKED'");
-            }
-
-            if (oldVersion < 25) {
-                Log.i(TAG, "upgrading to DB version 25 (Adding count column to extrema table)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.COUNT, "int", null);
-            }
-
-            if (oldVersion < 26) {
-                Log.i(TAG, "upgrading to DB version 26 (Adding composite extrema index, clusterId index, and fileBaseName NOCASE index)");
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_extrema_workout_sensor_extrema ON " + WorkoutSummaries.TABLE_EXTREMA_VALUES
-                        + " (" + WorkoutSummaries.WORKOUT_ID + ", " + WorkoutSummaries.SENSOR_TYPE + ", " + WorkoutSummaries.EXTREMA_TYPE + ")");
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_summaries_cluster_id ON " + WorkoutSummaries.TABLE
-                        + " (" + WorkoutSummaries.CLUSTER_ID + ")");
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_summaries_file_base_name_nocase ON "
-                        + WorkoutSummaries.TABLE + " (" + WorkoutSummaries.FILE_BASE_NAME + " COLLATE NOCASE)");
-            }
-
-            if (oldVersion < 27) {
-                Log.i(TAG, "upgrading to DB version 27 (Adding workout_photos table and index)");
-                db.execSQL(CREATE_TABLE_WORKOUT_PHOTOS);
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_workout_photos_workout_id ON " + WorkoutSummaries.TABLE_WORKOUT_PHOTOS
-                        + " (" + WorkoutSummaries.WORKOUT_ID + ")");
-            }
-
-            if (oldVersion < 28) {
-                Log.i(TAG, "upgrading to DB version 28 (Adding recordingErrors column)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.RECORDING_ERRORS, "text", null);
-            }
-
-            if (oldVersion < 29) {
-                Log.i(TAG, "upgrading to DB version 29 (Adding cardio_power_dynamics table)");
-                db.execSQL(CREATE_TABLE_CARDIO_POWER_DYNAMICS);
-            }
-
-            if (oldVersion < 30) {
-                Log.i(TAG, "upgrading to DB version 30 (Adding rpe and feel columns to WorkoutSummaries)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.RPE, "int", null);
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.FEEL, "int", null);
-            }
-
-            if (oldVersion < 31) {
-                Log.i(TAG, "upgrading to DB version 31 (Adding polar offline sync retry columns)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.POLAR_DEVICE_ID, "text", null);
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.POLAR_EXERCISE_ID, "text", null);
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.POLAR_EXPECTED_START_MS, "int", "0");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.POLAR_EXPECTED_END_MS, "int", "0");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.POLAR_SYNC_PENDING, "int", "0");
-            }
-
-            if (oldVersion < 32) {
-                Log.i(TAG, "upgrading to DB version 32 (Adding epic column)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.EPIC, "int", "0");
-            }
-
-            if (oldVersion < 33) {
-                Log.i(TAG, "upgrading to DB version 33 (Adding RaceResults table and index)");
-                db.execSQL(RaceResultsSchema.CREATE_TABLE_SQL);
-                db.execSQL(RaceResultsSchema.CREATE_INDEX_RACE_DATE_SQL);
-            }
-
-            if (oldVersion < 34) {
-                Log.i(TAG, "upgrading to DB version 34 (Adding excludeFromPrs column)");
-                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS, "int", "0");
-            }
-            if (oldVersion < 35) {
-                db.execSQL(WorkoutPauseSchema.CREATE_TABLE_SQL);
-                db.execSQL(WorkoutPauseSchema.CREATE_INDEX_WORKOUT_START_SQL);
-            }
-            if (oldVersion < 36) {
-                addColumnIfNotExists(db, RaceResultsSchema.TABLE, RaceResultsSchema.NOTES, "TEXT", null);
-            }
-            if (oldVersion < 37) RaceResultsSchema.migrateToV37(db);
-            if (oldVersion < 38) WorkoutSummariesSchemaAndAltitudeHelper.migrateToV38(db);
-            if (oldVersion < 39) WorkoutSummariesSchemaAndAltitudeHelper.migrateToV39(db);
+            WorkoutSummariesMigrationHelper.upgrade(db, oldVersion);
         }
 
         @Override
@@ -2905,45 +2083,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         }
 
         public static void migrateSpatialBoundsStatic(@NonNull SQLiteDatabase db) {
-            Log.i(TAG, "Populating spatial bounds for existing workouts...");
-            String selection = WorkoutSummaries.BOUND_MIN_LAT + " IS NULL AND "
-                    + WorkoutSummaries.MAP_POLYLINE + " IS NOT NULL AND "
-                    + WorkoutSummaries.MAP_POLYLINE + " != ''";
-            List<long[]> idsAndBoundsIds = new ArrayList<>();
-            List<StreamSummaryCalculator.GeoBounds> computedBounds = new ArrayList<>();
-            try (Cursor cursor = db.query(WorkoutSummaries.TABLE,
-                    new String[]{WorkoutSummaries.C_ID, WorkoutSummaries.MAP_POLYLINE},
-                    selection, null, null, null, null)) {
-                int idIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID);
-                int polylineIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.MAP_POLYLINE);
-                while (cursor.moveToNext()) {
-                    long id = cursor.getLong(idIdx);
-                    String polyline = cursor.getString(polylineIdx);
-                    StreamSummaryCalculator.GeoBounds bounds = StreamSummaryCalculator.computeBoundsFromPolyline(polyline);
-                    if (bounds != null) {
-                        idsAndBoundsIds.add(new long[]{id});
-                        computedBounds.add(bounds);
-                    }
-                }
-            }
-            if (computedBounds.isEmpty()) return;
-            db.beginTransaction();
-            try {
-                ContentValues cv = new ContentValues();
-                for (int i = 0; i < computedBounds.size(); i++) {
-                    StreamSummaryCalculator.GeoBounds bounds = computedBounds.get(i);
-                    cv.clear();
-                    cv.put(WorkoutSummaries.BOUND_MIN_LAT, bounds.getMinLat());
-                    cv.put(WorkoutSummaries.BOUND_MIN_LNG, bounds.getMinLng());
-                    cv.put(WorkoutSummaries.BOUND_MAX_LAT, bounds.getMaxLat());
-                    cv.put(WorkoutSummaries.BOUND_MAX_LNG, bounds.getMaxLng());
-                    db.update(WorkoutSummaries.TABLE, cv, WorkoutSummaries.C_ID + "=?",
-                            new String[]{String.valueOf(idsAndBoundsIds.get(i)[0])});
-                }
-                db.setTransactionSuccessful();
-            } finally {
-                db.endTransaction();
-            }
+            WorkoutSummariesMigrationHelper.migrateSpatialBoundsStatic(db);
         }
 
         public void migrateExtremaPositions(SQLiteDatabase summariesDb) {
@@ -2951,57 +2091,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         }
 
         public static void migrateExtremaPositions(@NonNull Context context, @NonNull SQLiteDatabase summariesDb) {
-            Log.i(TAG, "Starting migration of extrema positions...");
-            WorkoutSummariesDatabaseManager summariesManager = WorkoutSummariesDatabaseManager.getInstance(context);
-            WorkoutSamplesDatabaseManager samplesManager = WorkoutSamplesDatabaseManager.getInstance(context);
-            String selection = WorkoutSummaries.LATITUDE + " IS NULL AND " + WorkoutSummaries.EXTREMA_TYPE + " != ?";
-            String[] selectionArgs = {ExtremaType.AVG.name()};
-            String[] columns = {WorkoutSummaries.WORKOUT_ID, WorkoutSummaries.SENSOR_TYPE, WorkoutSummaries.EXTREMA_TYPE, WorkoutSummaries.VALUE};
-            List<ExtremaUpdateRecord> pending = new ArrayList<>();
-            List<Long> pendingWorkoutIds = new ArrayList<>();
-            try (Cursor extremaCursor = summariesDb.query(WorkoutSummaries.TABLE_EXTREMA_VALUES, columns, selection, selectionArgs, null, null, null)) {
-                int workoutIdIdx = extremaCursor.getColumnIndex(WorkoutSummaries.WORKOUT_ID);
-                int sensorTypeIdx = extremaCursor.getColumnIndex(WorkoutSummaries.SENSOR_TYPE);
-                int extremaTypeIdx = extremaCursor.getColumnIndex(WorkoutSummaries.EXTREMA_TYPE);
-                int valueIdx = extremaCursor.getColumnIndex(WorkoutSummaries.VALUE);
-                while (extremaCursor.moveToNext()) {
-                    String sensorTypeName = extremaCursor.getString(sensorTypeIdx);
-                    String extremaTypeName = extremaCursor.getString(extremaTypeIdx);
-                    SensorType sensorType = EnumUtils.safeValueOfOrNull(SensorType.class, sensorTypeName, TAG);
-                    ExtremaType extremaType = EnumUtils.safeValueOfOrNull(ExtremaType.class, extremaTypeName, TAG);
-                    if (sensorType == null || extremaType == null) {
-                        Log.w(TAG, "Skipping legacy position migration for unrecognized enum: " + sensorTypeName + " " + extremaTypeName);
-                        continue;
-                    }
-                    pendingWorkoutIds.add(extremaCursor.getLong(workoutIdIdx));
-                    pending.add(new ExtremaUpdateRecord(sensorType, extremaType, extremaCursor.getDouble(valueIdx), null));
-                }
-            }
-            if (pending.isEmpty()) return;
-            List<ExtremaUpdateRecord> resolved = new ArrayList<>();
-            List<Long> resolvedWorkoutIds = new ArrayList<>();
-            for (int i = 0; i < pending.size(); i++) {
-                long workoutId = pendingWorkoutIds.get(i);
-                ExtremaUpdateRecord item = pending.get(i);
-                WorkoutSamplesDatabaseManager.LatLngValue legacyPos = samplesManager.getExtremaPosition(
-                        summariesDb, summariesManager, workoutId, item.sensorType, item.extremaType);
-                if (legacyPos != null && legacyPos.latLng != null) {
-                    resolvedWorkoutIds.add(workoutId);
-                    resolved.add(new ExtremaUpdateRecord(item.sensorType, item.extremaType, item.value, legacyPos.latLng));
-                }
-            }
-            if (resolved.isEmpty()) return;
-            summariesDb.beginTransaction();
-            try {
-                for (int i = 0; i < resolved.size(); i++) {
-                    ExtremaUpdateRecord r = resolved.get(i);
-                    summariesManager.updateExtremaValue(summariesDb, resolvedWorkoutIds.get(i),
-                            r.sensorType, r.extremaType, r.value, r.position);
-                }
-                summariesDb.setTransactionSuccessful();
-            } finally {
-                summariesDb.endTransaction();
-            }
+            WorkoutSummariesMigrationHelper.migrateExtremaPositions(context, summariesDb);
         }
 
         /**
@@ -3013,98 +2103,11 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         }
 
         public static void migrateExistingWorkouts(@NonNull Context context, @NonNull SQLiteDatabase db, boolean forceRecalc) {
-            Log.i(TAG, "Starting combined migration (forceRecalc=" + forceRecalc + ")...");
-            String selection = null;
-            if (!forceRecalc) {
-                selection = "(" + WorkoutSummaries.MAP_POLYLINE + " = '' OR " +
-                        WorkoutSummaries.DISTANCE_STREAM + " = '' OR " +
-                        WorkoutSummaries.ALTITUDE_STREAM + " = '')";
-            }
-            String[] projection = {WorkoutSummaries.C_ID, WorkoutSummaries.FILE_BASE_NAME};
-            List<Long> workoutIds = new ArrayList<>();
-            List<String> baseFileNames = new ArrayList<>();
-            try (Cursor summaryCursor = db.query(WorkoutSummaries.TABLE, projection, selection, null, null, null, null)) {
-                int idIdx = summaryCursor.getColumnIndex(WorkoutSummaries.C_ID);
-                int fileIdx = summaryCursor.getColumnIndex(WorkoutSummaries.FILE_BASE_NAME);
-                while (summaryCursor.moveToNext()) {
-                    long workoutId = summaryCursor.getLong(idIdx);
-                    String baseFileName = summaryCursor.getString(fileIdx);
-                    if (baseFileName != null) {
-                        workoutIds.add(workoutId);
-                        baseFileNames.add(baseFileName);
-                    }
-                }
-            }
-            for (int i = 0; i < workoutIds.size(); i++) {
-                migrateOneWorkout(context, db, workoutIds.get(i), baseFileNames.get(i));
-            }
+            WorkoutSummariesMigrationHelper.migrateExistingWorkouts(context, db, forceRecalc);
         }
 
         public static void migrateOneWorkout(@NonNull Context context, @NonNull SQLiteDatabase db, long workoutId, @NonNull String baseFileName) {
-            SQLiteDatabase samplesDb = WorkoutSamplesDatabaseManager.getInstance(context).getDatabase();
-            String tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName);
-            try (Cursor tc = samplesDb.rawQuery(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
-                    new String[]{baseFileName})) {
-                if (tc == null || !tc.moveToFirst()) return;
-            }
-            List<LatLng> latLngs = new ArrayList<>();
-            List<Double> altitudes = new ArrayList<>();
-            List<Double> distances = new ArrayList<>();
-            try (Cursor cursor = samplesDb.query(tableName, null, null, null, null, null, null)) {
-                if (cursor != null) {
-                    int latIdx = cursor.getColumnIndex("LATITUDE");
-                    int lonIdx = cursor.getColumnIndex("LONGITUDE");
-                    int altIdx = cursor.getColumnIndex("ALTITUDE");
-                    int distIdx = cursor.getColumnIndex("DISTANCE_m");
-                    if (cursor.moveToFirst()) {
-                        do {
-                            if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                                double lat = cursor.getDouble(latIdx);
-                                double lon = cursor.getDouble(lonIdx);
-                                if (Double.isFinite(lat) && Double.isFinite(lon)) {
-                                    latLngs.add(new LatLng(lat, lon));
-                                }
-                            }
-                            if (altIdx != -1 && distIdx != -1) {
-                                if (!cursor.isNull(altIdx) && !cursor.isNull(distIdx)) {
-                                    double alt = cursor.getDouble(altIdx);
-                                    double dist = cursor.getDouble(distIdx);
-                                    if (Double.isFinite(alt) && Double.isFinite(dist)) {
-                                        altitudes.add(alt);
-                                        distances.add(dist);
-                                    }
-                                }
-                            } else if (distIdx != -1 && !cursor.isNull(distIdx)) {
-                                double dist = cursor.getDouble(distIdx);
-                                if (Double.isFinite(dist)) {
-                                    distances.add(dist);
-                                }
-                            }
-                        } while (cursor.move(WorkoutSummaries.ENCODING_STEP_SIZE));
-                    }
-                }
-            }
-            ContentValues values = new ContentValues();
-            String encodedPolyline = StreamSummaryCalculator.encodePolyline(latLngs);
-            if (encodedPolyline != null) {
-                values.put(WorkoutSummaries.MAP_POLYLINE, encodedPolyline);
-            }
-            if (!altitudes.isEmpty()) {
-                values.put(WorkoutSummaries.ALTITUDE_STREAM, StreamSummaryCalculator.encodeDoubleStreamOrEmpty(altitudes));
-            }
-            if (!distances.isEmpty()) {
-                values.put(WorkoutSummaries.DISTANCE_STREAM, StreamSummaryCalculator.encodeDoubleStreamOrEmpty(distances));
-            }
-            if (values.size() > 0) {
-                db.beginTransaction();
-                try {
-                    db.update(WorkoutSummaries.TABLE, values, WorkoutSummaries.C_ID + "=?", new String[]{String.valueOf(workoutId)});
-                    db.setTransactionSuccessful();
-                } finally {
-                    db.endTransaction();
-                }
-            }
+            WorkoutSummariesMigrationHelper.migrateOneWorkout(context, db, workoutId, baseFileName);
         }
     }
 }

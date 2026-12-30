@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDeletionHelper
+
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository

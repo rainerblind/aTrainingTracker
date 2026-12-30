@@ -81,7 +81,7 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
      */
     @androidx.annotation.VisibleForTesting
     public static synchronized void resetForTesting(@Nullable LapsDatabaseManager testInstance) {
-        if (cInstance != null && cInstance != testInstance) {
+        if (cInstance != null && (testInstance == null || !cInstance.equals(testInstance))) {
             cInstance.closeDatabase();
         }
         cInstance = testInstance;

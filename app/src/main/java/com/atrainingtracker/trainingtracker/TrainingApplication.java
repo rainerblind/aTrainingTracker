@@ -1512,6 +1512,7 @@ public class TrainingApplication extends Application {
         AuthCredentialsStore.migrateLegacyCredentials(this);
         com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
                 .setBackfillPersistencePort(com.atrainingtracker.trainingtracker.repositories.WorkoutPolarBackfillAdapter.INSTANCE);
+        com.atrainingtracker.trainingtracker.repositories.PersistencePortBootstrap.install();
         mManualPauseLock.set(cSharedPreferences.getBoolean(SP_MANUAL_PAUSE_LOCK, false));
         mIsAutoPaused.set(cSharedPreferences.getBoolean(SP_IS_AUTO_PAUSED, false));
 

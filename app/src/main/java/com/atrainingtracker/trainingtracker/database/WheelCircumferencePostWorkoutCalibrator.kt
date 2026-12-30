@@ -33,8 +33,6 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
-import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
-import com.atrainingtracker.trainingtracker.repositories.ItpmsSessionCoordinator
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -85,7 +83,7 @@ object WheelCircumferencePostWorkoutCalibrator {
     }
 
     private data class CalibratorContext(
-        val appContext: Context, val devicesDb: DevicesDatabaseManager, val equipmentRepo: EquipmentRepository,
+        val appContext: Context, val devicesDb: DevicesDatabaseManager, val equipmentRepo: PostWorkoutEquipmentPort,
         val window: WorkoutWindow, val samplesDb: SQLiteDatabase, val tableName: String,
         val rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>, val gnssOnlyOdometry: List<SmoothedOdometryPoint>,
         val smoothedAltitude: List<SmoothedAltitudeSlopePoint>?, val pauseMask: BooleanArray
@@ -120,7 +118,7 @@ object WheelCircumferencePostWorkoutCalibrator {
             safeLog(false, "Skip workout=%d reason=gnss_only_erts_unavailable", workoutId)
             return 0
         }
-        val equipmentRepo = EquipmentRepository.getInstance(appContext)
+        val equipmentRepo = PostWorkoutCalibrationPorts.resolveEquipmentPort(appContext)
         val ctx = CalibratorContext(
             appContext, devicesDb, equipmentRepo, buildWorkoutWindow(workoutId, rawRows, summariesDb, equipmentRepo),
             samplesDb, tableName, rawRows, gnssOnlyOdometry, smoothedAltitude, pauseMask
@@ -167,7 +165,7 @@ object WheelCircumferencePostWorkoutCalibrator {
         workoutId: Long,
         rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
         summariesDb: WorkoutSummariesDatabaseManager,
-        equipmentRepo: EquipmentRepository
+        equipmentRepo: PostWorkoutEquipmentPort
     ): WorkoutWindow {
         val verifiedBikeId = summariesDb.getLong(workoutId, WorkoutSummaries.EQUIPMENT_ID)
             ?.takeIf { it > 0L && equipmentRepo.isBikeEquipment(it) }
@@ -292,7 +290,7 @@ object WheelCircumferencePostWorkoutCalibrator {
         val shouldInit = result.isBaselineEligible && (!rawBaseline.isFinite() || rawBaseline <= 0.0)
         if (shouldInit) {
             ctx.devicesDb.setBaselineCircumference(deviceId, estimatedMeters)
-            ItpmsSessionCoordinator.notifyBaselineCircumferenceLearned(deviceId, estimatedMeters)
+            PostWorkoutCalibrationPorts.notifyItpmsBaselineLearned(deviceId, estimatedMeters)
         }
         return shouldInit
     }

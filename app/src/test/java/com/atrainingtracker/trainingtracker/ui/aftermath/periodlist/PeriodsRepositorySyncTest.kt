@@ -107,7 +107,7 @@ class PeriodsRepositorySyncTest {
             override val database: SQLiteDatabase get() = mockDb
         }
 
-        manager.getWorkoutsInRangeCursor(1700000000L, 1700086399L)
+        manager.queryWorkoutsInRange(1700000000L, 1700086399L) { }
 
         val selection = selectionSlot.captured
         assertTrue(

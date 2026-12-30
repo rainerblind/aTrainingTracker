@@ -77,12 +77,9 @@ object PedalPowerBalanceMath {
      * rows in `workout_samples` (`REQ-REV-030.1`).
      */
     @JvmStatic
-    fun buildSqlCoastingFilter(hasPowerColumn: Boolean): String = if (hasPowerColumn) {
-        "PEDAL_POWER_BALANCE IS NOT NULL AND PEDAL_POWER_BALANCE >= 0 AND PEDAL_POWER_BALANCE <= 100 " +
-            "AND POWER IS NOT NULL AND POWER > 0"
-    } else {
-        "PEDAL_POWER_BALANCE IS NOT NULL AND PEDAL_POWER_BALANCE > 0 AND PEDAL_POWER_BALANCE <= 100"
-    }
+    fun buildSqlCoastingFilter(hasPowerColumn: Boolean): String =
+        com.atrainingtracker.trainingtracker.database.PedalPowerBalanceSqlFilter
+            .buildSqlCoastingFilter(hasPowerColumn)
 
     /**
      * Formats a raw Right-pedal percentage as a localized L/R pair (e.g. `"48% L / 52% R"` or `"--"`).

@@ -34,9 +34,6 @@ import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
-import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
-import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
-import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseStore
 import java.util.Locale
 import kotlin.math.abs
 
@@ -191,7 +188,7 @@ internal object ErtsFootPodOdometryHelper {
         if (captures.isEmpty() || timestampsMs.isEmpty()) return FootPodPass1Result(null, emptyList())
         val app = context.applicationContext ?: context
         val devicesDb = DevicesDatabaseManager.getInstance(app)
-        val equipRepo = EquipmentRepository.getInstance(app)
+        val equipRepo = PostWorkoutCalibrationPorts.resolveEquipmentPort(app)
         val verifiedShoe = if (workoutId > 0L) {
             WorkoutSummariesDatabaseManager.getInstance(app).getLong(workoutId, WorkoutSummaries.EQUIPMENT_ID)
                 ?.takeIf { it > 0L && equipRepo.isRunShoeEquipment(it) }
@@ -212,7 +209,7 @@ internal object ErtsFootPodOdometryHelper {
     @Suppress("LongParameterList")
     private fun buildCalibrationPlan(
         cap: FootPodDeviceCapture, workoutId: Long, verifiedShoeId: Long?,
-        startMs: Long, endMs: Long, devicesDb: DevicesDatabaseManager, equipmentRepo: EquipmentRepository
+        startMs: Long, endMs: Long, devicesDb: DevicesDatabaseManager, equipmentRepo: PostWorkoutEquipmentPort
     ): FootPodDeviceCalibrationPlan {
         val liveShoeId = equipmentRepo.resolveUniqueActiveRunShoeForDevice(cap.deviceId)?.id
         val targetShoeId = verifiedShoeId ?: liveShoeId
@@ -332,12 +329,11 @@ internal object ErtsFootPodOdometryHelper {
         }.getOrDefault(emptyList())
     }
     private fun resolveLivePreWorkoutFallback(
-        equipmentRepo: EquipmentRepository, deviceId: Long, workoutId: Long,
+        equipmentRepo: PostWorkoutEquipmentPort, deviceId: Long, workoutId: Long,
         liveShoeId: Long?, workoutStartMs: Long, deviceFallback: Double
     ): Double {
         val sessionInit = if (workoutId > 0L) {
-            FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull()
-                ?.getWorkoutInitialLiveFactor(workoutId, deviceId)
+            PostWorkoutCalibrationPorts.getFootPodWorkoutInitialLiveFactor(workoutId, deviceId)
         } else null
         val shoeInit = if (sessionInit == null && liveShoeId != null) {
             equipmentRepo.getFootPodShoeCalibrationFactor(deviceId, liveShoeId)
@@ -379,7 +375,6 @@ internal object ErtsFootPodOdometryHelper {
      */
     @Suppress("LongParameterList")
     internal fun syncPausesIfAnchored(
-        summariesDbManager: WorkoutSummariesDatabaseManager,
         summariesDb: SQLiteDatabase,
         workoutId: Long,
         rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
@@ -401,7 +396,7 @@ internal object ErtsFootPodOdometryHelper {
         val lonArr = DoubleArray(n) { i ->
             if (hasOutputGnssFix(rawRows[i])) smoothedOdometry!![i].longitude else Double.NaN
         }
-        WorkoutPauseStore { summariesDbManager }
+        WorkoutPauseTimelineSyncHelper
             .syncPausesWithSmoothedTimeline(summariesDb, workoutId, wallTsMs, distArr, latArr, lonArr)
     }
 

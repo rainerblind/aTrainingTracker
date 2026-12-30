@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.exporter.writer;
 
 import android.content.Context;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Build;
 import android.util.Log;
 
@@ -70,14 +69,7 @@ public class CSVFileWriter extends BaseFileWriter {
         if (DEBUG) Log.d(TAG, "exportToFile: " + exportInfo.getFileBaseName());
 
         WorkoutSamplesDatabaseManager databaseManager = WorkoutSamplesDatabaseManager.getInstance(mContext);
-        SQLiteDatabase db = databaseManager.getDatabase();
-        try (Cursor cursor = db.query(WorkoutSamplesDatabaseManager.getTableName(exportInfo.getFileBaseName()),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null)) {  // sorting
+        databaseManager.queryAllSamples(exportInfo.getFileBaseName(), cursor -> {
 
             // get column names, and sort them.  But only the ones with the source
             String[] columnNames = cursor.getColumnNames();
@@ -163,7 +155,8 @@ public class CSVFileWriter extends BaseFileWriter {
                 deleteOutputFileSafely(exportInfo);
                 throw e;
             }
-        }
+            return null;
+        });
 
         return new ExportResult(true, false, "Successfully exported to CSV");
     }

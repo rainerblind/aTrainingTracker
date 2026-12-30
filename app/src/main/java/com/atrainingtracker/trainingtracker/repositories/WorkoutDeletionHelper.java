@@ -16,15 +16,13 @@
  * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
-package com.atrainingtracker.trainingtracker.database;
+package com.atrainingtracker.trainingtracker.repositories;
 
 import android.content.Context;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 
-import com.atrainingtracker.database.SqliteConnectionConfig;
-import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository;
 
 import java.util.List;
@@ -38,9 +36,7 @@ import kotlin.jvm.functions.Function1;
 public class WorkoutDeletionHelper {
 
     private static final String TAG = WorkoutDeletionHelper.class.getName();
-    private static final boolean DEBUG = TrainingApplication.getDebug(false);
 
-    private final Context mContext;
     private final WorkoutRepository mWorkoutRepository;
 
     /**
@@ -57,7 +53,6 @@ public class WorkoutDeletionHelper {
      */
     @androidx.annotation.VisibleForTesting
     public WorkoutDeletionHelper(@NonNull Context context, @NonNull WorkoutRepository workoutRepository) {
-        this.mContext = SqliteConnectionConfig.normalizeApplicationContext(context);
         this.mWorkoutRepository = workoutRepository;
     }
 

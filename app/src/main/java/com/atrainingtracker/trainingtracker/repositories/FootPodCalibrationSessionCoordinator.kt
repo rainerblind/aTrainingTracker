@@ -371,6 +371,10 @@ class FootPodCalibrationSessionCoordinator private constructor(private val appCo
         private const val MAX_CACHED_WORKOUT_FACTORS = 16
         @Volatile private var instance: FootPodCalibrationSessionCoordinator? = null
 
+        init {
+            PersistencePortBootstrap.registerFootPodPorts()
+        }
+
         @JvmStatic fun getInstance(context: Context): FootPodCalibrationSessionCoordinator =
             instance ?: synchronized(this) {
                 instance ?: FootPodCalibrationSessionCoordinator(context.applicationContext).also { instance = it }

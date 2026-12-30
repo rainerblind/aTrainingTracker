@@ -31,7 +31,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetry
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetryRow
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.testing.Tst

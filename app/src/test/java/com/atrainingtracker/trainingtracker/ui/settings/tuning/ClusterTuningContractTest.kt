@@ -52,7 +52,7 @@ class ClusterTuningContractTest {
 
     @Test
     fun workoutClusterRepository_hasDomainLockAndAsyncScope() {
-        val repoClass = Class.forName("com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository")
+        val repoClass = Class.forName("com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository")
         val methods = repoClass.declaredMethods
         val asyncMethod = methods.find { it.name.startsWith("recalculateClustersAsync") }
         assertNotNull("WorkoutClusterRepository must declare recalculateClustersAsync()", asyncMethod)

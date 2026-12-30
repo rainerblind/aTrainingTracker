@@ -538,4 +538,56 @@ class AthleteMetricsDtoAndMathTest {
             java.util.TimeZone.setDefault(originalTz)
         }
     }
+
+    @Test
+    @Tst("TST-DAT-055.5")
+    fun `ZoneSnapshotEntry and AthleteMetricEntry fromCursorOrNull return null on unknown enum without silent HR_RUN coercion`() {
+        val zoneColumns = listOf(
+            AthleteMetricsDbHelper.C_ID,
+            AthleteMetricsDbHelper.TIMESTAMP_MS,
+            AthleteMetricsDbHelper.ZONE_TYPE,
+            AthleteMetricsDbHelper.BOUNDARIES
+        )
+        val zoneRows = listOf(
+            listOf<Any?>(1L, 1_700_000_000_000L, "FUTURE_ZONE_TYPE_V99", "120,140,160,180"),
+            listOf<Any?>(2L, 1_700_000_001_000L, "PWR_BIKE", "150,200,250,300,350,400")
+        )
+        val zoneCursor = MockCursorFactory.create(zoneColumns, zoneRows)
+
+        assertTrue(zoneCursor.moveToFirst())
+        assertNull(
+            "Unknown ZoneType must return null rather than silently coercing to HR_RUN (REQ-DAT-055.6)",
+            ZoneSnapshotEntry.fromCursorOrNull(zoneCursor)
+        )
+        assertTrue(zoneCursor.moveToNext())
+        val validZone = ZoneSnapshotEntry.fromCursorOrNull(zoneCursor)
+        assertNotNull(validZone)
+        assertEquals(SettingsDataStore.ZoneType.PWR_BIKE, validZone!!.zoneType)
+        assertEquals(validZone, ZoneSnapshotEntry.fromCursor(zoneCursor))
+
+        val zoneBatchCursor = MockCursorFactory.create(zoneColumns, zoneRows)
+        assertEquals(listOf(validZone), ZoneSnapshotEntry.fromCursorBatch(zoneBatchCursor))
+
+        val metricColumns = listOf(
+            AthleteMetricsDbHelper.C_ID,
+            AthleteMetricsDbHelper.TIMESTAMP_MS,
+            AthleteMetricsDbHelper.METRIC_TYPE,
+            AthleteMetricsDbHelper.VALUE
+        )
+        val metricRows = listOf(
+            listOf<Any?>(10L, 1_700_000_000_000L, "UNKNOWN_METRIC_V99", 99.0),
+            listOf<Any?>(11L, 1_700_000_001_000L, "WEIGHT_KG", 72.5)
+        )
+        val metricCursor = MockCursorFactory.create(metricColumns, metricRows)
+
+        assertTrue(metricCursor.moveToFirst())
+        assertNull("Unknown AthleteMetricType must return null", AthleteMetricEntry.fromCursorOrNull(metricCursor))
+        assertTrue(metricCursor.moveToNext())
+        val validMetric = AthleteMetricEntry.fromCursorOrNull(metricCursor)
+        assertNotNull(validMetric)
+        assertEquals(validMetric, AthleteMetricEntry.fromCursor(metricCursor))
+
+        val metricBatchCursor = MockCursorFactory.create(metricColumns, metricRows)
+        assertEquals(listOf(validMetric), AthleteMetricEntry.fromCursorBatch(metricBatchCursor))
+    }
 }

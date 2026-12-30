@@ -11,8 +11,8 @@
 package com.atrainingtracker.trainingtracker.database
 
 import android.content.Context
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
-import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.google.android.gms.maps.model.LatLng
 
 /**
@@ -22,8 +22,6 @@ import com.google.android.gms.maps.model.LatLng
  */
 internal object WorkoutClusterReconciler {
     const val MAX_PREVIEW_PATHS = 5
-    private const val WORKOUT_REPOSITORY_FQCN =
-        "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository"
 
     data class RecomputeResult(val cluster: WorkoutCluster, val memberCount: Int, val hasSurvivingRows: Boolean)
 
@@ -51,7 +49,7 @@ internal object WorkoutClusterReconciler {
         }
         val allInline = candidates.all { it.hasInlineMetadata }
         val batchedExtrema = if (allInline) {
-            resolveBatchedExtrema(context, workoutRepo, candidates.map { it.workoutId })
+            resolveBatchedExtrema(workoutRepo, candidates.map { it.workoutId })
         } else {
             null
         }
@@ -114,7 +112,7 @@ internal object WorkoutClusterReconciler {
         cluster: WorkoutCluster, acc: MemberAccumulator, hitCount: Int
     ): WorkoutCluster {
         val sportId = resolveMajoritySportId(acc.sportCounts, workoutRepo, cluster)
-        val bSport = SportTypesRepository.getInstance(context).getBSportType(sportId)
+        val bSport = SportTypeDatabaseManager.getInstance(context).getBSportType(sportId)
         return applySpatialAverages(cluster, acc).copy(
             hitCount = hitCount, refDistance = replayRefDistance(acc.distancesDesc) ?: cluster.refDistance,
             minAltLat = avgOrNull(acc.sumMinAltLat, acc.minAltCount),
@@ -155,7 +153,7 @@ internal object WorkoutClusterReconciler {
                 val maj = workoutRepo.getMostFrequentSportIdForCluster(target.id)
                 val sportId = if (maj > 0L) maj else added.probableSportId
                 val bSport = if (sportId != added.probableSportId) {
-                    SportTypesRepository.getInstance(context).getBSportType(sportId)
+                    SportTypeDatabaseManager.getInstance(context).getBSportType(sportId)
                 } else added.bSportType
                 added.copy(
                     hitCount = targetHit, previewPaths = mergedPreviews,
@@ -182,14 +180,11 @@ internal object WorkoutClusterReconciler {
     }
 
     private fun resolveBatchedExtrema(
-        context: Context,
         workoutRepo: ClusterWorkoutDataPort,
         workoutIds: List<Long>
     ): Map<Long, WorkoutClusterExtremaPositions>? = when {
         workoutRepo is BatchedClusterWorkoutDataPort ->
             workoutRepo.getClusterExtremaPositionsForWorkouts(workoutIds)
-        workoutRepo.javaClass.name == WORKOUT_REPOSITORY_FQCN ->
-            SummariesManagerClusterWorkoutDataPort(context).getClusterExtremaPositionsForWorkouts(workoutIds)
         else -> null
     }
 

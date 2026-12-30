@@ -28,14 +28,7 @@ import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
-data class StravaActivityPhoto(
-    val uniqueId: String,
-    val url: String,
-    val caption: String? = null,
-    val createdAtMs: Long? = null,
-    val latitude: Double? = null,
-    val longitude: Double? = null
-)
+typealias StravaActivityPhoto = com.atrainingtracker.trainingtracker.database.StravaActivityPhoto
 
 data class StravaActivity(
     val id: Long? = null,

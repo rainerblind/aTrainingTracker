@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+
 import android.content.Context
 import android.database.Cursor
 import android.provider.BaseColumns
@@ -192,7 +194,7 @@ class WorkoutClusterMapperTest {
     fun testSourceCodeContract_zeroManualCursorExtractionsInTargetClasses() {
         val filesToCheck = listOf(
             "app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt",
-            "app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterRepository.kt",
+            "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutClusterRepository.kt",
             "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/EquipmentDataProvider.kt"
         )
 

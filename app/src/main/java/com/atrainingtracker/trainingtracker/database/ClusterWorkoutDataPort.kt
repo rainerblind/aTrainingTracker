@@ -414,7 +414,7 @@ class SummariesManagerClusterWorkoutDataPort(
     override fun forEachWorkoutAscWithProgress(
         block: (candidate: ClusterWorkoutCandidateDto, count: Int, total: Int) -> Unit
     ) {
-        summariesManager.getCursorForAllWorkoutsAsc()?.use { cursor ->
+        summariesManager.queryAllWorkoutsAsc { cursor ->
             val total = cursor.count
             var count = 0
             while (cursor.moveToNext()) {

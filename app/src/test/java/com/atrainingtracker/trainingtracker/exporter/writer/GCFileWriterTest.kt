@@ -96,6 +96,23 @@ class GCFileWriterTest {
 
         mockSamplesDb = mockk(relaxed = true)
         every { mockSamplesDb.database } returns mockSqlDb
+        every {
+            mockSamplesDb.queryAllSamples<Any?, Exception>(any(), any())
+        } answers {
+            val baseFileName = firstArg<String>()
+            val action = secondArg<WorkoutSamplesDatabaseManager.SamplesCursorAction<Any?, Exception>>()
+            mockSqlDb.query(
+                WorkoutSamplesDatabaseManager.getTableName(baseFileName),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+            ).use { cursor ->
+                action.apply(cursor)
+            }
+        }
         mockkStatic(WorkoutSamplesDatabaseManager::class)
         every { WorkoutSamplesDatabaseManager.getInstance(any()) } returns mockSamplesDb
         every { WorkoutSamplesDatabaseManager.getTableName(any()) } answers { "samples_" + firstArg<String>() }

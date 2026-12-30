@@ -210,7 +210,7 @@ class TrackingViewsDatabaseManagerTest {
         manager.moveSensorField(101L, 2, 1)
 
         verify(exactly = 1) { mockDb.beginTransaction() }
-        verify(atLeast = 1) { mockDb.execSQL(any()) }
+        verify(atLeast = 1) { mockDb.execSQL(any(), any()) }
         verify(exactly = 1) { mockDb.setTransactionSuccessful() }
         verify(exactly = 1) { mockDb.endTransaction() }
     }
@@ -271,7 +271,7 @@ class TrackingViewsDatabaseManagerTest {
         manager.moveSensorField(102L, 1, -1)
 
         verify(exactly = 1) { mockDb.beginTransaction() }
-        verify(atLeast = 1) { mockDb.execSQL(match { it.contains("RowNr") && it.contains("+1") }) }
+        verify(atLeast = 1) { mockDb.execSQL(match { it.contains("RowNr") && it.contains("+1") }, any()) }
         verify(exactly = 1) { mockDb.setTransactionSuccessful() }
         verify(exactly = 1) { mockDb.endTransaction() }
     }
@@ -308,48 +308,97 @@ class TrackingViewsDatabaseManagerTest {
 
     @Test
     fun testOnCreate_seedsCanonicalDefaultTabConfigurationMatrix() {
-        val dbHelper = spyk(TrackingViewsDatabaseManager.TrackingViewsDbHelper(mockContext))
-        every { mockDb.insert(any(), any(), any()) } returns 1L
+        val dbHelper = TrackingViewsDatabaseManager.TrackingViewsDbHelper(mockContext)
+        val currentCv = mutableMapOf<String, Any?>()
+        every { anyConstructed<ContentValues>().put(any<String>(), any<String>()) } answers {
+            currentCv[firstArg()] = secondArg<String>()
+        }
+        every { anyConstructed<ContentValues>().put(any<String>(), any<Int>()) } answers {
+            currentCv[firstArg()] = secondArg<Int>()
+        }
+        every { anyConstructed<ContentValues>().put(any<String>(), any<Long>()) } answers {
+            currentCv[firstArg()] = secondArg<Long>()
+        }
+        every { anyConstructed<ContentValues>().clear() } answers {
+            currentCv.clear()
+        }
+
+        val insertedViews = mutableListOf<Map<String, Any?>>()
+        every { mockDb.insert(any(), any(), any()) } answers {
+            if (firstArg<String>() == TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE) {
+                insertedViews.add(currentCv.toMap())
+            }
+            currentCv.clear()
+            1L
+        }
 
         dbHelper.onCreate(mockDb)
+
+        fun assertTabSeeded(
+            activityType: com.atrainingtracker.banalservice.ActivityType,
+            layoutNr: Int,
+            expectedFlags: Map<String, Boolean>,
+        ) {
+            val match = insertedViews.firstOrNull { row ->
+                row[TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE] == activityType.name &&
+                    row[TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR] == layoutNr
+            }
+            assertNotNull("Expected tab for $activityType layoutNr=$layoutNr", match)
+            for ((column, enabled) in expectedFlags) {
+                assertEquals(
+                    "Mismatch for $activityType layoutNr=$layoutNr col=$column",
+                    if (enabled) 1 else 0,
+                    match!![column],
+                )
+            }
+        }
+
+        fun tabFlags(
+            lap: Boolean = false,
+            map: Boolean = false,
+            segments: Boolean = false,
+            climbs: Boolean = false,
+            hints: Boolean = false,
+            cycling: Boolean = false,
+            mmp: Boolean = false,
+        ): Map<String, Boolean> = mapOf(
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON to lap,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP to map,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE to map,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS to segments,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS to climbs,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS to hints,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL to cycling,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_RADAR_LIGHT to cycling,
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE to mmp,
+        )
 
         val nonPowerActivities = listOf(
             com.atrainingtracker.banalservice.ActivityType.GENERIC_HR,
             com.atrainingtracker.banalservice.ActivityType.RUN_SPEED_AND_CADENCE,
-            com.atrainingtracker.banalservice.ActivityType.BIKE_SPEED_AND_CADENCE
+            com.atrainingtracker.banalservice.ActivityType.BIKE_SPEED_AND_CADENCE,
         )
 
         for (activityType in nonPowerActivities) {
             val isCycling = activityType == com.atrainingtracker.banalservice.ActivityType.BIKE_SPEED_AND_CADENCE
-            // Standard Tab: layoutNr 1, live segments, live climbs, nav hints, bike bell & radar light = isCycling
-            verify(atLeast = 1) {
-                dbHelper.addDefaultTab(
-                    mockDb, activityType, any(), 1, false, false, true, true, true, isCycling, isCycling, false, any()
-                )
-            }
-            // Map Tab: layoutNr 2, map, elevation profile, live climbs, nav hints, bike bell & radar light = isCycling
-            verify(atLeast = 1) {
-                dbHelper.addDefaultTab(
-                    mockDb, activityType, any(), 2, false, true, false, true, true, isCycling, isCycling, false, any()
-                )
-            }
-            // Laps Tab: layoutNr 3, lap button only, bike bell & radar light = isCycling
-            verify(atLeast = 1) {
-                dbHelper.addDefaultTab(
-                    mockDb, activityType, any(), 3, true, false, false, false, false, isCycling, isCycling, false, any()
-                )
-            }
+            assertTabSeeded(
+                activityType, 1,
+                tabFlags(segments = true, climbs = true, hints = true, cycling = isCycling),
+            )
+            assertTabSeeded(
+                activityType, 2,
+                tabFlags(map = true, climbs = true, hints = true, cycling = isCycling),
+            )
+            assertTabSeeded(activityType, 3, tabFlags(lap = true, cycling = isCycling))
         }
 
-        // BIKE_POWER (REQ-UI-409.2, ATT-9717): 5 tabs (1=Standard, 2=Power, 3=Power+ [showMmpCurve=true], 4=Map, 5=Laps)
+        // BIKE_POWER (REQ-UI-409.2, ATT-9717): 5 tabs
         val bikePower = com.atrainingtracker.banalservice.ActivityType.BIKE_POWER
-        verify(atLeast = 1) {
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 1, false, false, true, true, true, true, true, false, any())
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 2, false, false, false, false, true, true, true, false, any())
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 3, false, false, false, false, true, true, true, true, any())
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 4, false, true, false, true, true, true, true, false, any())
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 5, true, false, false, false, false, true, true, false, any())
-        }
+        assertTabSeeded(bikePower, 1, tabFlags(segments = true, climbs = true, hints = true, cycling = true))
+        assertTabSeeded(bikePower, 2, tabFlags(hints = true, cycling = true))
+        assertTabSeeded(bikePower, 3, tabFlags(hints = true, cycling = true, mmp = true))
+        assertTabSeeded(bikePower, 4, tabFlags(map = true, climbs = true, hints = true, cycling = true))
+        assertTabSeeded(bikePower, 5, tabFlags(lap = true, cycling = true))
     }
 
     @Test

@@ -200,6 +200,42 @@ class DistanceFormatter : MyFormatter<Number> {
         private const val OFFICIAL_TENTH_TOLERANCE = 0.05
         private const val OFFICIAL_TENTH_MULTIPLIER = 10.0
         private const val OFFICIAL_IMPERIAL_HALF_MILE = 0.5
+        private const val SESSION_TEN_UNIT_THRESHOLD = 10.0
+        private const val SESSION_INTEGER_TOLERANCE = 0.05
+
+        /**
+         * Formats total session distance for workout auto-naming honoring [unit] and [locale]
+         * (`REQ-TRK-012`, `REQ-DAT-055.4`, `docs/coding_standards.md §1.1`).
+         *
+         * - `< 10.0` units: 1 decimal place (`"8.2 km"`, `"5.1 mi"`).
+         * - `>= 10.0` units: 0 decimal places when within `0.05` of an integer (`"42 km"`, `"26 mi"`),
+         *   otherwise 1 decimal place (`"42.5 km"`, `"26.2 mi"`).
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun formatSessionDistance(
+            distanceMeters: Double,
+            unit: MyUnits = TrainingApplication.getUnit(),
+            locale: Locale = Locale.getDefault()
+        ): String {
+            val isImperial = unit == MyUnits.IMPERIAL
+            val dist = if (isImperial) {
+                distanceMeters / BANALService.METER_PER_MILE
+            } else {
+                distanceMeters / METERS_PER_KILOMETER
+            }
+            val unitStr = shortUnitSuffix(unit)
+            return if (dist < SESSION_TEN_UNIT_THRESHOLD) {
+                String.format(locale, "%.1f %s", dist, unitStr)
+            } else {
+                val rounded = Math.round(dist)
+                if (abs(dist - rounded) < SESSION_INTEGER_TOLERANCE) {
+                    String.format(locale, "%d %s", rounded, unitStr)
+                } else {
+                    String.format(locale, "%.1f %s", dist, unitStr)
+                }
+            }
+        }
 
         /**
          * Converts raw distance in meters into user display units (`km` or `mi`) safely (`REQ-SPT-011.3`).

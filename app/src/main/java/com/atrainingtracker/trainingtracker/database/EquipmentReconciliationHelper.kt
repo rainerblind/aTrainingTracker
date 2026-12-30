@@ -338,12 +338,9 @@ object EquipmentReconciliationHelper {
     @Suppress("TooGenericExceptionCaught")
     private fun notifyEquipmentObservers() {
         try {
-            com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
-                .notifyEquipmentLinksChanged(null)
-            com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
-                .notifyCircumferenceHistoryChanged(null)
-            com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
-                .notifyFootPodCalibrationHistoryChanged(null)
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged(null)
+            EquipmentMutationNotifier.notifyCircumferenceHistoryChanged(null)
+            EquipmentMutationNotifier.notifyFootPodCalibrationHistoryChanged(null)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             // Non-fatal in headless JVM tests without initialized repository flow

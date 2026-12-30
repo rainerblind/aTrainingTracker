@@ -111,6 +111,7 @@ class InterfaceSignatureDriftContractTest {
             "TrackingMapState" to "com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingMapState",
             "AftermathMapUIState" to "com.atrainingtracker.trainingtracker.ui.map.AftermathMapUIState",
             "WorkoutData" to "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData",
+            "WorkoutSummaryUpdate" to "com.atrainingtracker.trainingtracker.database.WorkoutSummaryUpdate",
             "SensorType" to "com.atrainingtracker.banalservice.sensor.SensorType",
             "SensorData" to "com.atrainingtracker.banalservice.sensor.SensorData",
             "SensorValueType" to "com.atrainingtracker.banalservice.sensor.SensorValueType",
@@ -129,7 +130,7 @@ class InterfaceSignatureDriftContractTest {
             "ExportInfo" to "com.atrainingtracker.trainingtracker.exporter.ExportInfo",
             "ExportResult" to "com.atrainingtracker.trainingtracker.exporter.BaseExporter\$ExportResult",
             "FileFormat" to "com.atrainingtracker.trainingtracker.exporter.FileFormat",
-            "HrvReadinessRepository" to "com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository",
+            "HrvReadinessRepository" to "com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository",
             "HrvReadinessEntry" to "com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry",
             "RadarLightMode" to "com.atrainingtracker.banalservice.devices.radar.RadarLightMode"
         )

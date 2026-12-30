@@ -61,7 +61,7 @@ public class ActiveDevicesDbHelper extends TrackingSQLiteOpenHelper {
     @androidx.annotation.VisibleForTesting
     public static void resetForTesting(ActiveDevicesDbHelper newInstance) {
         synchronized (ActiveDevicesDbHelper.class) {
-            if (sInstance != null && sInstance != newInstance) {
+            if (sInstance != null && (newInstance == null || !sInstance.equals(newInstance))) {
                 try {
                     sInstance.close();
                 } catch (Exception ignored) {

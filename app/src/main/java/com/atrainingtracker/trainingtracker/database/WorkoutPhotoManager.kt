@@ -25,8 +25,7 @@ import android.net.Uri
 import android.util.Log
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
-import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityPhoto
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
@@ -203,6 +202,20 @@ object WorkoutPhotoManager {
         }
         return null
     }
+
+    /**
+     * Context-based overload encapsulating `WorkoutSamplesDatabaseManager.getDatabase()` inside
+     * the `database/` layer (`REQ-DAT-055.3`).
+     */
+    fun interpolateCoordinatesAtTimestamp(
+        context: Context,
+        baseFileName: String,
+        targetTimestampMs: Long
+    ): LatLng? = interpolateCoordinatesAtTimestamp(
+        WorkoutSamplesDatabaseManager.getInstance(context).database,
+        baseFileName,
+        targetTimestampMs
+    )
 
     /**
      * Linearly interpolates coordinates from an in-memory list of [PathPoint]s.

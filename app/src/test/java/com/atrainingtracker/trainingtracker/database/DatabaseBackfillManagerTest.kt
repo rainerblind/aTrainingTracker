@@ -198,15 +198,15 @@ class DatabaseBackfillManagerTest {
 
         val manager = WorkoutSummariesDatabaseManager.getInstance(context)
 
-        // Reading summary cursor must not throw NPE or crash
-        val cursor = manager.getWorkoutCursor(id)
-        assertNotNull("Workout cursor should not be null", cursor)
-        cursor.use {
-            assertTrue(it.moveToFirst())
-            assertEquals("Unmigrated Workout", it.getString(it.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME)))
-            val minLatIdx = it.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT)
-            assertTrue("boundMinLat should be null for unmigrated workout", it.isNull(minLatIdx))
+        // Reading summary row via internally-closed queryWorkoutById must not throw NPE or crash
+        val readResult = manager.queryWorkoutById(id) { cursor ->
+            val name = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME))
+            val minLatIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT)
+            name to cursor.isNull(minLatIdx)
         }
+        assertNotNull("Workout query result should not be null", readResult)
+        assertEquals("Unmigrated Workout", readResult!!.first)
+        assertTrue("boundMinLat should be null for unmigrated workout", readResult.second)
     }
 
     @Test

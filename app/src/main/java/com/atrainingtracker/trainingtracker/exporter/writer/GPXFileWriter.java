@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.exporter.writer;
 
 import android.content.Context;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -99,15 +98,10 @@ public class GPXFileWriter extends BaseFileWriter {
             }
 
             WorkoutSamplesDatabaseManager databaseManager = WorkoutSamplesDatabaseManager.getInstance(mContext);
-            SQLiteDatabase db = databaseManager.getDatabase();
-            boolean isSegmentOpen = false;
-            try (Cursor cursor = db.query(WorkoutSamplesDatabaseManager.getTableName(exportInfo.getFileBaseName()),
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null)) {
+            final boolean[] isSegmentOpenHolder = new boolean[]{false};
+            final ParseException[] parseErrorHolder = new ParseException[1];
+            databaseManager.<Void, IOException>queryAllSamples(exportInfo.getFileBaseName(), cursor -> {
+                boolean isSegmentOpen = isSegmentOpenHolder[0];
 
                 double altitude;
                 double latitude = 0.0;
@@ -151,9 +145,15 @@ public class GPXFileWriter extends BaseFileWriter {
                                 }
                             }
 
-                            bufferedWriter.write("    <time>"
-                                    + dbTime2XMLTime(cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.TIME)))
-                                    + "</time>\n");
+                            String xmlTime;
+                            try {
+                                xmlTime = dbTime2XMLTime(cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.TIME)));
+                            } catch (ParseException e) {
+                                parseErrorHolder[0] = e;
+                                isSegmentOpenHolder[0] = isSegmentOpen;
+                                return null;
+                            }
+                            bufferedWriter.write("    <time>" + xmlTime + "</time>\n");
 
                             bufferedWriter.write("   </trkpt>\n");
                         }
@@ -163,10 +163,15 @@ public class GPXFileWriter extends BaseFileWriter {
                         throw new CancellationException("GPX export cancelled post-I/O");
                     }
                 }
+                isSegmentOpenHolder[0] = isSegmentOpen;
+                return null;
+            });
+            if (parseErrorHolder[0] != null) {
+                throw parseErrorHolder[0];
             }
 
             // now the tail
-            if (isSegmentOpen) {
+            if (isSegmentOpenHolder[0]) {
                 bufferedWriter.write("  </trkseg>\n");
             }
             bufferedWriter.write(" </trk>\n");

@@ -21,7 +21,7 @@ package com.atrainingtracker.trainingtracker.migration
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean

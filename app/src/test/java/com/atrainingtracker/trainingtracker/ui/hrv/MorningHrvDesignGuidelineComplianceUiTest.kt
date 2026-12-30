@@ -121,7 +121,6 @@ class MorningHrvDesignGuidelineComplianceUiTest {
                 swcLower = 3.8,
                 swcUpper = 4.0,
                 calibrationDaysCount = 30,
-                calibrationProgressMessage = "",
                 todayEntry = sampleEntry
             )
         )

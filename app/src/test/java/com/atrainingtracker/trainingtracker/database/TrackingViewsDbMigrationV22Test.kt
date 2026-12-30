@@ -61,7 +61,7 @@ class TrackingViewsDbMigrationV22Test {
 
     private fun setupV21Database(database: SQLiteDatabase): Long {
         database.execSQL(TrackingViewsDatabaseManager.TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V21)
-        database.execSQL(TrackingViewsDatabaseManager.TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V19)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V19)
         database.execSQL(TrackingViewsDatabaseManager.TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 21
 

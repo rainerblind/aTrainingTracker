@@ -33,7 +33,6 @@ import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.SensorFilterDefaults
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TelemetryGraphColorPreferences
@@ -184,10 +183,10 @@ data class EditDialogUiState(
         get() = resolveZoneProfileTarget(selectedSensorType, sportType)
 
     val isBarSupported: Boolean
-        get() = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(selectedSensorType, sportType)
+        get() = TrackingViewsRepository.isBarSupported(selectedSensorType, sportType)
 
     val isGraphSupported: Boolean
-        get() = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(selectedSensorType)
+        get() = TrackingViewsRepository.isGraphSupported(selectedSensorType)
 
     val isDynamicZoneSupported: Boolean
         get() = TrackingSparklineResolver.isDynamicZoneSupported(selectedSensorType)
@@ -338,7 +337,7 @@ class EditSensorFieldViewModel(
         val defaultFilterType = defaultFilterConfig.filterType
         val defaultConstant = defaultFilterConfig.filterConstant
 
-        val isBarSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(defaultSensor, sportType)
+        val isBarSupported = TrackingViewsRepository.isBarSupported(defaultSensor, sportType)
 
         // Create a MOCK initialConfig for the "Add" scenario.
         // This ensures that functions like onFilterConfigDismissed don't crash.
@@ -423,11 +422,11 @@ class EditSensorFieldViewModel(
         val initialPreset = resolveFilterPreset(config.filterType, displayConstant, initialUnit)
 
         val sportType = activityType.sportType
-        val isBarSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(
+        val isBarSupported = TrackingViewsRepository.isBarSupported(
             config.sensorType,
             sportType
         )
-        val isGraphSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(config.sensorType)
+        val isGraphSupported = TrackingViewsRepository.isGraphSupported(config.sensorType)
         val showValue = if (isBarSupported || isGraphSupported) config.showValue else true
         val showBar = if (isBarSupported) config.showBar else false
         val showGraph = if (isGraphSupported) config.showGraph else false
@@ -477,7 +476,7 @@ class EditSensorFieldViewModel(
             val defaultConstant = defaultFilterConfig.filterConstant
             val isCustom = resolveFilterPreset(defaultFilterType, defaultConstant, defaultFilterConfig.unit) == FilterPreset.CUSTOM
             val sportType = activityType.sportType
-            val isBarSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(newSensorType, sportType)
+            val isBarSupported = TrackingViewsRepository.isBarSupported(newSensorType, sportType)
 
             _uiState.update {
                 it.copy(
@@ -538,7 +537,7 @@ class EditSensorFieldViewModel(
 
     private fun normalizeGraphColorForSensor(sensorType: SensorType?, graphColor: String): String {
         return if (graphColor == "DYNAMIC_ZONE" && !TrackingSparklineResolver.isDynamicZoneSupported(sensorType)) {
-            TrackingViewsDatabaseManager.TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR
+            TrackingViewsRepository.DEFAULT_GRAPH_COLOR
         } else {
             graphColor
         }
@@ -848,7 +847,7 @@ class EditSensorFieldViewModel(
             }
             val appContext = getApplication<Application>().applicationContext
             TelemetryGraphColorPreferences.setGraphColor(appContext, newSensorType, colorEnum)
-            TrackingViewsDatabaseManager.TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR
+            TrackingViewsRepository.DEFAULT_GRAPH_COLOR
         } else {
             normalizedGraphColor
         }

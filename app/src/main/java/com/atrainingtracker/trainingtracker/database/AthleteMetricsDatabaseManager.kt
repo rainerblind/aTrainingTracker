@@ -113,18 +113,18 @@ data class AthleteMetricEntry(
 ) {
     companion object {
         /**
-         * Maps the current row of [cursor] into an [AthleteMetricEntry] without closing [cursor] (Rule 20).
+         * Maps the current row of [cursor] into an [AthleteMetricEntry] without closing [cursor],
+         * returning `null` if the persisted metric type is unrecognized (`REQ-DAT-055.6`, Rule 20).
          */
         @JvmStatic
-        fun fromCursor(cursor: Cursor): AthleteMetricEntry {
+        fun fromCursorOrNull(cursor: Cursor): AthleteMetricEntry? {
             val idIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.C_ID)
             val tsIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.TIMESTAMP_MS)
             val typeIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.METRIC_TYPE)
             val valIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.VALUE)
 
             val typeName = cursor.getString(typeIdx)
-            val metricType = AthleteMetricType.fromNameOrNull(typeName)
-                ?: throw IllegalArgumentException("Unknown AthleteMetricType in cursor: $typeName")
+            val metricType = AthleteMetricType.fromNameOrNull(typeName) ?: return null
 
             return AthleteMetricEntry(
                 id = cursor.getLong(idIdx),
@@ -135,32 +135,28 @@ data class AthleteMetricEntry(
         }
 
         /**
-         * Maps all rows of [cursor] into a list of [AthleteMetricEntry] using identical column resolution
-         * as [fromCursor] and without closing [cursor] (Rule 20).
+         * Maps the current row of [cursor] into an [AthleteMetricEntry] without closing [cursor] (Rule 20).
+         * Throws [IllegalArgumentException] when the persisted metric type is unknown.
+         */
+        @JvmStatic
+        fun fromCursor(cursor: Cursor): AthleteMetricEntry {
+            return fromCursorOrNull(cursor) ?: throw IllegalArgumentException(
+                "Unknown AthleteMetricType in cursor: " +
+                    cursor.getString(cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.METRIC_TYPE))
+            )
+        }
+
+        /**
+         * Maps all rows of [cursor] into a list of [AthleteMetricEntry] by delegating symmetrically
+         * to [fromCursorOrNull] without closing [cursor] (`REQ-DAT-055.6`, Rule 20).
          */
         @JvmStatic
         fun fromCursorBatch(cursor: Cursor): List<AthleteMetricEntry> {
             val result = ArrayList<AthleteMetricEntry>(cursor.count.coerceAtLeast(0))
             if (!cursor.moveToFirst()) return result
 
-            val idIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.C_ID)
-            val tsIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.TIMESTAMP_MS)
-            val typeIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.METRIC_TYPE)
-            val valIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.VALUE)
-
             do {
-                val typeName = cursor.getString(typeIdx)
-                val metricType = AthleteMetricType.fromNameOrNull(typeName)
-                if (metricType != null) {
-                    result.add(
-                        AthleteMetricEntry(
-                            id = cursor.getLong(idIdx),
-                            timestampMs = cursor.getLong(tsIdx),
-                            metricType = metricType,
-                            value = cursor.getDouble(valIdx)
-                        )
-                    )
-                }
+                fromCursorOrNull(cursor)?.let { result.add(it) }
             } while (cursor.moveToNext())
 
             return result
@@ -207,8 +203,13 @@ data class ZoneSnapshotEntry(
             }
         }
 
+        /**
+         * Maps the current row of [cursor] into a [ZoneSnapshotEntry] without closing [cursor],
+         * returning `null` if the persisted zone type is unrecognized instead of silently coercing
+         * to `HR_RUN` (`REQ-DAT-055.6`, Rule 20).
+         */
         @JvmStatic
-        fun fromCursor(cursor: Cursor): ZoneSnapshotEntry {
+        fun fromCursorOrNull(cursor: Cursor): ZoneSnapshotEntry? {
             val idIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.C_ID)
             val tsIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.TIMESTAMP_MS)
             val typeIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.ZONE_TYPE)
@@ -216,7 +217,7 @@ data class ZoneSnapshotEntry(
 
             val typeName = cursor.getString(typeIdx)
             val zoneType = SettingsDataStore.ZoneType.entries.firstOrNull { it.name == typeName }
-                ?: SettingsDataStore.ZoneType.HR_RUN
+                ?: return null
 
             return ZoneSnapshotEntry(
                 id = cursor.getLong(idIdx),
@@ -227,28 +228,20 @@ data class ZoneSnapshotEntry(
         }
 
         @JvmStatic
+        fun fromCursor(cursor: Cursor): ZoneSnapshotEntry {
+            return fromCursorOrNull(cursor) ?: throw IllegalArgumentException(
+                "Unknown ZoneType in cursor: " +
+                    cursor.getString(cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.ZONE_TYPE))
+            )
+        }
+
+        @JvmStatic
         fun fromCursorBatch(cursor: Cursor): List<ZoneSnapshotEntry> {
             val result = ArrayList<ZoneSnapshotEntry>(cursor.count.coerceAtLeast(0))
             if (!cursor.moveToFirst()) return result
 
-            val idIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.C_ID)
-            val tsIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.TIMESTAMP_MS)
-            val typeIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.ZONE_TYPE)
-            val boundsIdx = cursor.getColumnIndexOrThrow(AthleteMetricsDbHelper.BOUNDARIES)
-
             do {
-                val typeName = cursor.getString(typeIdx)
-                val zoneType = SettingsDataStore.ZoneType.entries.firstOrNull { it.name == typeName }
-                if (zoneType != null) {
-                    result.add(
-                        ZoneSnapshotEntry(
-                            id = cursor.getLong(idIdx),
-                            timestampMs = cursor.getLong(tsIdx),
-                            zoneType = zoneType,
-                            boundaries = parseBoundaries(cursor.getString(boundsIdx))
-                        )
-                    )
-                }
+                fromCursorOrNull(cursor)?.let { result.add(it) }
             } while (cursor.moveToNext())
 
             return result
@@ -384,7 +377,7 @@ class AthleteMetricsDatabaseManager private constructor(context: Context) {
             "${AthleteMetricsDbHelper.TIMESTAMP_MS} DESC, ${AthleteMetricsDbHelper.C_ID} DESC",
             "1"
         ).use { cursor ->
-            return if (cursor.moveToFirst()) AthleteMetricEntry.fromCursor(cursor) else null
+            return if (cursor.moveToFirst()) AthleteMetricEntry.fromCursorOrNull(cursor) else null
         }
     }
 
@@ -409,7 +402,7 @@ class AthleteMetricsDatabaseManager private constructor(context: Context) {
                 "1"
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    return AthleteMetricEntry.fromCursor(cursor)
+                    return AthleteMetricEntry.fromCursorOrNull(cursor)
                 }
             }
         }
@@ -568,7 +561,7 @@ class AthleteMetricsDatabaseManager private constructor(context: Context) {
                 "1"
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    return ZoneSnapshotEntry.fromCursor(cursor)
+                    return ZoneSnapshotEntry.fromCursorOrNull(cursor)
                 }
             }
         }
@@ -584,7 +577,7 @@ class AthleteMetricsDatabaseManager private constructor(context: Context) {
             "1"
         ).use { cursor ->
             if (cursor.moveToFirst()) {
-                return ZoneSnapshotEntry.fromCursor(cursor)
+                return ZoneSnapshotEntry.fromCursorOrNull(cursor)
             }
         }
         return null
@@ -606,7 +599,7 @@ class AthleteMetricsDatabaseManager private constructor(context: Context) {
             "${AthleteMetricsDbHelper.TIMESTAMP_MS} DESC, ${AthleteMetricsDbHelper.C_ID} DESC",
             "1"
         ).use { cursor ->
-            return if (cursor.moveToFirst()) ZoneSnapshotEntry.fromCursor(cursor) else null
+            return if (cursor.moveToFirst()) ZoneSnapshotEntry.fromCursorOrNull(cursor) else null
         }
     }
 

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.database.hrv
 
+import com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository
+
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.testing.Tst

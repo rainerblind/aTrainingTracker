@@ -303,12 +303,12 @@ class BackupRestoreViewModelFitTest {
         every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         val mockWorkoutRepo = mockk<com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository>(relaxed = true)
         val mockPeriodsRepo = mockk<com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository>(relaxed = true)
-        val mockClusterRepo = mockk<com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository>(relaxed = true)
+        val mockClusterRepo = mockk<com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository>(relaxed = true)
         val mockLiveClimbsRepo = mockk<com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository>(relaxed = true)
 
         com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.resetForTesting(mockWorkoutRepo)
         com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
-        com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(mockClusterRepo)
+        com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(mockClusterRepo)
         com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository.resetForTesting(mockLiveClimbsRepo)
 
         try {
@@ -334,7 +334,7 @@ class BackupRestoreViewModelFitTest {
         } finally {
             com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.resetForTesting(null)
             com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.setInstanceForTesting(null)
-            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+            com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(null)
             com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository.resetForTesting(null)
         }
     }
@@ -346,12 +346,12 @@ class BackupRestoreViewModelFitTest {
         every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         val mockWorkoutRepo = mockk<com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository>(relaxed = true)
         val mockPeriodsRepo = mockk<com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository>(relaxed = true)
-        val mockClusterRepo = mockk<com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository>(relaxed = true)
+        val mockClusterRepo = mockk<com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository>(relaxed = true)
         val mockLiveClimbsRepo = mockk<com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository>(relaxed = true)
 
         com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.resetForTesting(mockWorkoutRepo)
         com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
-        com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(mockClusterRepo)
+        com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(mockClusterRepo)
         com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository.resetForTesting(mockLiveClimbsRepo)
 
         try {
@@ -383,7 +383,7 @@ class BackupRestoreViewModelFitTest {
         } finally {
             com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.resetForTesting(null)
             com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.setInstanceForTesting(null)
-            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+            com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(null)
             com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository.resetForTesting(null)
         }
     }

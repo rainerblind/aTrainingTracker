@@ -21,9 +21,10 @@ package com.atrainingtracker.trainingtracker.repositories
 import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.trainingtracker.database.ClusterKnownLocationsPort
+import com.atrainingtracker.trainingtracker.database.ClusterPersistencePorts
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.KnownLocationsGeometryMath
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
@@ -453,6 +454,8 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
 
     companion object {
         private const val TAG = "KnownLocationsRepo"
+        /** Default geofence radius in meters (aligned with persistence schema default). */
+        const val DEFAULT_RADIUS: Int = 200
 
         @Volatile
         private var INSTANCE: KnownLocationsRepository? = null
@@ -481,6 +484,17 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
                 val old = INSTANCE
                 INSTANCE = repository
                 old
+            }
+            if (repository != null) {
+                ClusterPersistencePorts.registerKnownLocationsPortProvider {
+                    object : ClusterKnownLocationsPort {
+                        override fun getMyLocation(latLng: LatLng) = repository.getMyLocation(latLng)
+                        override fun recordWorkoutStart(latLng: LatLng, altitude: Double?) =
+                            repository.recordWorkoutStart(latLng, altitude)
+                    }
+                }
+            } else {
+                ClusterPersistencePorts.registerKnownLocationsPortProvider(null)
             }
             if (previous != null && previous !== repository) {
                 runCatching { previous.cancelScopeForTesting() }

@@ -126,7 +126,7 @@ class TcxImportStravaToggleTest {
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
         WorkoutRepository.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
-        com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository.resetForTesting(null)

@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+
 import android.app.Application
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
@@ -413,23 +415,28 @@ class WorkoutClusterStatsTest {
 
 
         // 0 days diff -> Today
-        val todayStr = WorkoutClusterStats.formatRelativeRecency(mockContext, nowS - 3600L, nowS)
+        val todayStr = com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterRecencyFormatter
+            .formatRelativeRecency(mockContext, nowS - 3600L, nowS, java.time.ZoneOffset.UTC)
         assertTrue("Expected Today but got: $todayStr", todayStr.contains("Today"))
 
         // 1 day diff -> Yesterday
-        val yesterdayStr = WorkoutClusterStats.formatRelativeRecency(mockContext, nowS - 86400L, nowS)
+        val yesterdayStr = com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterRecencyFormatter
+            .formatRelativeRecency(mockContext, nowS - 86400L, nowS, java.time.ZoneOffset.UTC)
         assertTrue("Expected Yesterday but got: $yesterdayStr", yesterdayStr.contains("Yesterday"))
 
         // 4 days diff -> 4 days ago
-        val daysAgoStr = WorkoutClusterStats.formatRelativeRecency(mockContext, nowS - 4 * 86400L, nowS)
+        val daysAgoStr = com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterRecencyFormatter
+            .formatRelativeRecency(mockContext, nowS - 4 * 86400L, nowS, java.time.ZoneOffset.UTC)
         assertTrue("Expected 4 days ago but got: $daysAgoStr", daysAgoStr.contains("4 days ago"))
 
         // 14 days diff -> 2 weeks ago
-        val weeksAgoStr = WorkoutClusterStats.formatRelativeRecency(mockContext, nowS - 14 * 86400L, nowS)
+        val weeksAgoStr = com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterRecencyFormatter
+            .formatRelativeRecency(mockContext, nowS - 14 * 86400L, nowS, java.time.ZoneOffset.UTC)
         assertTrue("Expected 2 weeks ago but got: $weeksAgoStr", weeksAgoStr.contains("2 weeks ago"))
 
         // Null timestamp -> empty
-        val nullStr = WorkoutClusterStats.formatRelativeRecency(mockContext, null, nowS)
+        val nullStr = com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterRecencyFormatter
+            .formatRelativeRecency(mockContext, null, nowS, java.time.ZoneOffset.UTC)
         assertEquals("", nullStr)
     }
 

@@ -660,16 +660,6 @@ public class ExportManager {
 
     /** simple helper method to get the baseFileName from a given workoutId */
     private String getFileBaseName(long workoutId) {
-        SQLiteDatabase db = WorkoutSummariesDatabaseManager.getInstance(mContext).getDatabase();
-
-        try (Cursor cursor = db.query(WorkoutSummaries.TABLE,
-                new String[]{WorkoutSummaries.FILE_BASE_NAME},
-                WorkoutSummaries.C_ID + "=?",
-                new String[]{Long.toString(workoutId)},
-                null,
-                null,
-                null)) {
-            return CursorUtils.mapFirst(cursor, null, c -> c.getString(0));
-        }
+        return WorkoutSummariesDatabaseManager.getInstance(mContext).getBaseFileName(workoutId);
     }
 }

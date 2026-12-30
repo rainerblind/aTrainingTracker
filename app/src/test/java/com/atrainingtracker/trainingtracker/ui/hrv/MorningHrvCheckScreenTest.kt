@@ -1108,7 +1108,6 @@ class MorningHrvCheckScreenTest {
             swcLower = 4.005,
             swcUpper = 4.155,
             calibrationDaysCount = 42,
-            calibrationProgressMessage = "Calibration complete",
             todayEntry = entry
         )
         return MorningHrvUiState(

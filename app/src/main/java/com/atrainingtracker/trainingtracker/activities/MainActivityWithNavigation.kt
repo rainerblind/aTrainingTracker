@@ -550,7 +550,7 @@ class MainActivityWithNavigation :
                 if (err is kotlinx.coroutines.CancellationException) throw err
                 Log.w(TAG, "Failed to launch historical power peak backfill", err)
             }
-            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+            com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
                 .getInstance(applicationContext).triggerDriftedClusterHealIfPending()
         }
 

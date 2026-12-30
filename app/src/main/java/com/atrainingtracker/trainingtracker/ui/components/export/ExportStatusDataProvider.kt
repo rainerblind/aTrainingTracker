@@ -23,7 +23,6 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.exporter.ExportStatus
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
-import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.helpers.formatListAsString
 
 /**
@@ -56,7 +55,7 @@ class ExportStatusDataProvider(private val context: Context) {
      * [ORDERED_EXPORT_TYPES] order without executing SQLite queries (`REQ-EXP-060.4`).
      */
     fun createOrderedGroupDataList(
-        allRows: List<ExportStatusDatabaseManager.ExportRow>
+        allRows: List<ExportStatusRow>
     ): List<ExportStatusGroupData> {
         return ORDERED_EXPORT_TYPES
             .map { type -> createGroupDataFromRows(type, allRows) }
@@ -71,7 +70,7 @@ class ExportStatusDataProvider(private val context: Context) {
         preloadedEntries: List<ExportStatusEntry>
     ): ExportStatusGroupData {
         val mapped = preloadedEntries.map {
-            ExportStatusDatabaseManager.ExportRow(it.type, it.format, it.status, it.answer)
+            ExportStatusRow(it.type, it.format, it.status, it.answer)
         }
         return createGroupDataFromRows(exportType, mapped)
     }
@@ -81,7 +80,7 @@ class ExportStatusDataProvider(private val context: Context) {
      */
     fun createGroupDataFromRows(
         exportType: ExportType,
-        preloadedRows: List<ExportStatusDatabaseManager.ExportRow>
+        preloadedRows: List<ExportStatusRow>
     ): ExportStatusGroupData {
         val rawRows = preloadedRows.filter { it.type == exportType }
         val rows = synthesizeMissingFormats(exportType, rawRows)
@@ -130,14 +129,14 @@ class ExportStatusDataProvider(private val context: Context) {
 
     private fun synthesizeMissingFormats(
         exportType: ExportType,
-        rawRows: List<ExportStatusDatabaseManager.ExportRow>
-    ): List<ExportStatusDatabaseManager.ExportRow> {
+        rawRows: List<ExportStatusRow>
+    ): List<ExportStatusRow> {
         if (rawRows.isEmpty()) return rawRows
         val existingFormats = rawRows.map { it.format }.toSet()
         val missingRows = exportType.exportToFileFormats
             .filter { it !in existingFormats }
             .map { format ->
-                ExportStatusDatabaseManager.ExportRow(
+                ExportStatusRow(
                     exportType,
                     format,
                     ExportStatus.UNWANTED,

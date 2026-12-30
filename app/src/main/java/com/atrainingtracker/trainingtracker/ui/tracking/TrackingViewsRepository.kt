@@ -641,6 +641,18 @@ class TrackingViewsRepository private constructor(private val context: Context) 
     companion object {
         private const val TAG = "TrackingViewsRepo"
 
+        const val DEFAULT_GRAPH_COLOR: String =
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR
+
+        @JvmStatic
+        fun isBarSupported(sensorType: SensorType?, sportType: BSportType?): Boolean =
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(sensorType, sportType)
+
+        @JvmStatic
+        @JvmOverloads
+        fun isGraphSupported(sensorType: SensorType?, sportType: BSportType? = null): Boolean =
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(sensorType)
+
         private val VIEW_PROJECTION = arrayOf(
             TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID,
             TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME,
@@ -699,14 +711,6 @@ class TrackingViewsRepository private constructor(private val context: Context) 
                 showRadarLight = showRadarLight
             )
         }
-
-        @JvmStatic
-        fun isBarSupported(sensorType: SensorType?, sportType: BSportType?): Boolean =
-            TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(sensorType, sportType)
-
-        @JvmStatic
-        fun isGraphSupported(sensorType: SensorType?, sportType: BSportType? = null): Boolean =
-            TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(sensorType)
 
         @Volatile
         private var INSTANCE: TrackingViewsRepository? = null

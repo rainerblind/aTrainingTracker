@@ -26,6 +26,8 @@ import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeRow
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.database.ClusterPersistencePorts
+import com.atrainingtracker.trainingtracker.database.ClusterSportTypePort
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -311,6 +313,10 @@ class SportTypesRepository private constructor(private val context: Context) :
         @Volatile
         private var INSTANCE: SportTypesRepository? = null
 
+        init {
+            PersistencePortBootstrap.registerSportTypePorts()
+        }
+
         /**
          * Gets the singleton instance of the SportTypesRepository.
          *
@@ -351,6 +357,15 @@ class SportTypesRepository private constructor(private val context: Context) :
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: SportTypesRepository? = null) {
             INSTANCE = newInstance
+            if (newInstance != null) {
+                ClusterPersistencePorts.registerSportTypePortProvider {
+                    object : ClusterSportTypePort {
+                        override fun getBSportType(sportId: Long): BSportType = newInstance.getBSportType(sportId)
+                    }
+                }
+            } else {
+                ClusterPersistencePorts.registerSportTypePortProvider(null)
+            }
             _sportTypesChanged = MutableSharedFlow(
                 replay = 0,
                 extraBufferCapacity = 64,

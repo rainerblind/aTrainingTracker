@@ -31,8 +31,6 @@ import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
-import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
-import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import java.util.Locale
 
@@ -88,7 +86,7 @@ object FootPodPostWorkoutCalibrator {
         val appContext = context.applicationContext ?: context
         val devicesDb = DevicesDatabaseManager.getInstance(appContext)
         if (!devicesDb.isFootPodAutoCalibrateEnabled(deviceId)) return null
-        val equipmentRepo = EquipmentRepository.getInstance(appContext)
+        val equipmentRepo = PostWorkoutCalibrationPorts.resolveEquipmentPort(appContext)
         val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext)
         val verifiedShoeId = summariesDb.getLong(workoutId, WorkoutSummaries.EQUIPMENT_ID)
             ?.takeIf { it > 0L && equipmentRepo.isRunShoeEquipment(it) }
@@ -203,7 +201,7 @@ object FootPodPostWorkoutCalibrator {
         if (activeDeviceIds.isEmpty()) return 0
 
         val devicesDb = DevicesDatabaseManager.getInstance(appContext)
-        val equipmentRepo = EquipmentRepository.getInstance(appContext)
+        val equipmentRepo = PostWorkoutCalibrationPorts.resolveEquipmentPort(appContext)
         val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext)
 
         val candidateDevices = activeDeviceIds.distinct().filter { deviceId ->
@@ -252,7 +250,7 @@ object FootPodPostWorkoutCalibrator {
     private fun calibrateSingleDevice(
         appContext: Context,
         devicesDb: DevicesDatabaseManager,
-        equipmentRepo: EquipmentRepository,
+        equipmentRepo: PostWorkoutEquipmentPort,
         workoutId: Long,
         deviceId: Long,
         verifiedWorkoutShoeId: Long?,
@@ -407,15 +405,15 @@ object FootPodPostWorkoutCalibrator {
 
     @Suppress("LongParameterList", "ReturnCount")
     private fun resolveLivePreWorkoutFallbackFactor(
-        equipmentRepo: EquipmentRepository,
+        equipmentRepo: PostWorkoutEquipmentPort,
         deviceId: Long,
         workoutId: Long,
         liveScopeEquipmentId: Long?,
         workoutStartMs: Long,
         deviceFallbackFactor: Double
     ): Double {
-        val sessionInitial = FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull()
-            ?.getWorkoutInitialLiveFactor(workoutId, deviceId)
+        val sessionInitial = PostWorkoutCalibrationPorts
+            .getFootPodWorkoutInitialLiveFactor(workoutId, deviceId)
         if (sessionInitial != null) return sanitizeFactor(sessionInitial)
         if (liveScopeEquipmentId != null) {
             val shoeRow = equipmentRepo.getFootPodShoeCalibrationFactor(deviceId, liveScopeEquipmentId)
@@ -428,7 +426,7 @@ object FootPodPostWorkoutCalibrator {
 
     @Suppress("LongParameterList", "ReturnCount")
     private fun isNewerCalibrationPresent(
-        equipmentRepo: EquipmentRepository,
+        equipmentRepo: PostWorkoutEquipmentPort,
         deviceId: Long,
         targetShoeId: Long?,
         workoutId: Long,

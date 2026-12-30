@@ -36,7 +36,7 @@ import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
@@ -229,7 +229,17 @@ class WorkoutRepositoryConcurrencyTest {
     fun testConflatedPerWorkoutReload_marksDirtyAndInvokesLifecycleCallbacks() = runBlocking {
         // Arrange: Seed 101L in memory with finished = false
         val rowUnfinished = createSampleRow(101L, name = "Active Session", finished = 0, clusterId = 15L)
-        every { mockSummariesManager.getWorkoutCursor(101L) } returns MockCursorFactory.create(columns, listOf(rowUnfinished))
+        every {
+            mockSummariesManager.queryWorkoutById(
+                eq(101L),
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            )
+        } answers {
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            MockCursorFactory.create(columns, listOf(rowUnfinished)).use { c ->
+                if (c.moveToFirst()) mapper.map(c) else null
+            }
+        }
         repository.reloadWorkoutData(101L)
 
         val initialWorkout = repository.allWorkouts.value.find { it.id == 101L }
@@ -242,15 +252,22 @@ class WorkoutRepositoryConcurrencyTest {
         val releaseFirstPass = CountDownLatch(1)
         val passCounter = AtomicInteger(0)
 
-        every { mockSummariesManager.getWorkoutCursor(101L) } answers {
+        every {
+            mockSummariesManager.queryWorkoutById(
+                eq(101L),
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            )
+        } answers {
             val pass = passCounter.incrementAndGet()
-            if (pass == 1) {
+            val cursor = if (pass == 1) {
                 firstPassStarted.countDown()
                 releaseFirstPass.await(5, TimeUnit.SECONDS)
                 MockCursorFactory.create(columns, listOf(createSampleRow(101L, name = "Active Session", finished = 0, clusterId = 15L)))
             } else {
                 MockCursorFactory.create(columns, listOf(createSampleRow(101L, name = "Finalized Session", finished = 1, clusterId = 15L)))
             }
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            cursor.use { c -> if (c.moveToFirst()) mapper.map(c) else null }
         }
 
         // Act: Start reload 1
@@ -289,7 +306,9 @@ class WorkoutRepositoryConcurrencyTest {
         // Arrange: 120 rows across multiple chunks (batchSize = 50)
         val rows = (1L..120L).map { createSampleRow(it) }
         val cursor = MockCursorFactory.create(columns, rows)
-        every { mockSummariesManager.getCursorForAllWorkouts() } returns cursor
+        every { mockSummariesManager.queryAllWorkoutsDesc(any()) } answers {
+            firstArg<WorkoutSummariesDatabaseManager.CursorConsumer>().accept(cursor)
+        }
         every { mockDeletionHelper.deleteWorkout(1L) } returns true
 
         val deletionTriggered = AtomicBoolean(false)
@@ -321,7 +340,9 @@ class WorkoutRepositoryConcurrencyTest {
         // Arrange: 65 workouts, row at position 4 (id 5L) throws IllegalStateException
         val rows = (1L..65L).map { createSampleRow(it) }
         val cursor = MockCursorFactory.create(columns, rows)
-        every { mockSummariesManager.getCursorForAllWorkouts() } returns cursor
+        every { mockSummariesManager.queryAllWorkoutsDesc(any()) } answers {
+            firstArg<WorkoutSummariesDatabaseManager.CursorConsumer>().accept(cursor)
+        }
 
         every { cursor.getLong(0) } answers {
             if (cursor.position == 4) {
@@ -351,10 +372,10 @@ class WorkoutRepositoryConcurrencyTest {
 
         val rows = (1L..10L).map { createSampleRow(it) }
         val cursor = MockCursorFactory.create(columns, rows)
-        every { mockSummariesManager.getCursorForAllWorkouts() } answers {
+        every { mockSummariesManager.queryAllWorkoutsDesc(any()) } answers {
             loadStarted.countDown()
             releaseLoad.await(5, TimeUnit.SECONDS)
-            cursor
+            firstArg<WorkoutSummariesDatabaseManager.CursorConsumer>().accept(cursor)
         }
 
         // Act: Start load 1 in background
@@ -374,7 +395,7 @@ class WorkoutRepositoryConcurrencyTest {
         job1.join()
 
         // Assert: Database cursor queried exactly once
-        verify(exactly = 1) { mockSummariesManager.getCursorForAllWorkouts() }
+        verify(exactly = 1) { mockSummariesManager.queryAllWorkoutsDesc(any()) }
     }
 
     /**
@@ -386,7 +407,17 @@ class WorkoutRepositoryConcurrencyTest {
     fun testPureFunctionalCasTransformation_contract() = runBlocking {
         // Arrange: Pre-populate workout 10L in memory
         val row10 = createSampleRow(10L, name = "Original Name")
-        every { mockSummariesManager.getWorkoutCursor(10L) } returns MockCursorFactory.create(columns, listOf(row10))
+        every {
+            mockSummariesManager.queryWorkoutById(
+                eq(10L),
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            )
+        } answers {
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            MockCursorFactory.create(columns, listOf(row10)).use { c ->
+                if (c.moveToFirst()) mapper.map(c) else null
+            }
+        }
         repository.reloadWorkoutData(10L)
 
         clearMocks(mockSummariesManager)
@@ -400,7 +431,7 @@ class WorkoutRepositoryConcurrencyTest {
         assertEquals("Updated Pure Name", updated!!.workoutName)
 
         // Verify zero DB queries or launches were triggered for the cached update
-        verify(exactly = 0) { mockSummariesManager.getWorkoutCursor(10L) }
+        verify(exactly = 0) { mockSummariesManager.queryWorkoutById(eq(10L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()) }
     }
 
     /**

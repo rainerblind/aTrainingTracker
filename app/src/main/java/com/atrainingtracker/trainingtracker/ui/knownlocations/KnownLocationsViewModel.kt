@@ -32,11 +32,10 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
-import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.KnownLocationsGeometryMath
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationsGeometryMath
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
@@ -452,7 +451,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
             id = 0L,
             name = "",
             altitude = defaultAltitude,
-            radius = KnownLocationsDatabaseManager.DEFAULT_RADIUS,
+            radius = KnownLocationsRepository.DEFAULT_RADIUS,
             latLng = defaultLatLng,
             hitCount = 0,
             isLocked = true,

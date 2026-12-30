@@ -45,6 +45,12 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/**
+ * Domain alias for persisted export status rows so UI providers avoid direct DB manager
+ * coupling (`REQ-DAT-055.3`).
+ */
+typealias ExportStatusRow = ExportStatusDatabaseManager.ExportRow
+
 /** Repository encapsulating workout export/Strava persistence and off-Main-thread status flows (`REQ-EXP-060.4`). */
 class ExportStatusRepository private constructor(
     context: Context,

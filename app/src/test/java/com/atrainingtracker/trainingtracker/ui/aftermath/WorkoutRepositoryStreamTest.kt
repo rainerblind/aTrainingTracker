@@ -181,7 +181,9 @@ class WorkoutRepositoryStreamTest {
         // Arrange: 120 sample rows (spans 3 batches: 50, 50, 20)
         val rows = (1L..120L).map { createSampleRow(it) }
         val cursor = MockCursorFactory.create(columns, rows)
-        every { mockSummariesManager.getCursorForAllWorkouts() } returns cursor
+        every { mockSummariesManager.queryAllWorkoutsDesc(any()) } answers {
+            firstArg<WorkoutSummariesDatabaseManager.CursorConsumer>().accept(cursor)
+        }
 
         // Act
         repository.loadAllWorkouts()
@@ -208,7 +210,9 @@ class WorkoutRepositoryStreamTest {
         // Arrange: 10 rows, where row index 4 throws IllegalStateException when reading column
         val rows = (1L..10L).map { createSampleRow(it) }
         val cursor = MockCursorFactory.create(columns, rows)
-        every { mockSummariesManager.getCursorForAllWorkouts() } returns cursor
+        every { mockSummariesManager.queryAllWorkoutsDesc(any()) } answers {
+            firstArg<WorkoutSummariesDatabaseManager.CursorConsumer>().accept(cursor)
+        }
 
         // Make row at position 4 fail as if CursorWindow threw
         every { cursor.getLong(0) } answers {

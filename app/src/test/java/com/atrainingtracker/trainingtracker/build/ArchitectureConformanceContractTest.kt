@@ -41,7 +41,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * 3. Tripwires detect unallow-listed UI database references or domain UI imports (REQ-PRO-050.3).
  * 4. docs/architecture.md defines explicit resource and timing budgets (SWE.2.BP4, REQ-PRO-052, REQ-PRO-130).
  */
-// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001
+// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055
 class ArchitectureConformanceContractTest {
 
     companion object {
@@ -57,34 +57,51 @@ class ArchitectureConformanceContractTest {
         )
 
         private val DATABASE_COMPOSE_IMPORT_PATTERN = Regex("""\bandroidx\.compose\b""")
-        private val DATABASE_UPWARD_UI_IMPORT_PATTERN = Regex("""\bimport\s+(?:static\s+)?com\.atrainingtracker\..*\.ui\b""")
+        private val DATABASE_UPWARD_UI_PATTERN = Regex("""\bcom\.atrainingtracker\.(?:trainingtracker|banalservice)\.ui\b""")
+        private val DATABASE_UPWARD_LAYER_PATTERN = Regex(
+            """\bcom\.atrainingtracker\.trainingtracker\.(?:repositories|exporter|cloud)\b"""
+        )
 
         private val FORBIDDEN_DATABASE_UPWARD_PATTERNS = listOf(
             DATABASE_COMPOSE_IMPORT_PATTERN,
-            DATABASE_UPWARD_UI_IMPORT_PATTERN
+            DATABASE_UPWARD_UI_PATTERN,
+            DATABASE_UPWARD_LAYER_PATTERN
         )
 
         /**
-         * Ratcheted baseline of remaining legacy `trainingtracker/database/` files importing `com.atrainingtracker...ui.*`
-         * DTOs/repositories (REQ-PRO-050.5, REQ-PRO-130.3, ATT-8202).
-         * `WorkoutClusterEngine.kt` has been decoupled (0 `.ui.*` imports) and `banalservice/database/` stays at 0.
+         * Fail-closed 0-entry baseline for upward dependencies (`androidx.compose.*`, `ui.*`,
+         * `repositories.*`, `exporter.*`, `cloud.*`) from `trainingtracker/database/` and
+         * `banalservice/database/` (REQ-DAT-055.1, REQ-PRO-050.5, REQ-PRO-130.3, ATT-10139).
          */
-        val BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS: Set<String> = setOf(
-            "com/atrainingtracker/trainingtracker/database/ClimbsDatabaseManager.kt",
-            "com/atrainingtracker/trainingtracker/database/RoutesDatabaseManager.kt",
-            "com/atrainingtracker/trainingtracker/database/TrackingViewsDatabaseManager.java",
-            "com/atrainingtracker/trainingtracker/database/WorkoutClusterCorridorDetector.kt",
-            "com/atrainingtracker/trainingtracker/database/WorkoutClusterRepository.kt",
-            "com/atrainingtracker/trainingtracker/database/WorkoutDeletionHelper.java",
-            "com/atrainingtracker/trainingtracker/database/WorkoutPhotoManager.kt",
-            "com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java",
-            "com/atrainingtracker/trainingtracker/database/hrv/HrvPostWorkoutRecomputer.kt"
+        val BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS: Set<String> = emptySet()
+
+        /**
+         * Ratcheted baseline of remaining external files outside `/database/` calling `.getDatabase()`
+         * or `.database` directly (REQ-DAT-055.2, TST-DAT-055.2, ATT-10139).
+         * Non-repository exporters/importers have been encapsulated; only legacy repositories & migration
+         * internals remain in this downward-only ratchet (ceiling = 14).
+         */
+        val BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS: Set<String> = setOf(
+            "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt",
+            "com/atrainingtracker/trainingtracker/migration/OrphanDataDiagnosticHelper.kt",
+            "com/atrainingtracker/trainingtracker/repositories/MultisportLapSamplesRepositoryHelper.kt",
+            "com/atrainingtracker/trainingtracker/repositories/NonCausalAutoPauseSampleStore.kt",
+            "com/atrainingtracker/trainingtracker/repositories/RaceResultsStore.kt",
+            "com/atrainingtracker/trainingtracker/repositories/RoutesRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/SportingJourneyDataPorts.kt",
+            "com/atrainingtracker/trainingtracker/repositories/SportingJourneyRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/WorkoutClusterRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/WorkoutPauseRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/WorkoutPauseStore.kt",
+            "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeRepository.kt",
+            "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
+            "com/atrainingtracker/trainingtracker/ui/tracking/TrackingViewsRepository.kt"
         )
 
         /**
-         * Ratcheted baseline of existing UI files referencing DatabaseManager / DbHelper (REQ-PRO-050.3).
+         * Ratcheted baseline of existing UI files referencing DatabaseManager / DbHelper (REQ-PRO-050.3, REQ-DAT-055.3).
          * Net-new UI classes must use repositories/use-cases and are forbidden from direct DB bindings.
-         * Enforces downward ratcheting: (baseline - detectedCallers).isEmpty() and size <= 23.
+         * Enforces downward ratcheting: (baseline - detectedCallers).isEmpty() and size <= 9.
          */
         val BASELINE_ALLOWED_UI_DB_CALLERS: Set<String> = setOf(
             "com/atrainingtracker/banalservice/ui/devices/devicedata/DeviceDataRepository.kt",
@@ -93,30 +110,23 @@ class ArchitectureConformanceContractTest {
             "com/atrainingtracker/trainingtracker/ui/aftermath/SportDataProvider.kt",
             "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDataMapper.kt",
             "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
-            "com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutViewModel.kt",
-            "com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersViewModel.kt",
-            "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusDataProvider.kt",
             "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusRepository.kt",
-            "com/atrainingtracker/trainingtracker/ui/components/stats/StatsData.kt",
-            "com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsViewModel.kt",
             "com/atrainingtracker/trainingtracker/ui/map/MapInitialLocationResolver.kt",
-            "com/atrainingtracker/trainingtracker/ui/tracking/TrackingViewsRepository.kt",
-            "com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/EditSensorFieldViewModel.kt"
+            "com/atrainingtracker/trainingtracker/ui/tracking/TrackingViewsRepository.kt"
         )
 
         /**
          * Two-tier monolith LoC governance thresholds and grandfathered `> 3,000` LoC baseline
-         * (REQ-PRO-129.2, TST-PRO-129.2, ATT-8203, ATT-10656):
+         * (REQ-PRO-129.2, TST-PRO-129.2, REQ-DAT-055.6, ATT-8203, ATT-10656, ATT-10139):
          * - `1,501..3,000` LoC: non-blocking `ADVISORY / WARN` reminding reviewers to confirm cohesion.
          * - `> 3,000` LoC: hard failure for net-new files or upward growth beyond grandfathered entries.
-         * When a grandfathered file shrinks `<= 3,000` LoC, remove it from this map to ratchet down.
+         * `WorkoutSummariesDatabaseManager.java` shrunk below 2,200 LoC in ATT-10139 and has been removed.
          */
         const val ADVISORY_MONOLITH_LOC_THRESHOLD = 1500
         const val MAX_MONOLITH_LOC_THRESHOLD = 3000
         val MAX_MONOLITH_FILE_LOC_BASELINE: Map<String, Int> = mapOf(
             "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt" to 5117,
-            "com/atrainingtracker/trainingtracker/tracker/TrackerService.java" to 3342,
-            "com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java" to 3148
+            "com/atrainingtracker/trainingtracker/tracker/TrackerService.java" to 3342
         )
 
         /**
@@ -380,7 +390,7 @@ class ArchitectureConformanceContractTest {
             auditName = "ArchitectureConformanceContractTest(UI->DB)",
             detected = detectedCallers,
             baseline = BASELINE_ALLOWED_UI_DB_CALLERS,
-            ceiling = 17,
+            ceiling = 9,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_UI_DB_CALLERS",
             requirementRef = "REQ-PRO-050.3"
         )
@@ -462,8 +472,9 @@ class ArchitectureConformanceContractTest {
         )
     }
 
-    // Linked test specs: TST-PRO-130.3
+    // Linked test specs: TST-PRO-130.3, TST-DAT-055.1
     @Test
+    @Tst("TST-PRO-130.3", "TST-DAT-055.1")
     fun testDatabaseLayer_noUpwardUiOrComposeImports() {
         val mainDir = findMainSourceDir()
         val dbDirs = listOf(
@@ -475,25 +486,23 @@ class ArchitectureConformanceContractTest {
         }
 
         val composeViolations = mutableListOf<String>()
-        val detectedUiImporters = mutableSetOf<String>()
-        val banalUiImporters = mutableListOf<String>()
+        val detectedUpwardImporters = mutableSetOf<String>()
+        val upwardDetails = mutableListOf<String>()
         dbDirs.forEach { dbDir ->
             dbDir.walkTopDown().forEach { file ->
                 if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
                     val relPath = normalizePath(file, mainDir)
-                    val lines = file.readLines()
-                    lines.forEachIndexed { lineIdx, line ->
+                    val stripped = stripComments(file.readText())
+                    stripped.lines().forEachIndexed { lineIdx, line ->
                         val trimmed = line.trim()
-                        if (trimmed.startsWith("import ")) {
-                            if (DATABASE_COMPOSE_IMPORT_PATTERN.containsMatchIn(trimmed)) {
-                                composeViolations.add("$relPath:${lineIdx + 1}: $trimmed")
-                            }
-                            if (DATABASE_UPWARD_UI_IMPORT_PATTERN.containsMatchIn(trimmed)) {
-                                detectedUiImporters.add(relPath)
-                                if (relPath.startsWith("com/atrainingtracker/banalservice/database/")) {
-                                    banalUiImporters.add("$relPath:${lineIdx + 1}: $trimmed")
-                                }
-                            }
+                        if (DATABASE_COMPOSE_IMPORT_PATTERN.containsMatchIn(trimmed)) {
+                            composeViolations.add("$relPath:${lineIdx + 1}: $trimmed")
+                        }
+                        if (DATABASE_UPWARD_UI_PATTERN.containsMatchIn(trimmed) ||
+                            DATABASE_UPWARD_LAYER_PATTERN.containsMatchIn(trimmed)
+                        ) {
+                            detectedUpwardImporters.add(relPath)
+                            upwardDetails.add("$relPath:${lineIdx + 1}: $trimmed")
                         }
                     }
                 }
@@ -501,40 +510,97 @@ class ArchitectureConformanceContractTest {
         }
 
         assertTrue(
-            "Database persistence layer must never import Compose classes (REQ-PRO-050.5):\n  " +
+            "Database persistence layer must never reference Compose classes (REQ-PRO-050.5, REQ-DAT-055.1):\n  " +
                 composeViolations.joinToString("\n  "),
             composeViolations.isEmpty()
         )
         assertTrue(
-            "banalservice/database/ must remain strictly at 0 upward .ui.* imports (REQ-PRO-130.3):\n  " +
-                banalUiImporters.joinToString("\n  "),
-            banalUiImporters.isEmpty()
+            "trainingtracker/database/ and banalservice/database/ must have 0 upward imports or FQCNs " +
+                "to ui.*, repositories.*, exporter.*, or cloud.* (REQ-DAT-055.1):\n  " +
+                upwardDetails.joinToString("\n  "),
+            upwardDetails.isEmpty()
         )
         assertFalse(
-            "WorkoutClusterEngine.kt must remain decoupled with 0 upward .ui.* imports (REQ-PRO-130.2)",
-            "com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt" in detectedUiImporters
+            "WorkoutClusterEngine.kt must remain decoupled with 0 upward imports (REQ-PRO-130.2)",
+            "com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt" in detectedUpwardImporters
         )
 
         AuditBaselineRatchet.assertOneDirectionalSetBaseline(
-            auditName = "ArchitectureConformanceContractTest(DB->UI)",
-            detected = detectedUiImporters,
+            auditName = "ArchitectureConformanceContractTest(DB->Upward)",
+            detected = detectedUpwardImporters,
             baseline = BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS,
-            ceiling = 10,
+            ceiling = 0,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS",
-            requirementRef = "REQ-PRO-130.3"
+            requirementRef = "REQ-DAT-055.1"
         )
     }
 
     @Test
-    @Tst("TST-PRO-050.1")
-    fun testBaseline_containsExpectedCount() {
-        val current = BASELINE_ALLOWED_UI_DB_CALLERS.size
-        if (current < 17) {
-            println("INFO [ArchitectureConformanceContractTest] Positive ratchet: UI DB callers shrunk to $current <= 17; lower ceiling when ready.")
+    @Tst("TST-DAT-055.2")
+    fun testDatabaseLayer_zeroCursorProviderBackdoorsAndExternalGetDatabaseRatchet() {
+        val mainDir = findMainSourceDir()
+        val trainingDbDir = File(mainDir, "com/atrainingtracker/trainingtracker/database")
+        assertTrue("trainingtracker/database directory must exist", trainingDbDir.exists() && trainingDbDir.isDirectory)
+
+        val cursorProviderHits = mutableListOf<String>()
+        trainingDbDir.walkTopDown().forEach { file ->
+            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                val stripped = stripComments(file.readText())
+                if (stripped.contains("@CursorProvider")) {
+                    cursorProviderHits.add(normalizePath(file, mainDir))
+                }
+            }
         }
         assertTrue(
-            "Recorded legacy UI database callers in ratcheting baseline must stay <= 17 (REQ-PRO-050.3, ATT-10115, ATT-10515): current=$current",
-            current <= 17
+            "All @CursorProvider raw Cursor backdoors in trainingtracker/database/ must remain retired " +
+                "(REQ-DAT-055.2):\n  " + cursorProviderHits.joinToString("\n  "),
+            cursorProviderHits.isEmpty()
+        )
+
+        val getDatabaseCall = Regex("""\.getDatabase\s*\(\s*\)""")
+        val databasePropertyAccess = Regex(
+            """\b(?!(?:trainingtracker|banalservice|android|atrainingtracker)\b)[a-z][A-Za-z0-9_]*(?:\([^)]*\))?\.database\b(?!\.(?:sqlite|Cursor|DatabaseUtils|[A-Z])\b)"""
+        )
+        val managerDatabaseAccess = Regex("""[A-Za-z0-9_]+(?:DatabaseManager|DbHelper)\s*\.\s*getInstance\s*\([^)]*\)\.database\b""")
+        val detectedExternalCallers = mutableSetOf<String>()
+
+        mainDir.walkTopDown().forEach { file ->
+            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                val relPath = normalizePath(file, mainDir)
+                if ("/database/" in relPath) return@forEach
+                val body = stripComments(file.readText())
+                    .lineSequence()
+                    .filterNot { it.trimStart().startsWith("import ") || it.trimStart().startsWith("package ") }
+                    .joinToString("\n")
+                if (getDatabaseCall.containsMatchIn(body) ||
+                    databasePropertyAccess.containsMatchIn(body) ||
+                    managerDatabaseAccess.containsMatchIn(body)
+                ) {
+                    detectedExternalCallers.add(relPath)
+                }
+            }
+        }
+
+        AuditBaselineRatchet.assertOneDirectionalSetBaseline(
+            auditName = "ArchitectureConformanceContractTest(External->getDatabase)",
+            detected = detectedExternalCallers,
+            baseline = BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS,
+            ceiling = 14,
+            baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS",
+            requirementRef = "REQ-DAT-055.2"
+        )
+    }
+
+    @Test
+    @Tst("TST-PRO-050.1", "TST-DAT-055.2")
+    fun testBaseline_containsExpectedCount() {
+        val current = BASELINE_ALLOWED_UI_DB_CALLERS.size
+        if (current < 9) {
+            println("INFO [ArchitectureConformanceContractTest] Positive ratchet: UI DB callers shrunk to $current <= 9; lower ceiling when ready.")
+        }
+        assertTrue(
+            "Recorded legacy UI database callers in ratcheting baseline must stay <= 9 (REQ-PRO-050.3, REQ-DAT-055.3, ATT-10139): current=$current",
+            current <= 9
         )
     }
 
@@ -678,30 +744,28 @@ class ArchitectureConformanceContractTest {
         )
     }
 
-    // Linked test specs: TST-PRO-130.3
+    // Linked test specs: TST-PRO-130.3, TST-DAT-055.1
     @Test
+    @Tst("TST-PRO-130.3", "TST-DAT-055.1")
     fun testRatchetingTripwire_detectsForbiddenDatabaseUpwardImport() {
-        val mockComposeImport = "import androidx.compose.ui.graphics.Color"
-        val mockUiScreenImport = "import com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabsScreen"
-        val mockUiAftermathRepoImport = "import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository"
-        val mockUiAftermathDtoImport = "import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData"
+        val forbiddenSamples = listOf(
+            "import androidx.compose.ui.graphics.Color",
+            "import com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabsScreen",
+            "import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository",
+            "import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData",
+            "import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository",
+            "import com.atrainingtracker.trainingtracker.exporter.ExportManager",
+            "import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager",
+            "val fqcnCall = com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.notifySportTypesChanged()",
+            "val uiFqcn = com.atrainingtracker.trainingtracker.ui.map.PathPoint(0.0, 0.0)"
+        )
 
-        assertTrue(
-            "Tripwire must catch forbidden Compose import in database layer (REQ-PRO-050.5)",
-            FORBIDDEN_DATABASE_UPWARD_PATTERNS.any { it.containsMatchIn(mockComposeImport) }
-        )
-        assertTrue(
-            "Tripwire must catch forbidden UI screen import in database layer (REQ-PRO-050.5)",
-            FORBIDDEN_DATABASE_UPWARD_PATTERNS.any { it.containsMatchIn(mockUiScreenImport) }
-        )
-        assertTrue(
-            "Tripwire must catch non-UI-suffix upward ui.aftermath repository import in database layer (REQ-PRO-130.3)",
-            FORBIDDEN_DATABASE_UPWARD_PATTERNS.any { it.containsMatchIn(mockUiAftermathRepoImport) }
-        )
-        assertTrue(
-            "Tripwire must catch non-UI-suffix upward ui.aftermath DTO import in database layer (REQ-PRO-130.3)",
-            FORBIDDEN_DATABASE_UPWARD_PATTERNS.any { it.containsMatchIn(mockUiAftermathDtoImport) }
-        )
+        for (sample in forbiddenSamples) {
+            assertTrue(
+                "Tripwire must catch forbidden upward reference in database layer (REQ-DAT-055.1): $sample",
+                FORBIDDEN_DATABASE_UPWARD_PATTERNS.any { it.containsMatchIn(sample) }
+            )
+        }
     }
 
     private fun findRepoRootFile(relativePath: String): File {
@@ -805,7 +869,7 @@ class ArchitectureConformanceContractTest {
      * or upward growth beyond grandfathered baselines (REQ-PRO-129.2, TST-PRO-129.2, ATT-10656).
      */
     @Test
-    @Tst("TST-PRO-129.2")
+    @Tst("TST-PRO-129.2", "TST-DAT-055.4")
     fun testMonolithLocRatchet_noNewOrGrowingGodClasses() {
         val mainDir = findMainSourceDir()
         val appSrcDir = mainDir.parentFile?.parentFile
@@ -831,18 +895,18 @@ class ArchitectureConformanceContractTest {
             actualLocByPath = actualLocByPath,
             baselineMaxLocByPath = MAX_MONOLITH_FILE_LOC_BASELINE,
             locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
-            maxBaselineCount = 3,
+            maxBaselineCount = 2,
             requirementRef = "REQ-PRO-129.2",
             advisoryThreshold = ADVISORY_MONOLITH_LOC_THRESHOLD
         )
     }
 
     @Test
-    @Tst("TST-PRO-129.2")
+    @Tst("TST-PRO-129.2", "TST-DAT-055.4")
     fun testMonolithLocBaseline_containsExpectedCeilingCount() {
         assertTrue(
-            "Grandfathered > 3,000 LoC monolith baseline size (${MAX_MONOLITH_FILE_LOC_BASELINE.size}) must stay <= 3 (REQ-PRO-129.2)",
-            MAX_MONOLITH_FILE_LOC_BASELINE.size <= 3
+            "Grandfathered > 3,000 LoC monolith baseline size (${MAX_MONOLITH_FILE_LOC_BASELINE.size}) must stay <= 2 (REQ-PRO-129.2, REQ-DAT-055.6)",
+            MAX_MONOLITH_FILE_LOC_BASELINE.size <= 2
         )
     }
 

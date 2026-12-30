@@ -27,12 +27,13 @@ import com.atrainingtracker.trainingtracker.climbs.ClimbDetector
 import com.atrainingtracker.trainingtracker.climbs.ClimbScoringFormula
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ClusterPersistencePorts
+import com.atrainingtracker.trainingtracker.database.ClusterRoutesPort
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
@@ -827,6 +828,20 @@ class RoutesRepository internal constructor(
                 val old = instance
                 instance = newInstance
                 old
+            }
+            if (newInstance != null) {
+                ClusterPersistencePorts.registerRoutesPortProvider {
+                    object : ClusterRoutesPort {
+                        override fun getAllRoutesFromDb() = newInstance.getAllRoutesFromDb()
+                        override fun updateRouteSummarySync(summary: RouteSummary) =
+                            newInstance.updateRouteSummarySync(summary)
+                        override fun reassignClusterRoutes(sourceId: Long, targetId: Long) =
+                            newInstance.reassignClusterRoutes(sourceId, targetId)
+                        override fun runInTransaction(block: () -> Unit) = newInstance.runInTransaction(block)
+                    }
+                }
+            } else {
+                ClusterPersistencePorts.registerRoutesPortProvider(null)
             }
             if (previous != null && previous !== newInstance) {
                 runCatching { previous.repositoryScope.cancel() }

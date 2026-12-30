@@ -91,8 +91,8 @@ class TrackingViewsRealSqliteMigrationTest {
     }
 
     private fun scaffoldV13Schema(database: SQLiteDatabase) {
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V13)
-        database.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V8)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V13)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V8)
         database.version = 13
     }
 
@@ -176,8 +176,8 @@ class TrackingViewsRealSqliteMigrationTest {
     @Test
     fun testInsertSensorFieldAt_strictlyIsolatesTabView() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V13)
-        database.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V8)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V13)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V8)
         database.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 14
 
@@ -321,8 +321,8 @@ class TrackingViewsRealSqliteMigrationTest {
     @Test
     fun testInsertSensorFieldAt_rollsBackEntirelyOnError() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V13)
-        database.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V8)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V13)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V8)
         database.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 14
 
@@ -413,8 +413,8 @@ class TrackingViewsRealSqliteMigrationTest {
     @Test
     fun testInsertSensorFieldAt_normalizesGappedGridAndDividers() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V13)
-        database.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V8)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V13)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V8)
         database.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 14
 
@@ -513,7 +513,7 @@ class TrackingViewsRealSqliteMigrationTest {
     @Test
     fun testTrackingViewsDbHelper_v14ToV15Migration_addsShowBikeBellColumnAndSetsCyclingDefaults() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V13)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V13)
         database.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 14
 
@@ -603,8 +603,8 @@ class TrackingViewsRealSqliteMigrationTest {
     @Test
     fun testTrackingViewsDbHelper_v15ToV16Migration_addsShowValueAndShowBar() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V15)
-        database.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V8)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V15)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V8)
         database.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 15
 
@@ -676,8 +676,8 @@ class TrackingViewsRealSqliteMigrationTest {
     @Test
     fun testTrackingViewsDbHelper_v16ToV17Migration_addsColWeightAndBackfillsDefaults() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V15)
-        database.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V16)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V15)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V16)
         database.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 16
 
@@ -746,8 +746,8 @@ class TrackingViewsRealSqliteMigrationTest {
     @Test
     fun testTrackingViewsDbHelper_v17ToV18Migration_sportDependentBarsAndLegacyGaugeParity() {
         val database = checkNotNull(db)
-        database.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V15)
-        database.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V17)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V15)
+        database.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V17)
         database.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
         database.version = 17
 
@@ -967,7 +967,7 @@ class TrackingViewsRealSqliteMigrationTest {
         // TST-UNT-011
         // 1. Upgrade path v9 -> v10
         val v9Db = db!!
-        v9Db.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V9)
+        v9Db.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V9)
         v9Db.version = 9
 
         v9Db.insertOrThrow(TrackingViewsDbHelper.VIEWS_TABLE, null, ContentValues().apply {
@@ -1019,8 +1019,8 @@ class TrackingViewsRealSqliteMigrationTest {
         context.deleteDatabase(directDbName)
         val directDb = context.openOrCreateDatabase(directDbName, Context.MODE_PRIVATE, null)
         try {
-            directDb.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V9)
-            directDb.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V8)
+            directDb.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V9)
+            directDb.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V8)
             directDb.insertOrThrow(TrackingViewsDbHelper.VIEWS_TABLE, null, ContentValues().apply {
                 put(TrackingViewsDbHelper.ACTIVITY_TYPE, "BIKE")
                 put(TrackingViewsDbHelper.NAME, "MapV9")
@@ -1261,7 +1261,7 @@ class TrackingViewsRealSqliteMigrationTest {
         val upgradeDb = context.openOrCreateDatabase(upgradeDbName, Context.MODE_PRIVATE, null)
         try {
             upgradeDb.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V21)
-            upgradeDb.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V19)
+            upgradeDb.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V19)
             upgradeDb.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
             val customViewId = upgradeDb.insertOrThrow(TrackingViewsDbHelper.VIEWS_TABLE, null, ContentValues().apply {
                 put(TrackingViewsDbHelper.ACTIVITY_TYPE, "BIKE_POWER")

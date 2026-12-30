@@ -37,7 +37,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testing.LocalizationTestCache
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModel
 import com.atrainingtracker.trainingtracker.migration.ClusterNamingDialog
 import com.atrainingtracker.trainingtracker.migration.LegacyImportEngine

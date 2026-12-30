@@ -8,8 +8,6 @@ package com.atrainingtracker.trainingtracker.database
 
 import android.content.Context
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
-import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.google.android.gms.maps.model.LatLng
 
 /**
@@ -41,7 +39,7 @@ internal object WorkoutClusterHistoryMigrator {
     private class MigrationRun(
         val context: Context,
         val engine: WorkoutClusterEngine,
-        val routesRepo: RoutesRepository,
+        val routesPort: ClusterRoutesPort,
         val workoutRepo: ClusterWorkoutDataPort,
         val listener: ClusterMigrationListener?,
         val batchSize: Int,
@@ -61,7 +59,7 @@ internal object WorkoutClusterHistoryMigrator {
         val deferred = LinkedHashSet<LatLng>()
         synchronized(engine.migrationLock) {
             val run = MigrationRun(
-                context, engine, RoutesRepository.getInstance(context),
+                context, engine, ClusterPersistencePorts.resolveRoutesPort(context),
                 ClusterWorkoutDataPortRegistry.resolve(context), listener,
                 batchSize.coerceAtLeast(1), deferred
             )
@@ -76,7 +74,7 @@ internal object WorkoutClusterHistoryMigrator {
     }
 
     private fun migrateIncrementalRoutes(run: MigrationRun) {
-        val routes = run.routesRepo.getAllRoutesFromDb()
+        val routes = run.routesPort.getAllRoutesFromDb()
         if (routes.isEmpty()) {
             run.listener?.onPhase1Progress(0, 0)
             return
@@ -93,14 +91,14 @@ internal object WorkoutClusterHistoryMigrator {
                     ?.let { planSeedAction(run, it, state, routeSummary = route.summary) }
             }
             if (planned.isNotEmpty()) {
-                inCommitTx(run.engine, { run.routesRepo.runInTransaction(it) }) {
+                inCommitTx(run.engine, { run.routesPort.runInTransaction(it) }) {
                     val commitClusters = run.engine.getAllClustersSync().toMutableList()
                     val tempToReal = HashMap<Long, Long>()
                     planned.forEach { action ->
                         val cid = commitSingleSeed(run, action, commitClusters, tempToReal)
                         val summary = action.routeSummary
                         if (cid > 0L && summary != null) {
-                            run.routesRepo.updateRouteSummarySync(summary.copy(clusterId = cid))
+                            run.routesPort.updateRouteSummarySync(summary.copy(clusterId = cid))
                         }
                     }
                 }
@@ -112,7 +110,7 @@ internal object WorkoutClusterHistoryMigrator {
         forEachCandidateChunk(run) { chunk ->
             val snapshot = run.engine.getAllClustersSync()
             val existingIds = snapshot.mapTo(HashSet()) { it.id }
-            val cids = WorkoutClusterMigrationSeedLoader.loadClusterIds(run.context, run.workoutRepo, chunk)
+            val cids = WorkoutClusterMigrationSeedLoader.loadClusterIds(run.workoutRepo, chunk)
             val eligible = chunk.filter {
                 it.distance > WorkoutClusterMigrationSeedLoader.MIN_CLUSTER_DISTANCE_M &&
                     (cids[it.workoutId] ?: -1L).let { id -> id <= 0L || id !in existingIds }
@@ -140,7 +138,7 @@ internal object WorkoutClusterHistoryMigrator {
     }
 
     private fun runRecalculate(run: MigrationRun) {
-        val routes = run.routesRepo.getAllRoutesFromDb()
+        val routes = run.routesPort.getAllRoutesFromDb()
         val state = PlanningState(mutableListOf())
         val plannedRoutes = ArrayList<Pair<RouteSummary, Long>>(routes.size)
         val plannedWorkouts = ArrayList<Pair<Long, Long>>()
@@ -166,7 +164,7 @@ internal object WorkoutClusterHistoryMigrator {
             Thread.yield()
         }
         val tempToReal = HashMap<Long, Long>(state.clusters.size)
-        inCommitTx(run.engine, { run.routesRepo.runInTransaction(it) }) {
+        inCommitTx(run.engine, { run.routesPort.runInTransaction(it) }) {
             run.engine.deleteAllClustersSync()
             state.clusters.forEach { cluster ->
                 val id = run.engine.insertClusterSync(cluster.copy(id = 0L, hitCount = 0, previewPaths = emptyList()))
@@ -175,7 +173,7 @@ internal object WorkoutClusterHistoryMigrator {
             }
             plannedRoutes.forEach { (summary, tempId) ->
                 tempToReal[tempId]?.takeIf { it > 0L }
-                    ?.let { run.routesRepo.updateRouteSummarySync(summary.copy(clusterId = it)) }
+                    ?.let { run.routesPort.updateRouteSummarySync(summary.copy(clusterId = it)) }
             }
         }
         plannedWorkouts.chunked(run.batchSize).forEach { chunk ->
@@ -256,7 +254,7 @@ internal object WorkoutClusterHistoryMigrator {
         else added.previewPaths
         return added.copy(
             name = name, probableSportId = sport,
-            bSportType = SportTypesRepository.getInstance(run.context).getBSportType(sport),
+            bSportType = ClusterPersistencePorts.resolveSportTypePort(run.context).getBSportType(sport),
             hitCount = if (bump) target.hitCount + 1 else added.hitCount, previewPaths = previews
         )
     }
